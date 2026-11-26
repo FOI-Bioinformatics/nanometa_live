@@ -140,4 +140,58 @@ def test_hub_reports_an_active_run_during_a_launch(blocked, tmp_path):
     hub.tick()
     snap = hub.snapshot()
     assert snap.run.run_state == "ACTIVE"
-    assert "UNAVAILABLE" not in str(snap.verdict).upper()
+    state = getattr(snap.verdict, "state", None)
+    assert state in ("SCREENING", "STANDBY"), snap.verdict
+
+
+def _stopped_previous(bm):
+    bm.status.update({
+        "running": False, "pipeline_status": "stopped",
+        "stop_reason": "operator", "ended_at": "2026-11-26T10:00:00",
+        "errors": ["boom"],
+    })
+    # get_status() mirrors the launcher's counts into bm.status.
+    bm.workflow_manager.status["processes_failed"] = 2
+    bm.workflow_manager.status["failed_tasks"] = ["CHOPPER (barcode06)"]
+
+
+def test_launch_does_not_carry_the_previous_runs_end_state(blocked):
+    bm, _, _ = blocked
+    _stopped_previous(bm)
+    real = bm.get_status()
+    assert real["stopped_run"] is True and real["processes_failed"] == 2
+    bm.start_async()
+    st = bm.get_status()
+    assert not st["stopped_run"]
+    assert not st["completed"]
+    assert st["stop_reason"] is None
+    assert st["ended_at"] is None
+    assert st["errors"] == []
+    assert st["processes_failed"] == 0
+    assert st["failed_tasks"] == []
+    # The internal record is untouched.
+    assert bm.status["stop_reason"] == "operator"
+    assert bm.status["errors"] == ["boom"]
+    assert bm.status["processes_failed"] == 2
+    assert bm.status["failed_tasks"] == ["CHOPPER (barcode06)"]
+
+
+def test_failed_launch_reports_the_previous_stop_again(blocked):
+    bm, gate, _ = blocked
+    _stopped_previous(bm)
+    bm.start_async()
+    gate.set()
+    _wait_done(bm)
+    st = bm.get_status()
+    assert not st.get("running")
+    assert st["stopped_run"] is True
+    assert st["stop_reason"] == "operator"
+
+
+def test_start_while_really_running_gets_no_starting_key(blocked):
+    bm, _, _ = blocked
+    bm.status["running"] = True
+    bm.start_async()
+    st = bm.get_status()
+    assert st["running"] is True
+    assert not st.get("starting")

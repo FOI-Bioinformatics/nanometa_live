@@ -111,6 +111,22 @@ class BackendManager:
 
         logging.info("BackendManager initialized with NextflowManager")
 
+    # Keys describing how the previous run ended; start() drops them
+    # (_mark_started_locked) and a launch in flight reports them as None.
+    _END_RECORD_KEYS = ("stop_reason", "ended_at", "unprocessed_input_files",
+                        "completion_note")
+
+    # Derived or mirrored values a started run has at launch: get_status()
+    # derives completed/stopped_run from pipeline_status "running", start()
+    # sets errors to [], and the launcher's reset gives the task counts.
+    _LAUNCH_RESET_VALUES = {
+        "completed": False,
+        "stopped_run": False,
+        "errors": [],
+        "processes_failed": 0,
+        "failed_tasks": [],
+    }
+
     # Blocked path prefixes for security
     BLOCKED_PATH_PREFIXES = [
         "/etc", "/usr", "/var", "/root", "/proc", "/sys", "/dev",
@@ -1276,6 +1292,9 @@ class BackendManager:
                 "pipeline_status": "starting",
                 "start_time": started_at,
             })
+            snapshot.update({k: None for k in self._END_RECORD_KEYS})
+            snapshot.update({k: (list(v) if isinstance(v, list) else v)
+                             for k, v in self._LAUNCH_RESET_VALUES.items()})
         return snapshot
 
     def _compute_auto_stop_remaining(self) -> Optional[int]:
@@ -1718,9 +1737,8 @@ class BackendManager:
         self.status["pipeline_status"] = "running"
         self.status["start_time"] = datetime.now().isoformat()
         self.status["last_update"] = time.time()
-        self.status.pop("stop_reason", None)
-        self.status.pop("ended_at", None)
-        self.status.pop("unprocessed_input_files", None)
+        for key in self._END_RECORD_KEYS:
+            self.status.pop(key, None)
         self._stop_intent = None
         # A new run starts with a clean error record. The previous run's
         # errors were only ever cleared by an operator Stop, so a run that
