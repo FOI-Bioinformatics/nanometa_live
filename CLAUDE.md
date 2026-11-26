@@ -2179,7 +2179,12 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/verdict`,
 - **A quiet hub tick is one `check_data_freshness` call and no report parse.**
   The hub (`StateHub`) runs in one daemon thread started and stopped by the
   server's lifespan; it ticks every 2 s while a run is active and every 10 s
-  otherwise. Per-tick parsing would multiply the cost the cache-scope
+  otherwise, and at once when woken: `StateHub.wake()` is called when a
+  backend start or stop begins and ends (`BackendManager.on_transition`) and
+  when the session's configuration version moves (`ActiveSession.on_change`),
+  both set by `api/server.py`; the backend does not import the hub. Never
+  call `wake()` from a signal handler (`threading.Event.set` takes a lock).
+  Per-tick parsing would multiply the cost the cache-scope
   invariants above exist to bound. Pinned in `tests/test_state_hub.py`.
 - **A failing verdict computation is held as RESULTS UNREADABLE, not
   dropped.** The hub retries on the next tick: it does not record the

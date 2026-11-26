@@ -45,6 +45,10 @@ def build_asgi_app(dash_app, backend_manager,
     session = ActiveSession(backend_manager, boot_config=config)
     set_active_session(session)
     hub = StateHub(backend_manager, session)
+    # A start or stop and a configuration change reach the API at once
+    # rather than at the hub's next idle tick (up to 10 s later).
+    session.on_change = hub.wake
+    backend_manager.on_transition = hub.wake
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):

@@ -139,6 +139,9 @@ class StateHub:
 
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
+        # Set by wake() and stop(); the run loop waits on it in place of a
+        # plain sleep, so either ends the wait early.
+        self._wake_event = threading.Event()
 
     # ------------------------------------------------------------------
     # Tick
@@ -387,17 +390,29 @@ class StateHub:
     # Thread
     # ------------------------------------------------------------------
 
+    def wake(self) -> None:
+        """Make the run loop tick now instead of at the end of its interval.
+
+        Called when a backend start or stop begins and ends and when the
+        session's configuration changes, so the API does not lag them by
+        up to the idle interval. Not to be called from a signal handler:
+        ``threading.Event.set`` takes a lock.
+        """
+        self._wake_event.set()
+
     def start(self) -> None:
         """Tick on a daemon thread until stop() is called."""
         if self._thread is not None and self._thread.is_alive():
             return
         self._stop_event.clear()
+        self._wake_event.clear()
         self._thread = threading.Thread(
             target=self._run_loop, name="nanometa-state-hub", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
         self._stop_event.set()
+        self._wake_event.set()
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=self.IDLE_TICK_S)
@@ -412,4 +427,7 @@ class StateHub:
             with self._lock:
                 running = bool(self._status.get("running"))
             interval = self.ACTIVE_TICK_S if running else self.IDLE_TICK_S
-            self._stop_event.wait(interval)
+            # A wake during the tick above leaves the event set, so the
+            # next tick follows at once and observes what caused it.
+            self._wake_event.wait(interval)
+            self._wake_event.clear()

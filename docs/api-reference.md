@@ -367,7 +367,8 @@ Event ids are unique but may reach a client slightly out of order; use them
 for de-duplication and logging, not for ordering. Missed events are not
 replayed: a client that reconnects receives `hello` and refetches what it
 shows. The state hub behind the stream ticks every 2 s while a run is active
-and every 10 s otherwise.
+and every 10 s otherwise, and immediately when a start or stop begins or ends
+or when the dashboard's configuration changes.
 
 ## Dash Stores
 

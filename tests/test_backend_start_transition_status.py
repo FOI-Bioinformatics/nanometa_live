@@ -195,3 +195,31 @@ def test_start_while_really_running_gets_no_starting_key(blocked):
     st = bm.get_status()
     assert st["running"] is True
     assert not st.get("starting")
+
+
+def test_a_start_transition_calls_the_hook_at_begin_and_end(blocked):
+    bm, gate, _ = blocked
+    calls = []
+    bm.on_transition = lambda: calls.append(bm.transition_in_progress())
+    assert bm.start_async()[0]
+    assert calls == [True]
+    gate.set()
+    _wait_done(bm)
+    for _ in range(200):
+        if len(calls) == 2:
+            break
+        threading.Event().wait(0.01)
+    assert calls == [True, False]
+
+
+def test_a_failing_hook_does_not_break_the_transition(blocked):
+    bm, gate, _ = blocked
+
+    def boom():
+        raise RuntimeError("hub gone")
+
+    bm.on_transition = boom
+    assert bm.start_async()[0]
+    gate.set()
+    _wait_done(bm)
+    assert bm.consume_transition_result() is not None

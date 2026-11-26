@@ -247,3 +247,16 @@ def test_without_pydantic_and_the_api_stack_the_dash_modules_import_and_start_fa
     assert proc.returncode == 0, proc.stderr[-3000:]
     assert "FELL_BACK" in proc.stdout
     assert "could not import" in proc.stderr
+
+
+def test_the_composition_wires_the_hub_wake(tmp_path, sample_config, test_datasets):
+    from nanometa_live.api.server import build_asgi_app
+    from nanometa_live.api.session import get_active_session, set_active_session
+    dash_app, backend = _dash(tmp_path, sample_config)
+    try:
+        asgi = build_asgi_app(dash_app, backend, sample_config)
+        hub = asgi.state.hub
+        assert backend.on_transition == hub.wake
+        assert get_active_session().on_change == hub.wake
+    finally:
+        set_active_session(None)

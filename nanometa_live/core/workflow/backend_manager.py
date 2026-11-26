@@ -20,7 +20,7 @@ try:
 except ImportError:
     fcntl = None  # Windows: file locking not available
 from datetime import datetime
-from typing import Dict, Any, Optional, Tuple, IO
+from typing import Callable, Dict, Any, Optional, Tuple, IO
 
 from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
 from nanometa_live.core.workflow.nextflow_manager import NextflowManager
@@ -90,6 +90,10 @@ class BackendManager:
         # 2026-08-22).
         self._transition_lock = threading.Lock()
         self._transition: Optional[Dict[str, Any]] = None
+        # Optional callable invoked, outside every lock, when a start/stop
+        # transition begins and when it ends. The API server sets it to
+        # its state hub's wake(); the backend does not import the hub.
+        self.on_transition: Optional[Callable[[], None]] = None
         self.status = {
             "running": False,
             "pipeline_status": "idle",
@@ -914,10 +918,22 @@ class BackendManager:
                     "kind": kind, "done": True,
                     "success": bool(success), "message": message,
                 }
+            self._notify_transition()
 
+        self._notify_transition()
         threading.Thread(
             target=_run, name=f"backend-{kind}", daemon=True).start()
         return True, f"{kind.capitalize()} running in the background..."
+
+    def _notify_transition(self) -> None:
+        """Call ``on_transition``; a failing hook never breaks a start or stop."""
+        hook = self.on_transition
+        if hook is None:
+            return
+        try:
+            hook()
+        except Exception:
+            logging.exception("Transition hook failed")
 
     def start_async(self, profile: str = None,
                     resume: bool = False) -> Tuple[bool, str]:

@@ -15,12 +15,14 @@ configuration; any other stored configuration is replaced by the launched
 one.
 """
 
+import logging
 import threading
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Callable, Dict, Mapping, Optional
 
 from nanometa_live.app.tabs.config_tab_helpers import RUNNING_RUN_PATH_KEYS
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 
+logger = logging.getLogger(__name__)
 
 def running_run_config(stored: Mapping[str, Any],
                        launched: Mapping[str, Any]) -> Dict[str, Any]:
@@ -39,11 +41,15 @@ def running_run_config(stored: Mapping[str, Any],
 
 
 class ActiveSession:
-    def __init__(self, backend_manager, boot_config: Optional[Mapping[str, Any]] = None):
+    def __init__(self, backend_manager, boot_config: Optional[Mapping[str, Any]] = None,
+                 *, on_change: Optional[Callable[[], None]] = None):
         self._backend = backend_manager
         self._lock = threading.Lock()
         self._config: Dict[str, Any] = dict(boot_config) if boot_config else {}
         self._version = 0
+        #: Called, outside the lock, each time the version moves (the server
+        #: composition sets it to ``StateHub.wake``).
+        self.on_change = on_change
 
     def set_config(self, config: Optional[Mapping[str, Any]]) -> None:
         """Store a copy of config; None and empty mappings are ignored."""
@@ -51,9 +57,16 @@ class ActiveSession:
             return
         new = dict(config)
         with self._lock:
-            if new != self._config:
+            changed = new != self._config
+            if changed:
                 self._config = new
                 self._version += 1
+        hook = self.on_change
+        if changed and hook is not None:
+            try:
+                hook()
+            except Exception:
+                logger.exception("Session change hook failed")
 
     @property
     def version(self) -> int:

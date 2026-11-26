@@ -279,3 +279,53 @@ def test_an_idle_negative_control_declaration_changes_samples(test_datasets):
     assert "samples.changed" in _types(hub.tick())
     after = client.get("/api/v1/samples").json()["samples"]
     assert [s["name"] for s in after if s["negative_control"]] == [first]
+
+
+class CountingBackend(Backend):
+    """Signals each get_status call, so a test can wait for a tick."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        import threading
+        self.calls = 0
+        self.called = threading.Condition()
+
+    def get_status(self):
+        with self.called:
+            self.calls += 1
+            self.called.notify_all()
+        return super().get_status()
+
+    def wait_for_calls(self, n, timeout):
+        with self.called:
+            return self.called.wait_for(lambda: self.calls >= n, timeout)
+
+
+def test_a_wake_makes_an_idle_hub_tick_promptly(test_datasets, monkeypatch):
+    from nanometa_live.api.hub import StateHub
+    from nanometa_live.api.session import ActiveSession
+    monkeypatch.setattr(StateHub, "IDLE_TICK_S", 60.0)
+    backend = CountingBackend()
+    session = ActiveSession(backend, {"main_dir": str(test_datasets["single_species"])})
+    hub = StateHub(backend, session)
+    hub.start()
+    try:
+        assert backend.wait_for_calls(1, timeout=10)
+        after_first = backend.calls
+        hub.wake()
+        assert backend.wait_for_calls(after_first + 1, timeout=1.0)
+    finally:
+        started = time.monotonic()
+        hub.stop()
+        stopped_in = time.monotonic() - started
+    assert stopped_in < 1.0
+
+
+def test_a_session_change_wakes_the_hub():
+    from nanometa_live.api.session import ActiveSession
+    woken = []
+    s = ActiveSession(Backend(), {"main_dir": "/a"}, on_change=lambda: woken.append(1))
+    s.set_config({"main_dir": "/a"})
+    assert woken == []
+    s.set_config({"main_dir": "/b"})
+    assert woken == [1]
