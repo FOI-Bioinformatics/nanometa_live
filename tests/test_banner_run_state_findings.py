@@ -1,0 +1,322 @@
+"""Three banner findings from the Phase 1 verification, 2026-11-26.
+
+F2: the run state the banner last rendered was kept in one module-level
+dictionary for the whole process, so with several browser tabs the first
+tab to tick after a run ended consumed the re-render and every other tab
+kept ACTIVE with a stopped clock (seen in two of three tabs, four minutes
+after the run ended).
+
+F4: the banner takes the backend status as State, so nothing re-rendered
+it when a run was started or continued; after Continue it kept "STOPPED
+... counts are partial" for 12.8 s while the header read RUNNING, and the
+optimistic status written on the click still carried the previous run's
+stop record.
+
+F5: while a run is active an unreadable report was shown as SCREENING IN
+PROGRESS (the selector part is in tests/test_verdict_selector.py).
+"""
+from contextlib import contextmanager
+from unittest.mock import MagicMock, patch
+
+import pytest
+from dash import Dash
+from dash.exceptions import PreventUpdate
+
+from nanometa_live.app.utils.debounce import reset_debounce
+from tests.dash_test_utils import get_callback_fn
+
+pytestmark = pytest.mark.callback
+
+FP = {"fp": "quiet", "ts": 1.0}
+DONE = {"running": False, "completed": True}
+RUNNING = {"running": True, "start_time": None}
+
+
+@contextmanager
+def _ctx(*triggered_ids):
+    """A callback context fired by the given component ids, first one first."""
+    import nanometa_live.app.tabs.dashboard_tab as dt
+
+    prop = {"update-interval": "n_intervals"}
+    prop_ids = {f"{i}.{prop.get(i, 'data')}": i for i in triggered_ids}
+    fake = MagicMock(triggered_id=triggered_ids[0] if triggered_ids else None,
+                     triggered=[{"prop_id": p, "value": 1} for p in prop_ids],
+                     triggered_prop_ids=prop_ids)
+    with patch.object(dt, "ctx", fake):
+        yield
+
+
+def _inputs_of(app, output_id):
+    for key, spec in app.callback_map.items():
+        if output_id in key:
+            return [f"{i['id']}.{i['property']}" for i in spec["inputs"]]
+    raise AssertionError(f"no callback writes {output_id}")
+
+
+@pytest.fixture()
+def dashboard_app():
+    import nanometa_live.app.tabs.dashboard_tab as dt
+
+    reset_debounce()
+    app = Dash(__name__, suppress_callback_exceptions=True)
+    dt.register_dashboard_callbacks(app)
+    return app
+
+
+@pytest.fixture()
+def banner_fn(dashboard_app):
+    return get_callback_fn(dashboard_app, "dashboard-verdict-banner",
+                           input_contains="results-fingerprint")
+
+
+def _banner(fn, status, overall_status=None):
+    return fn(FP, None, 7, "x", {"analysis_name": "x"}, status,
+              overall_status, None, None)
+
+
+# --------------------------------------------------------------------------- #
+# The run-state Store
+# --------------------------------------------------------------------------- #
+
+class TestRunStateStore:
+    @pytest.fixture()
+    def derive(self):
+        from nanometa_live.app.callbacks.status import register_status
+
+        app = Dash(__name__, suppress_callback_exceptions=True)
+        register_status(app, MagicMock())
+        return get_callback_fn(app, "run-state")
+
+    def test_it_follows_the_backend_status(self, derive):
+        assert derive(RUNNING, "STANDBY") == "ACTIVE"
+        assert derive(DONE, "ACTIVE") == "COMPLETE"
+        assert derive({"running": False, "stopped_run": True}, "ACTIVE") == "STOPPED"
+        assert derive({"running": False, "pipeline_status": "error"}, "ACTIVE") == "ERROR"
+
+    def test_it_writes_only_when_the_run_state_changes(self, derive):
+        # backend-status is rewritten whenever a progress counter moves; the
+        # banner and the status cache must not re-render for that.
+        with pytest.raises(PreventUpdate):
+            derive({"running": True, "processes_complete": 9}, "ACTIVE")
+        with pytest.raises(PreventUpdate):
+            derive({"running": False}, "STANDBY")
+
+    def test_the_first_value_of_a_new_tab_is_written(self, derive):
+        assert derive({"running": False}, None) == "STANDBY"
+
+    def test_the_layout_holds_the_store(self, tmp_path, sample_config,
+                                        test_datasets):
+        from nanometa_live.app.app import create_app
+
+        app = create_app(sample_config, str(tmp_path), MagicMock())
+        assert "run-state" in str(app.layout)
+
+
+# --------------------------------------------------------------------------- #
+# F2 and F4: the banner follows the run state in every tab
+# --------------------------------------------------------------------------- #
+
+class TestBannerFollowsRunStateInEveryTab:
+    def test_the_banner_and_the_status_cache_take_the_store(self, dashboard_app):
+        assert "run-state.data" in _inputs_of(dashboard_app,
+                                              "dashboard-verdict-banner")
+        assert "run-state.data" in _inputs_of(dashboard_app,
+                                              "dashboard-overall-status-cache")
+
+    def test_backend_status_stays_a_state(self, dashboard_app):
+        # As an Input its every-tick writes would defeat the debounce.
+        for out in ("dashboard-verdict-banner", "dashboard-overall-status-cache"):
+            assert "backend-status.data" not in _inputs_of(dashboard_app, out)
+
+    def test_no_process_wide_run_state_memo_remains(self):
+        import nanometa_live.app.tabs.dashboard_tab as dt
+
+        assert not hasattr(dt, "_VERDICT_LAST_RUN_STATE")
+        assert not hasattr(dt, "_ALERTS_LAST_RUN_STATE")
+
+    def test_every_tab_shows_the_run_has_ended(self, banner_fn):
+        # Both tabs rendered while the run was active.
+        for _tab in (1, 2):
+            with _ctx("update-interval"):
+                assert _banner(banner_fn, RUNNING)[3] == "ACTIVE"
+        # The run ends on an unchanged results tree. Each tab's run-state
+        # Store changes and fires its own banner, together with the tick.
+        for tab in (1, 2):
+            with _ctx("update-interval", "run-state"):
+                out = _banner(banner_fn, DONE)
+            assert out[3] == "COMPLETE", f"tab {tab} still shows the run as active"
+
+    def test_a_run_state_change_alone_renders(self, banner_fn):
+        with _ctx("update-interval"):
+            _banner(banner_fn, DONE)
+        with _ctx("run-state"):
+            assert _banner(banner_fn, RUNNING)[3] == "ACTIVE"
+
+    def test_a_quiet_tick_in_an_unchanged_state_is_still_skipped(self, banner_fn):
+        with _ctx("update-interval"):
+            _banner(banner_fn, DONE)
+        with _ctx("update-interval"):
+            with pytest.raises(PreventUpdate):
+                _banner(banner_fn, DONE)
+
+    def test_an_active_run_is_never_gated(self, banner_fn):
+        for _ in range(2):
+            with _ctx("update-interval"):
+                assert _banner(banner_fn, RUNNING)[3] == "ACTIVE"
+
+    def test_a_stale_starting_cache_does_not_outlive_the_run(self, banner_fn, tmp_path):
+        # The banner now renders the moment the run ends, before the status
+        # cache has been recomputed; "starting" in that cache describes the
+        # run that has just ended.
+        import json
+
+        cfg_dir = tmp_path / "results"
+        cfg_dir.mkdir()
+        with _ctx("run-state"):
+            out = banner_fn(FP, None, 7, "COMPLETE",
+                            {"results_output_directory": str(cfg_dir)}, DONE,
+                            {"status": "starting"}, None, None)
+        text = json.dumps(out[0], default=str)
+        assert "SCREENING" not in text
+
+
+class TestStatusCacheFollowsRunStateInEveryTab:
+    def test_an_error_reaches_every_tab(self, dashboard_app, test_datasets):
+        fn = get_callback_fn(dashboard_app, "dashboard-overall-status-cache")
+        cfg = {"results_output_directory": str(test_datasets["pathogen_detected"])}
+        errored = {"running": False, "completed": False,
+                   "pipeline_status": "error", "errors": ["boom"]}
+        # Both tabs computed the cache while the run was healthy (each from
+        # its own fingerprint Store).
+        for _tab in (1, 2):
+            with _ctx("results-fingerprint"):
+                fn("fp-rs", 1, "ACTIVE", cfg, {"running": True, "errors": []},
+                   ["All Samples"])
+        for tab in (1, 2):
+            with _ctx("update-interval", "run-state"):
+                out = fn("fp-rs", 2, "ERROR", cfg, errored, ["All Samples"])
+            assert isinstance(out, dict) and out["error_count"] == 1, (
+                f"tab {tab} did not see the error")
+
+    def test_a_quiet_tick_is_still_skipped(self, dashboard_app, test_datasets):
+        fn = get_callback_fn(dashboard_app, "dashboard-overall-status-cache")
+        cfg = {"results_output_directory": str(test_datasets["pathogen_detected"])}
+        with _ctx("update-interval"):
+            fn("fp-q", 1, "ACTIVE", cfg, {"running": True, "errors": []},
+               ["All Samples"])
+        with _ctx("update-interval"):
+            with pytest.raises(PreventUpdate):
+                fn("fp-q", 2, "ACTIVE", cfg, {"running": True, "errors": []},
+                   ["All Samples"])
+
+
+# --------------------------------------------------------------------------- #
+# F4: the status written on the Start click describes the new run
+# --------------------------------------------------------------------------- #
+
+STOPPED_BEFORE = {
+    "running": False, "pipeline_status": "stopped", "stopped_run": True,
+    "stop_reason": "operator", "ended_at": "2026-11-26T22:29:05",
+    "completed": False, "errors": ["old"], "processes_failed": 2,
+    "failed_tasks": ["CHOPPER (x)"], "files_processed": 12,
+}
+READY = {"ready": True, "checks": [
+    {"name": "Kraken2 Database", "passed": True, "severity": "critical",
+     "message": "ok"}]}
+
+
+def _assert_describes_a_new_run(status):
+    assert status["running"] is True and status["starting"] is True
+    assert status["pipeline_status"] == "starting"
+    assert not status.get("stopped_run")
+    assert status.get("stop_reason") is None
+    assert status.get("ended_at") is None
+    assert not status.get("completed")
+    assert status.get("errors") == []
+    assert status.get("processes_failed") == 0
+    assert status.get("failed_tasks") == []
+
+
+class TestTheStartWriteDescribesTheNewRun:
+    @pytest.fixture()
+    def core(self):
+        import dash_bootstrap_components as dbc
+        from nanometa_live.app.callbacks import register_core_callbacks
+
+        app = Dash(__name__, external_stylesheets=[dbc.themes.BOOTSTRAP],
+                   suppress_callback_exceptions=True)
+        backend = MagicMock()
+        backend.transition_in_progress.return_value = False
+        backend.start_async.return_value = (True, "Starting")
+        backend.detect_existing_results.return_value = []
+        register_core_callbacks(app, backend)
+        return app
+
+    def test_start_after_a_stopped_run(self, core):
+        fn = get_callback_fn(core, "collision-decision-pending.data")
+        status = fn(1, {"results_dir_override": "/out"}, dict(STOPPED_BEFORE),
+                    READY)[-1]
+        _assert_describes_a_new_run(status)
+
+    def test_continue_after_a_stopped_run(self, core):
+        from tests.dash_test_utils import ctx_with
+
+        fn = get_callback_fn(core, "collision-modal.is_open",
+                             input_contains="collision-archive-btn")
+        with ctx_with("collision-resume-btn"):
+            status = fn(None, 1, None, {"outdir": "/out", "has_metadata": True},
+                        {"analysis_name": "x"}, dict(STOPPED_BEFORE))[-1]
+        _assert_describes_a_new_run(status)
+
+    def test_the_click_and_the_backend_use_one_definition(self):
+        from nanometa_live.core.workflow.backend_manager import BackendManager
+
+        out = BackendManager.launch_in_flight_status(
+            STOPPED_BEFORE, "2026-11-26T23:00:00")
+        _assert_describes_a_new_run(out)
+        assert out["start_time"] == "2026-11-26T23:00:00"
+        assert out["files_processed"] == 12, "keys that are not an end record stay"
+        assert STOPPED_BEFORE["stopped_run"] is True, "the input is not changed"
+
+
+# --------------------------------------------------------------------------- #
+# F5: an unreadable report during a run
+# --------------------------------------------------------------------------- #
+
+class TestUnreadableReportDuringARun:
+    KW = dict(dir_seen=True, validation_has_results=False,
+              available_samples=None)
+
+    def test_the_banner_path_reads_results_unreadable(self, test_datasets):
+        from nanometa_live.viewmodels import verdict
+
+        cfg = {"main_dir": str(test_datasets["single_species"])}
+        with patch.object(verdict, "load_kraken_data",
+                          side_effect=OSError("Input/output error")):
+            result = verdict.gather_verdict(
+                config=cfg, status={"running": True},
+                overall_status_starting=True, **self.KW)
+        assert result.descriptor.state == "RESULTS_UNREADABLE"
+
+    def test_the_api_path_reads_results_unreadable(self, test_datasets):
+        from nanometa_live.app.utils import callback_helpers
+        from nanometa_live.viewmodels import verdict
+
+        cfg = {"main_dir": str(test_datasets["single_species"])}
+        boom = OSError("Input/output error")
+        with patch.object(verdict, "load_kraken_data", side_effect=boom), \
+                patch.object(callback_helpers, "load_kraken_data",
+                             side_effect=boom):
+            result = verdict.server_verdict(cfg, {"running": True},
+                                            dir_seen=True)
+        assert result.descriptor.state == "RESULTS_UNREADABLE"
+
+    def test_a_readable_empty_start_is_still_screening(self, tmp_path):
+        from nanometa_live.viewmodels import verdict
+
+        (tmp_path / "results").mkdir()
+        cfg = {"main_dir": str(tmp_path / "results")}
+        result = verdict.gather_verdict(
+            config=cfg, status={"running": True},
+            overall_status_starting=True, **self.KW)
+        assert result.descriptor.state == "SCREENING"

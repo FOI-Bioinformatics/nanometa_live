@@ -135,6 +135,7 @@ def _skipped_tasks_note(status: Dict[str, Any]) -> str:
 
 from nanometa_live.viewmodels.run import (  # noqa: E402
     VOLATILE_STATUS_KEYS as _VOLATILE_STATUS_KEYS,
+    live_run_state,
     status_signature as _status_signature,
 )
 
@@ -161,6 +162,30 @@ def register_status(app, backend_manager):
         if previous and _status_signature(previous) == _status_signature(status):
             raise PreventUpdate
         return status
+
+    @app.callback(
+        Output("run-state", "data"),
+        Input("backend-status", "data"),
+        State("run-state", "data"),
+    )
+    def derive_run_state(status, previous):
+        """Publish the run state of this tab, only when it changes.
+
+        The verdict banner and the status cache keep backend-status as a
+        State, because it is rewritten whenever a progress counter moves and
+        as an Input that would defeat their debounce. They still have to
+        re-render when a run starts, ends, stops or fails, in every open tab.
+        This Store changes exactly then, and each tab has its own. It
+        replaces two module-level memos of "the run state last rendered",
+        which were one value for the whole process: with three tabs open,
+        two kept ACTIVE with a stopped clock after the run ended, and after
+        Continue the banner kept the previous run's STOPPED wording for
+        12.8 s (Phase 1 verification, 2026-11-26).
+        """
+        run_state = live_run_state(status)
+        if run_state == previous:
+            raise PreventUpdate
+        return run_state
 
     @app.callback(
         Output("results-dir-path", "data"),

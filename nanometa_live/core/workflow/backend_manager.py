@@ -1310,15 +1310,30 @@ class BackendManager:
                          and not transition.get("done"))
             started_at = transition.get("started_at") if launching else None
         if launching and not snapshot.get("running"):
-            snapshot.update({
-                "running": True,
-                "starting": True,
-                "pipeline_status": "starting",
-                "start_time": started_at,
-            })
-            snapshot.update({k: None for k in self._END_RECORD_KEYS})
-            snapshot.update({k: (list(v) if isinstance(v, list) else v)
-                             for k, v in self._LAUNCH_RESET_VALUES.items()})
+            snapshot.update(self.launch_in_flight_status(snapshot, started_at))
+
+    @classmethod
+    def launch_in_flight_status(cls, status: Optional[Dict[str, Any]],
+                                started_at: Optional[str]) -> Dict[str, Any]:
+        """The status of a run that is being launched, as a new dictionary.
+
+        One definition for the two places that describe a launch before the
+        pipeline is up: get_status() during a start transition, and the
+        status the Start click writes to the page. ``status`` is the status
+        before the launch; the previous run's end record and failure counts
+        are cleared, every other key is kept.
+        """
+        out = dict(status or {})
+        out.update({
+            "running": True,
+            "starting": True,
+            "pipeline_status": "starting",
+            "start_time": started_at,
+        })
+        out.update({k: None for k in cls._END_RECORD_KEYS})
+        out.update({k: (list(v) if isinstance(v, list) else v)
+                    for k, v in cls._LAUNCH_RESET_VALUES.items()})
+        return out
 
     def _compute_auto_stop_remaining(self) -> Optional[int]:
         """Return seconds until the realtime timeout fires, or None."""

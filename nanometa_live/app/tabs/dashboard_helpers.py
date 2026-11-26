@@ -1187,19 +1187,26 @@ def _run_health(stale_samples, run_stopped, stop_reason, failed_tasks,
                 disk_low=disk_low)
 
 
-def _dir_lost(results_dir_lost: bool, main_dir_available: bool) -> bool:
-    """Whether a results directory that existed is gone (part of select_verdict).
+def _starting_applies(overall_status_starting: bool, results_dir_lost: bool,
+                      main_dir_available: bool, load_failed: bool) -> bool:
+    """Whether the transitional starting state may be shown (select_verdict).
 
-    It outranks the transitional starting state. "Starting" means the run is
-    active with zero reads, which is also what a vanished directory reads
-    as, so with the starting branch checked first a run whose results folder
-    disappeared kept reading SCREENING (found 2026-11-26). Such a case falls
-    through to the no-data tail, which reports the lost directory before
-    anything else. A directory that was never created is not lost
-    (``results_dir_lost`` is False for it), so the first seconds of a run in
-    a new folder still read SCREENING.
+    "Starting" means the run is active and a read of the results gave zero
+    reads. Two other conditions read as zero reads and must not be shown as
+    SCREENING, so each falls through to the no-data tail instead:
+
+    - a results directory that existed and is gone. With the starting branch
+      checked first, a run whose results folder disappeared kept reading
+      SCREENING (found 2026-11-26); the tail reports the lost directory
+      before anything else. A directory that was never created is not lost
+      (``results_dir_lost`` is False for it), so the first seconds of a run
+      in a new folder still read SCREENING.
+    - a read that failed. The tail reports RESULTS UNREADABLE, after a lost
+      directory and a pipeline error (found by the review of 2026-11-26).
     """
-    return results_dir_lost and not main_dir_available
+    if not overall_status_starting or load_failed:
+        return False
+    return not (results_dir_lost and not main_dir_available)
 
 
 def select_verdict(
@@ -1243,8 +1250,8 @@ def select_verdict(
     if not has_config:
         return _screening_descriptor() if pipeline_running else _standby_descriptor()
 
-    if overall_status_starting and not _dir_lost(results_dir_lost,
-                                                 main_dir_available):
+    if _starting_applies(overall_status_starting, results_dir_lost,
+                         main_dir_available, load_failed):
         # A dead pipeline outranks the transitional starting state
         # (live drill 2026-08-24: a crash during startup rendered
         # eternal SCREENING).

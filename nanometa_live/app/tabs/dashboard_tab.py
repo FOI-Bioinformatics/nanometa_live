@@ -39,7 +39,7 @@ from nanometa_live.app.utils.callback_helpers import (
 )
 from nanometa_live.app.utils.debounce import (
     should_skip_update, interval_tick_is_redundant,
-    mark_rendered,
+    mark_rendered, triggered_by,
 )
 from nanometa_live.app.utils.throughput import (
     advance_throughput,
@@ -87,7 +87,7 @@ from nanometa_live.app.tabs.dashboard_helpers import (
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.previous_run import format_duration
-from nanometa_live.viewmodels.run import live_run_state, resolve_run_state
+from nanometa_live.viewmodels.run import resolve_run_state
 from nanometa_live.viewmodels.verdict import (
     batch_progress_verdict_clause as _batch_progress_verdict_clause,
     gather_verdict,
@@ -95,14 +95,6 @@ from nanometa_live.viewmodels.verdict import (
 )
 from nanometa_live.app.utils.organisms_memo import get_per_sample_organisms_cached
 from nanometa_live.app.app import background_callback_manager
-
-# Last run-state (ACTIVE/COMPLETE/STANDBY) the verdict banner rendered. A
-# state flip bypasses the banner's fingerprint gate so completion shows on
-# the next tick instead of waiting out the render-memo TTL (see
-# update_verdict_banner). In-process on purpose: after a restart the worst
-# case is one extra render.
-_VERDICT_LAST_RUN_STATE: dict = {}
-_ALERTS_LAST_RUN_STATE: dict = {}
 
 logger = logging.getLogger(__name__)
 
@@ -163,6 +155,7 @@ def register_dashboard_callbacks(app: Dash):
         [
             Input("results-fingerprint", "data"),
             Input("update-interval", "n_intervals"),
+            Input("run-state", "data"),
         ],
         [
             State("app-config", "data"),
@@ -170,7 +163,8 @@ def register_dashboard_callbacks(app: Dash):
             State("available-samples", "data"),
         ]
     )
-    def compute_overall_status_cache(_fingerprint, _n_intervals, config, status, available_samples):
+    def compute_overall_status_cache(_fingerprint, _n_intervals, _run_state,
+                                     config, status, available_samples):
         """Compute overall status once per interval and cache for other callbacks."""
         # A run-state change (e.g. running -> error, or -> completed) must
         # recompute the cache even when no new output files landed: the alert
@@ -178,17 +172,14 @@ def register_dashboard_callbacks(app: Dash):
         # below (run_status_for_alerts), and the results fingerprint does NOT
         # change on an output-less errored run, so a fingerprint-only gate let
         # the dashboard Alerts panel miss the error (bug audit 2026-11-08,
-        # finding 2). Mirrors the verdict banner's _VERDICT_LAST_RUN_STATE
-        # bypass; backend-status stays a State so its every-tick churn does not
-        # defeat the gate.
-        run_state_now = live_run_state(status)
-        state_changed = _ALERTS_LAST_RUN_STATE.get("v") != run_state_now
-        if (not state_changed
-                and interval_tick_is_redundant(
-                    ctx, "dashboard_overall_status", _fingerprint)):
+        # finding 2). The change arrives through the run-state Store, which
+        # each tab writes for itself (callbacks/status.py); backend-status
+        # stays a State so its every-tick churn does not defeat the gate.
+        if (interval_tick_is_redundant(
+                    ctx, "dashboard_overall_status", _fingerprint)
+                and not triggered_by(ctx, "run-state")):
             raise PreventUpdate
         mark_rendered("dashboard_overall_status", _fingerprint)
-        _ALERTS_LAST_RUN_STATE["v"] = run_state_now
 
         should_load, main_dir = _should_load_data(config, status, available_samples)
         if not should_load:
@@ -227,6 +218,7 @@ def register_dashboard_callbacks(app: Dash):
             Input("results-fingerprint", "data"),
             Input("watchlist-tab-state", "data"),
             Input("update-interval", "n_intervals"),
+            Input("run-state", "data"),
         ],
         [
             State("app-config", "data"),
@@ -237,8 +229,8 @@ def register_dashboard_callbacks(app: Dash):
         ]
     )
     def update_verdict_banner(_fingerprint, watchlist_state, _n_intervals,
-                              config, status, overall_status, validation_data,
-                              available_samples):
+                              _run_state, config, status, overall_status,
+                              validation_data, available_samples):
         """Update the clinical verdict banner based on analysis status and pathogen screening."""
         # While the pipeline is running we must re-render every interval tick so
         # the wall-clock auto-stop countdown and elapsed time keep advancing. The
@@ -248,19 +240,20 @@ def register_dashboard_callbacks(app: Dash):
         # applies only when the pipeline is not actively running.
         #
         # A RUN-STATE change also bypasses the gate. backend-status is a State
-        # here (as an Input its every-tick churn would defeat the gate), so
-        # the completion flip arrives only when something else re-renders the
-        # banner -- and the session-end files land BEFORE the status poll
-        # flips, leaving the fingerprint already quiet. Measured on the
-        # 2026-08-19 banner audit: pipeline exit 14:18:59, header "Complete"
-        # 14:19:17, banner chip still "ACTIVE" until the render-memo TTL fired
-        # at 14:21:23. The state memo makes the flip land on the next tick.
+        # here (as an Input its every-tick churn would defeat the gate), and
+        # the session-end files land BEFORE the status poll flips, leaving
+        # the fingerprint already quiet. Measured on the 2026-08-19 banner
+        # audit: pipeline exit 14:18:59, header "Complete" 14:19:17, banner
+        # chip still "ACTIVE" until the render-memo TTL fired at 14:21:23.
+        # The change arrives through the run-state Store, which each tab
+        # writes for itself when its backend-status changes run state
+        # (callbacks/status.py), so the banner follows a start, an end, a
+        # stop and a failure at once and in every tab. A module-level memo
+        # did this before and was one value for the whole process.
         pipeline_running_now = bool(status and status.get("running"))
         pipeline_error_now = bool(
             status and status.get("pipeline_status") == "error"
         )
-        run_state_now = live_run_state(status)
-        state_changed = _VERDICT_LAST_RUN_STATE.get("v") != run_state_now
         # ERROR bypasses the render gate like ACTIVE does: the first render
         # after a crash lands during the starting->error transition with the
         # data gather skipped, and gating then froze that transitional
@@ -269,11 +262,10 @@ def register_dashboard_callbacks(app: Dash):
         # a few cache-hit loads; the state is rare and operator-visible.
         if (not pipeline_running_now
                 and not pipeline_error_now
-                and not state_changed
-                and interval_tick_is_redundant(ctx, "dashboard_verdict_banner", _fingerprint)):
+                and interval_tick_is_redundant(ctx, "dashboard_verdict_banner", _fingerprint)
+                and not triggered_by(ctx, "run-state")):
             raise PreventUpdate
         mark_rendered("dashboard_verdict_banner", _fingerprint)
-        _VERDICT_LAST_RUN_STATE["v"] = run_state_now
 
         pipeline_running = status.get("running", False) if status else False
         pipeline_completed = status.get("completed", False) if status else False
@@ -304,8 +296,12 @@ def register_dashboard_callbacks(app: Dash):
             config=config, status=status,
             dir_seen=_fingerprint_marks_dir_seen(_fingerprint),
             validation_has_results=validation_has_results,
+            # "Starting" is a statement about an active run. The cache is a
+            # State and may be one render behind: at the moment a run ends
+            # it still describes the run that was starting.
             overall_status_starting=bool(
-                overall_status and overall_status.get("status") == "starting"),
+                pipeline_running and overall_status
+                and overall_status.get("status") == "starting"),
             available_samples=available_samples,
         )
         descriptor = result.descriptor

@@ -436,6 +436,10 @@ def create_app(
         # change; update_backend_status and compute_results_fingerprint take it
         # as an extra Input and never read its value.
         dcc.Store(id='sse-tick', data=0),
+        # The run state (ACTIVE / ERROR / COMPLETE / STOPPED / STANDBY) of
+        # this tab's backend-status, written only when it changes. The
+        # verdict banner and the status cache take it as an Input.
+        dcc.Store(id='run-state'),
         # Resolved results directory, derived from app-config only when the
         # path actually changes. The fingerprint walk keys on THIS, not on
         # app-config: with app-config as its Input, every watchlist toggle

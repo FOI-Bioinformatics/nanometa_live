@@ -114,7 +114,8 @@ class TestVerdictCountdownRefresh:
         fake = MagicMock(triggered_id="update-interval",
                          triggered=[{"prop_id": "update-interval.n_intervals"}])
         with patch.object(dash_mod, "ctx", fake):
-            return fn(fingerprint, None, 1, {}, {"running": running}, {}, {}, [])
+            return fn(fingerprint, None, 1, None, {}, {"running": running},
+                      {}, {}, [])
 
     def test_running_run_rerenders_on_redundant_interval(self, dash_app):
         fn = self._fn(dash_app)
@@ -136,14 +137,14 @@ def test_overall_status_cache_none_when_nothing_to_load(dash_app):
     fn = get_callback_fn(dash_app, "dashboard-overall-status-cache")
     with ctx_trigger("results-fingerprint"):
         # no config/status and no data -> should_load False -> None
-        assert fn("fp", 0, {}, {}, ["All Samples"]) is None
+        assert fn("fp", 0, None, {}, {}, ["All Samples"]) is None
 
 
 def test_overall_status_cache_populated(dash_app, populated_dir):
     fn = get_callback_fn(dash_app, "dashboard-overall-status-cache")
     with ctx_trigger("results-fingerprint"):
         result = fn(
-            "fp2", 0,
+            "fp2", 0, None,
             {"results_output_directory": populated_dir},
             {"running": True},
             ["All Samples"],
@@ -168,7 +169,7 @@ class TestStatusCacheCarriesRunStateForAlerts:
     def _cache(self, dash_app, populated_dir, status):
         fn = get_callback_fn(dash_app, "dashboard-overall-status-cache")
         with ctx_trigger("results-fingerprint"):
-            return fn("fp-alerts", 0,
+            return fn("fp-alerts", 0, None,
                       {"results_output_directory": populated_dir},
                       status, ["All Samples"])
 
@@ -296,8 +297,9 @@ class TestStatusCacheRecomputesOnRunStateChange:
     """Bug audit 2026-11-08, finding 2: an output-less errored run does not
     change the results fingerprint, so a fingerprint-only redundant-interval
     gate never recomputed the status cache and the dashboard Alerts panel
-    missed the error. A run-state change now bypasses the gate, mirroring the
-    verdict banner's _VERDICT_LAST_RUN_STATE bypass."""
+    missed the error. A run-state change bypasses the gate. It arrives through
+    the run-state Store, which each browser tab writes for itself; a module
+    memo did this until 2026-11-26 and served only one tab."""
 
     FP = "fp-runstate-f2"
 
@@ -306,14 +308,13 @@ class TestStatusCacheRecomputesOnRunStateChange:
 
     def test_error_transition_recomputes_without_a_fingerprint_change(
             self, dash_app, populated_dir):
-        dash_mod._ALERTS_LAST_RUN_STATE.clear()
         fn = self._fn(dash_app)
         cfg = {"results_output_directory": populated_dir}
 
         # Tick 1: running. First render of this fingerprint -> proceeds.
         with ctx_trigger("update-interval"):
-            first = fn(self.FP, 1, cfg, {"running": True, "errors": []},
-                       ["All Samples"])
+            first = fn(self.FP, 1, "ACTIVE", cfg,
+                       {"running": True, "errors": []}, ["All Samples"])
         assert isinstance(first, dict)
         assert first["error_count"] == 0
 
@@ -321,14 +322,19 @@ class TestStatusCacheRecomputesOnRunStateChange:
         # still debounces a genuinely redundant refresh.
         with ctx_trigger("update-interval"):
             with pytest.raises(PreventUpdate):
-                fn(self.FP, 2, cfg, {"running": True, "errors": []},
-                   ["All Samples"])
+                fn(self.FP, 2, "ACTIVE", cfg,
+                   {"running": True, "errors": []}, ["All Samples"])
 
         # Tick 3: the run errored with no new output (same fingerprint). The
-        # run-state change (ACTIVE -> ERROR) must bypass the gate so the error
-        # reaches the alert engine.
-        with ctx_trigger("update-interval"):
-            errored = fn(self.FP, 3, cfg,
+        # run-state Store changes (ACTIVE -> ERROR) and fires the callback
+        # together with the tick; the error must reach the alert engine even
+        # though the interval is the trigger listed first.
+        fake = MagicMock(
+            triggered_id="update-interval",
+            triggered_prop_ids={"update-interval.n_intervals": "update-interval",
+                                "run-state.data": "run-state"})
+        with patch.object(dash_mod, "ctx", fake):
+            errored = fn(self.FP, 3, "ERROR", cfg,
                          {"running": False, "completed": False,
                           "pipeline_status": "error", "errors": ["boom"]},
                          ["All Samples"])

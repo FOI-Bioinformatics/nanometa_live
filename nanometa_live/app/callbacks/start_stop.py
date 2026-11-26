@@ -194,19 +194,14 @@ def register_start_stop(app, backend_manager):
         # running=False and the banner reverts. Showing optimism on
         # click and recovering on poll beats 30 seconds of dead air.
         if success:
-            optimistic_status = dict(status or {})
-            optimistic_status.update({
-                "running": True,
-                "starting": True,
-                # ISO-8601, matching BackendManager.start (which writes
-                # datetime.now().isoformat()). Every reader parses this with
-                # datetime.fromisoformat / Date.parse -- _format_time_elapsed,
-                # toggle_waiting_banner, and the clientside elapsed-time
-                # callback -- so a float epoch made all three fail closed and
-                # blanked the elapsed-time display until the next status poll.
-                "start_time": datetime.now().isoformat(),
-                "pipeline_status": "starting",
-            })
+            # The same dictionary get_status() reports while the launch is in
+            # flight, so the previous run's stop record, errors and failure
+            # counts do not ride along into the new run's first seconds
+            # (after Continue the banner otherwise read "run stopped ...
+            # counts are partial" beside a RUNNING header, 2026-11-26).
+            # start_time is ISO-8601, as every reader parses it.
+            optimistic_status = BackendManager.launch_in_flight_status(
+                status, datetime.now().isoformat())
         else:
             optimistic_status = no_update
 
@@ -408,15 +403,8 @@ def register_start_stop(app, backend_manager):
             # for the rationale. Without this the verdict banner sits
             # at STANDBY for up to one polling tick after the operator
             # picks Archive or Continue from the collision modal.
-            optimistic_status = dict(status or {})
-            optimistic_status.update({
-                "running": True,
-                "starting": True,
-                # ISO-8601 -- see start_or_prompt_stop for why a float epoch
-                # is wrong here.
-                "start_time": datetime.now().isoformat(),
-                "pipeline_status": "starting",
-            })
+            optimistic_status = BackendManager.launch_in_flight_status(
+                status, datetime.now().isoformat())
         else:
             updated_config = no_update
             optimistic_status = no_update

@@ -12,7 +12,7 @@ every finding left as minor is listed in
 The checks that could be run on one laptop passed, with five findings. One of
 them was made worse by this branch and is fixed on it (F1). One is addressed
 on the branch but the fix was not seen in a live run (F3). Three were present
-before this branch and are reported, not fixed (F2, F4, F5). A whole-branch
+before this branch; they were fixed on `dev` after the merge (F2, F4, F5). A whole-branch
 review followed; what it changed and what it left as release gates is in the
 last two sections.
 
@@ -173,8 +173,8 @@ cleared, so the page, the hub and the API agree. Tests:
 `tests/test_backend_start_transition_status.py`. Seen live in the real-time
 run above (API `starting` at 3.4 s, no fallback in the header).
 
-**F2. With several tabs open, only one banner shows that a run has ended. Not
-fixed; present before this branch.** `_VERDICT_LAST_RUN_STATE` in
+**F2. With several tabs open, only one banner shows that a run has ended.
+Present before this branch; fixed on `dev` afterwards (see "Banner fixes").** `_VERDICT_LAST_RUN_STATE` in
 `nanometa_live/app/tabs/dashboard_tab.py` is one value for the whole process.
 The first tab whose tick follows a run-state change re-renders its banner and
 updates the value; every other tab's tick is then judged redundant. In the
@@ -197,7 +197,8 @@ changes, so the next tick follows at once. Unit tests cover it
 and no run was made after it.
 
 **F4. After Start or Continue the banner keeps the previous run's wording for
-up to one interval tick. Not fixed; present before this branch.** The banner
+up to one interval tick. Present before this branch; fixed on `dev`
+afterwards (see "Banner fixes").** The banner
 callback takes the run status as State, so the optimistic write does not
 re-render it. After Continue the banner read STOPPED, with "counts are
 partial", for 12.8 s while the header read RUNNING. After a run ends the same
@@ -205,7 +206,8 @@ mechanism leaves the badge on ACTIVE until the next idle tick (61 s in the
 single-tab batch run), where the header says Complete within a second.
 
 **F5. While a run is active, an unreadable report reads as SCREENING IN
-PROGRESS. Not fixed; present before this branch.** Found by the review of the
+PROGRESS. Present before this branch; fixed on `dev` afterwards (see "Banner
+fixes").** Found by the review of the
 fix wave with a loader made to raise during a running run.
 `safe_load_kraken_data` turns the exception into an empty frame, so the check
 for "the run has produced nothing yet" answers yes and the starting state
@@ -249,10 +251,35 @@ a shared fixture that re-dated every dataset file once per worker, moving
 modification times between another worker's two hub ticks; the hub was right
 to publish. The fixture now backdates only files younger than 5 s.
 
+## Banner fixes (F2, F4, F5), on `dev` after the merge
+
+Made the same night on `dev`, test first, and checked in two live runs with
+three tabs open (the 256 kB test database; readiness met through the
+interface).
+
+- F2 and F4: each tab now writes the run state of its own backend status to a
+  `run-state` Store, only when it changes, and the banner and the status cache
+  take that Store as an Input. The two module-level memos are gone. The status
+  written on the Start click is the same dictionary the backend reports during
+  a launch, so the previous run's stop record no longer rides along.
+- F5: `gather_verdict` reads the results in the starting state as well, and a
+  failed read outranks the starting state in `select_verdict`.
+
+| Reading, three tabs | Before | After |
+|---|---|---|
+| Run ends: banner badge COMPLETE after the header says Complete | 58 s and 61 s in one tab, not at all in the others (4 minutes watched) | 0.5 s to 1.5 s in all three |
+| Stop: badge STOPPED after the confirmation | 5.3 s (one tab) | 4.8 s to 4.9 s in all three |
+| Continue: badge ACTIVE after the click | 12.8 s (one tab) | 1.1 s to 3.0 s in all three |
+| Continue: "run stopped ... counts are partial" shown beside ACTIVE | not looked for | not shown in any tab |
+| Continue: header falls back from RUNNING | no | no |
+
+F5 was not provoked live (it needs a report that cannot be read during a
+run); it is covered by unit tests on the selector, the banner path and the
+API path. The suite after the change: 5427 passed, 120 skipped in the
+`nf-core` environment.
+
 ## Release gates for 0.21.0 that remain open
 
-- F5, on `dev`: the starting check should tell an empty result from a failed
-  read.
 
 - Ctrl-C with a browser tab open waits the 5 s grace period (5.4 s to 6.9 s
   here against 0.5 s with no tab) and prints a `CancelledError` traceback.
@@ -263,9 +290,6 @@ to publish. The fixture now backdates only files younger than 5 s.
   samples, 60 batches); the hub makes that call every 2 s during a run, and
   each stream event makes every tab make it once more. Two barcodes were
   measured here.
-- F2 and F4, proposed as one change on `dev`: a run-state Store written only
-  when the run state changes, taken as an Input by the banner and the status
-  cache.
 - One start and Ctrl-C from a pip installation: `requirements.txt` installs
   plain uvicorn (h11, asyncio loop), and every live check here ran with uvloop
   and httptools.

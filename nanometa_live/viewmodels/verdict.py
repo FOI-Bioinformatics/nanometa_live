@@ -164,10 +164,13 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
     # "zero reads" -- the verdict keeps its previous behaviour then.
     total_reads: Optional[int] = None
     highest_alert_threshold: Optional[int] = None
-    # Only touch disk when there is a configured, ready results directory
-    # and we are not already short-circuiting on "starting" -- mirrors the
-    # original control flow so no Kraken load runs in those states.
-    if has_config and not overall_status_starting and main_dir_available:
+    # Only touch disk when there is a configured, ready results directory.
+    # The load also runs while the run is "starting": that state claims a
+    # read of the results gave zero reads, and the status cache that reports
+    # it turns a failed read into an empty frame. Reading here is what tells
+    # an unreadable report from an empty one (it used to be skipped, and an
+    # unreadable report was shown as SCREENING IN PROGRESS).
+    if has_config and main_dir_available:
         try:
             kraken_df = load_kraken_data(main_dir, "All Samples")
             if not kraken_df.empty:

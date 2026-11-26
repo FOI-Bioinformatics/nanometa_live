@@ -157,6 +157,20 @@ def interval_tick_is_redundant(ctx, callback_id: str, fingerprint) -> bool:
     )
 
 
+def triggered_by(ctx, component_id: str) -> bool:
+    """True when ``component_id`` is among the inputs that fired the callback.
+
+    ``ctx.triggered_id`` names one trigger. When an interval tick and a Store
+    written further down the same chain fire a callback together, that one
+    may be the interval, and a gate keyed on it alone would call the
+    invocation a redundant tick. This looks at all of them.
+    """
+    prop_ids = getattr(ctx, "triggered_prop_ids", None)
+    if isinstance(prop_ids, dict):
+        return component_id in prop_ids.values()
+    return getattr(ctx, "triggered_id", None) == component_id
+
+
 def interval_tick_is_redundant_store(ctx, rendered_fp, fingerprint) -> bool:
     """Cross-process variant of :func:`interval_tick_is_redundant`.
 

@@ -1505,13 +1505,43 @@ State and normally short-circuits a redundant tick via
 `interval_tick_is_redundant`. A run that errors without writing to the watched
 data subdirs does not change the fingerprint, so without a bypass the cache
 never re-ran `run_status_for_alerts` with the error state and the alert panel's
-error/completion branch saw a healthy run. A module `_ALERTS_LAST_RUN_STATE`
-tracks the last rendered run state and skips the short-circuit when it changed
-(ACTIVE / ERROR / COMPLETE / STOPPED / STANDBY), mirroring the verdict banner's
-`_VERDICT_LAST_RUN_STATE`. Keep `backend-status` a State, not an Input, so its
-per-tick churn does not defeat the redundant-interval debounce. Regression-
-covered in
+error/completion branch saw a healthy run. A change of run state (ACTIVE /
+ERROR / COMPLETE / STOPPED / STANDBY) skips the short-circuit, for this
+callback and for the verdict banner. Keep `backend-status` a State, not an
+Input, so its per-tick churn does not defeat the redundant-interval debounce.
+Regression-covered in
 `tests/test_dashboard_tab_callbacks.py::TestStatusCacheRecomputesOnRunStateChange`.
+
+**The run-state change reaches each tab through its own `run-state` Store
+(2026-11-26; do not regress).** `derive_run_state` (`app/callbacks/status.py`)
+writes `live_run_state(backend-status)` to the Store only when it changes, and
+the verdict banner and the status cache take the Store as an Input. Until then
+two module dictionaries (`_VERDICT_LAST_RUN_STATE`, `_ALERTS_LAST_RUN_STATE`)
+held "the run state last rendered" as one value for the whole process: the
+first tab to tick after a run ended consumed the bypass and every other tab's
+tick was judged redundant, so with three tabs open two banners still read
+ACTIVE with a stopped clock four minutes after the run ended. The same change
+makes the banner follow a Start, a Continue, a Stop and a completion at once;
+before it, the banner waited for the next interval tick (12.8 s of "STOPPED
+... counts are partial" beside a RUNNING header after Continue, and 61 s of
+ACTIVE after a run ended under the idle cadence). Three rules:
+
+- Never keep "what was last rendered" in a module variable. A Dash process
+  serves every tab; per-tab memory is a `dcc.Store` or a component property.
+- The gates test `triggered_by(ctx, "run-state")` (`app/utils/debounce.py`),
+  which looks at every trigger. `ctx.triggered_id` names one, and when the
+  interval tick and the Store it caused fire a callback together that one can
+  be the interval.
+- The banner passes `overall_status_starting` only while `backend-status` is
+  running. The status cache is a State and may be one render behind; at the
+  moment a run ends it still describes the run that was starting.
+
+The status the Start click writes to the page is
+`BackendManager.launch_in_flight_status(...)`, the same dictionary
+`get_status()` reports during a start transition, so the previous run's stop
+record, errors and failure counts are cleared in both. Pinned in
+`tests/test_banner_run_state_findings.py` and
+`tests/test_banner_completion_lag.py`.
 
 **A verdict must never claim a result it did not earn.** Three of the defects
 found in the 2026-07 campaign were one defect: the system rendering "we did not
@@ -1634,7 +1664,15 @@ and renders via `_make_banner_content` / `_verdict_banner_style`. The precedence
 is fixed: no-config → starting → data-driven → running-no-data → standby; note
 a results dir that was never created yields STANDBY even while the pipeline
 runs, and one that existed and is gone yields RESULTS UNAVAILABLE ahead of
-the starting state (2026-11-26). Every branch
+the starting state (2026-11-26). A read that failed also outranks the starting
+state: "starting" claims that a read of the results gave zero reads, the
+status cache that reports it turns a failed read into an empty frame
+(`safe_load_kraken_data`), and `gather_verdict` used to skip its own load in
+that state, so an unreadable report during a run was shown as SCREENING IN
+PROGRESS. `gather_verdict` now loads in the starting state too and
+`_starting_applies` sends a failed load to the no-data tail, which reports
+RESULTS UNREADABLE after a lost directory and a pipeline error
+(`tests/test_verdict_selector.py::TestStartingNeedsAReadableResult`). Every branch
 is unit-tested in `tests/test_verdict_selector.py`; keep new states in the pure
 function so they stay testable without a running app. This mirrors the broader
 `*_tab.py` → `*_helpers.py` split (pure logic in helpers, thin callback wiring

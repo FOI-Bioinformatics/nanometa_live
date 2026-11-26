@@ -115,7 +115,7 @@ def _run_verdict_banner(
         return_value=False,
     ):
         outputs = callback_fn(
-            fingerprint, None, 0,
+            fingerprint, None, 0, None,
             config, status, overall_status or {"status": "ok"},
             {"results": []},
             available_samples,

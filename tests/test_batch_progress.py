@@ -289,7 +289,7 @@ class TestVerdictSubtitleNamesProgress:
             return_value=False,
         ):
             outputs = callback_fn(
-                "fp1", None, 0,
+                "fp1", None, 0, None,
                 config, status, {"status": "ok"}, {"results": []},
                 ["All Samples", "barcode01", "barcode02"],
             )

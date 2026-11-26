@@ -10,9 +10,12 @@ quiet when ``running`` turns False: nothing re-renders the banner even
 though its run-state text is now wrong. A green ACTIVE chip on a finished
 run misstates the run for minutes.
 
-The gate now also bypasses when the run-state (ACTIVE/COMPLETE/STANDBY)
-differs from what the banner last rendered, so a status flip re-renders on
-the next interval tick regardless of the fingerprint.
+The gate bypasses when the run state changes, regardless of the fingerprint.
+The change arrives through the run-state Store, which each browser tab writes
+for itself when its backend-status changes run state. Until 2026-11-26 a
+module-level memo of "the run state last rendered" did this; it was one value
+for the whole process, so with several tabs only the first to tick re-rendered
+(see tests/test_banner_run_state_findings.py).
 """
 
 from contextlib import contextmanager
@@ -32,11 +35,15 @@ FP = {"fp": "quiet", "ts": 1.0}
 
 
 @contextmanager
-def _ctx(triggered_id):
+def _ctx(*triggered_ids):
+    """A callback context fired by the given component ids, first one first."""
     import nanometa_live.app.tabs.dashboard_tab as dt
 
-    with patch.object(dt, "ctx", MagicMock(triggered_id=triggered_id,
-                                           triggered=[{"value": 1}])):
+    prop = {"update-interval": "n_intervals"}
+    prop_ids = {f"{i}.{prop.get(i, 'data')}": i for i in triggered_ids}
+    with patch.object(dt, "ctx", MagicMock(triggered_id=triggered_ids[0],
+                                           triggered=[{"value": 1}],
+                                           triggered_prop_ids=prop_ids)):
         yield
 
 
@@ -45,7 +52,6 @@ def banner_fn():
     import nanometa_live.app.tabs.dashboard_tab as dt
 
     reset_debounce()
-    dt._VERDICT_LAST_RUN_STATE.clear()
     app = Dash(__name__)
     dt.register_dashboard_callbacks(app)
     return get_callback_fn(app, "dashboard-verdict-banner",
@@ -53,7 +59,8 @@ def banner_fn():
 
 
 def _call(fn, status):
-    return fn(FP, None, 7, {"analysis_name": "x"}, status, None, None, None)
+    return fn(FP, None, 7, None, {"analysis_name": "x"}, status, None, None,
+              None)
 
 
 class TestCompletionFlip:
@@ -65,9 +72,10 @@ class TestCompletionFlip:
         assert out[3] == "ACTIVE"
 
         # The run finishes; the fingerprint has NOT changed (session-end
-        # files landed before the status poll flipped). The next interval
-        # tick must re-render and show COMPLETE, not PreventUpdate.
-        with _ctx("update-interval"):
+        # files landed before the status poll flipped). The tick that brings
+        # the new status also changes the run-state Store, and the banner
+        # must re-render and show COMPLETE, not PreventUpdate.
+        with _ctx("update-interval", "run-state"):
             out = _call(banner_fn, {"running": False, "completed": True})
         assert out[3] == "COMPLETE", (
             "the banner told the operator the run was ACTIVE for over two "
