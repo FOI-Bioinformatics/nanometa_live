@@ -1,0 +1,216 @@
+# API and push stream (Phase 1): verification, 2026-11-26
+
+Verification of the work planned in
+`docs/superpowers/plans/2026-11-26-react-migration-phase1-api-and-push.md`
+(Task 11), on the local branch `feat/api-and-push`. The branch has not been
+pushed, so no CI run exists for it.
+
+## Outcome
+
+The checks that could be run on one laptop passed, with four findings. One of
+them was made worse by this branch and is fixed on it (F1). Three are reported
+and not fixed (F2 to F4); two of those were present before this branch.
+
+Part of the plan was not carried out. The external volume holding the 8 GB
+Kraken2 database was detached during the session and the laptop was on
+battery, so the comparison run under the old server, the two-hour soak and
+the air-gapped install were not done, and the real-time run used a 256 kB
+test database in which no watched organism can be detected. The section
+"Not shown" lists each gap.
+
+## Conditions
+
+- Machine: MacBook, Apple M3 Pro, 11 CPUs, 18 GB, macOS 26.2, on battery.
+- Python 3.13 in the conda environment `nanometa-spike` (dash 4.1.0, fastapi
+  0.165.0, uvicorn 0.54.0 with uvloop and httptools, a2wsgi 1.10.10).
+- Browser: Chromium driven through Playwright.
+- Pipeline: nanometanf from a local checkout, Nextflow 26.04.6, conda profile.
+- Input: two barcodes of the Bioshield demonstration data (66 files, 35 MB).
+- Commits: the batch run and its latency sample on `ee55df6`; everything
+  after the fix on `579c837`.
+
+Every number below is one reading, or one sample, on that machine. None is a
+guarantee.
+
+## Test suite
+
+| Environment | Commit | Result |
+|---|---|---|
+| `nanometa-spike`, Python 3.13 | `ee55df6` | 5366 passed, 126 skipped; coverage 80% (floor 76) |
+| `nanometa-spike`, Python 3.13 | `579c837` | 5377 passed, 126 skipped |
+| `nf-core`, Python 3.13, without fastapi, uvicorn and a2wsgi | `ee55df6` | 5326 passed, 120 skipped, 3 failed, 13 errors |
+
+Coverage of the new modules on `ee55df6`: `api/app.py` 93%, `api/events.py`
+94%, `api/hub.py` 91%, `api/server.py` 81%, `api/session.py` 100%,
+`viewmodels/run.py` 100%, `viewmodels/samples.py` 100%,
+`viewmodels/verdict.py` 95%.
+
+The third row shows what an environment that predates this branch gives. The
+app itself starts there on the old server with one warning. The 16 failures
+and errors are all in `tests/test_api_*`, `tests/test_server_composition.py`,
+`tests/test_nanometa_live.py` and `tests/test_app_entry_config.py`, which
+import or patch `nanometa_live.api.server`. The packages are requirements
+(`requirements.txt`, `nanometa_live_env.yml`), so this is the expected result
+of a stale environment and not a defect, but a developer who updates the code
+and not the environment will see it.
+
+The packages were not installed into the `nanometa` and `nf-core`
+environments. A dry run of `pip install` shows that the `nf-core`
+environment would also move pydantic from 2.11.4 to 2.14.4, which nf-core/tools
+uses; that is left to the owner of the environment.
+
+## Batch run on the new server (`ee55df6`)
+
+Two barcodes, batch mode, the 8 GB database on the external volume, three
+browser tabs. The volume was detached during the run: 13 of 52 tasks failed
+(`KRAKEN2_INCREMENTAL_CLASSIFIER`, "unable to find bioshield26.1_8G"), and one
+of twelve chunks produced a report. The app reported this as it should: the
+header named the failed tasks, the run ended as Complete with them listed, and
+`GET /api/v1/samples` marked `barcode06` as having no output.
+
+| Reading | Value |
+|---|---|
+| Start click to header RUNNING | 0.76 s |
+| Header fell back to STANDBY | at 4.47 s, until 13.94 s (finding F1) |
+| First report on disk to banner change | 6.8 s from the first copy under `reports/`, 5.1 s from the `batch_reports/` copy, 3.1 s from the sample-prefixed copy |
+| Run end: header Complete, API COMPLETE | within one 5 s poll of each other |
+| Ctrl-C after the run, no tab attached | exit after 0.5 s |
+
+`/_dash-update-component` during the run, three tabs, 6012 requests:
+
+| | mean | median | p90 | p95 | p99 |
+|---|---|---|---|---|---|
+| request start to response end (ms) | 2.89 | 1.4 | 3.8 | 8.2 | 33.1 |
+| whole request as the browser saw it (ms) | 3.62 | 1.7 | 4.3 | 9.4 | 46.1 |
+
+The matching run under the old server was not made (no database), so these
+have no counterpart yet.
+
+## Page-load latency, both servers (`579c837`)
+
+Visualization mode on the results of a completed run, one tab, 54 page loads
+under the new server and 52 under the old one, the same script for both. This is the spike's method (check A6)
+with about twelve times its sample.
+
+| Server | requests | mean | median | p90 | p95 | p99 |
+|---|---|---|---|---|---|---|
+| uvicorn with a2wsgi, 32 workers | 5033 | 4.04 | 1.3 | 6.6 | 9.0 | 82.0 |
+| Werkzeug | 5023 | 3.39 | 1.5 | 5.3 | 8.1 | 83.4 |
+
+Whole-request times in milliseconds, as the browser saw them. The p95 under
+the new server is 11% above the old one, inside the 20% criterion the plan
+set, so the runs at 16 and 64 workers were not made. The mean is 19% higher
+and the p90 25% higher; the median is lower and the p99 equal. The two
+samples were taken one after the other on a laptop on battery while another
+process was reading the repository, so differences of a millisecond should
+not be read closely.
+
+## Start, Stop and Continue in real time (`579c837`)
+
+Real-time mode, the 256 kB test database from the nanometanf fixtures,
+nanorunner replaying one file every 5 s, a watchlist of two organisms, one
+tab. Readiness was met through the interface (database index, mappings); no
+override was used. The verdict stayed ALL CLEAR throughout because the test
+database holds neither organism, so this run shows that the three surfaces
+agree and says nothing about a detection.
+
+| Step | Header | Banner | `GET /api/v1/run/status` and `/verdict` |
+|---|---|---|---|
+| Start | RUNNING at 0.86 s, no fallback | SCREENING at 2.4 s | STANDBY until 3.4 s, then ACTIVE with `starting`, running at 5.3 s |
+| Results arriving (11 updates compared) | | same title and read count as the API each time, from 0.3 s before to 1.9 s after it | |
+| Stop (confirmed) | Stopped at 4.8 s | STOPPED with "run stopped before its input was exhausted (operator) - counts are partial" at 5.3 s | STOPPED with the same clause at 3.9 s |
+| Start, then Continue | RUNNING at 0.9 s, no fallback | still STOPPED until 12.8 s (finding F4) | still STOPPED until 7.6 s (finding F3) |
+| After Continue | | read count went on from 5,591 to 10,164 and upward | same |
+| Ctrl-C during the continued run | server exit after 6.9 s, no Nextflow process left, `.nanometa.run.json` records `stopped` / `operator` | | |
+
+A batch run on the same database (a Start check) gave: API ALL CLEAR at
+33.9 s and banner at 35.5 s; header Complete at 51.7 s and API COMPLETE at
+52.0 s; banner and API agreed on title and subtitle at the end (ALL CLEAR,
+28,583 reads); Ctrl-C with one tab attached exited after 5.4 s.
+
+## The shared stream (`76cedbb`, from the Task 9 check)
+
+Seven tabs held one Web Lock and one stream; `/api/v1/health` answered in
+2 ms meanwhile. A report touched on disk reached a tab that did not hold the
+stream 7.3 s later in visualization mode (hub idle tick 10 s, Dash idle
+interval 60 s). After the holding tab was closed another tab took the lock,
+and a second touch arrived 8.8 s later. Under `NANOMETA_SERVER=werkzeug` the
+page made one request to `/api/v1/events`, received the Dash index page,
+logged one console error and did not retry.
+
+## Environment file
+
+`mamba env create --dry-run -f nanometa_live_env.yml` resolves for osx-arm64
+and for linux-64 (with the glibc virtual package set to 2.28). Both solves
+give fastapi 0.165.0, uvicorn 0.54.0 with uvloop and httptools, a2wsgi
+1.10.10, pydantic 2.14.4 and starlette 1.10.0. Both also give Python 3.14.10
+and Nextflow 26.10.7, since the file sets only lower bounds; the suite has
+been run on Python 3.13 here and on 3.11 and 3.12 in CI, not on 3.14.
+
+## Findings
+
+**F1. The header fell back to STANDBY during a launch. Fixed (`3a03ba5`,
+`579c837`).** The Start click writes an optimistic running status to the
+page, and the launch runs in a thread. `BackendManager.get_status()` did not
+report the launch in flight, so the next status refresh replaced the
+optimistic status with a not-running one until the launch finished (4.5 s to
+13.9 s in the batch run above). The refresh used to come 10 s after the
+click; with the event stream it comes within a few seconds, which is how this
+branch made an existing gap visible. `get_status()` now reports a start in
+flight (`running`, `starting`, `pipeline_status: "starting"`, a fixed
+`start_time`) on the returned copy, with the previous run's end record
+cleared, so the page, the hub and the API agree. Tests:
+`tests/test_backend_start_transition_status.py`. Seen live in the real-time
+run above (API `starting` at 3.4 s, no fallback in the header).
+
+**F2. With several tabs open, only one banner shows that a run has ended. Not
+fixed; present before this branch.** `_VERDICT_LAST_RUN_STATE` in
+`nanometa_live/app/tabs/dashboard_tab.py` is one value for the whole process.
+The first tab whose tick follows a run-state change re-renders its banner and
+updates the value; every other tab's tick is then judged redundant. In the
+batch run, one of three tabs showed COMPLETE 58 s after the run ended and the
+other two still showed ACTIVE with a stopped clock four minutes later. The
+header was correct in all three. `_ALERTS_LAST_RUN_STATE` has the same shape.
+A per-tab comparison (the run state against what this tab's own badge shows)
+would remove it.
+
+**F3. The API and the stream report a Start up to one idle tick late. Not
+fixed.** The hub ticks every 10 s while nothing runs, and
+`GET /api/v1/run/status` answers from the hub's last tick. After a Start the
+API said STANDBY for 3.4 s to 7.6 s while the header, which is written
+optimistically, said RUNNING. No operator sees this in 0.21.0, since nothing
+reads the API yet, but the React client of Phase 2 will, and the programme's
+target is three seconds. Reading the run status on a short fixed interval
+whatever the run state (it is a dictionary copy), or waking the hub when a
+start or stop is requested, would close it.
+
+**F4. After Start or Continue the banner keeps the previous run's wording for
+up to one interval tick. Not fixed; present before this branch.** The banner
+callback takes the run status as State, so the optimistic write does not
+re-render it. After Continue the banner read STOPPED, with "counts are
+partial", for 12.8 s while the header read RUNNING. After a run ends the same
+mechanism leaves the badge on ACTIVE until the next idle tick (61 s in the
+single-tab batch run), where the header says Complete within a second.
+
+Two smaller observations. One request took 4.4 s just after the batch run
+ended; its cause was not looked for. On Ctrl-C with a stream open uvicorn
+prints a `CancelledError` traceback before the exit, which is correct but
+reads like a failure.
+
+## Not shown
+
+- A run under the old server for comparison with the batch readings above
+  (Start timing, report-to-banner time, latency during a run).
+- The 20% criterion on p95 during a run, and `NANOMETA_WSGI_WORKERS` at 16 and
+  64. Only 32 workers were run.
+- A detection: the real-time run could only read ALL CLEAR.
+- The two-hour soak (open files and threads at start and end).
+- An install from a local channel copy on the air-gapped rig, and the app
+  booting there.
+- Browsers other than Chromium.
+- CI on Python 3.11 and 3.12 (`tests`, `per-poll-cost`, `bundle-deploy`): the
+  branch is local.
+- The fix for F1 on a launch as slow as the one that showed the defect: the
+  launches after the fix took under 6 s. The unit tests cover the in-flight
+  state.
+- More than three tabs during a run, and more than two barcodes.
