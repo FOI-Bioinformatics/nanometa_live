@@ -102,8 +102,10 @@ def _lenient_run_status(status: dict) -> RunStatus:
             {k: v for k, v in data.items() if k not in bad})
 
 
-def create_api(backend_manager, session: ActiveSession, hub: StateHub) -> FastAPI:
-    app = FastAPI(title="Nanometa Live", version=nanometa_live.__version__)
+def create_api(backend_manager, session: ActiveSession, hub: StateHub,
+               *, lifespan=None) -> FastAPI:
+    app = FastAPI(title="Nanometa Live", version=nanometa_live.__version__,
+                  lifespan=lifespan)
     app.state.backend_manager = backend_manager
     app.state.session = session
     app.state.hub = hub

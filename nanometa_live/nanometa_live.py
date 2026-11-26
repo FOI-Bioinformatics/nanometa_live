@@ -268,7 +268,8 @@ def main():
     # Start the Dash server
     logging.info(f"Starting Nanometa Live v{__version__} server on port {port}")
     from nanometa_live.app.__main__ import _run_server
-    _run_server(app, host=args.host, port=port, debug=args.debug)
+    _run_server(app, host=args.host, port=port, debug=args.debug,
+                backend_manager=backend_manager, config=config)
 
 
 if __name__ == "__main__":

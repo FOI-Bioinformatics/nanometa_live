@@ -68,6 +68,11 @@ def captured_config(monkeypatch):
 
     monkeypatch.setattr(app_main, "create_app", fake_create_app)
     monkeypatch.setattr(app_main, "BackendManager", lambda *a, **kw: object())
+    # The default server path calls nanometa_live.api.server.serve; stub it so
+    # nothing starts or binds a port. Which server runs is tested in
+    # test_server_composition.
+    monkeypatch.setattr("nanometa_live.api.server.serve", lambda *a, **kw: None)
+    monkeypatch.setattr(app_main, "_port_is_free", lambda *a, **kw: None)
     return seen
 
 

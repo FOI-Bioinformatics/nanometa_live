@@ -1,0 +1,174 @@
+"""The FastAPI server that serves the API and mounts the Dash app.
+
+Covers ``nanometa_live.api.server`` and the server choice in
+``nanometa_live.app.__main__._run_server``. No test binds a socket on a
+non-loopback address.
+"""
+
+import errno
+import socket
+import threading
+
+import pytest
+from unittest.mock import MagicMock, patch
+from fastapi.testclient import TestClient
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def _clear_active_session():
+    """build_asgi_app registers a module-level session; never leak it."""
+    yield
+    from nanometa_live.api.session import set_active_session
+    set_active_session(None)
+
+
+def _hub_threads():
+    return [t for t in threading.enumerate()
+            if t.name == "nanometa-state-hub" and t.is_alive()]
+
+
+def _dash(tmp_path, sample_config):
+    from nanometa_live.app.app import create_app
+    backend = MagicMock()
+    backend.get_status.return_value = {}
+    backend.config = None
+    return create_app(sample_config, str(tmp_path), backend), backend
+
+
+def test_api_and_dash_answer_from_one_app(tmp_path, sample_config, test_datasets):
+    from nanometa_live.api.server import build_asgi_app
+    dash_app, backend = _dash(tmp_path, sample_config)
+    with TestClient(build_asgi_app(dash_app, backend, sample_config)) as client:
+        assert client.get("/api/v1/health").status_code == 200
+        page = client.get("/")
+        assert page.status_code == 200 and "_dash-config" in page.text
+        assert client.get("/_dash-layout").status_code == 200
+        assert client.get("/api/v1/verdict").status_code == 200
+
+
+def test_lifespan_starts_and_stops_the_hub(tmp_path, sample_config, test_datasets):
+    from nanometa_live.api.server import build_asgi_app
+    dash_app, backend = _dash(tmp_path, sample_config)
+    before = len(_hub_threads())
+    asgi = build_asgi_app(dash_app, backend, sample_config)
+    assert len(_hub_threads()) == before  # not started at construction
+    with TestClient(asgi):
+        assert len(_hub_threads()) == before + 1
+    assert len(_hub_threads()) == before
+
+
+def test_session_is_registered(tmp_path, sample_config, test_datasets):
+    from nanometa_live.api.server import build_asgi_app
+    from nanometa_live.api.session import get_active_session, set_active_session
+    dash_app, backend = _dash(tmp_path, sample_config)
+    try:
+        build_asgi_app(dash_app, backend, sample_config)
+        assert get_active_session().results_dir() == sample_config["main_dir"]
+    finally:
+        set_active_session(None)
+
+
+@pytest.mark.parametrize("debug,env,expected", [
+    (True, {}, True),
+    (False, {"NANOMETA_SERVER": "werkzeug"}, True),
+    (False, {"NANOMETA_SERVER": "uvicorn"}, False),
+    (False, {}, False),
+])
+def test_use_legacy_server(debug, env, expected):
+    from nanometa_live.api.server import use_legacy_server
+    assert use_legacy_server(debug, env) is expected
+
+
+def test_serve_sets_a_shutdown_grace_period(tmp_path, sample_config, test_datasets):
+    # Spike check C6: without it an open event stream keeps the process
+    # alive after Ctrl-C and the pipeline is never stopped.
+    from nanometa_live.api import server
+    from nanometa_live.api.session import set_active_session
+    dash_app, backend = _dash(tmp_path, sample_config)
+    try:
+        with patch.object(server.uvicorn, "run") as run:
+            server.serve(dash_app, host="127.0.0.1", port=8050,
+                         backend_manager=backend, config=sample_config)
+    finally:
+        set_active_session(None)
+    assert run.call_args.kwargs["timeout_graceful_shutdown"] == 5
+
+
+def test_fallback_runs_the_old_server(monkeypatch):
+    from nanometa_live.app import __main__ as entry
+    monkeypatch.setenv("NANOMETA_SERVER", "werkzeug")
+    app = MagicMock()
+    with patch("nanometa_live.api.server.serve") as serve:
+        entry._run_server(app, host="127.0.0.1", port=8050, debug=False,
+                          backend_manager=MagicMock(), config={})
+    app.run.assert_called_once()
+    serve.assert_not_called()
+
+
+def test_default_runs_the_new_server(monkeypatch):
+    from nanometa_live.app import __main__ as entry
+    monkeypatch.delenv("NANOMETA_SERVER", raising=False)
+    app = MagicMock()
+    with patch("nanometa_live.api.server.serve") as serve, \
+         patch.object(entry, "_port_is_free", return_value=None):
+        entry._run_server(app, host="127.0.0.1", port=8050, debug=False,
+                          backend_manager=MagicMock(), config={})
+    serve.assert_called_once()
+    app.run.assert_not_called()
+
+
+def test_exposure_warning_is_printed_on_the_new_server_path(monkeypatch, capsys):
+    from nanometa_live.app import __main__ as entry
+    from nanometa_live.app.utils.network_posture import exposure_warning
+    monkeypatch.delenv("NANOMETA_SERVER", raising=False)
+    seen_before_serve = []
+
+    def fake_serve(*args, **kwargs):
+        seen_before_serve.append(capsys.readouterr().err)
+
+    with patch("nanometa_live.api.server.serve", side_effect=fake_serve), \
+         patch.object(entry, "_port_is_free", return_value=None):
+        entry._run_server(MagicMock(), host="0.0.0.0", port=8050, debug=False,
+                          backend_manager=MagicMock(), config={})
+    assert len(seen_before_serve) == 1
+    assert exposure_warning("0.0.0.0") in seen_before_serve[0]
+
+
+def test_port_is_free_raises_when_the_port_is_taken():
+    from nanometa_live.app import __main__ as entry
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen(1)
+        port = taken.getsockname()[1]
+        with pytest.raises(OSError) as excinfo:
+            entry._port_is_free("127.0.0.1", port)
+    assert excinfo.value.errno == errno.EADDRINUSE
+
+
+def test_busy_port_on_the_new_server_path_gives_the_port_message(monkeypatch, capsys):
+    from nanometa_live.app import __main__ as entry
+    monkeypatch.delenv("NANOMETA_SERVER", raising=False)
+    busy = OSError(errno.EADDRINUSE, "Address already in use")
+    with patch("nanometa_live.api.server.serve") as serve, \
+         patch.object(entry, "_port_is_free", side_effect=busy):
+        with pytest.raises(SystemExit):
+            entry._run_server(MagicMock(), host="127.0.0.1", port=8050,
+                              debug=False, backend_manager=MagicMock(), config={})
+    serve.assert_not_called()
+    assert "port 8050 is already in use" in capsys.readouterr().out
+
+
+def test_old_server_works_when_the_new_stack_cannot_be_imported(monkeypatch):
+    import sys
+    from nanometa_live.app import __main__ as entry
+    monkeypatch.setenv("NANOMETA_SERVER", "werkzeug")
+    # A None entry makes `import nanometa_live.api.server` raise ImportError.
+    monkeypatch.setitem(sys.modules, "nanometa_live.api.server", None)
+    with pytest.raises(ImportError):
+        import nanometa_live.api.server  # noqa: F401
+    app = MagicMock()
+    entry._run_server(app, host="127.0.0.1", port=8050, debug=False,
+                      backend_manager=MagicMock(), config={})
+    app.run.assert_called_once()

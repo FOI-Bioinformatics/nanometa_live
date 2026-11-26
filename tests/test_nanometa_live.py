@@ -2,7 +2,7 @@
 
 The CLI parsing, default-directory creation, and the main() startup wiring were
 previously at 0% coverage. These tests exercise them without starting a real
-server (create_app / app.run / BackendManager are mocked).
+server (create_app / app.run / api.server.serve / BackendManager are mocked).
 """
 
 import os
@@ -123,8 +123,11 @@ def mocked_main(tmp_path):
          mock.patch.object(entry, "set_data_dir_env"), \
          mock.patch.object(entry, "set_project_dir_env"), \
          mock.patch("nanometa_live.core.utils.rlimit.raise_fd_soft_limit", return_value=(0, 0)), \
-         mock.patch("signal.signal"):
+         mock.patch("signal.signal"), \
+         mock.patch("nanometa_live.app.__main__._port_is_free"), \
+         mock.patch("nanometa_live.api.server.serve") as serve:
         captured["fake_app"] = fake_app
+        captured["serve"] = serve
         yield captured
 
 
@@ -140,11 +143,30 @@ def test_main_starts_server_with_resolved_config(tmp_path, mocked_main):
     assert cfg["project_dir"]  # defaults to cwd, must be set
     # genome cache follows --data-dir when it was the legacy default
     assert cfg["genome_cache_dir"] == data_dir
-    # the server was started on the requested port
-    mocked_main["fake_app"].run.assert_called_once()
-    assert mocked_main["fake_app"].run.call_args.kwargs["port"] == 8123
+    # the server (uvicorn, by default) was started on the requested port,
+    # with the backend manager and the resolved config
+    serve = mocked_main["serve"]
+    serve.assert_called_once()
+    assert serve.call_args.args[0] is mocked_main["fake_app"]
+    assert serve.call_args.kwargs["host"] == "127.0.0.1"
+    assert serve.call_args.kwargs["port"] == 8123
+    assert serve.call_args.kwargs["backend_manager"] is mocked_main["backend_manager"]
+    assert serve.call_args.kwargs["config"] is cfg
+    mocked_main["fake_app"].run.assert_not_called()
     # default dirs were created under the chosen data_dir
     assert os.path.isdir(os.path.join(data_dir, "configs"))
+
+
+def test_main_uses_the_old_server_when_asked(tmp_path, mocked_main, monkeypatch):
+    monkeypatch.setenv("NANOMETA_SERVER", "werkzeug")
+    data_dir = str(tmp_path / "data")
+    with mock.patch("sys.argv", ["nanometa-live", "--data-dir", data_dir, "--port", "8123"]):
+        entry.main()
+    run = mocked_main["fake_app"].run
+    run.assert_called_once()
+    assert run.call_args.kwargs["host"] == "127.0.0.1"
+    assert run.call_args.kwargs["port"] == 8123
+    mocked_main["serve"].assert_not_called()
 
 
 def test_main_sets_results_dir_from_main_dir(tmp_path, mocked_main):

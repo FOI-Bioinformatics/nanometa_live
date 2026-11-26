@@ -181,11 +181,35 @@ def _run_visualization_mode(args) -> None:
     app = create_app(config, data_dir, backend_manager)
 
     # Start server
-    _run_server(app, host=args.host, port=args.port, debug=args.debug)
+    _run_server(app, host=args.host, port=args.port, debug=args.debug,
+                backend_manager=backend_manager, config=config)
 
 
-def _run_server(app, *, host: str, port: int, debug: bool) -> None:
-    """Run the Dash server, turning port-in-use into an actionable message.
+def _port_is_free(host: str, port: int) -> None:
+    """Bind and close a socket on (host, port); raise OSError if it is taken.
+
+    uvicorn reports a busy port by logging and exiting, so the check is made
+    before it starts, and the OSError reaches the same handler that turns
+    EADDRINUSE into the port-in-use message on the Werkzeug path.
+    """
+    import socket
+
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(family, socket.SOCK_STREAM) as sock:
+        # uvicorn and Werkzeug both set SO_REUSEADDR, so a port held only by
+        # TIME_WAIT connections of a previous instance is not reported busy.
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+
+
+def _run_server(app, *, host: str, port: int, debug: bool,
+                backend_manager=None, config=None) -> None:
+    """Run the server, turning port-in-use into an actionable message.
+
+    By default uvicorn serves the API under /api/v1 and the Dash app
+    (``nanometa_live.api.server.serve``). The Werkzeug server, which serves
+    the Dash app alone, is used with ``--debug``, with
+    ``NANOMETA_SERVER=werkzeug``, or when no backend manager is given.
 
     A second GUI instance on the same port used to die with a raw OSError
     traceback (round 3); errno EADDRINUSE now names the port and the fix.
@@ -195,14 +219,27 @@ def _run_server(app, *, host: str, port: int, debug: bool) -> None:
     import logging
     import sys
 
+    # server_choice imports nothing heavy, so the Werkzeug fallback works
+    # even when the API stack (fastapi, uvicorn, a2wsgi) cannot be imported.
+    from nanometa_live.api.server_choice import use_legacy_server
     from nanometa_live.app.utils.network_posture import exposure_warning
 
     warning = exposure_warning(host)
     if warning:
         logging.warning(warning)
         print(f"WARNING: {warning}", file=sys.stderr)
+    legacy = backend_manager is None or use_legacy_server(debug)
     try:
-        app.run(host=host, port=port, debug=debug, threaded=True)
+        if legacy:
+            logging.info(
+                "Serving the Dash app with Werkzeug; the API under /api/v1 "
+                "is not served in this mode.")
+            app.run(host=host, port=port, debug=debug, threaded=True)
+        else:
+            _port_is_free(host, port)
+            from nanometa_live.api.server import serve
+            serve(app, host=host, port=port,
+                  backend_manager=backend_manager, config=config)
     except OSError as e:
         if e.errno != errno.EADDRINUSE:
             raise
