@@ -132,7 +132,7 @@ sending tab, so the holder calls its own handler directly.
 | A7 (b): with that grace period, the app's real handler ran in full mode with a stream open, after one SIGINT (5.5 s) and after two (1.4 s) | The handler path works on uvicorn 0.54.0, which shuts down and then re-raises the signal; the uvicorn floor is therefore the tested version. Whether the handler then stops a running Nextflow was not exercised: no pipeline was running |
 | A6: request time under the adapter against the current server, three passes each of about 400 requests: mean 5.2-6.7 ms against 5.1-5.9, median 1.4-1.5 against 1.6-1.9, p90 6.3-6.7 against 6.1-6.9, p95 35-47 against 21-37 | The 95th percentile was higher under the adapter in each pass, and failed the 20% criterion. Three passes of this size cannot resolve a 20% difference at the 95th percentile, since the current server's own value ranged from 21 to 37 ms. Phase 1's verification repeats the measurement during an active run with at least 5,000 requests per server |
 | C3: six open streams in one browser profile stalled the next request to the app | Phase 1 must ship the shared-connection script; one stream per tab is not acceptable |
-| B: Mantine's official Vite template is a Yarn 4 project that npm did not install | The programme's decision 2 ("scaffolded from Mantine's official Vite template") and its technology table ("npm with a committed lock file") cannot both hold. Either adopt Yarn 4 with the template and its Vite+ toolchain, or keep npm and build on a plain Vite app with Mantine added by its Vite guide, as the spike did. The choice is the maintainers' and is open |
+| B: Mantine's official Vite template is a Yarn 4 project that npm did not install | The programme's decision 2 ("scaffolded from Mantine's official Vite template") and its technology table ("npm with a committed lock file") cannot both hold. Either adopt Yarn 4 with the template and its Vite+ toolchain, or keep npm and build on a plain Vite app with Mantine added by its Vite guide, as the spike did. Decided on 2026-11-26, after this spike: npm with a plain Vite app, as the spike did |
 | B: a text search for external URLs in the bundle finds namespace strings | A search of the build cannot serve as the offline check. The content security policy can, but it was exercised only on a two-route shell: plotly.js, AG Grid, bundled fonts and icons were not under it |
 | B1: the single-page fallback needs its own route | Phase 2 serves `index.html` for any `/v2` path that is not a built file |
 
@@ -169,7 +169,7 @@ sending tab, so the holder calls its own handler directly.
 | Spike A, Dash mounted in FastAPI | Passed on A1-A4 and A8 (A8 in reduced form); A6 failed its criterion; A5 and A7 not run with a pipeline |
 | Spike C, event stream | Passed on C1-C4 (C2 and C3 in reduced form); C6 passes with a grace period; C5 not run |
 | Spike B, build in the wheel | Passed on B1-B5 (B5 in reduced form); B6 not run |
-| Scaffold and package manager (decision 2) | Open, see above |
+| Scaffold and package manager (decision 2) | Decided 2026-11-26: npm with a plain Vite app and Mantine added by its Vite guide |
 
 Provisional direction: Phase 1 proceeds on FastAPI. It becomes final when A5
 and A7 pass against a real pipeline run and both names are recorded here.

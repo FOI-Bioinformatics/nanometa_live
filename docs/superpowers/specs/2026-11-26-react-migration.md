@@ -22,7 +22,7 @@ stops there.
 | # | Decision | Outcome |
 |---|----------|---------|
 | 1 | Frontend maintainer | Shared ownership: the collaborator leads, one current team member pairs on the frontend from Phase 2. Both names are confirmed at Gate A. |
-| 2 | Component library and router | Mantine and TanStack Router, in a Vite app scaffolded from Mantine's official Vite template. |
+| 2 | Component library and router | Mantine and TanStack Router, in a plain Vite app (create-vite, react-ts) with Mantine added by its Vite guide, managed with npm. Amended 2026-11-26 after the Phase 0 spike: Mantine's official Vite template is a Yarn 4 project that npm did not install. |
 | 3 | Remote viewing | Out of scope: localhost only. |
 | 4 | Releases | Phase 1 ships in 0.21.0; React becomes the default in 1.0.0. |
 | 5 | Verdict placement | A compact strip on every page; the full banner with attribution on the Dashboard. |
@@ -124,7 +124,7 @@ a per-launch token and an origin check.
 |-------|-------|------|
 | 0. Decide and spike | Three decision records; spikes for Dash mounted in FastAPI, the event stream through that stack, and a Vite build in the wheel | Gate A: both maintainers named; each spike passes or its fallback is chosen |
 | 1. API and push | API factory, state hub, run status, verdict and sample endpoints, event stream, view models for run state and the verdict banner, OpenAPI fence; Dash listens to the stream | 0.21.0. Contract tests pass; Dash and the API give identical verdicts; rig check |
-| 2. Shell and dashboard | `frontend/` from Mantine's Vite template, design tokens, shell, router, clients, generated types; Dashboard page; alerts and readiness endpoints | Gate B: latency, bundle size and the 96-barcode drill meet their targets; operator review; estimates re-based |
+| 2. Shell and dashboard | `frontend/` as a plain Vite app with Mantine added by its Vite guide (npm), design tokens, shell, router, clients, generated types; Dashboard page; alerts and readiness endpoints | Gate B: latency, bundle size and the 96-barcode drill meet their targets; operator review; estimates re-based |
 | 3. Read-only data pages | Organisms, Taxonomy, Quality Control, Validation, Reports | Parity checklist per page |
 | 4. Controls and forms | Job manager, config service, Start/Stop, Configuration, Watchlist, Preparation, Deployment, on-demand validation, Export | A run can be configured, started, stopped, continued and exported from `/v2` alone |
 | 5. Rehearse and switch | Field rehearsal, air-gapped rig, large-watchlist drill, documentation; React at `/`, Dash at `/legacy` | 1.0.0. Gate C: rehearsal passed |
