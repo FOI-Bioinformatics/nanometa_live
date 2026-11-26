@@ -36,14 +36,80 @@ def test_run_status(test_datasets):
     assert body["epoch"] == 1
 
 
-def test_run_status_serialises_non_json_status_values(tmp_path):
-    class Opaque:
-        pass
-
-    response = _client(None, {"out": tmp_path, "obj": Opaque(), "running": False}).get(
-        "/api/v1/run/status")
+def _status_body(status):
+    response = _client(None, status).get("/api/v1/run/status")
     assert response.status_code == 200
-    assert response.json()["status"]["out"] == str(tmp_path)
+    return response.json()["status"]
+
+
+def test_status_datetime_and_date_are_iso_strings():
+    import datetime
+    body = _status_body({
+        "when": datetime.datetime(2026, 11, 26, 10, 0, 0),
+        "day": datetime.date(2026, 11, 26)})
+    assert body["when"] == "2026-11-26T10:00:00"
+    assert body["day"] == "2026-11-26"
+
+
+def test_status_set_is_a_sorted_list():
+    assert _status_body({"tags": {"b", "a"}})["tags"] == ["a", "b"]
+
+
+def test_status_tuple_is_a_list_and_tuple_key_a_string():
+    body = _status_body({"pair": (1, 2), (1, 2): "v"})
+    assert body["pair"] == [1, 2]
+    assert body["(1, 2)"] == "v"
+
+
+def test_status_non_finite_floats_are_null():
+    body = _status_body({"a": float("nan"), "b": float("inf"), "c": 1.5})
+    assert (body["a"], body["b"], body["c"]) == (None, None, 1.5)
+
+
+def test_status_cycle_becomes_a_string():
+    loop = {}
+    loop["self"] = loop
+    body = _status_body({"loop": loop})
+    assert body["loop"] == {"self": "{'self': {...}}"}
+
+
+def test_status_opaque_object_is_its_string(tmp_path):
+    class Opaque:
+        def __str__(self):
+            return "opaque!"
+
+    body = _status_body({"obj": Opaque(), "out": tmp_path})
+    assert body["obj"] == "opaque!"
+    assert body["out"] == str(tmp_path)
+
+
+def test_status_bool_and_int_untouched():
+    body = _status_body({"running": True, "completed": False, "n": 3})
+    assert body["running"] is True and body["completed"] is False and body["n"] == 3
+
+
+def test_status_pipeline_status_none_falls_back_to_default():
+    body = _status_body({"pipeline_status": None, "running": True})
+    assert body["pipeline_status"] == "stopped"
+    assert body["running"] is True
+
+
+def test_status_errors_as_bare_string_falls_back_to_default():
+    assert _status_body({"errors": "boom"})["errors"] == []
+
+
+def test_status_non_string_stop_reason_falls_back_to_default():
+    assert _status_body({"stop_reason": 5})["stop_reason"] is None
+
+
+def test_status_malformed_field_is_logged_once(caplog):
+    import logging
+    import nanometa_live.api.app as api_app
+    api_app._warned_malformed_status = False
+    with caplog.at_level(logging.WARNING, logger=api_app.logger.name):
+        _status_body({"errors": "x"})
+        _status_body({"errors": "x"})
+    assert len([r for r in caplog.records if "malformed" in r.message]) == 1
 
 
 def test_samples(test_datasets):

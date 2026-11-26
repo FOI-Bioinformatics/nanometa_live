@@ -1,10 +1,12 @@
 """FastAPI application: read-only, versioned under /api/v1."""
 
-import json
+import datetime
+import logging
+import math
 from typing import Literal
 
 from fastapi import APIRouter, FastAPI
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 import nanometa_live
 from nanometa_live.api.hub import StateHub
@@ -12,6 +14,8 @@ from nanometa_live.api.session import ActiveSession
 from nanometa_live.viewmodels.run import RunStateView, RunStatus
 from nanometa_live.viewmodels.samples import SampleView
 from nanometa_live.viewmodels.verdict import VerdictView
+
+logger = logging.getLogger(__name__)
 
 
 class Health(BaseModel):
@@ -37,9 +41,63 @@ class SamplesResponse(BaseModel):
     samples: list[SampleView]
 
 
-def _json_safe(status: dict) -> dict:
-    """Backend status with non-JSON values (paths, sets, objects) as strings."""
-    return json.loads(json.dumps(status, default=str))
+def _json_safe(value, _path=()):
+    """Convert a backend status value to what JSON can carry.
+
+    datetime and date become ISO-8601 strings, sets and tuples become lists
+    (sets sorted), non-finite floats become null, dict keys become strings,
+    a container that contains itself and any other unserialisable value
+    become strings. bool, int, str and None are returned unchanged.
+    """
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, (datetime.datetime, datetime.date)):
+        return value.isoformat()
+    if isinstance(value, (dict, list, tuple, set, frozenset)):
+        if id(value) in _path:
+            return str(value)
+        path = _path + (id(value),)
+        if isinstance(value, dict):
+            return {k if isinstance(k, str) else str(k): _json_safe(v, path)
+                    for k, v in value.items()}
+        items = [_json_safe(v, path) for v in value]
+        if isinstance(value, (set, frozenset)):
+            try:
+                return sorted(items)
+            except TypeError:
+                return sorted(items, key=str)
+        return items
+    try:
+        return str(value)
+    except Exception:
+        return f"<unprintable {type(value).__name__}>"
+
+
+_warned_malformed_status = False
+
+
+def _lenient_run_status(status: dict) -> RunStatus:
+    """RunStatus from a backend status; a malformed typed field takes its default.
+
+    The offending key is dropped, so a client receives the field's default
+    (pipeline_status "stopped", errors [], stop_reason null, and so on)
+    and the problem is logged once at warning level.
+    """
+    global _warned_malformed_status
+    data = _json_safe(status)
+    try:
+        return RunStatus.model_validate(data)
+    except ValidationError as exc:
+        bad = {err["loc"][0] for err in exc.errors() if err["loc"]}
+        if not _warned_malformed_status:
+            _warned_malformed_status = True
+            logger.warning(
+                "Backend status has malformed field(s) %s; "
+                "serving their defaults", sorted(map(str, bad)))
+        return RunStatus.model_validate(
+            {k: v for k, v in data.items() if k not in bad})
 
 
 def create_api(backend_manager, session: ActiveSession, hub: StateHub) -> FastAPI:
@@ -59,7 +117,7 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub) -> FastAP
         snap = hub.snapshot()
         return RunStatusResponse(
             epoch=snap.epoch, run=snap.run,
-            status=RunStatus.model_validate(_json_safe(snap.status)))
+            status=_lenient_run_status(snap.status))
 
     @router.get("/verdict", response_model=VerdictResponse)
     def verdict() -> VerdictResponse:
