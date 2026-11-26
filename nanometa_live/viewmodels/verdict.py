@@ -99,14 +99,18 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
                    dir_seen: bool,
                    validation_has_results: bool,
                    overall_status_starting: bool,
-                   available_samples: Optional[List[str]]) -> VerdictResult:
+                   available_samples: Optional[List[str]],
+                   load_error_log_level: int = logging.ERROR) -> VerdictResult:
     """Gather the decision inputs, select the verdict and attribute it.
 
     ``dir_seen`` says whether this session has already read data from the
     results directory, so its absence now is an event rather than a
     directory that was never created. Never raises: a loader failure
     becomes RESULTS UNREADABLE (``load_failed``/``load_error``) and an
-    attribution failure sets ``attribution_failed``.
+    attribution failure sets ``attribution_failed``. The loader failure is
+    logged, with its traceback, at ``load_error_log_level``; the state hub,
+    which retries every tick and logs a repeated failure once itself, passes
+    DEBUG.
     """
     pipeline_running = status.get("running", False) if status else False
 
@@ -198,7 +202,8 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
                 )
                 kraken_has_data = True
         except Exception as e:
-            logger.error(f"Error updating verdict banner: {e}", exc_info=True)
+            logger.log(load_error_log_level,
+                       f"Error updating verdict banner: {e}", exc_info=True)
             # A load failure is its own state, RESULTS UNREADABLE: it
             # used to fall back to STANDBY, which rendered a running run
             # whose report could not be parsed as "nothing to do"
@@ -391,7 +396,11 @@ def overall_status_starting(main_dir: Optional[str],
 def server_verdict(config: Optional[Mapping[str, Any]],
                    status: Optional[Mapping[str, Any]],
                    *, dir_seen: bool) -> VerdictResult:
-    """The verdict with the two browser-store inputs computed on the server."""
+    """The verdict with the two browser-store inputs computed on the server.
+
+    A loader failure is logged at DEBUG here; the state hub logs it once
+    per distinct message.
+    """
     main_dir = resolve_outdir_for_fingerprint(config)
     starting = overall_status_starting(main_dir, status)
     has_validation = validation_has_results(main_dir)
@@ -400,4 +409,5 @@ def server_verdict(config: Optional[Mapping[str, Any]],
         validation_has_results=has_validation,
         overall_status_starting=starting,
         available_samples=None,
+        load_error_log_level=logging.DEBUG,
     )

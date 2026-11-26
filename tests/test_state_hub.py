@@ -329,3 +329,37 @@ def test_a_session_change_wakes_the_hub():
     assert woken == []
     s.set_config({"main_dir": "/b"})
     assert woken == [1]
+
+
+def test_an_unreadable_report_is_logged_once_per_message(test_datasets, caplog):
+    # The hub retries the load every tick while the verdict is RESULTS
+    # UNREADABLE; it logs a given error once, again when the message
+    # changes, and the recovery once at INFO.
+    import logging
+    from nanometa_live.viewmodels import verdict
+    hub, _, _ = _hub(test_datasets["pathogen_detected"])
+    loggers = {"nanometa_live.api.hub", "nanometa_live.viewmodels.verdict"}
+
+    def records(level):
+        return [r for r in caplog.records
+                if r.name in loggers and r.levelno == level]
+
+    caplog.set_level(logging.DEBUG)
+    with patch.object(verdict, "load_kraken_data",
+                      side_effect=ValueError("truncated report")):
+        for _ in range(3):
+            hub.tick()
+    assert len(records(logging.ERROR)) == 1
+    assert "truncated report" in records(logging.ERROR)[0].getMessage()
+    with patch.object(verdict, "load_kraken_data",
+                      side_effect=ValueError("bad column")):
+        for _ in range(2):
+            hub.tick()
+    assert len(records(logging.ERROR)) == 2
+    assert "bad column" in records(logging.ERROR)[1].getMessage()
+    for _ in range(2):
+        hub.tick()
+    assert hub.snapshot().verdict.state != "RESULTS_UNREADABLE"
+    infos = [r for r in records(logging.INFO) if "recovered" in r.getMessage()]
+    assert len(infos) == 1
+    assert len(records(logging.ERROR)) == 2

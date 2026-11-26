@@ -2193,7 +2193,10 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/verdict`,
   verdict's input key when the computation raised, when `gather_verdict`
   returned RESULTS UNREADABLE (a loader failure is returned, not raised), or
   when the status or configuration could not be read that tick. While a
-  report stays unreadable each tick therefore attempts one load. The hub
+  report stays unreadable each tick therefore attempts one load; the hub
+  logs a given error message once (`_log_unreadable`), again when the
+  message changes, and the recovery once at INFO (`server_verdict` has
+  `gather_verdict` log the loader traceback at DEBUG). The hub
   publishes
   `samples.changed` on every results-directory switch, even when the sample
   names are equal, because a client showing per-sample results must refetch.

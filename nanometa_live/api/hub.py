@@ -156,6 +156,8 @@ class StateHub:
 
         self._verdict: Optional[VerdictView] = None
         self._verdict_key: Optional[Tuple[Any, ...]] = None
+        # The RESULTS UNREADABLE message last logged, or None (tick-only).
+        self._logged_unreadable: Optional[str] = None
 
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
@@ -353,16 +355,38 @@ class StateHub:
                 descriptor=results_unreadable_descriptor(_error_detail(exc)),
                 main_dir=results.results_dir or "",
             ))
-            if view != verdict:
-                logger.exception("State hub: computing the verdict failed")
-            else:
-                logger.debug("State hub: verdict still failing: %s",
-                             _error_detail(exc))
+            self._log_unreadable(view, exc)
+        else:
+            self._log_unreadable(view)
         if view != verdict:
             verdict = view
             pending.append(("verdict.changed", {
                 "epoch": results.epoch, "verdict": view.model_dump()}))
         return verdict, verdict_key
+
+    def _log_unreadable(self, view: VerdictView,
+                        exc: Optional[BaseException] = None) -> None:
+        """Log RESULTS UNREADABLE once per message, and the recovery once.
+
+        The verdict is recomputed every tick while it is unreadable, so a
+        log per computation repeated the same error every 2 s during a run.
+        A raised failure is logged with its traceback; one returned by
+        gather_verdict carries its message in the subtitle (the traceback
+        is at DEBUG in the viewmodel's logger).
+        """
+        message = view.subtitle if view.state == "RESULTS_UNREADABLE" else None
+        if message == self._logged_unreadable:
+            if exc is not None:
+                logger.debug("State hub: verdict still failing: %s",
+                             _error_detail(exc))
+            return
+        if message is None:
+            logger.info("State hub: results readable again; verdict "
+                        "recovered (%s)", view.state)
+        else:
+            logger.error("State hub: verdict is RESULTS UNREADABLE: %s",
+                         message, exc_info=exc)
+        self._logged_unreadable = message
 
     # ------------------------------------------------------------------
     # Publishing and subscriptions
