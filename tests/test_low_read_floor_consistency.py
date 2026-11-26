@@ -80,7 +80,7 @@ class TestBannerHonoursTheConfiguredFloor:
 class TestCallbackPassesTheConfiguredFloor:
     SOURCE = (
         Path(__file__).resolve().parents[1]
-        / "nanometa_live" / "app" / "tabs" / "dashboard_tab.py"
+        / "nanometa_live" / "viewmodels" / "verdict.py"
     )
 
     def test_verdict_call_site_supplies_low_read_floor(self):

@@ -95,19 +95,19 @@ def _run_verdict_banner(
     )
 
     with patch(
-        "nanometa_live.app.tabs.dashboard_tab.load_kraken_data",
+        "nanometa_live.viewmodels.verdict.load_kraken_data",
         return_value=kraken_df,
     ), patch(
-        "nanometa_live.app.tabs.dashboard_tab._species_df_to_organisms",
+        "nanometa_live.viewmodels.verdict._species_df_to_organisms",
         return_value=detections,
     ), patch(
-        "nanometa_live.app.tabs.dashboard_tab._get_active_watchlist_entries",
+        "nanometa_live.viewmodels.verdict._get_active_watchlist_entries",
         return_value=[{"taxid": 1392, "name": "Bacillus anthracis"}],
     ), patch(
-        "nanometa_live.app.tabs.dashboard_tab._check_pathogens_both",
+        "nanometa_live.viewmodels.verdict._check_pathogens_both",
         return_value=(detections, []),
     ), patch(
-        "nanometa_live.app.tabs.dashboard_tab.get_per_sample_organisms_cached",
+        "nanometa_live.viewmodels.verdict.get_per_sample_organisms_cached",
         **per_sample_kwargs,
     ), patch(
         "nanometa_live.app.tabs.dashboard_tab.interval_tick_is_redundant",
