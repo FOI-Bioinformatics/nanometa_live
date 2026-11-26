@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11/3.12, FastAPI (>= 0.135.0), Pydantic 2, uvicorn, a2wsgi, Dash 4, pytest with the FastAPI test client (httpx).
 
-**Spec:** `docs/superpowers/specs/2026-11-26-react-migration.md` (saved by the Phase 0 plan), sections "Target architecture", "API and event contract" and "Reactivity". Working forms and version floors come from the Phase 0 spike report, `docs/audit/react-migration-spikes-<date>.md`.
+**Spec:** `docs/superpowers/specs/2026-11-26-react-migration.md` (saved by the Phase 0 plan), sections "Target architecture", "API and event contract" and "Reactivity". Working forms and version floors come from the Phase 0 spike report, `docs/audit/react-migration-spikes-2026-11-26.md`.
 
 **Precondition:** Gate A is passed and the spike report says "Phase 1 proceeds on FastAPI". If it says "Flask fallback", Tasks 4, 7 and 8 are re-planned; Tasks 1 to 3, 5, 9 and 11 stand as written.
 
@@ -16,7 +16,7 @@
 
 ## Global Constraints
 
-- Version floors for `fastapi`, `uvicorn`, `a2wsgi` and `pydantic` are the resolved versions in the spike report, with `fastapi >= 0.135.0` as the minimum. Every new runtime requirement goes into `requirements.txt` and `nanometa_live_env.yml` at the same floor (`tests/test_env_yml_covers_requirements.py` is the fence).
+- Version floors are the versions the spike ran on, except `fastapi`, whose floor is the release that added built-in server-sent events: `fastapi >= 0.135.0` (spike: 0.165.0), `uvicorn >= 0.54.0`, `a2wsgi >= 1.10.10`, `pydantic >= 2.12.5`, and `httpx >= 0.28.1` for tests. The uvicorn floor matters: stopping the pipeline on Ctrl-C relies on uvicorn re-raising the signal after its own shutdown, which was observed on 0.54.0. Every new runtime requirement goes into `requirements.txt` and `nanometa_live_env.yml` at the same floor (`tests/test_env_yml_covers_requirements.py` is the fence).
 - The API is read-only in this phase, lives under `/api/v1`, and changes only by addition.
 - Operators see no change except faster status updates. Every existing test passes without edits unless a task names the edit.
 - The verdict is produced only by `select_verdict`, reached only through `gather_verdict`. No endpoint, hub method or script re-implements any part of it.
@@ -25,6 +25,7 @@
 - The detection chain is never gated on what is displayed.
 - No endpoint returns HTTP 500 for a state the verdict can describe: no configuration, a missing or unreadable results directory, a half-written report.
 - `--debug` and `NANOMETA_SERVER=werkzeug` keep today's server, without the API. The app must work fully in that mode.
+- uvicorn is always started with `timeout_graceful_shutdown=5`. With its default, an open event stream keeps the process alive after Ctrl-C and the app's SIGINT handler, which stops the pipeline, never runs (spike check C6).
 - The coverage floor in `pytest.ini` is not lowered.
 - Documentation uses modest scientific language.
 
@@ -546,12 +547,12 @@ Append to `requirements.txt` and `nanometa_live_env.yml`, with the floors from t
 
 ```
 fastapi>=0.135.0   # typed API; server-sent events are built in from 0.135
-uvicorn>=<report>
-a2wsgi>=<report>   # serves the Dash app inside the ASGI app until Phase 6
-pydantic>=<report>
+uvicorn>=0.54.0    # re-raises SIGINT after shutdown, so the app's handler stops the pipeline
+a2wsgi>=1.10.10    # serves the Dash app inside the ASGI app until Phase 6
+pydantic>=2.12.5
 ```
 
-Add `"httpx>=<report>"` to the `dev` extra in `pyproject.toml` (the FastAPI test client needs it). Install the four packages and httpx into both the `nanometa` and the `nf-core` conda environments.
+Add `"httpx>=0.28.1"` to the `dev` extra in `pyproject.toml` (the FastAPI test client needs it). Install the four packages and httpx into both the `nanometa` and the `nf-core` conda environments.
 
 Run: `pytest tests/test_env_yml_covers_requirements.py -o addopts="" -q`
 Expected: PASS.
@@ -1136,14 +1137,14 @@ git commit -m "feat(api): server-sent event stream with heartbeat"
 - Test: `tests/test_server_composition.py`
 
 **Interfaces:**
-- Consumes: `create_app(config, data_dir, backend_manager) -> Dash`; `create_api`, `ActiveSession`, `set_active_session`, `StateHub`; `exposure_warning(host)`; the adapter `workers` value from the spike report.
+- Consumes: `create_app(config, data_dir, backend_manager) -> Dash`; `create_api`, `ActiveSession`, `set_active_session`, `StateHub`; `exposure_warning(host)`; the adapter `workers` value from the spike report (32).
 - Produces:
 
 ```python
 def use_legacy_server(debug: bool, environ: Mapping[str, str] = os.environ) -> bool
 def build_asgi_app(dash_app, backend_manager,
                    config: Mapping[str, Any] | None,
-                   *, wsgi_workers: int = <spike value>) -> FastAPI
+                   *, wsgi_workers: int = 32) -> FastAPI
 def serve(dash_app, *, host: str, port: int, backend_manager,
           config: Mapping[str, Any] | None) -> None
 
@@ -1152,7 +1153,7 @@ def _run_server(app, *, host: str, port: int, debug: bool,
                 backend_manager=None, config=None) -> None
 ```
 
-`use_legacy_server` is true when `debug` is true or `NANOMETA_SERVER` equals `werkzeug`. `build_asgi_app` creates the session (registered with `set_active_session`) and the hub, builds the API with a lifespan that starts the hub on startup and stops it on shutdown, and mounts `WSGIMiddleware(dash_app.server, workers=wsgi_workers)` at `/` after the API routes. `serve` runs it with `uvicorn.run(..., log_level="warning")`.
+`use_legacy_server` is true when `debug` is true or `NANOMETA_SERVER` equals `werkzeug`. `build_asgi_app` creates the session (registered with `set_active_session`) and the hub, builds the API with a lifespan that starts the hub on startup and stops it on shutdown, and mounts `WSGIMiddleware(dash_app.server, workers=wsgi_workers)` at `/` after the API routes. `serve` runs it with `uvicorn.run(..., log_level="warning", timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S)`, where `GRACEFUL_SHUTDOWN_S = 5` is a module constant.
 
 `_run_server` keeps the exposure warning and the port-in-use message. It takes the existing `app.run(...)` path when `use_legacy_server(debug)` is true or `backend_manager` is `None`, logging once that the API is not served in that mode. Otherwise it first binds and closes a socket on `(host, port)`, so that a busy port raises the same `OSError` the existing handler turns into its message, and then calls `serve`.
 
@@ -1205,6 +1206,21 @@ def test_session_is_registered(tmp_path, sample_config, test_datasets):
 def test_use_legacy_server(debug, env, expected):
     from nanometa_live.api.server import use_legacy_server
     assert use_legacy_server(debug, env) is expected
+
+
+def test_serve_sets_a_shutdown_grace_period(tmp_path, sample_config, test_datasets):
+    # Spike check C6: without it an open event stream keeps the process
+    # alive after Ctrl-C and the pipeline is never stopped.
+    from nanometa_live.api import server
+    from nanometa_live.api.session import set_active_session
+    dash_app, backend = _dash(tmp_path, sample_config)
+    try:
+        with patch.object(server.uvicorn, "run") as run:
+            server.serve(dash_app, host="127.0.0.1", port=8050,
+                         backend_manager=backend, config=sample_config)
+    finally:
+        set_active_session(None)
+    assert run.call_args.kwargs["timeout_graceful_shutdown"] == 5
 
 
 def test_fallback_runs_the_old_server(monkeypatch):
@@ -1280,7 +1296,7 @@ git commit -m "feat(server): FastAPI serves the API and mounts the Dash app"
 - Consumes: `GET /api/v1/events` (Task 7); the shared-connection pattern in the spike report (`sse_probe.js`); `dash_clientside.set_props(id, props)`.
 - Produces: `dcc.Store(id="sse-tick", data=0)`; the callback signatures `update_backend_status(_n, _sse, previous)` and `compute_results_fingerprint(_n_intervals, main_dir, _sse, prev)`.
 
-`sse_client.js` behaviour: exactly one browser tab holds the `EventSource`, chosen with `navigator.locks.request("nanometa-sse", ...)`; the holder forwards each event's type on `new BroadcastChannel("nanometa-sse")`; every tab listens on the channel. On `hello`, `run.status`, `results.changed`, `samples.changed`, `verdict.changed` or `resync`, a tab schedules one `dash_clientside.set_props("sse-tick", {data: Date.now()})` at most once per 250 ms. `heartbeat` causes no update. If the Locks or BroadcastChannel API is missing, the tab opens its own `EventSource`. If the stream answers 404 (the legacy server), the browser does not retry and the interval keeps driving the app.
+`sse_client.js` behaviour: exactly one browser tab holds the `EventSource`, chosen with `navigator.locks.request("nanometa-sse", ...)`; the holder forwards each event's type on `new BroadcastChannel("nanometa-sse")`; every tab listens on the channel. A `BroadcastChannel` does not deliver to the tab that posts, so the holder also handles each event itself (as `sse_probe.js` on the spike branch does). On `hello`, `run.status`, `results.changed`, `samples.changed`, `verdict.changed` or `resync`, a tab schedules one `dash_clientside.set_props("sse-tick", {data: Date.now()})` at most once per 250 ms. `heartbeat` causes no update. If the Locks or BroadcastChannel API is missing, the tab opens its own `EventSource`. If the stream answers 404 (the legacy server), the browser does not retry and the interval keeps driving the app.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1375,7 +1391,8 @@ Use the `smoke-test-app` skill to start the app with the demo kit's batch config
 1. Press Start. The header reaches Running within 3 s. Record the measured time.
 2. Open seven tabs on the app. All seven keep updating, and the server log shows one open stream.
 3. Close the tab that holds the stream. Another tab takes it over within 5 s.
-4. Restart with `NANOMETA_SERVER=werkzeug`. The app updates on the interval; the console shows one failed request for `/api/v1/events` and no retries.
+4. With a tab open, press Ctrl-C in the terminal during a run. The server exits within about 6 s and no Nextflow process remains (`pgrep -f nextflow`).
+5. Restart with `NANOMETA_SERVER=werkzeug`. The app updates on the interval; the console shows one failed request for `/api/v1/events` and no retries.
 
 - [ ] **Step 8: Commit**
 
@@ -1474,7 +1491,7 @@ Expected: PASS in both; coverage at or above the `fail_under` value in `pytest.i
 
 - [ ] **Step 2: Batch run on the demo kit**
 
-Run a batch analysis from the demo kit. Record, from the browser and the server log: seconds from Start to the header reading Running; seconds from a report landing on disk (its mtime) to the banner changing; and the same two numbers under `NANOMETA_SERVER=werkzeug` for comparison.
+Run a batch analysis from the demo kit. Record, from the browser and the server log: seconds from Start to the header reading Running; seconds from a report landing on disk (its mtime) to the banner changing; and the same two numbers under `NANOMETA_SERVER=werkzeug` for comparison. Also record mean, median, p90 and p95 of `/_dash-update-component` during the run under both servers: the spike found the mean, median and p90 equal and the p95 higher under the adapter (35-47 ms against 21-37 ms) in visualization mode. If the p95 under the adapter exceeds the other server's by more than half during an active run, repeat with `wsgi_workers` at 16 and at 64 and record all three.
 
 - [ ] **Step 3: Real-time run with a Stop and a Continue**
 
