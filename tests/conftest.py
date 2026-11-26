@@ -68,6 +68,28 @@ def _backdate_all_files(directory: Path, seconds: int = 5) -> None:
             _backdate_mtime(os.path.join(root, fname), seconds)
 
 
+def _backdate_fresh_files(directory: Path, seconds: int = 5) -> None:
+    """Backdate only the files younger than *seconds*.
+
+    For the dataset tree that every xdist worker shares. Each worker enters
+    the session fixture on its own; backdating every file to that worker's
+    ``now - seconds`` moved the newest mtime, and so the results
+    fingerprint, under tests running in the other workers (a hub test saw
+    ``results.changed`` between two ticks). A file already older than
+    *seconds* is left alone, so only a freshly generated tree is touched,
+    once.
+    """
+    cutoff = time.time() - seconds
+    for root, _dirs, files in os.walk(str(directory)):
+        for fname in files:
+            path = os.path.join(root, fname)
+            try:
+                if os.stat(path).st_mtime > cutoff:
+                    os.utime(path, (cutoff, cutoff))
+            except FileNotFoundError:
+                pass
+
+
 # Test dataset paths
 TEST_DATA_DIR = Path("/tmp/nanometa_test_datasets")
 
@@ -113,8 +135,9 @@ def test_datasets() -> Dict[str, Path]:
             if still_missing:
                 pytest.skip(f"Failed to generate test datasets: {still_missing}")
 
-        # Backdate all generated files so they pass the file stability check
-        _backdate_all_files(TEST_DATA_DIR)
+        # Backdate freshly generated files so they pass the file stability
+        # check, without moving the mtimes other workers' tests are reading.
+        _backdate_fresh_files(TEST_DATA_DIR)
 
     return DATASETS
 
