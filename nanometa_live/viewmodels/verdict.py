@@ -12,8 +12,6 @@ import os
 from dataclasses import dataclass
 from typing import Any, Dict, List, Literal, Mapping, Optional
 
-from pydantic import BaseModel
-
 from nanometa_live.app.tabs.dashboard_helpers import (
     DEFAULT_LOW_READ_FLOOR,
     _check_pathogens_both,
@@ -35,7 +33,6 @@ from nanometa_live.app.utils.organisms_memo import get_per_sample_organisms_cach
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.core.utils.attribution import (
     PathogenAttribution,
-    _attribution_phrase,
     build_pathogen_attribution,
 )
 from nanometa_live.core.parsers.blast_validation_parser import get_validation_parser
@@ -359,62 +356,6 @@ VerdictState = Literal[
     "ACTION_REQUIRED", "MONITORING", "ALL_CLEAR", "INSUFFICIENT_READS",
     "NOT_SCREENED", "SCREENING", "STANDBY", "PIPELINE_ERROR",
     "RESULTS_UNAVAILABLE", "RESULTS_UNREADABLE"]
-
-
-class PathogenAttributionView(BaseModel):
-    """One detection and the samples that carry it, with Python's sentence."""
-    pathogen: str
-    samples: List[str]
-    below_threshold_samples: List[str]
-    top_reads: int
-    negative_control_samples: List[str]
-    negative_control_reads: int
-    negative_control_fraction: Optional[float]
-    resolved: bool
-    phrase: Optional[str]
-
-
-class VerdictView(BaseModel):
-    """Serialisable form of ``VerdictResult``.
-
-    Carries the state and the two sentences. Colour and icon are the
-    frontend's concern and are not part of the view.
-    """
-    state: VerdictState
-    title: str
-    subtitle: str
-    total_sample_count: Optional[int]
-    triggering_pathogens: List[str]
-    attribution: List[PathogenAttributionView]
-    attribution_failed: bool
-    attribution_note: Optional[str]
-
-    @classmethod
-    def from_result(cls, result: VerdictResult) -> "VerdictView":
-        d = result.descriptor
-        return cls(
-            state=d.state,
-            title=d.title,
-            subtitle=d.subtitle,
-            total_sample_count=result.total_sample_count,
-            triggering_pathogens=list(result.triggering_pathogens or []),
-            attribution=[
-                PathogenAttributionView(
-                    pathogen=a.pathogen,
-                    samples=list(a.samples),
-                    below_threshold_samples=list(a.below_threshold_samples),
-                    top_reads=a.top_reads,
-                    negative_control_samples=list(a.negative_control_samples),
-                    negative_control_reads=a.negative_control_reads,
-                    negative_control_fraction=a.negative_control_fraction,
-                    resolved=a.resolved,
-                    phrase=_attribution_phrase(a),
-                )
-                for a in (result.triggering_attribution or [])
-            ],
-            attribution_failed=result.attribution_failed,
-            attribution_note=result.attribution_note,
-        )
 
 
 def validation_has_results(main_dir: Optional[str]) -> bool:

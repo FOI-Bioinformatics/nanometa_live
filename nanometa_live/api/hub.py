@@ -21,9 +21,10 @@ import logging
 import os
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
+from nanometa_live.api.models import SampleView, VerdictView
 from nanometa_live.app.tabs.verdict_states import results_unreadable_descriptor
 from nanometa_live.core.utils.loader_utils import check_data_freshness
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
@@ -32,12 +33,8 @@ from nanometa_live.viewmodels.run import (
     resolve_run_state,
     status_signature,
 )
-from nanometa_live.viewmodels.samples import SampleView, build_sample_views
-from nanometa_live.viewmodels.verdict import (
-    VerdictResult,
-    VerdictView,
-    server_verdict,
-)
+from nanometa_live.viewmodels.samples import build_sample_views
+from nanometa_live.viewmodels.verdict import VerdictResult, server_verdict
 
 logger = logging.getLogger(__name__)
 
@@ -186,7 +183,7 @@ class StateHub:
         if (sig is not None and sig != self._status_sig) or (
                 self._run is not None and run != self._run):
             pending.append(("run.status",
-                            {"status": status, "run": run.model_dump()}))
+                            {"status": status, "run": asdict(run)}))
 
         # 2. Results directory and its fingerprint.
         results_dir = self._results_dir
@@ -221,7 +218,8 @@ class StateHub:
         samples_dir = self._samples_dir
         if epoch != samples_epoch:
             try:
-                built = build_sample_views(results_dir, config)
+                built = [SampleView(**asdict(info)) for info in
+                         build_sample_views(results_dir, config)]
                 samples_epoch = epoch
                 if built != samples or results_dir != samples_dir:
                     samples = built

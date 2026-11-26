@@ -2162,7 +2162,11 @@ state-changing endpoints with a token come in Phase 4. Reference:
 
 Layout: `nanometa_live/viewmodels/` (`run.py`, `verdict.py`, `samples.py`),
 `nanometa_live/api/` (`session.py`, `hub.py`, `events.py`, `app.py`,
-`server.py`, `server_choice.py`) and `nanometa_live/app/assets/sse_client.js`.
+`models.py`, `server.py`, `server_choice.py`) and
+`nanometa_live/app/assets/sse_client.js`. The pydantic response models live
+in `api/models.py`, which only `api/` imports; `viewmodels/` holds plain
+functions and dataclasses, because the Dash app imports it and must still
+start on the old server where pydantic is absent.
 Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/verdict`,
 `/samples`, `/events`. The API changes only by addition within v1.
 
@@ -2199,9 +2203,11 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/verdict`,
   overrides).
 - **The old server stays available.** Werkzeug without the API is used for
   `--debug`, `NANOMETA_SERVER=werkzeug`, no backend manager, or
-  automatically (one warning) when fastapi, uvicorn or a2wsgi cannot be
-  imported. The choice is made in `api/server_choice.py`, which imports none
-  of those packages. In that mode the page still requests `/api/v1/events`
+  automatically (one warning) when fastapi, uvicorn, a2wsgi or pydantic
+  cannot be imported. The choice is made in `api/server_choice.py`, which
+  imports none of those packages, and no module the Dash app imports
+  imports pydantic (fence: `tests/test_server_composition.py`, which blocks
+  all four in a fresh interpreter). In that mode the page still requests `/api/v1/events`
   once; the old server answers with the Dash index page (HTTP 200,
   text/html), the browser aborts the stream, logs one console error and does
   not retry, and the app follows its polling interval.

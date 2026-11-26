@@ -5,9 +5,8 @@ status and, when the backend is idle, the outcome of the previous run
 recorded in the results folder.
 """
 import json
+from dataclasses import dataclass
 from typing import Any, Literal, Mapping, Optional
-
-from pydantic import BaseModel, ConfigDict
 
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.previous_run import previous_run_status
@@ -57,7 +56,8 @@ def live_run_state(status: Optional[Mapping[str, Any]]) -> RunState:
     return "STANDBY"
 
 
-class RunStateView(BaseModel):
+@dataclass(frozen=True)
+class RunStateView:
     run_state: RunState
     color: Literal["success", "danger", "info", "warning", "secondary"]
     from_previous_run: bool = False
@@ -83,18 +83,3 @@ def resolve_run_state(config: Optional[Mapping[str, Any]],
                 previous_duration_s=prev.duration_s)
     return RunStateView(run_state=state, color=_COLORS[state])
 
-
-class RunStatus(BaseModel):
-    """Backend status: the fields this API's consumers read are typed.
-
-    Other backend keys pass through as extras and are typed when a
-    consumer needs them.
-    """
-    model_config = ConfigDict(extra="allow")
-
-    running: bool = False
-    pipeline_status: str = "stopped"
-    completed: bool = False
-    stopped_run: bool = False
-    stop_reason: Optional[str] = None
-    errors: list[str] = []

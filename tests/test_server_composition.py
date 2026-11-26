@@ -192,3 +192,58 @@ def test_default_start_falls_back_when_a_new_dependency_is_missing(monkeypatch, 
     err = capsys.readouterr().err
     assert "uvicorn" in err
     assert "requirements" in err
+
+
+# Run in a fresh interpreter: blocking packages and re-importing app modules
+# inside the test process would leave rebound module objects behind.
+_WITHOUT_API_STACK = r'''
+import importlib.abc
+import sys
+
+BLOCKED = {"pydantic", "fastapi", "uvicorn", "a2wsgi"}
+
+
+class Block(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path, target=None):
+        if name.split(".")[0] in BLOCKED:
+            raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+        return None
+
+
+sys.meta_path.insert(0, Block())
+
+import nanometa_live.app.callbacks.status  # noqa: E402,F401
+import nanometa_live.app.tabs.dashboard_tab  # noqa: E402,F401
+from unittest.mock import MagicMock, patch  # noqa: E402
+from nanometa_live.app import __main__ as entry  # noqa: E402
+
+app = MagicMock()
+with patch.object(entry, "_port_is_free", return_value=None):
+    entry._run_server(app, host="127.0.0.1", port=8050, debug=False,
+                      backend_manager=MagicMock(), config={})
+assert app.run.call_count == 1, app.run.call_args_list
+assert not [m for m in sys.modules if m.split(".")[0] in BLOCKED]
+print("FELL_BACK")
+'''
+
+
+def test_without_pydantic_and_the_api_stack_the_dash_modules_import_and_start_falls_back(
+        tmp_path):
+    # pydantic was not a requirement before the API; an environment updated
+    # without being recreated may lack it as well as fastapi, uvicorn and
+    # a2wsgi. The Dash modules must import and the default start must fall
+    # back to the Werkzeug server.
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    env = {k: v for k, v in os.environ.items() if k != "NANOMETA_SERVER"}
+    env["PYTHONPATH"] = str(root)
+    env["HOME"] = str(tmp_path)
+    proc = subprocess.run(
+        [sys.executable, "-c", _WITHOUT_API_STACK], cwd=str(tmp_path),
+        env=env, capture_output=True, text=True, timeout=180)
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    assert "FELL_BACK" in proc.stdout
+    assert "could not import" in proc.stderr

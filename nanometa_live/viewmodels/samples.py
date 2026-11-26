@@ -1,8 +1,7 @@
 """Sample list view model for the HTTP API."""
 import os
+from dataclasses import dataclass
 from typing import Any, List, Mapping, Optional
-
-from pydantic import BaseModel
 
 from nanometa_live.app.callbacks.samples import (
     _dataless_samples,
@@ -16,7 +15,9 @@ from nanometa_live.core.utils.sample_detector import (
 from nanometa_live.core.utils.sample_labels import display_sample_name
 
 
-class SampleView(BaseModel):
+@dataclass(frozen=True)
+class SampleInfo:
+    """One detected sample; the API serves it as ``SampleView``."""
     name: str
     display_name: str
     has_output: bool
@@ -24,7 +25,7 @@ class SampleView(BaseModel):
 
 
 def build_sample_views(main_dir: Optional[str],
-                       config: Optional[Mapping[str, Any]]) -> List[SampleView]:
+                       config: Optional[Mapping[str, Any]]) -> List[SampleInfo]:
     """One view per detected sample, excluding the "All Samples" aggregate.
 
     ``has_output`` is false for samples that offer no output on disk or that
@@ -38,7 +39,7 @@ def build_sample_views(main_dir: Optional[str],
     dataless = _dataless_samples(
         samples, slim_file_mapping(get_sample_file_mapping(main_dir)), cfg)
     return [
-        SampleView(
+        SampleInfo(
             name=s,
             display_name=display_sample_name(s),
             has_output=s not in dataless,

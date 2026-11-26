@@ -66,7 +66,7 @@ def test_old_names_still_import_from_the_tab():
 
 
 def test_every_state_serialises(test_datasets):
-    from nanometa_live.viewmodels.verdict import VerdictView
+    from nanometa_live.api.models import VerdictView
     cfg = {"main_dir": str(test_datasets["pathogen_detected"])}
     view = VerdictView.from_result(_gather(config=cfg, status={}))
     again = VerdictView.model_validate_json(view.model_dump_json())
@@ -76,7 +76,8 @@ def test_every_state_serialises(test_datasets):
 
 def test_attribution_views_carry_pythons_sentence():
     from nanometa_live.core.utils.attribution import PathogenAttribution
-    from nanometa_live.viewmodels.verdict import VerdictResult, VerdictView
+    from nanometa_live.api.models import VerdictView
+    from nanometa_live.viewmodels.verdict import VerdictResult
     from nanometa_live.app.tabs.dashboard_helpers import _standby_descriptor
     att = PathogenAttribution(pathogen="Francisella tularensis",
                               samples=["barcode11"],

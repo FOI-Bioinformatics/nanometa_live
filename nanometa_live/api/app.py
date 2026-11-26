@@ -3,44 +3,24 @@
 import datetime
 import logging
 import math
-from typing import Literal
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 import nanometa_live
 from nanometa_live.api.events import event_stream
 from nanometa_live.api.hub import StateHub
+from nanometa_live.api.models import (
+    Health,
+    RunStatus,
+    RunStatusResponse,
+    SamplesResponse,
+    VerdictResponse,
+)
 from nanometa_live.api.session import ActiveSession
-from nanometa_live.viewmodels.run import RunStateView, RunStatus
-from nanometa_live.viewmodels.samples import SampleView
-from nanometa_live.viewmodels.verdict import VerdictView
 
 logger = logging.getLogger(__name__)
-
-
-class Health(BaseModel):
-    status: Literal["ok"]
-    version: str
-    api: Literal["v1"]
-
-
-class RunStatusResponse(BaseModel):
-    epoch: int
-    run: RunStateView
-    status: RunStatus
-
-
-class VerdictResponse(BaseModel):
-    epoch: int
-    results_dir: str
-    verdict: VerdictView
-
-
-class SamplesResponse(BaseModel):
-    epoch: int
-    samples: list[SampleView]
 
 
 def _json_safe(value, _path=()):
