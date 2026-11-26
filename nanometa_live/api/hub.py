@@ -1,0 +1,398 @@
+"""State hub: one server thread watches the run and the results tree.
+
+Each browser used to poll the backend status and the results directory on
+its own. The hub does it once per tick for every client: it reads the
+backend status, fingerprints the results directory with the same
+``check_data_freshness`` the Dash fingerprint callback uses, rebuilds the
+sample list when the tree moved, and recomputes the verdict through
+``server_verdict`` (and so ``gather_verdict`` and ``select_verdict``) when
+one of the verdict's inputs changed. Each change is published as an
+``Event`` to every subscription; ``snapshot()`` returns the current state
+for the read endpoints.
+
+A tick on an unchanged tree costs one ``check_data_freshness`` call and no
+report parse. Calling ``check_data_freshness`` from both the hub and Dash is
+safe: it is idempotent on an unchanged tree and advances the loader epoch
+only when the fingerprint changes.
+"""
+
+import asyncio
+import logging
+import os
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+
+from nanometa_live.app.tabs.verdict_states import results_unreadable_descriptor
+from nanometa_live.core.utils.loader_utils import check_data_freshness
+from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+from nanometa_live.viewmodels.run import (
+    RunStateView,
+    resolve_run_state,
+    status_signature,
+)
+from nanometa_live.viewmodels.samples import SampleView, build_sample_views
+from nanometa_live.viewmodels.verdict import (
+    VerdictResult,
+    VerdictView,
+    server_verdict,
+)
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Event:
+    id: int
+    type: str   # hello | run.status | results.changed | samples.changed |
+                # verdict.changed | heartbeat | resync
+    data: dict
+
+
+@dataclass(frozen=True)
+class HubSnapshot:
+    epoch: int
+    results_dir: str
+    dir_seen: bool
+    status: dict
+    run: RunStateView
+    verdict: VerdictView
+    samples: List[SampleView]
+
+
+class Subscription:
+    """One client's queue of events, owned by that client's event loop.
+
+    The hub thread never touches the queue directly: it schedules
+    ``_deliver`` on the loop with ``call_soon_threadsafe``, so publishing
+    never blocks and the queue is only used from its own loop.
+    """
+
+    def __init__(self, loop: asyncio.AbstractEventLoop, maxsize: int,
+                 make_resync: Callable[[], Event]):
+        self.loop = loop
+        self._queue: "asyncio.Queue[Event]" = asyncio.Queue(maxsize=maxsize)
+        self._make_resync = make_resync
+
+    def _deliver(self, event: Event) -> None:
+        """Queue ``event``; on a full queue, replace its contents by one resync."""
+        try:
+            self._queue.put_nowait(event)
+        except asyncio.QueueFull:
+            while True:
+                try:
+                    self._queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    break
+            self._queue.put_nowait(self._make_resync())
+
+    async def get(self, timeout: float) -> Optional[Event]:
+        """The next event, or None when ``timeout`` seconds pass without one."""
+        try:
+            return await asyncio.wait_for(self._queue.get(), timeout)
+        except asyncio.TimeoutError:
+            return None
+
+
+def _error_detail(exc: BaseException) -> str:
+    # Same form and truncation as gather_verdict's load_error.
+    return f"{type(exc).__name__}: {str(exc)[:160]}"
+
+
+class StateHub:
+    ACTIVE_TICK_S = 2.0
+    IDLE_TICK_S = 10.0
+    QUEUE_MAX = 256
+
+    def __init__(self, backend_manager, session, *, clock=time.monotonic):
+        self._backend = backend_manager
+        self._session = session
+        self._clock = clock
+
+        # Serialises tick(); snapshot() and subscribe() never wait on it
+        # except for the first tick.
+        self._tick_lock = threading.Lock()
+        # Guards every field below. Never held while computing the
+        # verdict, the sample list or the run state.
+        self._lock = threading.Lock()
+
+        self._created_at = clock()
+        self._last_tick_at: Optional[float] = None
+        self._next_id = 1
+        self._subscriptions: Set[Subscription] = set()
+
+        self._status: Dict[str, Any] = {}
+        self._status_sig: Optional[str] = None
+        self._run: Optional[RunStateView] = None
+        self._run_key: Optional[Tuple[Any, ...]] = None
+
+        self._results_dir: Optional[str] = None
+        self._fingerprint: Optional[str] = None
+        self._dir_exists = False
+        self._dir_seen = False
+        self._epoch = 0
+
+        self._samples: Optional[List[SampleView]] = None
+        self._samples_epoch = 0
+        self._samples_dir: Optional[str] = None
+
+        self._verdict: Optional[VerdictView] = None
+        self._verdict_key: Optional[Tuple[Any, ...]] = None
+
+        self._thread: Optional[threading.Thread] = None
+        self._stop_event = threading.Event()
+
+    # ------------------------------------------------------------------
+    # Tick
+    # ------------------------------------------------------------------
+
+    def tick(self) -> List[Event]:
+        """Observe once, update the held state and publish what changed."""
+        with self._tick_lock:
+            events = self._tick_serialised()
+        self._publish(events)
+        return events
+
+    def _tick_serialised(self) -> List[Event]:
+        # Only tick() writes the fields read here, and ticks are
+        # serialised, so reading them without self._lock is consistent.
+        pending: List[Tuple[str, dict]] = []
+
+        # 1. Backend status and the run state derived from it.
+        status = dict(self._status)
+        sig = self._status_sig
+        run = self._run
+        run_key = self._run_key
+        try:
+            status = dict(self._backend.get_status() or {})
+            sig = status_signature(status)
+        except Exception:
+            logger.exception("State hub: reading the backend status failed")
+        try:
+            config = self._session.effective_config(status)
+        except Exception:
+            logger.exception("State hub: reading the configuration failed")
+            config = {}
+        try:
+            key = (sig, self._session.version)
+            if run is None or key != run_key:
+                run = resolve_run_state(config, status)
+                run_key = key
+        except Exception:
+            logger.exception("State hub: resolving the run state failed")
+            if run is None:
+                run = resolve_run_state(None, status)
+        if (sig is not None and sig != self._status_sig) or (
+                self._run is not None and run != self._run):
+            pending.append(("run.status",
+                            {"status": status, "run": run.model_dump()}))
+
+        # 2. Results directory and its fingerprint.
+        results_dir = self._results_dir
+        fingerprint = self._fingerprint
+        dir_exists = self._dir_exists
+        dir_seen = self._dir_seen
+        epoch = self._epoch
+        try:
+            new_dir = self._session.results_dir(status) or ""
+            new_fp = check_data_freshness(new_dir) if new_dir else ""
+            new_exists = bool(new_dir) and os.path.isdir(new_dir)
+            # dir_seen is sticky for one directory; a new directory starts over.
+            seen_before = dir_seen if new_dir == results_dir else False
+            dir_seen = seen_before or new_exists
+            dir_exists = new_exists
+            if (new_dir, new_fp) != (results_dir, fingerprint):
+                epoch += 1
+                pending.append(("results.changed",
+                                {"epoch": epoch, "results_dir": new_dir}))
+            results_dir, fingerprint = new_dir, new_fp
+        except Exception:
+            logger.exception("State hub: fingerprinting the results failed")
+
+        # 3. Sample list, rebuilt when the epoch moved. A failed build
+        # leaves samples_epoch behind, so the next tick tries again.
+        # samples.changed is published when the list differs AND on every
+        # switch of results directory, even when the sample names are
+        # equal: a list from another directory describes other data, and a
+        # client showing per-sample results must refetch them.
+        samples = self._samples
+        samples_epoch = self._samples_epoch
+        samples_dir = self._samples_dir
+        if epoch != samples_epoch:
+            try:
+                built = build_sample_views(results_dir, config)
+                samples_epoch = epoch
+                if built != samples or results_dir != samples_dir:
+                    samples = built
+                    samples_dir = results_dir
+                    pending.append(("samples.changed", {
+                        "epoch": epoch,
+                        "samples": [s.model_dump() for s in samples],
+                    }))
+            except Exception:
+                logger.exception("State hub: building the sample list failed")
+
+        # 4. Verdict, recomputed when one of its inputs changed. The
+        # existence of the directory is part of the key because an empty
+        # directory and a missing one share a fingerprint.
+        verdict = self._verdict
+        verdict_key = self._verdict_key
+        try:
+            watchlist_sig = get_watchlist_manager().watchlist_signature()
+        except Exception:
+            logger.exception("State hub: reading the watchlist signature failed")
+            watchlist_sig = ""
+        key = (results_dir, fingerprint, dir_exists, dir_seen, sig,
+               watchlist_sig, self._session.version)
+        if key != verdict_key:
+            try:
+                view = VerdictView.from_result(
+                    server_verdict(config, status, dir_seen=dir_seen))
+                verdict_key = key
+            except Exception as exc:
+                # The key is not recorded, so the next tick retries: a
+                # transient failure must not hold RESULTS UNREADABLE until
+                # the tree next changes.
+                view = VerdictView.from_result(VerdictResult(
+                    descriptor=results_unreadable_descriptor(_error_detail(exc)),
+                    main_dir=results_dir or "",
+                ))
+                if view != verdict:
+                    logger.exception("State hub: computing the verdict failed")
+                else:
+                    logger.debug("State hub: verdict still failing: %s",
+                                 _error_detail(exc))
+            if view != verdict:
+                verdict = view
+                pending.append(("verdict.changed", {
+                    "epoch": epoch, "verdict": view.model_dump()}))
+
+        with self._lock:
+            self._status = status
+            self._status_sig = sig
+            self._run = run
+            self._run_key = run_key
+            self._results_dir = results_dir
+            self._fingerprint = fingerprint
+            self._dir_exists = dir_exists
+            self._dir_seen = dir_seen
+            self._epoch = epoch
+            self._samples = samples
+            self._samples_epoch = samples_epoch
+            self._samples_dir = samples_dir
+            self._verdict = verdict
+            self._verdict_key = verdict_key
+            self._last_tick_at = self._clock()
+            events = []
+            for event_type, data in pending:
+                events.append(Event(id=self._next_id, type=event_type, data=data))
+                self._next_id += 1
+        return events
+
+    # ------------------------------------------------------------------
+    # Publishing and subscriptions
+    # ------------------------------------------------------------------
+
+    def _publish(self, events: List[Event]) -> None:
+        if not events:
+            return
+        with self._lock:
+            subscriptions = list(self._subscriptions)
+        for sub in subscriptions:
+            for event in events:
+                try:
+                    sub.loop.call_soon_threadsafe(sub._deliver, event)
+                except RuntimeError:
+                    # The subscriber's loop is closed; nobody will read it.
+                    self.unsubscribe(sub)
+                    break
+
+    def make_event(self, type: str, data: dict) -> Event:
+        """An event stamped with the next id, not published.
+
+        For events a stream creates for its own client (``hello``,
+        ``heartbeat``), so their ids interleave with published ones.
+        """
+        with self._lock:
+            event = Event(id=self._next_id, type=type, data=data)
+            self._next_id += 1
+        return event
+
+    def _resync_event(self) -> Event:
+        """A resync event with the next id; called on a subscriber's loop."""
+        return self.make_event("resync", {})
+
+    def subscribe(self, loop: asyncio.AbstractEventLoop) -> Subscription:
+        sub = Subscription(loop, self.QUEUE_MAX, self._resync_event)
+        with self._lock:
+            self._subscriptions.add(sub)
+        return sub
+
+    def unsubscribe(self, sub: Subscription) -> None:
+        with self._lock:
+            self._subscriptions.discard(sub)
+
+    def subscriber_count(self) -> int:
+        with self._lock:
+            return len(self._subscriptions)
+
+    # ------------------------------------------------------------------
+    # Reading
+    # ------------------------------------------------------------------
+
+    def snapshot(self) -> HubSnapshot:
+        """The held state; runs one tick first if none has run."""
+        with self._lock:
+            ticked = self._last_tick_at is not None
+        if not ticked:
+            self.tick()
+        with self._lock:
+            return HubSnapshot(
+                epoch=self._epoch,
+                results_dir=self._results_dir or "",
+                dir_seen=self._dir_seen,
+                status=dict(self._status),
+                run=self._run,
+                verdict=self._verdict,
+                samples=list(self._samples or []),
+            )
+
+    def last_tick_age(self) -> float:
+        """Seconds since the last tick, or since construction if none has run."""
+        with self._lock:
+            since = self._last_tick_at
+        if since is None:
+            since = self._created_at
+        return max(0.0, self._clock() - since)
+
+    # ------------------------------------------------------------------
+    # Thread
+    # ------------------------------------------------------------------
+
+    def start(self) -> None:
+        """Tick on a daemon thread until stop() is called."""
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(
+            target=self._run_loop, name="nanometa-state-hub", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=self.IDLE_TICK_S)
+        self._thread = None
+
+    def _run_loop(self) -> None:
+        while not self._stop_event.is_set():
+            try:
+                self.tick()
+            except Exception:
+                logger.exception("State hub: tick failed")
+            with self._lock:
+                running = bool(self._status.get("running"))
+            interval = self.ACTIVE_TICK_S if running else self.IDLE_TICK_S
+            self._stop_event.wait(interval)
