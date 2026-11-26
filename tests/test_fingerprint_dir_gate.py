@@ -72,3 +72,50 @@ class TestFingerprintTakesTheDirInput:
         fn = get_callback_fn(app, "results-fingerprint")
         result = fn(1, str(tmp_path), None)
         assert result.get("fp")
+
+
+
+class TestDirSeenIsPerDirectory:
+    """``dir_seen`` says THIS directory has existed, not that some directory
+    has. It used to be sticky across directory switches, so a folder that
+    had never been created counted as "seen" once any other results folder
+    had been viewed in the same browser session, and a lost-directory
+    verdict could be raised for a folder that was merely new."""
+
+    def _fn(self, app):
+        return get_callback_fn(app, "results-fingerprint")
+
+    def test_the_store_names_its_directory(self, app, tmp_path):
+        a = tmp_path / "runA"
+        a.mkdir()
+        first = self._fn(app)(1, str(a), None)
+        assert first["dir"] == str(a)
+        assert first["dir_seen"] is True
+
+    def test_a_never_created_dir_is_not_seen_after_another_was(self, app, tmp_path):
+        a = tmp_path / "runA"
+        a.mkdir()
+        fn = self._fn(app)
+        first = fn(1, str(a), None)
+        second = fn(2, str(tmp_path / "never-created"), first)
+        assert second["dir"] == str(tmp_path / "never-created")
+        assert second["dir_seen"] is False
+
+    def test_the_same_dir_stays_seen_after_it_vanishes(self, app, tmp_path):
+        import shutil
+        a = tmp_path / "runA"
+        (a / "kraken2").mkdir(parents=True)
+        (a / "kraken2" / "s.kraken2.report.txt").write_text("x")
+        fn = self._fn(app)
+        first = fn(1, str(a), None)
+        shutil.rmtree(a)
+        second = fn(2, str(a), first)
+        assert second["dir_seen"] is True
+
+    def test_a_store_without_a_directory_name_is_not_trusted(self, app, tmp_path):
+        # A Store written before this field existed cannot vouch for the
+        # current directory.
+        fn = self._fn(app)
+        old = {"fp": "x", "ts": 1.0, "first_batch_seen": False, "dir_seen": True}
+        result = fn(1, str(tmp_path / "never-created"), old)
+        assert result["dir_seen"] is False

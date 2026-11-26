@@ -1217,7 +1217,8 @@ def select_verdict(
     """Pure decision: pick the verdict banner state from the analysis inputs.
 
     Precedence: no config -> SCREENING/STANDBY; starting -> SCREENING (a
-    dead pipeline outranks it); data present -> ``_data_verdict`` (a hit
+    dead pipeline outranks it, and so does a results directory that existed
+    and is gone); data present -> ``_data_verdict`` (a hit
     always wins, ``pipeline_error`` outranks every non-hit state); no data
     -> ``_no_data_verdict`` (RESULTS UNAVAILABLE, PIPELINE ERROR, RESULTS
     UNREADABLE, SCREENING while running, else STANDBY). The run-health
@@ -1227,7 +1228,17 @@ def select_verdict(
     if not has_config:
         return _screening_descriptor() if pipeline_running else _standby_descriptor()
 
-    if overall_status_starting:
+    # A results directory that existed and is now gone outranks the
+    # transitional starting state. "Starting" means the run is active with
+    # zero reads, which is also what a vanished directory reads as, so with
+    # the starting branch checked first a run whose results folder
+    # disappeared kept reading SCREENING (found 2026-11-26). Such a case
+    # falls through to the no-data tail, which reports the lost directory
+    # before anything else. A directory that was never created is not lost
+    # (``results_dir_lost`` is False for it), so the first seconds of a run
+    # in a new folder still read SCREENING.
+    dir_lost = results_dir_lost and not main_dir_available
+    if overall_status_starting and not dir_lost:
         # A dead pipeline outranks the transitional starting state
         # (live drill 2026-08-24: a crash during startup rendered
         # eternal SCREENING).

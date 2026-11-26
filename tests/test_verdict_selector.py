@@ -446,6 +446,38 @@ class TestResultsDirLost:
                     kraken_has_data=False, pipeline_running=True)
         assert d.state == "RESULTS_UNAVAILABLE"
 
+    def test_lost_dir_outranks_starting(self):
+        # "Starting" means the run is active with zero reads, which is also
+        # what a vanished results directory reads as. Before 2026-11-26 the
+        # starting branch was checked first and a run whose results folder
+        # disappeared kept reading SCREENING.
+        d = verdict(results_dir_lost=True, main_dir_available=False,
+                    kraken_has_data=False, pipeline_running=True,
+                    overall_status_starting=True)
+        assert d.state == "RESULTS_UNAVAILABLE"
+
+    def test_lost_dir_outranks_a_crash_during_startup(self):
+        # Same order as the no-data tail: a lost directory is reported
+        # before a pipeline error.
+        d = verdict(results_dir_lost=True, main_dir_available=False,
+                    kraken_has_data=False, overall_status_starting=True,
+                    pipeline_error=True, pipeline_error_detail="boom")
+        assert d.state == "RESULTS_UNAVAILABLE"
+
+    def test_starting_before_the_dir_exists_is_still_screening(self):
+        # A results directory that has not been created yet is not lost:
+        # the first seconds of a run in a new folder stay SCREENING.
+        d = verdict(results_dir_lost=False, main_dir_available=False,
+                    kraken_has_data=False, pipeline_running=True,
+                    overall_status_starting=True)
+        assert d.state == "SCREENING"
+
+    def test_starting_with_the_dir_back_ignores_a_stale_flag(self):
+        d = verdict(results_dir_lost=True, main_dir_available=True,
+                    kraken_has_data=False, pipeline_running=True,
+                    overall_status_starting=True)
+        assert d.state == "SCREENING"
+
     def test_lost_dir_is_not_green_or_grey(self):
         d = verdict(results_dir_lost=True, main_dir_available=False,
                     kraken_has_data=False)
