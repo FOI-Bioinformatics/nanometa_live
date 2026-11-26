@@ -2203,7 +2203,10 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/verdict`,
   named `nanometa-sse` in one tab and relays through a `BroadcastChannel` of
   the same name to the others; it bumps `sse-tick` at most once per 250 ms.
   Six open streams in one browser profile stall every other request to the
-  app (the HTTP/1.1 per-origin connection limit).
+  app (the HTTP/1.1 per-origin connection limit). Without Web Locks or
+  `BroadcastChannel` (Web Locks need a secure context, so a page at
+  `http://<LAN address>` lacks them) the client opens no stream and the
+  polling interval drives the page; pinned in `tests/test_sse_dash_bridge.py`.
 - **uvicorn is started with `timeout_graceful_shutdown=5`.** With its default
   an open event stream keeps the process alive after Ctrl-C. No signal
   handler was added: uvicorn shuts down and re-raises the signal to the

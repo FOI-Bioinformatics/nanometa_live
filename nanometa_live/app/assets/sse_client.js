@@ -15,6 +15,13 @@
  * text/html). The browser aborts the EventSource for that content type,
  * logs one console error and does not reconnect; the interval drives the
  * page as before.
+ *
+ * Without Web Locks or BroadcastChannel no stream is opened at all. Web
+ * Locks exist only in a secure context (https, or http on a loopback
+ * address), so a page opened at http://<LAN address> lacks them; one stream
+ * per tab there would let six tabs take every connection the browser allows
+ * to the origin. Such a page follows the polling interval, as it did before
+ * the stream existed.
  */
 (function () {
     'use strict';
@@ -77,8 +84,8 @@
     }
 
     if (!('locks' in navigator) || !('BroadcastChannel' in window)) {
-        // No sharing available: this tab holds its own stream.
-        openSource(handle);
+        // No sharing available (not a secure context): no stream; the
+        // polling interval drives this page.
         return;
     }
 

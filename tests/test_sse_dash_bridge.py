@@ -62,3 +62,61 @@ def test_the_client_does_not_poll_or_retry_by_itself():
     assert "setInterval(" not in text
     assert text.count("new EventSource(") <= 1
     assert "fetch(" not in text
+
+
+# The Web Locks API exists only in a secure context (https, or http on a
+# loopback address). On http://<LAN address> each tab would hold its own
+# stream, and six tabs would take every connection the browser allows to
+# the origin; there the client opens no stream and the polling interval
+# drives the page, as before the stream existed.
+_FALLBACK_BRANCH = "if (!('locks' in navigator) || !('BroadcastChannel' in window)) {"
+
+
+def _fallback_branch_text():
+    text = ASSET.read_text()
+    start = text.index(_FALLBACK_BRANCH)
+    end = text.index("}", start + len(_FALLBACK_BRANCH))
+    return text[start:end]
+
+
+def test_without_locks_or_a_channel_the_client_opens_no_stream():
+    branch = _fallback_branch_text()
+    assert "return;" in branch
+    assert "openSource(" not in branch
+    assert "EventSource" not in branch
+
+
+_NODE_HARNESS = r'''
+const fs = require("fs"), vm = require("vm");
+const src = fs.readFileSync(process.argv[2], "utf8");
+const secure = process.argv[3] === "secure";
+let opened = 0;
+const ctx = {
+    setTimeout: setTimeout, Date: Date,
+    EventSource: function () { opened++; this.addEventListener = function () {}; },
+    navigator: {},
+};
+if (secure) {
+    ctx.navigator.locks = {request: function (name, cb) { cb(); }};
+    ctx.BroadcastChannel = function () { this.postMessage = function () {}; };
+}
+ctx.window = ctx;
+vm.createContext(ctx);
+vm.runInContext(src, ctx);
+console.log(opened);
+'''
+
+
+@pytest.mark.parametrize("context,expected", [("insecure", "0"), ("secure", "1")])
+def test_streams_opened_by_context_in_node(tmp_path, context, expected):
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    harness = tmp_path / "harness.js"
+    harness.write_text(_NODE_HARNESS)
+    out = subprocess.run([node, str(harness), str(ASSET), context],
+                         capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == expected

@@ -355,7 +355,11 @@ should also tune the knobs above).
 ### Returning to the previous server
 
 By default the dashboard is served by a server that also pushes status
-changes to the browser as they occur. If it misbehaves on a particular
+changes to the browser as they occur. A page opened over plain HTTP at a
+network address (for example `http://<machine address>:8050` after
+`--host 0.0.0.0`) receives no pushed changes and updates at its polling
+interval, because browsers provide the interface that shares one stream
+between tabs only over https or on the local machine. If it misbehaves on a particular
 machine, set `NANOMETA_SERVER=werkzeug` before starting Nanometa Live (or
 use `--debug`) to run the previous server. In that mode the HTTP API is
 not available and the dashboard updates only at its polling interval
