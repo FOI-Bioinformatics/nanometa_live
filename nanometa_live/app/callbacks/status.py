@@ -132,20 +132,10 @@ def _skipped_tasks_note(status: Dict[str, Any]) -> str:
     return note
 
 
-#: Fields that change on every poll without the run changing state.
-_VOLATILE_STATUS_KEYS = ("last_update",)
-
-
-def _status_signature(status: Dict[str, Any]) -> str:
-    """Comparable form of a backend status, without the volatile fields.
-
-    JSON with sorted keys, because the previous value arrives from the
-    browser (lists for tuples, string keys) and the new one from Python.
-    """
-    import json
-    trimmed = {k: v for k, v in (status or {}).items()
-               if k not in _VOLATILE_STATUS_KEYS}
-    return json.dumps(trimmed, sort_keys=True, default=str)
+from nanometa_live.viewmodels.run import (  # noqa: E402
+    VOLATILE_STATUS_KEYS as _VOLATILE_STATUS_KEYS,
+    status_signature as _status_signature,
+)
 
 
 def register_status(app, backend_manager):

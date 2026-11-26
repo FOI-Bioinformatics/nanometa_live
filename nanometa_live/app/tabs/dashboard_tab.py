@@ -91,7 +91,8 @@ from nanometa_live.app.tabs.dashboard_helpers import (
     build_report_payload,
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
-from nanometa_live.app.utils.previous_run import format_duration, previous_run_status
+from nanometa_live.app.utils.previous_run import format_duration
+from nanometa_live.viewmodels.run import live_run_state, resolve_run_state
 from nanometa_live.app.utils.batch_progress import batch_progress
 from nanometa_live.core.utils.staleness import stale_sample_count
 from nanometa_live.app.utils.organisms_memo import get_per_sample_organisms_cached
@@ -211,14 +212,7 @@ def register_dashboard_callbacks(app: Dash):
         # finding 2). Mirrors the verdict banner's _VERDICT_LAST_RUN_STATE
         # bypass; backend-status stays a State so its every-tick churn does not
         # defeat the gate.
-        st = status or {}
-        run_state_now = (
-            "ACTIVE" if st.get("running")
-            else "ERROR" if st.get("pipeline_status") == "error"
-            else "COMPLETE" if st.get("completed")
-            else "STOPPED" if st.get("stopped_run")
-            else "STANDBY"
-        )
+        run_state_now = live_run_state(status)
         state_changed = _ALERTS_LAST_RUN_STATE.get("v") != run_state_now
         if (not state_changed
                 and interval_tick_is_redundant(
@@ -296,13 +290,7 @@ def register_dashboard_callbacks(app: Dash):
         pipeline_error_now = bool(
             status and status.get("pipeline_status") == "error"
         )
-        run_state_now = (
-            "ACTIVE" if pipeline_running_now
-            else "ERROR" if pipeline_error_now
-            else "COMPLETE" if bool(status and status.get("completed"))
-            else "STOPPED" if bool(status and status.get("stopped_run"))
-            else "STANDBY"
-        )
+        run_state_now = live_run_state(status)
         state_changed = _VERDICT_LAST_RUN_STATE.get("v") != run_state_now
         # ERROR bypasses the render gate like ACTIVE does: the first render
         # after a crash lands during the starting->error transition with the
@@ -359,31 +347,10 @@ def register_dashboard_callbacks(app: Dash):
         except (TypeError, ValueError):
             failed_tasks = 0
 
-        if pipeline_running:
-            run_state = "ACTIVE"
-            run_state_color = "success"
-        elif pipeline_error:
-            run_state = "ERROR"
-            run_state_color = "danger"
-        elif pipeline_completed:
-            run_state = "COMPLETE"
-            run_state_color = "info"
-        elif run_stopped:
-            run_state = "STOPPED"
-            run_state_color = "warning"
-        else:
-            run_state = "STANDBY"
-            run_state_color = "secondary"
-            # Results reopened after their run ended: the tile shows that
-            # run's outcome and duration rather than 00:00:00.
-            prev = previous_run_status(resolve_outdir_for_fingerprint(config))
-            if prev is not None:
-                run_state, run_state_color = {
-                    "completed": ("COMPLETE", "info"),
-                    "stopped": ("STOPPED", "warning"),
-                    "error": ("ERROR", "danger"),
-                }[prev.run_state]
-                time_elapsed = format_duration(prev.duration_s)
+        run_view = resolve_run_state(config, status)
+        run_state, run_state_color = run_view.run_state, run_view.color
+        if run_view.from_previous_run:
+            time_elapsed = format_duration(run_view.previous_duration_s)
 
         # ----------------------------------------------------------------
         # Gather the decision inputs (file I/O isolated to this block), then
