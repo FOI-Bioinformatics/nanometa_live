@@ -187,3 +187,45 @@ def test_slow_subscriber_gets_resync(test_datasets, monkeypatch):
     first, remaining = asyncio.run(scenario())
     assert first.type == "resync"
     assert remaining == 0
+
+
+def test_a_transient_load_failure_recovers_on_the_next_tick(test_datasets):
+    # gather_verdict catches a loader exception and returns RESULTS
+    # UNREADABLE as an ordinary result; the hub must not hold it until the
+    # tree next changes.
+    from nanometa_live.viewmodels import verdict
+    main_dir = str(test_datasets["pathogen_detected"])
+    hub, _, _ = _hub(main_dir)
+    with patch.object(verdict, "load_kraken_data",
+                      side_effect=ValueError("truncated report")):
+        hub.tick()
+    assert hub.snapshot().verdict.state == "RESULTS_UNREADABLE"
+    events = hub.tick()
+    assert "verdict.changed" in _types(events)
+    healthy = verdict.server_verdict(
+        {"main_dir": main_dir}, {}, dir_seen=True).descriptor.state
+    assert healthy != "RESULTS_UNREADABLE"
+    assert hub.snapshot().verdict.state == healthy
+
+
+def test_a_failed_configuration_read_is_retried(test_datasets):
+    main_dir = str(test_datasets["pathogen_detected"])
+    hub, _, session = _hub(main_dir)
+    real = session.effective_config
+    calls = []
+
+    def fail_once(*args, **kwargs):
+        # Only the tick's own read fails; the results directory, which the
+        # session resolves through the same method, is still found.
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("config unavailable")
+        return real(*args, **kwargs)
+
+    with patch.object(session, "effective_config", side_effect=fail_once):
+        hub.tick()
+    assert hub.snapshot().results_dir == main_dir
+    assert hub.snapshot().verdict.state == "STANDBY"
+    events = hub.tick()
+    assert "verdict.changed" in _types(events)
+    assert hub.snapshot().verdict.state != "STANDBY"

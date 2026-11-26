@@ -161,16 +161,21 @@ class StateHub:
         sig = self._status_sig
         run = self._run
         run_key = self._run_key
+        # A verdict computed from an input that could not be read this tick
+        # is not recorded as current (step 4), so the next tick recomputes.
+        inputs_read = True
         try:
             status = dict(self._backend.get_status() or {})
             sig = status_signature(status)
         except Exception:
             logger.exception("State hub: reading the backend status failed")
+            inputs_read = False
         try:
             config = self._session.effective_config(status)
         except Exception:
             logger.exception("State hub: reading the configuration failed")
             config = {}
+            inputs_read = False
         try:
             key = (sig, self._session.version)
             if run is None or key != run_key:
@@ -247,11 +252,19 @@ class StateHub:
             try:
                 view = VerdictView.from_result(
                     server_verdict(config, status, dir_seen=dir_seen))
-                verdict_key = key
+                # gather_verdict returns a loader failure as RESULTS
+                # UNREADABLE rather than raising; like a raised failure and
+                # like a verdict built on an unread input, it is not
+                # recorded, so the next tick recomputes it.
+                if inputs_read and view.state != "RESULTS_UNREADABLE":
+                    verdict_key = key
+                else:
+                    verdict_key = None
             except Exception as exc:
                 # The key is not recorded, so the next tick retries: a
                 # transient failure must not hold RESULTS UNREADABLE until
                 # the tree next changes.
+                verdict_key = None
                 view = VerdictView.from_result(VerdictResult(
                     descriptor=results_unreadable_descriptor(_error_detail(exc)),
                     main_dir=results_dir or "",

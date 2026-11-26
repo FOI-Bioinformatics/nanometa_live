@@ -2182,7 +2182,12 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/verdict`,
   otherwise. Per-tick parsing would multiply the cost the cache-scope
   invariants above exist to bound. Pinned in `tests/test_state_hub.py`.
 - **A failing verdict computation is held as RESULTS UNREADABLE, not
-  dropped.** The hub retries on the next tick. The hub publishes
+  dropped.** The hub retries on the next tick: it does not record the
+  verdict's input key when the computation raised, when `gather_verdict`
+  returned RESULTS UNREADABLE (a loader failure is returned, not raised), or
+  when the status or configuration could not be read that tick. While a
+  report stays unreadable each tick therefore attempts one load. The hub
+  publishes
   `samples.changed` on every results-directory switch, even when the sample
   names are equal, because a client showing per-sample results must refetch.
 - **Exactly two callbacks take `sse-tick` as an Input**: `update_backend_status`
