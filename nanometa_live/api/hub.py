@@ -48,6 +48,26 @@ class Event:
 
 
 @dataclass(frozen=True)
+class _TickInputs:
+    """What one tick read from the backend and the session."""
+    status: Dict[str, Any]
+    sig: Optional[str]
+    version: int
+    config: Dict[str, Any]
+    inputs_read: bool
+
+
+@dataclass(frozen=True)
+class _TickResults:
+    """The results directory as one tick observed it."""
+    results_dir: Optional[str]
+    fingerprint: Optional[str]
+    dir_exists: bool
+    dir_seen: bool
+    epoch: int
+
+
+@dataclass(frozen=True)
 class HubSnapshot:
     epoch: int
     results_dir: str
@@ -158,14 +178,44 @@ class StateHub:
         # Only tick() writes the fields read here, and ticks are
         # serialised, so reading them without self._lock is consistent.
         pending: List[Tuple[str, dict]] = []
+        inputs = self._read_inputs()
+        run, run_key = self._observe_run(inputs, pending)
+        results = self._observe_results(inputs.status, pending)
+        samples, samples_key, samples_dir = self._observe_samples(
+            inputs, results, pending)
+        verdict, verdict_key = self._observe_verdict(inputs, results, pending)
 
-        # 1. Backend status and the run state derived from it.
+        with self._lock:
+            self._status = inputs.status
+            self._status_sig = inputs.sig
+            self._run = run
+            self._run_key = run_key
+            self._results_dir = results.results_dir
+            self._fingerprint = results.fingerprint
+            self._dir_exists = results.dir_exists
+            self._dir_seen = results.dir_seen
+            self._epoch = results.epoch
+            self._samples = samples
+            self._samples_key = samples_key
+            self._samples_dir = samples_dir
+            self._verdict = verdict
+            self._verdict_key = verdict_key
+            self._last_tick_at = self._clock()
+            events = []
+            for event_type, data in pending:
+                events.append(Event(id=self._next_id, type=event_type, data=data))
+                self._next_id += 1
+        return events
+
+    def _read_inputs(self) -> _TickInputs:
+        """Step 1a: the backend status, the session version and the config.
+
+        A failed read keeps the previous status (or uses an empty
+        configuration) and clears ``inputs_read``, so step 4 does not record
+        a verdict computed from it and the next tick recomputes.
+        """
         status = dict(self._status)
         sig = self._status_sig
-        run = self._run
-        run_key = self._run_key
-        # A verdict computed from an input that could not be read this tick
-        # is not recorded as current (step 4), so the next tick recomputes.
         inputs_read = True
         try:
             status = dict(self._backend.get_status() or {})
@@ -182,21 +232,32 @@ class StateHub:
             logger.exception("State hub: reading the configuration failed")
             config = {}
             inputs_read = False
+        return _TickInputs(status=status, sig=sig, version=version,
+                           config=config, inputs_read=inputs_read)
+
+    def _observe_run(self, inputs: _TickInputs,
+                     pending: List[Tuple[str, dict]]):
+        """Step 1b: the run state derived from the status; (run, run_key)."""
+        run = self._run
+        run_key = self._run_key
         try:
-            key = (sig, version)
+            key = (inputs.sig, inputs.version)
             if run is None or key != run_key:
-                run = resolve_run_state(config, status)
+                run = resolve_run_state(inputs.config, inputs.status)
                 run_key = key
         except Exception:
             logger.exception("State hub: resolving the run state failed")
             if run is None:
-                run = resolve_run_state(None, status)
-        if (sig is not None and sig != self._status_sig) or (
+                run = resolve_run_state(None, inputs.status)
+        if (inputs.sig is not None and inputs.sig != self._status_sig) or (
                 self._run is not None and run != self._run):
             pending.append(("run.status",
-                            {"status": status, "run": asdict(run)}))
+                            {"status": inputs.status, "run": asdict(run)}))
+        return run, run_key
 
-        # 2. Results directory and its fingerprint.
+    def _observe_results(self, status: Dict[str, Any],
+                         pending: List[Tuple[str, dict]]) -> _TickResults:
+        """Step 2: the results directory and its fingerprint."""
         results_dir = self._results_dir
         fingerprint = self._fingerprint
         dir_exists = self._dir_exists
@@ -217,37 +278,50 @@ class StateHub:
             results_dir, fingerprint = new_dir, new_fp
         except Exception:
             logger.exception("State hub: fingerprinting the results failed")
+        return _TickResults(results_dir=results_dir, fingerprint=fingerprint,
+                            dir_exists=dir_exists, dir_seen=dir_seen,
+                            epoch=epoch)
 
-        # 3. Sample list, rebuilt when the epoch or the configuration
-        # moved (a declared negative control changes the list without
-        # touching the tree). A failed build leaves samples_key behind, so
-        # the next tick tries again.
-        # samples.changed is published when the list differs AND on every
-        # switch of results directory, even when the sample names are
-        # equal: a list from another directory describes other data, and a
-        # client showing per-sample results must refetch them.
+    def _observe_samples(self, inputs: _TickInputs, results: _TickResults,
+                         pending: List[Tuple[str, dict]]):
+        """Step 3: the sample list; (samples, samples_key, samples_dir).
+
+        Rebuilt when the epoch or the configuration moved (a declared
+        negative control changes the list without touching the tree). A
+        failed build leaves samples_key behind, so the next tick tries
+        again. samples.changed is published when the list differs AND on
+        every switch of results directory, even when the sample names are
+        equal: a list from another directory describes other data, and a
+        client showing per-sample results must refetch them.
+        """
         samples = self._samples
         samples_key = self._samples_key
         samples_dir = self._samples_dir
-        new_samples_key = (epoch, version)
+        new_samples_key = (results.epoch, inputs.version)
         if new_samples_key != samples_key:
             try:
                 built = [SampleView(**asdict(info)) for info in
-                         build_sample_views(results_dir, config)]
+                         build_sample_views(results.results_dir, inputs.config)]
                 samples_key = new_samples_key
-                if built != samples or results_dir != samples_dir:
+                if built != samples or results.results_dir != samples_dir:
                     samples = built
-                    samples_dir = results_dir
+                    samples_dir = results.results_dir
                     pending.append(("samples.changed", {
-                        "epoch": epoch,
+                        "epoch": results.epoch,
                         "samples": [s.model_dump() for s in samples],
                     }))
             except Exception:
                 logger.exception("State hub: building the sample list failed")
+        return samples, samples_key, samples_dir
 
-        # 4. Verdict, recomputed when one of its inputs changed. The
-        # existence of the directory is part of the key because an empty
-        # directory and a missing one share a fingerprint.
+    def _observe_verdict(self, inputs: _TickInputs, results: _TickResults,
+                         pending: List[Tuple[str, dict]]):
+        """Step 4: the verdict; (verdict, verdict_key).
+
+        Recomputed when one of its inputs changed. The existence of the
+        directory is part of the key because an empty directory and a
+        missing one share a fingerprint.
+        """
         verdict = self._verdict
         verdict_key = self._verdict_key
         try:
@@ -255,60 +329,40 @@ class StateHub:
         except Exception:
             logger.exception("State hub: reading the watchlist signature failed")
             watchlist_sig = ""
-        key = (results_dir, fingerprint, dir_exists, dir_seen, sig,
-               watchlist_sig, version)
-        if key != verdict_key:
-            try:
-                view = VerdictView.from_result(
-                    server_verdict(config, status, dir_seen=dir_seen))
-                # gather_verdict returns a loader failure as RESULTS
-                # UNREADABLE rather than raising; like a raised failure and
-                # like a verdict built on an unread input, it is not
-                # recorded, so the next tick recomputes it.
-                if inputs_read and view.state != "RESULTS_UNREADABLE":
-                    verdict_key = key
-                else:
-                    verdict_key = None
-            except Exception as exc:
-                # The key is not recorded, so the next tick retries: a
-                # transient failure must not hold RESULTS UNREADABLE until
-                # the tree next changes.
+        key = (results.results_dir, results.fingerprint, results.dir_exists,
+               results.dir_seen, inputs.sig, watchlist_sig, inputs.version)
+        if key == verdict_key:
+            return verdict, verdict_key
+        try:
+            view = VerdictView.from_result(server_verdict(
+                inputs.config, inputs.status, dir_seen=results.dir_seen))
+            # gather_verdict returns a loader failure as RESULTS
+            # UNREADABLE rather than raising; like a raised failure and
+            # like a verdict built on an unread input, it is not
+            # recorded, so the next tick recomputes it.
+            if inputs.inputs_read and view.state != "RESULTS_UNREADABLE":
+                verdict_key = key
+            else:
                 verdict_key = None
-                view = VerdictView.from_result(VerdictResult(
-                    descriptor=results_unreadable_descriptor(_error_detail(exc)),
-                    main_dir=results_dir or "",
-                ))
-                if view != verdict:
-                    logger.exception("State hub: computing the verdict failed")
-                else:
-                    logger.debug("State hub: verdict still failing: %s",
-                                 _error_detail(exc))
+        except Exception as exc:
+            # The key is not recorded, so the next tick retries: a
+            # transient failure must not hold RESULTS UNREADABLE until
+            # the tree next changes.
+            verdict_key = None
+            view = VerdictView.from_result(VerdictResult(
+                descriptor=results_unreadable_descriptor(_error_detail(exc)),
+                main_dir=results.results_dir or "",
+            ))
             if view != verdict:
-                verdict = view
-                pending.append(("verdict.changed", {
-                    "epoch": epoch, "verdict": view.model_dump()}))
-
-        with self._lock:
-            self._status = status
-            self._status_sig = sig
-            self._run = run
-            self._run_key = run_key
-            self._results_dir = results_dir
-            self._fingerprint = fingerprint
-            self._dir_exists = dir_exists
-            self._dir_seen = dir_seen
-            self._epoch = epoch
-            self._samples = samples
-            self._samples_key = samples_key
-            self._samples_dir = samples_dir
-            self._verdict = verdict
-            self._verdict_key = verdict_key
-            self._last_tick_at = self._clock()
-            events = []
-            for event_type, data in pending:
-                events.append(Event(id=self._next_id, type=event_type, data=data))
-                self._next_id += 1
-        return events
+                logger.exception("State hub: computing the verdict failed")
+            else:
+                logger.debug("State hub: verdict still failing: %s",
+                             _error_detail(exc))
+        if view != verdict:
+            verdict = view
+            pending.append(("verdict.changed", {
+                "epoch": results.epoch, "verdict": view.model_dump()}))
+        return verdict, verdict_key
 
     # ------------------------------------------------------------------
     # Publishing and subscriptions

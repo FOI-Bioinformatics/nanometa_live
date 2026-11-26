@@ -1291,10 +1291,18 @@ class BackendManager:
 
             snapshot = dict(self.status)
 
-        # A start in flight is reported as starting. The overlay is on the
-        # returned copy only: start() tests self.status["running"] to refuse
-        # a second start and the monitor thread owns that dictionary. The
-        # transition lock is taken after the status lock is released.
+        # The transition lock is taken after the status lock is released.
+        self._overlay_launch_in_flight(snapshot)
+        return snapshot
+
+    def _overlay_launch_in_flight(self, snapshot: Dict[str, Any]) -> None:
+        """Report a start in flight as starting, in ``snapshot`` only.
+
+        The overlay is on the returned copy only: start() tests
+        self.status["running"] to refuse a second start and the monitor
+        thread owns that dictionary. The previous run's end record is
+        cleared from the copy for the duration of the launch.
+        """
         with self._transition_lock:
             transition = self._transition
             launching = (transition is not None
@@ -1311,7 +1319,6 @@ class BackendManager:
             snapshot.update({k: None for k in self._END_RECORD_KEYS})
             snapshot.update({k: (list(v) if isinstance(v, list) else v)
                              for k, v in self._LAUNCH_RESET_VALUES.items()})
-        return snapshot
 
     def _compute_auto_stop_remaining(self) -> Optional[int]:
         """Return seconds until the realtime timeout fires, or None."""
