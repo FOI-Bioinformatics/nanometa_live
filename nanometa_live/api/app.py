@@ -5,10 +5,12 @@ import logging
 import math
 from typing import Literal
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ValidationError
 
 import nanometa_live
+from nanometa_live.api.events import event_stream
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.session import ActiveSession
 from nanometa_live.viewmodels.run import RunStateView, RunStatus
@@ -130,6 +132,19 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub) -> FastAP
     def samples() -> SamplesResponse:
         snap = hub.snapshot()
         return SamplesResponse(epoch=snap.epoch, samples=snap.samples)
+
+    @router.get("/events", response_class=EventSourceResponse)
+    async def events(request: Request):
+        """Server-sent events: hello, run/results/samples/verdict changes, heartbeat.
+
+        Event ids are unique but a client may receive them slightly out of
+        order, so they serve for de-duplication and logging only. Missed
+        events are not replayed: a client that reconnects receives ``hello``
+        and should refetch what it shows.
+        """
+        async for event in event_stream(hub, request.is_disconnected):
+            yield ServerSentEvent(
+                data=event.data, event=event.type, id=str(event.id))
 
     app.include_router(router)
     return app
