@@ -70,7 +70,7 @@ class TestFingerprintTakesTheDirInput:
         (tmp_path / "kraken2").mkdir()
         (tmp_path / "kraken2" / "s.kraken2.report.txt").write_text("x")
         fn = get_callback_fn(app, "results-fingerprint")
-        result = fn(1, str(tmp_path), None)
+        result = fn(1, str(tmp_path), None, None)
         assert result.get("fp")
 
 
@@ -88,7 +88,7 @@ class TestDirSeenIsPerDirectory:
     def test_the_store_names_its_directory(self, app, tmp_path):
         a = tmp_path / "runA"
         a.mkdir()
-        first = self._fn(app)(1, str(a), None)
+        first = self._fn(app)(1, str(a), None, None)
         assert first["dir"] == str(a)
         assert first["dir_seen"] is True
 
@@ -96,8 +96,8 @@ class TestDirSeenIsPerDirectory:
         a = tmp_path / "runA"
         a.mkdir()
         fn = self._fn(app)
-        first = fn(1, str(a), None)
-        second = fn(2, str(tmp_path / "never-created"), first)
+        first = fn(1, str(a), None, None)
+        second = fn(2, str(tmp_path / "never-created"), None, first)
         assert second["dir"] == str(tmp_path / "never-created")
         assert second["dir_seen"] is False
 
@@ -107,9 +107,9 @@ class TestDirSeenIsPerDirectory:
         (a / "kraken2").mkdir(parents=True)
         (a / "kraken2" / "s.kraken2.report.txt").write_text("x")
         fn = self._fn(app)
-        first = fn(1, str(a), None)
+        first = fn(1, str(a), None, None)
         shutil.rmtree(a)
-        second = fn(2, str(a), first)
+        second = fn(2, str(a), None, first)
         assert second["dir_seen"] is True
 
     def test_a_store_without_a_directory_name_is_not_trusted(self, app, tmp_path):
@@ -117,5 +117,5 @@ class TestDirSeenIsPerDirectory:
         # current directory.
         fn = self._fn(app)
         old = {"fp": "x", "ts": 1.0, "first_batch_seen": False, "dir_seen": True}
-        result = fn(1, str(tmp_path / "never-created"), old)
+        result = fn(1, str(tmp_path / "never-created"), None, old)
         assert result["dir_seen"] is False

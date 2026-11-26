@@ -66,7 +66,7 @@ def test_a_tick_that_changes_only_last_update_writes_nothing(store_fn):
             "auto_stop_deadline": 500}
     backend.get_status.return_value = {**prev, "last_update": 6.0}
     with pytest.raises(PreventUpdate):
-        fn(1, prev)
+        fn(1, None, prev)
 
 
 def test_a_real_change_is_written(store_fn):
@@ -74,10 +74,10 @@ def test_a_real_change_is_written(store_fn):
     prev = {"running": True, "files_processed": 3, "last_update": 1.0}
     new = {**prev, "files_processed": 4, "last_update": 6.0}
     backend.get_status.return_value = new
-    assert fn(1, prev) == new
+    assert fn(1, None, prev) == new
 
 
 def test_the_first_tick_is_written(store_fn):
     fn, backend = store_fn
     backend.get_status.return_value = {"running": False}
-    assert fn(1, None) == {"running": False}
+    assert fn(1, None, None) == {"running": False}

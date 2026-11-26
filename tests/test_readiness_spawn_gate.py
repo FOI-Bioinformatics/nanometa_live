@@ -147,10 +147,11 @@ class TestNoBackgroundCallbackFiresPerTick:
                 if "background=True" not in dec:
                     continue
                 inputs = re.findall(r'Input\("([^"]+)"', dec)
-                if "update-interval" in inputs:
-                    offenders.append(f"{f.name}::{name}")
+                for per_tick in ("update-interval", "sse-tick"):
+                    if per_tick in inputs:
+                        offenders.append(f"{f.name}::{name} ({per_tick})")
         assert not offenders, (
             f"background callbacks with a per-tick Input: {offenders} -- "
-            "each tick spawns a worker process that leaks pipe fds; use a "
+            "each tick or stream event spawns a worker process that leaks pipe fds; use a "
             "synchronous main-process gate bumping a due Store instead"
         )

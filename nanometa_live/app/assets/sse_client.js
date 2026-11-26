@@ -1,0 +1,95 @@
+/**
+ * Event-stream client for Nanometa Live.
+ *
+ * One browser keeps one EventSource on /api/v1/events. HTTP/1.1 allows about
+ * six connections per origin across all tabs, and an open stream holds one
+ * for as long as its tab lives, so the tab holding a Web Lock opens the
+ * stream and forwards each event type on a BroadcastChannel. Every tab,
+ * the holder included, turns an event into at most one write to the
+ * "sse-tick" Store per 250 ms. Two callbacks take that Store as an Input
+ * and refresh within seconds instead of waiting for the polling interval.
+ *
+ * The polling interval stays as the fallback. This script has no retry or
+ * polling of its own: when the app runs on the legacy server the stream
+ * answers 404, the browser does not reconnect, and the interval drives
+ * the page as before.
+ */
+(function () {
+    'use strict';
+
+    var NAME = 'nanometa-sse';
+    var URL_PATH = '/api/v1/events';
+    var TYPES = ['hello', 'run.status', 'results.changed', 'samples.changed',
+                 'verdict.changed', 'resync', 'heartbeat'];
+    // Event types that cause a refresh. A heartbeat only keeps the stream alive.
+    var REFRESH = {
+        'hello': true, 'run.status': true, 'results.changed': true,
+        'samples.changed': true, 'verdict.changed': true, 'resync': true
+    };
+    var DEBOUNCE_MS = 250;
+    var SET_ATTEMPTS = 10;
+    var SET_RETRY_MS = 500;
+
+    var lastWrite = 0;
+    var pending = null;
+
+    function writeTick(attempt) {
+        if (window.dash_clientside &&
+                typeof window.dash_clientside.set_props === 'function') {
+            try {
+                window.dash_clientside.set_props('sse-tick', {data: Date.now()});
+                return;
+            } catch (err) {
+                // The Store is not in the layout yet; fall through to retry.
+            }
+        }
+        if (attempt < SET_ATTEMPTS) {
+            setTimeout(function () { writeTick(attempt + 1); }, SET_RETRY_MS);
+        }
+    }
+
+    function schedule() {
+        if (pending !== null) {
+            return;
+        }
+        var wait = Math.max(0, lastWrite + DEBOUNCE_MS - Date.now());
+        pending = setTimeout(function () {
+            pending = null;
+            lastWrite = Date.now();
+            writeTick(1);
+        }, wait);
+    }
+
+    function handle(type) {
+        if (REFRESH[type]) {
+            schedule();
+        }
+    }
+
+    function openSource(forward) {
+        var source = new EventSource(URL_PATH);
+        TYPES.forEach(function (type) {
+            source.addEventListener(type, function () { forward(type); });
+        });
+        return source;
+    }
+
+    if (!('locks' in navigator) || !('BroadcastChannel' in window)) {
+        // No sharing available: this tab holds its own stream.
+        openSource(handle);
+        return;
+    }
+
+    var channel = new BroadcastChannel(NAME);
+    channel.onmessage = function (e) { handle(e.data); };
+
+    // The lock callback returns a promise that never resolves, so the lock
+    // is held until the tab closes; the next waiting tab then opens the stream.
+    navigator.locks.request(NAME, function () {
+        openSource(function (type) {
+            handle(type);              // a channel does not deliver to its sender
+            channel.postMessage(type);
+        });
+        return new Promise(function () {});
+    });
+})();

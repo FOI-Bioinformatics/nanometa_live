@@ -143,9 +143,10 @@ def register_status(app, backend_manager):
     @app.callback(
         Output("backend-status", "data"),
         Input("update-interval", "n_intervals"),
+        Input("sse-tick", "data"),
         State("backend-status", "data"),
     )
-    def update_backend_status(_, previous):
+    def update_backend_status(_n, _sse, previous):
         """Update the backend status, only when it changed.
 
         About 13 callbacks take backend-status as an Input, and Dash fires
@@ -191,9 +192,10 @@ def register_status(app, backend_manager):
         Input("update-interval", "n_intervals"),
         # The derived dir Store, NOT app-config: see derive_results_dir.
         Input("results-dir-path", "data"),
+        Input("sse-tick", "data"),
         State("results-fingerprint", "data"),
     )
-    def compute_results_fingerprint(_n_intervals, main_dir, prev):
+    def compute_results_fingerprint(_n_intervals, main_dir, _sse, prev):
         """
         Scan the nanometanf output directories and emit a fingerprint
         update only when at least one of them has changed.

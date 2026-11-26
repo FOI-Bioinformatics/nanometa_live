@@ -161,7 +161,7 @@ class TestComputeResultsFingerprint:
     def test_no_config_prevents_update(self, core_app):
         fn = _callback_fn(core_app, "results-fingerprint.data")
         with pytest.raises(PreventUpdate):
-            fn(1, None, None)
+            fn(1, None, None, None)
 
     def test_emits_fingerprint_for_populated_dir(self, core_app, tmp_path):
         kraken = tmp_path / "kraken2"
@@ -170,7 +170,7 @@ class TestComputeResultsFingerprint:
             "100.00\t10\t10\tS\t562\tEscherichia coli\n"
         )
         fn = _callback_fn(core_app, "results-fingerprint.data")
-        result = fn(1, str(tmp_path), None)
+        result = fn(1, str(tmp_path), None, None)
         assert "fp" in result and result["fp"]
 
     def test_unchanged_fingerprint_prevents_update(self, core_app, tmp_path):
@@ -180,6 +180,6 @@ class TestComputeResultsFingerprint:
             "100.00\t10\t10\tS\t562\tEscherichia coli\n"
         )
         fn = _callback_fn(core_app, "results-fingerprint.data")
-        first = fn(1, str(tmp_path), None)
+        first = fn(1, str(tmp_path), None, None)
         with pytest.raises(PreventUpdate):
-            fn(2, str(tmp_path), first)
+            fn(2, str(tmp_path), None, first)
