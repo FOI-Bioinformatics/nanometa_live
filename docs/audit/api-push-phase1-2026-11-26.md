@@ -3,13 +3,18 @@
 Verification of the work planned in
 `docs/superpowers/plans/2026-11-26-react-migration-phase1-api-and-push.md`
 (Task 11), on the local branch `feat/api-and-push`. The branch has not been
-pushed, so no CI run exists for it.
+pushed, so no CI run exists for it. Every decision taken during execution and
+every finding left as minor is listed in
+`api-push-phase1-2026-11-26-decisions.md`.
 
 ## Outcome
 
-The checks that could be run on one laptop passed, with four findings. One of
-them was made worse by this branch and is fixed on it (F1). Three are reported
-and not fixed (F2 to F4); two of those were present before this branch.
+The checks that could be run on one laptop passed, with five findings. One of
+them was made worse by this branch and is fixed on it (F1). One is addressed
+on the branch but the fix was not seen in a live run (F3). Three were present
+before this branch and are reported, not fixed (F2, F4, F5). A whole-branch
+review followed; what it changed and what it left as release gates is in the
+last two sections.
 
 Part of the plan was not carried out. The external volume holding the 8 GB
 Kraken2 database was detached during the session and the laptop was on
@@ -26,8 +31,9 @@ test database in which no watched organism can be detected. The section
 - Browser: Chromium driven through Playwright.
 - Pipeline: nanometanf from a local checkout, Nextflow 26.04.6, conda profile.
 - Input: two barcodes of the Bioshield demonstration data (66 files, 35 MB).
-- Commits: the batch run and its latency sample on `ee55df6`; everything
-  after the fix on `579c837`.
+- Commits: the batch run and its latency sample on `ee55df6`; the live checks
+  after the F1 fix on `579c837`; the final suite runs on `9fc7d80`. No live
+  run was made after `579c837`.
 
 Every number below is one reading, or one sample, on that machine. None is a
 guarantee.
@@ -39,6 +45,9 @@ guarantee.
 | `nanometa-spike`, Python 3.13 | `ee55df6` | 5366 passed, 126 skipped; coverage 80% (floor 76) |
 | `nanometa-spike`, Python 3.13 | `579c837` | 5377 passed, 126 skipped |
 | `nf-core`, Python 3.13, without fastapi, uvicorn and a2wsgi | `ee55df6` | 5326 passed, 120 skipped, 3 failed, 13 errors |
+| `nanometa-spike`, Python 3.13 | `9fc7d80` | 5398 passed, 126 skipped |
+| `nf-core`, Python 3.13, packages installed | `9fc7d80` | 5404 passed, 120 skipped; coverage 80% (floor 76) |
+| `nanometa`, Python 3.13, packages installed, serial | `9fc7d80` | 5398 passed, 126 skipped |
 
 Coverage of the new modules on `ee55df6`: `api/app.py` 93%, `api/events.py`
 94%, `api/hub.py` 91%, `api/server.py` 81%, `api/session.py` 100%,
@@ -54,10 +63,11 @@ import or patch `nanometa_live.api.server`. The packages are requirements
 of a stale environment and not a defect, but a developer who updates the code
 and not the environment will see it.
 
-The packages were not installed into the `nanometa` and `nf-core`
-environments. A dry run of `pip install` shows that the `nf-core`
-environment would also move pydantic from 2.11.4 to 2.14.4, which nf-core/tools
-uses; that is left to the owner of the environment.
+The packages were then installed with conda into the `nanometa` and `nf-core`
+environments (fastapi 0.165.0, uvicorn 0.54.0, a2wsgi 1.10.10, httpx 0.28.1).
+In `nf-core` this moved pydantic from 2.11.4 to 2.14.4, which nf-core/tools
+shares; `nf-core` 4.0.3, Nextflow 26.04.6 and nf-test 0.9.5 still start there.
+`python scripts/check_code_size.py` reports no new violation on `9fc7d80`.
 
 ## Batch run on the new server (`ee55df6`)
 
@@ -174,15 +184,17 @@ header was correct in all three. `_ALERTS_LAST_RUN_STATE` has the same shape.
 A per-tab comparison (the run state against what this tab's own badge shows)
 would remove it.
 
-**F3. The API and the stream report a Start up to one idle tick late. Not
-fixed.** The hub ticks every 10 s while nothing runs, and
+**F3. The API and the stream report a Start up to one idle tick late.
+Addressed (`790acca`), not seen live.** The hub ticks every 10 s while nothing runs, and
 `GET /api/v1/run/status` answers from the hub's last tick. After a Start the
 API said STANDBY for 3.4 s to 7.6 s while the header, which is written
 optimistically, said RUNNING. No operator sees this in 0.21.0, since nothing
 reads the API yet, but the React client of Phase 2 will, and the programme's
-target is three seconds. Reading the run status on a short fixed interval
-whatever the run state (it is a dictionary copy), or waking the hub when a
-start or stop is requested, would close it.
+target is three seconds. The hub now has a `wake()` that the backend calls when a start or a
+stop begins and ends, and that the session calls when its configuration
+changes, so the next tick follows at once. Unit tests cover it
+(`tests/test_state_hub.py`); the readings above were taken before the change
+and no run was made after it.
 
 **F4. After Start or Continue the banner keeps the previous run's wording for
 up to one interval tick. Not fixed; present before this branch.** The banner
@@ -192,10 +204,74 @@ partial", for 12.8 s while the header read RUNNING. After a run ends the same
 mechanism leaves the badge on ACTIVE until the next idle tick (61 s in the
 single-tab batch run), where the header says Complete within a second.
 
+**F5. While a run is active, an unreadable report reads as SCREENING IN
+PROGRESS. Not fixed; present before this branch.** Found by the review of the
+fix wave with a loader made to raise during a running run.
+`safe_load_kraken_data` turns the exception into an empty frame, so the check
+for "the run has produced nothing yet" answers yes and the starting state
+outranks RESULTS UNREADABLE, in the banner and in the API alike. It clears
+with the next change of status or results, which is frequent during a run,
+but for that interval the screen says nothing has been classified when the
+truth is that the report could not be read.
+
 Two smaller observations. One request took 4.4 s just after the batch run
 ended; its cause was not looked for. On Ctrl-C with a stream open uvicorn
 prints a `CancelledError` traceback before the exit, which is correct but
 reads like a failure.
+
+## After the whole-branch review
+
+A review of the whole branch (`fbe2d88..579c837`) found no critical defect and
+eight important ones. Six were fixed in one wave (`495c248..9fc7d80`), each
+with a test, and the wave had its own review:
+
+- The Werkzeug fallback failed at import when pydantic was absent, because
+  modules the Dash app imports used pydantic models. The models moved to
+  `nanometa_live/api/models.py`; the committed schema did not change.
+- The hub kept RESULTS UNREADABLE after one failed load until another input
+  changed. It no longer records the key for an unreadable result, retries on
+  every tick and logs a given error once.
+- During a run the API used the launched configuration wholesale, so a mid-run
+  Apply of negative controls or the read floor reached the banner and not the
+  API. It now follows the session's configuration with the run's folders
+  pinned, as the page does; the sample list follows configuration changes.
+- F3, above.
+- Without a secure context (plain HTTP on a LAN address) each tab opened its
+  own stream, and six tabs would stall the origin. Such a page now opens no
+  stream and follows the polling interval as before this branch.
+- Three functions written on this branch exceeded the code-size gate. Two were
+  split; `gather_verdict`, which is the old banner callback's body moved, was
+  added to the baseline by hand. `select_verdict` had gone two lines over
+  through the lost-directory fix on `dev` and was trimmed.
+
+One test in the suite failed intermittently under parallel runs. The cause was
+a shared fixture that re-dated every dataset file once per worker, moving
+modification times between another worker's two hub ticks; the hub was right
+to publish. The fixture now backdates only files younger than 5 s.
+
+## Release gates for 0.21.0 that remain open
+
+- F5, on `dev`: the starting check should tell an empty result from a failed
+  read.
+
+- Ctrl-C with a browser tab open waits the 5 s grace period (5.4 s to 6.9 s
+  here against 0.5 s with no tab) and prints a `CancelledError` traceback.
+  The pipeline is stopped correctly afterwards. Changing it touches the signal
+  path and needs live checks during a run.
+- The new refresh cadence is unmeasured at 24 and 96 barcodes. The reviewer
+  timed one freshness walk at a median of 92 ms on a tree of 28,896 files (96
+  samples, 60 batches); the hub makes that call every 2 s during a run, and
+  each stream event makes every tab make it once more. Two barcodes were
+  measured here.
+- F2 and F4, proposed as one change on `dev`: a run-state Store written only
+  when the run state changes, taken as an Input by the banner and the status
+  cache.
+- One start and Ctrl-C from a pip installation: `requirements.txt` installs
+  plain uvicorn (h11, asyncio loop), and every live check here ran with uvloop
+  and httptools.
+- A `CHANGELOG.md` entry: four new required packages, the new default server
+  and the switch back to the old one.
+- Everything under "Not shown".
 
 ## Not shown
 
@@ -213,4 +289,8 @@ reads like a failure.
 - The fix for F1 on a launch as slow as the one that showed the defect: the
   launches after the fix took under 6 s. The unit tests cover the in-flight
   state.
+- Any live run on the code after the review's fix wave (`9fc7d80`): the hub
+  wake, the mid-run Apply reaching the API, and recovery from an unreadable
+  report are shown by unit tests only.
+- The suite on Python 3.11, 3.12 or 3.14, and on Linux.
 - More than three tabs during a run, and more than two barcodes.
