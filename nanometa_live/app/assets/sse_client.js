@@ -10,9 +10,11 @@
  * and refresh within seconds instead of waiting for the polling interval.
  *
  * The polling interval stays as the fallback. This script has no retry or
- * polling of its own: when the app runs on the legacy server the stream
- * answers 404, the browser does not reconnect, and the interval drives
- * the page as before.
+ * polling of its own: when the app runs on the legacy server there is no
+ * stream, and the request is answered with the Dash index page (HTTP 200,
+ * text/html). The browser aborts the EventSource for that content type,
+ * logs one console error and does not reconnect; the interval drives the
+ * page as before.
  */
 (function () {
     'use strict';
