@@ -197,6 +197,7 @@
     "nanometa_live/core/workflow/on_demand_validator.py::OnDemandValidator.validate_via_nanometanf",
     "nanometa_live/core/workflow/readiness_checker.py",
     "nanometa_live/core/workflow/readiness_checker.py::ReadinessChecker.check_readiness",
-    "nanometa_live/nanometa_live.py::main"
+    "nanometa_live/nanometa_live.py::main",
+    "nanometa_live/viewmodels/verdict.py::gather_verdict"
   ]
 }

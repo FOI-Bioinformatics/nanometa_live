@@ -1187,6 +1187,21 @@ def _run_health(stale_samples, run_stopped, stop_reason, failed_tasks,
                 disk_low=disk_low)
 
 
+def _dir_lost(results_dir_lost: bool, main_dir_available: bool) -> bool:
+    """Whether a results directory that existed is gone (part of select_verdict).
+
+    It outranks the transitional starting state. "Starting" means the run is
+    active with zero reads, which is also what a vanished directory reads
+    as, so with the starting branch checked first a run whose results folder
+    disappeared kept reading SCREENING (found 2026-11-26). Such a case falls
+    through to the no-data tail, which reports the lost directory before
+    anything else. A directory that was never created is not lost
+    (``results_dir_lost`` is False for it), so the first seconds of a run in
+    a new folder still read SCREENING.
+    """
+    return results_dir_lost and not main_dir_available
+
+
 def select_verdict(
     *,
     has_config: bool,
@@ -1228,17 +1243,8 @@ def select_verdict(
     if not has_config:
         return _screening_descriptor() if pipeline_running else _standby_descriptor()
 
-    # A results directory that existed and is now gone outranks the
-    # transitional starting state. "Starting" means the run is active with
-    # zero reads, which is also what a vanished directory reads as, so with
-    # the starting branch checked first a run whose results folder
-    # disappeared kept reading SCREENING (found 2026-11-26). Such a case
-    # falls through to the no-data tail, which reports the lost directory
-    # before anything else. A directory that was never created is not lost
-    # (``results_dir_lost`` is False for it), so the first seconds of a run
-    # in a new folder still read SCREENING.
-    dir_lost = results_dir_lost and not main_dir_available
-    if overall_status_starting and not dir_lost:
+    if overall_status_starting and not _dir_lost(results_dir_lost,
+                                                 main_dir_available):
         # A dead pipeline outranks the transitional starting state
         # (live drill 2026-08-24: a crash during startup rendered
         # eternal SCREENING).
