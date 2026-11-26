@@ -69,7 +69,7 @@ Export the programme plan as Markdown from the document's export menu and save i
 
 `docs/decisions/0011-react-frontend-on-a-typed-api.md`, status `accepted (2026-11-26)`. Content by section:
 
-- Context: the interface layer is about 43,300 lines with 238 callbacks, 32 of them background; several recorded defects come from Dash's model (state held in the browser and re-sent, client polling, background work in spawned processes). The SWOT audit of 2026-11-26 compared Dash, SvelteKit, React, HTMX, NiceGUI and Shiny for Python.
+- Context: the interface layer is about 43,300 lines with 235 callbacks, 31 of them background; several recorded defects come from Dash's model (state held in the browser and re-sent, client polling, background work in spawned processes). The SWOT audit of 2026-11-26 compared Dash, SvelteKit, React, HTMX, NiceGUI and Shiny for Python.
 - Decision: the next major version uses a React single-page app (TypeScript, Vite, Mantine, TanStack Router and Query) on a typed Python API (FastAPI, Pydantic, server-sent events). Dash stays the operator's interface until the React interface has passed a field rehearsal. The verdict and attribution are decided only in Python and reach the frontend as data.
 - Consequences: a second language and toolchain; shared ownership of the frontend by two named people; no new interface work in Dash after the Phase 2 gate; seven phases, each ending in a working release.
 - Evidence: `tests/test_verdict_selector.py` (the decision logic that must stay the single implementation). Add a sentence that Phase 1 adds its contract tests here.

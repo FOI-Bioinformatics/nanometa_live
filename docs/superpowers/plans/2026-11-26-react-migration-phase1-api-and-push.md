@@ -1153,7 +1153,7 @@ def _run_server(app, *, host: str, port: int, debug: bool,
                 backend_manager=None, config=None) -> None
 ```
 
-`use_legacy_server` is true when `debug` is true or `NANOMETA_SERVER` equals `werkzeug`. `build_asgi_app` creates the session (registered with `set_active_session`) and the hub, builds the API with a lifespan that starts the hub on startup and stops it on shutdown, and mounts `WSGIMiddleware(dash_app.server, workers=wsgi_workers)` at `/` after the API routes. `serve` runs it with `uvicorn.run(..., log_level="warning", timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S)`, where `GRACEFUL_SHUTDOWN_S = 5` is a module constant.
+`use_legacy_server` is true when `debug` is true or `NANOMETA_SERVER` equals `werkzeug`. `build_asgi_app` creates the session (registered with `set_active_session`) and the hub, builds the API with a lifespan that starts the hub on startup and stops it on shutdown, and mounts `WSGIMiddleware(dash_app.server, workers=wsgi_workers)` at `/` after the API routes. `serve` runs it with `uvicorn.run(..., log_level="warning", timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S)`, where `GRACEFUL_SHUTDOWN_S = 5` is a module constant, and passes `wsgi_workers` from the environment variable `NANOMETA_WSGI_WORKERS` when it is set (default 32). The module imports `uvicorn` at module level.
 
 `_run_server` keeps the exposure warning and the port-in-use message. It takes the existing `app.run(...)` path when `use_legacy_server(debug)` is true or `backend_manager` is `None`, logging once that the API is not served in that mode. Otherwise it first binds and closes a socket on `(host, port)`, so that a busy port raises the same `OSError` the existing handler turns into its message, and then calls `serve`.
 
@@ -1367,7 +1367,7 @@ Expected: FAIL (no Store, no Input, no asset).
 
 - [ ] **Step 3: Add the Store, the two Inputs and the asset**
 
-In `app.py`, next to `results-fingerprint`: `dcc.Store(id="sse-tick", data=0)`. In `status.py`, add `Input("sse-tick", "data")` as the last Input of each of the two callbacks and the matching parameter; neither function reads the value. Write `sse_client.js` from the spike's `sse_probe.js`.
+In `app.py`, next to `results-fingerprint`: `dcc.Store(id="sse-tick", data=0)`. In `status.py`, add `Input("sse-tick", "data")` as the last Input of each of the two callbacks and the matching parameter; neither function reads the value. Write `sse_client.js` from the spike's `sse_probe.js`, which is reproduced at the end of `docs/audit/react-migration-spikes-2026-11-26.md`.
 
 - [ ] **Step 4: Extend the spawn-gate fence**
 
@@ -1491,7 +1491,7 @@ Expected: PASS in both; coverage at or above the `fail_under` value in `pytest.i
 
 - [ ] **Step 2: Batch run on the demo kit**
 
-Run a batch analysis from the demo kit. Record, from the browser and the server log: seconds from Start to the header reading Running; seconds from a report landing on disk (its mtime) to the banner changing; and the same two numbers under `NANOMETA_SERVER=werkzeug` for comparison. Also record mean, median, p90 and p95 of `/_dash-update-component` during the run under both servers: the spike found the mean, median and p90 equal and the p95 higher under the adapter (35-47 ms against 21-37 ms) in visualization mode. If the p95 under the adapter exceeds the other server's by more than half during an active run, repeat with `wsgi_workers` at 16 and at 64 and record all three.
+Run a batch analysis from the demo kit. Record, from the browser and the server log: seconds from Start to the header reading Running; seconds from a report landing on disk (its mtime) to the banner changing; and the same two numbers under `NANOMETA_SERVER=werkzeug` for comparison. Also record mean, median, p90 and p95 of `/_dash-update-component` during the run under both servers, over at least 5,000 requests each. In visualization mode the spike measured, over three passes of about 400 requests: mean 5.2-6.7 ms under the adapter against 5.1-5.9, median 1.4-1.5 against 1.6-1.9, p90 6.3-6.7 against 6.1-6.9, and p95 35-47 against 21-37, too few requests to resolve the 20% criterion it was set. Apply the same criterion here: if the p95 under the adapter exceeds the other server's by more than 20%, repeat with `NANOMETA_WSGI_WORKERS` at 16 and at 64 and record all three; 32 is the only value the spike ran.
 
 - [ ] **Step 3: Real-time run with a Stop and a Continue**
 

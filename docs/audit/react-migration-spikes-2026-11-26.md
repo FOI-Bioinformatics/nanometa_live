@@ -3,18 +3,28 @@
 Three time-boxed spikes for the migration specified in
 `docs/superpowers/specs/2026-11-26-react-migration.md`, run from
 `docs/superpowers/plans/2026-11-26-react-migration-phase0-decide-and-spike.md`.
-The spike code is on the branch `spike/react-migration`, which is not merged.
+The spike code is on the branch `spike/react-migration`. That branch is not
+merged and, when this report was written, existed only in the local
+checkout; the one script later phases build on is reproduced at the end.
 
 ## Outcome
 
-On one macOS arm64 machine, in Chromium, the planned arrangement worked: the
-Dash app ran unchanged inside FastAPI through a2wsgi, a server-sent event
-stream ran beside it, and a Vite build installed from a wheel was served
-without Node. Seventeen of the 23 checks passed. One failed its criterion
-(tail latency, A6), one failed at default settings and passed once
-configured (shutdown with a stream open, C6), and four were not run: a real
-pipeline Start and Stop (A5), shutdown during a real run (A7), browsers other
-than Chromium (C5) and the air-gapped Linux rig (B6).
+On one macOS arm64 machine, on Python 3.13 and in Chromium, the planned
+arrangement worked for what was tried: the Dash app ran unchanged inside
+FastAPI through a2wsgi, a server-sent event stream ran beside it, and a Vite
+build installed from a wheel was served without Node.
+
+Of 23 checks, 17 passed, 2 failed (tail latency, A6; shutdown with a stream
+open at default settings, C6, which passes once a grace period is set) and 4
+were not run: a real pipeline Start and Stop (A5), shutdown during a real run
+(A7), browsers other than Chromium (C5) and the air-gapped Linux rig (B6).
+
+Four of the 17 passes are reduced forms of the planned check. C2 ran for 63 s
+instead of ten minutes. C3 used six streams in one page instead of seven
+tabs. A8 replaced `uvicorn.run` with a recorder on the spike's own server
+function. B5 reused the spike environment's packages instead of resolving
+dependencies. No long synchronous callback ran while a stream was open: the
+export used in C2 runs in a worker process.
 
 **Gate A is not passed.** It needs the two names for shared ownership, and
 A5 and A7 run against a real pipeline. Nothing found so far selects a
@@ -22,8 +32,10 @@ fallback.
 
 ## Machines
 
-- M1: macOS 26.2 (Darwin 25.2.0), arm64; Python 3.13.11; Chromium driven by
-  Playwright; Node v25.7.0, npm 11.10.1. Every check that ran, ran here.
+- M1: macOS 26.2 (Darwin 25.2.0), arm64; Python 3.13.11 with Dash 4.1.0
+  (from PyPI) and pydantic 2.12.5; Chromium as driven by the Playwright
+  plugin (version not recorded); Node v25.7.0, npm 11.10.1. Every check that
+  ran, ran here.
 - No Linux machine and no x86-64 machine was used.
 
 ## Resolved versions (conda-forge, 2026-11-26)
@@ -49,14 +61,14 @@ a2wsgi 1.10.10 and pydantic 2.14.4.
 | A4 upload and download | PASS | A YAML dropped on `watchlist-upload` was imported by the background worker (file landed in `<project>/.nanometa/watchlists/`); Download-as-YAML delivered a 391-byte file naming the uploaded organism | M1 |
 | A5 Start, run and Stop | NOT RUN | No real pipeline run was made: the demo kit is no longer at `~/nanometa-demo`, the Kraken2 databases are on an external volume, and the internal disk had 5.4 GB free | |
 | A6 per-tick latency within 20% of baseline | FAIL (tail only) | Scripted cycle of nine tabs x 3, three passes per server, 393-431 requests per pass, visualization mode (not an active run). Adapter: mean 5.9 / 5.2 / 6.7 ms, p50 1.5 / 1.4 / 1.4, p90 6.7 / 6.3 / 6.7, p95 45.4 / 35.2 / 47.4. Baseline: mean 5.9 / 5.1 / 5.2, p50 1.9 / 1.7 / 1.6, p90 6.9 / 6.1 / 6.4, p95 21.4 / 30.8 / 36.9. Mean, median and p90 agree; the median p95 is 45 ms against 31 ms, outside the 20% criterion, while the baseline's own p95 ranged 21-37 ms | M1 |
-| A7 clean shutdown | NOT RUN (mechanism probed) | Not run with a pipeline. `sig_probe.py` shows the mechanism: with no stream open, uvicorn 0.54.0 shuts down on SIGINT and then re-raises it, so the app's own handler (which calls `backend_manager.stop()`) runs, 1.7 s. See C6 for the case with a stream open | M1 |
+| A7 clean shutdown | NOT RUN with a pipeline (handler path probed) | No run was in progress in any probe, so stopping Nextflow itself is unshown. What was shown, with no pipeline: (a) `sig_probe.py idle none`, a stand-in handler and no stream: uvicorn 0.54.0 shut down on SIGINT and re-raised it, the stand-in ran, 1.7 s. (b) `real_handler_probe.py`, the spike server in full mode, where `nanometa_live.handle_exit` installs the real handler, with one stream open and `timeout_graceful_shutdown=5`: after one SIGINT the process exited with code 0 in 5.5 s and the handler's log line `Shutting down Nanometa Live...` was written after uvicorn's own shutdown; after two SIGINTs 0.7 s apart, exit in 1.4 s with the same line. The handler calls `backend_manager.stop()`, here on an idle backend | M1 |
 | A8 exposure warning under uvicorn | PASS | `_run_mounted(host="0.0.0.0")` with `uvicorn.run` replaced by a recorder: the `exposure_warning` text reached stderr before the call; no public socket was opened for the check | M1 |
 | C1 no buffering | PASS | `curl -N /api/v1/events` printed ids 1-5 at 0.0, 1.0, 2.0, 3.0 and 4.0 s | M1 |
 | C2 stream survives Dash activity | PASS | 63 s window (not ten minutes) in Chromium: 63 events, ids contiguous, no `error` event, median gap 983 ms, largest gap 1,367 ms, across four nine-tab cycles and one background export | M1 |
 | C3 connection limit observed | PASS (constraint confirmed) | With 1-5 streams open in one browser profile a request to `/api/v1/health` took 1-2 ms; with 6 open it had not answered after 4 s; after closing them, 3 ms. A sixth tab holding its own stream would stall the app in every tab | M1 |
 | C4 shared connection across tabs | PASS | `sse_probe.js` loaded as a page asset in seven tabs: one tab held the lock, all seven received events, the server logged one open stream, and a request answered in 2 ms. On closing the holding tab the server logged the close (after 44 events) and one new open; the other six tabs kept receiving | M1 |
 | C5 other browsers | NOT RUN | Only Chromium (Playwright) was driven. Firefox and Safari were not tested; the script opens its own stream when Web Locks or BroadcastChannel is missing | |
-| C6 Ctrl-C with a stream open (added during the spike) | FAIL at defaults, PASS with a grace period | With uvicorn's defaults and one stream open, the process was still running 14 s after SIGINT and the app's own SIGINT handler had not run (`sig_probe.py stream none`). With `timeout_graceful_shutdown=5` the real spike server, six tabs attached, exited 5.6 s after SIGINT; uvicorn logged a `CancelledError` for the stream task | M1 |
+| C6 Ctrl-C with a stream open (added during the spike) | FAIL at defaults, PASS with a grace period | Defaults, stand-in handler, one stream (`sig_probe.py stream none`): still running 14 s after SIGINT, handler not run. Stand-in handler with a grace period: handler ran, process ended about 3 s (grace 3) and 5 s (grace 5) after the signal. Real spike server in visualization mode (which installs no handler), six tabs attached, grace 5: process exited 5.6 s after SIGINT; uvicorn logged a `CancelledError` for the stream task. Real handler in full mode: see A7 (b) | M1 |
 | B1 /v2 loads with single-page fallback | PASS | `/v2`, `/v2/` and a direct load of `/v2/about` each returned the app and rendered the right page. The fallback is an explicit route that serves `index.html` for any path that is not a built file; `StaticFiles(html=True)` alone does not do this | M1 |
 | B2 Mantine link through TanStack Router; type check | PASS | `createLink` around a Mantine `NavLink`; `tsc -b` exits 0; clicking the link changed the path to `/v2/about` and the page title without a reload (a marker set on `window` survived) | M1 |
 | B3 content security policy, no external request | PASS | Header `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:` on `/v2` responses; every resource entry had origin `http://localhost:8070`; no `securitypolicyviolation` event; console empty at warning level. Mantine's default font stack is the system's, so no font file is involved | M1 |
@@ -116,25 +128,36 @@ sending tab, so the holder calls its own handler directly.
 
 | Finding | Consequence |
 |---------|-------------|
-| C6: with uvicorn's defaults, Ctrl-C with a stream open does not end the process, and the app's SIGINT handler, which stops the pipeline, does not run | Phase 1 starts uvicorn with `timeout_graceful_shutdown=5` and tests for it. Without this an operator who stops the server would leave Nextflow running |
-| A7 mechanism: uvicorn 0.54.0 handles SIGINT itself and re-raises it after shutdown, which is what lets the app's own handler run | The behaviour is uvicorn's, so the uvicorn floor is the tested version, 0.54.0 |
-| A6: mean, median and p90 request time matched the current server; the 95th percentile was higher (35-47 ms against 21-37 ms) | Not a blocker on these numbers. Phase 1's verification repeats the measurement during an active run, where the tick load is higher, and tries a different adapter worker count if the tail persists |
-| C3: six open streams in one browser profile stall every further request to the app | Phase 1 must ship the shared-connection script; one stream per tab is not acceptable |
-| B: Mantine's official Vite template is a Yarn 4 project that npm cannot install | Decision 2 of the programme ("scaffolded from Mantine's official Vite template", "npm with a committed lock file") cannot hold as written. Either adopt Yarn 4 with the template and its Vite+ toolchain, or keep npm and build on a plain Vite app with Mantine added by its Vite guide, as the spike did. This is the maintainers' choice and is open |
-| B: a text search for external URLs in the bundle finds namespace strings | The offline guarantee rests on the content security policy, not on a search of the build |
+| C6: with uvicorn's defaults and one stream open, a stand-in SIGINT handler had not run 14 s after the signal and the process was still alive | Phase 1 starts uvicorn with `timeout_graceful_shutdown=5` and tests for it |
+| A7 (b): with that grace period, the app's real handler ran in full mode with a stream open, after one SIGINT (5.5 s) and after two (1.4 s) | The handler path works on uvicorn 0.54.0, which shuts down and then re-raises the signal; the uvicorn floor is therefore the tested version. Whether the handler then stops a running Nextflow was not exercised: no pipeline was running |
+| A6: request time under the adapter against the current server, three passes each of about 400 requests: mean 5.2-6.7 ms against 5.1-5.9, median 1.4-1.5 against 1.6-1.9, p90 6.3-6.7 against 6.1-6.9, p95 35-47 against 21-37 | The 95th percentile was higher under the adapter in each pass, and failed the 20% criterion. Three passes of this size cannot resolve a 20% difference at the 95th percentile, since the current server's own value ranged from 21 to 37 ms. Phase 1's verification repeats the measurement during an active run with at least 5,000 requests per server |
+| C3: six open streams in one browser profile stalled the next request to the app | Phase 1 must ship the shared-connection script; one stream per tab is not acceptable |
+| B: Mantine's official Vite template is a Yarn 4 project that npm did not install | The programme's decision 2 ("scaffolded from Mantine's official Vite template") and its technology table ("npm with a committed lock file") cannot both hold. Either adopt Yarn 4 with the template and its Vite+ toolchain, or keep npm and build on a plain Vite app with Mantine added by its Vite guide, as the spike did. The choice is the maintainers' and is open |
+| B: a text search for external URLs in the bundle finds namespace strings | A search of the build cannot serve as the offline check. The content security policy can, but it was exercised only on a two-route shell: plotly.js, AG Grid, bundled fonts and icons were not under it |
 | B1: the single-page fallback needs its own route | Phase 2 serves `index.html` for any `/v2` path that is not a built file |
 
 ## Not shown
 
-- Start, a run to completion or Stop, and shutdown during a run, through the
-  adapter (A5, A7). The databases were on an external volume and the internal
-  disk had about 5 GB free.
+- Start, a run to completion or Stop through the adapter, and stopping a
+  running Nextflow on Ctrl-C (A5, A7). The databases were on an external
+  volume and the internal disk had about 5 GB free.
 - Anything on Linux, and anything on x86-64 (B6 and, by extension, every
-  check).
-- Firefox and Safari (C5).
-- A stream held open for more than about one minute (C2 ran 63 s).
+  check). The D1 dependency solve was for osx-arm64 only.
+- The supported Python versions at run time. Every runtime check ran on
+  Python 3.13.11 with Dash 4.1.0 and pydantic 2.12.5. For Python 3.11 and
+  3.12 the solver selected dash 4.5.1 and pydantic 2.14.4; that combination
+  was solved, not executed.
+- Firefox and Safari (C5). Only Chromium was driven; no other browser
+  automation was installed, and Safari was not tried by hand.
+- A stream held open for more than about one minute (C2), and a stream held
+  open across a long synchronous callback.
+- How long the handover in C4 takes. The new holder was in place when its
+  state was first read, a few seconds after the holding tab was closed.
 - An install that resolves dependencies from an index or a local channel
   (B5 reused the spike environment's packages).
+- The exposure warning on the production code path (A8 used the spike's own
+  server function with `uvicorn.run` replaced).
+- The content security policy with charts, grids, fonts or icons in the page.
 - Real-time mode.
 
 ## Gate A
@@ -143,10 +166,77 @@ sending tab, so the holder calls its own handler directly.
 |------|-------|
 | Frontend lead (the collaborator): name and time committed | Open |
 | Pairing team member: name and time committed | Open |
-| Spike A, Dash mounted in FastAPI | Passed on A1-A4 and A8; A6 failed on the tail only; A5 and A7 not run |
-| Spike C, event stream | Passed on C1-C4; C6 passes with a grace period; C5 not run |
-| Spike B, build in the wheel | Passed on B1-B5; B6 not run |
+| Spike A, Dash mounted in FastAPI | Passed on A1-A4 and A8 (A8 in reduced form); A6 failed its criterion; A5 and A7 not run with a pipeline |
+| Spike C, event stream | Passed on C1-C4 (C2 and C3 in reduced form); C6 passes with a grace period; C5 not run |
+| Spike B, build in the wheel | Passed on B1-B5 (B5 in reduced form); B6 not run |
 | Scaffold and package manager (decision 2) | Open, see above |
 
 Provisional direction: Phase 1 proceeds on FastAPI. It becomes final when A5
 and A7 pass against a real pipeline run and both names are recorded here.
+
+## The shared-connection script
+
+`scripts/spikes/react_migration/sse_probe.js` on the spike branch, as run in
+check C4. Phase 1's `sse_client.js` is built from it.
+
+```javascript
+// Spike C: one event stream per browser, shared by every tab.
+//
+// HTTP/1.1 allows about six connections to one origin across all tabs, and
+// an open EventSource holds one of them for as long as the tab lives. So
+// exactly one tab (the holder of a Web Lock) opens the stream and forwards
+// each event on a BroadcastChannel; every tab, the holder included, reads
+// from the channel. When the holder closes, the lock passes to another tab,
+// which opens its own stream.
+//
+// Throwaway code; Phase 1's sse_client.js is built from this.
+(function () {
+  const NAME = "nanometa-sse";
+  const URL = "/api/v1/events";
+  const TYPES = ["hello", "heartbeat", "run.status", "results.changed",
+                 "samples.changed", "verdict.changed", "resync"];
+
+  window.nanometaStream = function (onEvent) {
+    const state = { holder: false, received: 0, lastId: null, mode: "shared" };
+    const deliver = (msg) => {
+      state.received += 1;
+      state.lastId = msg.id;
+      onEvent(msg);
+    };
+
+    const openSource = (forward) => {
+      const source = new EventSource(URL);
+      for (const type of TYPES) {
+        source.addEventListener(type, (e) => {
+          const msg = { type, id: e.lastEventId, data: e.data };
+          forward(msg);
+        });
+      }
+      return source;
+    };
+
+    if (!("locks" in navigator) || !("BroadcastChannel" in window)) {
+      // No sharing available: this tab holds its own stream.
+      state.mode = "own";
+      state.holder = true;
+      openSource(deliver);
+      return state;
+    }
+
+    const channel = new BroadcastChannel(NAME);
+    channel.onmessage = (e) => deliver(e.data);
+
+    // The promise returned from the callback never resolves, so the lock is
+    // held until this tab goes away; the next tab in the queue then runs.
+    navigator.locks.request(NAME, () => {
+      state.holder = true;
+      openSource((msg) => {
+        deliver(msg);              // BroadcastChannel does not echo to the sender
+        channel.postMessage(msg);
+      });
+      return new Promise(() => {});
+    });
+    return state;
+  };
+})();
+```

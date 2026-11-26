@@ -70,7 +70,7 @@ Structural changes:
 2. State held on the server. Configuration, watchlist state, run status and
    job status live in the server process, replacing the 77 `dcc.Store`
    components. The browser keeps only view state, in the URL.
-3. Jobs in the main process. The 32 background callbacks become jobs on a
+3. Jobs in the main process. The 31 background callbacks become jobs on a
    thread pool that report progress through events.
 
 ## Technology choices

@@ -4,8 +4,9 @@
 
 ## Context
 
-The interface layer is about 43,300 lines in `nanometa_live/app/`, with 238
-Dash callbacks of which 32 run in the background. Several recorded defects
+The interface layer is about 43,300 lines in `nanometa_live/app/`, with 235
+Dash callbacks of which 31 run in the background (counted from the syntax
+tree on 2026-11-26). Several recorded defects
 come from how Dash works rather than from the domain logic: state is held in
 the browser and re-sent with each callback, updates are polled by the
 client, and background work runs in spawned processes (see record 0004). An
