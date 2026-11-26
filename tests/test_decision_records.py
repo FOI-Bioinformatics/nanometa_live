@@ -21,7 +21,7 @@ def _records():
 
 
 def test_there_are_records():
-    assert len(_records()) >= 10
+    assert len(_records()) >= 13
 
 
 @pytest.mark.parametrize("path", _records(), ids=lambda p: p.stem)

@@ -22,3 +22,6 @@ file under `tests/`. `tests/test_decision_records.py` enforces the format.
 | [0008](0008-kraken2-sizing-belongs-to-the-pipeline.md) | Kraken2 sizing belongs to nanometanf, not the generated config |
 | [0009](0009-import-never-reports-success-over-a-problem.md) | A bundle import never reports success over a problem it found |
 | [0010](0010-a-control-must-do-something.md) | A control must do something |
+| [0011](0011-react-frontend-on-a-typed-api.md) | The next interface is React on a typed Python API; the verdict stays in Python |
+| [0012](0012-state-lives-on-the-server.md) | State lives on the server and is pushed to browsers |
+| [0013](0013-frontend-is-built-at-release.md) | The frontend is built at release and shipped in the wheel |

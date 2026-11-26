@@ -1,0 +1,37 @@
+# 0011. The next interface is React on a typed Python API; the verdict stays in Python
+
+**Status:** accepted (2026-11-26)
+
+## Context
+
+The interface layer is about 43,300 lines in `nanometa_live/app/`, with 238
+Dash callbacks of which 32 run in the background. Several recorded defects
+come from how Dash works rather than from the domain logic: state is held in
+the browser and re-sent with each callback, updates are polled by the
+client, and background work runs in spawned processes (see record 0004). An
+audit on 2026-11-26 compared staying on Dash with SvelteKit, React, HTMX,
+NiceGUI and Shiny for Python.
+
+## Decision
+
+The next major version uses a React single-page app (TypeScript, Vite,
+Mantine, TanStack Router and TanStack Query) on a typed Python API (FastAPI,
+Pydantic models, server-sent events). Dash stays the operator's interface
+until the React interface has passed a field rehearsal. The verdict and the
+per-sample attribution are decided only in Python and reach the frontend as
+data; no frontend code re-implements any part of them.
+
+## Consequences
+
+The project takes on a second language and toolchain. The frontend is owned
+jointly by two named people, so that one person leaving does not strand it.
+After the Phase 2 gate no new interface work is done in Dash; new behaviour
+goes into view models and the API, which both interfaces read. The migration
+runs in seven phases, each ending in a working release, and can stop after
+any gate. The programme is specified in
+`docs/superpowers/specs/2026-11-26-react-migration.md`.
+
+## Evidence
+
+`tests/test_verdict_selector.py` pins the decision logic that must remain the
+single implementation. Phase 1 adds its contract tests to this list.
