@@ -10,7 +10,9 @@ this one function, so the two cannot disagree about the same run.
 import logging
 import os
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Literal, Mapping, Optional
+
+from pydantic import BaseModel
 
 from nanometa_live.app.tabs.dashboard_helpers import (
     DEFAULT_LOW_READ_FLOOR,
@@ -25,13 +27,18 @@ from nanometa_live.app.tabs.dashboard_helpers import (
 )
 from nanometa_live.app.tabs.verdict_states import VerdictDescriptor
 from nanometa_live.app.utils.batch_progress import batch_progress
-from nanometa_live.app.utils.callback_helpers import get_classification_stats
+from nanometa_live.app.utils.callback_helpers import (
+    get_classification_stats,
+    safe_load_kraken_data,
+)
 from nanometa_live.app.utils.organisms_memo import get_per_sample_organisms_cached
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.core.utils.attribution import (
     PathogenAttribution,
+    _attribution_phrase,
     build_pathogen_attribution,
 )
+from nanometa_live.core.parsers.blast_validation_parser import get_validation_parser
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 from nanometa_live.core.utils.staleness import stale_sample_count
 
@@ -345,4 +352,111 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
         triggering_attribution=triggering_attribution,
         attribution_failed=attribution_failed,
         attribution_note=attribution_note,
+    )
+
+
+VerdictState = Literal[
+    "ACTION_REQUIRED", "MONITORING", "ALL_CLEAR", "INSUFFICIENT_READS",
+    "NOT_SCREENED", "SCREENING", "STANDBY", "PIPELINE_ERROR",
+    "RESULTS_UNAVAILABLE", "RESULTS_UNREADABLE"]
+
+
+class PathogenAttributionView(BaseModel):
+    """One detection and the samples that carry it, with Python's sentence."""
+    pathogen: str
+    samples: List[str]
+    below_threshold_samples: List[str]
+    top_reads: int
+    negative_control_samples: List[str]
+    negative_control_reads: int
+    negative_control_fraction: Optional[float]
+    resolved: bool
+    phrase: Optional[str]
+
+
+class VerdictView(BaseModel):
+    """Serialisable form of ``VerdictResult``.
+
+    Carries the state and the two sentences. Colour and icon are the
+    frontend's concern and are not part of the view.
+    """
+    state: VerdictState
+    title: str
+    subtitle: str
+    total_sample_count: Optional[int]
+    triggering_pathogens: List[str]
+    attribution: List[PathogenAttributionView]
+    attribution_failed: bool
+    attribution_note: Optional[str]
+
+    @classmethod
+    def from_result(cls, result: VerdictResult) -> "VerdictView":
+        d = result.descriptor
+        return cls(
+            state=d.state,
+            title=d.title,
+            subtitle=d.subtitle,
+            total_sample_count=result.total_sample_count,
+            triggering_pathogens=list(result.triggering_pathogens or []),
+            attribution=[
+                PathogenAttributionView(
+                    pathogen=a.pathogen,
+                    samples=list(a.samples),
+                    below_threshold_samples=list(a.below_threshold_samples),
+                    top_reads=a.top_reads,
+                    negative_control_samples=list(a.negative_control_samples),
+                    negative_control_reads=a.negative_control_reads,
+                    negative_control_fraction=a.negative_control_fraction,
+                    resolved=a.resolved,
+                    phrase=_attribution_phrase(a),
+                )
+                for a in (result.triggering_attribution or [])
+            ],
+            attribution_failed=result.attribution_failed,
+            attribution_note=result.attribution_note,
+        )
+
+
+def validation_has_results(main_dir: Optional[str]) -> bool:
+    """Whether any validation result exists under ``main_dir``.
+
+    False for a missing directory or when the parser raises.
+    """
+    if not main_dir or not os.path.isdir(main_dir):
+        return False
+    try:
+        return bool(get_validation_parser(main_dir).get_validation_results())
+    except Exception:
+        logger.debug("validation_has_results failed for %s", main_dir,
+                     exc_info=True)
+        return False
+
+
+def overall_status_starting(main_dir: Optional[str],
+                            status: Optional[Mapping[str, Any]]) -> bool:
+    """True while the pipeline runs and no read has been counted yet.
+
+    Mirrors the "starting" branch of the Dash status cache: the run is
+    active and the All Samples total (classified plus unclassified) is zero.
+    """
+    if not (status and status.get("running")) or not main_dir:
+        return False
+    classified, unclassified, _rate = get_classification_stats(
+        safe_load_kraken_data(main_dir, "All Samples")
+    )
+    return (classified + unclassified) == 0
+
+
+def server_verdict(config: Optional[Mapping[str, Any]],
+                   status: Optional[Mapping[str, Any]],
+                   *, dir_seen: bool) -> VerdictResult:
+    """The verdict with the two browser-store inputs computed on the server."""
+    main_dir = resolve_outdir_for_fingerprint(config)
+    starting = overall_status_starting(main_dir, status)
+    has_validation = validation_has_results(main_dir)
+    return gather_verdict(
+        config=config, status=status, dir_seen=dir_seen,
+        validation_has_results=has_validation,
+        overall_status_starting=starting,
+        available_samples=None,
     )

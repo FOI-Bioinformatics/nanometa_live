@@ -63,3 +63,43 @@ def test_old_names_still_import_from_the_tab():
     from nanometa_live.viewmodels import verdict
     assert dashboard_tab._batch_progress_verdict_clause is \
         verdict.batch_progress_verdict_clause
+
+
+def test_every_state_serialises(test_datasets):
+    from nanometa_live.viewmodels.verdict import VerdictView
+    cfg = {"main_dir": str(test_datasets["pathogen_detected"])}
+    view = VerdictView.from_result(_gather(config=cfg, status={}))
+    again = VerdictView.model_validate_json(view.model_dump_json())
+    assert again == view
+    assert view.title and view.subtitle is not None
+
+
+def test_attribution_views_carry_pythons_sentence():
+    from nanometa_live.core.utils.attribution import PathogenAttribution
+    from nanometa_live.viewmodels.verdict import VerdictResult, VerdictView
+    from nanometa_live.app.tabs.dashboard_helpers import _standby_descriptor
+    att = PathogenAttribution(pathogen="Francisella tularensis",
+                              samples=["barcode11"],
+                              below_threshold_samples=[], top_reads=34096)
+    view = VerdictView.from_result(VerdictResult(
+        descriptor=_standby_descriptor(), main_dir="/x",
+        triggering_attribution=[att]))
+    assert view.attribution[0].samples == ["barcode11"]
+    assert view.attribution[0].resolved is True
+    assert view.attribution[0].phrase
+
+
+@pytest.mark.parametrize("running", [True, False])
+def test_starting_matches_the_dash_cache(test_datasets, tmp_path, running):
+    from nanometa_live.app.tabs.dashboard_helpers import _calculate_overall_status
+    from nanometa_live.viewmodels.verdict import overall_status_starting
+    for main_dir in [str(test_datasets["single_species"]), str(tmp_path)]:
+        dash = _calculate_overall_status(main_dir, {}, ["All Samples"], running)
+        assert overall_status_starting(main_dir, {"running": running}) == \
+            (dash["status"] == "starting")
+
+
+def test_validation_has_results_is_false_without_a_directory(tmp_path):
+    from nanometa_live.viewmodels.verdict import validation_has_results
+    assert validation_has_results(None) is False
+    assert validation_has_results(str(tmp_path / "gone")) is False
