@@ -172,3 +172,23 @@ def test_old_server_works_when_the_new_stack_cannot_be_imported(monkeypatch):
     entry._run_server(app, host="127.0.0.1", port=8050, debug=False,
                       backend_manager=MagicMock(), config={})
     app.run.assert_called_once()
+
+
+def test_default_start_falls_back_when_a_new_dependency_is_missing(monkeypatch, capsys):
+    # A field machine updated by `git pull` without recreating its
+    # environment lacks uvicorn/fastapi/a2wsgi; the analysis must still start.
+    import sys
+    from nanometa_live.app import __main__ as entry
+    monkeypatch.delenv("NANOMETA_SERVER", raising=False)
+    monkeypatch.setitem(sys.modules, "uvicorn", None)
+    monkeypatch.delitem(sys.modules, "nanometa_live.api.server", raising=False)
+    app = MagicMock()
+    with patch.object(entry, "_port_is_free", return_value=None):
+        entry._run_server(app, host="127.0.0.1", port=8050, debug=False,
+                          backend_manager=MagicMock(), config={})
+    app.run.assert_called_once()
+    assert app.run.call_args.kwargs["host"] == "127.0.0.1"
+    assert app.run.call_args.kwargs["port"] == 8050
+    err = capsys.readouterr().err
+    assert "uvicorn" in err
+    assert "requirements" in err

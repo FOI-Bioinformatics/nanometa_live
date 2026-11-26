@@ -209,7 +209,8 @@ def _run_server(app, *, host: str, port: int, debug: bool,
     By default uvicorn serves the API under /api/v1 and the Dash app
     (``nanometa_live.api.server.serve``). The Werkzeug server, which serves
     the Dash app alone, is used with ``--debug``, with
-    ``NANOMETA_SERVER=werkzeug``, or when no backend manager is given.
+    ``NANOMETA_SERVER=werkzeug``, when no backend manager is given, or, with
+    a warning, when the API stack cannot be imported.
 
     A second GUI instance on the same port used to die with a raw OSError
     traceback (round 3); errno EADDRINUSE now names the port and the fix.
@@ -228,16 +229,34 @@ def _run_server(app, *, host: str, port: int, debug: bool,
     if warning:
         logging.warning(warning)
         print(f"WARNING: {warning}", file=sys.stderr)
-    legacy = backend_manager is None or use_legacy_server(debug)
+    serve = None
+    if backend_manager is not None and not use_legacy_server(debug):
+        # Only this import is guarded: an ImportError raised later, from
+        # inside serve(), is not taken for a missing package.
+        try:
+            from nanometa_live.api.server import serve
+        except ImportError as e:
+            # An environment updated by `git pull` without being recreated
+            # lacks fastapi/uvicorn/a2wsgi; the analysis must still start.
+            missing = e.name or str(e)
+            fallback = (
+                f"could not import '{missing}', so the API under /api/v1 and "
+                f"the event stream are not served; the dashboard runs on the "
+                f"Werkzeug server and status follows the polling interval. "
+                f"To restore them, install the packages listed in "
+                f"requirements.txt or recreate the environment from "
+                f"nanometa_live_env.yml."
+            )
+            logging.warning(fallback)
+            print(f"WARNING: {fallback}", file=sys.stderr)
     try:
-        if legacy:
+        if serve is None:
             logging.info(
                 "Serving the Dash app with Werkzeug; the API under /api/v1 "
                 "is not served in this mode.")
             app.run(host=host, port=port, debug=debug, threaded=True)
         else:
             _port_is_free(host, port)
-            from nanometa_live.api.server import serve
             serve(app, host=host, port=port,
                   backend_manager=backend_manager, config=config)
     except OSError as e:
