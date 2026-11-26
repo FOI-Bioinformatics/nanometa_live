@@ -882,7 +882,10 @@ class BackendManager:
                     f"A {self._transition.get('kind', 'start/stop')} is "
                     f"already in progress."
                 )
-            self._transition = {"kind": kind, "done": False}
+            self._transition = {
+                "kind": kind, "done": False,
+                "started_at": datetime.now().isoformat(),
+            }
 
         def _run():
             try:
@@ -1254,8 +1257,26 @@ class BackendManager:
                 and self.status.get("stop_reason")
             )
 
-            # Return a copy to prevent external modification
-            return dict(self.status)
+            snapshot = dict(self.status)
+
+        # A start in flight is reported as starting. The overlay is on the
+        # returned copy only: start() tests self.status["running"] to refuse
+        # a second start and the monitor thread owns that dictionary. The
+        # transition lock is taken after the status lock is released.
+        with self._transition_lock:
+            transition = self._transition
+            launching = (transition is not None
+                         and transition.get("kind") == "start"
+                         and not transition.get("done"))
+            started_at = transition.get("started_at") if launching else None
+        if launching and not snapshot.get("running"):
+            snapshot.update({
+                "running": True,
+                "starting": True,
+                "pipeline_status": "starting",
+                "start_time": started_at,
+            })
+        return snapshot
 
     def _compute_auto_stop_remaining(self) -> Optional[int]:
         """Return seconds until the realtime timeout fires, or None."""

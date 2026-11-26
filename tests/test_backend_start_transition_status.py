@@ -1,0 +1,143 @@
+"""A start in flight is reported as starting, not as an idle backend.
+
+The Start click launches ``start()`` in a daemon thread that needs several
+seconds (parameter files, ``nextflow -version``, lock, subprocess). Until it
+finished, ``get_status()`` answered ``running: False``, so the first poll
+replaced the optimistic ``starting`` write in the browser (observed
+2026-11-26: RUNNING at 0.76 s, STANDBY at 4.47 s, RUNNING at 13.94 s).
+"""
+import threading
+from datetime import datetime
+from unittest.mock import MagicMock
+
+import pytest
+from dash.exceptions import PreventUpdate
+
+from nanometa_live.core.workflow.backend_manager import BackendManager
+from nanometa_live.viewmodels.run import status_signature
+from tests.dash_test_utils import get_callback_fn, make_callback_app
+
+pytestmark = pytest.mark.unit
+
+
+def _wait_done(backend):
+    for _ in range(200):
+        if not backend.transition_in_progress():
+            return
+        threading.Event().wait(0.01)
+    raise AssertionError("transition did not finish")
+
+
+@pytest.fixture
+def blocked(tmp_path):
+    """A manager whose start() blocks until released; yields (bm, release)."""
+    bm = BackendManager(str(tmp_path / "data"))
+    gate = threading.Event()
+    outcome = {"result": (False, "refused"), "effect": None}
+
+    def fake_start(profile=None, resume=False):
+        gate.wait(5)
+        if outcome["effect"]:
+            outcome["effect"](bm)
+        return outcome["result"]
+
+    bm.start = fake_start
+    yield bm, gate, outcome
+    gate.set()
+    _wait_done(bm)
+
+
+def test_status_reports_a_start_in_flight(blocked):
+    bm, gate, _ = blocked
+    assert bm.start_async()[0]
+    st = bm.get_status()
+    assert st["running"] is True
+    assert st["starting"] is True
+    assert st["pipeline_status"] == "starting"
+    datetime.fromisoformat(st["start_time"])
+
+
+def test_start_time_is_stable_during_the_launch(blocked):
+    bm, _, _ = blocked
+    bm.start_async()
+    first = bm.get_status()
+    threading.Event().wait(0.05)
+    second = bm.get_status()
+    assert first["start_time"] == second["start_time"]
+    assert status_signature(first) == status_signature(second)
+
+
+def test_internal_status_is_not_marked_running(blocked):
+    bm, _, _ = blocked
+    bm.start_async()
+    bm.get_status()
+    assert not bm.status.get("running")
+    assert not bm.status.get("starting")
+
+
+def test_failed_launch_returns_to_not_running(blocked):
+    bm, gate, _ = blocked
+    bm.start_async()
+    gate.set()
+    _wait_done(bm)
+    st = bm.get_status()
+    assert not st.get("running")
+    assert not st.get("starting")
+
+
+def test_successful_launch_hands_over_to_the_real_status(blocked):
+    bm, gate, outcome = blocked
+    outcome["result"] = (True, "ok")
+    outcome["effect"] = lambda b: b.status.__setitem__("running", True)
+    bm.start_async()
+    gate.set()
+    _wait_done(bm)
+    st = bm.get_status()
+    assert st["running"] is True
+    assert not st.get("starting")
+
+
+def test_stop_transition_gets_no_overlay(tmp_path):
+    bm = BackendManager(str(tmp_path / "data"))
+    gate = threading.Event()
+    bm.stop = lambda: (gate.wait(5), (True, "stopped"))[1]
+    try:
+        bm.stop_async()
+        st = bm.get_status()
+        assert not st.get("running")
+        assert not st.get("starting")
+    finally:
+        gate.set()
+        _wait_done(bm)
+
+
+def test_update_backend_status_keeps_the_starting_state(blocked):
+    from nanometa_live.app.callbacks.status import register_status
+    bm, _, _ = blocked
+    app = make_callback_app(lambda a: register_status(a, bm))
+    fn = get_callback_fn(app, "backend-status.data")
+    bm.start_async()
+    previous = {"running": True, "starting": True,
+                "pipeline_status": "starting",
+                "start_time": datetime.now().isoformat()}
+    try:
+        result = fn(1, None, previous)
+    except PreventUpdate:
+        return
+    assert result["running"] is True
+
+
+def test_hub_reports_an_active_run_during_a_launch(blocked, tmp_path):
+    from nanometa_live.api.hub import StateHub
+    from nanometa_live.api.session import ActiveSession
+    bm, _, _ = blocked
+    never_created = tmp_path / "results" / "never"
+    bm.config = {"results_dir_override": str(never_created),
+                 "nanopore_output_directory": str(tmp_path / "in")}
+    session = ActiveSession(bm, None)
+    hub = StateHub(bm, session)
+    bm.start_async()
+    hub.tick()
+    snap = hub.snapshot()
+    assert snap.run.run_state == "ACTIVE"
+    assert "UNAVAILABLE" not in str(snap.verdict).upper()

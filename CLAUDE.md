@@ -189,7 +189,13 @@ The Start callback writes an optimistic
 `{running: True, starting: True}` to the `backend-status` store on
 click so the verdict banner flips within ~30 ms instead of waiting
 for the next poll; the next real status poll overwrites with the
-authoritative value.
+authoritative value. `BackendManager.get_status()` reports a start in
+flight (`running`, `starting`, `pipeline_status: "starting"` and the launch
+time, on the returned copy only), because `start()` takes several seconds and
+the real status answered not-running meanwhile: the header was measured
+falling back from RUNNING to STANDBY between 4.5 s and 13.9 s after the
+click (2026-11-26). The overlay ends when the launch thread finishes.
+Pinned in `tests/test_backend_start_transition_status.py`.
 
 **Run metadata on disk:** every successful pipeline start writes
 `<results_output_directory>/.nanometa.run.json` (see
