@@ -352,6 +352,19 @@ that finds nothing new is near-zero cost. Raise the active interval
 if the dashboard feels sluggish on a slow host (often a sign you
 should also tune the knobs above).
 
+### Returning to the previous server
+
+By default the dashboard is served by a server that also pushes status
+changes to the browser as they occur. If it misbehaves on a particular
+machine, set `NANOMETA_SERVER=werkzeug` before starting Nanometa Live (or
+use `--debug`) to run the previous server. In that mode the HTTP API is
+not available and the dashboard updates only at its polling interval
+(`update_interval_seconds` while a run is active, `idle_update_interval_seconds`
+otherwise), so a change in the results can take up to one interval to appear.
+The browser console may show one error for a request to `/api/v1/events`;
+it is harmless. The same server is used automatically, with a warning in the
+log, when the packages the new server needs cannot be imported.
+
 ### Verifying your tuning
 
 After updating `config.yaml` and restarting Nanometa Live:

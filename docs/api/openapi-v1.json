@@ -1,0 +1,489 @@
+{
+  "components": {
+    "schemas": {
+      "Health": {
+        "properties": {
+          "api": {
+            "const": "v1",
+            "title": "Api",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version",
+          "api"
+        ],
+        "title": "Health",
+        "type": "object"
+      },
+      "PathogenAttributionView": {
+        "description": "One detection and the samples that carry it, with Python's sentence.",
+        "properties": {
+          "below_threshold_samples": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Below Threshold Samples",
+            "type": "array"
+          },
+          "negative_control_fraction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Negative Control Fraction"
+          },
+          "negative_control_reads": {
+            "title": "Negative Control Reads",
+            "type": "integer"
+          },
+          "negative_control_samples": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Negative Control Samples",
+            "type": "array"
+          },
+          "pathogen": {
+            "title": "Pathogen",
+            "type": "string"
+          },
+          "phrase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phrase"
+          },
+          "resolved": {
+            "title": "Resolved",
+            "type": "boolean"
+          },
+          "samples": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Samples",
+            "type": "array"
+          },
+          "top_reads": {
+            "title": "Top Reads",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pathogen",
+          "samples",
+          "below_threshold_samples",
+          "top_reads",
+          "negative_control_samples",
+          "negative_control_reads",
+          "negative_control_fraction",
+          "resolved",
+          "phrase"
+        ],
+        "title": "PathogenAttributionView",
+        "type": "object"
+      },
+      "RunStateView": {
+        "properties": {
+          "color": {
+            "enum": [
+              "success",
+              "danger",
+              "info",
+              "warning",
+              "secondary"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "from_previous_run": {
+            "default": false,
+            "title": "From Previous Run",
+            "type": "boolean"
+          },
+          "previous_duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Duration S"
+          },
+          "run_state": {
+            "enum": [
+              "ACTIVE",
+              "ERROR",
+              "COMPLETE",
+              "STOPPED",
+              "STANDBY"
+            ],
+            "title": "Run State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_state",
+          "color"
+        ],
+        "title": "RunStateView",
+        "type": "object"
+      },
+      "RunStatus": {
+        "additionalProperties": true,
+        "description": "Backend status: the fields this API's consumers read are typed.\n\nOther backend keys pass through as extras and are typed when a\nconsumer needs them.",
+        "properties": {
+          "completed": {
+            "default": false,
+            "title": "Completed",
+            "type": "boolean"
+          },
+          "errors": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "pipeline_status": {
+            "default": "stopped",
+            "title": "Pipeline Status",
+            "type": "string"
+          },
+          "running": {
+            "default": false,
+            "title": "Running",
+            "type": "boolean"
+          },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reason"
+          },
+          "stopped_run": {
+            "default": false,
+            "title": "Stopped Run",
+            "type": "boolean"
+          }
+        },
+        "title": "RunStatus",
+        "type": "object"
+      },
+      "RunStatusResponse": {
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "run": {
+            "$ref": "#/components/schemas/RunStateView"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus"
+          }
+        },
+        "required": [
+          "epoch",
+          "run",
+          "status"
+        ],
+        "title": "RunStatusResponse",
+        "type": "object"
+      },
+      "SampleView": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "has_output": {
+            "title": "Has Output",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "negative_control": {
+            "title": "Negative Control",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "display_name",
+          "has_output",
+          "negative_control"
+        ],
+        "title": "SampleView",
+        "type": "object"
+      },
+      "SamplesResponse": {
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/SampleView"
+            },
+            "title": "Samples",
+            "type": "array"
+          }
+        },
+        "required": [
+          "epoch",
+          "samples"
+        ],
+        "title": "SamplesResponse",
+        "type": "object"
+      },
+      "VerdictResponse": {
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/VerdictView"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "verdict"
+        ],
+        "title": "VerdictResponse",
+        "type": "object"
+      },
+      "VerdictView": {
+        "description": "Serialisable form of ``VerdictResult``.\n\nCarries the state and the two sentences. Colour and icon are the\nfrontend's concern and are not part of the view.",
+        "properties": {
+          "attribution": {
+            "items": {
+              "$ref": "#/components/schemas/PathogenAttributionView"
+            },
+            "title": "Attribution",
+            "type": "array"
+          },
+          "attribution_failed": {
+            "title": "Attribution Failed",
+            "type": "boolean"
+          },
+          "attribution_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution Note"
+          },
+          "state": {
+            "enum": [
+              "ACTION_REQUIRED",
+              "MONITORING",
+              "ALL_CLEAR",
+              "INSUFFICIENT_READS",
+              "NOT_SCREENED",
+              "SCREENING",
+              "STANDBY",
+              "PIPELINE_ERROR",
+              "RESULTS_UNAVAILABLE",
+              "RESULTS_UNREADABLE"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "subtitle": {
+            "title": "Subtitle",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total_sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Sample Count"
+          },
+          "triggering_pathogens": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Triggering Pathogens",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "title",
+          "subtitle",
+          "total_sample_count",
+          "triggering_pathogens",
+          "attribution",
+          "attribution_failed",
+          "attribution_note"
+        ],
+        "title": "VerdictView",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Nanometa Live",
+    "version": "0.20.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/events": {
+      "get": {
+        "description": "Server-sent events: hello, run/results/samples/verdict changes, heartbeat.\n\nEvent ids are unique but a client may receive them slightly out of\norder, so they serve for de-duplication and logging only. Missed\nevents are not replayed: a client that reconnects receives ``hello``\nand should refetch what it shows.",
+        "operationId": "events_api_v1_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Events"
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "operationId": "health_api_v1_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/api/v1/run/status": {
+      "get": {
+        "operationId": "run_status_api_v1_run_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Run Status"
+      }
+    },
+    "/api/v1/samples": {
+      "get": {
+        "operationId": "samples_api_v1_samples_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SamplesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Samples"
+      }
+    },
+    "/api/v1/verdict": {
+      "get": {
+        "operationId": "verdict_api_v1_verdict_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerdictResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Verdict"
+      }
+    }
+  }
+}

@@ -38,4 +38,8 @@ any gate. The programme is specified in
 ## Evidence
 
 `tests/test_verdict_selector.py` pins the decision logic that must remain the
-single implementation. Phase 1 adds its contract tests to this list.
+single implementation. Phase 1 adds the tests below to this list.
+
+- `tests/test_viewmodels_verdict.py`
+- `tests/test_state_hub.py`
+- `tests/test_api_openapi_snapshot.py`

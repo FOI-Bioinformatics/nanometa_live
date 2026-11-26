@@ -33,4 +33,8 @@ multiprocess and dill are removed in Phase 6.
 
 `tests/test_background_callback_contract.py` and
 `tests/test_readiness_spawn_gate.py` pin the constraints this record
-retires. Phase 1 adds the state hub's tests to this list.
+retires. Phase 1 adds the tests below to this list.
+
+- `tests/test_viewmodels_verdict.py`
+- `tests/test_state_hub.py`
+- `tests/test_api_openapi_snapshot.py`
