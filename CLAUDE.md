@@ -2174,8 +2174,10 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/verdict`,
   (`viewmodels/verdict.py`). The Dash banner callback and the hub (through
   `server_verdict`) both call it, and `select_verdict` remains the only
   decision function. A second implementation in an endpoint or script would
-  let two screens disagree about a detection. Pinned in
-  `tests/test_viewmodels_verdict.py`.
+  let two screens disagree about a detection. Fence:
+  `tests/test_verdict_entry_fence.py` fails when any module other than
+  `viewmodels/verdict.py` calls or imports `select_verdict`, or when a
+  module under `api/` imports `app/tabs/dashboard_helpers`.
 - **A quiet hub tick is one `check_data_freshness` call and no report parse.**
   The hub (`StateHub`) runs in one daemon thread started and stopped by the
   server's lifespan; it ticks every 2 s while a run is active and every 10 s
