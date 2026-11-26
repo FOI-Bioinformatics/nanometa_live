@@ -1521,13 +1521,25 @@ held "the run state last rendered" as one value for the whole process: the
 first tab to tick after a run ended consumed the bypass and every other tab's
 tick was judged redundant, so with three tabs open two banners still read
 ACTIVE with a stopped clock four minutes after the run ended. The same change
-makes the banner follow a Start, a Continue, a Stop and a completion at once;
-before it, the banner waited for the next interval tick (12.8 s of "STOPPED
+makes the banner follow a run-state change as soon as the page has the new
+status: at once after a Start or a Continue (the click writes the status),
+and with the status poll that reports a Stop, a failure or a completion.
+Before it, the banner waited for the next interval tick (12.8 s of "STOPPED
 ... counts are partial" beside a RUNNING header after Continue, and 61 s of
-ACTIVE after a run ended under the idle cadence). Three rules:
+ACTIVE after a run ended under the idle cadence). Four rules:
 
 - Never keep "what was last rendered" in a module variable. A Dash process
   serves every tab; per-tab memory is a `dcc.Store` or a component property.
+- The render memo behind `interval_tick_is_redundant` (`_render_fp`) IS one
+  value per callback for the whole process, and stays so. It is safe only
+  because the gate lets an invocation through whenever the tab's own
+  `results-fingerprint` Store is among the triggers (and, for the banner and
+  the status cache, its `run-state` Store). Without that, a second tab kept
+  its previous verdict for up to the memo's 120 s when the results changed
+  and no run was active: the first tab had marked the new fingerprint, and
+  the second tab's invocation looked like a redundant tick (review of
+  2026-11-27). A new Input that carries per-tab news needs the same
+  pass-through.
 - The gates test `triggered_by(ctx, "run-state")` (`app/utils/debounce.py`),
   which looks at every trigger. `ctx.triggered_id` names one, and when the
   interval tick and the Store it caused fire a callback together that one can
@@ -1536,10 +1548,12 @@ ACTIVE after a run ended under the idle cadence). Three rules:
   running. The status cache is a State and may be one render behind; at the
   moment a run ends it still describes the run that was starting.
 
-The status the Start click writes to the page is
-`BackendManager.launch_in_flight_status(...)`, the same dictionary
-`get_status()` reports during a start transition, so the previous run's stop
-record, errors and failure counts are cleared in both. Pinned in
+The status the Start click writes to the page is built by
+`BackendManager.launch_in_flight_status(...)`, the function `get_status()`
+uses during a start transition, so the previous run's stop record, errors and
+failure counts are cleared in both. (The click applies it to the status the
+tab holds, so progress counters of the previous run stay until the next
+poll.) Pinned in
 `tests/test_banner_run_state_findings.py` and
 `tests/test_banner_completion_lag.py`.
 
@@ -1668,11 +1682,23 @@ the starting state (2026-11-26). A read that failed also outranks the starting
 state: "starting" claims that a read of the results gave zero reads, the
 status cache that reports it turns a failed read into an empty frame
 (`safe_load_kraken_data`), and `gather_verdict` used to skip its own load in
-that state, so an unreadable report during a run was shown as SCREENING IN
+that state, so a loader that raised during a run was shown as SCREENING IN
 PROGRESS. `gather_verdict` now loads in the starting state too and
 `_starting_applies` sends a failed load to the no-data tail, which reports
 RESULTS UNREADABLE after a lost directory and a pipeline error
-(`tests/test_verdict_selector.py::TestStartingNeedsAReadableResult`). Every branch
+(`tests/test_verdict_selector.py::TestStartingNeedsAReadableResult`). Data
+read for the verdict also outranks the starting flag: the flag comes from a
+status cache that may be one render behind, and with the flag first a
+detection could sit behind SCREENING for one refresh, or behind PIPELINE
+ERROR after a crash during startup
+(`TestStartingPrecedence`). **Still open:** this covers a loader that
+RAISES. A single report that cannot be opened or parsed does not raise:
+`_parse_kraken2_report_uncached` catches the error and returns None, the load
+comes back empty, and during a run the banner and the API still read
+SCREENING IN PROGRESS (probed with a chmod-000 report and with a malformed
+one, 2026-11-27). Closing it needs the loader to report "past its stability
+window, did not parse, no last-good frame" so that `gather_verdict` can set
+`load_failed`. Every branch
 is unit-tested in `tests/test_verdict_selector.py`; keep new states in the pure
 function so they stay testable without a running app. This mirrors the broader
 `*_tab.py` → `*_helpers.py` split (pure logic in helpers, thin callback wiring

@@ -1090,10 +1090,13 @@ def _subthreshold_descriptor(
     )
 
 
-def _starting_verdict(pipeline_error, detail, has_data) -> VerdictDescriptor:
-    """The overall_status == "starting" branch of select_verdict (pure)."""
+def _starting_verdict(pipeline_error, detail) -> VerdictDescriptor:
+    """The overall_status == "starting" branch of select_verdict (pure).
+
+    Reached only with no data in hand (see ``_starting_applies``).
+    """
     if pipeline_error:
-        return _pipeline_error_descriptor(detail, has_partial_data=has_data)
+        return _pipeline_error_descriptor(detail, has_partial_data=False)
     return _screening_descriptor()
 
 
@@ -1188,12 +1191,16 @@ def _run_health(stale_samples, run_stopped, stop_reason, failed_tasks,
 
 
 def _starting_applies(overall_status_starting: bool, results_dir_lost: bool,
-                      main_dir_available: bool, load_failed: bool) -> bool:
+                      main_dir_available: bool, load_failed: bool,
+                      has_data: bool) -> bool:
     """Whether the transitional starting state may be shown (select_verdict).
 
     "Starting" means the run is active and a read of the results gave zero
-    reads. Two other conditions read as zero reads and must not be shown as
-    SCREENING, so each falls through to the no-data tail instead:
+    reads. The flag comes from a status cache that may be one render behind;
+    data read for this verdict outranks it and goes to the data branch, where
+    a detection wins and a pipeline error is noted beside it. Two other
+    conditions read as zero reads and must not be shown as SCREENING, so each
+    falls through to the no-data tail instead:
 
     - a results directory that existed and is gone. With the starting branch
       checked first, a run whose results folder disappeared kept reading
@@ -1204,7 +1211,7 @@ def _starting_applies(overall_status_starting: bool, results_dir_lost: bool,
     - a read that failed. The tail reports RESULTS UNREADABLE, after a lost
       directory and a pipeline error (found by the review of 2026-11-26).
     """
-    if not overall_status_starting or load_failed:
+    if not overall_status_starting or load_failed or has_data:
         return False
     return not (results_dir_lost and not main_dir_available)
 
@@ -1250,16 +1257,15 @@ def select_verdict(
     if not has_config:
         return _screening_descriptor() if pipeline_running else _standby_descriptor()
 
+    has_data = bool(main_dir_available and kraken_has_data)
     if _starting_applies(overall_status_starting, results_dir_lost,
-                         main_dir_available, load_failed):
+                         main_dir_available, load_failed, has_data):
         # A dead pipeline outranks the transitional starting state
         # (live drill 2026-08-24: a crash during startup rendered
         # eternal SCREENING).
-        return _starting_verdict(
-            pipeline_error, pipeline_error_detail,
-            bool(main_dir_available and kraken_has_data))
+        return _starting_verdict(pipeline_error, pipeline_error_detail)
 
-    if main_dir_available and kraken_has_data:
+    if has_data:
         return _data_verdict(
             dangerous=dangerous, subthreshold=subthreshold,
             n_watched=n_watched,

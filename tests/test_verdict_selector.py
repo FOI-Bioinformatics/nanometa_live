@@ -60,10 +60,25 @@ class TestNoConfig:
 
 
 class TestStartingPrecedence:
-    def test_starting_beats_data(self):
-        # "starting" must win even when Kraken data with a critical hit exists.
+    def test_data_in_hand_beats_a_starting_flag(self):
+        # "Starting" says a read gave zero reads. The flag comes from a
+        # status cache that may be one render behind, while the data comes
+        # from the read made for this verdict. Until 2026-11-27 the flag won
+        # here (and the read was skipped in that state), which could hold a
+        # detection behind SCREENING for one refresh.
         d = verdict(overall_status_starting=True,
                     dangerous=[{"threat_level": "critical"}])
+        assert d.state == "ACTION_REQUIRED"
+
+    def test_a_detection_is_not_hidden_by_a_crash_during_startup(self):
+        # A detection always wins; the error is noted beside it.
+        d = verdict(overall_status_starting=True, pipeline_error=True,
+                    pipeline_error_detail="exit 1",
+                    dangerous=[{"threat_level": "critical"}])
+        assert d.state == "ACTION_REQUIRED"
+
+    def test_starting_without_data_is_screening(self):
+        d = verdict(overall_status_starting=True, kraken_has_data=False)
         assert d.state == "SCREENING"
 
     def test_starting_beats_standby(self):
@@ -528,7 +543,7 @@ class TestErrorOutranksStarting:
         assert d.state == "PIPELINE_ERROR"
 
     def test_starting_without_error_is_still_screening(self):
-        d = verdict(overall_status_starting=True)
+        d = verdict(overall_status_starting=True, kraken_has_data=False)
         assert d.state == "SCREENING"
 
 

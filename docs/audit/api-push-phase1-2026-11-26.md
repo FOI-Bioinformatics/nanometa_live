@@ -12,7 +12,7 @@ every finding left as minor is listed in
 The checks that could be run on one laptop passed, with five findings. One of
 them was made worse by this branch and is fixed on it (F1). One is addressed
 on the branch but the fix was not seen in a live run (F3). Three were present
-before this branch; they were fixed on `dev` after the merge (F2, F4, F5). A whole-branch
+before this branch; F2 and F4 were fixed on `dev` after the merge, F5 in part. A whole-branch
 review followed; what it changed and what it left as release gates is in the
 last two sections.
 
@@ -206,8 +206,9 @@ mechanism leaves the badge on ACTIVE until the next idle tick (61 s in the
 single-tab batch run), where the header says Complete within a second.
 
 **F5. While a run is active, an unreadable report reads as SCREENING IN
-PROGRESS. Present before this branch; fixed on `dev` afterwards (see "Banner
-fixes").** Found by the review of the
+PROGRESS. Present before this branch; fixed on `dev` afterwards for a loader
+that raises, and still open for a report file that cannot be opened or
+parsed (see "Banner fixes").** Found by the review of the
 fix wave with a loader made to raise during a running run.
 `safe_load_kraken_data` turns the exception into an empty frame, so the check
 for "the run has produced nothing yet" answers yes and the starting state
@@ -262,8 +263,26 @@ interface).
   take that Store as an Input. The two module-level memos are gone. The status
   written on the Start click is the same dictionary the backend reports during
   a launch, so the previous run's stop record no longer rides along.
-- F5: `gather_verdict` reads the results in the starting state as well, and a
-  failed read outranks the starting state in `select_verdict`.
+- F5, in part: `gather_verdict` reads the results in the starting state as
+  well, and a failed read outranks the starting state in `select_verdict`.
+  This holds when the loader raises. A single report that cannot be opened or
+  parsed does not raise (the parser catches the error and the load comes back
+  empty), and an independent review of the fix showed with a permission-denied
+  report and with a malformed one that the banner and the API still read
+  SCREENING IN PROGRESS during a run. That part is open.
+
+The same review (of commit `71500bf`) found two more things, fixed in the
+commit that followed:
+
+- The render memo behind the redundant-tick gate is one value per callback
+  for the whole process. With no run active, a change of results reached the
+  first tab and not the second, which kept its previous verdict for up to the
+  memo's 120 s. The gate now lets an invocation through whenever the tab's
+  own fingerprint Store fired. This was present before Phase 1 and affects
+  every results-driven callback that uses the gate, not only the banner.
+- A "starting" flag from the status cache outranked data read for the same
+  verdict, so a detection could sit behind SCREENING for one refresh, or
+  behind PIPELINE ERROR after a crash during startup. Data in hand now wins.
 
 | Reading, three tabs | Before | After |
 |---|---|---|
@@ -273,14 +292,17 @@ interface).
 | Continue: "run stopped ... counts are partial" shown beside ACTIVE | not looked for | not shown in any tab |
 | Continue: header falls back from RUNNING | no | no |
 
-F5 was not provoked live (it needs a report that cannot be read during a
-run); it is covered by unit tests on the selector, the banner path and the
-API path. The suite after the change: 5427 passed, 120 skipped in the
-`nf-core` environment.
+F5 was not provoked live; the raising-loader case is covered by unit tests on
+the selector, the banner path and the API path. The two-tab data case and the
+starting-flag case were not run live either; they are covered by unit tests.
+The suite after both commits: 5433 passed, 120 skipped in the `nf-core`
+environment.
 
 ## Release gates for 0.21.0 that remain open
 
-
+- The open part of F5: a report that cannot be opened or parsed during a run
+  reads as SCREENING IN PROGRESS. The loader has to report such a file so the
+  verdict can say RESULTS UNREADABLE.
 - Ctrl-C with a browser tab open waits the 5 s grace period (5.4 s to 6.9 s
   here against 0.5 s with no tab) and prints a `CancelledError` traceback.
   The pipeline is stopped correctly afterwards. Changing it touches the signal

@@ -104,6 +104,15 @@ class TestRunStateStore:
     def test_the_first_value_of_a_new_tab_is_written(self, derive):
         assert derive({"running": False}, None) == "STANDBY"
 
+    def test_it_is_fired_by_the_backend_status(self):
+        # As a State the Store would never be written after the first load,
+        # and the banner would wait for the interval again.
+        from nanometa_live.app.callbacks.status import register_status
+
+        app = Dash(__name__, suppress_callback_exceptions=True)
+        register_status(app, MagicMock())
+        assert _inputs_of(app, "run-state") == ["backend-status.data"]
+
     def test_the_layout_holds_the_store(self, tmp_path, sample_config,
                                         test_datasets):
         from nanometa_live.app.app import create_app
@@ -145,12 +154,6 @@ class TestBannerFollowsRunStateInEveryTab:
             with _ctx("update-interval", "run-state"):
                 out = _banner(banner_fn, DONE)
             assert out[3] == "COMPLETE", f"tab {tab} still shows the run as active"
-
-    def test_a_run_state_change_alone_renders(self, banner_fn):
-        with _ctx("update-interval"):
-            _banner(banner_fn, DONE)
-        with _ctx("run-state"):
-            assert _banner(banner_fn, RUNNING)[3] == "ACTIVE"
 
     def test_a_quiet_tick_in_an_unchanged_state_is_still_skipped(self, banner_fn):
         with _ctx("update-interval"):
@@ -320,3 +323,59 @@ class TestUnreadableReportDuringARun:
             config=cfg, status={"running": True},
             overall_status_starting=True, **self.KW)
         assert result.descriptor.state == "SCREENING"
+
+
+# --------------------------------------------------------------------------- #
+# New data reaches every tab (review of 71500bf, finding C1)
+# --------------------------------------------------------------------------- #
+
+FP2 = {"fp": "moved", "ts": 2.0}
+
+
+class TestNewDataReachesEveryTab:
+    """The render memo behind the redundant-tick gate is one value per
+    callback for the whole process. When no run is active and the results
+    change, the first tab renders and marks the new fingerprint; the second
+    tab's banner is fired by its own fingerprint Store together with the
+    interval tick that caused it, and Dash lists the interval first. Judged
+    by that first trigger the invocation was a redundant tick, and the second
+    tab kept its previous verdict for up to the memo's 120 s."""
+
+    def test_the_gate_lets_a_fingerprint_change_through(self):
+        from nanometa_live.app.utils.debounce import (
+            interval_tick_is_redundant, mark_rendered,
+        )
+
+        reset_debounce()
+        mark_rendered("some_callback", FP2)          # another tab rendered it
+        merged = MagicMock(
+            triggered_id="update-interval",
+            triggered_prop_ids={"update-interval.n_intervals": "update-interval",
+                                "results-fingerprint.data": "results-fingerprint"})
+        assert interval_tick_is_redundant(merged, "some_callback", FP2) is False
+        tick_only = MagicMock(
+            triggered_id="update-interval",
+            triggered_prop_ids={"update-interval.n_intervals": "update-interval"})
+        assert interval_tick_is_redundant(tick_only, "some_callback", FP2) is True
+
+    def test_the_second_tab_renders_the_new_results(self, banner_fn):
+        for _tab in (1, 2):
+            with _ctx("results-fingerprint"):
+                _banner(banner_fn, DONE)
+        outs = []
+        for _tab in (1, 2):
+            with _ctx("update-interval", "results-fingerprint"):
+                outs.append(banner_fn(FP2, None, 8, "COMPLETE",
+                                      {"analysis_name": "x"}, DONE, None, None,
+                                      None))
+        assert all(o[3] == "COMPLETE" for o in outs)
+
+    def test_the_second_tab_recomputes_the_status_cache(self, dashboard_app,
+                                                        test_datasets):
+        fn = get_callback_fn(dashboard_app, "dashboard-overall-status-cache")
+        cfg = {"results_output_directory": str(test_datasets["pathogen_detected"])}
+        for tab in (1, 2):
+            with _ctx("update-interval", "results-fingerprint"):
+                out = fn("fp-new-data", 3, "COMPLETE", cfg, DONE,
+                         ["All Samples"])
+            assert isinstance(out, dict), f"tab {tab} kept the old cache"

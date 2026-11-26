@@ -51,11 +51,23 @@ def test_never_created_directory_is_not_called_lost(tmp_path):
     assert result.descriptor.state == "STANDBY"
 
 
-def test_starting_run_is_screening(test_datasets):
-    cfg = {"main_dir": str(test_datasets["single_species"])}
+def test_starting_run_is_screening(tmp_path):
+    (tmp_path / "results").mkdir()
+    cfg = {"main_dir": str(tmp_path / "results")}
     result = _gather(config=cfg, status={"running": True},
                      overall_status_starting=True)
     assert result.descriptor.state == "SCREENING"
+
+
+def test_a_starting_flag_does_not_hide_results_on_disk(test_datasets):
+    # The flag comes from a status cache that may be one render behind; the
+    # results read for this verdict outrank it.
+    cfg = {"main_dir": str(test_datasets["single_species"])}
+    flagged = _gather(config=cfg, status={"running": True},
+                      overall_status_starting=True)
+    plain = _gather(config=cfg, status={"running": True},
+                    overall_status_starting=False)
+    assert flagged.descriptor.state == plain.descriptor.state != "SCREENING"
 
 
 def test_old_names_still_import_from_the_tab():

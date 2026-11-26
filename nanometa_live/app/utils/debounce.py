@@ -151,10 +151,22 @@ def interval_tick_is_redundant(ctx, callback_id: str, fingerprint) -> bool:
     refresh" rule lives in exactly one place. Pair the proceed path with
     :func:`mark_rendered` as before.
     """
+    # The memo is one value per callback for the whole process, so "this
+    # fingerprint was rendered" may be true of another browser tab only. A
+    # tab whose own results-fingerprint Store changed has not rendered it,
+    # whatever the memo says; and that Store fires the callback together
+    # with the interval tick that caused it, with the interval listed first
+    # (review of 2026-11-27: a second tab kept its previous verdict for up
+    # to the memo's lifetime when no run was active).
+    if triggered_by(ctx, RESULTS_FINGERPRINT_STORE):
+        return False
     return (
         get_trigger_type(ctx) == "interval"
         and interval_render_is_redundant(callback_id, fingerprint)
     )
+
+
+RESULTS_FINGERPRINT_STORE = "results-fingerprint"
 
 
 def triggered_by(ctx, component_id: str) -> bool:
