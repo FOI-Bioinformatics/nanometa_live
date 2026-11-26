@@ -101,14 +101,11 @@ def test_lost_directory_is_reported_not_raised(test_datasets, tmp_path):
     assert hub.snapshot().verdict.state == "RESULTS_UNAVAILABLE"
 
 
-def test_lost_directory_during_a_run_matches_dash(test_datasets, tmp_path):
-    # Records present behaviour, shared with the Dash banner: while the
-    # pipeline runs, a deleted results directory loads as zero reads, so
-    # the "starting" branch of select_verdict wins and both paths show
-    # SCREENING. The intended behaviour documented in verdict_states.py
-    # (and _no_data_verdict) is RESULTS_UNAVAILABLE; the difference is
-    # reported to the project owner as a separate finding outside this
-    # task. This test pins that the hub and Dash agree until it is fixed.
+def test_lost_directory_during_a_run_is_reported_lost(test_datasets, tmp_path):
+    # A results directory that existed and is gone outranks the starting
+    # state in select_verdict, so a running pipeline whose results folder
+    # was removed reads RESULTS_UNAVAILABLE, in the hub and in the Dash
+    # path alike (fixed 2026-11-26).
     import shutil
     from nanometa_live.app.tabs.dashboard_helpers import _calculate_overall_status
     from nanometa_live.viewmodels.verdict import gather_verdict
@@ -126,7 +123,7 @@ def test_lost_directory_during_a_run_matches_dash(test_datasets, tmp_path):
         validation_has_results=False,
         overall_status_starting=dash_cache["status"] == "starting",
         available_samples=None)
-    assert hub.snapshot().verdict.state == dash.descriptor.state == "SCREENING"
+    assert hub.snapshot().verdict.state == dash.descriptor.state == "RESULTS_UNAVAILABLE"
 
 
 def test_a_failing_backend_does_not_stop_the_hub(test_datasets):

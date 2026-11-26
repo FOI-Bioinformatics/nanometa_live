@@ -1622,7 +1622,9 @@ The `update_verdict_banner` callback only gathers inputs (Kraken load,
 attribution when `descriptor.needs_attribution` is set (ACTION REQUIRED only),
 and renders via `_make_banner_content` / `_verdict_banner_style`. The precedence
 is fixed: no-config → starting → data-driven → running-no-data → standby; note
-a missing results dir yields STANDBY even while the pipeline runs. Every branch
+a results dir that was never created yields STANDBY even while the pipeline
+runs, and one that existed and is gone yields RESULTS UNAVAILABLE ahead of
+the starting state (2026-11-26). Every branch
 is unit-tested in `tests/test_verdict_selector.py`; keep new states in the pure
 function so they stay testable without a running app. This mirrors the broader
 `*_tab.py` → `*_helpers.py` split (pure logic in helpers, thin callback wiring
@@ -1772,10 +1774,28 @@ with nanorunner and found the end of a run to be the least truthful moment:
   is not a package built-in: a config copied under a new filename gets a new
   project dir with an empty watchlist folder and used to load zero entries
   silently.
-- **RESULTS UNAVAILABLE needs `dir_seen`.** The fingerprint string hashes
-  the path and is never empty; the Store carries a sticky `dir_seen` and
-  `_fingerprint_marks_dir_seen` decides. A never-created results directory
-  is STANDBY.
+- **RESULTS UNAVAILABLE needs `dir_seen`, and `dir_seen` is per
+  directory.** The fingerprint string hashes the path and is never empty;
+  the Store carries a sticky `dir_seen` and `_fingerprint_marks_dir_seen`
+  decides. A never-created results directory is STANDBY. The Store also
+  names the directory it describes (`dir`), and a previous `dir_seen`
+  counts only for that same directory: carried across a directory switch it
+  made a folder that had never been created read as seen once any other
+  results folder had been viewed in the session.
+- **A lost results directory outranks "starting".** `select_verdict` skips
+  its starting branch when `results_dir_lost and not main_dir_available`,
+  so the no-data tail reports RESULTS UNAVAILABLE. "Starting" means the run
+  is active with zero reads, which is also what a vanished directory reads
+  as, and with the starting branch first a run whose results folder
+  disappeared kept reading SCREENING (found 2026-11-26 while building the
+  state hub; reproduced at the function level before the fix). The two
+  rules depend on each other: without the per-directory flag, the first
+  seconds of a run in a new folder would read RESULTS UNAVAILABLE. A crash
+  during startup with the folder gone reads RESULTS UNAVAILABLE, the same
+  order the no-data tail already used. Pinned in
+  `tests/test_verdict_selector.py::TestResultsDirLost`,
+  `tests/test_fingerprint_dir_gate.py::TestDirSeenIsPerDirectory` and
+  `tests/test_verdict_banner_callback.py::TestNeverCreatedDirIsNotLost`.
 - **A served last-good frame is transient; so is a tier fallback.**
   `_parse_kraken2_report` marks realpaths it served from `_last_good_frame`
   in `_fallback_served_paths`; the per-sample branch, the aggregate plain

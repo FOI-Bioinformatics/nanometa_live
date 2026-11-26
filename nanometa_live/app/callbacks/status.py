@@ -254,14 +254,23 @@ def register_status(app, backend_manager):
         # read data here". Without this flag a results directory that had
         # not been created yet rendered as RESULTS UNAVAILABLE with the
         # mounted-volume wording, before every Start (round-4 audit, H23).
-        prev_dir_seen = bool((prev or {}).get("dir_seen", False))
+        #
+        # The flag belongs to ONE directory. The Store names the directory
+        # it describes, and a previous value counts only when it is about
+        # the same one: carried across a directory switch, it made a folder
+        # that had never been created read as "seen" once any other results
+        # folder had been viewed in the session (2026-11-26). A Store
+        # written before the name was recorded is not trusted either.
+        prev_same_dir = (prev or {}).get("dir") == main_dir
+        prev_dir_seen = bool(
+            prev_same_dir and (prev or {}).get("dir_seen", False))
         dir_seen = prev_dir_seen or os.path.isdir(main_dir)
 
         if (fp == (prev or {}).get("fp") and seen == prev_seen
-                and dir_seen == prev_dir_seen):
+                and dir_seen == prev_dir_seen and prev_same_dir):
             raise PreventUpdate
         return {"fp": fp, "ts": time.time(), "first_batch_seen": seen,
-                "dir_seen": dir_seen}
+                "dir_seen": dir_seen, "dir": main_dir}
 
     @app.callback(
         [
