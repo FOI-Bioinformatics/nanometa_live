@@ -2226,11 +2226,16 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/verdict`,
 
 Known limits of Phase 1:
 
-- `ActiveSession` holds the configuration the API reports on: the launched
-  run's configuration while a run is active, otherwise the last
-  configuration a browser tab sent. Two tabs with different configurations
-  overwrite each other (last writer wins) until the config service of
-  Phase 4.
+- `ActiveSession` holds the configuration the API reports on: the last
+  configuration a browser tab sent. While a run is active it applies the
+  rule of `hydrate_app_config_from_live_run` (`running_run_config`): a
+  stored configuration on the run's results directory keeps its own
+  settings, so a mid-run Apply of `negative_control_samples` reaches the
+  API as it reaches the banner, with `RUNNING_RUN_PATH_KEYS` taken from the
+  launched configuration; any other is replaced by the launched one. The
+  hub rebuilds the sample list on `(epoch, session.version)`. Two tabs with
+  different configurations overwrite each other (last writer wins) until
+  the config service of Phase 4.
 - The loader's freshness check keeps one shared fingerprint. When the hub and
   a Dash tab resolve different results directories (a run is active while a
   tab has other results open), each check advances the loader epoch and polls

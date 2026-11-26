@@ -229,3 +229,53 @@ def test_a_failed_configuration_read_is_retried(test_datasets):
     events = hub.tick()
     assert "verdict.changed" in _types(events)
     assert hub.snapshot().verdict.state != "STANDBY"
+
+
+def _running_hub(main_dir):
+    from nanometa_live.api.hub import StateHub
+    from nanometa_live.api.session import ActiveSession
+    launched = {"results_output_directory": str(main_dir),
+                "negative_control_samples": []}
+    backend = Backend({"running": True}, config=launched)
+    session = ActiveSession(backend, dict(launched))
+    return StateHub(backend, session), backend, session
+
+
+def test_a_mid_run_negative_control_reaches_the_verdict_and_samples(test_datasets):
+    from nanometa_live.api import hub as hub_mod
+    main_dir = str(test_datasets["pathogen_detected"])
+    hub, _, session = _running_hub(main_dir)
+    hub.tick()
+    first = hub.snapshot().samples[0].name
+    session.set_config({"results_output_directory": main_dir,
+                        "negative_control_samples": [first]})
+    with patch.object(hub_mod, "server_verdict",
+                      wraps=hub_mod.server_verdict) as verdict:
+        events = hub.tick()
+    assert verdict.call_args.args[0]["negative_control_samples"] == [first]
+    assert "samples.changed" in _types(events)
+    assert [s.name for s in hub.snapshot().samples if s.negative_control] == [first]
+
+
+def test_a_mid_run_folder_change_does_not_move_the_hub(test_datasets):
+    main_dir = str(test_datasets["pathogen_detected"])
+    hub, _, session = _running_hub(main_dir)
+    hub.tick()
+    session.set_config({"results_output_directory": str(test_datasets["single_species"])})
+    hub.tick()
+    assert hub.snapshot().results_dir == main_dir
+
+
+def test_an_idle_negative_control_declaration_changes_samples(test_datasets):
+    from fastapi.testclient import TestClient
+    from nanometa_live.api.app import create_api
+    main_dir = str(test_datasets["medium_diversity"])
+    hub, backend, session = _hub(main_dir)
+    client = TestClient(create_api(backend, session, hub))
+    before = client.get("/api/v1/samples").json()["samples"]
+    assert not any(s["negative_control"] for s in before)
+    first = before[0]["name"]
+    session.set_config({"main_dir": main_dir, "negative_control_samples": [first]})
+    assert "samples.changed" in _types(hub.tick())
+    after = client.get("/api/v1/samples").json()["samples"]
+    assert [s["name"] for s in after if s["negative_control"]] == [first]

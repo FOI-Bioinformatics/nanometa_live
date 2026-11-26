@@ -5,12 +5,37 @@ process and needs the same configuration to locate results, so the Dash
 callback that resolves the results directory also writes it here. Two browser
 tabs holding different configurations is a known limit of this phase: the
 last one to write wins.
+
+While a run is active the configuration follows the rule of the Dash
+callback ``hydrate_app_config_from_live_run``: a stored configuration whose
+results directory is the run's keeps its own settings (a mid-run Apply of
+``negative_control_samples`` or ``min_reads_for_validation`` takes effect)
+with the run's folders, ``RUNNING_RUN_PATH_KEYS``, taken from the launched
+configuration; any other stored configuration is replaced by the launched
+one.
 """
 
 import threading
 from typing import Any, Dict, Mapping, Optional
 
+from nanometa_live.app.tabs.config_tab_helpers import RUNNING_RUN_PATH_KEYS
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
+
+
+def running_run_config(stored: Mapping[str, Any],
+                       launched: Mapping[str, Any]) -> Dict[str, Any]:
+    """The configuration that applies to a stored one while a run is active.
+
+    The stored configuration with the launched run's path keys when both
+    resolve to the run's results directory, otherwise the launched one.
+    """
+    live_dir = resolve_outdir_for_fingerprint(launched)
+    if live_dir and resolve_outdir_for_fingerprint(stored) == live_dir:
+        merged = dict(stored)
+        merged.update({k: launched[k] for k in RUNNING_RUN_PATH_KEYS
+                       if launched.get(k)})
+        return merged
+    return dict(launched)
 
 
 class ActiveSession:
@@ -36,15 +61,19 @@ class ActiveSession:
             return self._version
 
     def effective_config(self, status: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
-        """The launched run's config while running, else the stored config."""
+        """The stored config, reconciled with the launched run's while running.
+
+        See ``running_run_config`` for the rule applied during a run.
+        """
         if status is None:
             status = self._backend.get_status()
+        with self._lock:
+            stored = dict(self._config)
         if status and status.get("running"):
             launched = getattr(self._backend, "config", None)
-            if launched:
-                return dict(launched)
-        with self._lock:
-            return dict(self._config)
+            if launched and isinstance(launched, Mapping):
+                return running_run_config(stored, launched)
+        return stored
 
     def results_dir(self, status: Optional[Mapping[str, Any]] = None) -> str:
         config = self.effective_config(status)

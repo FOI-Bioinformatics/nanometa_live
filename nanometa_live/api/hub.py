@@ -131,7 +131,7 @@ class StateHub:
         self._epoch = 0
 
         self._samples: Optional[List[SampleView]] = None
-        self._samples_epoch = 0
+        self._samples_key: Optional[Tuple[int, int]] = None
         self._samples_dir: Optional[str] = None
 
         self._verdict: Optional[VerdictView] = None
@@ -170,6 +170,9 @@ class StateHub:
         except Exception:
             logger.exception("State hub: reading the backend status failed")
             inputs_read = False
+        # Read before the configuration: a write in between then shows as a
+        # newer version on the next tick instead of being missed.
+        version = self._session.version
         try:
             config = self._session.effective_config(status)
         except Exception:
@@ -177,7 +180,7 @@ class StateHub:
             config = {}
             inputs_read = False
         try:
-            key = (sig, self._session.version)
+            key = (sig, version)
             if run is None or key != run_key:
                 run = resolve_run_state(config, status)
                 run_key = key
@@ -212,20 +215,23 @@ class StateHub:
         except Exception:
             logger.exception("State hub: fingerprinting the results failed")
 
-        # 3. Sample list, rebuilt when the epoch moved. A failed build
-        # leaves samples_epoch behind, so the next tick tries again.
+        # 3. Sample list, rebuilt when the epoch or the configuration
+        # moved (a declared negative control changes the list without
+        # touching the tree). A failed build leaves samples_key behind, so
+        # the next tick tries again.
         # samples.changed is published when the list differs AND on every
         # switch of results directory, even when the sample names are
         # equal: a list from another directory describes other data, and a
         # client showing per-sample results must refetch them.
         samples = self._samples
-        samples_epoch = self._samples_epoch
+        samples_key = self._samples_key
         samples_dir = self._samples_dir
-        if epoch != samples_epoch:
+        new_samples_key = (epoch, version)
+        if new_samples_key != samples_key:
             try:
                 built = [SampleView(**asdict(info)) for info in
                          build_sample_views(results_dir, config)]
-                samples_epoch = epoch
+                samples_key = new_samples_key
                 if built != samples or results_dir != samples_dir:
                     samples = built
                     samples_dir = results_dir
@@ -247,7 +253,7 @@ class StateHub:
             logger.exception("State hub: reading the watchlist signature failed")
             watchlist_sig = ""
         key = (results_dir, fingerprint, dir_exists, dir_seen, sig,
-               watchlist_sig, self._session.version)
+               watchlist_sig, version)
         if key != verdict_key:
             try:
                 view = VerdictView.from_result(
@@ -290,7 +296,7 @@ class StateHub:
             self._dir_seen = dir_seen
             self._epoch = epoch
             self._samples = samples
-            self._samples_epoch = samples_epoch
+            self._samples_key = samples_key
             self._samples_dir = samples_dir
             self._verdict = verdict
             self._verdict_key = verdict_key
