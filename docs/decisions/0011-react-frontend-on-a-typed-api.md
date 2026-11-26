@@ -24,8 +24,11 @@ data; no frontend code re-implements any part of them.
 
 ## Consequences
 
-The project takes on a second language and toolchain. The frontend is owned
-jointly by two named people, so that one person leaving does not strand it.
+The project takes on a second language and toolchain. The frontend is led by
+the project owner, with Claude (Anthropic's AI assistant, through Claude Code)
+as the pairing developer. That is one person, not the two the programme first
+asked for, so the decision records, the plans and the tests carry the
+knowledge a second maintainer would have held.
 After the Phase 2 gate no new interface work is done in Dash; new behaviour
 goes into view models and the API, which both interfaces read. The migration
 runs in seven phases, each ending in a working release, and can stop after

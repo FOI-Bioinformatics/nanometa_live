@@ -32,8 +32,10 @@ function. B5 reused the spike environment's packages instead of resolving
 dependencies. No long synchronous callback ran while a stream was open: the
 export used in C2 runs in a worker process.
 
-**Gate A is not passed.** The spike checks it called for are done; it still
-needs the two names for shared ownership. Nothing found so far selects a
+**Gate A passed on 2026-11-26.** The spike checks it called for are done and
+the ownership question is answered: the project owner leads the frontend and
+Claude, Anthropic's AI assistant working through Claude Code, is the pairing
+developer. Nothing found so far selects a
 fallback.
 
 ## Machines
@@ -199,15 +201,15 @@ sending tab, so the holder calls its own handler directly.
 
 | Item | State |
 |------|-------|
-| Frontend lead (the collaborator): name and time committed | Open |
-| Pairing team member: name and time committed | Open |
+| Frontend lead | Andreas Sjödin, the project owner (recorded 2026-11-26) |
+| Pairing developer | Claude, Anthropic's AI assistant, through Claude Code (recorded 2026-11-26). The programme asked for two people so that one leaving would not strand the frontend; with one person and an AI assistant, the knowledge has to live in the decision records, the plans and the tests rather than in a second maintainer |
 | Spike A, Dash mounted in FastAPI | Passed on A1-A5, A7 and A8 (A8 in reduced form); A6 failed its criterion |
 | Spike C, event stream | Passed on C1-C4 (C2 and C3 in reduced form); C6 passes with a grace period; C5 not run |
 | Spike B, build in the wheel | Passed on B1-B5 (B5 in reduced form); B6 not run |
 | Scaffold and package manager (decision 2) | Decided 2026-11-26: npm with a plain Vite app and Mantine added by its Vite guide |
 
 Direction: Phase 1 proceeds on FastAPI. No check selected the Flask
-fallback. Gate A passes when both names are recorded here.
+fallback.
 
 ## The shared-connection script
 

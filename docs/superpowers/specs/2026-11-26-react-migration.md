@@ -21,7 +21,7 @@ stops there.
 
 | # | Decision | Outcome |
 |---|----------|---------|
-| 1 | Frontend maintainer | Shared ownership: the collaborator leads, one current team member pairs on the frontend from Phase 2. Both names are confirmed at Gate A. |
+| 1 | Frontend maintainer | The project owner leads the frontend; Claude (Anthropic's AI assistant, through Claude Code) is the pairing developer. Recorded at Gate A on 2026-11-26, replacing the earlier plan of a collaborator leading with a team member pairing. |
 | 2 | Component library and router | Mantine and TanStack Router, in a plain Vite app (create-vite, react-ts) with Mantine added by its Vite guide, managed with npm. Amended 2026-11-26 after the Phase 0 spike: Mantine's official Vite template is a Yarn 4 project that npm did not install. |
 | 3 | Remote viewing | Out of scope: localhost only. |
 | 4 | Releases | Phase 1 ships in 0.21.0; React becomes the default in 1.0.0. |
