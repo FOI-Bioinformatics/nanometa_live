@@ -116,10 +116,21 @@ def test_index_lists_exactly_the_files():
     assert listed == set(_on_disk())
 
 
+#: Response groups whose body carries ``results_dir``. Every group carries
+#: ``epoch``; the run status, samples and readiness bodies have no
+#: ``results_dir`` field.
+_WITH_RESULTS_DIR = {"verdict", "alerts"}
+
+
 def test_bodies_carry_the_fixed_epoch_and_results_dir():
-    for name, body in _on_disk().items():
-        assert body.get("epoch", EPOCH) == EPOCH, name
-        assert body.get("results_dir", RESULTS_DIR) == RESULTS_DIR, name
+    bodies = _on_disk()
+    assert {name.split(".")[0] for name in bodies} == set(GROUPS)
+    for name, body in bodies.items():
+        assert body["epoch"] == EPOCH, name
+        if name.split(".")[0] in _WITH_RESULTS_DIR:
+            assert body["results_dir"] == RESULTS_DIR, name
+        else:
+            assert "results_dir" not in body, name
 
 
 def test_no_body_names_a_path_of_this_machine(tmp_path):
@@ -170,3 +181,30 @@ def test_the_output_does_not_depend_on_the_working_directory(tmp_path):
         [sys.executable, str(ROOT / "scripts" / "dump_api_fixtures.py"),
          "--check"], cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def _parser_reason(tmp_path, content: bytes):
+    """The reason the report parser gives for a settled report."""
+    from nanometa_live.core.utils.classification_loaders import (
+        _parse_kraken2_report_uncached)
+    import os
+    import time
+    report = tmp_path / "barcode03.kraken2.report.txt"
+    report.write_bytes(content)
+    old = time.time() - 60
+    os.utime(report, (old, old))
+    reasons = []
+    assert _parse_kraken2_report_uncached(str(report),
+                                          failure=reasons) is None
+    return reasons
+
+
+def test_the_unreadable_reasons_are_what_the_parser_writes(tmp_path):
+    # The catalogue shows these subtitles to the operator: the reason must
+    # be one the report parser really gives, here for an empty report.
+    reason = _parser_reason(tmp_path, b"")
+    assert reason == ["is empty"]
+    verdicts = _on_disk("verdict")
+    subtitle = verdicts["verdict.results_unreadable"]["verdict"]["subtitle"]
+    assert subtitle.endswith(f"(the report of barcode03 {reason[0]})"), \
+        subtitle

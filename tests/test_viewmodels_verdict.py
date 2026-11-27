@@ -145,6 +145,40 @@ class TestTone:
         from nanometa_live.viewmodels.verdict import VERDICT_TONE
         assert [s for s, t in VERDICT_TONE.items() if t == "danger"] == ["ACTION_REQUIRED"]
 
+    def test_the_full_state_to_tone_mapping(self):
+        # Every state that did not measure, or measured too little, is
+        # amber; only an earned ALL CLEAR is green and only ACTION REQUIRED
+        # red. A wrong tone for any state fails here.
+        from nanometa_live.viewmodels.verdict import VERDICT_TONE
+        assert VERDICT_TONE == {
+            "ACTION_REQUIRED": "danger",
+            "MONITORING": "caution",
+            "NOT_SCREENED": "caution",
+            "INSUFFICIENT_READS": "caution",
+            "PIPELINE_ERROR": "caution",
+            "RESULTS_UNAVAILABLE": "caution",
+            "RESULTS_UNREADABLE": "caution",
+            "ALL_CLEAR": "ok",
+            "SCREENING": "info",
+            "STANDBY": "neutral",
+        }
+
+    def test_an_action_required_result_is_sent_as_danger(self):
+        from nanometa_live.api.models import VerdictView
+        from nanometa_live.app.tabs.dashboard_helpers import (
+            _detection_descriptor)
+        from nanometa_live.viewmodels.verdict import VerdictResult
+        descriptor = _detection_descriptor(
+            [{"name": "Bacillus anthracis", "threat_level": "critical",
+              "reads": 40}],
+            n_watched=3, validation_has_results=False, total_reads=5000,
+            low_read_floor=10)
+        assert descriptor.state == "ACTION_REQUIRED"
+        view = VerdictView.from_result(VerdictResult(
+            descriptor=descriptor, main_dir="/x"))
+        assert view.state == "ACTION_REQUIRED"
+        assert view.tone == "danger"
+
 
 _FAILED = ("Sample attribution unavailable — see the Organisms tab for "
            "per-sample counts.")

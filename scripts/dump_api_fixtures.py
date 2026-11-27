@@ -181,7 +181,32 @@ def _many_case() -> Case:
                 all_samples=["barcode03", "barcode07"], n_watched=40)
 
 
+def _empty_report_reason() -> str:
+    """What the report parser says of a settled, empty report.
+
+    Taken from the parser itself, on a real empty file left alone for longer
+    than the stability window, so that the fixtures carry wording the
+    running application produces.
+    """
+    import time
+
+    from nanometa_live.core.utils.classification_loaders import (
+        _parse_kraken2_report_uncached)
+    with tempfile.TemporaryDirectory(prefix="nm-fixtures-") as tmp:
+        report = os.path.join(tmp, "barcode03.kraken2.report.txt")
+        open(report, "wb").close()
+        settled = time.time() - 60
+        os.utime(report, (settled, settled))
+        reasons: List[str] = []
+        _parse_kraken2_report_uncached(report, failure=reasons)
+    if len(reasons) != 1:
+        raise RuntimeError(f"expected one reason for an empty report, "
+                           f"got {reasons!r}")
+    return reasons[0]
+
+
 def verdict_cases() -> Dict[str, Case]:
+    empty = _empty_report_reason()
     with_control = _critical_case()
     ctrl = with_control.dangerous[0]
     ambiguous = hit(2, "critical", 800, name="Burkholderia mallei",
@@ -217,8 +242,7 @@ def verdict_cases() -> Dict[str, Case]:
             all_samples=["barcode01", "barcode02"]),
         "action_required_unreadable_reports": dataclasses.replace(
             _critical_case(),
-            unreadable=[("barcode11", "is empty"),
-                        ("barcode12", "is empty")],
+            unreadable=[("barcode11", empty), ("barcode12", empty)],
             unmeasured=["barcode05"]),
         "action_required_many": _many_case(),
         "pipeline_error": Case(
@@ -229,7 +253,7 @@ def verdict_cases() -> Dict[str, Case]:
         "results_unavailable": Case(results_dir="lost"),
         "results_unreadable": Case(
             status={"running": True}, empty_report=True, total_reads=None,
-            unreadable=[("barcode03", "holds only 0 bytes")]),
+            unreadable=[("barcode03", empty)]),
     }
 
 

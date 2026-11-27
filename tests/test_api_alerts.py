@@ -156,7 +156,7 @@ def scaled_client(_isolated, tmp_path):
     results = tmp_path / "results"
     (results / "kraken2").mkdir(parents=True)
 
-    def make(n_hits, n_samples):
+    def make(n_hits, n_samples, validation_lookup=None):
         hits = _hits(n_hits)
         result = VerdictResult(
             descriptor=VerdictDescriptor(
@@ -171,14 +171,20 @@ def scaled_client(_isolated, tmp_path):
             patch.object(alerts, "_attribution_for_hits",
                          lambda *a, **kw: attribution),
         ]
+        if validation_lookup is not None:
+            from nanometa_live.app.tabs import dashboard_helpers
+            patches.append(patch.object(
+                dashboard_helpers, "_load_validation_lookup",
+                lambda *a, **kw: validation_lookup))
         for p in patches:
             p.start()
         return _client(results), hits, attribution, patches
 
     started = []
 
-    def factory(n_hits, n_samples):
-        client, hits, attribution, patches = make(n_hits, n_samples)
+    def factory(n_hits, n_samples, validation_lookup=None):
+        client, hits, attribution, patches = make(n_hits, n_samples,
+                                                  validation_lookup)
         started.extend(patches)
         return client, hits, attribution
 
@@ -192,9 +198,19 @@ def client_96_barcodes(scaled_client):
     return scaled_client(1, 96)
 
 
+#: Validation ran for a taxid none of the hits carries, so every card
+#: carries the "pending" summary: the longest badge detail the panel sends
+#: (182 characters at 96 samples).
+_VALIDATION_ELSEWHERE = {
+    ("barcode01", 1): {"status": "validated", "identity": 97.0,
+                       "method": "blast", "validated_reads": 10,
+                       "total_reads": 12},
+}
+
+
 @pytest.fixture
 def client_129_hits_96_barcodes(scaled_client):
-    return scaled_client(129, 96)
+    return scaled_client(129, 96, _VALIDATION_ELSEWHERE)
 
 
 # --------------------------------------------------------------------------- #
@@ -247,7 +263,6 @@ def test_sample_list_endpoint_returns_every_sample(client_96_barcodes):
     assert reads == sorted(reads, reverse=True)
     assert [s["sample"] for s in body["samples"]] == [
         r["sample"] for r in attribution[taxid]]
-    assert body["samples"][-1]["is_negative_control"] in (True, False)
     assert sum(s["is_negative_control"] for s in body["samples"]) == 1
 
 
@@ -276,6 +291,13 @@ def test_alerts_payload_budget(client_129_hits_96_barcodes):
     assert panel["total"] == 129 and len(panel["cards"]) == 30
     assert panel["overflow_count"] == 99
     assert all(c["sample_count"] == 96 for c in panel["cards"])
+    # The validation words are inside the measured size.
+    assert all(c["validation"] is not None
+               and c["validation"]["label"] == "Pending"
+               and c["validation"]["detail"].endswith(
+                   "Click Validate on the Organisms tab to add it. . 0 of 96 "
+                   "samples have validation results")
+               for c in panel["cards"])
     assert len(response.content) <= 64_000, len(response.content)
 
 

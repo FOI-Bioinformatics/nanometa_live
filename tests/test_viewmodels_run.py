@@ -76,6 +76,84 @@ HEADER_CASES = [
 ]
 
 
+_GOLDEN_STATUSES = [
+    ({"running": True, "files_processed": 3, "files_waiting": 5},
+     {"processing_mode": "batch"}),
+    ({"running": True, "files_processed": 7, "files_waiting": 5},
+     {"processing_mode": "realtime"}),
+    ({"running": True, "files_processed": 7, "files_waiting": 5,
+      "processes_failed": 2, "disk_low": "Low disk: 3 GB",
+      "input_layout_mismatch": "flat folder"},
+     {"processing_mode": "batch", "main_dir": "/x"}),
+    ({"running": False, "pipeline_status": "error",
+      "errors": ["boom", "bang"]}, {}),
+    ({"running": False, "pipeline_status": "error"}, {}),
+    ({"pipeline_status": "completed", "processes_failed": 5,
+      "failed_tasks": ["A (x)", "B", "C", "D", "E"],
+      "completion_note": "no tasks", "unprocessed_input_files": 3},
+     {"processing_mode": "realtime"}),
+    ({"pipeline_status": "completed", "files_waiting": 9,
+      "files_processed": 4}, {"processing_mode": "realtime"}),
+    ({"stopped_run": True, "stop_reason": "operator",
+      "ended_at": "2026-09-01T23:23:45", "files_processed": 58},
+     {"processing_mode": "realtime"}),
+    ({"stop_reason": "inactivity"}, {}),
+    ({"running": False}, {"visualization_only": True}),
+    ({"running": False}, {}),
+    (None, {}),
+    ({}, {}),
+]
+
+_LAST_RUN = ("Completed at 23:01 (ran 1 min). Results shown are from that "
+             "run; Start Analysis begins a new one.")
+
+#: (colour, text, details) for each status above, without and with a
+#: previous run on disk. Taken from the Dash header callback at the branch
+#: base (b67c3e3); a changed word or colour in ``header_status`` fails here.
+_GOLDEN = {
+    "no-prev": [
+        ("green", "RUNNING", "Files processed: 3 / 5"),
+        ("green", "RUNNING", "Files processed: 7 / 5"),
+        ("green", "RUNNING", "Files processed: 5 / 5, 2 tasks failed "
+         "(skipped), flat folder, Low disk: 3 GB"),
+        ("red", "ERROR", "boom, bang"),
+        ("red", "ERROR", "Unknown error"),
+        ("blue", "Complete", "Pipeline finished successfully -- no tasks "
+         "-- 3 input files in the watched folder were not classified by "
+         "this run -- 5 tasks failed (skipped): A (x), B, C +2 more"),
+        ("blue", "Complete", "Pipeline finished successfully -- the "
+         "watched folder holds 5 more input files than this run processed"),
+        ("orange", "Stopped",
+         "Run stopped (operator), at 23:23:45, 58 files processed"),
+        ("orange", "Stopped", "Run stopped (inactivity)"),
+        ("blue", "VIEWING", "Visualization mode - displaying existing results"),
+        ("gray", "STANDBY", "Click 'Start Analysis' to begin processing"),
+        ("gray", "STANDBY", "Unable to determine backend status"),
+        ("gray", "STANDBY", "Unable to determine backend status"),
+    ],
+    "prev": [
+        ("green", "RUNNING", "Files processed: 3 / 5"),
+        ("green", "RUNNING", "Files processed: 7 / 5"),
+        ("green", "RUNNING", "Files processed: 5 / 5, 2 tasks failed "
+         "(skipped), flat folder, Low disk: 3 GB"),
+        ("red", "ERROR", "boom, bang"),
+        ("red", "ERROR", "Unknown error"),
+        ("blue", "Complete", "Pipeline finished successfully -- no tasks "
+         "-- 3 input files in the watched folder were not classified by "
+         "this run -- 5 tasks failed (skipped): A (x), B, C +2 more"),
+        ("blue", "Complete", "Pipeline finished successfully -- the "
+         "watched folder holds 5 more input files than this run processed"),
+        ("orange", "Stopped",
+         "Run stopped (operator), at 23:23:45, 58 files processed"),
+        ("orange", "Stopped", "Run stopped (inactivity)"),
+        ("blue", "VIEWING", "Visualization mode - " + _LAST_RUN),
+        ("blue", "LAST RUN", _LAST_RUN),
+        ("gray", "STANDBY", "Unable to determine backend status"),
+        ("gray", "STANDBY", "Unable to determine backend status"),
+    ],
+}
+
+
 class TestHeaderStatus:
     @pytest.mark.parametrize("status,config", HEADER_CASES)
     @pytest.mark.parametrize("previous", [None, _PREV], ids=["no-prev", "prev"])
@@ -95,6 +173,16 @@ class TestHeaderStatus:
                              input_contains="backend-status")
         assert tuple(fn(status, config)) == astuple(
             run.header_status(status, config))
+
+    @pytest.mark.parametrize("previous", [None, _PREV], ids=["no-prev", "prev"])
+    @pytest.mark.parametrize("index", range(len(_GOLDEN_STATUSES)))
+    def test_golden_table(self, index, previous, monkeypatch):
+        from dataclasses import astuple
+        from nanometa_live.viewmodels import run
+        monkeypatch.setattr(run, "previous_run_status", lambda d: previous)
+        status, config = _GOLDEN_STATUSES[index]
+        expected = _GOLDEN["prev" if previous else "no-prev"][index]
+        assert astuple(run.header_status(status, config)) == expected
 
     def test_standby_text_when_idle_without_a_previous_run(self, monkeypatch):
         from nanometa_live.viewmodels import run

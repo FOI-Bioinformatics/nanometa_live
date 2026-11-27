@@ -8,7 +8,7 @@
     "attribution_label": null,
     "attribution_note": null,
     "state": "RESULTS_UNREADABLE",
-    "subtitle": "Results could not be read -- the screening verdict is suspended until they can be (the report of barcode03 holds only 0 bytes)",
+    "subtitle": "Results could not be read -- the screening verdict is suspended until they can be (the report of barcode03 is empty)",
     "title": "RESULTS UNREADABLE",
     "tone": "caution",
     "total_sample_count": null,
