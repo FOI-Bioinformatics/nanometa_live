@@ -4,6 +4,7 @@
   "verdict": {
     "attribution": [],
     "attribution_failed": false,
+    "attribution_failed_note": null,
     "attribution_note": null,
     "state": "STANDBY",
     "subtitle": "Start an analysis to begin",

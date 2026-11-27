@@ -79,6 +79,16 @@ def resolve_samples(main_dir: Optional[str],
     return available_samples
 
 
+
+#: What the banner says when per-sample attribution was attempted and did
+#: not resolve: an unattributed positive must not read like a positive with
+#: nothing to say about its samples. The Dash banner
+#: (``dashboard_helpers._attribution_children``) and the API's
+#: ``VerdictView.attribution_failed_note`` both use it.
+ATTRIBUTION_FAILED_NOTE = (
+    "Sample attribution unavailable \u2014 see the Organisms tab for "
+    "per-sample counts.")
+
 @dataclass(frozen=True)
 class VerdictResult:
     """The verdict and what the banner renders beside it.

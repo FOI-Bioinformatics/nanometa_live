@@ -144,3 +144,29 @@ class TestTone:
     def test_only_action_required_is_danger(self):
         from nanometa_live.viewmodels.verdict import VERDICT_TONE
         assert [s for s, t in VERDICT_TONE.items() if t == "danger"] == ["ACTION_REQUIRED"]
+
+
+_FAILED = ("Sample attribution unavailable — see the Organisms tab for "
+           "per-sample counts.")
+
+
+@pytest.mark.parametrize("failed", [True, False])
+def test_the_failed_attribution_sentence_is_sent_exactly_when_it_failed(failed):
+    from nanometa_live.api.models import VerdictView
+    from nanometa_live.app.tabs.dashboard_helpers import _standby_descriptor
+    from nanometa_live.viewmodels.verdict import VerdictResult
+    view = VerdictView.from_result(VerdictResult(
+        descriptor=_standby_descriptor(), main_dir="/x",
+        attribution_failed=failed))
+    assert view.attribution_failed_note == (_FAILED if failed else None)
+
+
+def test_the_dash_banner_writes_the_same_failed_attribution_sentence():
+    from nanometa_live.app.tabs.dashboard_helpers import _attribution_children
+    from nanometa_live.viewmodels.verdict import ATTRIBUTION_FAILED_NOTE
+    assert ATTRIBUTION_FAILED_NOTE == _FAILED
+    lines = _attribution_children("inherit", attribution_failed=True,
+                                  attribution_note="1 sample not readable.")
+    assert [line.children for line in lines] == [
+        _FAILED, "1 sample not readable."]
+    assert lines[0].style["fontStyle"] == "italic"

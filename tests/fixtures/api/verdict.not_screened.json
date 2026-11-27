@@ -4,6 +4,7 @@
   "verdict": {
     "attribution": [],
     "attribution_failed": false,
+    "attribution_failed_note": null,
     "attribution_note": null,
     "state": "NOT_SCREENED",
     "subtitle": "No watchlist active - results are not screened for pathogens",

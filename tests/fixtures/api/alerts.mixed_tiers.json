@@ -8,6 +8,8 @@
         "attribution_taxid": 100001,
         "common_name": "Tularemia",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Francisella tularensis",
         "reads": 5400,
         "recommendation": "Contact your safety officer immediately",
@@ -15,18 +17,21 @@
         "samples": [
           {
             "abundance": 32.5,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 3900,
             "sample": "barcode03"
           },
           {
             "abundance": 12.5,
+            "display_name": "barcode07",
             "is_negative_control": false,
             "reads": 1500,
             "sample": "barcode07"
           },
           {
             "abundance": 0.05,
+            "display_name": "barcode16",
             "is_negative_control": true,
             "reads": 6,
             "sample": "barcode16"
@@ -44,6 +49,8 @@
         "attribution_taxid": 100002,
         "common_name": "Glanders",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Burkholderia mallei",
         "reads": 800,
         "recommendation": "Follow your safety protocols",
@@ -51,6 +58,7 @@
         "samples": [
           {
             "abundance": 6.67,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 800,
             "sample": "barcode05"
@@ -66,6 +74,8 @@
         "attribution_taxid": 100003,
         "common_name": "E. coli",
         "confidence": null,
+        "confidence_detail": null,
+        "confidence_label": null,
         "name": "Escherichia coli",
         "reads": 310,
         "recommendation": null,
@@ -73,12 +83,14 @@
         "samples": [
           {
             "abundance": 1.58,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 190,
             "sample": "barcode01"
           },
           {
             "abundance": 1.0,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 120,
             "sample": "barcode02"

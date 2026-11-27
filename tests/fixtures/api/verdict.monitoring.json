@@ -4,6 +4,7 @@
   "verdict": {
     "attribution": [],
     "attribution_failed": false,
+    "attribution_failed_note": null,
     "attribution_note": null,
     "state": "MONITORING",
     "subtitle": "1 watched organism detected below the alert threshold, across 34,096 reads: Organism 004. Not an alarm -- but not a clear screen either.",

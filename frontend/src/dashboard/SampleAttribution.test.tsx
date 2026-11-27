@@ -16,6 +16,7 @@ const all96: AlertSamplesResponse = {
   taxid: 100000,
   samples: Array.from({ length: 96 }, (_, i) => ({
     sample: `barcode${String(i + 1).padStart(2, '0')}`,
+    display_name: `barcode${String(i + 1).padStart(2, '0')}`,
     reads: 6000 - 7 * i,
     abundance: 6.25,
     is_negative_control: i === 95,

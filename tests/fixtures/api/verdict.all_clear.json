@@ -4,6 +4,7 @@
   "verdict": {
     "attribution": [],
     "attribution_failed": false,
+    "attribution_failed_note": null,
     "attribution_note": null,
     "state": "ALL_CLEAR",
     "subtitle": "0 of 5 watched pathogens above alert threshold across 34,096 reads",

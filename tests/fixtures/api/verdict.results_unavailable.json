@@ -4,6 +4,7 @@
   "verdict": {
     "attribution": [],
     "attribution_failed": false,
+    "attribution_failed_note": null,
     "attribution_note": null,
     "state": "RESULTS_UNAVAILABLE",
     "subtitle": "The results directory can no longer be read -- check that the volume is still mounted. Screening verdicts are suspended until it returns",

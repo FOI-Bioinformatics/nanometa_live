@@ -2,7 +2,7 @@
   "components": {
     "schemas": {
       "AlertCardView": {
-        "description": "One alert card.\n\n``samples`` holds the first ``ALERT_CARD_SAMPLES_INLINE`` rows in the\nattribution order (reads, descending); ``sample_count`` counts all of\nthem. ``attribution_taxid`` is the key of ``GET /alerts/{taxid}/samples``\nand is null when the card has no samples or shares its key with an\nearlier card. ``validation`` is null when the card shows no validation\nbadge: validation never ran, or its status has none (\"no_data\").",
+        "description": "One alert card.\n\n``samples`` holds the first ``ALERT_CARD_SAMPLES_INLINE`` rows in the\nattribution order (reads, descending); ``sample_count`` counts all of\nthem. ``attribution_taxid`` is the key of ``GET /alerts/{taxid}/samples``\nand is null when the card has no samples or shares its key with an\nearlier card. ``validation`` is null when the card shows no validation\nbadge: validation never ran, or its status has none (\"no_data\").\n``confidence_label`` and ``confidence_detail`` are the read-support\nwords the Dash card shows (``read_support_label`` and\n``READ_SUPPORT_TOOLTIP``), null where ``confidence`` is null.",
         "properties": {
           "abundance_pct": {
             "title": "Abundance Pct",
@@ -40,6 +40,28 @@
               }
             ],
             "title": "Confidence"
+          },
+          "confidence_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence Detail"
+          },
+          "confidence_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence Label"
           },
           "name": {
             "title": "Name",
@@ -110,6 +132,8 @@
           "reads",
           "abundance_pct",
           "confidence",
+          "confidence_label",
+          "confidence_detail",
           "recommendation",
           "samples",
           "sample_count",
@@ -183,10 +207,15 @@
         "type": "object"
       },
       "AlertSampleView": {
+        "description": "One sample of a card. ``sample`` is the folder name (the key);\n``display_name`` is how the Dash card names it (``display_sample_name``).",
         "properties": {
           "abundance": {
             "title": "Abundance",
             "type": "number"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
           },
           "is_negative_control": {
             "title": "Is Negative Control",
@@ -203,6 +232,7 @@
         },
         "required": [
           "sample",
+          "display_name",
           "reads",
           "abundance",
           "is_negative_control"
@@ -861,7 +891,7 @@
         "type": "object"
       },
       "VerdictView": {
-        "description": "Serialisable form of ``VerdictResult``.\n\nCarries the state, its tone and the two sentences. The tone says how\nthe state is coloured; the icon is the frontend's concern.",
+        "description": "Serialisable form of ``VerdictResult``.\n\nCarries the state, its tone and the two sentences. The tone says how\nthe state is coloured; the icon is the frontend's concern.\n``attribution_failed_note`` is the sentence the banner shows when\nper-sample attribution did not resolve (set exactly when\n``attribution_failed``); ``attribution_note`` names samples that could\nnot be read this poll. A client shows each whenever it is set.",
         "properties": {
           "attribution": {
             "items": {
@@ -873,6 +903,17 @@
           "attribution_failed": {
             "title": "Attribution Failed",
             "type": "boolean"
+          },
+          "attribution_failed_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution Failed Note"
           },
           "attribution_note": {
             "anyOf": [
@@ -948,6 +989,7 @@
           "triggering_pathogens",
           "attribution",
           "attribution_failed",
+          "attribution_failed_note",
           "attribution_note"
         ],
         "title": "VerdictView",

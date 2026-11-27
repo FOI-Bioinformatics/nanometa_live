@@ -157,13 +157,9 @@ def _attribution_children(
         children.append(_line(flat))
 
     if attribution_failed:
-        children.append(
-            _line(
-                "Sample attribution unavailable — see the Organisms tab for "
-                "per-sample counts.",
-                {"fontStyle": "italic"},
-            )
-        )
+        # Imported here: viewmodels.verdict imports this module.
+        from nanometa_live.viewmodels.verdict import ATTRIBUTION_FAILED_NOTE
+        children.append(_line(ATTRIBUTION_FAILED_NOTE, {"fontStyle": "italic"}))
 
     # A sample that could not be read is a hole in the screen, not a negative
     # result for that barcode. Realtime rewrites each sample's report every

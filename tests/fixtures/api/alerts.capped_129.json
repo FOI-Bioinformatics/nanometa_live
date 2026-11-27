@@ -8,6 +8,8 @@
         "attribution_taxid": 100000,
         "common_name": "common name 0",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 000",
         "reads": 6000,
         "recommendation": "Contact your safety officer immediately",
@@ -15,30 +17,35 @@
         "samples": [
           {
             "abundance": 6.25,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 6000,
             "sample": "barcode01"
           },
           {
             "abundance": 6.24,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5993,
             "sample": "barcode02"
           },
           {
             "abundance": 6.24,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5986,
             "sample": "barcode03"
           },
           {
             "abundance": 6.23,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5979,
             "sample": "barcode04"
           },
           {
             "abundance": 6.22,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5972,
             "sample": "barcode05"
@@ -54,6 +61,8 @@
         "attribution_taxid": 100001,
         "common_name": "common name 1",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 001",
         "reads": 5960,
         "recommendation": "Contact your safety officer immediately",
@@ -61,30 +70,35 @@
         "samples": [
           {
             "abundance": 6.21,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5960,
             "sample": "barcode01"
           },
           {
             "abundance": 6.2,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5953,
             "sample": "barcode02"
           },
           {
             "abundance": 6.19,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5946,
             "sample": "barcode03"
           },
           {
             "abundance": 6.19,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5939,
             "sample": "barcode04"
           },
           {
             "abundance": 6.18,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5932,
             "sample": "barcode05"
@@ -100,6 +114,8 @@
         "attribution_taxid": 100002,
         "common_name": "common name 2",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 002",
         "reads": 5920,
         "recommendation": "Contact your safety officer immediately",
@@ -107,30 +123,35 @@
         "samples": [
           {
             "abundance": 6.17,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5920,
             "sample": "barcode01"
           },
           {
             "abundance": 6.16,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5913,
             "sample": "barcode02"
           },
           {
             "abundance": 6.15,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5906,
             "sample": "barcode03"
           },
           {
             "abundance": 6.14,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5899,
             "sample": "barcode04"
           },
           {
             "abundance": 6.14,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5892,
             "sample": "barcode05"
@@ -146,6 +167,8 @@
         "attribution_taxid": 100003,
         "common_name": "common name 3",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 003",
         "reads": 5880,
         "recommendation": "Contact your safety officer immediately",
@@ -153,30 +176,35 @@
         "samples": [
           {
             "abundance": 6.12,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5880,
             "sample": "barcode01"
           },
           {
             "abundance": 6.12,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5873,
             "sample": "barcode02"
           },
           {
             "abundance": 6.11,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5866,
             "sample": "barcode03"
           },
           {
             "abundance": 6.1,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5859,
             "sample": "barcode04"
           },
           {
             "abundance": 6.1,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5852,
             "sample": "barcode05"
@@ -192,6 +220,8 @@
         "attribution_taxid": 100004,
         "common_name": "common name 4",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 004",
         "reads": 5840,
         "recommendation": "Contact your safety officer immediately",
@@ -199,30 +229,35 @@
         "samples": [
           {
             "abundance": 6.08,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5840,
             "sample": "barcode01"
           },
           {
             "abundance": 6.08,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5833,
             "sample": "barcode02"
           },
           {
             "abundance": 6.07,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5826,
             "sample": "barcode03"
           },
           {
             "abundance": 6.06,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5819,
             "sample": "barcode04"
           },
           {
             "abundance": 6.05,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5812,
             "sample": "barcode05"
@@ -238,6 +273,8 @@
         "attribution_taxid": 100005,
         "common_name": "common name 5",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 005",
         "reads": 5800,
         "recommendation": "Contact your safety officer immediately",
@@ -245,30 +282,35 @@
         "samples": [
           {
             "abundance": 6.04,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5800,
             "sample": "barcode01"
           },
           {
             "abundance": 6.03,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5793,
             "sample": "barcode02"
           },
           {
             "abundance": 6.03,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5786,
             "sample": "barcode03"
           },
           {
             "abundance": 6.02,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5779,
             "sample": "barcode04"
           },
           {
             "abundance": 6.01,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5772,
             "sample": "barcode05"
@@ -284,6 +326,8 @@
         "attribution_taxid": 100006,
         "common_name": "common name 6",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 006",
         "reads": 5760,
         "recommendation": "Contact your safety officer immediately",
@@ -291,30 +335,35 @@
         "samples": [
           {
             "abundance": 6.0,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5760,
             "sample": "barcode01"
           },
           {
             "abundance": 5.99,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5753,
             "sample": "barcode02"
           },
           {
             "abundance": 5.99,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5746,
             "sample": "barcode03"
           },
           {
             "abundance": 5.98,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5739,
             "sample": "barcode04"
           },
           {
             "abundance": 5.97,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5732,
             "sample": "barcode05"
@@ -330,6 +379,8 @@
         "attribution_taxid": 100007,
         "common_name": "common name 7",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 007",
         "reads": 5720,
         "recommendation": "Contact your safety officer immediately",
@@ -337,30 +388,35 @@
         "samples": [
           {
             "abundance": 5.96,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5720,
             "sample": "barcode01"
           },
           {
             "abundance": 5.95,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5713,
             "sample": "barcode02"
           },
           {
             "abundance": 5.94,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5706,
             "sample": "barcode03"
           },
           {
             "abundance": 5.94,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5699,
             "sample": "barcode04"
           },
           {
             "abundance": 5.93,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5692,
             "sample": "barcode05"
@@ -376,6 +432,8 @@
         "attribution_taxid": 100008,
         "common_name": "common name 8",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 008",
         "reads": 5680,
         "recommendation": "Contact your safety officer immediately",
@@ -383,30 +441,35 @@
         "samples": [
           {
             "abundance": 5.92,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5680,
             "sample": "barcode01"
           },
           {
             "abundance": 5.91,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5673,
             "sample": "barcode02"
           },
           {
             "abundance": 5.9,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5666,
             "sample": "barcode03"
           },
           {
             "abundance": 5.89,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5659,
             "sample": "barcode04"
           },
           {
             "abundance": 5.89,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5652,
             "sample": "barcode05"
@@ -422,6 +485,8 @@
         "attribution_taxid": 100009,
         "common_name": "common name 9",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 009",
         "reads": 5640,
         "recommendation": "Contact your safety officer immediately",
@@ -429,30 +494,35 @@
         "samples": [
           {
             "abundance": 5.88,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5640,
             "sample": "barcode01"
           },
           {
             "abundance": 5.87,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5633,
             "sample": "barcode02"
           },
           {
             "abundance": 5.86,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5626,
             "sample": "barcode03"
           },
           {
             "abundance": 5.85,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5619,
             "sample": "barcode04"
           },
           {
             "abundance": 5.85,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5612,
             "sample": "barcode05"
@@ -468,6 +538,8 @@
         "attribution_taxid": 100010,
         "common_name": "common name 10",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 010",
         "reads": 5600,
         "recommendation": "Follow your safety protocols",
@@ -475,30 +547,35 @@
         "samples": [
           {
             "abundance": 5.83,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5600,
             "sample": "barcode01"
           },
           {
             "abundance": 5.83,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5593,
             "sample": "barcode02"
           },
           {
             "abundance": 5.82,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5586,
             "sample": "barcode03"
           },
           {
             "abundance": 5.81,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5579,
             "sample": "barcode04"
           },
           {
             "abundance": 5.8,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5572,
             "sample": "barcode05"
@@ -514,6 +591,8 @@
         "attribution_taxid": 100011,
         "common_name": "common name 11",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 011",
         "reads": 5560,
         "recommendation": "Follow your safety protocols",
@@ -521,30 +600,35 @@
         "samples": [
           {
             "abundance": 5.79,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5560,
             "sample": "barcode01"
           },
           {
             "abundance": 5.78,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5553,
             "sample": "barcode02"
           },
           {
             "abundance": 5.78,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5546,
             "sample": "barcode03"
           },
           {
             "abundance": 5.77,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5539,
             "sample": "barcode04"
           },
           {
             "abundance": 5.76,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5532,
             "sample": "barcode05"
@@ -560,6 +644,8 @@
         "attribution_taxid": 100012,
         "common_name": "common name 12",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 012",
         "reads": 5520,
         "recommendation": "Follow your safety protocols",
@@ -567,30 +653,35 @@
         "samples": [
           {
             "abundance": 5.75,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5520,
             "sample": "barcode01"
           },
           {
             "abundance": 5.74,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5513,
             "sample": "barcode02"
           },
           {
             "abundance": 5.74,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5506,
             "sample": "barcode03"
           },
           {
             "abundance": 5.73,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5499,
             "sample": "barcode04"
           },
           {
             "abundance": 5.72,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5492,
             "sample": "barcode05"
@@ -606,6 +697,8 @@
         "attribution_taxid": 100013,
         "common_name": "common name 13",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 013",
         "reads": 5480,
         "recommendation": "Follow your safety protocols",
@@ -613,30 +706,35 @@
         "samples": [
           {
             "abundance": 5.71,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5480,
             "sample": "barcode01"
           },
           {
             "abundance": 5.7,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5473,
             "sample": "barcode02"
           },
           {
             "abundance": 5.69,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5466,
             "sample": "barcode03"
           },
           {
             "abundance": 5.69,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5459,
             "sample": "barcode04"
           },
           {
             "abundance": 5.68,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5452,
             "sample": "barcode05"
@@ -652,6 +750,8 @@
         "attribution_taxid": 100014,
         "common_name": "common name 14",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 014",
         "reads": 5440,
         "recommendation": "Follow your safety protocols",
@@ -659,30 +759,35 @@
         "samples": [
           {
             "abundance": 5.67,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5440,
             "sample": "barcode01"
           },
           {
             "abundance": 5.66,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5433,
             "sample": "barcode02"
           },
           {
             "abundance": 5.65,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5426,
             "sample": "barcode03"
           },
           {
             "abundance": 5.64,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5419,
             "sample": "barcode04"
           },
           {
             "abundance": 5.64,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5412,
             "sample": "barcode05"
@@ -698,6 +803,8 @@
         "attribution_taxid": 100015,
         "common_name": "common name 15",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 015",
         "reads": 5400,
         "recommendation": "Follow your safety protocols",
@@ -705,30 +812,35 @@
         "samples": [
           {
             "abundance": 5.62,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5400,
             "sample": "barcode01"
           },
           {
             "abundance": 5.62,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5393,
             "sample": "barcode02"
           },
           {
             "abundance": 5.61,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5386,
             "sample": "barcode03"
           },
           {
             "abundance": 5.6,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5379,
             "sample": "barcode04"
           },
           {
             "abundance": 5.6,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5372,
             "sample": "barcode05"
@@ -744,6 +856,8 @@
         "attribution_taxid": 100016,
         "common_name": "common name 16",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 016",
         "reads": 5360,
         "recommendation": "Follow your safety protocols",
@@ -751,30 +865,35 @@
         "samples": [
           {
             "abundance": 5.58,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5360,
             "sample": "barcode01"
           },
           {
             "abundance": 5.58,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5353,
             "sample": "barcode02"
           },
           {
             "abundance": 5.57,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5346,
             "sample": "barcode03"
           },
           {
             "abundance": 5.56,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5339,
             "sample": "barcode04"
           },
           {
             "abundance": 5.55,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5332,
             "sample": "barcode05"
@@ -790,6 +909,8 @@
         "attribution_taxid": 100017,
         "common_name": "common name 17",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 017",
         "reads": 5320,
         "recommendation": "Follow your safety protocols",
@@ -797,30 +918,35 @@
         "samples": [
           {
             "abundance": 5.54,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5320,
             "sample": "barcode01"
           },
           {
             "abundance": 5.53,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5313,
             "sample": "barcode02"
           },
           {
             "abundance": 5.53,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5306,
             "sample": "barcode03"
           },
           {
             "abundance": 5.52,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5299,
             "sample": "barcode04"
           },
           {
             "abundance": 5.51,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5292,
             "sample": "barcode05"
@@ -836,6 +962,8 @@
         "attribution_taxid": 100018,
         "common_name": "common name 18",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 018",
         "reads": 5280,
         "recommendation": "Follow your safety protocols",
@@ -843,30 +971,35 @@
         "samples": [
           {
             "abundance": 5.5,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5280,
             "sample": "barcode01"
           },
           {
             "abundance": 5.49,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5273,
             "sample": "barcode02"
           },
           {
             "abundance": 5.49,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5266,
             "sample": "barcode03"
           },
           {
             "abundance": 5.48,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5259,
             "sample": "barcode04"
           },
           {
             "abundance": 5.47,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5252,
             "sample": "barcode05"
@@ -882,6 +1015,8 @@
         "attribution_taxid": 100019,
         "common_name": "common name 19",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 019",
         "reads": 5240,
         "recommendation": "Follow your safety protocols",
@@ -889,30 +1024,35 @@
         "samples": [
           {
             "abundance": 5.46,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5240,
             "sample": "barcode01"
           },
           {
             "abundance": 5.45,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5233,
             "sample": "barcode02"
           },
           {
             "abundance": 5.44,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5226,
             "sample": "barcode03"
           },
           {
             "abundance": 5.44,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5219,
             "sample": "barcode04"
           },
           {
             "abundance": 5.43,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5212,
             "sample": "barcode05"
@@ -928,6 +1068,8 @@
         "attribution_taxid": 100020,
         "common_name": "common name 20",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 020",
         "reads": 5200,
         "recommendation": "Follow your safety protocols",
@@ -935,30 +1077,35 @@
         "samples": [
           {
             "abundance": 5.42,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5200,
             "sample": "barcode01"
           },
           {
             "abundance": 5.41,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5193,
             "sample": "barcode02"
           },
           {
             "abundance": 5.4,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5186,
             "sample": "barcode03"
           },
           {
             "abundance": 5.39,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5179,
             "sample": "barcode04"
           },
           {
             "abundance": 5.39,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5172,
             "sample": "barcode05"
@@ -974,6 +1121,8 @@
         "attribution_taxid": 100021,
         "common_name": "common name 21",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 021",
         "reads": 5160,
         "recommendation": "Follow your safety protocols",
@@ -981,30 +1130,35 @@
         "samples": [
           {
             "abundance": 5.38,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5160,
             "sample": "barcode01"
           },
           {
             "abundance": 5.37,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5153,
             "sample": "barcode02"
           },
           {
             "abundance": 5.36,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5146,
             "sample": "barcode03"
           },
           {
             "abundance": 5.35,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5139,
             "sample": "barcode04"
           },
           {
             "abundance": 5.35,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5132,
             "sample": "barcode05"
@@ -1020,6 +1174,8 @@
         "attribution_taxid": 100022,
         "common_name": "common name 22",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 022",
         "reads": 5120,
         "recommendation": "Follow your safety protocols",
@@ -1027,30 +1183,35 @@
         "samples": [
           {
             "abundance": 5.33,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5120,
             "sample": "barcode01"
           },
           {
             "abundance": 5.33,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5113,
             "sample": "barcode02"
           },
           {
             "abundance": 5.32,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5106,
             "sample": "barcode03"
           },
           {
             "abundance": 5.31,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5099,
             "sample": "barcode04"
           },
           {
             "abundance": 5.3,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5092,
             "sample": "barcode05"
@@ -1066,6 +1227,8 @@
         "attribution_taxid": 100023,
         "common_name": "common name 23",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 023",
         "reads": 5080,
         "recommendation": "Follow your safety protocols",
@@ -1073,30 +1236,35 @@
         "samples": [
           {
             "abundance": 5.29,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5080,
             "sample": "barcode01"
           },
           {
             "abundance": 5.28,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5073,
             "sample": "barcode02"
           },
           {
             "abundance": 5.28,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5066,
             "sample": "barcode03"
           },
           {
             "abundance": 5.27,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5059,
             "sample": "barcode04"
           },
           {
             "abundance": 5.26,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5052,
             "sample": "barcode05"
@@ -1112,6 +1280,8 @@
         "attribution_taxid": 100024,
         "common_name": "common name 24",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 024",
         "reads": 5040,
         "recommendation": "Follow your safety protocols",
@@ -1119,30 +1289,35 @@
         "samples": [
           {
             "abundance": 5.25,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5040,
             "sample": "barcode01"
           },
           {
             "abundance": 5.24,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 5033,
             "sample": "barcode02"
           },
           {
             "abundance": 5.24,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 5026,
             "sample": "barcode03"
           },
           {
             "abundance": 5.23,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 5019,
             "sample": "barcode04"
           },
           {
             "abundance": 5.22,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 5012,
             "sample": "barcode05"
@@ -1158,6 +1333,8 @@
         "attribution_taxid": 100025,
         "common_name": "common name 25",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 025",
         "reads": 5000,
         "recommendation": "Follow your safety protocols",
@@ -1165,30 +1342,35 @@
         "samples": [
           {
             "abundance": 5.21,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 5000,
             "sample": "barcode01"
           },
           {
             "abundance": 5.2,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 4993,
             "sample": "barcode02"
           },
           {
             "abundance": 5.19,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 4986,
             "sample": "barcode03"
           },
           {
             "abundance": 5.19,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 4979,
             "sample": "barcode04"
           },
           {
             "abundance": 5.18,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 4972,
             "sample": "barcode05"
@@ -1204,6 +1386,8 @@
         "attribution_taxid": 100026,
         "common_name": "common name 26",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 026",
         "reads": 4960,
         "recommendation": "Follow your safety protocols",
@@ -1211,30 +1395,35 @@
         "samples": [
           {
             "abundance": 5.17,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 4960,
             "sample": "barcode01"
           },
           {
             "abundance": 5.16,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 4953,
             "sample": "barcode02"
           },
           {
             "abundance": 5.15,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 4946,
             "sample": "barcode03"
           },
           {
             "abundance": 5.14,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 4939,
             "sample": "barcode04"
           },
           {
             "abundance": 5.14,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 4932,
             "sample": "barcode05"
@@ -1250,6 +1439,8 @@
         "attribution_taxid": 100027,
         "common_name": "common name 27",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 027",
         "reads": 4920,
         "recommendation": "Follow your safety protocols",
@@ -1257,30 +1448,35 @@
         "samples": [
           {
             "abundance": 5.12,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 4920,
             "sample": "barcode01"
           },
           {
             "abundance": 5.12,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 4913,
             "sample": "barcode02"
           },
           {
             "abundance": 5.11,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 4906,
             "sample": "barcode03"
           },
           {
             "abundance": 5.1,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 4899,
             "sample": "barcode04"
           },
           {
             "abundance": 5.1,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 4892,
             "sample": "barcode05"
@@ -1296,6 +1492,8 @@
         "attribution_taxid": 100028,
         "common_name": "common name 28",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 028",
         "reads": 4880,
         "recommendation": "Follow your safety protocols",
@@ -1303,30 +1501,35 @@
         "samples": [
           {
             "abundance": 5.08,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 4880,
             "sample": "barcode01"
           },
           {
             "abundance": 5.08,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 4873,
             "sample": "barcode02"
           },
           {
             "abundance": 5.07,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 4866,
             "sample": "barcode03"
           },
           {
             "abundance": 5.06,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 4859,
             "sample": "barcode04"
           },
           {
             "abundance": 5.05,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 4852,
             "sample": "barcode05"
@@ -1342,6 +1545,8 @@
         "attribution_taxid": 100029,
         "common_name": "common name 29",
         "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
         "name": "Organism 029",
         "reads": 4840,
         "recommendation": "Follow your safety protocols",
@@ -1349,30 +1554,35 @@
         "samples": [
           {
             "abundance": 5.04,
+            "display_name": "barcode01",
             "is_negative_control": false,
             "reads": 4840,
             "sample": "barcode01"
           },
           {
             "abundance": 5.03,
+            "display_name": "barcode02",
             "is_negative_control": false,
             "reads": 4833,
             "sample": "barcode02"
           },
           {
             "abundance": 5.03,
+            "display_name": "barcode03",
             "is_negative_control": false,
             "reads": 4826,
             "sample": "barcode03"
           },
           {
             "abundance": 5.02,
+            "display_name": "barcode04",
             "is_negative_control": false,
             "reads": 4819,
             "sample": "barcode04"
           },
           {
             "abundance": 5.01,
+            "display_name": "barcode05",
             "is_negative_control": false,
             "reads": 4812,
             "sample": "barcode05"

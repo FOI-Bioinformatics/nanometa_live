@@ -173,6 +173,7 @@
       }
     ],
     "attribution_failed": false,
+    "attribution_failed_note": null,
     "attribution_note": null,
     "state": "ACTION_REQUIRED",
     "subtitle": "12 of 40 watched pathogens above alert threshold",

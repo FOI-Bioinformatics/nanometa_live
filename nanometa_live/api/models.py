@@ -12,13 +12,16 @@ from typing import List, Literal, Optional
 from pydantic import BaseModel, ConfigDict
 
 from nanometa_live.core.utils.attribution import _attribution_phrase
+from nanometa_live.core.utils.read_support import (
+    READ_SUPPORT_TOOLTIP, read_support_label)
+from nanometa_live.core.utils.sample_labels import display_sample_name
 from nanometa_live.viewmodels.alerts import (
     AlertCard, AlertPanel, AlertSample, Tier, validation_badge_text)
 from nanometa_live.viewmodels.readiness import (
     ReadinessLevel, ReadinessSnapshot, readiness_badge)
 from nanometa_live.viewmodels.run import HeaderColor, HeaderStatus, RunStateView
 from nanometa_live.viewmodels.verdict import (
-    VERDICT_TONE, Tone, VerdictResult, VerdictState)
+    ATTRIBUTION_FAILED_NOTE, VERDICT_TONE, Tone, VerdictResult, VerdictState)
 
 
 class Health(BaseModel):
@@ -69,6 +72,10 @@ class VerdictView(BaseModel):
 
     Carries the state, its tone and the two sentences. The tone says how
     the state is coloured; the icon is the frontend's concern.
+    ``attribution_failed_note`` is the sentence the banner shows when
+    per-sample attribution did not resolve (set exactly when
+    ``attribution_failed``); ``attribution_note`` names samples that could
+    not be read this poll. A client shows each whenever it is set.
     """
     state: VerdictState
     tone: Tone
@@ -78,6 +85,7 @@ class VerdictView(BaseModel):
     triggering_pathogens: List[str]
     attribution: List[PathogenAttributionView]
     attribution_failed: bool
+    attribution_failed_note: Optional[str]
     attribution_note: Optional[str]
 
     @classmethod
@@ -105,6 +113,8 @@ class VerdictView(BaseModel):
                 for a in (result.triggering_attribution or [])
             ],
             attribution_failed=result.attribution_failed,
+            attribution_failed_note=(ATTRIBUTION_FAILED_NOTE
+                                     if result.attribution_failed else None),
             attribution_note=result.attribution_note,
         )
 
@@ -143,14 +153,18 @@ ALERT_CARD_SAMPLES_INLINE = 5
 
 
 class AlertSampleView(BaseModel):
+    """One sample of a card. ``sample`` is the folder name (the key);
+    ``display_name`` is how the Dash card names it (``display_sample_name``)."""
     sample: str
+    display_name: str
     reads: int
     abundance: float
     is_negative_control: bool
 
     @classmethod
     def from_sample(cls, s: AlertSample) -> "AlertSampleView":
-        return cls(sample=s.sample, reads=s.reads, abundance=s.abundance,
+        return cls(sample=s.sample, display_name=display_sample_name(s.sample),
+                   reads=s.reads, abundance=s.abundance,
                    is_negative_control=s.is_negative_control)
 
 
@@ -191,6 +205,9 @@ class AlertCardView(BaseModel):
     and is null when the card has no samples or shares its key with an
     earlier card. ``validation`` is null when the card shows no validation
     badge: validation never ran, or its status has none ("no_data").
+    ``confidence_label`` and ``confidence_detail`` are the read-support
+    words the Dash card shows (``read_support_label`` and
+    ``READ_SUPPORT_TOOLTIP``), null where ``confidence`` is null.
     """
     tier: Tier
     name: str
@@ -199,6 +216,8 @@ class AlertCardView(BaseModel):
     reads: int
     abundance_pct: float
     confidence: Optional[str]
+    confidence_label: Optional[str]
+    confidence_detail: Optional[str]
     recommendation: Optional[str]
     samples: List[AlertSampleView]
     sample_count: int
@@ -211,7 +230,12 @@ class AlertCardView(BaseModel):
         return cls(
             tier=c.tier, name=c.name, common_name=c.common_name,
             taxid=c.taxid, reads=c.reads, abundance_pct=c.abundance_pct,
-            confidence=c.confidence, recommendation=c.recommendation,
+            confidence=c.confidence,
+            confidence_label=(read_support_label(c.confidence)
+                              if c.confidence is not None else None),
+            confidence_detail=(READ_SUPPORT_TOOLTIP
+                               if c.confidence is not None else None),
+            recommendation=c.recommendation,
             samples=[AlertSampleView.from_sample(s)
                      for s in c.samples[:ALERT_CARD_SAMPLES_INLINE]],
             sample_count=len(c.samples),

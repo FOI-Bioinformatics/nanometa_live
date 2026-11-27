@@ -183,6 +183,9 @@ export interface components {
          *     and is null when the card has no samples or shares its key with an
          *     earlier card. ``validation`` is null when the card shows no validation
          *     badge: validation never ran, or its status has none ("no_data").
+         *     ``confidence_label`` and ``confidence_detail`` are the read-support
+         *     words the Dash card shows (``read_support_label`` and
+         *     ``READ_SUPPORT_TOOLTIP``), null where ``confidence`` is null.
          */
         AlertCardView: {
             /** Abundance Pct */
@@ -195,6 +198,10 @@ export interface components {
             common_name: string;
             /** Confidence */
             confidence: string | null;
+            /** Confidence Detail */
+            confidence_detail: string | null;
+            /** Confidence Label */
+            confidence_label: string | null;
             /** Name */
             name: string;
             /** Reads */
@@ -240,10 +247,16 @@ export interface components {
             /** Watched Count */
             watched_count: number;
         };
-        /** AlertSampleView */
+        /**
+         * AlertSampleView
+         * @description One sample of a card. ``sample`` is the folder name (the key);
+         *     ``display_name`` is how the Dash card names it (``display_sample_name``).
+         */
         AlertSampleView: {
             /** Abundance */
             abundance: number;
+            /** Display Name */
+            display_name: string;
             /** Is Negative Control */
             is_negative_control: boolean;
             /** Reads */
@@ -542,12 +555,18 @@ export interface components {
          *
          *     Carries the state, its tone and the two sentences. The tone says how
          *     the state is coloured; the icon is the frontend's concern.
+         *     ``attribution_failed_note`` is the sentence the banner shows when
+         *     per-sample attribution did not resolve (set exactly when
+         *     ``attribution_failed``); ``attribution_note`` names samples that could
+         *     not be read this poll. A client shows each whenever it is set.
          */
         VerdictView: {
             /** Attribution */
             attribution: components["schemas"]["PathogenAttributionView"][];
             /** Attribution Failed */
             attribution_failed: boolean;
+            /** Attribution Failed Note */
+            attribution_failed_note: string | null;
             /** Attribution Note */
             attribution_note: string | null;
             /**

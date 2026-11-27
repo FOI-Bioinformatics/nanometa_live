@@ -377,3 +377,51 @@ def test_a_summary_without_a_badge_is_sent_as_no_validation():
     view = AlertPanelView.from_panel(replace(EMPTY_ALERT_PANEL, cards=cards,
                                              critical_count=2))
     assert [c.validation for c in view.cards] == [None, None]
+
+
+# --------------------------------------------------------------------------- #
+# Read support and sample names, worded in Python
+# --------------------------------------------------------------------------- #
+
+def _view_of(card):
+    from dataclasses import replace
+
+    from nanometa_live.api.models import AlertPanelView
+    from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL
+    return AlertPanelView.from_panel(replace(
+        EMPTY_ALERT_PANEL, cards=(card,), critical_count=1)).cards[0]
+
+
+@pytest.mark.parametrize("confidence,label", [
+    ("HIGH", "High read support"), ("MODERATE", "Moderate read support"),
+    ("LOW", "Low read support")])
+def test_a_card_carries_the_read_support_words_of_the_dash_card(confidence,
+                                                                label):
+    from dataclasses import replace
+
+    from nanometa_live.core.utils.read_support import READ_SUPPORT_TOOLTIP
+    view = _view_of(replace(_card_with(None), confidence=confidence))
+    assert view.confidence_label == label
+    assert view.confidence_detail == READ_SUPPORT_TOOLTIP
+    assert "100 or more classified reads is high" in view.confidence_detail
+
+
+def test_no_read_support_words_without_a_confidence():
+    from dataclasses import replace
+    view = _view_of(replace(_card_with(None), tier="watched", confidence=None))
+    assert view.confidence_label is None and view.confidence_detail is None
+
+
+def test_sample_rows_carry_the_display_name():
+    from dataclasses import replace
+
+    from nanometa_live.api.models import AlertSampleView
+    from nanometa_live.viewmodels.alerts import AlertSample
+    rows = (AlertSample("unclassified", 9, 0.1, False),
+            AlertSample("barcode01", 5, 0.1, False))
+    view = _view_of(replace(_card_with(None), samples=rows))
+    assert [(s.sample, s.display_name) for s in view.samples] == [
+        ("unclassified", "unclassified (no barcode)"),
+        ("barcode01", "barcode01")]
+    one = AlertSampleView.from_sample(rows[0])
+    assert one.display_name == "unclassified (no barcode)"
