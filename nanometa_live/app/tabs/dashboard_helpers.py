@@ -1118,7 +1118,7 @@ def _data_verdict(
     input_layout_mismatch=None,
     batch_progress_clause=None,
     disk_low=None,
-    unreadable_samples=0,
+    unreadable_reports=0,
 ) -> VerdictDescriptor:
     """The data-available branch of select_verdict (extracted, still pure).
 
@@ -1130,7 +1130,7 @@ def _data_verdict(
                   stop_reason=stop_reason, failed_tasks=failed_tasks,
                   input_layout_mismatch=input_layout_mismatch,
                   batch_progress_clause=batch_progress_clause,
-                  disk_low=disk_low, unreadable_samples=unreadable_samples)
+                  disk_low=disk_low, unreadable_reports=unreadable_reports)
     if dangerous:
         return _with_failure_clauses(
             _detection_descriptor(
@@ -1182,13 +1182,13 @@ def _data_verdict(
 
 def _run_health(stale_samples, run_stopped, stop_reason, failed_tasks,
                 input_layout_mismatch, batch_progress_clause=None,
-                disk_low=None, unreadable_samples=0):
+                disk_low=None, unreadable_reports=0):
     """The run-health inputs a data-state verdict carries into its subtitle."""
     return dict(stale_samples=stale_samples, run_stopped=run_stopped,
                 stop_reason=stop_reason, failed_tasks=failed_tasks,
                 input_layout_mismatch=input_layout_mismatch,
                 batch_progress_clause=batch_progress_clause,
-                disk_low=disk_low, unreadable_samples=unreadable_samples)
+                disk_low=disk_low, unreadable_reports=unreadable_reports)
 
 
 def _starting_applies(overall_status_starting: bool, results_dir_lost: bool,
@@ -1243,7 +1243,7 @@ def select_verdict(
     disk_low: Optional[str] = None,
     load_failed: bool = False,
     load_error: Optional[str] = None,
-    unreadable_samples: int = 0,
+    unreadable_reports: int = 0,
 ) -> VerdictDescriptor:
     """Pure decision: pick the verdict banner state from the analysis inputs.
 
@@ -1278,7 +1278,7 @@ def select_verdict(
             pipeline_error_detail=pipeline_error_detail,
             **_run_health(stale_samples, run_stopped, stop_reason,
                           failed_tasks, input_layout_mismatch,
-                          batch_progress_clause, disk_low, unreadable_samples),
+                          batch_progress_clause, disk_low, unreadable_reports),
         )
 
     return _no_data_verdict(

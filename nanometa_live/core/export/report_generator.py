@@ -16,7 +16,9 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 
 from nanometa_live.core.config.threat_levels import threat_legend
-from nanometa_live.core.export.run_status import read_final_run_status
+from nanometa_live.core.export.run_status import (
+    read_final_run_status, unreadable_report_rows,
+)
 from nanometa_live.core.utils.assembly_loader import (
     load_assembly_decisions, load_assembly_stats)
 from nanometa_live.core.export.report_charts import build_charts
@@ -256,6 +258,7 @@ class ReportGenerator:
             "alerts": alerts,
             "per_sample": per_sample,
             "pipeline_reports": pipeline_reports,
+            "unreadable_reports": unreadable_report_rows(self.results_dir),
             "raw_skip_reason": raw_skip_reason,
             **self._assembly_data(),
             # Run health (round 3): every verdict surface says the same

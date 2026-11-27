@@ -77,6 +77,7 @@ def _build_segment(
     sample_files: List[str],
     parse_fn: Callable,
     is_transient: Optional[Callable[[str], bool]],
+    is_unreadable: Optional[Callable[[str], object]] = None,
 ) -> Optional[Tuple[Dict[int, list], List[int]]]:
     """Accumulate one sample's reports; None when the result is transient."""
     s_agg: Dict[int, list] = {}
@@ -96,6 +97,16 @@ def _build_segment(
                 logging.debug(
                     "Report %s inside the stability window; "
                     "aggregate not cacheable this tick.", fp)
+                return None
+            if df is None and is_unreadable is not None and is_unreadable(fp):
+                # A stable report that would not open or parse. A segment
+                # cached without it would never look at the file again
+                # while its mtime and size stay the same, and the caller
+                # could not say which report is missing from the sums.
+                # Bail to the caller's plain loop, which records it.
+                logging.debug(
+                    "Report %s could not be read; aggregate built by the "
+                    "plain loop.", fp)
                 return None
             continue
         if is_transient is not None and is_transient(fp):
@@ -119,6 +130,7 @@ def aggregate_with_sample_cache(
     parse_fn: Callable,
     accumulate_fn: Callable,
     is_transient: Optional[Callable[[str], bool]] = None,
+    is_unreadable: Optional[Callable[[str], object]] = None,
 ) -> Optional[Tuple[Dict[int, list], List[int]]]:
     """Aggregate ``files`` into (agg, ordered_taxids), sample-cached.
 
@@ -149,7 +161,8 @@ def aggregate_with_sample_cache(
         with _lock:
             hit = _sample_accum.get(cache_key)
         if hit is None or hit[0] != state:
-            built = _build_segment(sample_files, parse_fn, is_transient)
+            built = _build_segment(sample_files, parse_fn, is_transient,
+                                   is_unreadable)
             if built is None:
                 return None
             s_agg, s_ordered = built

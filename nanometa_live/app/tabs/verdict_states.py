@@ -99,8 +99,10 @@ def results_unreadable_descriptor(detail: Optional[str] = None) -> VerdictDescri
     audit 2026-10-28, M1). Amber with a red border, like the other
     failure states: the measurement is missing, not negative.
     """
-    subtitle = ("The results directory could not be read this poll -- the "
-                "screening verdict is suspended until it can be")
+    # No "this poll": a report that will not parse stays that way until the
+    # file changes, and the wording must not promise that it will pass.
+    subtitle = ("Results could not be read -- the screening verdict is "
+                "suspended until they can be")
     if detail:
         subtitle += f" ({detail})"
     return VerdictDescriptor(
@@ -110,6 +112,18 @@ def results_unreadable_descriptor(detail: Optional[str] = None) -> VerdictDescri
         subtitle=subtitle,
         sub_color="#664d03", bg_color="#fff3cd", border_color="#dc3545",
     )
+
+
+def unreadable_reports_clause(count: int) -> str:
+    """The clause for reports a verdict's own load could not open or parse.
+
+    There is no earlier copy of them to show. The count is of report files:
+    with per-batch reports a sample can be partly in the counts, so the
+    clause speaks of the reports' reads, not of samples (2026-11-27).
+    """
+    one = count == 1
+    return (f"{count} report{'' if one else 's'} could not be read - "
+            f"{'its' if one else 'their'} reads are not in these counts")
 
 
 def with_failure_clauses(
@@ -124,7 +138,7 @@ def with_failure_clauses(
     input_layout_mismatch: Optional[str] = None,
     batch_progress_clause: Optional[str] = None,
     disk_low: Optional[str] = None,
-    unreadable_samples: int = 0,
+    unreadable_reports: int = 0,
 ) -> VerdictDescriptor:
     """Append run-health clauses to a data-state descriptor's subtitle.
 
@@ -162,15 +176,8 @@ def with_failure_clauses(
             f"{stale_samples} sample{'s' if stale_samples != 1 else ''} "
             "serving stale data"
         )
-    if unreadable_samples:
-        # A report that exists and cannot be opened or parsed, with no
-        # earlier copy to show. The verdict is built from the other samples;
-        # an ALL CLEAR over them says nothing about this one (2026-11-27).
-        clauses.append(
-            f"{unreadable_samples} sample"
-            f"{'s' if unreadable_samples != 1 else ''} could not be read - "
-            "not in these counts"
-        )
+    if unreadable_reports:
+        clauses.append(unreadable_reports_clause(unreadable_reports))
     if input_layout_mismatch:
         # The sample names this verdict attributes to are the pipeline's
         # grouping of what it found, not the grouping the operator declared

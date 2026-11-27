@@ -12,7 +12,8 @@ every finding left as minor is listed in
 The checks that could be run on one laptop passed, with five findings. One of
 them was made worse by this branch and is fixed on it (F1). One is addressed
 on the branch but the fix was not seen in a live run (F3). Three were present
-before this branch; all three were fixed on `dev` after the merge. A whole-branch
+before this branch; all three were fixed on `dev` after the merge (F5 in
+three steps, the last one reworked after review). A whole-branch
 review followed; what it changed and what it left as release gates is in the
 last two sections.
 
@@ -206,7 +207,7 @@ mechanism leaves the badge on ACTIVE until the next idle tick (61 s in the
 single-tab batch run), where the header says Complete within a second.
 
 **F5. While a run is active, an unreadable report reads as SCREENING IN
-PROGRESS. Present before this branch; fixed on `dev` afterwards, in two
+PROGRESS. Present before this branch; fixed on `dev` afterwards, in three
 steps (see "Banner fixes").** Found by the review of the
 fix wave with a loader made to raise during a running run.
 `safe_load_kraken_data` turns the exception into an empty frame, so the check
@@ -310,6 +311,24 @@ The log carried one warning per sample, not one per poll. Not covered: a
 report truncated to zero bytes is still treated as "nothing yet", and
 `GET /api/v1/samples` reports `has_output: true` for a sample whose report is
 on disk and unreadable. The suite after this commit: 5457 passed, 120 skipped.
+
+**The third commit was reworked after its own review (fourth commit).** It
+kept "unreadable" per sample in a shared registry that any loader call could
+write. An independent review probed three consequences: a malformed
+per-batch report, read by the QC tab, put "not in these counts" on a sample
+that was counted from its cumulative report (a false statement); a readable
+batch report cleared the flag of a sample whose cumulative report was broken
+(the original silence, back whenever the QC tab was open); and the flag
+stayed after the file was deleted or repaired. The fact is now kept per file
+and each load lists the reports it wanted to use and could not, so the list
+covers exactly the files a verdict is built from and has the lifetime of the
+frame it describes. The clause counts reports ("1 report could not be read -
+its reads are not in these counts"), the RESULTS UNREADABLE wording no
+longer says "this poll", and the exported report states the same beside its
+decision banner. Each probe is a test. The live readings in the table above
+were taken with the third commit; the reworked version was checked in the
+runs of the next section. The suite after the rework: 5477 passed, 120
+skipped; the per-poll cost gate passes.
 
 For the first two commits: F5 was not provoked live; the raising-loader case is covered by unit tests on
 the selector, the banner path and the API path. The two-tab data case and the

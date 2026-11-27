@@ -1693,49 +1693,84 @@ detection could sit behind SCREENING for one refresh, or behind PIPELINE
 ERROR after a crash during startup
 (`TestStartingPrecedence`).
 
-**A report that cannot be opened or parsed is recorded, not skipped
-(2026-11-27; do not regress).** The cases above cover a loader that RAISES.
-A single report that will not open or parse does not raise:
+**A report that cannot be opened or parsed is listed by the load that
+wanted it (2026-11-27; do not regress).** The cases above cover a loader that
+RAISES. A single report that will not open or parse does not raise:
 `_parse_kraken2_report_uncached` catches the error and returns None, and the
 load came back empty, so during a run the banner and the API read SCREENING
 IN PROGRESS for as long as the file stayed that way (probed with a chmod-000
-report and with a malformed one), and with other barcodes readable an ALL
-CLEAR said nothing about the one that was not. The parser now appends a
-one-line reason to its `failure` argument when a file that exists, is not
-empty and has passed the stability window fails; `_stand_in_for_failed_parse`
-serves the last-good frame if there is one (that is the existing "stale"
-case) and otherwise calls `staleness.record_unreadable`. `gather_verdict`
-reads `unreadable_entries(main_dir)` after its load: with no data in hand it
-sets `load_failed` (RESULTS UNREADABLE, naming the sample and the reason);
-with data it passes `unreadable_samples`, and `with_failure_clauses` appends
-"N samples could not be read - not in these counts" to the detection,
-sub-threshold and all-clear states. Rules that keep it sound:
+report and with a malformed one), and with other reports readable an ALL
+CLEAR said nothing about the one that was not.
+
+The parser now appends a one-line reason to its `failure` argument when a
+file that exists, is not empty and has passed the stability window fails.
+`_stand_in_for_failed_parse` serves the last-good frame if there is one (the
+existing "stale" case); otherwise `_note_unreadable` records the reason for
+that FILE in `_unreadable_paths`. The loops in `_parse_kraken_data_uncached`
+read it straight after the failed parse and add an `UnreadableReport` to the
+load's own `issues`, which `load_kraken_data` stores per cache key.
+`kraken_load_issues(main_dir, sample)` returns the list for the latest load
+of that key. `gather_verdict` asks it after its own "All Samples" load: with
+no data in hand that is RESULTS UNREADABLE, naming the sample and the reason;
+with data the verdict keeps its state and `unreadable_reports_clause` adds
+"N reports could not be read - their reads are not in these counts" to the
+detection, sub-threshold and all-clear states. The exported report states
+the same beside every decision banner that carries the run clause
+(`run_status.unreadable_report_rows`).
+
+A first version kept the fact per SAMPLE in the staleness registry and read
+it globally. An independent review showed three false or missing statements,
+all probed, and each is now a test in `tests/test_unreadable_report.py`:
+
+- **The list belongs to the load.** With a per-sample registry any loader
+  call could set or clear a sample's flag. The QC tab's latest-batch load of a
+  malformed `batch_N` report put "not in these counts" on a sample that was
+  counted from its cumulative report; the same load of a GOOD batch report
+  cleared the flag of a sample whose cumulative report was broken; and in the
+  incremental layout whether a bad batch file was reported depended on its
+  position in sort order. `_load_issues` is written only by the parse of that
+  cache key, from the files that parse used. `load_kraken_latest_batch` never
+  writes it. `_unreadable_paths` is a hand-off between the parser and the
+  loop that just called it; nothing else may read it as the truth.
+- **The list has the lifetime of the frame.** It is rewritten by every parse
+  of the key and is otherwise left alone, so it always describes the frame
+  the key's caches hold: a deleted, replaced or repaired report changes the
+  tree's fingerprint, the next load parses again and the list follows. (A
+  `chmod` alone changes no mtime; the report stays listed, and its reads stay
+  missing, until that sample's files change. The two are consistent.)
+- **The accumulation cache must not swallow the file.**
+  `report_accumulation._build_segment` returns None for a segment with a
+  stable failed report (`is_unreadable`), which sends the aggregate to the
+  plain loop. Cached without it, the segment was never built again while the
+  file's mtime and size stayed the same, and nothing could say which report
+  was missing from the sums.
+
+Further rules:
 
 - **No grace period.** The stale list waits 30 s because a mid-write miss
-  heals; an unreadable entry is recorded only for a file already past the
-  stability window, and a state that changed with time alone would never
-  reach the hub, which recomputes when the results tree changes. The first
-  poll inside the window still reads as before; the `:settling` marker in the
-  fingerprint brings the next one.
-- **A missing, zero-byte or still-changing file is not unreadable.** Those are
-  normal in real time. A report truncated to zero bytes by a full disk is
-  therefore still silent; the disk-space clause is what covers that case.
-- **The registry is cleared by a successful parse of the same sample, by
-  serving a last-good frame, and by `staleness.clear()`** (both cache-reset
-  paths). An aggregate built from the readable samples is cached under the
-  tree's fingerprint, so the unreadable entry, like the data, stays until the
-  tree changes; a `chmod` alone changes no mtime and is picked up with the
-  next real change.
-- **The loader logs the per-attempt failure at DEBUG when the caller passed
-  `failure`; the registry owns one throttled WARNING per sample.** The hub
-  retries an unreadable verdict every tick, and a WARNING per attempt would
-  be a line every 2 s.
+  heals; a report is listed only when it was already past the stability
+  window, and a state that changed with time alone would never reach the hub,
+  which recomputes when the results tree changes. The parser also re-stats
+  after a failure and drops the reason when the file's mtime or size moved
+  during the attempt (a writer that replaces a report in place).
+- **A missing, empty or still-changing file is not unreadable.** Those are
+  normal in real time. A report truncated below 10 bytes by a full disk is
+  therefore still silent (it never counts as stable); the disk-space clause
+  is what covers that case. A six-column file whose numeric columns are all
+  unparseable yields an empty frame and is not listed either.
+- **One WARNING per file per five minutes** (`_unreadable_warned`, cleared
+  when that same file parses). The per-attempt message is logged at DEBUG on
+  this path; an unexpected exception in the parser is still logged at ERROR
+  with its traceback every time.
+- **INSUFFICIENT READS, NOT SCREENED and PIPELINE ERROR carry no clause**,
+  like the stale-data clause. On ACTION REQUIRED the attribution note may
+  name the same sample as "not readable this poll"; the two statements agree.
 
 `GET /api/v1/samples` still reports `has_output: true` for such a sample (a
-file is on disk). Seen live on 2026-11-27 in a running real-time run: a
-garbled report gave RESULTS UNREADABLE on the API after 1.4 s and on the
-banner after 3.9 s; replaced by a readable report, both showed its verdict
-within 2.5 s; a second garbled report beside it added the clause. Pinned in
+file is on disk). Seen live on 2026-11-27 with the first version, in a
+running real-time run: a garbled report gave RESULTS UNREADABLE on the API
+after 1.4 s and on the banner after 3.9 s; replaced by a readable report,
+both showed its verdict within 2.5 s. Pinned in
 `tests/test_unreadable_report.py`. Every branch
 is unit-tested in `tests/test_verdict_selector.py`; keep new states in the pure
 function so they stay testable without a running app. This mirrors the broader

@@ -281,6 +281,16 @@
     {% for lost in data.lost_inputs %}{% for f in lost.input_files %}{% set _ = lost_names.append(f.rsplit("/", 1)[-1] ~ " [" ~ lost.stage ~ ", " ~ lost.sample ~ "]") %}{% endfor %}{% endfor %}
     {% set run_clause = run_clause ~ " (" ~ (lost_names | length) ~ " input file" ~ ("s" if (lost_names | length) != 1 else "") ~ " lost to failed pipeline tasks: " ~ (lost_names | join(", ")) ~ ")" %}
   {% endif %}
+  {#
+    Reports the aggregate load could not open or parse. Their reads are in
+    no count on this page, so every decision banner carries the fact; the
+    dashboard says the same (verdict_states.unreadable_reports_clause).
+  #}
+  {% if data.unreadable_reports %}
+    {% set unread_names = [] %}
+    {% for u in data.unreadable_reports %}{% set _ = unread_names.append(u.sample ~ " [" ~ u.file ~ " " ~ u.reason ~ "]") %}{% endfor %}
+    {% set run_clause = run_clause ~ " (" ~ (unread_names | length) ~ " report" ~ ("s" if (unread_names | length) != 1 else "") ~ " could not be read - " ~ ("their" if (unread_names | length) != 1 else "its") ~ " reads are in no count: " ~ (unread_names | join(", ")) ~ ")" %}
+  {% endif %}
 
   <!-- DECISION BANNER -->
   {% set detected_threats = data.watched_results | selectattr("detected") | list %}

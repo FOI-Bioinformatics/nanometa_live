@@ -36,10 +36,10 @@ from nanometa_live.core.utils.attribution import (
     build_pathogen_attribution,
 )
 from nanometa_live.core.parsers.blast_validation_parser import get_validation_parser
-from nanometa_live.core.utils.classification_loaders import load_kraken_data
-from nanometa_live.core.utils.staleness import (
-    stale_sample_count, unreadable_entries,
+from nanometa_live.core.utils.classification_loaders import (
+    kraken_load_issues, load_kraken_data,
 )
+from nanometa_live.core.utils.staleness import stale_sample_count
 
 logger = logging.getLogger(__name__)
 
@@ -101,11 +101,12 @@ def _unreadable_summary(entries) -> str:
     first = entries[0]
     if len(entries) == 1:
         return f"the report of {first.sample} {first.reason}"[:200]
-    names = ", ".join(e.sample for e in entries[:3])
-    if len(entries) > 3:
-        names += f", +{len(entries) - 3} more"
-    return (f"{len(entries)} reports could not be read: {names}; "
-            f"{first.sample} {first.reason}")[:240]
+    samples = sorted({e.sample for e in entries})
+    names = ", ".join(samples[:3])
+    if len(samples) > 3:
+        names += f", +{len(samples) - 3} more"
+    return (f"{len(entries)} reports of {names}; the first "
+            f"{first.reason}")[:240]
 
 
 def gather_verdict(*, config: Optional[Mapping[str, Any]],
@@ -231,13 +232,15 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
             dangerous = []
             subthreshold = []
 
-    # Reports that exist and could not be opened or parsed (the load above
-    # is what finds them). With nothing else readable that is RESULTS
-    # UNREADABLE, not "nothing classified yet"; with other samples readable
-    # the verdict stands and names the gap.
-    unreadable = (unreadable_entries(main_dir)
-                  if has_config and main_dir_available else [])
-    if unreadable and not kraken_has_data and not load_failed:
+    # Reports the load above wanted to use and could not open or parse.
+    # The list belongs to that load, so it covers exactly the files these
+    # counts are built from. With nothing else readable that is RESULTS
+    # UNREADABLE, not "nothing classified yet"; with other reports readable
+    # the verdict stands and says how many are missing from its counts.
+    unreadable = (kraken_load_issues(main_dir, "All Samples")
+                  if has_config and main_dir_available and not load_failed
+                  else [])
+    if unreadable and not kraken_has_data:
         load_failed = True
         load_error = _unreadable_summary(unreadable)
 
@@ -265,7 +268,7 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
         pipeline_error_detail=pipeline_error_detail,
         results_dir_lost=results_dir_lost,
         stale_samples=stale_sample_count(main_dir),
-        unreadable_samples=len(unreadable),
+        unreadable_reports=len(unreadable),
         run_stopped=run_stopped,
         stop_reason=stop_reason,
         failed_tasks=failed_tasks,

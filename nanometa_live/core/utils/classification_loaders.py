@@ -12,6 +12,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
+from dataclasses import dataclass
 import pandas as pd
 from typing import Dict, List, Optional, Set, Tuple
 
@@ -113,6 +114,31 @@ _fallback_served_paths: Set[str] = set()
 _tier_fallback_paths: Set[str] = set()
 
 
+@dataclass(frozen=True)
+class UnreadableReport:
+    """A report a load wanted to use and could not open or parse."""
+    path: str
+    sample: str
+    reason: str
+
+
+# Realpath -> why the most recent parse attempt of that file failed, for a
+# file that existed, was not empty, was past the stability window and
+# unchanged across the attempt, and had no last-good frame to stand in. One
+# entry per FILE and removed by the next attempt on that same file that does
+# not fail this way, so a sibling report of the same sample can neither set
+# nor clear it (a per-sample record did both, review of 2026-11-27).
+_unreadable_paths: Dict[str, str] = {}
+# Loader cache key -> the reports the most recent parse for that key could
+# not read. Written by every parse of the key, cached or not, so it always
+# describes the frame that key's caches hold. A load answers for its own
+# horizon only: the latest-batch loads the QC tab makes never write here.
+_load_issues: Dict[str, Tuple[UnreadableReport, ...]] = {}
+# Realpath -> time of the last WARNING about it (one per file per interval).
+_unreadable_warned: Dict[str, float] = {}
+_UNREADABLE_WARN_INTERVAL_S = 300.0
+
+
 # Latest-batch path memo (round 3): (main_dir, sample) -> (dir-mtime state,
 # winning path or None). The globs it replaces enumerated every batch file
 # per sample per poll; the winner only changes when a directory does.
@@ -137,6 +163,9 @@ def clear_report_frame_cache() -> None:
         _tier_fallback_paths.clear()
         _frame_sizes.clear()
         _last_good_sizes.clear()
+        _unreadable_paths.clear()
+        _load_issues.clear()
+        _unreadable_warned.clear()
     with _latest_batch_memo_lock:
         _latest_batch_memo.clear()
     from nanometa_live.core.utils.report_accumulation import (
@@ -263,6 +292,7 @@ def _parse_kraken2_report(filepath: str, check_stability: bool = True) -> Option
         if cached is not None:
             _report_frame_cache.move_to_end(key)  # LRU bump
             _fallback_served_paths.discard(key[0])
+            _unreadable_paths.pop(key[0], None)
     if cached is not None:
         # A hit proves the CURRENT file state parses, so any stale flag
         # from a transient failure at another mtime clears here. Without
@@ -275,25 +305,29 @@ def _parse_kraken2_report(filepath: str, check_stability: bool = True) -> Option
     failure: List[str] = []
     df = _parse_kraken2_report_uncached(filepath, check_stability, failure)
     if df is None:
-        return _stand_in_for_failed_parse(filepath, key[0], failure)
+        return _stand_in_for_failed_parse(filepath, key, failure)
 
     _store_parsed_frame(key, df)
     with _report_frame_cache_lock:
         _fallback_served_paths.discard(key[0])
+        _unreadable_paths.pop(key[0], None)
+        _unreadable_warned.pop(key[0], None)
     _record_staleness(filepath, served_fallback=False)
     return df
 
 
-def _stand_in_for_failed_parse(filepath: str, realpath: str,
+def _stand_in_for_failed_parse(filepath: str, key: Tuple[str, int, int],
                                failure: List[str]) -> Optional[pd.DataFrame]:
     """What ``_parse_kraken2_report`` returns when the parse gave nothing.
 
     The miss is not cached. The last successful parse of this physical
     report is served if there is one, so the sample does not vanish from
     the aggregate for the poll that landed inside nanometanf's per-batch
-    rewrite window (see ``_last_good_frame``). ``failure`` holds the
-    parser's reason when a stable file would not open or parse.
+    rewrite window (see ``_last_good_frame``). ``key`` is the (realpath,
+    mtime_ns, size) taken before the parse; ``failure`` holds the parser's
+    reason when a stable file would not open or parse.
     """
+    realpath = key[0]
     with _report_frame_cache_lock:
         fallback = _last_good_frame.get(realpath)
         if fallback is not None:
@@ -303,6 +337,7 @@ def _stand_in_for_failed_parse(filepath: str, realpath: str,
             # function again to clear the staleness flag (round-4
             # audit, H26/H28, reproduced by snapshot replay).
             _fallback_served_paths.add(realpath)
+            _unreadable_paths.pop(realpath, None)
     if fallback is not None:
         logging.debug(
             "Report transiently unparseable; serving last good parse: %s",
@@ -314,14 +349,76 @@ def _stand_in_for_failed_parse(filepath: str, realpath: str,
         # last-good numbers as live; it also owns the throttled warning
         # for the permanently-corrupt case (the disk-full signature).
         _record_staleness(filepath, served_fallback=True)
-    elif failure:
-        # A stable file that would not open or parse, and nothing to
-        # stand in for it. Returning None alone reads downstream as
-        # "this sample has produced nothing"; the registry lets the
-        # verdict say the report could not be read (review 2026-11-27).
-        _record_staleness(filepath, served_fallback=False,
-                          unreadable_reason=failure[0])
-    return fallback
+        return fallback
+    _note_unreadable(filepath, key, failure[0] if failure else None)
+    return None
+
+
+def _note_unreadable(filepath: str, key: Tuple[str, int, int],
+                     reason: Optional[str]) -> None:
+    """Record, or forget, that ``filepath`` could not be read just now.
+
+    Recorded only when the parser gave a reason AND the file is the one the
+    parse started on: a writer that replaces a report in place can be caught
+    between the stability check and the read, and a file whose mtime or size
+    moved during the attempt is mid-write, not unreadable. Returning None
+    alone reads downstream as "this sample has produced nothing"; the entry
+    lets a load say which report it could not use (review of 2026-11-27).
+    """
+    realpath = key[0]
+    unchanged = False
+    if reason:
+        try:
+            st = os.stat(filepath)
+            unchanged = ((st.st_mtime_ns, st.st_size) == key[1:]
+                         and _is_file_stable(filepath))
+        except OSError:
+            unchanged = False
+    warn = False
+    with _report_frame_cache_lock:
+        if not (reason and unchanged):
+            _unreadable_paths.pop(realpath, None)
+            return
+        _unreadable_paths[realpath] = reason
+        now = time.time()
+        if now - _unreadable_warned.get(realpath, 0.0) >= _UNREADABLE_WARN_INTERVAL_S:
+            _unreadable_warned[realpath] = now
+            warn = True
+    if warn:
+        logging.warning(
+            "Kraken2 report %s %s; its reads are in no count. If this "
+            "persists, check the file, disk space and the pipeline log.",
+            filepath, reason)
+
+
+def _unreadable_reason(filepath: str) -> Optional[str]:
+    """Why the latest parse attempt of ``filepath`` failed, if it did."""
+    with _report_frame_cache_lock:
+        return _unreadable_paths.get(os.path.realpath(filepath))
+
+
+def _collect_issue(filepath: str,
+                   issues: Optional[List[UnreadableReport]]) -> None:
+    """Append ``filepath`` to a load's issues if it could not be read."""
+    if issues is None:
+        return
+    reason = _unreadable_reason(filepath)
+    if reason:
+        issues.append(UnreadableReport(
+            path=filepath, sample=_report_sample_key(filepath), reason=reason))
+
+
+def kraken_load_issues(main_dir: str,
+                       sample: Optional[str] = None) -> List[UnreadableReport]:
+    """Reports the latest ``load_kraken_data(main_dir, sample)`` could not read.
+
+    Call it after the load it asks about. The list belongs to that load's
+    own files: for "All Samples" each sample's chosen tier, for one sample
+    that sample's. An empty list means every report the load used was read.
+    """
+    key = _get_cache_key(resolve_analysis_directory(main_dir), sample)
+    with _report_frame_cache_lock:
+        return list(_load_issues.get(key, ()))
 
 
 def _cumulative_readable_now(filepath: str) -> bool:
@@ -401,11 +498,8 @@ def _store_parsed_frame(key: Tuple[str, int, int], df: pd.DataFrame) -> None:
         _evict_to_budget_locked()
 
 
-def _record_staleness(filepath: str, *, served_fallback: bool,
-                      unreadable_reason: Optional[str] = None) -> None:
+def _record_staleness(filepath: str, *, served_fallback: bool) -> None:
     """Report a parse outcome to the staleness registry.
-
-    ``unreadable_reason`` marks a failed parse with no fallback to serve.
 
     Scope is the results dir (the parent of the ``kraken2`` path component);
     the sample is derived the same way report discovery derives it. Never
@@ -426,8 +520,6 @@ def _record_staleness(filepath: str, *, served_fallback: bool,
         sample = _report_sample_key(filepath)
         if served_fallback:
             staleness.record_last_good_served(scope, sample)
-        elif unreadable_reason:
-            staleness.record_unreadable(scope, sample, unreadable_reason)
         else:
             staleness.record_parse_ok(scope, sample)
     except Exception:  # pragma: no cover - defensive
@@ -454,12 +546,12 @@ def _parse_kraken2_report_uncached(filepath: str, check_stability: bool = True,
     Returns:
         DataFrame with validated columns, or None if parsing fails or file unstable
     """
-    def _failed(reason: str, level: int = logging.WARNING, *, exc_info=False):
+    def _failed(reason: str):
+        level = logging.WARNING
         if failure is not None:
             failure.append(reason)
             level = logging.DEBUG
-        logging.log(level, "Kraken2 report %s: %s", filepath, reason,
-                    exc_info=exc_info)
+        logging.log(level, "Kraken2 report %s: %s", filepath, reason)
         return None
 
     # Guard against files that vanish or are empty (expected in real-time mode)
@@ -573,9 +665,13 @@ def _parse_kraken2_report_uncached(filepath: str, check_stability: bool = True,
     except Exception as e:
         # Unexpected failure in the parsing logic above. Keep a single
         # catch-all so a single corrupt file cannot bring the whole
-        # dashboard down, but log the stack trace.
-        return _failed(f"could not be parsed ({type(e).__name__})",
-                       logging.ERROR, exc_info=True)
+        # dashboard down, and always log the stack trace at ERROR: this
+        # is a defect in the parser or the machine, not a property of the
+        # file that a throttled warning would describe.
+        logging.exception("Unexpected error parsing Kraken2 report %s", filepath)
+        if failure is not None:
+            failure.append(f"could not be parsed ({type(e).__name__})")
+        return None
 
 
 def _is_incremental_layout(kraken_dir: str, sample: Optional[str] = None) -> bool:
@@ -886,10 +982,17 @@ def load_kraken_data(main_dir: str, sample: Optional[str] = None) -> pd.DataFram
                     if _is_cache_valid(cache_time):
                         return cached_df
 
-        return _parse_kraken_data_uncached(
-            main_dir, sample, cache_key, kraken_dir, mtime_key,
-            fingerprint_paths, fingerprint,
-        )
+        issues: List[UnreadableReport] = []
+        try:
+            return _parse_kraken_data_uncached(
+                main_dir, sample, cache_key, kraken_dir, mtime_key,
+                fingerprint_paths, fingerprint, issues,
+            )
+        finally:
+            # Whatever the parse returned, cached or not, this is what it
+            # could not read; kraken_load_issues answers from here.
+            with _report_frame_cache_lock:
+                _load_issues[cache_key] = tuple(issues)
 
 
 def _accumulate_kraken_df(
@@ -1298,8 +1401,12 @@ def _parse_kraken_data_uncached(
     mtime_key: str,
     fingerprint_paths: Optional[List[str]] = None,
     fingerprint: Optional[Tuple[float, int, int]] = None,
+    issues: Optional[List[UnreadableReport]] = None,
 ) -> pd.DataFrame:
     """Parse Kraken2 reports without consulting any cache.
+
+    ``issues``, if given, receives the reports this parse wanted to use and
+    could not open or parse.
 
     Caller must hold the parse lock for ``cache_key`` and have already
     re-checked the mtime and TTL caches. ``fingerprint_paths`` must match the
@@ -1338,6 +1445,7 @@ def _parse_kraken_data_uncached(
             kraken_dir, kreport_files, _report_sample_key,
             _parse_kraken2_report, _accumulate_kraken_df,
             is_transient=_served_from_fallback,
+            is_unreadable=_unreadable_reason,
         )
         # A sample held on its older tier because its cumulative report has
         # just appeared makes this union a stand-in for the poll (H6).
@@ -1360,6 +1468,8 @@ def _parse_kraken_data_uncached(
                         # missing from the aggregate forever (live find,
                         # 2026-08-26: barcode04 absent from the verdict).
                         transient_skip = True
+                    elif df is None:
+                        _collect_issue(kreport_file, issues)
                     continue
                 if _served_from_fallback(kreport_file):
                     # Stand-in frame (see the per-sample branch): use it for
@@ -1410,6 +1520,8 @@ def _parse_kraken_data_uncached(
                 # skip changes no mtime when it heals, so the reduced
                 # result must not enter the mtime-keyed caches.
                 transient_skip = True
+            elif df is None:
+                _collect_issue(sample_file, issues)
             continue
         if _served_from_fallback(sample_file):
             # A last-good stand-in is as transient as a skip: cached under

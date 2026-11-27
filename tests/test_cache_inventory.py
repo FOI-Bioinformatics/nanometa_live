@@ -55,13 +55,13 @@ COVERED_OR_EXEMPT = {
     # classification_loaders: cleared by clear_report_frame_cache
     "_report_frame_cache", "_last_good_frame", "_latest_batch_memo",
     "_frame_sizes", "_last_good_sizes",
+    # unreadable-report records: cleared by clear_report_frame_cache too
+    "_unreadable_paths", "_load_issues", "_unreadable_warned",
     # round-3 modules with their own registered clear functions
     "_cache",            # seqkit_batch_cache
     "_counts_cache", "_sample_memo",  # chopper_counts (clear_chopper_counts_cache, both paths)
     "_sample_accum",     # report_accumulation
-    # staleness: all three cleared by staleness.clear(), which both reset
-    # paths call
-    "_serving_since", "_last_warned", "_unreadable_since",
+    "_serving_since", "_last_warned",   # staleness
     "_breadth_cache",    # paf_coverage_parser (harness reset)
     "_length_cache",     # read_length_probe (capped + superseded in place)
     "_parser_singletons",  # blast_validation_parser (reset_validation_parsers)

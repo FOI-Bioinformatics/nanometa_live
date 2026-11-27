@@ -5,12 +5,18 @@ malformed one during a run: the parser catches the error and returns None,
 the aggregate load comes back empty, and the banner and the API read
 SCREENING IN PROGRESS for as long as the file stays that way. With other
 barcodes readable the verdict was built from them alone, and an ALL CLEAR
-said nothing about the barcode that could not be read.
+said nothing about the report that could not be read.
 
-The parser now says why a stable, existing, non-empty file failed; the
-staleness registry records it per sample; the verdict reads RESULTS
-UNREADABLE when nothing else is readable and carries a clause when
-something is.
+The parser now says why a stable, existing, non-empty file failed. The fact
+is kept per FILE, and each load lists the reports it wanted to use and could
+not (``kraken_load_issues``). The verdict reads RESULTS UNREADABLE when its
+load has nothing else, and carries a clause when it has.
+
+A first version kept the fact per sample in a shared registry. A review
+showed three ways that was wrong, each pinned below: a per-batch report the
+verdict does not count could flag its sample, a sibling report could clear
+the flag of a sample whose counted report was broken, and the flag outlived
+the file.
 """
 import os
 import shutil
@@ -20,8 +26,10 @@ from unittest.mock import patch
 
 import pytest
 
-from nanometa_live.core.utils import staleness
-from nanometa_live.core.utils.classification_loaders import load_kraken_data
+from nanometa_live.core.utils import classification_loaders as cl
+from nanometa_live.core.utils.classification_loaders import (
+    kraken_load_issues, load_kraken_data, load_kraken_latest_batch,
+)
 from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
 from nanometa_live.core.utils.sample_detector import invalidate_sample_cache
 
@@ -29,8 +37,9 @@ pytestmark = pytest.mark.unit
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures",
                         "realtime_attribution", "kraken2")
-GOOD = os.path.join(FIXTURES, "barcode06.cumulative.kraken2.report.txt")
+GOOD = os.path.join(FIXTURES, "barcode06.cumulative.kraken2.report.txt")  # root 377
 MALFORMED = "this\tis\tnot\na kraken2 report\n" * 5
+ALL = "All Samples"
 
 
 @pytest.fixture(autouse=True)
@@ -39,11 +48,9 @@ def _fresh(monkeypatch):
     monkeypatch.setattr(loader_utils, "_freshness_epoch", 0)
     clear_all_loader_caches()
     invalidate_sample_cache()
-    staleness.clear()
     yield
     clear_all_loader_caches()
     invalidate_sample_cache()
-    staleness.clear()
 
 
 def _age(path, seconds=30):
@@ -51,8 +58,7 @@ def _age(path, seconds=30):
     os.utime(path, (t, t))
 
 
-def _report(results, sample, *, text=None, src=None, age=30):
-    path = os.path.join(results, "kraken2", f"{sample}.kraken2.report.txt")
+def _write(path, *, text=None, src=None, age=30):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     if src is not None:
         shutil.copyfile(src, path)
@@ -63,63 +69,45 @@ def _report(results, sample, *, text=None, src=None, age=30):
     return path
 
 
+def _report(results, sample, **kw):
+    return _write(os.path.join(results, "kraken2",
+                               f"{sample}.kraken2.report.txt"), **kw)
+
+
+def _cumulative(results, sample, **kw):
+    return _write(os.path.join(results, "kraken2",
+                               f"{sample}.cumulative.kraken2.report.txt"), **kw)
+
+
+def _batch(results, sample, n, **kw):
+    return _write(os.path.join(results, "kraken2", sample, "batch_reports",
+                               f"batch_{n}.kraken2.report.txt"), **kw)
+
+
+def _root(df):
+    return int(df.loc[df["taxid"] == 1, "cumul_reads"].iloc[0])
+
+
+def _samples(results, sample=ALL):
+    return [i.sample for i in kraken_load_issues(results, sample)]
+
+
 @pytest.fixture
 def results(tmp_path):
     return str(tmp_path / "results")
 
 
 # --------------------------------------------------------------------------- #
-# The registry
+# What a load reports
 # --------------------------------------------------------------------------- #
 
-class TestRegistry:
-    def test_an_unreadable_report_is_listed_with_its_reason(self):
-        staleness.record_unreadable("/r/run", "barcode01", "malformed")
-        (entry,) = staleness.unreadable_entries("/r/run")
-        assert (entry.sample, entry.reason) == ("barcode01", "malformed")
-        assert staleness.unreadable_sample_count("/r/run") == 1
-
-    def test_it_is_listed_at_once(self):
-        # No grace period: the file had already passed the loaders' stability
-        # window when its parse failed, and a state that changes with time
-        # alone would never reach consumers that recompute on a change of
-        # the results tree.
-        staleness.record_unreadable("/r/run", "barcode01", "malformed")
-        assert staleness.unreadable_sample_count("/r/run") == 1
-
-    def test_a_successful_parse_clears_it(self):
-        staleness.record_unreadable("/r/run", "barcode01", "malformed")
-        staleness.record_parse_ok("/r/run", "barcode01")
-        assert staleness.unreadable_entries("/r/run") == []
-
-    def test_serving_a_last_good_copy_is_stale_not_unreadable(self):
-        staleness.record_unreadable("/r/run", "barcode01", "malformed")
-        staleness.record_last_good_served("/r/run", "barcode01")
-        assert staleness.unreadable_entries("/r/run") == []
-
-    def test_scopes_are_separate_and_clear_forgets(self):
-        staleness.record_unreadable("/r/run", "barcode01", "malformed")
-        assert staleness.unreadable_entries("/r/other") == []
-        staleness.clear("/r/run")
-        assert staleness.unreadable_entries("/r/run") == []
-
-    def test_the_reset_of_the_loader_caches_forgets(self):
-        staleness.record_unreadable("/r/run", "barcode01", "malformed")
-        clear_all_loader_caches()
-        assert staleness.unreadable_entries("/r/run") == []
-
-
-# --------------------------------------------------------------------------- #
-# The loader
-# --------------------------------------------------------------------------- #
-
-class TestLoaderRecordsWhatItCouldNotRead:
+class TestALoadListsWhatItCouldNotRead:
     def test_a_malformed_report(self, results):
         _report(results, "barcode01", text=MALFORMED)
-        assert load_kraken_data(results, "All Samples").empty
-        (entry,) = staleness.unreadable_entries(results)
-        assert entry.sample == "barcode01"
-        assert entry.reason
+        assert load_kraken_data(results, ALL).empty
+        (issue,) = kraken_load_issues(results, ALL)
+        assert issue.sample == "barcode01"
+        assert "columns" in issue.reason
 
     @pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0,
                         reason="needs a file the process may not open")
@@ -127,45 +115,185 @@ class TestLoaderRecordsWhatItCouldNotRead:
         path = _report(results, "barcode01", src=GOOD)
         os.chmod(path, 0)
         try:
-            assert load_kraken_data(results, "All Samples").empty
-            (entry,) = staleness.unreadable_entries(results)
+            assert load_kraken_data(results, ALL).empty
+            (issue,) = kraken_load_issues(results, ALL)
         finally:
             os.chmod(path, 0o644)
-        assert entry.sample == "barcode01"
+        assert issue.sample == "barcode01"
+        assert "opened" in issue.reason
 
-    def test_the_per_sample_load_records_it_too(self, results):
+    def test_the_per_sample_load_has_its_own_list(self, results):
         _report(results, "barcode01", text=MALFORMED)
         assert load_kraken_data(results, "barcode01").empty
-        assert staleness.unreadable_sample_count(results) == 1
+        assert _samples(results, "barcode01") == ["barcode01"]
+        assert _samples(results, ALL) == [], "the aggregate has not loaded yet"
 
-    def test_a_file_still_being_written_is_not_called_unreadable(self, results):
-        _report(results, "barcode01", text=MALFORMED, age=0)
-        load_kraken_data(results, "All Samples")
-        assert staleness.unreadable_entries(results) == []
+    def test_nothing_is_listed_before_a_load(self, results):
+        _report(results, "barcode01", text=MALFORMED)
+        assert kraken_load_issues(results, ALL) == []
 
-    def test_an_empty_file_is_not_called_unreadable(self, results):
+    def test_a_file_still_being_written_is_not_listed(self, results, monkeypatch):
+        # Stability is decided by the loaders' clock, so the test fixes it
+        # instead of racing a real one-second window.
+        _report(results, "barcode01", text=MALFORMED)
+        monkeypatch.setattr(cl, "_is_file_stable", lambda *_a, **_k: False)
+        load_kraken_data(results, ALL)
+        assert kraken_load_issues(results, ALL) == []
+
+    def test_an_empty_file_is_not_listed(self, results):
         _report(results, "barcode01", text="")
-        load_kraken_data(results, "All Samples")
-        assert staleness.unreadable_entries(results) == []
+        load_kraken_data(results, ALL)
+        assert kraken_load_issues(results, ALL) == []
 
     def test_a_readable_report_is_not_listed(self, results):
         _report(results, "barcode01", src=GOOD)
-        assert not load_kraken_data(results, "All Samples").empty
-        assert staleness.unreadable_entries(results) == []
-
-    def test_it_clears_when_the_report_is_rewritten_readable(self, results):
-        _report(results, "barcode01", text=MALFORMED)
-        load_kraken_data(results, "All Samples")
-        assert staleness.unreadable_sample_count(results) == 1
-        _report(results, "barcode01", src=GOOD, age=20)
-        assert not load_kraken_data(results, "All Samples").empty
-        assert staleness.unreadable_entries(results) == []
+        assert not load_kraken_data(results, ALL).empty
+        assert kraken_load_issues(results, ALL) == []
 
     def test_one_bad_report_beside_a_good_one(self, results):
         _report(results, "barcode01", src=GOOD)
         _report(results, "barcode02", text=MALFORMED)
-        assert not load_kraken_data(results, "All Samples").empty
-        assert [e.sample for e in staleness.unreadable_entries(results)] == ["barcode02"]
+        assert _root(load_kraken_data(results, ALL)) == 377
+        assert _samples(results) == ["barcode02"]
+
+    def test_a_cached_answer_keeps_its_list(self, results):
+        _report(results, "barcode01", src=GOOD)
+        _report(results, "barcode02", text=MALFORMED)
+        load_kraken_data(results, ALL)
+        with patch.object(cl, "_parse_kraken_data_uncached",
+                          side_effect=AssertionError("must come from cache")):
+            assert _root(load_kraken_data(results, ALL)) == 377
+        assert _samples(results) == ["barcode02"]
+
+    def test_a_file_replaced_during_the_read_is_not_recorded(self, results):
+        # A writer that replaces a report in place can be caught between the
+        # stability check and the read. The file the parse started on is
+        # gone; what failed was a half-written one. Tested on the parser
+        # itself: a full load re-checks stability afterwards and would hide
+        # a wrong record.
+        path = _report(results, "barcode01", text=MALFORMED)
+        real = cl.pd.read_csv
+
+        def read_then_touch(*a, **k):
+            out = real(*a, **k)
+            with open(path, "a") as fh:
+                fh.write("more\n")
+            return out
+
+        with patch.object(cl.pd, "read_csv", read_then_touch):
+            assert cl._parse_kraken2_report(path) is None
+        assert cl._unreadable_reason(path) is None
+
+    def test_a_stable_failure_is_recorded_by_the_parser(self, results):
+        path = _report(results, "barcode01", text=MALFORMED)
+        assert cl._parse_kraken2_report(path) is None
+        assert "columns" in cl._unreadable_reason(path)
+
+
+# --------------------------------------------------------------------------- #
+# The list follows the file
+# --------------------------------------------------------------------------- #
+
+class TestTheListFollowsTheFile:
+    def test_it_clears_when_the_report_is_rewritten_readable(self, results):
+        _report(results, "barcode01", text=MALFORMED)
+        load_kraken_data(results, ALL)
+        assert _samples(results) == ["barcode01"]
+        _report(results, "barcode01", src=GOOD, age=20)
+        assert _root(load_kraken_data(results, ALL)) == 377
+        assert kraken_load_issues(results, ALL) == []
+
+    def test_it_clears_when_the_only_report_is_deleted(self, results):
+        path = _report(results, "barcode01", text=MALFORMED)
+        load_kraken_data(results, ALL)
+        assert _samples(results) == ["barcode01"]
+        os.remove(path)
+        load_kraken_data(results, ALL)
+        assert kraken_load_issues(results, ALL) == []
+
+    def test_it_clears_when_the_bad_report_beside_a_good_one_is_deleted(self, results):
+        _report(results, "barcode01", src=GOOD)
+        bad = _report(results, "barcode02", text=MALFORMED)
+        load_kraken_data(results, ALL)
+        assert _samples(results) == ["barcode02"]
+        os.remove(bad)
+        _age(os.path.dirname(bad))
+        assert _root(load_kraken_data(results, ALL)) == 377
+        assert kraken_load_issues(results, ALL) == []
+
+    def test_the_reset_of_the_loader_caches_forgets(self, results):
+        _report(results, "barcode01", text=MALFORMED)
+        load_kraken_data(results, ALL)
+        clear_all_loader_caches()
+        assert kraken_load_issues(results, ALL) == []
+
+
+# --------------------------------------------------------------------------- #
+# Only the files the load counts
+# --------------------------------------------------------------------------- #
+
+class TestOnlyTheFilesTheLoadCounts:
+    def test_a_bad_batch_report_does_not_flag_a_sample_counted_from_its_cumulative(
+            self, results):
+        # The QC tab reads each sample's latest batch report. That report is
+        # not part of the aggregate when a cumulative report exists.
+        _cumulative(results, "barcode01", src=GOOD)
+        _report(results, "barcode02", src=GOOD)
+        _batch(results, "barcode01", 2, text=MALFORMED)
+        assert _root(load_kraken_data(results, ALL)) == 754
+        load_kraken_latest_batch(results, "barcode01")
+        assert _root(load_kraken_data(results, ALL)) == 754
+        assert kraken_load_issues(results, ALL) == [], (
+            "barcode01 is in the counts; saying its reads are not would be false")
+
+    def test_a_good_batch_report_does_not_clear_a_broken_cumulative(self, results):
+        _cumulative(results, "barcode01", text=MALFORMED)
+        _batch(results, "barcode01", 1, src=GOOD)
+        _report(results, "barcode02", src=GOOD)
+        assert _root(load_kraken_data(results, ALL)) == 377
+        assert _samples(results) == ["barcode01"]
+        load_kraken_latest_batch(results, "barcode01")
+        load_kraken_data(results, ALL)
+        assert _samples(results) == ["barcode01"], (
+            "barcode01 is still absent from the counts")
+
+    @pytest.mark.parametrize("bad", [1, 2])
+    def test_one_bad_batch_among_good_ones_is_listed_whatever_its_position(
+            self, results, bad):
+        for n in (1, 2):
+            _batch(results, "barcode01", n,
+                   **({"text": MALFORMED} if n == bad else {"src": GOOD}))
+        assert _root(load_kraken_data(results, ALL)) == 377
+        (issue,) = kraken_load_issues(results, ALL)
+        assert issue.path.endswith(f"batch_{bad}.kraken2.report.txt")
+        # Asked again, from cache or not, the answer is the same.
+        load_kraken_data(results, ALL)
+        assert len(kraken_load_issues(results, ALL)) == 1
+
+
+# --------------------------------------------------------------------------- #
+# Logging
+# --------------------------------------------------------------------------- #
+
+class TestOneWarningPerFile:
+    def test_repeated_loads_warn_once(self, results, caplog):
+        _report(results, "barcode01", text=MALFORMED)
+        with caplog.at_level("WARNING"):
+            for _ in range(5):
+                load_kraken_data(results, ALL)
+                load_kraken_data(results, "barcode01")
+        lines = [r for r in caplog.records if "in no count" in r.getMessage()]
+        assert len(lines) == 1
+
+    def test_a_sibling_that_parses_does_not_reset_the_throttle(self, results, caplog):
+        _cumulative(results, "barcode01", text=MALFORMED)
+        _batch(results, "barcode01", 1, src=GOOD)
+        with caplog.at_level("WARNING"):
+            for _ in range(5):
+                load_kraken_data(results, "barcode01")
+                load_kraken_latest_batch(results, "barcode01")
+        lines = [r for r in caplog.records if "in no count" in r.getMessage()]
+        assert len(lines) == 1
 
 
 # --------------------------------------------------------------------------- #
@@ -173,12 +301,23 @@ class TestLoaderRecordsWhatItCouldNotRead:
 # --------------------------------------------------------------------------- #
 
 KW = dict(dir_seen=True, validation_has_results=False, available_samples=None)
+WATCHED = [{"taxid": 1392, "name": "B. anthracis"}]
 
 
-def _gather(results, status, starting=False):
+def _gather(results, status, starting=False, dir_seen=True):
     from nanometa_live.viewmodels.verdict import gather_verdict
+    kw = dict(KW, dir_seen=dir_seen)
     return gather_verdict(config={"main_dir": results}, status=status,
-                          overall_status_starting=starting, **KW).descriptor
+                          overall_status_starting=starting, **kw).descriptor
+
+
+def _gather_clear(results, status):
+    from nanometa_live.viewmodels import verdict
+    with patch.object(verdict, "_get_active_watchlist_entries",
+                      return_value=WATCHED), \
+            patch.object(verdict, "_check_pathogens_both",
+                         return_value=([], [])):
+        return _gather(results, status)
 
 
 class TestVerdict:
@@ -193,6 +332,10 @@ class TestVerdict:
         _report(results, "barcode01", text=MALFORMED)
         assert _gather(results, {"running": False}).state == "RESULTS_UNREADABLE"
 
+    def test_the_wording_does_not_promise_it_will_pass(self, results):
+        _report(results, "barcode01", text=MALFORMED)
+        assert "this poll" not in _gather(results, {"running": True}).subtitle
+
     def test_the_api_path_agrees(self, results):
         from nanometa_live.viewmodels.verdict import server_verdict
 
@@ -201,38 +344,56 @@ class TestVerdict:
                                 dir_seen=True)
         assert result.descriptor.state == "RESULTS_UNREADABLE"
 
+    def test_once_the_file_is_gone_a_run_reads_screening_again(self, results):
+        path = _report(results, "barcode01", text=MALFORMED)
+        assert _gather(results, {"running": True}).state == "RESULTS_UNREADABLE"
+        os.remove(path)
+        assert _gather(results, {"running": True}).state == "SCREENING"
+
     def test_a_readable_empty_start_is_still_screening(self, results):
         os.makedirs(os.path.join(results, "kraken2"))
         assert _gather(results, {"running": True}, starting=True).state == "SCREENING"
 
-    def test_a_lost_directory_and_a_pipeline_error_still_outrank_it(self, results):
+    def test_a_pipeline_error_still_outranks_it(self, results):
         _report(results, "barcode01", text=MALFORMED)
         d = _gather(results, {"running": False, "pipeline_status": "error",
                               "errors": ["exit 1"]})
         assert d.state == "PIPELINE_ERROR"
 
-    def test_readable_barcodes_keep_their_verdict_and_name_the_gap(self, results):
-        from nanometa_live.viewmodels import verdict
+    def test_a_lost_directory_still_outranks_it(self, results):
+        _report(results, "barcode01", text=MALFORMED)
+        _gather(results, {"running": True})
+        shutil.rmtree(results)
+        assert _gather(results, {"running": True}).state == "RESULTS_UNAVAILABLE"
 
+    def test_readable_reports_keep_their_verdict_and_name_the_gap(self, results):
         _report(results, "barcode01", src=GOOD)
         _report(results, "barcode02", text=MALFORMED)
-        with patch.object(verdict, "_get_active_watchlist_entries",
-                          return_value=[{"taxid": 1392, "name": "B. anthracis"}]), \
-                patch.object(verdict, "_check_pathogens_both",
-                             return_value=([], [])):
-            d = _gather(results, {"running": False, "completed": True})
-        assert d.state in ("ALL_CLEAR", "INSUFFICIENT_READS")
-        assert "1 sample could not be read" in d.subtitle
+        d = _gather_clear(results, {"running": False, "completed": True})
+        assert d.state == "ALL_CLEAR"
+        assert "1 report could not be read - its reads are not in these counts" \
+            in d.subtitle
+
+    def test_the_clause_goes_when_the_file_does(self, results):
+        _report(results, "barcode01", src=GOOD)
+        bad = _report(results, "barcode02", text=MALFORMED)
+        assert "could not be read" in _gather_clear(
+            results, {"running": False, "completed": True}).subtitle
+        os.remove(bad)
+        _age(os.path.dirname(bad))
+        assert "could not be read" not in _gather_clear(
+            results, {"running": False, "completed": True}).subtitle
 
     def test_no_clause_when_everything_was_read(self, results):
-        from nanometa_live.viewmodels import verdict
-
         _report(results, "barcode01", src=GOOD)
-        with patch.object(verdict, "_get_active_watchlist_entries",
-                          return_value=[{"taxid": 1392, "name": "B. anthracis"}]), \
-                patch.object(verdict, "_check_pathogens_both",
-                             return_value=([], [])):
-            d = _gather(results, {"running": False, "completed": True})
+        d = _gather_clear(results, {"running": False, "completed": True})
+        assert "could not be read" not in d.subtitle
+
+    def test_a_batch_report_the_verdict_does_not_count_adds_no_clause(self, results):
+        _cumulative(results, "barcode01", src=GOOD)
+        _batch(results, "barcode01", 2, text=MALFORMED)
+        load_kraken_latest_batch(results, "barcode01")
+        d = _gather_clear(results, {"running": False, "completed": True})
         assert "could not be read" not in d.subtitle
 
 
@@ -245,16 +406,56 @@ class TestSelectorClause:
                     validation_has_results=True)
         return select_verdict(**{**base, **over})
 
-    def test_an_all_clear_names_the_unread_samples(self):
-        d = self._verdict(unreadable_samples=2)
+    def test_an_all_clear_says_how_many_reports_are_missing(self):
+        d = self._verdict(unreadable_reports=2)
         assert d.state == "ALL_CLEAR"
-        assert "2 samples could not be read" in d.subtitle
+        assert "2 reports could not be read - their reads are not in these counts" \
+            in d.subtitle
 
-    def test_a_detection_keeps_its_state_and_names_them(self):
+    def test_a_detection_keeps_its_state_and_says_it_too(self):
         d = self._verdict(dangerous=[{"threat_level": "critical"}],
-                          unreadable_samples=1)
+                          unreadable_reports=1)
         assert d.state == "ACTION_REQUIRED"
-        assert "1 sample could not be read" in d.subtitle
+        assert "1 report could not be read" in d.subtitle
 
     def test_zero_adds_nothing(self):
         assert "could not be read" not in self._verdict().subtitle
+
+
+# --------------------------------------------------------------------------- #
+# The exported report
+# --------------------------------------------------------------------------- #
+
+class TestExportedReport:
+    """The archived report builds its own decision banner. It must not print
+    a negative result over a tree in which a report could not be read."""
+
+    def _html(self, results, tmp_path):
+        from nanometa_live.core.export.report_generator import ReportGenerator
+
+        out = tmp_path / "export"
+        ReportGenerator(results, {"analysis_name": "x"}).generate(
+            str(out), include_raw=False)
+        (page,) = list(out.rglob("*.html"))
+        return page.read_text()
+
+    def _banner(self, html):
+        start = html.index("<!-- DECISION BANNER -->")
+        return html[start:start + 6000]
+
+    def test_a_negative_result_names_the_report_it_could_not_read(
+            self, results, tmp_path):
+        _report(results, "barcode01", src=GOOD)
+        _report(results, "barcode02", text=MALFORMED)
+        banner = self._banner(self._html(results, tmp_path))
+        assert "1 report could not be read" in banner
+        assert "barcode02" in banner
+
+    def test_nothing_is_added_when_every_report_was_read(self, results, tmp_path):
+        _report(results, "barcode01", src=GOOD)
+        assert "could not be read" not in self._html(results, tmp_path)
+
+    def test_with_no_readable_report_the_banner_says_so(self, results, tmp_path):
+        _report(results, "barcode01", text=MALFORMED)
+        banner = self._banner(self._html(results, tmp_path))
+        assert "1 report could not be read" in banner
