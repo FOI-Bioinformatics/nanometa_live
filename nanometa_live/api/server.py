@@ -22,6 +22,7 @@ from nanometa_live.api.app import create_api
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.server_choice import use_legacy_server  # noqa: F401  (re-export)
 from nanometa_live.api.session import ActiveSession, set_active_session
+from nanometa_live.viewmodels.readiness import get_readiness_service
 
 logger = logging.getLogger(__name__)
 
@@ -41,20 +42,39 @@ def build_asgi_app(dash_app, backend_manager,
     """The API with the Dash app mounted at "/".
 
     Registers the session with ``set_active_session`` so the Dash callbacks
-    can write the active configuration to it. The hub's thread is started by
-    the lifespan on server startup and stopped on shutdown, not here.
+    can write the active configuration to it. The hub reads the process's
+    readiness service (``get_readiness_service``), the one the Dash
+    readiness callbacks use. The hub's thread and the service's probe
+    thread are started by the lifespan on server startup, not here; the hub
+    is stopped on shutdown, and the probe thread is a daemon.
     """
     session = ActiveSession(backend_manager, boot_config=config)
     set_active_session(session)
-    hub = StateHub(backend_manager, session)
-    # A start or stop and a configuration change reach the API at once
-    # rather than at the hub's next idle tick (up to 10 s later).
-    session.on_change = hub.wake
+    readiness = get_readiness_service()
+    hub = StateHub(backend_manager, session, readiness=readiness)
+    # A start or stop, a configuration change and a new readiness result
+    # reach the API at once rather than at the hub's next idle tick (up to
+    # 10 s later).
+    readiness.on_change = hub.wake
+
+    def _session_changed() -> None:
+        hub.wake()
+        # A new configuration is checked when its fingerprint is not
+        # fresh in the service; the result wakes the hub through on_change.
+        readiness.submit(session.effective_config())
+
+    session.on_change = _session_changed
     backend_manager.on_transition = hub.wake
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
         hub.start()
+        readiness.ensure_started()
+        try:
+            readiness.submit(session.effective_config())
+        except Exception:
+            logger.exception("Submitting the boot configuration for the "
+                             "readiness check failed")
         try:
             yield
         finally:

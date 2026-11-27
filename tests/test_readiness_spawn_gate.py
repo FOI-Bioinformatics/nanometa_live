@@ -39,69 +39,82 @@ def _gate(app):
 CONFIG = {"kraken_db": "/db", "pipeline_profile": "conda"}
 
 
+@pytest.fixture
+def service(monkeypatch):
+    """The process readiness service the gate talks to, thread not started.
+
+    The probe thread would consume the wake-up these tests look for, so
+    ``ensure_started`` is replaced by a recorder; the conftest fixture has
+    already made the service a fresh one.
+    """
+    from nanometa_live.viewmodels.readiness import get_readiness_service
+    svc = get_readiness_service()
+    monkeypatch.setattr(svc, "ensure_started", MagicMock())
+    return svc
+
+
+def _fresh_result(svc, fingerprint):
+    svc.adopt({"ready": True, "summary": {}, "checks": [],
+               "computed_at": time.time(), "error": None}, fingerprint)
+    svc._wakeup.clear()
+
+
 class TestGate:
-    def test_fresh_ttl_prevents_update_without_wakeup(self):
-        import nanometa_live.app.callbacks.readiness as rd
+    def test_fresh_ttl_prevents_update_without_wakeup(self, service):
+        from nanometa_live.viewmodels.readiness import readiness_fingerprint
         app = _app()
         fn = _gate(app)
-        fp = rd._readiness_fingerprint(CONFIG, None)
-        stamp = {"fingerprint": fp, "ts": time.time()}
-        rd._probe_wakeup.clear()
+        _fresh_result(service, readiness_fingerprint(CONFIG, []))
         with ctx_with("update-interval"):
             with pytest.raises(PreventUpdate):
-                fn(5, CONFIG, 0, None, stamp, None, {"n": 3})
-        assert not rd._probe_wakeup.is_set(), (
+                fn(5, CONFIG, 0, None, [], {"n": 3})
+        service.ensure_started.assert_called_once()
+        assert not service._wakeup.is_set(), (
             "a fresh window must not wake the probe thread")
 
-    def test_expired_ttl_wakes_the_probe_thread(self):
+    def test_expired_ttl_wakes_the_probe_thread(self, service, monkeypatch):
         # The periodic path never spawns a worker: an expired TTL wakes
         # the main-process probe thread and PreventUpdates.
-        import nanometa_live.app.callbacks.readiness as rd
+        from nanometa_live.viewmodels.readiness import readiness_fingerprint
         app = _app()
         fn = _gate(app)
-        fp = rd._readiness_fingerprint(CONFIG, None)
-        stamp = {"fingerprint": fp, "ts": time.time() - 999}
-        rd._probe_wakeup.clear()
+        _fresh_result(service, readiness_fingerprint(CONFIG, []))
+        later = time.time() + 999
+        monkeypatch.setattr(service, "_clock", lambda: later)
         with ctx_with("update-interval"):
             with pytest.raises(PreventUpdate):
-                fn(5, CONFIG, 0, None, stamp, None, {"n": 3})
-        assert rd._probe_wakeup.is_set()
-        rd._probe_wakeup.clear()
+                fn(5, CONFIG, 0, None, [], {"n": 3})
+        assert service._wakeup.is_set()
 
-    def test_button_forces_and_flags(self):
-        import nanometa_live.app.callbacks.readiness as rd
+    def test_button_forces_and_flags(self, service):
+        from nanometa_live.viewmodels.readiness import readiness_fingerprint
         app = _app()
         fn = _gate(app)
-        fp = rd._readiness_fingerprint(CONFIG, None)
-        stamp = {"fingerprint": fp, "ts": time.time()}  # fresh -- still forced
+        _fresh_result(service, readiness_fingerprint(CONFIG, []))
         with ctx_with("check-readiness-btn"):
-            due = fn(5, CONFIG, 1, None, stamp, None, None)
+            due = fn(5, CONFIG, 1, None, [], None)  # fresh -- still forced
         assert due["forced"] is True
 
-    def test_genome_completion_wakes_thread_with_genome_flag(self):
-        import nanometa_live.app.callbacks.readiness as rd
+    def test_genome_completion_wakes_thread_with_genome_flag(self, service):
+        from nanometa_live.viewmodels.readiness import readiness_fingerprint
         app = _app()
         fn = _gate(app)
-        fp = rd._readiness_fingerprint(CONFIG, None)
-        stamp = {"fingerprint": fp, "ts": time.time()}
-        rd._probe_wakeup.clear()
+        _fresh_result(service, readiness_fingerprint(CONFIG, []))
         with ctx_with("genome-download-complete"):
             with pytest.raises(PreventUpdate):
-                fn(5, CONFIG, 0, {"x": 1}, stamp, None, {"n": 0})
-        assert rd._probe_wakeup.is_set()
-        with rd._probe_lock:
-            assert rd._probe_input.get("genome_changed") is True
-            rd._probe_input["genome_changed"] = False
-        rd._probe_wakeup.clear()
+                fn(5, CONFIG, 0, {"x": 1}, [], {"n": 0})
+        assert service._wakeup.is_set()
+        with service._lock:
+            assert service._input.get("genome_changed") is True
 
-    def test_gate_reaps_finished_children(self):
+    def test_gate_reaps_finished_children(self, service):
         import nanometa_live.app.callbacks.readiness as rd
         app = _app()
         fn = _gate(app)
         with patch.object(rd, "_reap_spawn_children") as reap:
             with ctx_with("update-interval"):
                 try:
-                    fn(5, CONFIG, 0, None, None, None, None)
+                    fn(5, CONFIG, 0, None, [], None)
                 except PreventUpdate:
                     pass
         reap.assert_called_once()

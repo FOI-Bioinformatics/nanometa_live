@@ -303,6 +303,45 @@ def test_the_composition_wires_the_hub_wake(tmp_path, sample_config, test_datase
         asgi = build_asgi_app(dash_app, backend, sample_config)
         hub = asgi.state.hub
         assert backend.on_transition == hub.wake
-        assert get_active_session().on_change == hub.wake
+        # A configuration change wakes the hub and submits the new
+        # configuration to the readiness service (asserted below).
+        with patch.object(hub, "wake") as wake:
+            get_active_session().on_change()
+        wake.assert_called_once()
     finally:
         set_active_session(None)
+
+
+def test_the_composition_shares_the_process_readiness_service(
+        tmp_path, sample_config, test_datasets):
+    from nanometa_live.api.server import build_asgi_app
+    from nanometa_live.api.session import get_active_session, set_active_session
+    from nanometa_live.viewmodels.readiness import get_readiness_service
+    dash_app, backend = _dash(tmp_path, sample_config)
+    service = get_readiness_service()   # fresh per test (conftest)
+    try:
+        asgi = build_asgi_app(dash_app, backend, sample_config)
+        hub = asgi.state.hub
+        assert hub._readiness_service is service
+        assert service.on_change == hub.wake
+        with patch.object(service, "submit") as submit:
+            get_active_session().set_config(
+                {**sample_config, "kraken_db": "/elsewhere"})
+        submit.assert_called_once()
+        assert submit.call_args.args[0]["kraken_db"] == "/elsewhere"
+    finally:
+        set_active_session(None)
+
+
+def test_lifespan_starts_the_probes_and_submits_the_boot_config(
+        tmp_path, sample_config, test_datasets):
+    from nanometa_live.api.server import build_asgi_app
+    from nanometa_live.viewmodels.readiness import get_readiness_service
+    dash_app, backend = _dash(tmp_path, sample_config)
+    service = get_readiness_service()
+    asgi = build_asgi_app(dash_app, backend, sample_config)
+    assert service._thread is None      # not started at construction
+    with patch.object(service, "submit",
+                      wraps=service.submit) as submit, TestClient(asgi):
+        assert service._thread is not None and service._thread.daemon
+        assert submit.call_args.args[0]["main_dir"] == sample_config["main_dir"]

@@ -8,9 +8,10 @@ sample list when the tree moved, and recomputes the verdict through
 ``server_verdict`` (and so ``gather_verdict`` and ``select_verdict``) when
 one of the verdict's inputs changed. The alert panel is built in the same
 step from the hits that verdict computation found
-(``gather_alert_panel``). Each change is published as an
-``Event`` to every subscription; ``snapshot()`` returns the current state
-for the read endpoints.
+(``gather_alert_panel``). The readiness checklist is read from the
+readiness service's latest result; the hub never runs a check. Each change
+is published as an ``Event`` to every subscription; ``snapshot()`` returns
+the current state for the read endpoints.
 
 A tick on an unchanged tree costs one ``check_data_freshness`` call and no
 report parse. Calling ``check_data_freshness`` from both the hub and Dash is
@@ -35,6 +36,11 @@ from nanometa_live.viewmodels.alerts import (
     AlertPanel,
     gather_alert_panel,
 )
+from nanometa_live.viewmodels.readiness import (
+    ReadinessSnapshot,
+    not_checked_snapshot,
+    readiness_unchanged,
+)
 from nanometa_live.viewmodels.run import (
     RunStateView,
     resolve_run_state,
@@ -52,7 +58,7 @@ logger = logging.getLogger(__name__)
 class Event:
     id: int
     type: str   # hello | run.status | results.changed | samples.changed |
-                # verdict.changed | heartbeat | resync
+                # verdict.changed | readiness.changed | heartbeat | resync
     data: dict
 
 
@@ -86,6 +92,7 @@ class HubSnapshot:
     verdict: VerdictView
     samples: List[SampleView]
     alerts: AlertPanel
+    readiness: ReadinessSnapshot
 
 
 class Subscription:
@@ -148,9 +155,13 @@ class StateHub:
                    max(cls.ACTIVE_TICK_S, cls.TICK_DUTY_FACTOR * last_tick_s))
     QUEUE_MAX = 256
 
-    def __init__(self, backend_manager, session, *, clock=time.monotonic):
+    def __init__(self, backend_manager, session, *, readiness=None,
+                 clock=time.monotonic):
         self._backend = backend_manager
         self._session = session
+        # The ReadinessService whose latest result the hub holds, or None
+        # (readiness then reads as not checked).
+        self._readiness_service = readiness
         self._clock = clock
 
         # Serialises tick(); snapshot() and subscribe() never wait on it
@@ -191,6 +202,8 @@ class StateHub:
         self._alerts: AlertPanel = EMPTY_ALERT_PANEL
         # The alert panel error last logged, or None (tick-only).
         self._logged_panel_error: Optional[str] = None
+        # The readiness service's result as the last tick read it.
+        self._readiness: ReadinessSnapshot = not_checked_snapshot()
 
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
@@ -228,6 +241,7 @@ class StateHub:
         samples, samples_key, samples_dir = self._observe_samples(
             inputs, results, unreadable, pending)
         pending.extend(verdict_pending)
+        readiness = self._observe_readiness(pending)
 
         with self._lock:
             self._status = inputs.status
@@ -246,6 +260,7 @@ class StateHub:
             self._verdict_key = verdict_key
             self._unreadable_by_sample = unreadable
             self._alerts = alerts
+            self._readiness = readiness
             self._last_tick_at = self._clock()
             events = []
             for event_type, data in pending:
@@ -435,6 +450,27 @@ class StateHub:
                 "epoch": results.epoch, "verdict": view.model_dump()}))
         return verdict, verdict_key, unreadable, alerts
 
+    def _observe_readiness(self, pending: List[Tuple[str, dict]]
+                           ) -> ReadinessSnapshot:
+        """Step 5: the readiness service's latest result; never a check.
+
+        readiness.changed (data ``{}``) is published when ``checked`` or the
+        state apart from ``computed_at`` differs from the held one; a
+        client refetches ``/run/readiness``.
+        """
+        held = self._readiness
+        if self._readiness_service is None:
+            return held
+        try:
+            latest = self._readiness_service.latest()
+        except Exception:
+            logger.exception("State hub: reading readiness failed")
+            return held
+        if (latest.checked != held.checked
+                or not readiness_unchanged(held.state, latest.state)):
+            pending.append(("readiness.changed", {}))
+        return latest
+
     def _build_alerts(self, result: VerdictResult,
                       config: Dict[str, Any]) -> AlertPanel:
         """The alert panel from the hits ``result`` decided on.
@@ -556,6 +592,7 @@ class StateHub:
                 verdict=self._verdict,
                 samples=list(self._samples or []),
                 alerts=self._alerts,
+                readiness=self._readiness,
             )
 
     def last_tick_age(self) -> float:

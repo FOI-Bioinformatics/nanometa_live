@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict
 from nanometa_live.core.utils.attribution import _attribution_phrase
 from nanometa_live.viewmodels.alerts import (
     AlertCard, AlertPanel, AlertSample, Tier)
+from nanometa_live.viewmodels.readiness import ReadinessSnapshot
 from nanometa_live.viewmodels.run import HeaderColor, HeaderStatus, RunStateView
 from nanometa_live.viewmodels.verdict import (
     VERDICT_TONE, Tone, VerdictResult, VerdictState)
@@ -241,3 +242,63 @@ class AlertSamplesResponse(BaseModel):
     epoch: int
     taxid: int
     samples: List[AlertSampleView]
+
+
+#: The values of ``readiness_checker.Severity`` (pinned by a test).
+SeverityName = Literal["critical", "warning", "info"]
+
+
+class ReadinessCheckView(BaseModel):
+    name: str
+    passed: bool
+    severity: SeverityName
+    message: str
+
+
+class ReadinessSummary(BaseModel):
+    total: int
+    passed: int
+    failed: int
+    critical_failures: int
+    warnings: int
+
+
+class ReadinessResponse(BaseModel):
+    """The readiness checklist as the readiness service last computed it.
+
+    ``checked`` is False until a check has run; ``computed_at`` (seconds
+    since the epoch) is then null. ``blocks_start`` is what the server-side
+    Start gate (``readiness_blocks_start``) answers for this state and the
+    active configuration: the refusal reasons, or an empty list when a
+    start would proceed.
+    """
+    epoch: int
+    checked: bool
+    ready: bool
+    summary: ReadinessSummary
+    checks: List[ReadinessCheckView]
+    computed_at: Optional[float]
+    error: Optional[str]
+    blocks_start: List[str]
+
+    @classmethod
+    def from_snapshot(cls, epoch: int, snapshot: ReadinessSnapshot,
+                      blocks_start: List[str]) -> "ReadinessResponse":
+        state = snapshot.state
+        summary = state.get("summary") or {}
+        return cls(
+            epoch=epoch,
+            checked=snapshot.checked,
+            ready=bool(state.get("ready", False)),
+            summary=ReadinessSummary(**{
+                k: int(summary.get(k) or 0)
+                for k in ReadinessSummary.model_fields}),
+            checks=[ReadinessCheckView(
+                name=c.get("name", ""), passed=bool(c.get("passed")),
+                severity=c.get("severity"), message=c.get("message", ""))
+                for c in state.get("checks") or []],
+            computed_at=(state.get("computed_at") if snapshot.checked
+                         else None),
+            error=state.get("error"),
+            blocks_start=list(blocks_start),
+        )

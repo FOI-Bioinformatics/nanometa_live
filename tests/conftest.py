@@ -530,6 +530,33 @@ def _reset_app_global_state():
         pass
 
 
+class _NoProbeChecker:
+    """A readiness checker that runs no probe and reports no check."""
+
+    def check_readiness(self, config, watchlist_entries=None,
+                        reload_genomes=False):
+        from nanometa_live.core.workflow.readiness_checker import ReadinessReport
+        return ReadinessReport()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_readiness_service(monkeypatch):
+    """Give each test its own process readiness service.
+
+    ``get_readiness_service()`` returns one service per process, and the
+    Dash gate and the server lifespan start its probe thread. Shared across
+    tests it would carry one test's result into the next, and its thread
+    would run the real ``ReadinessChecker`` (docker, nextflow and network
+    probes) in the background of unrelated tests. Each test gets a fresh
+    service whose checker runs nothing; a test that needs another checker
+    constructs its own ``ReadinessService``.
+    """
+    from nanometa_live.viewmodels import readiness
+    monkeypatch.setattr(readiness, "_service", readiness.ReadinessService(
+        checker_factory=_NoProbeChecker))
+    yield
+
+
 # Export validation functions
 __all__ = [
     "test_datasets",

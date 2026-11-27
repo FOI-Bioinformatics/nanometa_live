@@ -120,3 +120,21 @@ def test_streams_opened_by_context_in_node(tmp_path, context, expected):
                          capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == expected
+
+
+def _js_list(name):
+    import re
+    text = ASSET.read_text()
+    m = re.search(r"var " + name + r" = (\[.*?\]|\{.*?\});", text, re.DOTALL)
+    assert m, name
+    return re.findall(r"'([a-z.]+)'", m.group(1))
+
+
+def test_readiness_changed_is_forwarded_but_is_not_a_refresh():
+    # The stream is shared with other clients through the channel, so the
+    # tab holding it must listen for readiness.changed; the Dash Stores
+    # do not need a refresh for it (their readiness callbacks poll the
+    # service), so it must not bump sse-tick.
+    assert "readiness.changed" in _js_list("TYPES")
+    assert "readiness.changed" not in _js_list("REFRESH")
+    assert "verdict.changed" in _js_list("REFRESH")

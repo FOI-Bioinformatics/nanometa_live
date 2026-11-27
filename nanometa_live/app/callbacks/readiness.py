@@ -1,12 +1,8 @@
 """Readiness-checklist indicator callback (with its cached ReadinessReport)."""
 
-import hashlib
-import json
 import os
 import logging
-import threading
 import time
-from typing import Any, Dict, Optional, Tuple
 
 import dash
 from dash import ALL, Dash, Input, Output, State, callback, dcc, html, no_update
@@ -19,6 +15,14 @@ from nanometa_live.core.utils.loader_utils import check_data_freshness
 from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.app import background_callback_manager
+from nanometa_live.viewmodels.readiness import (
+    empty_readiness_state,
+    get_readiness_service,
+    probe_window_is_fresh,
+    readiness_fingerprint,
+    readiness_unchanged,
+    serialize_report,
+)
 
 # Readiness single source of truth. ONE callback runs ReadinessChecker and
 # writes the ``readiness-state`` Store; the header pill and the
@@ -35,123 +39,13 @@ _SEVERITY_ICON = {
 }
 
 
-def _serialize_report(report) -> Dict[str, Any]:
-    """Serialize a ReadinessReport into the readiness-state Store schema.
-
-    The schema is a superset of the legacy ``{ready, checks}`` shape so
-    existing consumers (e.g. the Start button gate in status.py) keep working
-    while the renderers gain ``summary`` and per-check ``severity``/``message``.
-    """
-    return {
-        "ready": report.ready,
-        "summary": report.summary(),
-        "checks": [
-            {
-                "name": c.name,
-                "passed": c.passed,
-                "severity": c.severity.value,
-                "message": c.message,
-            }
-            for c in report.checks
-        ],
-        "computed_at": time.time(),
-        "error": None,
-    }
-
-
-def _empty_readiness_state(message: str) -> Dict[str, Any]:
-    """Readiness-state value when there is no config or the check errored."""
-    return {
-        "ready": False,
-        "summary": {"total": 0, "passed": 0, "failed": 0,
-                    "critical_failures": 0, "warnings": 0},
-        "checks": [],
-        "computed_at": time.time(),
-        "error": message,
-    }
-
-
-# Skip window for an idle update-interval tick, so it does not re-run
-# ReadinessChecker's subprocess probes (docker info ~5 s, nextflow -version
-# ~10 s) when the readiness-relevant config is unchanged.
-#
-# The state MUST live in a Store, not in this module. This callback is
-# background=True, and DiskcacheManager starts a NEW OS process per invocation
-# (app.py forces the "spawn" start method), so a module-level dict is
-# re-initialised on every single call and the TTL never once fired -- the
-# probes ran on every tick for the life of the session. The Store is written
-# by the worker and read back as State on the next call, which is the only
-# channel that survives the process boundary.
-_READINESS_TTL = 60.0
-
-
-def _probe_window_is_fresh(stamp: Optional[Dict[str, Any]],
-                           fingerprint: str,
-                           now: float) -> bool:
-    """True when the last probe run covers *fingerprint* and is within the TTL.
-
-    ``stamp`` is the ``readiness-probe-stamp`` Store value, written on every
-    recompute (unlike ``readiness-state``, which is deliberately left alone
-    when the result is unchanged so the checklist does not re-open under the
-    operator). Keeping the timestamp on its own Store means an unchanged result
-    still refreshes the TTL window; folding it into readiness-state would have
-    made the window unrenewable, and the probes would resume every tick after
-    the first expiry.
-    """
-    if not isinstance(stamp, dict):
-        return False
-    if stamp.get("fingerprint") != fingerprint:
-        return False
-    try:
-        ts = float(stamp.get("ts") or 0.0)
-    except (TypeError, ValueError):
-        return False
-    return (now - ts) < _READINESS_TTL
-
-
-def _readiness_fingerprint(
-    config: Optional[Dict[str, Any]],
-    watchlist_entries: Optional[list] = None,
-) -> str:
-    """Hash only the inputs the readiness checks actually read.
-
-    Includes the enabled-watchlist signature so toggling pathogens in the
-    Watchlist & Preparation tab recomputes the watchlist checks instead of
-    being skipped by the TTL/dedup short-circuit.
-    """
-    if not config:
-        return "no-config"
-    relevant = {
-        k: config.get(k) for k in (
-            "kraken_db", "main_dir", "results_output_directory",
-            "nanopore_output_directory", "pipeline_source", "pipeline_profile",
-            "pipeline_cache_dir", "blast_validation", "network_check_enabled",
-            "offline_mode",
-        )
-    }
-    relevant["_watchlist"] = sorted(
-        e.get("taxid") for e in (watchlist_entries or [])
-        if e.get("enabled", True) and e.get("taxid")
-    )
-    return hashlib.md5(json.dumps(relevant, sort_keys=True).encode()).hexdigest()
-
-
-def _readiness_unchanged(prev: Optional[Dict[str, Any]],
-                         new: Dict[str, Any]) -> bool:
-    """True when two readiness states are equivalent ignoring ``computed_at``.
-
-    Used to skip rewriting the Store (and thus re-firing the renderers, which
-    would re-open the checklist every interval tick) when nothing meaningful
-    changed.
-    """
-    if not prev:
-        return False
-    return (
-        prev.get("ready") == new.get("ready")
-        and prev.get("error") == new.get("error")
-        and prev.get("summary") == new.get("summary")
-        and prev.get("checks") == new.get("checks")
-    )
+# The readiness-state Store schema, the probe window and the dedup rule live
+# in ``viewmodels/readiness.py`` with the probe thread (``ReadinessService``),
+# which Dash and the HTTP API share. A background worker runs in its own OS
+# process, where ``get_readiness_service()`` is a separate, empty instance:
+# only the main-process callbacks below may use it. For the same reason the
+# worker's own probe window lives in the ``readiness-probe-stamp`` Store: a
+# module-level value in a spawned process is re-initialised on every call.
 
 
 def _reap_spawn_children() -> None:
@@ -185,53 +79,13 @@ def _reap_spawn_children() -> None:
 # fixed there. A thread is still the cheaper design.) The PERIODIC recompute
 # therefore runs in a plain daemon THREAD in the main process (the round-2
 # start/stop pattern): no process spawn, no pipes, and the probes were
-# in-process before round 2 anyway. The gate feeds the thread the latest
-# config/snapshot (threads cannot read dcc.Stores) and publishes finished
-# results synchronously. The background worker remains only for the
-# explicit "Check Everything" button, where a spawn per click is fine.
+# in-process before round 2 anyway. The thread is held by ReadinessService;
+# the gate feeds it the latest config/snapshot (threads cannot read
+# dcc.Stores) and the publisher copies its finished results into the Store.
+# The background worker remains only for the explicit "Check Everything"
+# button, where a spawn per click is fine; its result is adopted into the
+# service by adopt_checked_readiness.
 # ---------------------------------------------------------------------------
-_probe_lock = threading.Lock()
-_probe_input: dict = {}
-_probe_result: dict = {}
-_probe_wakeup = threading.Event()
-_probe_thread_started = False
-
-
-def _probe_loop() -> None:
-    while True:
-        _probe_wakeup.wait(timeout=_READINESS_TTL)
-        _probe_wakeup.clear()
-        with _probe_lock:
-            config = _probe_input.get("config")
-            entries = _probe_input.get("watchlist_entries")
-            genome = _probe_input.get("genome_changed", False)
-            _probe_input["genome_changed"] = False
-        if not config:
-            continue
-        try:
-            from nanometa_live.core.workflow.readiness_checker import (
-                ReadinessChecker,
-            )
-            report = ReadinessChecker().check_readiness(
-                config, watchlist_entries=entries, reload_genomes=genome)
-            new = _serialize_report(report)
-        except Exception as e:
-            logging.error(f"Readiness probe thread failed: {e}")
-            new = _empty_readiness_state(str(e))
-        with _probe_lock:
-            _probe_result["state"] = new
-            _probe_result["ts"] = time.time()
-            _probe_result["fingerprint"] = _readiness_fingerprint(
-                config, entries)
-
-
-def _ensure_probe_thread() -> None:
-    global _probe_thread_started
-    if _probe_thread_started:
-        return
-    _probe_thread_started = True
-    threading.Thread(target=_probe_loop, daemon=True,
-                     name="readiness-probes").start()
 
 
 def register_readiness(app, backend_manager):
@@ -250,26 +104,26 @@ def register_readiness(app, backend_manager):
         Input("app-config", "data"),
         Input("check-readiness-btn", "n_clicks"),
         Input("genome-download-complete", "data"),
-        State("readiness-probe-stamp", "data"),
         State("watchlist-entries-snapshot", "data"),
         State("readiness-recompute-due", "data"),
         prevent_initial_call=False,
     )
-    def gate_readiness_recompute(_n, config, _clicks, _genome, probe_stamp,
+    def gate_readiness_recompute(_n, config, _clicks, _genome,
                                  watchlist_entries, due):
-        """Main-process gate: feed the probe thread and publish its results.
+        """Main-process gate: feed the probe thread of the readiness service.
 
         Round 3: the worker had update-interval as a direct Input, so
         DiskcacheManager spawned a process per tick (leaking pipe fds).
-        The periodic path now never spawns: this callback hands the
-        current config/snapshot to the daemon probe thread, wakes it when
-        the TTL window has lapsed or a genome event landed, and publishes
-        the thread's finished result into the due Store for the
-        synchronous publisher below. Only the explicit "Check Everything"
-        button still routes to the background worker.
+        The periodic path now never spawns: this callback submits the
+        current config/snapshot to the service, which wakes its daemon
+        probe thread when the probe window for those inputs has lapsed or
+        a genome event landed; the synchronous publisher below copies the
+        thread's finished result into the Store. Only the explicit "Check
+        Everything" button still routes to the background worker.
         """
         _reap_spawn_children()
-        _ensure_probe_thread()
+        service = get_readiness_service()
+        service.ensure_started()
 
         trig = None
         try:
@@ -284,15 +138,8 @@ def register_readiness(app, backend_manager):
                 "genome": False,
             }
 
-        with _probe_lock:
-            _probe_input["config"] = config
-            _probe_input["watchlist_entries"] = watchlist_entries
-            if trig == "genome-download-complete":
-                _probe_input["genome_changed"] = True
-        fingerprint = _readiness_fingerprint(config, watchlist_entries)
-        fresh = _probe_window_is_fresh(probe_stamp, fingerprint, time.time())
-        if trig == "genome-download-complete" or not fresh:
-            _probe_wakeup.set()
+        service.submit(config, watchlist_entries,
+                       genome_changed=(trig == "genome-download-complete"))
         raise PreventUpdate
 
     @app.callback(
@@ -304,18 +151,17 @@ def register_readiness(app, backend_manager):
         prevent_initial_call="initial_duplicate",
     )
     def publish_probe_result(_n, probe_stamp, prev_state):
-        """Publish the probe thread's latest result, deduplicated."""
-        with _probe_lock:
-            result = dict(_probe_result)
-        if not result.get("state"):
+        """Publish the readiness service's latest result, deduplicated."""
+        latest = get_readiness_service().latest()
+        if not latest.checked:
             raise PreventUpdate
-        ts = result.get("ts", 0.0)
+        ts = latest.ts
         if isinstance(probe_stamp, dict) and \
                 float(probe_stamp.get("ts") or 0.0) >= ts:
             raise PreventUpdate
-        stamp = {"fingerprint": result.get("fingerprint", ""), "ts": ts}
-        new = result["state"]
-        if _readiness_unchanged(prev_state, new):
+        stamp = {"fingerprint": latest.fingerprint, "ts": ts}
+        new = latest.state
+        if readiness_unchanged(prev_state, new):
             return no_update, stamp
         return new, stamp
 
@@ -368,15 +214,15 @@ def register_readiness(app, backend_manager):
             forced = False
 
         if not config:
-            new = _empty_readiness_state("No configuration loaded")
+            new = empty_readiness_state("No configuration loaded")
             return (
-                no_update if _readiness_unchanged(prev_state, new) else new,
+                no_update if readiness_unchanged(prev_state, new) else new,
                 no_update,
             )
 
-        fingerprint = _readiness_fingerprint(config, watchlist_entries)
+        fingerprint = readiness_fingerprint(config, watchlist_entries)
         now = time.time()
-        if not forced and _probe_window_is_fresh(probe_stamp, fingerprint, now):
+        if not forced and probe_window_is_fresh(probe_stamp, fingerprint, now):
             # Same readiness-relevant config, probed recently: skip the whole
             # recompute, including the docker/nextflow subprocess probes.
             return no_update, no_update
@@ -389,10 +235,10 @@ def register_readiness(app, backend_manager):
                 config, watchlist_entries=watchlist_entries,
                 reload_genomes=genome_set_changed,
             )
-            new = _serialize_report(report)
+            new = serialize_report(report)
         except Exception as e:
             logging.error(f"Readiness check failed: {e}")
-            new = _empty_readiness_state(str(e))
+            new = empty_readiness_state(str(e))
 
         # Always refresh the probe window, even when the report itself is
         # unchanged and readiness-state is left alone below. No renderer reads
@@ -402,9 +248,37 @@ def register_readiness(app, backend_manager):
         if forced:
             return new, stamp
         return (
-            no_update if _readiness_unchanged(prev_state, new) else new,
+            no_update if readiness_unchanged(prev_state, new) else new,
             stamp,
         )
+
+    @app.callback(
+        Output("readiness-adopted", "data"),
+        Input("readiness-state", "data"),
+        State("app-config", "data"),
+        State("watchlist-entries-snapshot", "data"),
+        prevent_initial_call=True,
+    )
+    def adopt_checked_readiness(state, config, watchlist_entries):
+        """Hand a worker-computed readiness state to the readiness service.
+
+        The "Check Everything" worker runs in its own OS process, so its
+        result reaches the service (and through it the API and the other
+        tabs) only through this main-process callback; the probes do not
+        run a second time. The service refuses a state that is not newer
+        than the one it holds, which is every state the publisher above
+        copied from it. A tab without a configuration computed nothing,
+        and its "No configuration loaded" state is not handed on. This
+        callback has its own Output Store because Dash keys callbacks on
+        Output plus Inputs: one sharing another's Output and Input set
+        would silently replace it.
+        """
+        if not config or not isinstance(state, dict):
+            raise PreventUpdate
+        if not get_readiness_service().adopt(
+                state, readiness_fingerprint(config, watchlist_entries)):
+            raise PreventUpdate
+        return state.get("computed_at")
 
     @app.callback(
         Output("readiness-badge", "children"),

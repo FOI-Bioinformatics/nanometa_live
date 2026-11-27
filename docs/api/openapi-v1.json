@@ -438,6 +438,140 @@
         "title": "PathogenAttributionView",
         "type": "object"
       },
+      "ReadinessCheckView": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "warning",
+              "info"
+            ],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "passed",
+          "severity",
+          "message"
+        ],
+        "title": "ReadinessCheckView",
+        "type": "object"
+      },
+      "ReadinessResponse": {
+        "description": "The readiness checklist as the readiness service last computed it.\n\n``checked`` is False until a check has run; ``computed_at`` (seconds\nsince the epoch) is then null. ``blocks_start`` is what the server-side\nStart gate (``readiness_blocks_start``) answers for this state and the\nactive configuration: the refusal reasons, or an empty list when a\nstart would proceed.",
+        "properties": {
+          "blocks_start": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocks Start",
+            "type": "array"
+          },
+          "checked": {
+            "title": "Checked",
+            "type": "boolean"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ReadinessCheckView"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "computed_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed At"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ReadinessSummary"
+          }
+        },
+        "required": [
+          "epoch",
+          "checked",
+          "ready",
+          "summary",
+          "checks",
+          "computed_at",
+          "error",
+          "blocks_start"
+        ],
+        "title": "ReadinessResponse",
+        "type": "object"
+      },
+      "ReadinessSummary": {
+        "properties": {
+          "critical_failures": {
+            "title": "Critical Failures",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "warnings": {
+            "title": "Warnings",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "passed",
+          "failed",
+          "critical_failures",
+          "warnings"
+        ],
+        "title": "ReadinessSummary",
+        "type": "object"
+      },
       "RunStateView": {
         "properties": {
           "color": {
@@ -839,7 +973,7 @@
     },
     "/api/v1/events": {
       "get": {
-        "description": "Server-sent events: hello, run/results/samples/verdict changes, heartbeat.\n\nEvent ids are unique but a client may receive them slightly out of\norder, so they serve for de-duplication and logging only. Missed\nevents are not replayed: a client that reconnects receives ``hello``\nand should refetch what it shows.",
+        "description": "Server-sent events: hello, changes, heartbeat.\n\nThe change events are run.status, results.changed, samples.changed,\nverdict.changed and readiness.changed.\n\nEvent ids are unique but a client may receive them slightly out of\norder, so they serve for de-duplication and logging only. Missed\nevents are not replayed: a client that reconnects receives ``hello``\nand should refetch what it shows.",
         "operationId": "events_api_v1_events_get",
         "responses": {
           "200": {
@@ -887,6 +1021,25 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/api/v1/run/readiness": {
+      "get": {
+        "description": "The readiness checklist the readiness service last computed.\n\n``blocks_start`` is what the Start gate answers for it. A checklist\nthat was never computed is passed to the gate as no state at all,\nso the gate's own \"not checked\" answer applies; the configuration\nis the active one, so an operator override is applied as the gate\nwould apply it.",
+        "operationId": "run_readiness_api_v1_run_readiness_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Run Readiness"
       }
     },
     "/api/v1/run/status": {

@@ -419,6 +419,11 @@ def create_app(
         # re-open under the operator; this Store has no renderer and so can be
         # written every recompute, which is what keeps the TTL window renewable.
         dcc.Store(id='readiness-probe-stamp', data=None),
+        # computed_at of the last readiness-state value adopt_checked_readiness
+        # handed to the readiness service (the "Check Everything" worker's
+        # result, which is computed in another process). No renderer reads
+        # it; it exists so that callback has an Output of its own.
+        dcc.Store(id='readiness-adopted', data=None),
 
         # Per-list "show all" toggles for the BLAST + minimap2 result-
         # card containers. Default False renders only the top 30; the

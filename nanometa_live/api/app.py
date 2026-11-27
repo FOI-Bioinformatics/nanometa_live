@@ -19,11 +19,13 @@ from nanometa_live.api.models import (
     Health,
     RunStatus,
     HeaderStatusView,
+    ReadinessResponse,
     RunStatusResponse,
     SamplesResponse,
     VerdictResponse,
 )
 from nanometa_live.api.session import ActiveSession
+from nanometa_live.app.utils.start_gate import readiness_blocks_start
 from nanometa_live.viewmodels.run import header_status
 
 logger = logging.getLogger(__name__)
@@ -143,6 +145,23 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
                 include_last_update=False)),
             status=_lenient_run_status(snap.status))
 
+    @router.get("/run/readiness", response_model=ReadinessResponse)
+    def run_readiness() -> ReadinessResponse:
+        """The readiness checklist the readiness service last computed.
+
+        ``blocks_start`` is what the Start gate answers for it. A checklist
+        that was never computed is passed to the gate as no state at all,
+        so the gate's own "not checked" answer applies; the configuration
+        is the active one, so an operator override is applied as the gate
+        would apply it.
+        """
+        snap = hub.snapshot()
+        readiness = snap.readiness
+        blocks = readiness_blocks_start(
+            readiness.state if readiness.checked else None,
+            session.effective_config(snap.status))
+        return ReadinessResponse.from_snapshot(snap.epoch, readiness, blocks)
+
     @router.get("/verdict", response_model=VerdictResponse)
     def verdict() -> VerdictResponse:
         snap = hub.snapshot()
@@ -159,7 +178,10 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
 
     @router.get("/events", response_class=EventSourceResponse)
     async def events(request: Request):
-        """Server-sent events: hello, run/results/samples/verdict changes, heartbeat.
+        """Server-sent events: hello, changes, heartbeat.
+
+        The change events are run.status, results.changed, samples.changed,
+        verdict.changed and readiness.changed.
 
         Event ids are unique but a client may receive them slightly out of
         order, so they serve for de-duplication and logging only. Missed

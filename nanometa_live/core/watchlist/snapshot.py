@@ -1,0 +1,56 @@
+"""The watchlist entries as plain dicts, read from the live WatchlistManager.
+
+A DiskcacheManager background worker runs in a separate OS process, where the
+WatchlistManager singleton is empty. The Dash callback
+``hydrate_watchlist_entries_snapshot`` therefore mirrors the entries into the
+``watchlist-entries-snapshot`` Store, and the readiness service reads the
+same list in the app process when no snapshot is supplied. Both call
+``watchlist_entries_snapshot`` so the two cannot describe the watchlist
+differently.
+"""
+
+from typing import Any, Dict, List, Mapping, Optional
+
+
+def watchlist_entries_snapshot(
+    config: Optional[Mapping[str, Any]],
+) -> List[Dict[str, Any]]:
+    """The current watchlist entries, with their enabled state.
+
+    Loads the manager from ``config`` first when it has not been loaded.
+    Must run in the main process, where the singleton is populated.
+    """
+    from nanometa_live.core.watchlist.watchlist_manager import (
+        get_watchlist_manager,
+    )
+
+    manager = get_watchlist_manager()
+    if not manager._loaded and config:
+        manager.load_config(config)
+
+    entries = manager.get_entries_with_toggle_state()
+    return [
+        {
+            "name": e.get("name", ""),
+            "taxid": e.get("taxid", 0),
+            "rank": e.get("api_rank", "species"),
+            "names_alt": e.get("names_alt", []),
+            # Carry the enabled flag so background-worker consumers (e.g.
+            # the readiness checker) can filter to the active set without
+            # the empty WatchlistManager singleton.
+            "enabled": e.get("enabled", True),
+            # Operator-declared database taxid. Dropping it here made
+            # every snapshot consumer blind to it: the mapping rescan
+            # reported the entry "Not Found" while live detection
+            # matched it (2026-08-17 reaudit, G1/G2).
+            "db_taxid": e.get("db_taxid"),
+            # What the Organisms tab's watched cards show; its builder
+            # runs in a background worker whose singleton is empty, and
+            # without these every card read threat "Unknown".
+            "threat_level": e.get("threat_level"),
+            "category": e.get("category"),
+            "annotation": e.get("annotation"),
+            "organism_type": e.get("organism_type"),
+        }
+        for e in entries
+    ]

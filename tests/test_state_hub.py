@@ -791,3 +791,86 @@ class TestTheAlertPanelFollowsTheVerdict:
         assert len(loud) == 1, [r.getMessage() for r in loud]
         assert loud[0].name == "nanometa_live.api.hub"
         assert "RESULTS UNREADABLE" in loud[0].getMessage()
+
+
+class TestReadinessIsReadNotComputed:
+    """The hub reads the readiness service's latest result; it never checks.
+
+    A readiness check shells out to ``docker info`` and ``nextflow
+    -version`` (up to 15-20 s cold), so a tick that ran one would stall
+    every other event. The hub holds what the service last computed and
+    publishes ``readiness.changed`` (data ``{}``) when that differs, by
+    ``checked`` or by the state apart from ``computed_at``.
+    """
+
+    class _Checker:
+        def __init__(self):
+            self.calls = 0
+
+        def __call__(self):
+            return self
+
+        def check_readiness(self, *a, **kw):
+            self.calls += 1
+            raise AssertionError("the hub ran a readiness check")
+
+    @pytest.fixture
+    def fake_checker(self):
+        return self._Checker()
+
+    @pytest.fixture
+    def service(self, fake_checker):
+        from nanometa_live.viewmodels.readiness import ReadinessService
+        return ReadinessService(checker_factory=fake_checker)
+
+    @pytest.fixture
+    def hub(self, tmp_path, service):
+        from nanometa_live.api.hub import StateHub
+        from nanometa_live.api.session import ActiveSession
+        backend = Backend()
+        session = ActiveSession(backend, {"main_dir": str(tmp_path)})
+        return StateHub(backend, session, readiness=service)
+
+    @staticmethod
+    def _state(computed_at, ready=True):
+        return {"ready": ready,
+                "summary": {"total": 1, "passed": int(ready),
+                            "failed": int(not ready),
+                            "critical_failures": int(not ready), "warnings": 0},
+                "checks": [{"name": "Kraken2 Database", "passed": ready,
+                            "severity": "critical", "message": "m"}],
+                "computed_at": computed_at, "error": None}
+
+    def test_a_tick_never_calls_the_checker(self, hub, service, fake_checker):
+        # Inputs are waiting for the probe thread (not started here); the
+        # hub must not run the check in their place.
+        service.submit({"kraken_db": "/db"}, [])
+        hub.tick()
+        hub.tick()
+        assert fake_checker.calls == 0
+        assert hub.snapshot().readiness.checked is False
+
+    def test_a_changed_result_publishes_readiness_changed_once(self, hub, service):
+        assert "readiness.changed" not in _types(hub.tick())
+        assert service.adopt(self._state(100.0), "fp")
+        events = [e for e in hub.tick() if e.type == "readiness.changed"]
+        assert len(events) == 1 and events[0].data == {}
+        assert hub.snapshot().readiness.checked is True
+        assert hub.snapshot().readiness.state == self._state(100.0)
+        assert "readiness.changed" not in _types(hub.tick())
+        # A newer computation with the same result is not a change.
+        assert service.adopt(self._state(200.0), "fp")
+        assert "readiness.changed" not in _types(hub.tick())
+        assert hub.snapshot().readiness.state["computed_at"] == 200.0
+        assert service.adopt(self._state(300.0, ready=False), "fp")
+        assert _types(hub.tick()).count("readiness.changed") == 1
+
+    def test_hub_without_a_service_reports_not_checked(self, tmp_path):
+        from nanometa_live.api.hub import StateHub
+        from nanometa_live.api.session import ActiveSession
+        backend = Backend()
+        hub = StateHub(backend, ActiveSession(backend, {"main_dir": str(tmp_path)}))
+        assert "readiness.changed" not in _types(hub.tick())
+        snap = hub.snapshot()
+        assert snap.readiness.checked is False
+        assert snap.readiness.state["ready"] is False

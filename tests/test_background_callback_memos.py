@@ -23,7 +23,7 @@ from nanometa_live.app.utils.debounce import (
     fp_to_store,
     interval_tick_is_redundant_store,
 )
-from nanometa_live.app.callbacks.readiness import _probe_window_is_fresh, _READINESS_TTL
+from nanometa_live.viewmodels.readiness import probe_window_is_fresh, READINESS_TTL_S
 from dash_test_utils import ctx_with
 
 
@@ -71,19 +71,19 @@ class TestReadinessProbeWindow:
 
     def test_fresh_same_fingerprint_skips(self):
         stamp = {"fingerprint": "fp1", "ts": 1000.0}
-        assert _probe_window_is_fresh(stamp, "fp1", 1000.0 + 1) is True
+        assert probe_window_is_fresh(stamp, "fp1", 1000.0 + 1) is True
 
     def test_expired_window_recomputes(self):
         stamp = {"fingerprint": "fp1", "ts": 1000.0}
-        assert _probe_window_is_fresh(stamp, "fp1", 1000.0 + _READINESS_TTL + 1) is False
+        assert probe_window_is_fresh(stamp, "fp1", 1000.0 + READINESS_TTL_S + 1) is False
 
     def test_changed_fingerprint_recomputes(self):
         """A config/watchlist edit must re-probe immediately, TTL or not."""
         stamp = {"fingerprint": "fp1", "ts": 1000.0}
-        assert _probe_window_is_fresh(stamp, "fp2", 1000.0 + 1) is False
+        assert probe_window_is_fresh(stamp, "fp2", 1000.0 + 1) is False
 
     def test_no_stamp_recomputes(self):
-        assert _probe_window_is_fresh(None, "fp1", 1000.0) is False
+        assert probe_window_is_fresh(None, "fp1", 1000.0) is False
 
     @pytest.mark.parametrize("stamp", [
         {},                                     # never written
@@ -93,7 +93,7 @@ class TestReadinessProbeWindow:
     ])
     def test_malformed_stamp_recomputes(self, stamp):
         """Fail open: a stamp we cannot read must never suppress a probe."""
-        assert _probe_window_is_fresh(stamp, "fp1", 1000.0) is False
+        assert probe_window_is_fresh(stamp, "fp1", 1000.0) is False
 
 
 def _worker(queue):

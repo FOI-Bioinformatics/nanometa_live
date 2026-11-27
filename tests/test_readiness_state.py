@@ -11,10 +11,10 @@ import pytest
 from dash import Dash
 
 from dash_test_utils import get_callback_fn
-from nanometa_live.app.callbacks.readiness import (
-    _readiness_fingerprint,
-    _readiness_unchanged,
-    register_readiness,
+from nanometa_live.app.callbacks.readiness import register_readiness
+from nanometa_live.viewmodels.readiness import (
+    readiness_fingerprint,
+    readiness_unchanged,
 )
 
 pytestmark = pytest.mark.callback
@@ -42,14 +42,14 @@ class TestFingerprint:
     def test_irrelevant_field_does_not_change_fingerprint(self):
         base = {"kraken_db": "/db", "main_dir": "/m"}
         noisy = {**base, "last_selected_sample": "barcode09", "ui_theme": "dark"}
-        assert _readiness_fingerprint(base) == _readiness_fingerprint(noisy)
+        assert readiness_fingerprint(base) == readiness_fingerprint(noisy)
 
     def test_relevant_field_changes_fingerprint(self):
-        assert _readiness_fingerprint({"kraken_db": "/a"}) != \
-            _readiness_fingerprint({"kraken_db": "/b"})
+        assert readiness_fingerprint({"kraken_db": "/a"}) != \
+            readiness_fingerprint({"kraken_db": "/b"})
 
     def test_no_config_sentinel(self):
-        assert _readiness_fingerprint(None) == "no-config"
+        assert readiness_fingerprint(None) == "no-config"
 
 
 class TestUnchanged:
@@ -64,15 +64,15 @@ class TestUnchanged:
 
     def test_equal_ignoring_computed_at(self):
         # Same readiness, different timestamp -> treated as unchanged.
-        assert _readiness_unchanged(self._state(computed_at=1.0),
+        assert readiness_unchanged(self._state(computed_at=1.0),
                                     self._state(computed_at=999.0)) is True
 
     def test_changed_ready_flag(self):
-        assert _readiness_unchanged(self._state(ready=True),
+        assert readiness_unchanged(self._state(ready=True),
                                     self._state(ready=False)) is False
 
     def test_no_prev_is_changed(self):
-        assert _readiness_unchanged(None, self._state()) is False
+        assert readiness_unchanged(None, self._state()) is False
 
 
 class TestHeaderPill:
