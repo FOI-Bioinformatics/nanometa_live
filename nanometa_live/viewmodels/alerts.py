@@ -258,7 +258,8 @@ def _attribution_for_hits(main_dir: str,
 
 def gather_alert_panel(result: "VerdictResult",
                        config: Optional[Mapping[str, Any]],
-                       available_samples: Optional[List[str]] = None
+                       available_samples: Optional[List[str]] = None,
+                       *, error_log_level: int = logging.WARNING
                        ) -> AlertPanel:
     """The alert panel for the hits the verdict decided on.
 
@@ -268,7 +269,10 @@ def gather_alert_panel(result: "VerdictResult",
     again. With no hit it returns ``EMPTY_ALERT_PANEL`` without touching the
     disk. Never raises: when the per-sample attribution fails the cards are
     built without samples, and when the build itself fails the panel has
-    no cards; either way ``error`` says why and one WARNING is logged.
+    no cards; either way ``error`` says why and one message is logged at
+    ``error_log_level``. The state hub passes DEBUG and logs the error
+    itself once per distinct message, because it builds the panel again on
+    every tick while the error lasts.
     """
     dangerous = list(result.dangerous)
     if not dangerous:
@@ -282,7 +286,7 @@ def gather_alert_panel(result: "VerdictResult",
     except Exception as exc:
         error = (f"Sample attribution unavailable: "
                  f"{type(exc).__name__}: {str(exc)[:160]}")
-        logger.warning("Alert panel: %s", error)
+        logger.log(error_log_level, "Alert panel: %s", error)
         logger.debug("Alert panel attribution failed", exc_info=True)
         taxid_to_samples = {}
     try:
@@ -290,7 +294,7 @@ def gather_alert_panel(result: "VerdictResult",
     except Exception as exc:
         error = (f"Alert panel could not be built: "
                  f"{type(exc).__name__}: {str(exc)[:160]}")
-        logger.warning("Alert panel: %s", error)
+        logger.log(error_log_level, "Alert panel: %s", error)
         logger.debug("Alert panel build failed", exc_info=True)
         return replace(EMPTY_ALERT_PANEL, error=error)
     return replace(panel, error=error) if error else panel

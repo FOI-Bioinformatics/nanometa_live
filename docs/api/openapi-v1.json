@@ -1,6 +1,311 @@
 {
   "components": {
     "schemas": {
+      "AlertCardView": {
+        "description": "One alert card.\n\n``samples`` holds the first ``ALERT_CARD_SAMPLES_INLINE`` rows in the\nattribution order (reads, descending); ``sample_count`` counts all of\nthem. ``attribution_taxid`` is the key of ``GET /alerts/{taxid}/samples``\nand is null when the card has no samples or shares its key with an\nearlier card.",
+        "properties": {
+          "abundance_pct": {
+            "title": "Abundance Pct",
+            "type": "number"
+          },
+          "ambiguous_with": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ambiguous With",
+            "type": "array"
+          },
+          "attribution_taxid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution Taxid"
+          },
+          "common_name": {
+            "title": "Common Name",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reads": {
+            "title": "Reads",
+            "type": "integer"
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation"
+          },
+          "sample_count": {
+            "title": "Sample Count",
+            "type": "integer"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/AlertSampleView"
+            },
+            "title": "Samples",
+            "type": "array"
+          },
+          "taxid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taxid"
+          },
+          "tier": {
+            "enum": [
+              "critical",
+              "high",
+              "watched"
+            ],
+            "title": "Tier",
+            "type": "string"
+          },
+          "validation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertValidationView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "tier",
+          "name",
+          "common_name",
+          "taxid",
+          "reads",
+          "abundance_pct",
+          "confidence",
+          "recommendation",
+          "samples",
+          "sample_count",
+          "attribution_taxid",
+          "validation",
+          "ambiguous_with"
+        ],
+        "title": "AlertCardView",
+        "type": "object"
+      },
+      "AlertPanelView": {
+        "description": "The cards shown and the counts of every hit, shown or not.\n\n``overflow_count`` hits have no card (the display cap);\n``overflow_names`` names the first three of them. ``error`` is set when\nthe panel could not be built in full.",
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/AlertCardView"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "critical_count": {
+            "title": "Critical Count",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "high_count": {
+            "title": "High Count",
+            "type": "integer"
+          },
+          "overflow_count": {
+            "title": "Overflow Count",
+            "type": "integer"
+          },
+          "overflow_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Overflow Names",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "watched_count": {
+            "title": "Watched Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cards",
+          "total",
+          "critical_count",
+          "high_count",
+          "watched_count",
+          "overflow_count",
+          "overflow_names",
+          "error"
+        ],
+        "title": "AlertPanelView",
+        "type": "object"
+      },
+      "AlertSampleView": {
+        "properties": {
+          "abundance": {
+            "title": "Abundance",
+            "type": "number"
+          },
+          "is_negative_control": {
+            "title": "Is Negative Control",
+            "type": "boolean"
+          },
+          "reads": {
+            "title": "Reads",
+            "type": "integer"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sample",
+          "reads",
+          "abundance",
+          "is_negative_control"
+        ],
+        "title": "AlertSampleView",
+        "type": "object"
+      },
+      "AlertSamplesResponse": {
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/AlertSampleView"
+            },
+            "title": "Samples",
+            "type": "array"
+          },
+          "taxid": {
+            "title": "Taxid",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "epoch",
+          "taxid",
+          "samples"
+        ],
+        "title": "AlertSamplesResponse",
+        "type": "object"
+      },
+      "AlertValidationView": {
+        "additionalProperties": true,
+        "description": "A card's validation summary; further summary keys pass through.",
+        "properties": {
+          "identity": {
+            "title": "Identity",
+            "type": "number"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "n_samples": {
+            "title": "N Samples",
+            "type": "integer"
+          },
+          "n_validated": {
+            "title": "N Validated",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "identity",
+          "method",
+          "n_validated",
+          "n_samples"
+        ],
+        "title": "AlertValidationView",
+        "type": "object"
+      },
+      "AlertsResponse": {
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "panel": {
+            "$ref": "#/components/schemas/AlertPanelView"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "panel"
+        ],
+        "title": "AlertsResponse",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
       "HeaderStatusView": {
         "properties": {
           "color": {
@@ -307,6 +612,46 @@
         "title": "SamplesResponse",
         "type": "object"
       },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
       "VerdictResponse": {
         "properties": {
           "epoch": {
@@ -430,6 +775,68 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/alerts": {
+      "get": {
+        "description": "The alert panel held beside the verdict, of the same epoch.\n\nA failure to build it is reported in ``panel.error``, not as an\nHTTP error.",
+        "operationId": "alerts_api_v1_alerts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Alerts"
+      }
+    },
+    "/api/v1/alerts/{taxid}/samples": {
+      "get": {
+        "description": "Every sample row of the shown card whose attribution_taxid is taxid.",
+        "operationId": "alert_samples_api_v1_alerts__taxid__samples_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "taxid",
+            "required": true,
+            "schema": {
+              "title": "Taxid",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertSamplesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No shown card has this attribution_taxid"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alert Samples"
+      }
+    },
     "/api/v1/events": {
       "get": {
         "description": "Server-sent events: hello, run/results/samples/verdict changes, heartbeat.\n\nEvent ids are unique but a client may receive them slightly out of\norder, so they serve for de-duplication and logging only. Missed\nevents are not replayed: a client that reconnects receives ``hello``\nand should refetch what it shows.",

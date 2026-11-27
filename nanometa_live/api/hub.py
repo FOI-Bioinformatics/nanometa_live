@@ -6,7 +6,9 @@ backend status, fingerprints the results directory with the same
 ``check_data_freshness`` the Dash fingerprint callback uses, rebuilds the
 sample list when the tree moved, and recomputes the verdict through
 ``server_verdict`` (and so ``gather_verdict`` and ``select_verdict``) when
-one of the verdict's inputs changed. Each change is published as an
+one of the verdict's inputs changed. The alert panel is built in the same
+step from the hits that verdict computation found
+(``gather_alert_panel``). Each change is published as an
 ``Event`` to every subscription; ``snapshot()`` returns the current state
 for the read endpoints.
 
@@ -21,13 +23,18 @@ import logging
 import os
 import threading
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from nanometa_live.api.models import SampleView, VerdictView
 from nanometa_live.app.tabs.verdict_states import results_unreadable_descriptor
 from nanometa_live.core.utils.loader_utils import check_data_freshness
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+from nanometa_live.viewmodels.alerts import (
+    EMPTY_ALERT_PANEL,
+    AlertPanel,
+    gather_alert_panel,
+)
 from nanometa_live.viewmodels.run import (
     RunStateView,
     resolve_run_state,
@@ -78,6 +85,7 @@ class HubSnapshot:
     run: RunStateView
     verdict: VerdictView
     samples: List[SampleView]
+    alerts: AlertPanel
 
 
 class Subscription:
@@ -179,6 +187,10 @@ class StateHub:
         self._unreadable_by_sample: Dict[str, int] = {}
         # The RESULTS UNREADABLE message last logged, or None (tick-only).
         self._logged_unreadable: Optional[str] = None
+        # The alert panel built with the held verdict.
+        self._alerts: AlertPanel = EMPTY_ALERT_PANEL
+        # The alert panel error last logged, or None (tick-only).
+        self._logged_panel_error: Optional[str] = None
 
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
@@ -211,7 +223,7 @@ class StateHub:
         # per-sample count of unreadable reports from the verdict's own
         # load; its event is still published after the sample list's.
         verdict_pending: List[Tuple[str, dict]] = []
-        verdict, verdict_key, unreadable = self._observe_verdict(
+        verdict, verdict_key, unreadable, alerts = self._observe_verdict(
             inputs, results, verdict_pending)
         samples, samples_key, samples_dir = self._observe_samples(
             inputs, results, unreadable, pending)
@@ -233,6 +245,7 @@ class StateHub:
             self._verdict = verdict
             self._verdict_key = verdict_key
             self._unreadable_by_sample = unreadable
+            self._alerts = alerts
             self._last_tick_at = self._clock()
             events = []
             for event_type, data in pending:
@@ -353,16 +366,21 @@ class StateHub:
 
     def _observe_verdict(self, inputs: _TickInputs, results: _TickResults,
                          pending: List[Tuple[str, dict]]):
-        """Step 3: the verdict; (verdict, verdict_key, unreadable_by_sample).
+        """Step 3: the verdict and the alert panel.
 
-        Recomputed when one of its inputs changed. The existence of the
-        directory is part of the key because an empty directory and a
-        missing one share a fingerprint. The third value is the count of
-        unreadable reports per sample from the verdict's own load.
+        Returns (verdict, verdict_key, unreadable_by_sample, alerts).
+        Recomputed when one of the verdict's inputs changed. The existence
+        of the directory is part of the key because an empty directory and
+        a missing one share a fingerprint. The third value is the count of
+        unreadable reports per sample from the verdict's own load. The
+        panel is built from the same computation's hits, so it needs no
+        load of its own; verdict.changed is published when the verdict
+        view or the panel differs from the held one.
         """
         verdict = self._verdict
         verdict_key = self._verdict_key
         unreadable = self._unreadable_by_sample
+        alerts = self._alerts
         try:
             watchlist_sig = get_watchlist_manager().watchlist_signature()
         except Exception:
@@ -371,17 +389,20 @@ class StateHub:
         key = (results.results_dir, results.fingerprint, results.dir_exists,
                results.dir_seen, inputs.sig, watchlist_sig, inputs.version)
         if key == verdict_key:
-            return verdict, verdict_key, unreadable
+            return verdict, verdict_key, unreadable, alerts
         try:
             result = server_verdict(
                 inputs.config, inputs.status, dir_seen=results.dir_seen)
             view = VerdictView.from_result(result)
             unreadable = dict(result.unreadable_by_sample)
+            panel = self._build_alerts(result, inputs.config)
             # gather_verdict returns a loader failure as RESULTS
-            # UNREADABLE rather than raising; like a raised failure and
-            # like a verdict built on an unread input, it is not
-            # recorded, so the next tick recomputes it.
-            if inputs.inputs_read and view.state != "RESULTS_UNREADABLE":
+            # UNREADABLE rather than raising; like a raised failure, like
+            # a verdict built on an unread input and like a panel that
+            # could not be built in full, it is not recorded, so the next
+            # tick recomputes it.
+            if (inputs.inputs_read and view.state != "RESULTS_UNREADABLE"
+                    and panel.error is None):
                 verdict_key = key
             else:
                 verdict_key = None
@@ -395,14 +416,44 @@ class StateHub:
                 descriptor=results_unreadable_descriptor(_error_detail(exc)),
                 main_dir=results.results_dir or "",
             ))
+            # No hits to build cards from; the panel states the verdict's
+            # failure (logged by _log_unreadable) rather than reading empty.
+            panel = replace(EMPTY_ALERT_PANEL, error=view.subtitle)
             self._log_unreadable(view, exc)
         else:
             self._log_unreadable(view)
-        if view != verdict:
+        if view != verdict or panel != alerts:
             verdict = view
+            alerts = panel
             pending.append(("verdict.changed", {
                 "epoch": results.epoch, "verdict": view.model_dump()}))
-        return verdict, verdict_key, unreadable
+        return verdict, verdict_key, unreadable, alerts
+
+    def _build_alerts(self, result: VerdictResult,
+                      config: Dict[str, Any]) -> AlertPanel:
+        """The alert panel from the hits ``result`` decided on.
+
+        Never raises: a failure is returned as the panel's ``error``. The
+        error is logged here once per distinct message, and the recovery
+        once, because a panel with an error is built again on every tick
+        until it succeeds; ``gather_alert_panel`` logs each attempt at
+        DEBUG.
+        """
+        try:
+            panel = gather_alert_panel(result, config,
+                                       error_log_level=logging.DEBUG)
+        except Exception as exc:
+            logger.debug("State hub: alert panel failed", exc_info=True)
+            panel = replace(
+                EMPTY_ALERT_PANEL,
+                error=f"Alert panel could not be built: {_error_detail(exc)}")
+        if panel.error != self._logged_panel_error:
+            if panel.error is None:
+                logger.info("State hub: alert panel recovered")
+            else:
+                logger.warning("State hub: alert panel: %s", panel.error)
+            self._logged_panel_error = panel.error
+        return panel
 
     def _log_unreadable(self, view: VerdictView,
                         exc: Optional[BaseException] = None) -> None:
@@ -498,6 +549,7 @@ class StateHub:
                 run=self._run,
                 verdict=self._verdict,
                 samples=list(self._samples or []),
+                alerts=self._alerts,
             )
 
     def last_tick_age(self) -> float:

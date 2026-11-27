@@ -573,3 +573,195 @@ class TestEventsArriveInOrder:
             for t in threads:
                 t.join()
         assert len(tick_calls) == 1
+
+
+class TestTheAlertPanelFollowsTheVerdict:
+    """The hub holds the alert panel beside the verdict and builds it from
+    the hits the verdict's own computation found, under the verdict's
+    recompute key: the tick after a change loads the "All Samples"
+    aggregate once, as it did before the panel existed, and a quiet tick
+    builds nothing."""
+
+    REPORT = (
+        " 10.00\t100\t100\tU\t0\tunclassified\n"
+        " 90.00\t900\t10\tR\t1\troot\n"
+        " 50.00\t500\t500\tS\t263\t    Francisella tularensis\n"
+        " 39.00\t390\t390\tS\t562\t    Escherichia coli\n"
+    )
+
+    @pytest.fixture
+    def tree(self, tmp_path, monkeypatch):
+        from nanometa_live.app.tabs import dashboard_helpers
+        from nanometa_live.app.utils import organisms_memo
+        from nanometa_live.core.utils import loader_utils
+        from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+        from nanometa_live.core.utils.sample_detector import invalidate_sample_cache
+        from nanometa_live.core.watchlist.watchlist_manager import (
+            WatchlistManager, get_watchlist_manager, reset_watchlist_manager)
+
+        def clear():
+            clear_all_loader_caches()
+            invalidate_sample_cache()
+            organisms_memo._memo.clear()
+            dashboard_helpers._pathogen_check_memo.clear()
+            reset_watchlist_manager()
+
+        monkeypatch.setenv("NANOMETA_DATA_DIR", str(tmp_path / "data"))
+        monkeypatch.setattr(loader_utils, "_freshness_epoch", 0)
+        monkeypatch.setattr(
+            "nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
+            lambda: None)
+        clear()
+        kraken = tmp_path / "results" / "kraken2"
+        kraken.mkdir(parents=True)
+        for name in ("barcode01", "barcode02"):
+            (kraken / f"{name}.kraken2.report.txt").write_text(self.REPORT)
+        old = time.time() - 30
+        for path in list(kraken.iterdir()) + [kraken]:
+            os.utime(path, (old, old))
+        with patch.object(WatchlistManager, "_save_toggle_state",
+                          lambda self: None):
+            manager = get_watchlist_manager()
+            manager._entries.clear()
+            manager._name_index.clear()
+            manager.add_custom_entry({
+                "taxid": 263, "name": "Francisella tularensis",
+                "threat_level": "critical", "enabled": True,
+                "alert_threshold": 10})
+            manager._loaded = True
+            yield tmp_path / "results"
+        clear()
+
+    def test_the_snapshot_holds_the_panel(self, tree):
+        hub, _, _ = _hub(tree)
+        hub.tick()
+        snap = hub.snapshot()
+        assert snap.verdict.state == "ACTION_REQUIRED"
+        assert [c.name for c in snap.alerts.cards] == ["Francisella tularensis"]
+        assert snap.alerts.error is None
+
+    def test_one_aggregate_load_per_tick_with_alerts(self, tree):
+        from nanometa_live.api import hub as hub_mod
+        from nanometa_live.core.utils import classification_loaders as cl
+        hub, _, _ = _hub(tree)
+        hub.tick()
+        # A report rewritten just now: inside the stability window, so
+        # nothing the load returns may be cached.
+        (tree / "kraken2" / "barcode02.kraken2.report.txt").write_text(
+            self.REPORT)
+        with patch.object(cl, "_parse_kraken_data_uncached",
+                          wraps=cl._parse_kraken_data_uncached) as parse, \
+             patch.object(hub_mod, "gather_alert_panel",
+                          wraps=hub_mod.gather_alert_panel) as gather:
+            hub.tick()
+        aggregate = [c for c in parse.call_args_list
+                     if c.args[1] in (None, "All Samples")]
+        assert len(aggregate) == 1, len(aggregate)
+        assert gather.call_count == 1
+        assert [c.name for c in hub.snapshot().alerts.cards] == [
+            "Francisella tularensis"]
+
+    def test_a_quiet_tick_builds_no_panel(self, tree, monkeypatch):
+        from nanometa_live.api import hub as hub_mod
+        from nanometa_live.app.tabs import dashboard_helpers
+        from nanometa_live.app.utils import organisms_memo
+        from nanometa_live.viewmodels import verdict
+        hub, _, _ = _hub(tree)
+        hub.tick()
+        held = hub.snapshot().alerts
+        assert held.cards
+        called = []
+
+        def record(name):
+            def fn(*_a, **_kw):
+                called.append(name)
+                raise AssertionError(f"{name} called on a quiet tick")
+            return fn
+
+        monkeypatch.setattr(hub_mod, "gather_alert_panel",
+                            record("gather_alert_panel"))
+        monkeypatch.setattr(organisms_memo, "get_per_sample_organisms_cached",
+                            record("organisms memo"))
+        monkeypatch.setattr(dashboard_helpers, "_load_validation_lookup",
+                            record("validation lookup"))
+        monkeypatch.setattr(verdict, "resolve_samples",
+                            record("sample listing"))
+        monkeypatch.setattr(verdict, "load_kraken_data",
+                            record("load_kraken_data"))
+        assert hub.tick() == []
+        assert called == []
+        assert hub.snapshot().alerts is held
+
+    def test_alert_change_alone_publishes_verdict_changed(self, tree):
+        # The verdict view is equal, a card's read count moved: one
+        # verdict.changed event.
+        from dataclasses import replace
+        from nanometa_live.api import hub as hub_mod
+        hub, _, session = _hub(tree)
+        hub.tick()
+        before = hub.snapshot()
+        card = before.alerts.cards[0]
+        moved = replace(before.alerts,
+                        cards=(replace(card, reads=card.reads + 1),))
+        result = hub_mod.server_verdict(
+            {"main_dir": str(tree)}, {}, dir_seen=True)
+        with patch.object(hub_mod, "server_verdict",
+                          lambda *a, **kw: result), \
+             patch.object(hub_mod, "gather_alert_panel",
+                          lambda *a, **kw: moved):
+            # A configuration change moves the verdict's recompute key
+            # without changing the tree.
+            session.set_config({"main_dir": str(tree), "note": "x"})
+            events = hub.tick()
+        after = hub.snapshot()
+        assert after.verdict == before.verdict
+        assert _types(events).count("verdict.changed") == 1
+        assert after.alerts.cards[0].reads == card.reads + 1
+
+    def test_an_unchanged_panel_and_verdict_publish_nothing(self, tree):
+        hub, _, session = _hub(tree)
+        hub.tick()
+        session.set_config({"main_dir": str(tree), "note": "x"})
+        assert "verdict.changed" not in _types(hub.tick())
+
+    def test_a_panel_failure_is_logged_once_and_retried(self, tree, caplog):
+        # A failed panel is not recorded under the verdict's key, so the
+        # next tick builds it again; the hub logs a given message once and
+        # the recovery once, and gather_alert_panel's own message stays at
+        # DEBUG on this path.
+        import logging
+        from nanometa_live.viewmodels import alerts
+        hub, _, _ = _hub(tree)
+        caplog.set_level(logging.DEBUG)
+
+        def broken(*_a, **_kw):
+            raise RuntimeError("memo unavailable")
+
+        with patch.object(alerts, "_attribution_for_hits", broken):
+            for _ in range(3):
+                hub.tick()
+            assert "memo unavailable" in hub.snapshot().alerts.error
+        warnings = [r for r in caplog.records if r.levelno >= logging.WARNING
+                    and "memo unavailable" in r.getMessage()]
+        assert len(warnings) == 1
+        assert warnings[0].name == "nanometa_live.api.hub"
+        hub.tick()
+        assert hub.snapshot().alerts.error is None
+        assert [c.name for c in hub.snapshot().alerts.cards] == [
+            "Francisella tularensis"]
+        recovered = [r for r in caplog.records
+                     if r.name == "nanometa_live.api.hub"
+                     and "alert panel recovered" in r.getMessage()]
+        assert len(recovered) == 1
+
+    def test_a_raising_verdict_holds_an_empty_panel_with_its_message(
+            self, tree):
+        from nanometa_live.api import hub as hub_mod
+        hub, _, _ = _hub(tree)
+        with patch.object(hub_mod, "server_verdict",
+                          side_effect=ValueError("bad column")):
+            hub.tick()
+        snap = hub.snapshot()
+        assert snap.alerts.cards == ()
+        assert snap.alerts.error == snap.verdict.subtitle
+        assert "bad column" in snap.alerts.error

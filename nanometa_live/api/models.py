@@ -11,6 +11,8 @@ from typing import List, Literal, Optional
 from pydantic import BaseModel, ConfigDict
 
 from nanometa_live.core.utils.attribution import _attribution_phrase
+from nanometa_live.viewmodels.alerts import (
+    AlertCard, AlertPanel, AlertSample, Tier)
 from nanometa_live.viewmodels.run import HeaderColor, HeaderStatus, RunStateView
 from nanometa_live.viewmodels.verdict import (
     VERDICT_TONE, Tone, VerdictResult, VerdictState)
@@ -130,3 +132,112 @@ class VerdictResponse(BaseModel):
 class SamplesResponse(BaseModel):
     epoch: int
     samples: list[SampleView]
+
+
+#: Sample rows an alert card carries inline; the rest are fetched from
+#: ``GET /alerts/{taxid}/samples`` when the card is opened.
+ALERT_CARD_SAMPLES_INLINE = 5
+
+
+class AlertSampleView(BaseModel):
+    sample: str
+    reads: int
+    abundance: float
+    is_negative_control: bool
+
+    @classmethod
+    def from_sample(cls, s: AlertSample) -> "AlertSampleView":
+        return cls(sample=s.sample, reads=s.reads, abundance=s.abundance,
+                   is_negative_control=s.is_negative_control)
+
+
+class AlertValidationView(BaseModel):
+    """A card's validation summary; further summary keys pass through."""
+    model_config = ConfigDict(extra="allow")
+
+    status: str
+    identity: float
+    method: str
+    n_validated: int
+    n_samples: int
+
+
+class AlertCardView(BaseModel):
+    """One alert card.
+
+    ``samples`` holds the first ``ALERT_CARD_SAMPLES_INLINE`` rows in the
+    attribution order (reads, descending); ``sample_count`` counts all of
+    them. ``attribution_taxid`` is the key of ``GET /alerts/{taxid}/samples``
+    and is null when the card has no samples or shares its key with an
+    earlier card.
+    """
+    tier: Tier
+    name: str
+    common_name: str
+    taxid: Optional[int]
+    reads: int
+    abundance_pct: float
+    confidence: Optional[str]
+    recommendation: Optional[str]
+    samples: List[AlertSampleView]
+    sample_count: int
+    attribution_taxid: Optional[int]
+    validation: Optional[AlertValidationView]
+    ambiguous_with: List[str]
+
+    @classmethod
+    def from_card(cls, c: AlertCard) -> "AlertCardView":
+        return cls(
+            tier=c.tier, name=c.name, common_name=c.common_name,
+            taxid=c.taxid, reads=c.reads, abundance_pct=c.abundance_pct,
+            confidence=c.confidence, recommendation=c.recommendation,
+            samples=[AlertSampleView.from_sample(s)
+                     for s in c.samples[:ALERT_CARD_SAMPLES_INLINE]],
+            sample_count=len(c.samples),
+            attribution_taxid=c.attribution_taxid,
+            validation=(AlertValidationView.model_validate(c.validation)
+                        if c.validation is not None else None),
+            ambiguous_with=list(c.ambiguous_with),
+        )
+
+
+class AlertPanelView(BaseModel):
+    """The cards shown and the counts of every hit, shown or not.
+
+    ``overflow_count`` hits have no card (the display cap);
+    ``overflow_names`` names the first three of them. ``error`` is set when
+    the panel could not be built in full.
+    """
+    cards: List[AlertCardView]
+    total: int
+    critical_count: int
+    high_count: int
+    watched_count: int
+    overflow_count: int
+    overflow_names: List[str]
+    error: Optional[str]
+
+    @classmethod
+    def from_panel(cls, panel: AlertPanel) -> "AlertPanelView":
+        return cls(
+            cards=[AlertCardView.from_card(c) for c in panel.cards],
+            total=panel.total,
+            critical_count=panel.critical_count,
+            high_count=panel.high_count,
+            watched_count=panel.watched_count,
+            overflow_count=panel.overflow_count,
+            overflow_names=list(panel.overflow_names),
+            error=panel.error,
+        )
+
+
+class AlertsResponse(BaseModel):
+    epoch: int
+    results_dir: str
+    panel: AlertPanelView
+
+
+class AlertSamplesResponse(BaseModel):
+    epoch: int
+    taxid: int
+    samples: List[AlertSampleView]

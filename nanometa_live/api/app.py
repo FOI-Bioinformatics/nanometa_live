@@ -4,7 +4,7 @@ import datetime
 import logging
 import math
 
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import ValidationError
 
@@ -12,6 +12,10 @@ import nanometa_live
 from nanometa_live.api.events import event_stream
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.models import (
+    AlertPanelView,
+    AlertSamplesResponse,
+    AlertSampleView,
+    AlertsResponse,
     Health,
     RunStatus,
     HeaderStatusView,
@@ -84,6 +88,37 @@ def _lenient_run_status(status: dict) -> RunStatus:
             {k: v for k, v in data.items() if k not in bad})
 
 
+def _add_alert_routes(router: APIRouter, hub: StateHub) -> None:
+    """GET /alerts and GET /alerts/{taxid}/samples."""
+
+    @router.get("/alerts", response_model=AlertsResponse)
+    def alerts() -> AlertsResponse:
+        """The alert panel held beside the verdict, of the same epoch.
+
+        A failure to build it is reported in ``panel.error``, not as an
+        HTTP error.
+        """
+        snap = hub.snapshot()
+        return AlertsResponse(
+            epoch=snap.epoch, results_dir=snap.results_dir,
+            panel=AlertPanelView.from_panel(snap.alerts))
+
+    @router.get("/alerts/{taxid}/samples", response_model=AlertSamplesResponse,
+                responses={404: {"description": "No shown card has this "
+                                                "attribution_taxid"}})
+    def alert_samples(taxid: int) -> AlertSamplesResponse:
+        """Every sample row of the shown card whose attribution_taxid is taxid."""
+        snap = hub.snapshot()
+        card = next((c for c in snap.alerts.cards
+                     if c.attribution_taxid == taxid), None)
+        if card is None:
+            raise HTTPException(status_code=404,
+                                detail=f"No alert card for taxid {taxid}")
+        return AlertSamplesResponse(
+            epoch=snap.epoch, taxid=taxid,
+            samples=[AlertSampleView.from_sample(s) for s in card.samples])
+
+
 def create_api(backend_manager, session: ActiveSession, hub: StateHub,
                *, lifespan=None) -> FastAPI:
     app = FastAPI(title="Nanometa Live", version=nanometa_live.__version__,
@@ -119,6 +154,8 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
     def samples() -> SamplesResponse:
         snap = hub.snapshot()
         return SamplesResponse(epoch=snap.epoch, samples=snap.samples)
+
+    _add_alert_routes(router, hub)
 
     @router.get("/events", response_class=EventSourceResponse)
     async def events(request: Request):
