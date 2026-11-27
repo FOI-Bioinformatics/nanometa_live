@@ -2,7 +2,7 @@
   "components": {
     "schemas": {
       "AlertCardView": {
-        "description": "One alert card.\n\n``samples`` holds the first ``ALERT_CARD_SAMPLES_INLINE`` rows in the\nattribution order (reads, descending); ``sample_count`` counts all of\nthem. ``attribution_taxid`` is the key of ``GET /alerts/{taxid}/samples``\nand is null when the card has no samples or shares its key with an\nearlier card.",
+        "description": "One alert card.\n\n``samples`` holds the first ``ALERT_CARD_SAMPLES_INLINE`` rows in the\nattribution order (reads, descending); ``sample_count`` counts all of\nthem. ``attribution_taxid`` is the key of ``GET /alerts/{taxid}/samples``\nand is null when the card has no samples or shares its key with an\nearlier card. ``validation`` is null when the card shows no validation\nbadge: validation never ran, or its status has none (\"no_data\").",
         "properties": {
           "abundance_pct": {
             "title": "Abundance Pct",
@@ -238,11 +238,19 @@
       },
       "AlertValidationView": {
         "additionalProperties": true,
-        "description": "A card's validation summary; further summary keys pass through.",
+        "description": "A card's validation summary; further summary keys pass through.\n\n``label`` is the badge text and ``detail`` its explanation line, worded\nby ``validation_badge_text`` as the Dash card's badge words them (every\ntier shows the identity).",
         "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
           "identity": {
             "title": "Identity",
             "type": "number"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
           },
           "method": {
             "title": "Method",
@@ -266,7 +274,9 @@
           "identity",
           "method",
           "n_validated",
-          "n_samples"
+          "n_samples",
+          "label",
+          "detail"
         ],
         "title": "AlertValidationView",
         "type": "object"

@@ -87,6 +87,83 @@ class AlertPanel:
         return self.critical_count + self.high_count + self.watched_count
 
 
+@dataclass(frozen=True)
+class ValidationBadgeText:
+    """What a card's validation badge says: its label and its detail line."""
+    label: str
+    detail: str
+
+
+# Validation status -> (badge label, first detail line). "validated" is the
+# alias ValidationStatus.status_display produces for "confirmed".
+_VALIDATION_BADGE_WORDS: Dict[str, Tuple[str, str]] = {
+    "confirmed": ("Validated",
+                  "Sequences confirmed by reference-genome comparison"),
+    "validated": ("Validated",
+                  "Sequences confirmed by reference-genome comparison"),
+    "partial": ("Partial", "Some samples confirmed; review per-sample detail"),
+    "uncertain": ("Partial",
+                  "Mixed validation outcome; review per-sample detail"),
+    "low": ("Not validated", "Below validation threshold; treat with caution"),
+    "failed": ("Validation failed",
+               "Validation pipeline error; check pipeline logs"),
+    "pending": ("Pending", (
+        "Validation has run for other detections in this run, but this one "
+        "has not been confirmed yet. Click Validate on the Organisms tab to "
+        "add it.")),
+}
+
+#: Statuses whose label may name the average identity.
+_IDENTITY_STATUSES = ("confirmed", "validated", "partial", "uncertain")
+
+
+def validation_badge_text(validation: Optional[Mapping[str, Any]], *,
+                          show_identity: bool = True
+                          ) -> Optional[ValidationBadgeText]:
+    """The words of a card's validation badge, or None when it has none.
+
+    ``validation`` is a summary from ``_summarise_validation_for_taxid`` (or
+    the "pending" summary of ``_validation``). None, an empty summary and a
+    status without a badge ("no_data", anything unknown) give None. The
+    label names the identity for a confirmed or partial result when
+    ``show_identity`` is set and an identity was measured, and the number of
+    samples that reached the status shown when not all did; the detail line
+    joins the status's explanation, the count of samples with validation
+    results and the method with " . ".
+    """
+    if not validation:
+        return None
+    status = validation.get("status", "no_data")
+    words = _VALIDATION_BADGE_WORDS.get(status)
+    if words is None:
+        return None
+    label, explanation = words
+    if show_identity and status in _IDENTITY_STATUSES:
+        identity = validation.get("identity") or 0.0
+        if identity > 0:
+            # Named: "Validated 97%" read as 97% of reads validated.
+            label = f"{label} \u00b7 {identity:.0f}% identity"
+    n_best, n_samples = validation.get("n_best"), validation.get("n_samples")
+    if n_best and n_samples and n_best < n_samples:
+        label = f"{label} (in {n_best} of {n_samples} samples)"
+
+    n_validated = validation.get("n_validated", 0)
+    n_samples = validation.get("n_samples", 0)
+    method = validation.get("method", "")
+    lines = [explanation]
+    if n_samples > 0:
+        if n_validated == n_samples:
+            lines.append(
+                f"{n_validated}/{n_samples} samples have validation results")
+        else:
+            lines.append(f"{n_validated} of {n_samples} samples have "
+                         f"validation results")
+    if method:
+        lines.append(f"Method: {method}")
+    return ValidationBadgeText(label=label,
+                               detail=" . ".join(s for s in lines if s))
+
+
 EMPTY_ALERT_PANEL = AlertPanel(
     cards=(), critical_count=0, high_count=0, watched_count=0,
     overflow_count=0, overflow_names=())

@@ -29,7 +29,9 @@
         "taxid": 100001,
         "tier": "critical",
         "validation": {
+          "detail": "Sequences confirmed by reference-genome comparison . 1 of 2 samples have validation results . Method: blast",
           "identity": 96.4,
+          "label": "Validated \u00b7 96% identity (in 1 of 2 samples)",
           "method": "blast",
           "n_best": 1,
           "n_samples": 2,

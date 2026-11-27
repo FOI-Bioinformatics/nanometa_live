@@ -50,67 +50,19 @@ THREAT_LEVELS = {
 }
 
 
-# Validation status -> badge appearance.
-# Used by the three pathogen-alert components to show whether the
-# detection has been confirmed by the BLAST/minimap2 validation
-# subworkflow (run inside nanometanf with -resume on the dashboard's
-# Validate flow). Tokens align with the WCAG-AA palette tightened on
+# Validation status -> badge appearance. The words (label and detail line)
+# are decided by ``viewmodels.alerts.validation_badge_text``, which the HTTP
+# API sends as well. Tokens align with the WCAG-AA palette tightened on
 # 2026-04-29 (#155724 dark green, #664d03 dark amber, #721c24 dark red,
 # #6c757d slate-grey for the pending state).
 _VALIDATION_BADGE_STYLES = {
-    "confirmed": {
-        "label": "Validated",
-        "icon": "bi-shield-check",
-        "bg":   "#d4edda",
-        "fg":   "#155724",
-        "tooltip": "Sequences confirmed by reference-genome comparison",
-    },
-    "validated": {  # alias produced by ValidationStatus.status_display
-        "label": "Validated",
-        "icon": "bi-shield-check",
-        "bg":   "#d4edda",
-        "fg":   "#155724",
-        "tooltip": "Sequences confirmed by reference-genome comparison",
-    },
-    "partial": {
-        "label": "Partial",
-        "icon": "bi-shield-exclamation",
-        "bg":   "#fff3cd",
-        "fg":   "#664d03",
-        "tooltip": "Some samples confirmed; review per-sample detail",
-    },
-    "uncertain": {
-        "label": "Partial",
-        "icon": "bi-shield-exclamation",
-        "bg":   "#fff3cd",
-        "fg":   "#664d03",
-        "tooltip": "Mixed validation outcome; review per-sample detail",
-    },
-    "low": {
-        "label": "Not validated",
-        "icon": "bi-shield-x",
-        "bg":   "#f8d7da",
-        "fg":   "#721c24",
-        "tooltip": "Below validation threshold; treat with caution",
-    },
-    "failed": {
-        "label": "Validation failed",
-        "icon": "bi-shield-slash",
-        "bg":   "#f8d7da",
-        "fg":   "#721c24",
-        "tooltip": "Validation pipeline error; check pipeline logs",
-    },
-    "pending": {
-        "label": "Pending",
-        "icon": "bi-hourglass-split",
-        "bg":   "#e9ecef",
-        "fg":   "#495057",
-        "tooltip": (
-            "Validation has run for other detections in this run, but "
-            "this one has not been confirmed yet. Click Validate on the "
-            "Organisms tab to add it."
-        ),
-    },
+    "confirmed": {"icon": "bi-shield-check", "bg": "#d4edda", "fg": "#155724"},
+    "validated": {"icon": "bi-shield-check", "bg": "#d4edda", "fg": "#155724"},
+    "partial": {"icon": "bi-shield-exclamation", "bg": "#fff3cd", "fg": "#664d03"},
+    "uncertain": {"icon": "bi-shield-exclamation", "bg": "#fff3cd", "fg": "#664d03"},
+    "low": {"icon": "bi-shield-x", "bg": "#f8d7da", "fg": "#721c24"},
+    "failed": {"icon": "bi-shield-slash", "bg": "#f8d7da", "fg": "#721c24"},
+    "pending": {"icon": "bi-hourglass-split", "bg": "#e9ecef", "fg": "#495057"},
 }
 
 
@@ -146,38 +98,14 @@ def _validation_badge(
     Returns:
         html.Span containing an icon + status label, or an empty span.
     """
-    if not validation:
+    # Imported here: viewmodels.alerts imports app.utils, whose package
+    # import reaches this module through app.components.
+    from nanometa_live.viewmodels.alerts import validation_badge_text
+    words = validation_badge_text(validation, show_identity=show_identity)
+    if words is None:
         return html.Span()
-
-    status = validation.get("status", "no_data")
-    style = _VALIDATION_BADGE_STYLES.get(status)
-    if style is None:
-        return html.Span()
-
-    label = style["label"]
-    if show_identity and status in ("confirmed", "validated", "partial", "uncertain"):
-        identity = validation.get("identity") or 0.0
-        if identity > 0:
-            # Named: "Validated 97%" read as 97% of reads validated.
-            label = f"{label} \u00b7 {identity:.0f}% identity"
-    n_best, n_samples = validation.get("n_best"), validation.get("n_samples")
-    if n_best and n_samples and n_best < n_samples:
-        label = f"{label} (in {n_best} of {n_samples} samples)"
-
-    n_validated = validation.get("n_validated", 0)
-    n_samples = validation.get("n_samples", 0)
-    method = validation.get("method", "")
-    detail_lines = [style.get("tooltip", "")]
-    if n_samples > 0:
-        if n_validated == n_samples:
-            detail_lines.append(f"{n_validated}/{n_samples} samples have validation results")
-        else:
-            detail_lines.append(
-                f"{n_validated} of {n_samples} samples have validation results"
-            )
-    if method:
-        detail_lines.append(f"Method: {method}")
-    tooltip_text = " . ".join(s for s in detail_lines if s)
+    style = _VALIDATION_BADGE_STYLES[validation["status"]]
+    label, tooltip_text = words.label, words.detail
 
     span_id = badge_id or f"validation-badge-{abs(hash(tooltip_text)) & 0xffff:x}"
     span = html.Span(

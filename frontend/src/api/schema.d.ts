@@ -181,7 +181,8 @@ export interface components {
          *     attribution order (reads, descending); ``sample_count`` counts all of
          *     them. ``attribution_taxid`` is the key of ``GET /alerts/{taxid}/samples``
          *     and is null when the card has no samples or shares its key with an
-         *     earlier card.
+         *     earlier card. ``validation`` is null when the card shows no validation
+         *     badge: validation never ran, or its status has none ("no_data").
          */
         AlertCardView: {
             /** Abundance Pct */
@@ -262,10 +263,18 @@ export interface components {
         /**
          * AlertValidationView
          * @description A card's validation summary; further summary keys pass through.
+         *
+         *     ``label`` is the badge text and ``detail`` its explanation line, worded
+         *     by ``validation_badge_text`` as the Dash card's badge words them (every
+         *     tier shows the identity).
          */
         AlertValidationView: {
+            /** Detail */
+            detail: string;
             /** Identity */
             identity: number;
+            /** Label */
+            label: string;
             /** Method */
             method: string;
             /** N Samples */

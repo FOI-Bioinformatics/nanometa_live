@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict
 
 from nanometa_live.core.utils.attribution import _attribution_phrase
 from nanometa_live.viewmodels.alerts import (
-    AlertCard, AlertPanel, AlertSample, Tier)
+    AlertCard, AlertPanel, AlertSample, Tier, validation_badge_text)
 from nanometa_live.viewmodels.readiness import (
     ReadinessLevel, ReadinessSnapshot, readiness_badge)
 from nanometa_live.viewmodels.run import HeaderColor, HeaderStatus, RunStateView
@@ -155,7 +155,12 @@ class AlertSampleView(BaseModel):
 
 
 class AlertValidationView(BaseModel):
-    """A card's validation summary; further summary keys pass through."""
+    """A card's validation summary; further summary keys pass through.
+
+    ``label`` is the badge text and ``detail`` its explanation line, worded
+    by ``validation_badge_text`` as the Dash card's badge words them (every
+    tier shows the identity).
+    """
     model_config = ConfigDict(extra="allow")
 
     status: str
@@ -163,6 +168,18 @@ class AlertValidationView(BaseModel):
     method: str
     n_validated: int
     n_samples: int
+    label: str
+    detail: str
+
+    @classmethod
+    def from_summary(cls, summary: Optional[dict]
+                     ) -> Optional["AlertValidationView"]:
+        """None when the summary gives no badge (None, "no_data", unknown)."""
+        words = validation_badge_text(summary, show_identity=True)
+        if words is None:
+            return None
+        return cls.model_validate(
+            {**summary, "label": words.label, "detail": words.detail})
 
 
 class AlertCardView(BaseModel):
@@ -172,7 +189,8 @@ class AlertCardView(BaseModel):
     attribution order (reads, descending); ``sample_count`` counts all of
     them. ``attribution_taxid`` is the key of ``GET /alerts/{taxid}/samples``
     and is null when the card has no samples or shares its key with an
-    earlier card.
+    earlier card. ``validation`` is null when the card shows no validation
+    badge: validation never ran, or its status has none ("no_data").
     """
     tier: Tier
     name: str
@@ -198,8 +216,7 @@ class AlertCardView(BaseModel):
                      for s in c.samples[:ALERT_CARD_SAMPLES_INLINE]],
             sample_count=len(c.samples),
             attribution_taxid=c.attribution_taxid,
-            validation=(AlertValidationView.model_validate(c.validation)
-                        if c.validation is not None else None),
+            validation=AlertValidationView.from_summary(c.validation),
             ambiguous_with=list(c.ambiguous_with),
         )
 

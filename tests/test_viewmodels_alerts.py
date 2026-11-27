@@ -510,3 +510,106 @@ def test_a_hidden_hit_without_a_name_is_listed_as_unnamed():
     hits[30]["name"] = None
     panel = build_alert_panel(hits, {}, None)
     assert panel.overflow_names == ("?",)
+
+
+# --------------------------------------------------------------------------- #
+# The validation badge's words (validation_badge_text)
+# --------------------------------------------------------------------------- #
+
+_CONFIRMED = "Sequences confirmed by reference-genome comparison"
+_PENDING = ("Validation has run for other detections in this run, but this "
+            "one has not been confirmed yet. Click Validate on the Organisms "
+            "tab to add it.")
+
+# (summary, show_identity, label, detail): the words the Dash badge showed
+# before the wording moved out of the component, written out as literals.
+_BADGE_GOLDEN = [
+    ({"status": "confirmed", "identity": 97.2, "method": "blast",
+      "n_validated": 2, "n_samples": 3, "n_best": 2}, True,
+     "Validated · 97% identity (in 2 of 3 samples)",
+     f"{_CONFIRMED} . 2 of 3 samples have validation results . Method: blast"),
+    ({"status": "confirmed", "identity": 97.2, "method": "blast",
+      "n_validated": 2, "n_samples": 3, "n_best": 2}, False,
+     "Validated (in 2 of 3 samples)",
+     f"{_CONFIRMED} . 2 of 3 samples have validation results . Method: blast"),
+    ({"status": "confirmed", "identity": 96.4, "method": "blast",
+      "n_validated": 1, "n_samples": 1, "n_best": 1}, True,
+     "Validated · 96% identity",
+     f"{_CONFIRMED} . 1/1 samples have validation results . Method: blast"),
+    ({"status": "validated", "identity": 0.0, "method": "",
+      "n_validated": 0, "n_samples": 0}, True,
+     "Validated", _CONFIRMED),
+    ({"status": "partial", "identity": 88.6, "method": "minimap2",
+      "n_validated": 1, "n_samples": 2}, True,
+     "Partial · 89% identity",
+     "Some samples confirmed; review per-sample detail . 1 of 2 samples "
+     "have validation results . Method: minimap2"),
+    ({"status": "uncertain", "identity": 91.0, "method": "blast",
+      "n_validated": 2, "n_samples": 2, "n_best": 1}, True,
+     "Partial · 91% identity (in 1 of 2 samples)",
+     "Mixed validation outcome; review per-sample detail . 2/2 samples "
+     "have validation results . Method: blast"),
+    ({"status": "low", "identity": 50.0, "method": "blast",
+      "n_validated": 2, "n_samples": 2, "n_best": 1}, True,
+     "Not validated (in 1 of 2 samples)",
+     "Below validation threshold; treat with caution . 2/2 samples have "
+     "validation results . Method: blast"),
+    ({"status": "failed", "identity": 0.0, "method": "blast",
+      "n_validated": 1, "n_samples": 1, "n_best": 1}, True,
+     "Validation failed",
+     "Validation pipeline error; check pipeline logs . 1/1 samples have "
+     "validation results . Method: blast"),
+    ({"status": "pending", "identity": 0.0, "method": "",
+      "n_validated": 0, "n_samples": 2}, True,
+     "Pending",
+     f"{_PENDING} . 0 of 2 samples have validation results"),
+]
+
+
+@pytest.mark.parametrize("summary,show_identity,label,detail", _BADGE_GOLDEN)
+def test_badge_words_for_each_status(summary, show_identity, label, detail):
+    from nanometa_live.viewmodels.alerts import validation_badge_text
+    words = validation_badge_text(summary, show_identity=show_identity)
+    assert (words.label, words.detail) == (label, detail)
+
+
+@pytest.mark.parametrize("summary", [None, {}, {"status": "no_data"},
+                                     {"identity": 97.0}, {"status": "odd"}])
+def test_no_badge_words_without_a_known_status(summary):
+    from nanometa_live.viewmodels.alerts import validation_badge_text
+    assert validation_badge_text(summary) is None
+
+
+def _span_text(node):
+    children = getattr(node, "children", None)
+    if children is None:
+        return ""
+    if isinstance(children, str):
+        return children
+    return "".join(c if isinstance(c, str) else _span_text(c)
+                   for c in children)
+
+
+@pytest.mark.parametrize("summary,show_identity,label,detail", _BADGE_GOLDEN)
+def test_the_dash_badge_shows_the_same_words(summary, show_identity, label,
+                                             detail):
+    from nanometa_live.app.components.pathogen_alert import _validation_badge
+    badge = _validation_badge(summary, show_identity=show_identity)
+    assert _span_text(badge) == label
+    assert badge.title == detail
+
+
+@pytest.mark.parametrize("summary", [None, {}, {"status": "no_data"}])
+def test_the_dash_badge_is_empty_without_a_known_status(summary):
+    from nanometa_live.app.components.pathogen_alert import _validation_badge
+    badge = _validation_badge(summary)
+    assert getattr(badge, "children", None) is None
+    assert getattr(badge, "title", None) is None
+
+
+def test_every_worded_status_has_a_dash_appearance():
+    from nanometa_live.app.components.pathogen_alert import (
+        _VALIDATION_BADGE_STYLES,
+    )
+    from nanometa_live.viewmodels.alerts import _VALIDATION_BADGE_WORDS
+    assert set(_VALIDATION_BADGE_STYLES) == set(_VALIDATION_BADGE_WORDS)

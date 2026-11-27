@@ -328,3 +328,52 @@ def test_a_returned_unreadable_verdict_gives_a_panel_with_its_message(
     assert verdict["verdict"]["state"] == "RESULTS_UNREADABLE"
     assert panel["cards"] == [] and panel["total"] == 0
     assert panel["error"] == verdict["verdict"]["subtitle"]
+
+
+# --------------------------------------------------------------------------- #
+# The validation badge's words travel with the card
+# --------------------------------------------------------------------------- #
+
+def _card_with(validation):
+    from nanometa_live.viewmodels.alerts import AlertCard
+    return AlertCard(
+        tier="critical", name="Francisella tularensis", common_name="",
+        taxid=263, reads=500, abundance_pct=50.0, confidence="HIGH",
+        recommendation="Contact your safety officer immediately",
+        samples=(), attribution_taxid=None, validation=validation,
+        ambiguous_with=())
+
+
+@pytest.mark.parametrize("tier", ["critical", "high", "watched"])
+def test_a_card_carries_the_badge_words_the_dash_card_shows(tier):
+    from dataclasses import replace
+
+    from nanometa_live.api.models import AlertPanelView
+    from nanometa_live.app.components.pathogen_alert import _validation_badge
+    from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL
+    summary = {"status": "confirmed", "identity": 97.2, "method": "blast",
+               "n_validated": 2, "n_samples": 3, "n_best": 2}
+    card = replace(_card_with(summary), tier=tier)
+    view = AlertPanelView.from_panel(replace(EMPTY_ALERT_PANEL, cards=(card,),
+                                             critical_count=1))
+    validation = view.cards[0].validation
+    # Every tier's Dash card calls _validation_badge with show_identity left
+    # at its default, so each tier shows the same words.
+    badge = _validation_badge(summary)
+    assert validation.label == badge.children[1]
+    assert validation.label == "Validated · 97% identity (in 2 of 3 samples)"
+    assert validation.detail == badge.title
+    assert validation.status == "confirmed" and validation.n_best == 2
+
+
+def test_a_summary_without_a_badge_is_sent_as_no_validation():
+    from dataclasses import replace
+
+    from nanometa_live.api.models import AlertPanelView
+    from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL
+    cards = (_card_with({"status": "no_data", "identity": 0.0, "method": "",
+                         "n_validated": 0, "n_samples": 1}),
+             _card_with(None))
+    view = AlertPanelView.from_panel(replace(EMPTY_ALERT_PANEL, cards=cards,
+                                             critical_count=2))
+    assert [c.validation for c in view.cards] == [None, None]

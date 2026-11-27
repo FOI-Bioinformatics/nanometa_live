@@ -374,6 +374,16 @@ cap hid. Each card carries its first five sample rows in `samples` and the
 number of all of them in `sample_count`; a client that shows the rest
 fetches `/alerts/{attribution_taxid}/samples`. `attribution_taxid` is null
 for a card without samples and for a second card on the same database node.
+A card's `validation` is the cross-sample validation summary (`status`,
+`identity`, `method`, `n_validated`, `n_samples`, and further summary keys
+such as `n_best`) with the badge's words: `label`, the badge text (for
+example "Validated · 97% identity (in 2 of 3 samples)"), and `detail`, its
+explanation line ("... . 2 of 3 samples have validation results . Method:
+blast"). Both are worded by `viewmodels.alerts.validation_badge_text`, the
+function the Dash card's badge uses, and are shown as sent. `validation` is
+null when the card shows no badge: validation never ran, or the summary's
+status has no badge (`no_data`). A validation status that has run for other
+taxids only is sent as `pending`.
 A panel that could not be built in full is answered with HTTP 200 and
 `panel.error` set; when the verdict itself is RESULTS UNREADABLE (whether
 the loader's failure was returned or raised), the panel has no cards and
