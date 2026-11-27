@@ -8,8 +8,8 @@ stream). One headless Chromium is launched per test process; every test
 gets its own browser context at 1366 by 768. Every server, context and page
 is closed in teardown, also when the test fails.
 
-The tests are marked ``e2e`` and skipped unless ``NANOMETA_E2E=1`` is set,
-Playwright imports and the interface is built (``tests/conftest.py``).
+The tests are marked ``e2e`` and skipped unless ``NANOMETA_E2E=1`` is set; with it set, a missing
+Playwright, build, Chromium or axe-core fails (``tests/e2e_gate.py``).
 Under pytest-xdist each worker process starts its own browser and its own
 servers on free ports, and the state the hub reads (loader caches, the
 watchlist singleton, the active session) is per process, so the tests are
@@ -367,7 +367,12 @@ def browser():
     from playwright.sync_api import sync_playwright
     playwright = sync_playwright().start()
     try:
-        chromium = playwright.chromium.launch(headless=True)
+        try:
+            chromium = playwright.chromium.launch(headless=True)
+        except Exception as exc:
+            pytest.fail("Chromium could not be launched: run "
+                        "python -m playwright install chromium "
+                        f"({str(exc).splitlines()[0] if str(exc) else exc!r})")
         try:
             yield chromium
         finally:
@@ -424,7 +429,7 @@ def external_requests(page, live_server):
 @pytest.fixture(scope="session")
 def _axe_source() -> str:
     if not AXE_JS.is_file():
-        pytest.skip(f"axe-core is not installed: {AXE_JS} "
+        pytest.fail(f"axe-core is not installed: {AXE_JS} "
                     "(npm --prefix frontend ci --ignore-scripts)")
     return AXE_JS.read_text(encoding="utf-8")
 

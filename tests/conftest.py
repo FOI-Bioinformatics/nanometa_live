@@ -55,33 +55,38 @@ def pytest_configure(config):
     )
 
 
-def _e2e_missing() -> Optional[str]:
-    """Why the browser tests cannot run here, or None when they can."""
-    if os.environ.get("NANOMETA_E2E") != "1":
-        return "set NANOMETA_E2E=1 to run the browser tests"
-    try:
-        import playwright.sync_api  # noqa: F401
-    except ImportError:
-        return ("playwright does not import: pip install 'nanometa_live[e2e]' "
-                "and run python -m playwright install chromium")
-    from nanometa_live.web import BUILD_COMMAND, frontend_built
-    if not frontend_built():
-        return f"the interface is not built: {BUILD_COMMAND}"
-    return None
+def _e2e_decision():
+    """(action, reason) from tests/e2e_gate.py for this environment."""
+    from tests.e2e_gate import e2e_gate
+    importable = False
+    built = False
+    if os.environ.get("NANOMETA_E2E") == "1":
+        try:
+            import playwright.sync_api  # noqa: F401
+            importable = True
+        except ImportError:
+            pass
+        from nanometa_live.web import frontend_built
+        built = frontend_built()
+    return e2e_gate(os.environ.get("NANOMETA_E2E"),
+                    playwright_importable=importable, built=built)
 
 
 def pytest_collection_modifyitems(config, items):
-    """Skip tests marked ``e2e`` unless NANOMETA_E2E=1, playwright and a build.
+    """Decide the fate of tests marked ``e2e`` (see tests/e2e_gate.py).
 
-    The reason names the first of the three that is missing. Nothing is
-    imported when no collected test carries the marker.
+    Without NANOMETA_E2E=1 they skip; with it, a missing playwright or build
+    fails the session instead of skipping every test. Nothing is imported
+    when no collected test carries the marker.
     """
     e2e = [item for item in items if item.get_closest_marker("e2e")]
     if not e2e:
         return
-    reason = _e2e_missing()
-    if reason is None:
+    action, reason = _e2e_decision()
+    if action == "run":
         return
+    if action == "fail":
+        raise pytest.UsageError(reason)
     skip = pytest.mark.skip(reason=reason)
     for item in e2e:
         item.add_marker(skip)

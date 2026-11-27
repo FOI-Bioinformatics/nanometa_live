@@ -53,14 +53,27 @@ jobs:
           python -m build
           python -m twine check dist/*
 
-      - name: The wheel holds exactly the current frontend build
+      - name: Select the built wheel and sdist
+        # Exactly one of each, so the next step inspects the files uploaded.
+        run: |
+          set -eu
+          set -- dist/*.whl
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then echo "expected exactly one wheel in dist/, found: $*"; exit 1; fi
+          echo "NANOMETA_WHEEL=${PWD}/$1" >> "$GITHUB_ENV"
+          set -- dist/*.tar.gz
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then echo "expected exactly one sdist in dist/, found: $*"; exit 1; fi
+          echo "NANOMETA_SDIST=${PWD}/$1" >> "$GITHUB_ENV"
+
+      - name: The wheel and sdist hold exactly the current frontend build
         run: |
           pip install -e ".[dev]"
           NANOMETA_REQUIRE_FRONTEND=1 pytest tests/test_wheel_ships_assets.py -o addopts=""
 
       - name: List the built wheel's web/dist entries
         run: |
-          python -m zipfile -l dist/*.whl | grep "nanometa_live/web/dist/" | tee /dev/stderr | grep -q "web/dist/index.html"
+          python -m zipfile -l "$NANOMETA_WHEEL" | grep "nanometa_live/web/dist/" > wheel-dist.txt
+          cat wheel-dist.txt
+          grep -q "web/dist/index.html" wheel-dist.txt
 
       - name: The wheel carries the release tag
         if: github.event_name == 'release'

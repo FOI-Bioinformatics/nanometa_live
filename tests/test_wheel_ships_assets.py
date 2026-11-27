@@ -23,9 +23,11 @@ exactly what everyone had already read and believed.
 
 from __future__ import annotations
 
+import os
 import pathlib
 import subprocess
 import sys
+import tarfile
 import zipfile
 
 import pytest
@@ -58,26 +60,62 @@ def dist_drift(wheel_names, dist):
     return sorted(in_wheel - built), sorted(built - in_wheel)
 
 
-@pytest.fixture(scope="module")
-def wheel_contents(tmp_path_factory):
-    """Build a wheel and return the set of paths inside it."""
+def _required() -> bool:
+    """True when NANOMETA_REQUIRE_FRONTEND=1: nothing in this module may skip."""
+    return os.environ.get("NANOMETA_REQUIRE_FRONTEND") == "1"
+
+
+def _unavailable(reason: str):
+    """Skip, or fail when the release check is required."""
+    if _required():
+        pytest.fail(reason)
+    pytest.skip(reason)
+
+
+def _build(kind: str, tmp_path_factory) -> pathlib.Path:
+    """Build a wheel or sdist into a temporary directory and return its path."""
     try:
         import build  # noqa: F401
     except ImportError:
-        pytest.skip("the 'build' package is required to inspect a real wheel")
-
-    outdir = tmp_path_factory.mktemp("wheel")
+        _unavailable("the 'build' package is required to inspect a real distribution")
+    outdir = tmp_path_factory.mktemp(kind)
     result = subprocess.run(
-        [sys.executable, "-m", "build", "--wheel", "-o", str(outdir)],
+        [sys.executable, "-m", "build", f"--{kind}", "-o", str(outdir)],
         cwd=REPO_ROOT, capture_output=True, text=True,
     )
     if result.returncode != 0:
-        pytest.skip(f"wheel build failed in this environment:\n{result.stderr[-2000:]}")
+        _unavailable(f"{kind} build failed:\n{result.stderr[-2000:]}")
+    found = list(outdir.glob("*.whl" if kind == "wheel" else "*.tar.gz"))
+    assert found, f"the build produced no {kind}"
+    return found[0]
 
-    wheels = list(outdir.glob("*.whl"))
-    assert wheels, "the build produced no wheel"
-    with zipfile.ZipFile(wheels[0]) as zf:
+
+def _artifact(env_name: str, kind: str, tmp_path_factory) -> pathlib.Path:
+    """The file named by the environment variable, else a fresh build."""
+    named = os.environ.get(env_name)
+    if named:
+        path = pathlib.Path(named)
+        assert path.is_file(), f"{env_name} names {path}, which is not a file"
+        return path
+    return _build(kind, tmp_path_factory)
+
+
+@pytest.fixture(scope="module")
+def wheel_contents(tmp_path_factory):
+    """The set of paths inside the wheel.
+
+    NANOMETA_WHEEL names the wheel to inspect (the release job sets it to the
+    file it uploads); without it a wheel is built here.
+    """
+    with zipfile.ZipFile(_artifact("NANOMETA_WHEEL", "wheel", tmp_path_factory)) as zf:
         return set(zf.namelist())
+
+
+@pytest.fixture(scope="module")
+def sdist_contents(tmp_path_factory):
+    """The set of paths inside the sdist (NANOMETA_SDIST, else built here)."""
+    with tarfile.open(_artifact("NANOMETA_SDIST", "sdist", tmp_path_factory)) as tf:
+        return set(tf.getnames())
 
 
 class TestVendoredAssetsAreShipped:
@@ -169,7 +207,6 @@ class TestWheelHoldsExactlyTheCurrentBuild:
         assert dist_drift(wheel, tmp_path) == ([], [])
 
     def test_the_built_wheel_matches_the_build(self, wheel_contents):
-        import os
         from nanometa_live.web import dist_dir, frontend_built
         if os.environ.get("NANOMETA_REQUIRE_FRONTEND") != "1":
             pytest.skip("exact match is checked when NANOMETA_REQUIRE_FRONTEND=1")
@@ -178,3 +215,36 @@ class TestWheelHoldsExactlyTheCurrentBuild:
         assert not extra and not missing, (
             f"the wheel's web/dist differs from the current build: "
             f"extra {extra}, missing {missing}")
+
+    def test_the_sdist_holds_the_build(self, sdist_contents):
+        import os
+        from nanometa_live.web import dist_dir, frontend_built
+        if os.environ.get("NANOMETA_REQUIRE_FRONTEND") != "1":
+            pytest.skip("checked when NANOMETA_REQUIRE_FRONTEND=1")
+        assert frontend_built(), "the frontend build is required here and is absent"
+        dist = dist_dir()
+        built = {f"web/dist/{f.relative_to(dist).as_posix()}"
+                 for f in dist.rglob("*") if f.is_file()}
+        # Members are "<name>-<version>/nanometa_live/web/dist/...".
+        in_sdist = {n.split("/nanometa_live/", 1)[1] for n in sdist_contents
+                    if "/nanometa_live/" in n}
+        assert "web/dist/index.html" in in_sdist, "the sdist lacks web/dist/index.html"
+        assert not (built - in_sdist), f"the sdist lacks {sorted(built - in_sdist)}"
+
+
+class TestRequiredModeNeverSkips:
+    def test_an_unavailable_check_fails_when_required(self, monkeypatch):
+        monkeypatch.setenv("NANOMETA_REQUIRE_FRONTEND", "1")
+        with pytest.raises(pytest.fail.Exception, match="wheel build failed"):
+            _unavailable("wheel build failed: boom")
+
+    def test_an_unavailable_check_skips_otherwise(self, monkeypatch):
+        monkeypatch.delenv("NANOMETA_REQUIRE_FRONTEND", raising=False)
+        with pytest.raises(pytest.skip.Exception):
+            _unavailable("no build package")
+
+    def test_the_named_wheel_is_used_instead_of_a_build(self, monkeypatch, tmp_path):
+        wheel = tmp_path / "x.whl"
+        wheel.write_text("")
+        monkeypatch.setenv("NANOMETA_WHEEL", str(wheel))
+        assert _artifact("NANOMETA_WHEEL", "wheel", None) == wheel

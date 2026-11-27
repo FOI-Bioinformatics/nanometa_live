@@ -18,6 +18,7 @@ import yaml
 pytestmark = pytest.mark.unit
 
 WORKFLOWS = pathlib.Path(__file__).resolve().parent.parent / ".github" / "workflows"
+ALL_FILES = sorted(f.name for f in [*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")])
 FILES = ("tests.yml", "publish.yml", "dependency-health.yml")
 
 FRONTEND_COMMANDS = (
@@ -69,7 +70,8 @@ def test_workflow_files_parse(name):
 
 
 def test_only_github_owned_actions():
-    for name in FILES:
+    assert set(FILES) <= set(ALL_FILES), f"workflow files not found: {ALL_FILES}"
+    for name in ALL_FILES:
         for job, body in _load(name)["jobs"].items():
             for step in body.get("steps", []):
                 uses = step.get("uses")
@@ -205,3 +207,57 @@ def test_dependency_health_audits_the_frontend_production_dependencies():
         "dependency-health.yml, npm audit step: must run in frontend/")
     assert "|| true" not in _run_text(step), (
         "dependency-health.yml, npm audit step: findings must fail the run, as pip-audit does")
+
+
+def test_e2e_job_cannot_pass_by_skipping():
+    job = "e2e"
+    steps = _steps("tests.yml", job)
+    run = _index("tests.yml", job, "NANOMETA_E2E=1 pytest tests/e2e")
+    text = _run_text(steps[run])
+    assert " -rs" in text and "--junitxml=" in text, (
+        f"tests.yml, job '{job}', step {run}: pytest needs -rs and --junitxml to report skips")
+    guard = [i for i, st in enumerate(steps)
+             if "junit" in _run_text(st) and "skipped" in _run_text(st)]
+    assert guard and guard[0] > run, (
+        f"tests.yml, job '{job}': no step after the tests fails on skipped tests (junit 'skipped')")
+    assert "if" not in steps[guard[0]] or "success()" in str(steps[guard[0]]["if"]), (
+        f"tests.yml, job '{job}', step {guard[0]}: the skip guard must run after a passing test step")
+
+
+def test_e2e_job_keeps_the_frontend_dependencies_for_the_tests():
+    job = "e2e"
+    install = _index("tests.yml", job, "frontend ci --ignore-scripts")
+    run = _index("tests.yml", job, "NANOMETA_E2E=1 pytest tests/e2e")
+    assert install < run, f"tests.yml, job '{job}': npm ci must precede the browser tests (axe-core)"
+    for i, step in enumerate(_steps("tests.yml", job)):
+        assert "node_modules" not in _run_text(step), (
+            f"tests.yml, job '{job}', step {i}: node_modules must stay for the tests")
+
+
+def test_release_checks_the_wheel_it_uploads():
+    job = "build"
+    select = _index("publish.yml", job, "GITHUB_ENV")
+    check = _index("publish.yml", job,
+                   'NANOMETA_REQUIRE_FRONTEND=1 pytest tests/test_wheel_ships_assets.py')
+    text = _run_text(_steps("publish.yml", job)[select])
+    assert "NANOMETA_WHEEL" in text and "NANOMETA_SDIST" in text, (
+        f"publish.yml, job '{job}', step {select}: must export NANOMETA_WHEEL and NANOMETA_SDIST")
+    assert "exit 1" in text, (
+        f"publish.yml, job '{job}', step {select}: must fail unless exactly one wheel exists")
+    assert _index("publish.yml", job, "python -m build") < select < check, (
+        f"publish.yml, job '{job}': select the artifacts after the build and before the check")
+
+
+def test_release_checks_the_wheel_before_it_uploads_it():
+    names = [s.get("name") or s.get("uses") for s in _steps("publish.yml", "build")]
+    check = _index("publish.yml", "build", "NANOMETA_REQUIRE_FRONTEND=1 pytest")
+    assert check < names.index("actions/upload-artifact@v4"), (
+        "publish.yml, job 'build': the wheel check must come before the artifact upload")
+
+
+def test_release_listing_is_not_cut_short_by_a_closed_pipe():
+    step = _steps("publish.yml", "build")[_index("publish.yml", "build", "web/dist")]
+    text = _run_text(step)
+    assert not ("tee" in text and "grep -q" in text), (
+        "publish.yml, listing step: 'grep -q' after 'tee' closes the pipe early; "
+        "write the listing to a file, print it, then grep the file")

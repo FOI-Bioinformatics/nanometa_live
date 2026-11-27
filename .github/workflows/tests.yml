@@ -186,4 +186,19 @@ jobs:
         run: python -m playwright install --with-deps chromium
 
       - name: Run the browser tests
-        run: NANOMETA_E2E=1 pytest tests/e2e -o addopts=""
+        # NANOMETA_E2E=1 makes a missing playwright, build, Chromium or axe-core
+        # an error. -rs lists any skip; the next step fails the job on one.
+        run: NANOMETA_E2E=1 pytest tests/e2e -o addopts="" -rs --junitxml=e2e-junit.xml
+
+      - name: Fail when any browser test was skipped
+        run: |
+          python - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          suites = list(ET.parse("e2e-junit.xml").getroot().iter("testsuite"))
+          tests = sum(int(x.get("tests", 0)) for x in suites)
+          skipped = sum(int(x.get("skipped", 0)) for x in suites)
+          print(f"browser tests: {tests} collected, {skipped} skipped")
+          if tests == 0 or skipped:
+              sys.exit("the browser tests must all run: none collected or some skipped")
+          PY
