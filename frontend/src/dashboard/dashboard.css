@@ -72,10 +72,16 @@
   line-height: 1.5;
 }
 
+.nm-verdict-attr-label {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 /* Many phrases flow into columns rather than one tall list; each phrase
    wraps within its column and is never cut. */
 .nm-verdict-attribution {
-  margin: 8px 0 0;
+  margin: 4px 0 0;
   padding-left: 16px;
   column-width: 320px;
   column-gap: 32px;
@@ -261,15 +267,6 @@
   font-weight: 600;
 }
 
-.nm-chip-nc {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--nm-tone-caution-fg);
-  background: var(--nm-tone-caution-bg);
-  padding: 0 4px;
-  border-radius: var(--mantine-radius-sm);
-}
-
 .nm-chip-more {
   font: inherit;
   font-size: 12px;
@@ -367,15 +364,6 @@
   border-color: var(--nm-tone-info-border);
   color: var(--nm-tone-info-fg);
   font-weight: 600;
-}
-
-.nm-sample-mark {
-  font-size: 12px;
-  font-weight: 600;
-  padding: 0 4px;
-  border-radius: var(--mantine-radius-sm);
-  background: var(--nm-tone-neutral-bg);
-  color: var(--nm-tone-neutral-fg);
 }
 
 .nm-foot {

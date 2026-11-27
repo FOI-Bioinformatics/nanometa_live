@@ -4,6 +4,7 @@ import { Fragment, useId, useRef, useState, type KeyboardEvent } from 'react'
 import type { SamplesResponse } from '../api/client'
 import { useSamples } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
+import { SampleMark } from '../components/SampleMark'
 import { SAMPLE_WORDS, sampleMarks } from '../components/sampleWords'
 import { useSelectedSample } from '../shell/useSelectedSample'
 import { WORDS } from './words'
@@ -89,7 +90,7 @@ export function SampleList({ samples, selected, onSelect }:
             {isSelected ? <IconCheck size={14} aria-hidden="true" className="nm-sample-check" /> : null}
             <span className="nm-sample-name">{it.label}</span>
             {/* The space is a text node of the option, so its name reads "barcode07 no data". */}
-            {it.marks.map((m) => <Fragment key={m}>{' '}<span className="nm-sample-mark">{m}</span></Fragment>)}
+            {it.marks.map((m) => <Fragment key={m}>{' '}<SampleMark text={m} /></Fragment>)}
           </li>
         )
       })}

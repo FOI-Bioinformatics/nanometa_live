@@ -6,6 +6,7 @@ import type { AlertSamplesResponse } from '../api/client'
 import { fixture } from '../test/fixtures'
 import { renderWithData } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
+import { toneStyle } from '../theme/tone'
 import { SampleAttribution } from './SampleAttribution'
 
 const capped = fixture('alerts', 'capped_129').panel.cards[0]
@@ -119,12 +120,43 @@ describe('SampleAttribution', () => {
     expect(within(box).getAllByRole('row')).toHaveLength(97)          // the last list stays
   })
 
-  it('marks negative-control samples', async () => {
+  it('marks negative-control samples, in the caution colour, inline and in the opened list', async () => {
     await renderWithData(<SampleAttribution card={mixed[0]} />)
     const chips = within(row()).getAllByRole('listitem')
     expect(chips[2]).toHaveTextContent('barcode16')
     expect(chips[2]).toHaveTextContent('negative control')
     expect(chips[0]).not.toHaveTextContent('negative control')
+    const mark = chips[2].querySelector('[data-sample-mark]') as HTMLElement
+    expect(mark.textContent).toBe('negative control')
+    expect(mark.getAttribute('data-tone')).toBe('caution')
+    expect(mark.getAttribute('style')).toContain(toneStyle('caution').bg)
+  })
+
+  it('says the list is no longer available after a 404, without retrying and without Retry', async () => {
+    const { container } = await renderWithData(<SampleAttribution card={capped} />, {
+      answers: { '/alerts/100000/samples': () => new Response('gone', { status: 404 }) },
+    })
+    await userEvent.click(screen.getByRole('button', { name: '+91 more' }))
+    expect(await screen.findByText(
+      'This list is no longer available: the detection has changed since the page was loaded.')).toBeInTheDocument()
+    const calls = (fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => String(c[0]))
+    expect(calls.filter((u) => u.includes('/alerts/100000/samples'))).toHaveLength(1)
+    expect(within(container).queryByRole('button', { name: /Retry/ })).toBeNull()
+  })
+
+  it('keeps the general error text and Retry for any other failure', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      await renderWithData(<SampleAttribution card={capped} />, {
+        answers: { '/alerts/100000/samples': () => new Response('no', { status: 500 }) },
+      })
+      await userEvent.click(screen.getByRole('button', { name: '+91 more' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+      expect(screen.getByText('The samples of this detection could not be loaded')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('offers no "+N more" when attribution_taxid is null', async () => {

@@ -37,6 +37,8 @@ export const WORDS = {
   verdictError: 'The verdict could not be loaded',
   samplesError: 'The sample list could not be loaded',
   alertSamplesError: 'The samples of this detection could not be loaded',
+  /** The page's own, for a 404 from GET /alerts/{taxid}/samples. */
+  alertSamplesGone: 'This list is no longer available: the detection has changed since the page was loaded.',
 
   /**
    * pathogen_alert.py: the tier label is THREAT_LEVELS[level]["alias"]

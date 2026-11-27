@@ -1,13 +1,16 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { fixture } from '../test/fixtures'
 import { renderWithData } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
+import { toneStyle } from '../theme/tone'
 import { SampleSelect } from './SampleSelect'
 
 const input = () => screen.getByRole('combobox', { name: 'Sample' })
+// The input's description: the selected sample's marks, beside the input.
+const description = () => document.getElementById(input().getAttribute('aria-describedby') as string) as HTMLElement
 
 async function openList() {
   await userEvent.click(input())
@@ -55,7 +58,7 @@ describe('SampleSelect', () => {
     // The mark is visible without opening the list, beside the input, and describes it.
     expect(input()).toHaveValue('barcode99')
     expect(input()).toHaveAttribute('title', 'barcode99')
-    const mark = screen.getByText('not in this results folder')
+    const mark = within(description()).getByText('not in this results folder')
     expect(mark).toBeVisible()
     expect(input()).toHaveAccessibleDescription('not in this results folder')
     await openList()
@@ -71,5 +74,19 @@ describe('SampleSelect', () => {
   it('says so when the results folder has no samples yet', async () => {
     await renderWithData(<SampleSelect />, { seed: { samples: { epoch: 1, samples: [] } } })
     expect(screen.getByText('No samples in this results folder yet')).toBeInTheDocument()
+  })
+
+  it('draws every mark in the caution colour, with its words, in the list and beside the input', async () => {
+    await renderWithData(<SampleSelect />, { seed: { samples: fixture('samples', 'ninety_six') }, url: '/?sample=barcode13' })
+    const caution = toneStyle('caution').bg
+    const beside = description().querySelectorAll<HTMLElement>('[data-sample-mark]')
+    expect([...beside].map((m) => m.textContent)).toEqual(['2 unreadable reports'])
+    await openList()
+    const marks = [...document.querySelectorAll<HTMLElement>('[role="option"] [data-sample-mark]')]
+    expect(marks.map((m) => m.textContent).sort()).toEqual(['2 unreadable reports', 'negative control', 'no data'])
+    for (const m of [...beside, ...marks]) {
+      expect(m.getAttribute('data-tone')).toBe('caution')
+      expect(m.getAttribute('style')).toContain(caution)
+    }
   })
 })

@@ -1,11 +1,13 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { fixture } from '../test/fixtures'
 import { renderWithData } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { toneStyle } from '../theme/tone'
-import { AlertPanel } from './AlertPanel'
+import { keys } from '../api/queries'
+import { AlertPanel, DashboardAlerts } from './AlertPanel'
 
 const panelOf = (name: string) => fixture('alerts', name).panel
 const cards = () => screen.getAllByRole('listitem', { name: /./ })
@@ -86,5 +88,27 @@ describe('AlertPanel', () => {
     await renderWithData(<AlertPanel panel={panelOf('mixed_tiers')} stale />)
     expect(screen.getByText('Not current')).toBeInTheDocument()
     expect(cards()).toHaveLength(3)
+  })
+
+  it('keeps an opened sample list open when a refetch inserts a card above its card', async () => {
+    const body = fixture('alerts', 'capped_129')
+    const second = body.panel.cards[1]
+    const rows = { epoch: 7, taxid: second.attribution_taxid, samples: second.samples }
+    const { client } = await renderWithData(<DashboardAlerts />, {
+      seed: { alerts: body },
+      answers: { [`/alerts/${second.attribution_taxid as number}/samples`]: () => Response.json(rows) },
+    })
+    const cardOf = (name: string) => screen.getByRole('listitem', { name })
+    await userEvent.click(within(cardOf(second.name)).getByRole('button', { name: '+91 more' }))
+    await screen.findByRole('region', { name: /All 5 samples/ })
+    const inserted = { ...body.panel.cards[0], name: 'Inserted organism', taxid: 99, attribution_taxid: 99 }
+    await act(async () => {
+      client.setQueryData(keys.alerts, { ...body, epoch: body.epoch + 1,
+        panel: { ...body.panel, cards: [inserted, ...body.panel.cards.slice(0, 29)] } })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(screen.getAllByRole('listitem', { name: /./ })[0]).toHaveAccessibleName('Inserted organism')
+    expect(within(cardOf(second.name)).getByRole('button', { name: '+91 more' })).toHaveAttribute('aria-expanded', 'true')
+    expect(within(cardOf(second.name)).getByRole('region', { name: /All 5 samples/ })).toBeInTheDocument()
   })
 })

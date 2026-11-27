@@ -8,7 +8,7 @@
 
 import { skipToken, useQuery } from '@tanstack/react-query'
 
-import { api } from './client'
+import { api, ApiError } from './client'
 import { keys } from './keys'
 
 export { keys }
@@ -35,10 +35,20 @@ export function useReadiness() {
   return useQuery({ ...shared, queryKey: keys.readiness, queryFn: api.readiness })
 }
 
-/** The samples behind one alert; fetched only when `enabled` and `taxid` is set. */
+/** True for the answer the server gives when the card has left the panel. */
+export function isGone(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404
+}
+
+/**
+ * The samples behind one alert; fetched only when `enabled` and `taxid` is
+ * set. A 404 means the card is no longer in the panel the server holds, and
+ * asking again cannot change that, so it is not retried.
+ */
 export function useAlertSamples(taxid: number | null, enabled: boolean) {
   return useQuery({
     ...shared,
+    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
     queryKey: keys.alertSamples(taxid ?? -1),
     queryFn: enabled && taxid !== null ? () => api.alertSamples(taxid) : skipToken,
   })

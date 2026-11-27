@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fixture } from '../test/fixtures'
 import { renderWithData, renderWithProviders } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
+import { toneStyle } from '../theme/tone'
 import { DashboardSamples, SampleList } from './SampleList'
 
 const ninetySix = fixture('samples', 'ninety_six')
@@ -21,6 +22,16 @@ describe('SampleList', () => {
     expect(option('barcode13')).toHaveTextContent('2 unreadable reports')
     expect(option('barcode96')).toHaveTextContent('negative control')
     expect(option('barcode01').textContent).toBe('barcode01')
+  })
+
+  it('draws the three marks in the caution colour, with their words', () => {
+    renderWithProviders(<SampleList samples={ninetySix.samples} selected={null} onSelect={() => {}} />)
+    const marks = [...list().querySelectorAll<HTMLElement>('[data-sample-mark]')]
+    expect(marks.map((m) => m.textContent).sort()).toEqual(['2 unreadable reports', 'negative control', 'no data'])
+    for (const m of marks) {
+      expect(m.getAttribute('data-tone')).toBe('caution')
+      expect(m.getAttribute('style')).toContain(toneStyle('caution').bg)
+    }
   })
 
   it('highlights the selected sample in words as well as colour', () => {

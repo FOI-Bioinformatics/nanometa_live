@@ -2,11 +2,12 @@ import { useId, useState } from 'react'
 
 import type { AlertsResponse } from '../api/client'
 import { useConnection } from '../api/connection'
-import { useAlertSamples } from '../api/queries'
+import { isGone, useAlertSamples } from '../api/queries'
 import { Count } from '../components/Count'
 import { formatCount } from '../components/format'
 import { QueryFrame } from '../components/QueryFrame'
-import { StaleMark } from '../components/StateFrame'
+import { SampleMark } from '../components/SampleMark'
+import { StaleMark, StateFrame } from '../components/StateFrame'
 import { SAMPLE_WORDS } from '../components/sampleWords'
 import { percentText, WORDS } from './words'
 
@@ -38,7 +39,7 @@ export function SampleAttribution({ card }: { card: Card }) {
               {/* The title sits inside the item, so the item is not named by it. */}
               <span className="nm-chip-body" title={WORDS.chipTitle(formatCount(s.reads), percentText(s.abundance), i + 1)}>
                 <span className="nm-chip-name">{s.display_name}</span>
-                {s.is_negative_control ? <>{' '}<span className="nm-chip-nc">{SAMPLE_WORDS.negativeControl}</span></> : null}
+                {s.is_negative_control ? <>{' '}<SampleMark text={SAMPLE_WORDS.negativeControl} /></> : null}
                 {' '}
                 <span className="nm-chip-reads"><Count value={s.reads} /> {WORDS.reads}</span>
               </span>
@@ -73,7 +74,10 @@ function AllSamples({ id, taxid, validation }: { id: string; taxid: number; vali
   return (
     <div id={id} className="nm-attr-all">
       {validation ? <p className="nm-attr-detail">{validation.detail}</p> : null}
-      <QueryFrame query={query} marksStale errorText={WORDS.alertSamplesError} staleText="">
+      {isGone(query.error) ? (
+        // The card has left the server's panel: asking again cannot help.
+        <StateFrame state="error" errorText={WORDS.alertSamplesGone}>{null}</StateFrame>
+      ) : <QueryFrame query={query} marksStale errorText={WORDS.alertSamplesError} staleText="">
         {(d) => (
           <>
             {ownFailure ? <StaleMark text="" mark="compact" /> : null}
@@ -99,7 +103,7 @@ function AllSamples({ id, taxid, validation }: { id: string; taxid: number; vali
                       <td className="nm-num">{i + 1}</td>
                       <td>
                         {s.display_name}
-                        {s.is_negative_control ? <>{' '}<span className="nm-chip-nc">{SAMPLE_WORDS.negativeControl}</span></> : null}
+                        {s.is_negative_control ? <>{' '}<SampleMark text={SAMPLE_WORDS.negativeControl} /></> : null}
                       </td>
                       <td className="nm-num"><Count value={s.reads} /></td>
                       <td className="nm-num nm-count">{percentText(s.abundance)}</td>
@@ -110,7 +114,7 @@ function AllSamples({ id, taxid, validation }: { id: string; taxid: number; vali
             </div>
           </>
         )}
-      </QueryFrame>
+      </QueryFrame>}
     </div>
   )
 }

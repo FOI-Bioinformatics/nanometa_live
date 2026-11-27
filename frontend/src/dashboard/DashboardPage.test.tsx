@@ -2,7 +2,7 @@ import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { fixture } from '../test/fixtures'
+import { fixture, index } from '../test/fixtures'
 import { renderApp, type Answers } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 
@@ -53,6 +53,37 @@ describe('DashboardPage', () => {
     const order = [banner(), panel(), screen.getByRole('region', { name: 'Samples' })]
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+  })
+
+  it.each(index.alerts)('skips no heading level with the %s alert panel', async (name) => {
+    await renderApp({ answers: answers(name) })
+    await screen.findByRole('listbox', { name: 'Samples' })
+    if (fixture('alerts', name).panel.cards.length > 0 || fixture('alerts', name).panel.error) {
+      await screen.findByRole('region', { name: 'Alerts' })
+    }
+    const levels = within(main()).getAllByRole('heading').map((h) => Number(h.tagName.slice(1)))
+    expect(levels[0]).toBe(1)
+    for (let i = 1; i < levels.length; i++) expect(levels[i] - levels[i - 1], levels.join(',')).toBeLessThanOrEqual(1)
+  })
+
+  it('skips no heading level with one card, several cards, or watched cards only', async () => {
+    const base = fixture('alerts', 'mixed_tiers')
+    const [critical, high, watched] = base.panel.cards
+    const panels = {
+      oneCritical: { ...base.panel, cards: [critical], total: 1, critical_count: 1, high_count: 0, watched_count: 0 },
+      oneHigh: { ...base.panel, cards: [high], total: 1, critical_count: 0, high_count: 1, watched_count: 0 },
+      oneWatched: { ...base.panel, cards: [watched], total: 1, critical_count: 0, high_count: 0, watched_count: 1 },
+      watchedOnly: { ...base.panel, cards: [watched, { ...watched, taxid: 7, attribution_taxid: 7, name: 'Other' }],
+        total: 2, critical_count: 0, high_count: 0, watched_count: 2 },
+    }
+    for (const [label, panel] of Object.entries(panels)) {
+      const page = answers()
+      const { unmount } = await renderApp({ answers: { ...page, '/alerts': () => Response.json({ ...base, panel }) } })
+      await screen.findByRole('region', { name: 'Alerts' })
+      const levels = within(main()).getAllByRole('heading').map((h) => Number(h.tagName.slice(1)))
+      for (let i = 1; i < levels.length; i++) expect(levels[i] - levels[i - 1], `${label}: ${levels.join(',')}`).toBeLessThanOrEqual(1)
+      unmount()
     }
   })
 

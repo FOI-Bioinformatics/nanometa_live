@@ -1,8 +1,10 @@
 import { Select, Text } from '@mantine/core'
+import { Fragment } from 'react'
 
 import type { SamplesResponse } from '../api/client'
 import { useSamples } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
+import { SampleMark } from '../components/SampleMark'
 import { SAMPLE_WORDS, sampleMarks } from '../components/sampleWords'
 import { useSelectedSample } from './useSelectedSample'
 
@@ -18,7 +20,15 @@ const WORDS = {
   notInFolder: 'not in this results folder',                  // selected name absent from the list
 }
 
-const label = (name: string, qualifiers: string[]) => [name, ...qualifiers].join(', ')
+// A name and its marks, read as "barcode07, no data": the separators are
+// text of the option itself, so they are part of its accessible name.
+function withMarks(name: string, marks: string[]) {
+  return <>{name}{marks.map((m) => <Fragment key={m}>{', '}<SampleMark text={m} /></Fragment>)}</>
+}
+
+function marksOnly(marks: string[]) {
+  return <>{marks.map((m, i) => <Fragment key={m}>{i > 0 ? ', ' : null}<SampleMark text={m} /></Fragment>)}</>
+}
 
 // The options carry the name alone, so the closed input shows the whole name;
 // each option renders with its marks, and the marks of the selected sample are
@@ -66,12 +76,12 @@ export function SampleSelect() {
               maxDropdownHeight={420}
               nothingFoundMessage="No sample matches"
               data={data}
-              renderOption={({ option }) => label(option.label, marksOf.get(option.value) ?? [])}
+              renderOption={({ option }) => withMarks(option.label, marksOf.get(option.value) ?? [])}
               value={selected ?? ALL}
               onChange={(value) => setSelected(value === null || value === ALL ? null : value)}
               // The selected sample's marks sit beside the input as its
               // description, visible without opening the list.
-              description={selectedMarks.length > 0 ? selectedMarks.join(', ') : undefined}
+              description={selectedMarks.length > 0 ? marksOnly(selectedMarks) : undefined}
               inputWrapperOrder={['input', 'description']}
               classNames={{ root: 'nm-sample-root', wrapper: 'nm-sample-input', description: 'nm-sample-marks' }}
             />

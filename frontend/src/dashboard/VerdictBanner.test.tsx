@@ -41,6 +41,15 @@ describe('VerdictBanner', () => {
     expect(items.map((li) => li.textContent)).toEqual(phrases)
   })
 
+  it('writes the label Python sends before the attribution phrases', () => {
+    const { verdict } = fixture('verdict', 'action_required')
+    expect(verdict.attribution_label).toBe('Triggered by:')
+    renderWithProviders(<VerdictBanner verdict={{ ...verdict, attribution_label: 'Label as sent:' }} stale={false} />)
+    const label = within(banner()).getByText('Label as sent:')
+    expect(label.compareDocumentPosition(within(banner()).getByRole('list')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(banner()).not.toHaveTextContent('Triggered by:')
+  })
+
   it('shows the negative-control clause for action_required_negative_control', () => {
     const { verdict } = fixture('verdict', 'action_required_negative_control')
     renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
@@ -77,6 +86,7 @@ describe('VerdictBanner', () => {
       const expected = [
         verdict.title, verdict.subtitle,
         ...(verdict.triggering_pathogens.length > 0 ? [`Above threshold: ${verdict.triggering_pathogens.join(', ')}`] : []),
+        ...(verdict.attribution_label ? [verdict.attribution_label] : []),
         ...verdict.attribution.map((a) => a.phrase).filter((p): p is string => p !== null),
         ...(verdict.attribution_failed_note ? [verdict.attribution_failed_note] : []),
         ...(verdict.attribution_note ? [verdict.attribution_note] : []),

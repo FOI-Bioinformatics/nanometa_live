@@ -18,8 +18,25 @@ describe('useFlashOnChange', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
-  it('lasts 1.5 s', () => {
-    expect(FLASH_MS).toBe(1500)
+  it('lasts 1.5 s by the clock: true at 1,499 ms, false at 1,500 ms', () => {
+    const { result, rerender } = renderHook(({ v }) => useFlashOnChange(v), { initialProps: { v: 'a' } })
+    rerender({ v: 'b' })
+    act(() => {
+      vi.advanceTimersByTime(1499)
+    })
+    expect(result.current).toBe(true)
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(result.current).toBe(false)
+  })
+
+  it('leaves no timer behind when unmounted during a highlight', () => {
+    const { rerender, unmount } = renderHook(({ v }) => useFlashOnChange(v), { initialProps: { v: 'a' } })
+    rerender({ v: 'b' })
+    expect(vi.getTimerCount()).toBe(1)
+    unmount()
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('is false on the first render', () => {

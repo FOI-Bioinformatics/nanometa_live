@@ -16,9 +16,11 @@ type Validation = NonNullable<Card['validation']>
  * node it shares), its common name, reads, abundance, read support and the
  * recommendation where they are sent (read support as its label, with the
  * explanation of the bands as its tooltip), the validation badge, and the samples
- * that carry it. A list item, named by the organism.
+ * that carry it. A list item, named by the organism, whose heading level is
+ * one below the heading the card sits under (`headingLevel`).
  */
-export function AlertCard({ card }: { card: Card }) {
+export function AlertCard({ card, headingLevel = 4 }: { card: Card; headingLevel?: 3 | 4 }) {
+  const Heading = headingLevel === 3 ? 'h3' : 'h4'
   const tier = alertTierStyle(card.tier)
   const nameId = useId()
   const name = [card.name, ...card.ambiguous_with].join(' or ')
@@ -37,7 +39,7 @@ export function AlertCard({ card }: { card: Card }) {
         {card.validation ? <ValidationBadge validation={card.validation} /> : null}
       </div>
       <div className="nm-card-name">
-        <h4 id={nameId} className="nm-card-organism">{name}</h4>
+        <Heading id={nameId} className="nm-card-organism">{name}</Heading>
         {card.common_name ? <span className="nm-card-common">({card.common_name})</span> : null}
       </div>
       <p className="nm-card-metrics">

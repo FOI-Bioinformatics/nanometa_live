@@ -7,6 +7,7 @@ import { QueryFrame } from '../components/QueryFrame'
 import { StaleMark } from '../components/StateFrame'
 import { toneStyle } from '../theme/tone'
 import { AlertCard } from './AlertCard'
+import { cardKeys } from './cardKeys'
 import { WORDS } from './words'
 
 type Panel = AlertsResponse['panel']
@@ -25,6 +26,7 @@ export function AlertPanel({ panel, stale = false }: { panel: Panel; stale?: boo
   const headingId = useId()
   const watchedId = useId()
   if (panel.cards.length === 0 && panel.error === null) return null
+  const keyOf = cardKeys(panel.cards)
   const top = panel.cards.filter((c) => c.tier !== 'watched')
   const watched = panel.cards.filter((c) => c.tier === 'watched')
   const danger = toneStyle('danger')
@@ -42,7 +44,10 @@ export function AlertPanel({ panel, stale = false }: { panel: Panel; stale?: boo
       ) : null}
       {top.length > 0 ? (
         <ul className="nm-cards">
-          {top.map((c, i) => <AlertCard key={`${c.taxid ?? 'none'}-${i}`} card={c} />)}
+          {top.map((c) => (
+            // Under the total heading (h3) when there is one, else under the section's h2.
+            <AlertCard key={keyOf.get(c)} card={c} headingLevel={panel.total > 1 ? 4 : 3} />
+          ))}
         </ul>
       ) : null}
       {panel.overflow_count > 0 ? (
@@ -58,7 +63,7 @@ export function AlertPanel({ panel, stale = false }: { panel: Panel; stale?: boo
         <div role="group" aria-labelledby={watchedId}>
           <h3 id={watchedId} className="nm-alerts-group">{WORDS.watchedGroup(panel.watched_count)}</h3>
           <ul className="nm-cards">
-            {watched.map((c, i) => <AlertCard key={`${c.taxid ?? 'none'}-${i}`} card={c} />)}
+            {watched.map((c) => <AlertCard key={keyOf.get(c)} card={c} headingLevel={4} />)}
           </ul>
         </div>
       ) : null}
