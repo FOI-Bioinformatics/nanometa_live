@@ -5,6 +5,7 @@ import { fixture, index } from '../test/fixtures'
 import { renderWithData } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { HeaderStatus } from './HeaderStatus'
+import shellCss from './shell.css?raw'
 
 describe('HeaderStatus', () => {
   beforeEach(() => installStreamFakes())
@@ -28,5 +29,18 @@ describe('HeaderStatus', () => {
       expect(style.getPropertyValue('-webkit-line-clamp')).toBe('')
       expect(node.getAttribute('data-line-clamp')).toBeNull()
     }
+  })
+
+  it('has no truncation rule in shell.css except the strip\'s one-line text', () => {
+    const rules = [...shellCss.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)]
+      .map((m) => ({ selector: m[1].trim(), body: m[2] }))
+    expect(rules.length).toBeGreaterThan(10)
+    const offenders = rules.filter(({ selector, body }) => selector !== '.nm-strip-text' && (
+      /line-clamp/.test(body)
+      || /text-overflow/.test(body)
+      || (/max-height/.test(body) && /overflow(-[xy])?\s*:\s*hidden/.test(body))
+    ))
+    expect(offenders).toEqual([])
+    expect(rules.find((r) => r.selector === '.nm-strip-text')?.body).toMatch(/text-overflow:\s*ellipsis/)
   })
 })

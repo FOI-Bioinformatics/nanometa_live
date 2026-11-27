@@ -16,12 +16,31 @@ describe('StateFrame', () => {
     expect(screen.queryByText('content')).toBeNull()
   })
 
-  it('keeps children visible and adds the stale text when stale', () => {
-    renderWithProviders(
-      <StateFrame state="stale" staleText="Showing the last answer"><p>content</p></StateFrame>,
+  it('keeps children visible behind a stale mark that is as prominent as the content', () => {
+    const { container } = renderWithProviders(
+      <StateFrame state="stale" staleText="last answer received"><p>content</p></StateFrame>,
     )
     expect(screen.getByText('content')).toBeTruthy()
-    expect(screen.getByText('Showing the last answer')).toBeTruthy()
+    const mark = container.querySelector('[data-stale-mark]') as HTMLElement
+    expect(mark).toHaveTextContent('Not current last answer received')
+    // A caution with its icon, at body size, not muted, and not a live region of its own.
+    expect(mark.getAttribute('data-tone')).toBe('caution')
+    expect(mark.getAttribute('style')).toContain('--nm-tone-caution-fg')
+    expect(mark.getAttribute('style') ?? '').not.toContain('--nm-text-muted')
+    expect(mark.querySelector('svg')).not.toBeNull()
+    expect(mark.getAttribute('data-size')).not.toBe('sm')
+    expect(mark.closest('[role], [aria-live]')).toBeNull()
+    expect(mark.compareDocumentPosition(screen.getByText('content')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('disables Retry and says so while a retry is in flight', () => {
+    renderWithProviders(
+      <StateFrame state="error" errorText="The server did not answer" onRetry={() => {}} retrying>
+        <p>content</p>
+      </StateFrame>,
+    )
+    const button = screen.getByRole('button', { name: 'Retrying' })
+    expect(button).toBeDisabled()
   })
 
   it('shows the error text and a retry button', async () => {
@@ -70,10 +89,10 @@ describe('StateFrame', () => {
     expect(skeleton.querySelectorAll('.mantine-Skeleton-root')).toHaveLength(1)
     unmount()
     const stale = renderWithProviders(
-      <StateFrame state="stale" staleText="Not current" inline><span>content</span></StateFrame>,
+      <StateFrame state="stale" staleText="" inline><span>content</span></StateFrame>,
     )
-    const text = screen.getByText('Not current')
-    const row = text.parentElement as HTMLElement
+    const mark = stale.container.querySelector('[data-stale-mark]') as HTMLElement
+    const row = mark.parentElement as HTMLElement
     expect(row.className).toContain('mantine-Group-root')
     expect(row).toHaveTextContent('Not currentcontent')
     stale.unmount()

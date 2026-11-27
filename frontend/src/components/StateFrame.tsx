@@ -11,9 +11,35 @@ import { toneStyle } from '../theme/tone'
 export type StateFrameProps = { inline?: boolean } & (
   | { state: 'loading' | 'ready'; children: ReactNode }
   | { state: 'empty'; emptyText: string; children: ReactNode }
-  | { state: 'error'; errorText: string; onRetry?: () => void; children: ReactNode }
+  | { state: 'error'; errorText: string; onRetry?: () => void; retrying?: boolean; children: ReactNode }
   | { state: 'stale'; staleText: string; children: ReactNode }
 )
+
+/** The word that leads every stale mark. */
+export const STALE_WORD = 'Not current'
+
+/**
+ * Data shown from an earlier answer must not look current: a caution with its
+ * icon, the word and the caller's text, at body size or (lg) at the size of
+ * the text it qualifies. It carries no role: the connection notice is the one
+ * live region that announces a loss.
+ */
+export function StaleMark({ text, size = 'md' }: { text: string; size?: 'md' | 'lg' }) {
+  const { Icon, bg, border, fg } = toneStyle('caution')
+  return (
+    <span
+      data-stale-mark
+      data-tone="caution"
+      data-size={size}
+      className="nm-stale-mark"
+      style={{ background: bg, color: fg, borderColor: border, fontSize: size === 'lg' ? 18 : 14 }}
+    >
+      <Icon size={size === 'lg' ? 18 : 16} aria-hidden="true" />
+      <strong>{STALE_WORD}</strong>
+      {text ? <>{' '}<span>{text}</span></> : null}
+    </span>
+  )
+}
 
 export function StateFrame(props: StateFrameProps) {
   switch (props.state) {
@@ -51,7 +77,11 @@ export function StateFrame(props: StateFrameProps) {
             <Text inherit fw={600}>{word}</Text>
             <Text inherit>{props.errorText}</Text>
           </Group>
-          {props.onRetry ? <Button variant="default" size="xs" onClick={props.onRetry}>Retry</Button> : null}
+          {props.onRetry ? (
+            <Button variant="default" size="xs" onClick={props.onRetry} disabled={props.retrying === true}>
+              {props.retrying ? 'Retrying' : 'Retry'}
+            </Button>
+          ) : null}
         </Group>
       )
     }
@@ -59,14 +89,14 @@ export function StateFrame(props: StateFrameProps) {
       if (props.inline) {
         return (
           <Group gap="xs" wrap="nowrap">
-            <Text size="sm" c="var(--nm-text-muted)" role="status">{props.staleText}</Text>
+            <StaleMark text={props.staleText} />
             {props.children}
           </Group>
         )
       }
       return (
         <Stack gap="xs">
-          <Text size="sm" c="var(--nm-text-muted)" role="status">{props.staleText}</Text>
+          <div><StaleMark text={props.staleText} /></div>
           {props.children}
         </Stack>
       )

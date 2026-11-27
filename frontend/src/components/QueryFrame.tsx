@@ -16,27 +16,38 @@ export interface QueryFrameProps<T> {
   inline?: boolean
   /** False where another frame of the same query offers the Retry. */
   retry?: boolean
-  children: (data: T) => ReactNode
+  /**
+   * True when the component places the stale mark itself (inside its own
+   * box, as the verdict strip does): the frame then adds no mark and passes
+   * `stale` to children.
+   */
+  marksStale?: boolean
+  children: (data: T, stale: boolean) => ReactNode
 }
 
 /**
  * The four states of a component that shows one query: a skeleton until the
  * first answer (never a spinner over old data), the data, the last data with
  * the stale text while the connection is lost or after a refetch failed, and
- * the error text with Retry when there is no data at all.
+ * the error text with Retry when there is no data at all (Retry is disabled
+ * and reads "Retrying" while a request is in flight).
  */
 export function QueryFrame<T>(props: QueryFrameProps<T>) {
   const connection = useConnection()
   const { query, inline } = props
   const data = query.data
   if (data === undefined) {
-    if (query.isError) {
+    // A retry of a failed first request is pending, not loading: TanStack
+    // clears the error while it runs, so the earlier failure is read from the
+    // count of errors, and the error stays on screen with Retry disabled.
+    if (query.isError || (query.isFetching && query.errorUpdateCount > 0)) {
       return (
         <StateFrame
           state="error"
           inline={inline}
           errorText={props.errorText}
           onRetry={props.retry === false ? undefined : () => void query.refetch()}
+          retrying={query.isFetching}
         >
           {null}
         </StateFrame>
@@ -49,8 +60,8 @@ export function QueryFrame<T>(props: QueryFrameProps<T>) {
   if (empty && !stale) {
     return <StateFrame state="empty" inline={inline} emptyText={props.emptyText as string}>{null}</StateFrame>
   }
-  const content = empty ? props.emptyText : props.children(data)
-  if (stale) {
+  const content = empty ? props.emptyText : props.children(data, stale)
+  if (stale && !props.marksStale) {
     return <StateFrame state="stale" inline={inline} staleText={props.staleText}>{content}</StateFrame>
   }
   return <StateFrame state="ready" inline={inline}>{content}</StateFrame>

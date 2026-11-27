@@ -3,13 +3,12 @@ import { VisuallyHidden } from '@mantine/core'
 import { useRunStatus } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { headerColor, runColor } from '../theme/tone'
-import { NOT_CURRENT } from './texts'
 
 /** The run state as sent (run.run_state), and the header status text beside its dot. */
 export function RunStateBadge() {
   const query = useRunStatus()
   return (
-    <QueryFrame query={query} inline retry={false} errorText="Run status unavailable" staleText={NOT_CURRENT}>
+    <QueryFrame query={query} inline retry={false} errorText="Run status unavailable" staleText="">
       {({ run, header }) => {
         const c = runColor(run.color)
         const fg = headerColor(header.color)

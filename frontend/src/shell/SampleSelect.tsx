@@ -3,7 +3,6 @@ import { Select, Text } from '@mantine/core'
 import type { SamplesResponse } from '../api/client'
 import { useSamples } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
-import { NOT_CURRENT } from './texts'
 import { useSelectedSample } from './useSelectedSample'
 
 type Sample = SamplesResponse['samples'][number]
@@ -34,18 +33,20 @@ function marks(s: Sample): string[] {
 
 const label = (name: string, qualifiers: string[]) => [name, ...qualifiers].join(', ')
 
+// The options carry the name alone, so the closed input shows the whole name;
+// each option renders with its marks, and the marks of the selected sample are
+// shown beside the input.
 function options(samples: Sample[], selected: string | null) {
-  const data = [
-    { value: ALL, label: WORDS.all },
-    ...samples.map((s) => ({ value: s.name, label: label(s.display_name, marks(s)) })),
-  ]
+  const data = [{ value: ALL, label: WORDS.all }, ...samples.map((s) => ({ value: s.name, label: s.display_name }))]
+  const marksOf = new Map(samples.map((s) => [s.name, marks(s)]))
   // A sample chosen earlier (or named in the link) that this results folder
   // does not hold stays selected and says so, rather than silently becoming
   // All Samples.
-  if (selected !== null && !samples.some((s) => s.name === selected)) {
-    data.push({ value: selected, label: label(selected, [WORDS.notInFolder]) })
+  if (selected !== null && !marksOf.has(selected)) {
+    data.push({ value: selected, label: selected })
+    marksOf.set(selected, [WORDS.notInFolder])
   }
-  return data
+  return { data, marksOf }
 }
 
 /** The sample shown by the pages; the choice lives in the URL search parameter `sample`. */
@@ -59,24 +60,35 @@ export function SampleSelect() {
         query={query}
         inline
         errorText="Sample list unavailable"
-        staleText={NOT_CURRENT}
+        staleText=""
         emptyText={WORDS.empty}
         isEmpty={(d) => d.samples.length === 0 && selected === null}
       >
-        {(d) => (
-          <Select
-            aria-label="Sample"
-            size="sm"
-            w={260}
-            searchable
-            allowDeselect={false}
-            maxDropdownHeight={420}
-            nothingFoundMessage="No sample matches"
-            data={options(d.samples, selected)}
-            value={selected ?? ALL}
-            onChange={(value) => setSelected(value === null || value === ALL ? null : value)}
-          />
-        )}
+        {(d) => {
+          const { data, marksOf } = options(d.samples, selected)
+          const selectedMarks = selected === null ? [] : (marksOf.get(selected) ?? [])
+          return (
+            <Select
+              aria-label="Sample"
+              // A long name is cut by the input's width; the whole name is its title.
+              title={selected ?? WORDS.all}
+              size="sm"
+              searchable
+              allowDeselect={false}
+              maxDropdownHeight={420}
+              nothingFoundMessage="No sample matches"
+              data={data}
+              renderOption={({ option }) => label(option.label, marksOf.get(option.value) ?? [])}
+              value={selected ?? ALL}
+              onChange={(value) => setSelected(value === null || value === ALL ? null : value)}
+              // The selected sample's marks sit beside the input as its
+              // description, visible without opening the list.
+              description={selectedMarks.length > 0 ? selectedMarks.join(', ') : undefined}
+              inputWrapperOrder={['input', 'description']}
+              classNames={{ root: 'nm-sample-root', wrapper: 'nm-sample-input', description: 'nm-sample-marks' }}
+            />
+          )
+        }}
       </QueryFrame>
     </span>
   )

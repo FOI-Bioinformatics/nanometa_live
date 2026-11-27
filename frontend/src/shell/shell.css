@@ -79,6 +79,23 @@
   font-weight: 600;
 }
 
+.nm-sample-root {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-sample-input {
+  width: 260px;
+}
+
+.nm-sample-marks {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--nm-text);
+  white-space: nowrap;
+}
+
 .nm-topbar-link {
   font-size: 14px;
   color: var(--nm-text);

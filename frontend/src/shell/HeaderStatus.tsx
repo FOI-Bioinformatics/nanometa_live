@@ -2,7 +2,6 @@ import { Text } from '@mantine/core'
 
 import { useRunStatus } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
-import { NOT_CURRENT } from './texts'
 
 /**
  * header.details, complete. It sits on its own full-width line under the
@@ -13,7 +12,7 @@ export function HeaderStatus() {
   const query = useRunStatus()
   return (
     <div className="nm-details">
-      <QueryFrame query={query} errorText="The run status could not be loaded" staleText={NOT_CURRENT}>
+      <QueryFrame query={query} errorText="The run status could not be loaded" staleText="last status received">
         {({ header }) => <Text size="sm" className="nm-wrap">{header.details}</Text>}
       </QueryFrame>
     </div>

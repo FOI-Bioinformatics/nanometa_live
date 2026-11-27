@@ -4,7 +4,6 @@ import type { ReadinessResponse } from '../api/client'
 import { useReadiness } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { readinessStyle } from '../theme/tone'
-import { NOT_CURRENT } from './texts'
 
 type Severity = ReadinessResponse['checks'][number]['severity']
 
@@ -16,11 +15,16 @@ const WORDS = {
 }
 const SEVERITY: Record<Severity, string> = { critical: 'Critical', warning: 'Warning', info: 'Info' }  // checks[].severity
 
-// The note, then what blocks Start (what an operator acts on), then the failed checks.
+// The read-only line and the note, then what blocks Start (what an operator
+// acts on), then the failed checks. The panel scrolls past 70vh, so it is a
+// focusable named region: a keyboard user can scroll it.
 function Panel({ r }: { r: ReadinessResponse }) {
   const failed = r.checks.filter((c) => !c.passed)
   return (
-    <div className="nm-panel">
+    <div className="nm-panel" role="region" aria-label="Readiness details" tabIndex={0}>
+      <Text size="sm" c="var(--nm-text-muted)">
+        This panel is read-only: checks are run from the current interface.
+      </Text>
       {r.badge.note !== null && r.badge.note !== undefined ? (
         <Text size="sm" className="nm-wrap">{r.badge.note}</Text>
       ) : null}
@@ -53,9 +57,6 @@ function Panel({ r }: { r: ReadinessResponse }) {
           )}
         </section>
       ) : null}
-      <Text size="sm" c="var(--nm-text-muted)">
-        This panel is read-only: checks are run from the current interface.
-      </Text>
     </div>
   )
 }
@@ -64,7 +65,7 @@ function Panel({ r }: { r: ReadinessResponse }) {
 export function ReadinessBadge() {
   const query = useReadiness()
   return (
-    <QueryFrame query={query} inline errorText="Readiness unavailable" staleText={NOT_CURRENT}>
+    <QueryFrame query={query} inline errorText="Readiness unavailable" staleText="">
       {(r) => {
         const t = readinessStyle(r.badge.level)
         return (

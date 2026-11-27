@@ -93,4 +93,13 @@ describe('ReadinessBadge', () => {
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).toBeNull()
   })
+
+  it('makes the scrolling panel reachable from the keyboard and puts the read-only line first', async () => {
+    const { panel } = await open('critical_failure')
+    const region = within(panel).getByRole('region', { name: 'Readiness details' })
+    expect(region.getAttribute('tabindex')).toBe('0')
+    const readOnly = within(region).getByText(/checks are run from the current interface/i)
+    const blocks = within(region).getByRole('heading', { name: 'What blocks Start' })
+    expect(readOnly.compareDocumentPosition(blocks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
 })

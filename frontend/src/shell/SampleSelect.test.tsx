@@ -52,9 +52,20 @@ describe('SampleSelect', () => {
 
   it('keeps a selected sample that has left the list, marked "not in this results folder"', async () => {
     await renderWithData(<SampleSelect />, { seed: { samples: fixture('samples', 'two') }, url: '/?sample=barcode99' })
-    expect(input()).toHaveValue('barcode99, not in this results folder')
+    // The mark is visible without opening the list, beside the input, and describes it.
+    expect(input()).toHaveValue('barcode99')
+    expect(input()).toHaveAttribute('title', 'barcode99')
+    const mark = screen.getByText('not in this results folder')
+    expect(mark).toBeVisible()
+    expect(input()).toHaveAccessibleDescription('not in this results folder')
     await openList()
     expect(screen.getByRole('option', { name: 'barcode99, not in this results folder' })).toBeInTheDocument()
+  })
+
+  it('shows the marks of the selected sample beside the input', async () => {
+    await renderWithData(<SampleSelect />, { seed: { samples: fixture('samples', 'ninety_six') }, url: '/?sample=barcode13' })
+    expect(input()).toHaveValue('barcode13')
+    expect(input()).toHaveAccessibleDescription('2 unreadable reports')
   })
 
   it('says so when the results folder has no samples yet', async () => {

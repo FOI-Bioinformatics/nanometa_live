@@ -17,3 +17,16 @@
   outline: 2px solid var(--nm-tone-info-border);
   outline-offset: 2px;
 }
+
+/* A stale mark: see StaleMark in components/StateFrame.tsx. */
+.nm-stale-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid;
+  border-radius: 4px;
+  line-height: 1.5;
+  white-space: nowrap;
+  flex: none;
+}

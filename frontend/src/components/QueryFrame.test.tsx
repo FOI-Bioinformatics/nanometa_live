@@ -14,7 +14,7 @@ function Samples() {
     <QueryFrame
       query={query}
       errorText="The sample list could not be loaded"
-      staleText="Not current"
+      staleText="last list received"
       emptyText="No samples in this results folder yet"
       isEmpty={(d) => d.samples.length === 0}
     >
@@ -70,6 +70,27 @@ describe('QueryFrame', () => {
     expect(screen.getByText('The sample list could not be loaded')).toBeInTheDocument()
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     await user.click(screen.getByRole('button', { name: 'Retry' }))
+    await advance(0)
+    expect(screen.getByText('barcode01,barcode02')).toBeInTheDocument()
+  })
+
+  it('disables Retry and shows "Retrying" while the retry is in flight', async () => {
+    installStreamFakes()
+    let calls = 0
+    let answer: (r: Response) => void = () => {}
+    await renderWithData(<Samples />, {
+      answers: {
+        '/samples': () => (++calls > 3 ? new Promise<Response>((resolve) => { answer = resolve }) : fail()),
+      },
+    })
+    await advance(10_000)
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    await advance(0)
+    const button = screen.getByRole('button', { name: 'Retrying' })
+    expect(button).toBeDisabled()
+    expect(screen.getByText('The sample list could not be loaded')).toBeInTheDocument()
+    await act(async () => answer(Response.json(two)))
     await advance(0)
     expect(screen.getByText('barcode01,barcode02')).toBeInTheDocument()
   })
