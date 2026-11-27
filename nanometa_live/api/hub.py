@@ -36,6 +36,8 @@ from nanometa_live.viewmodels.run import (
 from nanometa_live.viewmodels.samples import build_sample_views
 from nanometa_live.viewmodels.verdict import VerdictResult, server_verdict
 
+_now = time.perf_counter      # the tick's cost; a name the tests can replace
+
 logger = logging.getLogger(__name__)
 
 
@@ -120,6 +122,22 @@ def _error_detail(exc: BaseException) -> str:
 class StateHub:
     ACTIVE_TICK_S = 2.0
     IDLE_TICK_S = 10.0
+    #: During a run the next tick waits at least this many times what the
+    #: last tick cost, so the hub's own work stays near 1/20 of the time.
+    #: A change of results makes every open tab refresh, and that refresh
+    #: costs more than the hub's tick (0.65 s against 0.36 s at 96 samples
+    #: and 60 batches, 2026-11-27), so at a fixed 2 s a busy run at that
+    #: size asked each tab for a third of a CPU core. Small runs are not
+    #: affected: 15 ms at 2 samples and 115 ms at 24 give 2.0 s and 2.3 s.
+    TICK_DUTY_FACTOR = 20.0
+
+    @classmethod
+    def next_interval(cls, running: bool, last_tick_s: float) -> float:
+        """Seconds to wait before the next tick."""
+        if not running:
+            return cls.IDLE_TICK_S
+        return min(cls.IDLE_TICK_S,
+                   max(cls.ACTIVE_TICK_S, cls.TICK_DUTY_FACTOR * last_tick_s))
     QUEUE_MAX = 256
 
     def __init__(self, backend_manager, session, *, clock=time.monotonic):
@@ -498,13 +516,15 @@ class StateHub:
 
     def _run_loop(self) -> None:
         while not self._stop_event.is_set():
+            started = _now()
             try:
                 self.tick()
             except Exception:
                 logger.exception("State hub: tick failed")
+            cost = _now() - started
             with self._lock:
                 running = bool(self._status.get("running"))
-            interval = self.ACTIVE_TICK_S if running else self.IDLE_TICK_S
+            interval = self.next_interval(running, cost)
             # A wake during the tick above leaves the event set, so the
             # next tick follows at once and observes what caused it.
             self._wake_event.wait(interval)

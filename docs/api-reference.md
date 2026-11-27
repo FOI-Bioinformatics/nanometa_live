@@ -366,9 +366,12 @@ directory, a half-written report).
 Event ids are unique but may reach a client slightly out of order; use them
 for de-duplication and logging, not for ordering. Missed events are not
 replayed: a client that reconnects receives `hello` and refetches what it
-shows. The state hub behind the stream ticks every 2 s while a run is active
-and every 10 s otherwise, and immediately when a start or stop begins or ends
-or when the dashboard's configuration changes.
+shows. The state hub behind the stream ticks every 10 s when no run is
+active. During a run it ticks every 2 s, or less often when its own work is
+expensive (20 times the duration of its last tick, at most 10 s): about 2 s
+up to some 20 samples and about 7 s at 96 samples on the machine it was
+measured on. It ticks immediately when a start or stop begins or ends or when
+the dashboard's configuration changes.
 
 ## Dash Stores
 

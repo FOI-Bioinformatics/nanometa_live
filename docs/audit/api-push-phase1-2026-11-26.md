@@ -317,17 +317,35 @@ starting-flag case were not run live either; they are covered by unit tests.
 The suite after both commits: 5433 passed, 120 skipped in the `nf-core`
 environment.
 
+## Refresh cadence by sample count (2026-11-27)
+
+Generated real-time trees, 60 batches per sample, 300 taxa per report, this
+laptop on mains; `python -m scripts.perf.hub_cadence` and
+`python -m scripts.perf.scaling_bench --layouts realtime_cumulative`.
+
+| Samples | Files | One tree walk | Quiet hub tick | Hub tick after a change | One page refresh after a change (loader work) |
+|---|---|---|---|---|---|
+| 2 | 363 | 1.4 ms | 1.4 ms | 15 ms | 15 ms |
+| 24 | 4,345 | 20 ms | 20 ms | 115 ms | 152 ms |
+| 96 | 17,377 | 71 ms | 70 ms | 361 ms | 650 ms |
+
+Before the hub, a tab refreshed at most once per 10 s polling interval. With
+a fixed 2 s hub tick, a run whose results change on every tick would refresh
+each tab every 2 s: 0.65 s of work per 2 s per tab at 96 samples, about a
+third of a CPU core per tab. The hub now waits at least 20 times the cost of
+its last tick before the next one (at most 10 s), which gives 2.0 s at 2
+samples, 2.3 s at 24 and 7.2 s at 96. The three-second target from disk to
+screen therefore holds for small and medium runs and not at 96 samples,
+where the figure is about seven seconds; that is still shorter than before.
+These are loader timings on generated trees, not readings from a run with
+that many barcodes.
+
 ## Release gates for 0.21.0 that remain open
 
 - Ctrl-C with a browser tab open waits the 5 s grace period (5.4 s to 6.9 s
   here against 0.5 s with no tab) and prints a `CancelledError` traceback.
   The pipeline is stopped correctly afterwards. Changing it touches the signal
   path and needs live checks during a run.
-- The new refresh cadence is unmeasured at 24 and 96 barcodes. The reviewer
-  timed one freshness walk at a median of 92 ms on a tree of 28,896 files (96
-  samples, 60 batches); the hub makes that call every 2 s during a run, and
-  each stream event makes every tab make it once more. Two barcodes were
-  measured here.
 - One start and Ctrl-C from a pip installation: `requirements.txt` installs
   plain uvicorn (h11, asyncio loop), and every live check here ran with uvloop
   and httptools.

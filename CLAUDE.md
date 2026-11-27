@@ -2282,8 +2282,17 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/verdict`,
   module under `api/` imports `app/tabs/dashboard_helpers`.
 - **A quiet hub tick is one `check_data_freshness` call and no report parse.**
   The hub (`StateHub`) runs in one daemon thread started and stopped by the
-  server's lifespan; it ticks every 2 s while a run is active and every 10 s
-  otherwise, and at once when woken: `StateHub.wake()` is called when a
+  server's lifespan; it ticks every 10 s when idle and, during a run, every
+  2 s or 20 times the cost of its last tick, whichever is longer, up to 10 s
+  (`StateHub.next_interval`). The spacing exists because a change of results
+  makes every open tab refresh: measured on 2026-11-27 with
+  `python -m scripts.perf.hub_cadence` and the scaling benchmark, one refresh
+  costs 15 ms of loader work at 2 samples, 152 ms at 24 and 650 ms at 96 (60
+  batches each), and a hub tick after a change 15, 115 and 361 ms. At a fixed
+  2 s a busy run at 96 samples asked each tab for about a third of a CPU
+  core, where the 10 s interval before the hub asked for a fifteenth; with
+  the spacing it is 2.0 s, 2.3 s and 7.2 s. Do not replace it with a fixed
+  short interval. It also ticks at once when woken: `StateHub.wake()` is called when a
   backend start or stop begins and ends (`BackendManager.on_transition`) and
   when the session's configuration version moves (`ActiveSession.on_change`),
   both set by `api/server.py`; the backend does not import the hub. Never

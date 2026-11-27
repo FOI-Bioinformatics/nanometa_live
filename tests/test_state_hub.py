@@ -363,3 +363,56 @@ def test_an_unreadable_report_is_logged_once_per_message(test_datasets, caplog):
     infos = [r for r in records(logging.INFO) if "recovered" in r.getMessage()]
     assert len(infos) == 1
     assert len(records(logging.ERROR)) == 2
+
+
+# --------------------------------------------------------------------------- #
+# The tick interval follows what a tick costs (scale measurement, 2026-11-27)
+# --------------------------------------------------------------------------- #
+
+class TestTickIntervalFollowsCost:
+    """A change of results makes every open tab refresh. At 96 samples one
+    refresh was measured at about 0.65 s of loader work and one hub tick
+    after a change at 0.36 s, so a fixed 2 s tick during a busy run asked
+    each tab for a third of a CPU core, where the 10 s polling interval
+    before the hub asked for a fifteenth. The hub spaces its ticks so that
+    its own work stays near 5% of the time; small runs keep 2 s."""
+
+    def _interval(self, running, cost):
+        from nanometa_live.api.hub import StateHub
+        return StateHub.next_interval(running, cost)
+
+    def test_a_cheap_tick_keeps_the_active_interval(self):
+        assert self._interval(True, 0.015) == 2.0      # 2 samples
+        assert self._interval(True, 0.0) == 2.0
+
+    def test_an_expensive_tick_is_spaced_out(self):
+        assert self._interval(True, 0.115) == pytest.approx(2.3)   # 24 samples
+        assert self._interval(True, 0.36) == pytest.approx(7.2)    # 96 samples
+
+    def test_it_never_exceeds_the_old_polling_interval(self):
+        assert self._interval(True, 5.0) == 10.0
+
+    def test_an_idle_hub_keeps_the_idle_interval(self):
+        assert self._interval(False, 0.0) == 10.0
+        assert self._interval(False, 0.36) == 10.0
+
+    def test_the_loop_uses_the_cost_of_the_tick_it_just_made(self, test_datasets):
+        import threading
+        from nanometa_live.api import hub as hub_mod
+
+        hub, backend, _ = _hub(test_datasets["single_species"],
+                               {"running": True})
+        seen, done = [], threading.Event()
+        clock = iter([100.0, 100.4])                   # one tick of 0.4 s
+
+        def fake_wait(interval):
+            seen.append(interval)
+            hub._stop_event.set()
+            done.set()
+            return True
+
+        with patch.object(hub_mod, "_now", lambda: next(clock)), \
+             patch.object(hub._wake_event, "wait", fake_wait):
+            hub._run_loop()
+        assert done.is_set()
+        assert seen == [pytest.approx(8.0)]
