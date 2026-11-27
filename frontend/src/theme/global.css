@@ -18,6 +18,14 @@
   outline-offset: 2px;
 }
 
+/* Mantine removes the outline of a focused input and marks focus by its
+   border colour alone (.m_8fb7ebe7:focus); the sample selector's input
+   takes the same ring as every other control (tests/e2e keyboard test). */
+input.mantine-Input-input:focus-visible {
+  outline: 2px solid var(--nm-tone-info-border);
+  outline-offset: 2px;
+}
+
 /* A stale mark: see StaleMark in components/StateFrame.tsx. */
 .nm-stale-mark {
   display: inline-flex;
