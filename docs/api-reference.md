@@ -363,8 +363,10 @@ number of all of them in `sample_count`; a client that shows the rest
 fetches `/alerts/{attribution_taxid}/samples`. `attribution_taxid` is null
 for a card without samples and for a second card on the same database node.
 A panel that could not be built in full is answered with HTTP 200 and
-`panel.error` set; when the verdict itself is RESULTS UNREADABLE, the panel
-has no cards and `error` carries the verdict's subtitle. A client refetches
+`panel.error` set; when the verdict itself is RESULTS UNREADABLE (whether
+the loader's failure was returned or raised), the panel has no cards and
+`error` carries the verdict's subtitle, so an empty panel with no error
+always means that the results were read and no hit is above threshold. A client refetches
 `/alerts` on `verdict.changed` and on `results.changed`.
 
 ### Event stream

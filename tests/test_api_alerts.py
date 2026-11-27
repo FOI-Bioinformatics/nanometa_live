@@ -309,3 +309,22 @@ def test_a_failed_verdict_gives_an_empty_panel_with_its_message(
     assert verdict["verdict"]["state"] == "RESULTS_UNREADABLE"
     assert alerts["panel"]["cards"] == []
     assert alerts["panel"]["error"] == verdict["verdict"]["subtitle"]
+
+
+def test_a_returned_unreadable_verdict_gives_a_panel_with_its_message(
+        client_with_detection, monkeypatch):
+    # The usual way a loader failure arrives: gather_verdict returns
+    # RESULTS UNREADABLE (no hits) instead of raising.
+    from nanometa_live.viewmodels import verdict as verdict_mod
+
+    def broken(*_a, **_kw):
+        raise ValueError("truncated report")
+
+    monkeypatch.setattr(verdict_mod, "load_kraken_data", broken)
+    alerts = client_with_detection.get("/api/v1/alerts")
+    verdict = client_with_detection.get("/api/v1/verdict").json()
+    assert alerts.status_code == 200
+    panel = alerts.json()["panel"]
+    assert verdict["verdict"]["state"] == "RESULTS_UNREADABLE"
+    assert panel["cards"] == [] and panel["total"] == 0
+    assert panel["error"] == verdict["verdict"]["subtitle"]

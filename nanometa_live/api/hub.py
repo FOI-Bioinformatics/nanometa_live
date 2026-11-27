@@ -395,7 +395,14 @@ class StateHub:
                 inputs.config, inputs.status, dir_seen=results.dir_seen)
             view = VerdictView.from_result(result)
             unreadable = dict(result.unreadable_by_sample)
-            panel = self._build_alerts(result, inputs.config)
+            if view.state == "RESULTS_UNREADABLE":
+                # A loader failure returned by gather_verdict leaves no
+                # hits, and an empty panel would read as "measured, no
+                # alerts"; it states the verdict's failure instead, which
+                # _log_unreadable logs, so the panel adds no log line.
+                panel = replace(EMPTY_ALERT_PANEL, error=view.subtitle)
+            else:
+                panel = self._build_alerts(result, inputs.config)
             # gather_verdict returns a loader failure as RESULTS
             # UNREADABLE rather than raising; like a raised failure, like
             # a verdict built on an unread input and like a panel that
@@ -416,8 +423,7 @@ class StateHub:
                 descriptor=results_unreadable_descriptor(_error_detail(exc)),
                 main_dir=results.results_dir or "",
             ))
-            # No hits to build cards from; the panel states the verdict's
-            # failure (logged by _log_unreadable) rather than reading empty.
+            # As for a returned RESULTS UNREADABLE above.
             panel = replace(EMPTY_ALERT_PANEL, error=view.subtitle)
             self._log_unreadable(view, exc)
         else:

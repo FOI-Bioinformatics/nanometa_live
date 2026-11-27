@@ -765,3 +765,29 @@ class TestTheAlertPanelFollowsTheVerdict:
         assert snap.alerts.cards == ()
         assert snap.alerts.error == snap.verdict.subtitle
         assert "bad column" in snap.alerts.error
+
+    def test_a_returned_unreadable_verdict_holds_an_empty_panel_with_its_message(
+            self, tree, caplog):
+        # gather_verdict returns a loader failure as RESULTS UNREADABLE
+        # rather than raising, and its hits are then empty: the panel must
+        # state the failure, not read as "measured, no alerts". The hub's
+        # retry each tick must log the message once, from _log_unreadable,
+        # and the panel path must add no line of its own.
+        import logging
+        from nanometa_live.viewmodels import verdict
+        hub, _, _ = _hub(tree)
+        caplog.set_level(logging.DEBUG)
+        with patch.object(verdict, "load_kraken_data",
+                          side_effect=ValueError("truncated report")):
+            for _ in range(3):
+                hub.tick()
+        snap = hub.snapshot()
+        assert snap.verdict.state == "RESULTS_UNREADABLE"
+        assert snap.alerts.cards == ()
+        assert snap.alerts.error == snap.verdict.subtitle
+        assert "truncated report" in snap.alerts.error
+        loud = [r for r in caplog.records if r.levelno >= logging.WARNING
+                and r.name.startswith("nanometa_live")]
+        assert len(loud) == 1, [r.getMessage() for r in loud]
+        assert loud[0].name == "nanometa_live.api.hub"
+        assert "RESULTS UNREADABLE" in loud[0].getMessage()
