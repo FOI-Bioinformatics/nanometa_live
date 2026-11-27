@@ -8,11 +8,20 @@ import { NOT_CURRENT } from './texts'
 
 type Severity = ReadinessResponse['checks'][number]['severity']
 
-const SEVERITY: Record<Severity, string> = { critical: 'Critical', warning: 'Warning', info: 'Info' }
+// Every word the badge writes from a field, each from the field named.
+const WORDS = {
+  notChecked: 'Not checked',       // checked: false
+  ready: 'Ready',                  // checked: true, ready: true
+  notReady: 'Not ready',           // checked: true, ready: false
+  checkFailed: 'The readiness check could not be completed',   // error set
+  allPassed: (n: number) => `All ${n} checks passed.`,         // checks all passed
+  nothingBlocks: 'Nothing blocks Start.',                      // blocks_start: []
+}
+const SEVERITY: Record<Severity, string> = { critical: 'Critical', warning: 'Warning', info: 'Info' }  // checks[].severity
 
 function word(r: ReadinessResponse): string {
-  if (!r.checked) return 'Not checked'
-  return r.ready ? 'Ready' : 'Not ready'
+  if (!r.checked) return WORDS.notChecked
+  return r.ready ? WORDS.ready : WORDS.notReady
 }
 
 // What blocks Start comes first: it is what an operator acts on.
@@ -22,14 +31,14 @@ function Panel({ r }: { r: ReadinessResponse }) {
     <div className="nm-panel">
       {r.error !== null && r.error !== undefined ? (
         <section>
-          <Title order={3}>The readiness check could not be completed</Title>
+          <Title order={3}>{WORDS.checkFailed}</Title>
           <Text size="sm" className="nm-wrap">{r.error}</Text>
         </section>
       ) : null}
       <section>
         <Title order={3}>What blocks Start</Title>
         {r.blocks_start.length === 0 ? (
-          <Text size="sm">Nothing blocks Start.</Text>
+          <Text size="sm">{WORDS.nothingBlocks}</Text>
         ) : (
           <ul className="nm-list">
             {r.blocks_start.map((line, i) => (
@@ -42,7 +51,7 @@ function Panel({ r }: { r: ReadinessResponse }) {
         <section>
           <Title order={3}>Failed checks</Title>
           {failed.length === 0 ? (
-            <Text size="sm">All {r.summary.total} checks passed.</Text>
+            <Text size="sm">{WORDS.allPassed(r.summary.total)}</Text>
           ) : (
             <ul className="nm-list">
               {failed.map((c, i) => (

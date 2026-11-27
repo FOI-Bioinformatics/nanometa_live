@@ -129,4 +129,40 @@ describe('tone', () => {
     expect(runColor('warning')).toEqual(runColor('danger'))
     expect(runColor('danger').fg).toBe('var(--nm-tone-caution-fg)')
   })
+
+  it('keeps red and green out of the header dot and the run-state badge, in both themes', () => {
+    const isRed = (h: number) => h >= 345 || h <= 15
+    const isGreen = (h: number) => h >= 100 && h <= 160
+    const reserved = (hex: string) => saturation(hex) > 0.15 && (isRed(hueOf(hex)) || isGreen(hueOf(hex)))
+    const runColors = ['success', 'danger', 'info', 'warning', 'secondary'] as const
+    for (const theme of ['light', 'dark'] as const) {
+      const p = tokens.color[theme]
+      for (const [name, colour] of Object.entries(p.header)) {
+        expect(reserved(colour), `${theme} header ${name} ${colour} hue ${hueOf(colour).toFixed(0)}`).toBe(false)
+        expect(contrast(colour, p.surface), `${theme} header ${name} on surface`).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(colour, p.background), `${theme} header ${name} on background`).toBeGreaterThanOrEqual(4.5)
+      }
+      for (const c of runColors) {
+        const tone = /--nm-tone-(\w+)-fg/.exec(runColor(c).fg)?.[1] as Tone
+        for (const part of ['bg', 'border', 'fg'] as const) {
+          const colour = p.tone[tone][part]
+          expect(reserved(colour), `${theme} run ${c} ${part} ${colour}`).toBe(false)
+        }
+      }
+    }
+    // The families Python's names resolve to: a run that is going or viewed is
+    // info, an error or a stop is a caution, gray is neutral.
+    for (const theme of ['light', 'dark'] as const) {
+      const h = tokens.color[theme].header
+      for (const name of ['green', 'blue'] as const) {
+        const hue = hueOf(h[name])
+        expect(hue >= 200 && hue <= 230, `${theme} header ${name} hue ${hue.toFixed(0)} is info`).toBe(true)
+      }
+      for (const name of ['red', 'orange'] as const) {
+        const hue = hueOf(h[name])
+        expect(hue >= 25 && hue <= 50, `${theme} header ${name} hue ${hue.toFixed(0)} is caution`).toBe(true)
+      }
+      expect(saturation(h.gray), `${theme} header gray is neutral`).toBeLessThanOrEqual(0.15)
+    }
+  })
 })

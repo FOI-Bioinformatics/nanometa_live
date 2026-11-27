@@ -12,7 +12,12 @@ export type Palette = {
   text: string
   textMuted: string
   border: string
-  // Foreground values for the run-status dot and its text, per header colour.
+  // Foreground values for the run-status dot and its text, per header colour
+  // name Python sends. Red and green are reserved for a detection and an
+  // earned ALL CLEAR, so the names resolve to families that keep that rule:
+  // green (running) and blue (viewing, complete) to info, red (error) and
+  // orange (stopped) to caution, gray to neutral. The word beside the dot
+  // carries the distinction.
   header: HeaderColors
   tone: {
     danger: ToneColors
@@ -29,7 +34,7 @@ const light: Palette = {
   text: '#1a1d21',
   textMuted: '#495057',
   border: '#ced4da',
-  header: { green: '#1f6f43', red: '#b3261e', blue: '#2a5aa0', orange: '#8a5200', gray: '#565e66' },
+  header: { green: '#2a5aa0', red: '#8a5200', blue: '#2a5aa0', orange: '#8a5200', gray: '#565e66' },
   tone: {
     danger: { bg: '#fdecea', border: '#c62828', fg: '#8e1b1b' },
     caution: { bg: '#fff3d1', border: '#a86a00', fg: '#5e3b00' },
@@ -45,7 +50,7 @@ const dark: Palette = {
   text: '#e9ecef',
   textMuted: '#adb5bd',
   border: '#3a3f46',
-  header: { green: '#6fcf97', red: '#ff8a80', blue: '#8fb8ee', orange: '#f0b255', gray: '#adb5bd' },
+  header: { green: '#8fb8ee', red: '#f0b255', blue: '#8fb8ee', orange: '#f0b255', gray: '#adb5bd' },
   tone: {
     danger: { bg: '#3d1717', border: '#ef5350', fg: '#ffc2bd' },
     caution: { bg: '#3a2a06', border: '#e0a030', fg: '#ffd98a' },
