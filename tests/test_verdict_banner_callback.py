@@ -58,7 +58,6 @@ def _run_verdict_banner(
     status=None,
     make_results_dir=True,
     fingerprint="fp1",
-    overall_status=None,
 ):
     """Drive ``update_verdict_banner`` with mocked pathogen/attribution data.
 
@@ -116,7 +115,7 @@ def _run_verdict_banner(
     ):
         outputs = callback_fn(
             fingerprint, None, 0, None,
-            config, status, overall_status or {"status": "ok"},
+            config, status,
             {"results": []},
             available_samples,
         )
@@ -465,15 +464,14 @@ class TestNeverCreatedDirIsNotLost:
         assert "RESULTS UNAVAILABLE" not in rendered
 
     def test_lost_dir_during_a_starting_run_is_reported_lost(self, tmp_path):
-        # The overall-status cache reads "starting" for a run that is active
-        # with zero reads, which is what a vanished folder looks like; the
-        # banner must still say the results are unavailable.
+        # A run that is active with zero reads is "starting", which is also
+        # what a vanished folder looks like; the banner must still say the
+        # results are unavailable.
         rendered = _run_verdict_banner(
             tmp_path, detections=[], taxid_to_samples={},
             available_samples=["barcode01"], make_results_dir=False,
             fingerprint={"fp": "abc", "ts": 1.0, "dir_seen": True},
             status={"running": True, "completed": False, "start_time": None},
-            overall_status={"status": "starting"},
         )
         assert "RESULTS UNAVAILABLE" in rendered
         assert "SCREENING" not in rendered
@@ -484,9 +482,9 @@ class TestNeverCreatedDirIsNotLost:
             available_samples=["barcode01"], make_results_dir=False,
             fingerprint={"fp": "abc", "ts": 1.0, "dir_seen": False},
             status={"running": True, "completed": False, "start_time": None},
-            overall_status={"status": "starting"},
         )
         assert "SCREENING" in rendered
+        assert "STANDBY" not in rendered
         assert "RESULTS UNAVAILABLE" not in rendered
 
     def test_store_that_saw_the_dir_reports_it_lost(self, tmp_path):

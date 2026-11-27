@@ -115,7 +115,7 @@ class TestVerdictCountdownRefresh:
                          triggered=[{"prop_id": "update-interval.n_intervals"}])
         with patch.object(dash_mod, "ctx", fake):
             return fn(fingerprint, None, 1, None, {}, {"running": running},
-                      {}, {}, [])
+                      {}, [])
 
     def test_running_run_rerenders_on_redundant_interval(self, dash_app):
         fn = self._fn(dash_app)

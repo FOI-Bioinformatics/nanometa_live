@@ -4,7 +4,7 @@ from unittest.mock import patch
 pytestmark = pytest.mark.unit
 
 KW = dict(dir_seen=False, validation_has_results=False,
-          overall_status_starting=False, available_samples=None)
+          available_samples=None)
 
 
 def _gather(**over):
@@ -54,20 +54,33 @@ def test_never_created_directory_is_not_called_lost(tmp_path):
 def test_starting_run_is_screening(tmp_path):
     (tmp_path / "results").mkdir()
     cfg = {"main_dir": str(tmp_path / "results")}
-    result = _gather(config=cfg, status={"running": True},
-                     overall_status_starting=True)
+    result = _gather(config=cfg, status={"running": True})
     assert result.descriptor.state == "SCREENING"
 
 
-def test_a_starting_flag_does_not_hide_results_on_disk(test_datasets):
-    # The flag comes from a status cache that may be one render behind; the
-    # results read for this verdict outrank it.
+def test_a_run_into_a_folder_not_yet_created_is_screening(tmp_path):
+    # F6: the folder is created during the launch, after the click. The run
+    # is active and nothing has been read, which is "starting"; it used
+    # to depend on a flag the caller passed, and the banner's was stale.
+    cfg = {"main_dir": str(tmp_path / "not-yet")}
+    result = _gather(config=cfg, status={"running": True}, dir_seen=False)
+    assert result.descriptor.state == "SCREENING"
+
+
+def test_starting_is_not_an_argument():
+    # One definition, decided from the read the verdict itself makes, so
+    # the banner and the API cannot be handed different answers.
+    import inspect
+    from nanometa_live.viewmodels import verdict
+    assert "overall_status_starting" not in inspect.signature(
+        verdict.gather_verdict).parameters
+    assert not hasattr(verdict, "overall_status_starting")
+
+
+def test_a_running_run_with_results_on_disk_is_not_screening(test_datasets):
     cfg = {"main_dir": str(test_datasets["single_species"])}
-    flagged = _gather(config=cfg, status={"running": True},
-                      overall_status_starting=True)
-    plain = _gather(config=cfg, status={"running": True},
-                    overall_status_starting=False)
-    assert flagged.descriptor.state == plain.descriptor.state != "SCREENING"
+    result = _gather(config=cfg, status={"running": True})
+    assert result.descriptor.state != "SCREENING"
 
 
 def test_old_names_still_import_from_the_tab():
@@ -105,11 +118,11 @@ def test_attribution_views_carry_pythons_sentence():
 @pytest.mark.parametrize("running", [True, False])
 def test_starting_matches_the_dash_cache(test_datasets, tmp_path, running):
     from nanometa_live.app.tabs.dashboard_helpers import _calculate_overall_status
-    from nanometa_live.viewmodels.verdict import overall_status_starting
     for main_dir in [str(test_datasets["single_species"]), str(tmp_path)]:
         dash = _calculate_overall_status(main_dir, {}, ["All Samples"], running)
-        assert overall_status_starting(main_dir, {"running": running}) == \
-            (dash["status"] == "starting")
+        state = _gather(config={"main_dir": main_dir},
+                        status={"running": running}).descriptor.state
+        assert (state == "SCREENING") == (dash["status"] == "starting")
 
 
 def test_validation_has_results_is_false_without_a_directory(tmp_path):

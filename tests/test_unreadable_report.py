@@ -304,11 +304,11 @@ KW = dict(dir_seen=True, validation_has_results=False, available_samples=None)
 WATCHED = [{"taxid": 1392, "name": "B. anthracis"}]
 
 
-def _gather(results, status, starting=False, dir_seen=True):
+def _gather(results, status, dir_seen=True):
     from nanometa_live.viewmodels.verdict import gather_verdict
     kw = dict(KW, dir_seen=dir_seen)
     return gather_verdict(config={"main_dir": results}, status=status,
-                          overall_status_starting=starting, **kw).descriptor
+                          **kw).descriptor
 
 
 def _gather_clear(results, status):
@@ -323,10 +323,9 @@ def _gather_clear(results, status):
 class TestVerdict:
     def test_during_a_run_it_is_not_screening(self, results):
         _report(results, "barcode01", text=MALFORMED)
-        for starting in (False, True):
-            d = _gather(results, {"running": True}, starting=starting)
-            assert d.state == "RESULTS_UNREADABLE", f"starting={starting}"
-            assert "barcode01" in d.subtitle
+        d = _gather(results, {"running": True})
+        assert d.state == "RESULTS_UNREADABLE"
+        assert "barcode01" in d.subtitle
 
     def test_when_idle_it_is_not_standby(self, results):
         _report(results, "barcode01", text=MALFORMED)
@@ -352,7 +351,7 @@ class TestVerdict:
 
     def test_a_readable_empty_start_is_still_screening(self, results):
         os.makedirs(os.path.join(results, "kraken2"))
-        assert _gather(results, {"running": True}, starting=True).state == "SCREENING"
+        assert _gather(results, {"running": True}).state == "SCREENING"
 
     def test_a_pipeline_error_still_outranks_it(self, results):
         _report(results, "barcode01", text=MALFORMED)

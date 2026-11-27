@@ -107,7 +107,6 @@ def test_lost_directory_during_a_run_is_reported_lost(test_datasets, tmp_path):
     # was removed reads RESULTS_UNAVAILABLE, in the hub and in the Dash
     # path alike (fixed 2026-11-26).
     import shutil
-    from nanometa_live.app.tabs.dashboard_helpers import _calculate_overall_status
     from nanometa_live.viewmodels.verdict import gather_verdict
     main_dir = tmp_path / "run"
     shutil.copytree(test_datasets["single_species"], main_dir)
@@ -116,13 +115,9 @@ def test_lost_directory_during_a_run_is_reported_lost(test_datasets, tmp_path):
     hub.tick()
     shutil.rmtree(main_dir)
     hub.tick()
-    dash_cache = _calculate_overall_status(
-        str(main_dir), {}, ["All Samples"], True)
     dash = gather_verdict(
         config={"main_dir": str(main_dir)}, status=status, dir_seen=True,
-        validation_has_results=False,
-        overall_status_starting=dash_cache["status"] == "starting",
-        available_samples=None)
+        validation_has_results=False, available_samples=None)
     assert hub.snapshot().verdict.state == dash.descriptor.state == "RESULTS_UNAVAILABLE"
 
 

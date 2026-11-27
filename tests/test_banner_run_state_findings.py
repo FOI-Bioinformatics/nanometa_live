@@ -53,6 +53,13 @@ def _inputs_of(app, output_id):
     raise AssertionError(f"no callback writes {output_id}")
 
 
+def _states_of(app, output_id):
+    for key, spec in app.callback_map.items():
+        if output_id in key:
+            return [f"{i['id']}.{i['property']}" for i in spec["state"]]
+    raise AssertionError(f"no callback writes {output_id}")
+
+
 @pytest.fixture()
 def dashboard_app():
     import nanometa_live.app.tabs.dashboard_tab as dt
@@ -69,9 +76,8 @@ def banner_fn(dashboard_app):
                            input_contains="results-fingerprint")
 
 
-def _banner(fn, status, overall_status=None):
-    return fn(FP, None, 7, "x", {"analysis_name": "x"}, status,
-              overall_status, None, None)
+def _banner(fn, status):
+    return fn(FP, None, 7, "x", {"analysis_name": "x"}, status, None, None)
 
 
 # --------------------------------------------------------------------------- #
@@ -167,10 +173,10 @@ class TestBannerFollowsRunStateInEveryTab:
             with _ctx("update-interval"):
                 assert _banner(banner_fn, RUNNING)[3] == "ACTIVE"
 
-    def test_a_stale_starting_cache_does_not_outlive_the_run(self, banner_fn, tmp_path):
-        # The banner now renders the moment the run ends, before the status
-        # cache has been recomputed; "starting" in that cache describes the
-        # run that has just ended.
+    def test_starting_does_not_outlive_the_run(self, banner_fn, tmp_path):
+        # The banner renders the moment the run ends. "Starting" is a
+        # statement about an active run; an ended run with nothing read is
+        # not screening.
         import json
 
         cfg_dir = tmp_path / "results"
@@ -178,9 +184,38 @@ class TestBannerFollowsRunStateInEveryTab:
         with _ctx("run-state"):
             out = banner_fn(FP, None, 7, "COMPLETE",
                             {"results_output_directory": str(cfg_dir)}, DONE,
-                            {"status": "starting"}, None, None)
+                            None, None)
         text = json.dumps(out[0], default=str)
         assert "SCREENING" not in text
+
+
+class TestStartIntoAFolderNotYetCreated:
+    """F6, seen live on 2026-11-27: after a Start into a results folder that
+    did not exist yet, the banner kept "STANDBY - Start an analysis to
+    begin" for 35 s under a RUNNING header while the API read
+    SCREENING IN PROGRESS. The banner took "the run is starting" from the
+    status cache, a State computed by a callback that the same run-state
+    change fires, so it could read the value from before the Start."""
+
+    def test_the_banner_reads_screening_at_the_start(self, banner_fn, tmp_path):
+        import json
+
+        config = {"results_output_directory": str(tmp_path / "not-yet-created")}
+        never_seen = {"fp": "new", "ts": 1.0, "dir_seen": False}
+        with _ctx("run-state"):
+            out = banner_fn(never_seen, None, 7, "ACTIVE", config, RUNNING,
+                            None, None)
+        text = json.dumps(out, default=str)
+        assert "SCREENING IN PROGRESS" in text
+        assert "STANDBY" not in text
+        assert out[3] == "ACTIVE"
+
+    def test_the_banner_does_not_read_the_status_cache(self, dashboard_app):
+        import nanometa_live.app.tabs.dashboard_tab as dt
+
+        assert "dashboard-overall-status-cache.data" not in _states_of(
+            dashboard_app, "dashboard-verdict-banner")
+        assert not hasattr(dt, "overall_status_starting")
 
 
 class TestStatusCacheFollowsRunStateInEveryTab:
@@ -297,8 +332,7 @@ class TestUnreadableReportDuringARun:
         with patch.object(verdict, "load_kraken_data",
                           side_effect=OSError("Input/output error")):
             result = verdict.gather_verdict(
-                config=cfg, status={"running": True},
-                overall_status_starting=True, **self.KW)
+                config=cfg, status={"running": True}, **self.KW)
         assert result.descriptor.state == "RESULTS_UNREADABLE"
 
     def test_the_api_path_reads_results_unreadable(self, test_datasets):
@@ -320,8 +354,7 @@ class TestUnreadableReportDuringARun:
         (tmp_path / "results").mkdir()
         cfg = {"main_dir": str(tmp_path / "results")}
         result = verdict.gather_verdict(
-            config=cfg, status={"running": True},
-            overall_status_starting=True, **self.KW)
+            config=cfg, status={"running": True}, **self.KW)
         assert result.descriptor.state == "SCREENING"
 
 
@@ -366,7 +399,7 @@ class TestNewDataReachesEveryTab:
         for _tab in (1, 2):
             with _ctx("update-interval", "results-fingerprint"):
                 outs.append(banner_fn(FP2, None, 8, "COMPLETE",
-                                      {"analysis_name": "x"}, DONE, None, None,
+                                      {"analysis_name": "x"}, DONE, None,
                                       None))
         assert all(o[3] == "COMPLETE" for o in outs)
 

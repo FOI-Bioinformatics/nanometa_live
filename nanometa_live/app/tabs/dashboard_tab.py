@@ -223,13 +223,12 @@ def register_dashboard_callbacks(app: Dash):
         [
             State("app-config", "data"),
             State("backend-status", "data"),
-            State("dashboard-overall-status-cache", "data"),
             State("validation-data-store", "data"),
             State("available-samples", "data"),
         ]
     )
     def update_verdict_banner(_fingerprint, watchlist_state, _n_intervals,
-                              _run_state, config, status, overall_status,
+                              _run_state, config, status,
                               validation_data, available_samples):
         """Update the clinical verdict banner based on analysis status and pathogen screening."""
         # While the pipeline is running we must re-render every interval tick so
@@ -296,12 +295,6 @@ def register_dashboard_callbacks(app: Dash):
             config=config, status=status,
             dir_seen=_fingerprint_marks_dir_seen(_fingerprint),
             validation_has_results=validation_has_results,
-            # "Starting" is a statement about an active run. The cache is a
-            # State and may be one render behind: at the moment a run ends
-            # it still describes the run that was starting.
-            overall_status_starting=bool(
-                pipeline_running and overall_status
-                and overall_status.get("status") == "starting"),
             available_samples=available_samples,
         )
         descriptor = result.descriptor

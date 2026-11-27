@@ -27,7 +27,6 @@ from nanometa_live.app.tabs.verdict_states import VerdictDescriptor
 from nanometa_live.app.utils.batch_progress import batch_progress
 from nanometa_live.app.utils.callback_helpers import (
     get_classification_stats,
-    safe_load_kraken_data,
 )
 from nanometa_live.app.utils.organisms_memo import get_per_sample_organisms_cached
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
@@ -113,7 +112,6 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
                    status: Optional[Mapping[str, Any]],
                    dir_seen: bool,
                    validation_has_results: bool,
-                   overall_status_starting: bool,
                    available_samples: Optional[List[str]],
                    load_error_log_level: int = logging.ERROR) -> VerdictResult:
     """Gather the decision inputs, select the verdict and attribute it.
@@ -181,9 +179,8 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
     highest_alert_threshold: Optional[int] = None
     # Only touch disk when there is a configured, ready results directory.
     # The load also runs while the run is "starting": that state claims a
-    # read of the results gave zero reads, and the status cache that reports
-    # it turns a failed read into an empty frame. Reading here is what tells
-    # an unreadable report from an empty one (it used to be skipped, and an
+    # read of the results gave zero reads. Reading here is what tells an
+    # unreadable report from an empty one (it used to be skipped, and an
     # unreadable report was shown as SCREENING IN PROGRESS).
     if has_config and main_dir_available:
         try:
@@ -244,10 +241,20 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
         load_failed = True
         load_error = _unreadable_summary(unreadable)
 
+    # "Starting": the run is active and the read above counted nothing. It
+    # is decided here, from that read, for every caller. The banner used to
+    # take it from the dashboard's status cache, which a callback fired by
+    # the same run-state change computes, so at a Start it could hold the
+    # value from before the Start: with a results folder that did not exist
+    # yet the banner then read STANDBY under a RUNNING header until
+    # something else fired it (35 s, 2026-11-27) while the API, which
+    # computed the flag itself, read SCREENING IN PROGRESS.
+    starting = bool(pipeline_running and main_dir and not total_reads)
+
     descriptor = select_verdict(
         has_config=has_config,
         pipeline_running=pipeline_running,
-        overall_status_starting=overall_status_starting,
+        overall_status_starting=starting,
         main_dir_available=main_dir_available,
         kraken_has_data=kraken_has_data,
         dangerous=dangerous,
@@ -409,36 +416,19 @@ def validation_has_results(main_dir: Optional[str]) -> bool:
         return False
 
 
-def overall_status_starting(main_dir: Optional[str],
-                            status: Optional[Mapping[str, Any]]) -> bool:
-    """True while the pipeline runs and no read has been counted yet.
-
-    Mirrors the "starting" branch of the Dash status cache: the run is
-    active and the All Samples total (classified plus unclassified) is zero.
-    """
-    if not (status and status.get("running")) or not main_dir:
-        return False
-    classified, unclassified, _rate = get_classification_stats(
-        safe_load_kraken_data(main_dir, "All Samples")
-    )
-    return (classified + unclassified) == 0
-
-
 def server_verdict(config: Optional[Mapping[str, Any]],
                    status: Optional[Mapping[str, Any]],
                    *, dir_seen: bool) -> VerdictResult:
-    """The verdict with the two browser-store inputs computed on the server.
+    """The verdict with the browser-store input computed on the server.
 
     A loader failure is logged at DEBUG here; the state hub logs it once
     per distinct message.
     """
     main_dir = resolve_outdir_for_fingerprint(config)
-    starting = overall_status_starting(main_dir, status)
     has_validation = validation_has_results(main_dir)
     return gather_verdict(
         config=config, status=status, dir_seen=dir_seen,
         validation_has_results=has_validation,
-        overall_status_starting=starting,
         available_samples=None,
         load_error_log_level=logging.DEBUG,
     )
