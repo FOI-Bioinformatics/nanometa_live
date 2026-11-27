@@ -257,7 +257,9 @@ class AlertPanelView(BaseModel):
 
     ``overflow_count`` hits have no card (the display cap);
     ``overflow_names`` names the first three of them. ``error`` is set when
-    the panel could not be built in full.
+    the panel could not be built in full and, when the verdict is RESULTS
+    UNREADABLE, carries the verdict's subtitle. An empty panel without an
+    error does not say why it is empty; take the reason from the verdict.
     """
     cards: List[AlertCardView]
     total: int

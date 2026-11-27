@@ -193,10 +193,12 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
         The change events are run.status, results.changed, samples.changed,
         verdict.changed and readiness.changed.
 
-        Event ids are unique but a client may receive them slightly out of
-        order, so they serve for de-duplication and logging only. Missed
-        events are not replayed: a client that reconnects receives ``hello``
-        and should refetch what it shows.
+        Events published by a hub tick arrive in the order they were made;
+        ``hello``, ``heartbeat`` and ``resync`` are made by a stream for its
+        own client and their ids interleave with the hub's, so ids serve for
+        de-duplication and logging only. Missed events are not replayed: a
+        client that reconnects receives ``hello`` and should refetch what it
+        shows.
         """
         # The server sets ``should_exit`` on the app it serves (api/server.py);
         # under a test client or another server there is none.

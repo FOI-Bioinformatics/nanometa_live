@@ -281,7 +281,7 @@ version in `frontend/.nvmrc`. Install with lifecycle scripts disabled:
 
 ```bash
 npm ci --ignore-scripts
-npm run dev          # Vite dev server; open http://localhost:5173/v2/
+npm run dev          # Vite dev server; it printed http://localhost:5173/v2/ (2026-11-27)
 npm run typecheck    # tsc -b, strict
 npm run lint         # oxlint
 npm test             # vitest (jsdom)
@@ -295,9 +295,11 @@ npm run check:api    # fail when schema.d.ts differs from the committed schema
 app on port 8050 with the default server, for example
 `python -m nanometa_live.app --main_dir /path/to/results --port 8050`. Not
 with `--debug` or `NANOMETA_SERVER=werkzeug`: those run the Werkzeug server,
-which serves no API. typecheck, lint and test pass before every commit that
-touches `frontend/`; CI runs all of the above except `dev` (`tests.yml`, job
-`frontend`).
+which serves no API. typecheck, lint and test must pass before a commit
+that touches `frontend/` (a convention; nothing enforces it locally). The
+CI job `frontend` (`tests.yml`) runs typecheck, lint, test, build, size and
+check:api on pushes and pull requests to `main` and `dev`; it has not run
+on GitHub yet.
 
 ### Components render; Python decides
 
@@ -363,8 +365,10 @@ Other rules the code relies on:
 
 Each fixture is one JSON response body built by
 `scripts/dump_api_fixtures.py` through the real view models and response
-models; the functions that read a results tree are given constructed
-inputs, and no state wording is written in the script. To add one, add a
+models, and no state wording is written in the script. The verdict
+fixtures give the functions that read a results tree constructed inputs;
+the alert and readiness fixtures are built on a temporary results tree,
+and the readiness ones run the real `ReadinessChecker` methods on it. To add one, add a
 case to the builder of its group (`verdict_cases`, `alert_fixtures`,
 `run_status_fixtures`, `sample_fixtures` or `readiness_fixtures`), run
 `python scripts/dump_api_fixtures.py` and commit the new file together with
@@ -391,8 +395,9 @@ NANOMETA_E2E=1 pytest tests/e2e -o addopts=""
 ```
 
 Without `NANOMETA_E2E=1` they skip. With it set they must run: a missing
-Playwright, build, Chromium or axe-core is an error naming the remedy
-(`tests/e2e_gate.py`), and the CI job `e2e` fails when any test was skipped.
+Playwright or build is an error naming the remedy (`tests/e2e_gate.py`), as
+is a missing Chromium or axe-core (`tests/e2e/conftest.py`), and the CI job
+`e2e` fails when any test was skipped.
 
 ### For Python-only contributors
 

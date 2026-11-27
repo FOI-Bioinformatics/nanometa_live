@@ -145,7 +145,7 @@
         "type": "object"
       },
       "AlertPanelView": {
-        "description": "The cards shown and the counts of every hit, shown or not.\n\n``overflow_count`` hits have no card (the display cap);\n``overflow_names`` names the first three of them. ``error`` is set when\nthe panel could not be built in full.",
+        "description": "The cards shown and the counts of every hit, shown or not.\n\n``overflow_count`` hits have no card (the display cap);\n``overflow_names`` names the first three of them. ``error`` is set when\nthe panel could not be built in full and, when the verdict is RESULTS\nUNREADABLE, carries the verdict's subtitle. An empty panel without an\nerror does not say why it is empty; take the reason from the verdict.",
         "properties": {
           "cards": {
             "items": {
@@ -1079,7 +1079,7 @@
     },
     "/api/v1/events": {
       "get": {
-        "description": "Server-sent events: hello, changes, heartbeat.\n\nThe change events are run.status, results.changed, samples.changed,\nverdict.changed and readiness.changed.\n\nEvent ids are unique but a client may receive them slightly out of\norder, so they serve for de-duplication and logging only. Missed\nevents are not replayed: a client that reconnects receives ``hello``\nand should refetch what it shows.",
+        "description": "Server-sent events: hello, changes, heartbeat.\n\nThe change events are run.status, results.changed, samples.changed,\nverdict.changed and readiness.changed.\n\nEvents published by a hub tick arrive in the order they were made;\n``hello``, ``heartbeat`` and ``resync`` are made by a stream for its\nown client and their ids interleave with the hub's, so ids serve for\nde-duplication and logging only. Missed events are not replayed: a\nclient that reconnects receives ``hello`` and should refetch what it\nshows.",
         "operationId": "events_api_v1_events_get",
         "responses": {
           "200": {

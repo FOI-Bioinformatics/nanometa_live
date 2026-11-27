@@ -22,8 +22,11 @@ async def event_stream(
     only then reached the handler that stops the pipeline.
 
     A reconnecting client is not replayed missed events: it receives ``hello`` and
-    refetches what it shows. Event ids are unique but may arrive slightly
-    out of order, so nothing here filters or reorders by id.
+    refetches what it shows. Events published by a hub tick reach each
+    subscriber in the order they were made; ``hello``, ``heartbeat`` and
+    ``resync`` are made by a stream for its own client and their ids
+    interleave with the hub's. Ids serve for de-duplication and logging,
+    so nothing here filters or reorders by id.
 
     The subscription is released in ``finally``, which also runs when the
     generator is closed from outside or cancelled.

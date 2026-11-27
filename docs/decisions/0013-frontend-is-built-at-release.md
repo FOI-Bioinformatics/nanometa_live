@@ -32,8 +32,9 @@ change, because the interface ships inside the Python package.
 assets and, in `TestFrontendBuild` and `TestWheelHoldsExactlyTheCurrentBuild`,
 for the frontend build: both package-data globs are listed, the sdist
 manifest includes the build, and with `NANOMETA_REQUIRE_FRONTEND=1` the
-wheel holds exactly the files of the current build, the sdist holds every
-one of them, and no check may skip. Phase 2 adds the tests below to this list.
+wheel holds exactly the files of the current build and the sdist holds every
+one of them; `TestRequiredModeNeverSkips` pins that no check may skip under
+that variable. Phase 2 adds the tests below to this list.
 
 - `tests/test_frontend_serving.py`: `/v2` serves only files inside the
   build, every response carries the content security policy, the long

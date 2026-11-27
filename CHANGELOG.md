@@ -80,7 +80,8 @@ interface at `/v2`.
   header links to it only then. It shows the run state, header status,
   verdict strip, readiness and sample selector, and on its Dashboard the
   verdict banner with attribution, the pathogen alert panel and the sample
-  list, all as the Python side words them. It makes no request outside the
+  list, worded on the Python side (only the marks for a sample's yes/no
+  properties are composed in the browser). It makes no request outside the
   server and sends a content security policy that forbids one. It does not
   replace the Dash interface, which covers everything else. The release
   builds the frontend into the wheel and the sdist, so an installed package

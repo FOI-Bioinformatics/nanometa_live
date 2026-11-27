@@ -61,10 +61,12 @@ export interface paths {
          *     The change events are run.status, results.changed, samples.changed,
          *     verdict.changed and readiness.changed.
          *
-         *     Event ids are unique but a client may receive them slightly out of
-         *     order, so they serve for de-duplication and logging only. Missed
-         *     events are not replayed: a client that reconnects receives ``hello``
-         *     and should refetch what it shows.
+         *     Events published by a hub tick arrive in the order they were made;
+         *     ``hello``, ``heartbeat`` and ``resync`` are made by a stream for its
+         *     own client and their ids interleave with the hub's, so ids serve for
+         *     de-duplication and logging only. Missed events are not replayed: a
+         *     client that reconnects receives ``hello`` and should refetch what it
+         *     shows.
          */
         get: operations["events_api_v1_events_get"];
         put?: never;
@@ -227,7 +229,9 @@ export interface components {
          *
          *     ``overflow_count`` hits have no card (the display cap);
          *     ``overflow_names`` names the first three of them. ``error`` is set when
-         *     the panel could not be built in full.
+         *     the panel could not be built in full and, when the verdict is RESULTS
+         *     UNREADABLE, carries the verdict's subtitle. An empty panel without an
+         *     error does not say why it is empty; take the reason from the verdict.
          */
         AlertPanelView: {
             /** Cards */

@@ -63,9 +63,11 @@ Tabs are grouped by workflow: an **Analysis** group for monitoring a run and a
 | Deployment | Setup | Offline bundle export and import for air-gapped field laboratories |
 
 A preview of a new interface is served at `/v2` when the package was built
-with its frontend (release wheels are; a source checkout needs
+with its frontend (release wheels from the next release on; a source
+checkout needs
 `npm --prefix frontend ci --ignore-scripts && npm --prefix frontend run build`
-once), and the header then links to it. It is read-only and so far covers
+once). The header links to it only under the default server, not with
+`--debug` or `NANOMETA_SERVER=werkzeug`. It is read-only and so far covers
 the Dashboard's verdict, pathogen alerts and sample list. The interface
 described above remains the one to operate from. Developer notes are in
 [`frontend/README.md`](frontend/README.md).

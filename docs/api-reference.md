@@ -341,7 +341,7 @@ The API is served only by the default server. With `--debug` or
 | `GET /api/v1/health` | `{status: "ok", version, api: "v1"}` | (a liveness probe) |
 | `GET /api/v1/run/status` | `{epoch, run, header, status}` | `run.status` |
 | `GET /api/v1/verdict` | `{epoch, results_dir, verdict}` | `verdict.changed`, `results.changed` |
-| `GET /api/v1/samples` | `{epoch, samples}` | `samples.changed` |
+| `GET /api/v1/samples` | `{epoch, samples}` | `samples.changed` (the browser interface also on `results.changed`) |
 | `GET /api/v1/alerts` | `{epoch, results_dir, panel}` | `verdict.changed`, `results.changed` |
 | `GET /api/v1/alerts/{taxid}/samples` | `{epoch, taxid, samples}`; HTTP 404 when no shown card has that `attribution_taxid`, 422 when `taxid` is not an integer | `verdict.changed`, `results.changed` |
 | `GET /api/v1/run/readiness` | `{epoch, checked, ready, summary, checks, computed_at, error, blocks_start, badge}` | `readiness.changed` |
@@ -509,8 +509,8 @@ A client follows this contract:
   no event for longer (the browser interface waits 35 s) should treat the
   stream as gone, probe `GET /api/v1/health` and refetch on an answer.
 - Event ids are unique. Events published by the hub reach each client in
-  the order of their ids; `hello` and `heartbeat` are made by the stream
-  itself and may interleave with an event in flight. Use ids for
+  the order of their ids; `hello`, `heartbeat` and `resync` are made by
+  the stream for its own client and may interleave with an event in flight. Use ids for
   de-duplication and logging, not for ordering.
 - Hold one stream per browser profile: an open stream holds one of the
   roughly six connections HTTP/1.1 allows per origin. The browser clients
