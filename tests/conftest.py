@@ -13,7 +13,7 @@ import pandas as pd
 import os
 import time
 from pathlib import Path
-from typing import Dict, List, Any
+from typing import Any, Dict, List, Optional
 
 # ---------------------------------------------------------------------------
 # Home-directory sandbox (set at IMPORT time, before any test module import
@@ -53,6 +53,38 @@ def pytest_configure(config):
         "markers",
         "slow: end-to-end test requiring external binaries; not run by default.",
     )
+
+
+def _e2e_missing() -> Optional[str]:
+    """Why the browser tests cannot run here, or None when they can."""
+    if os.environ.get("NANOMETA_E2E") != "1":
+        return "set NANOMETA_E2E=1 to run the browser tests"
+    try:
+        import playwright.sync_api  # noqa: F401
+    except ImportError:
+        return ("playwright does not import: pip install 'nanometa_live[e2e]' "
+                "and run python -m playwright install chromium")
+    from nanometa_live.web import BUILD_COMMAND, frontend_built
+    if not frontend_built():
+        return f"the interface is not built: {BUILD_COMMAND}"
+    return None
+
+
+def pytest_collection_modifyitems(config, items):
+    """Skip tests marked ``e2e`` unless NANOMETA_E2E=1, playwright and a build.
+
+    The reason names the first of the three that is missing. Nothing is
+    imported when no collected test carries the marker.
+    """
+    e2e = [item for item in items if item.get_closest_marker("e2e")]
+    if not e2e:
+        return
+    reason = _e2e_missing()
+    if reason is None:
+        return
+    skip = pytest.mark.skip(reason=reason)
+    for item in e2e:
+        item.add_marker(skip)
 
 
 def _backdate_mtime(path, seconds=5):

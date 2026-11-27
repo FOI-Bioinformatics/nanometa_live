@@ -36,6 +36,9 @@ dev = [
     "build>=1.2.0",
     "httpx>=0.28.1",
 ]
+e2e = [
+    "playwright>=1.58.0",
+]
 
 [project.scripts]
 nanometa-live = "nanometa_live.nanometa_live:main"
