@@ -1,0 +1,26 @@
+import type { components } from '../api/schema'
+import indexJson from '@fixtures/index.json'
+
+type Schemas = components['schemas']
+
+type Bodies = {
+  verdict: Schemas['VerdictResponse']
+  alerts: Schemas['AlertsResponse']
+  run_status: Schemas['RunStatusResponse']
+  samples: Schemas['SamplesResponse']
+  readiness: Schemas['ReadinessResponse']
+}
+type Index = Record<keyof Bodies, string[]>
+export type BodyOf<G extends keyof Bodies> = Bodies[G]
+
+export const index: Index = indexJson
+
+// Every fixture file is bundled statically, so one added later appears without an edit.
+const files = import.meta.glob('@fixtures/*.json', { eager: true, import: 'default' })
+
+export function fixture<G extends keyof Index>(group: G, name: string): BodyOf<G> {
+  if (!index[group].includes(name)) throw new Error(`fixture ${group}.${name} is not in the index`)
+  const key = Object.keys(files).find((k) => k.endsWith(`/${group}.${name}.json`))
+  if (!key) throw new Error(`fixture file ${group}.${name}.json was not found`)
+  return files[key] as BodyOf<G>
+}

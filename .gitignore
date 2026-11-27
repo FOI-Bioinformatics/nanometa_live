@@ -213,3 +213,4 @@ results/
 # rotated logs and the cache directory were not.
 .nextflow/
 .nextflow.log*
+frontend/node_modules/
