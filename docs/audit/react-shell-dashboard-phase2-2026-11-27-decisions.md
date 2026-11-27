@@ -8,10 +8,18 @@ lists every such decision with what it costs if it is wrong, and every
 finding a reviewer graded as minor and that was not acted on. The lines are
 taken from the execution ledger
 (`.superpowers/sdd/2026-11-27-react-migration-phase2-shell-and-dashboard/progress.md`)
-as written, in order. **Nothing here has been reviewed by the project
-owner.**
+as written, in order, up to line 259 of the ledger. **Nothing here has
+been reviewed by the project owner.** Rulings and findings made after that
+line (the final review was under way when this file was last updated) are in
+the ledger and will be appended here.
 
-A label such as "Task 5" refers to the plan's task. "Pre-flight" rows come
+The lists can be reproduced from the ledger: rulings are the lines matching
+`grep -E "Ruling( \(|:)"` (some are written "Ruling:" and some "Ruling
+(...)", so a count of "Ruling:" alone gives fewer), deferred findings the
+lines matching `grep -E "minor \(deferred"`.
+
+A label such as "Task 5" refers to the plan's task; "Final review" to the
+review of the whole branch. "Pre-flight" rows come
 from the ledger's check of the tasks against each other before execution.
 Where the ledger states no cost for a ruling, the line says so. Deferred
 findings that the controller labelled "fix before merge" are marked
@@ -21,7 +29,7 @@ Task 4's always-true assertion, Task 5's no-config stamp, both Task 6 items,
 Task 15's CLAUDE.md rules) are still open. One Task 14 finding appears twice
 in the ledger and is kept twice.
 
-## Decisions (48)
+## Decisions (49)
 
 - Setup: Ruling: no worktree; the branch lives in the existing checkout — the worktree tool is reserved for an explicit request (standing instruction) — cost if wrong: the checkout sits on the feature branch while Phase 2 runs.
 - Setup: Ruling: implementers use the nf-core environment by path (it has fastapi, httpx, pytest-xdist, pytest-cov, playwright 1.58.0, build) and install nothing into a conda environment; npm installs go only into frontend/node_modules — cost if wrong: none expected.
@@ -71,6 +79,7 @@ in the ledger and is kept twice.
 - Task 13: Ruling: a second latency test writes the report with a fresh mtime and measures the real path including the stability window; its bound is 5.0 s (two hub ticks of 2 s plus the window's remainder and a refetch), ten timings are reported, and the back-dated test's docstring says what it leaves out — the 3 s target is about a report landing on disk, and the test must not overstate what was shown — cost if wrong: one more slow test. REPORT TO USER with the measured numbers (the 3 s target may not hold for a fresh file).
 - Task 13: Ruling: the focus-ring fix (591d4ed) is CSS only; jsdom cannot evaluate :focus-visible, so the e2e keyboard test is its covering test and no component test is required — cost if wrong: the fix is guarded only when the e2e suite runs.
 - Task 13: Ruling (re-grade of the re-reviewer's Minor): the committed fresh-report test lands on one tick phase only, so its 5.0 s bound is untested against the slow path and the 2.1 to 2.9 s sweep is not test evidence. A second small round adds a test that writes at a controlled offset shortly before an observed hub tick, so the "skipped by the first tick" path is exercised and timed — the number will be quoted at Gate B — cost if wrong: one more slow test. Held until the Task 14 fix round has committed.
+- Final review: dispatched as two opus seats over the whole branch b67c3e3..4101e3d (server side incl. packaging, CI and Python tests; frontend), plus the Task 16 note review (sonnet). Ruling: the whole-branch diff is about 900 kB without generated files, too large for one read, so the final review is split by area with the ledger's deferred findings handed to each seat for triage — cost: two final-review seats where the process names one.
 
 ## Deferred findings (53)
 

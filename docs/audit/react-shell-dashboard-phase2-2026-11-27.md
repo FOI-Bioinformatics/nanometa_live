@@ -13,7 +13,9 @@ and what was not; it does not declare the gate passed.
 ## Outcome
 
 Of the Gate B criteria, the bundle size and the payload and DOM budgets at
-96 barcodes were met against the working budgets this plan set. Every
+96 barcodes were met against the working budgets this plan set, on
+generated trees of 129 or 300 taxa per report (not the programme's about
+3,100). Every
 verdict state renders from fixtures that Python writes. The latency target
 of 3 s from a report on disk to the screen changing was not met in every
 case: in the browser tests the slowest tick phase is computed at about
@@ -23,8 +25,9 @@ than 3.0 s (3.01, 3.12, 3.33 and 3.46 s). At 24 and 96 generated samples with
 enough that it spaces its next tick at about 2.9 s and 10 s respectively,
 so the 3 s target cannot hold at that scale; this is computed from tick
 costs, not measured in a browser. The first-load request budget of 6 was
-not met as written and was restated during Task 13. The operator review has
-not taken place, and the estimates are re-based only in tasks and review
+not met as written; it was restated during Task 13 for the requests made
+before the banner shows, and the whole first load is not bounded. The
+operator review has not taken place, and the estimates are re-based only in tasks and review
 rounds, not in person-weeks.
 
 While porting the alert panel, a false statement in the current Dash
@@ -67,7 +70,9 @@ Python feed the component tests and the catalogue. The work is 44 commits,
   end of this task (section "Gates").
 
 Every number below is a reading on that machine on 2026-11-27. None is a
-guarantee.
+guarantee. Raw output was under `/tmp/nm-phase2-task16/` and
+`/tmp/nm-catalogue-2026-11-27/` when this note was written; those folders are
+not part of the repository and are not kept.
 
 ## Gate B table
 
@@ -75,10 +80,10 @@ guarantee.
 |---|---|---|---|---|
 | Latency, report on disk to screen | 3 s or less, localhost (programme) | Browser tests: fast phase 1.886 to 1.935 s, slow phase 2.323 to 2.361 s, computed worst phase about 3.03 s. Live run, 20 arrivals: 1.35 / 2.05 / 3.46 s (min / median / max), 4 of 20 above 3.0 s | Task 13 report; Task 16 step 2 | not met |
 | Bundle size | initial JS at most 250 kB gzip, CSS at most 60 kB gzip (working budget set by this plan) | 166.2 kB and 39.2 kB | `npm run size`, `326d9bc` | met |
-| 96-barcode drill: payload | `GET /alerts` at most 64 kB, `GET /samples` at most 16 kB at 96 barcodes with 129 hits | 32,651 B and 10,967 B (real tree, real watchlist); 15,780 B for the 96-sample fixture with marks and longer names | Task 13 report; Task 6 report | met (no validation summaries in either measurement) |
-| 96-barcode drill: DOM | at most 3,000 elements on the Dashboard | 1,929 | `tests/e2e/test_v2_scale.py::test_dashboard_dom_budget_at_scale`, Task 13 report | met |
-| 96-barcode drill: first-load requests | at most 6 API requests (plan); restated in Task 13 as at most 2 reads per route, at most 6 routes, no per-card request | 5 to 10 requests before the banner over ten loads; at most 2 per route, 5 routes, 0 per-card | `test_first_load_requests_at_scale`, Task 13 report | not met as first written; restated budget met |
-| 96-barcode drill: local interaction | under 100 ms for a sample change (programme) | 8.9 to 10.3 ms from option click to new URL | `test_sample_select_stays_responsive_at_96`, Task 13 report | met |
+| 96-barcode drill: payload | `GET /alerts` at most 64 kB, `GET /samples` at most 16 kB at 96 barcodes with 129 hits | 32,651 B and 10,967 B (real tree, real watchlist); 15,780 B for the 96-sample fixture with marks and longer names | Task 13 report; Task 6 report | met on generated trees of 129 or 300 taxa per report, without validation summaries; not shown at about 3,100 taxa |
+| 96-barcode drill: DOM | at most 3,000 elements on the Dashboard | 1,929 | `tests/e2e/test_v2_scale.py::test_dashboard_dom_budget_at_scale`, Task 13 report | met on generated trees of 129 or 300 taxa per report; not shown at about 3,100 taxa |
+| 96-barcode drill: first-load requests | at most 6 API requests for a first load (plan); restated in Task 13 for the requests before the banner shows: at most 2 reads per route, at most 6 routes, no per-card request | Ten natural loads (Task 13, before the restatement): 5 to 10 requests before the banner, 7 to 11 in the whole first load (10 or 11 in nine of them, so one route was read three times in some loads). Ten runs of the restated test: 5 requests before the banner in nine, 10 in one; at most 2 per route, 5 routes, 0 per-card | `test_first_load_requests_at_scale`, Task 13 report | not met as first written; met for the pre-banner phase as restated; the whole load is not bounded |
+| 96-barcode drill: local interaction | under 100 ms for sample, level or filter changes on loaded data (programme) | 8.9 to 10.3 ms from option click to new URL | `test_sample_select_stays_responsive_at_96`, Task 13 report | met for a sample selection updating the URL; no page in this phase re-renders loaded data on selection, so the target is not exercised |
 | 96-barcode drill: hub cost | no numeric target; the 3 s latency target applies at this scale | Hub tick after a change, 129 hits: 144 ms median at 24 samples, 584 ms at 96 (real-time tree); next tick spaced at about 2.9 s and 10 s | this note, "Scale" | not met for latency at 24 and 96 samples (computed, not measured in a browser) |
 | Every verdict state renders from fixtures | every verdict state, failure clause and tone rendered from Python's data, no decision in components | 10 verdict states in 17 verdict fixtures (41 fixtures in all); catalogue of 95 entries rendered in both themes | `tests/test_api_fixtures.py::test_every_verdict_state_has_a_fixture`, `tests/test_api_fixtures.py::test_committed_fixtures_equal_what_python_builds_now`; fence `tests/test_frontend_contract.py::test_no_state_literal_in_component_code`; `frontend/src/catalogue/catalogue.test.tsx` "has a banner and a strip entry for every verdict fixture" and "shows each verdict fixture verbatim in its banner entry"; capture of 192 images | met |
 | Operator review | the look reviewed by an operator from the Barcelona exercise team | package prepared, not sent | section "Operator review package" | not shown |
@@ -100,8 +105,8 @@ Run by the controller on `326d9bc`, 23:03 to 23:07 (evidence
 | `NANOMETA_E2E=1 pytest tests/e2e` | 20 passed (105 s) |
 | `NANOMETA_REQUIRE_FRONTEND=1`, wheel module | 17 passed |
 
-The full suite was run once more on `d9732db` with this note in place
-(section "Checks of this note").
+The full suite was run once more on `d9732db` with this note in place:
+5857 passed, 142 skipped.
 
 ## Latency
 
@@ -166,10 +171,12 @@ Evidence: `/tmp/nm-phase2-task16/` (`live-server.log`, `reports.tsv`,
 `latency.py`, `live-react.png`); browser script
 `.superpowers/sdd/verify/p2_gate_start.js`.
 
-The ledger records two barcodes. The run's input folder holds one,
-`barcode05`, with 31 files, and all 121 report writes in `reports.tsv` (31 of
-them cumulative reports) are `barcode05`'s. The run therefore had one
-barcode.
+The ledger's step 2 line records two barcodes fed; its later correction
+says the source folder holds two barcodes, which nanorunner replays in order,
+and the 31 files fed before the stop all belonged to the first. The watched
+input folder holds `barcode05` only, with 31 files, and all 121 report writes
+in `reports.tsv` (31 of them cumulative reports) are `barcode05`'s. One
+barcode was classified.
 
 | Reading | Value |
 |---|---|
@@ -181,11 +188,14 @@ barcode.
 | Report on disk to React alert card, 20 arrivals | 1.35 / 2.05 / 3.46 s; 4 above 3.0 s |
 | Agreement, one reading | API, React banner and Dash banner showed the same title, subtitle, "Above threshold" names and "Triggered by" attribution (*Francisella tularensis*, `barcode05`) |
 | Event streams | one holder of the `nanometa-sse` lock and one pending with two tabs; no connection notice |
-| After 31 files | 3 open pipes, 25 threads, no traceback, 3 WARNING lines (the pathogen alert warnings) |
+| After 31 files | 3 open pipes, 25 threads, no traceback, 4 WARNING lines: three "PATHOGEN ALERT" lines and one, written during the launch's setup, that no Kraken2 taxid mapping had been generated for the database, so validation would use raw NCBI taxids |
 | Ctrl-C with both tabs attached | process ended 3.0 s after the signal; run recorded `stopped` / `operator`, 30 files processed, 0 failed tasks; no lock file, no Nextflow process, no traceback or `CancelledError` |
 
-The agreement of the three surfaces was compared at one reading; the alert
-panels of Dash and React were not compared row by row.
+The ledger counts three WARNING/ERROR lines and names only the pathogen
+alert warnings; `live-server.log` holds the fourth, the taxid-mapping
+warning, which that count did not include. The agreement of the three
+surfaces was compared at one reading; the alert panels of Dash and React were
+not compared row by row.
 
 ## Scale
 
@@ -243,9 +253,11 @@ the ticks.
 
 DOM, payload and request numbers at 96 barcodes and 129 hits, from Task 13's
 report (not re-measured): 1,929 DOM elements on the Dashboard; `/alerts`
-32,651 B; `/samples` 10,967 B; before the banner shows, 5 API requests in
-nine of ten loads and 10 in one, at most 2 reads per route, 5 routes, no
-per-card or per-sample request, one event stream and no health probe; one
+32,651 B; `/samples` 10,967 B; in ten runs of the restated first-load
+test, before the banner shows, 5 API requests in nine and 10 in one, at most
+2 reads per route, 5 routes, no per-card or per-sample request, one event
+stream and no health probe (the whole first load is not counted by that
+test; see "Visible differences"); one
 event stream on the server with two tabs; option click to new URL 8.9 to
 10.3 ms. Neither tree has validation results, so the validation label and
 detail are in none of the payload figures (deferred finding of Task 11).
@@ -321,12 +333,18 @@ Parity gaps:
   acknowledging and dismissing an alert and Export Results (Phase 4). The
   page says "More of the dashboard is in the current interface" with a link
   to `/`. There is no Start, Stop or Continue on `/v2`.
-- The first-load request budget: the plan set at most 6 API requests. A
-  first load sends 5 to 10, because the stream's first event (`hello`)
-  refetches every query, which covers a change between a response and the
-  subscription. The controller kept the refetch and restated the budget as at
-  most 2 reads per route, at most 6 routes and no per-card or per-sample
-  request (Task 13). This is a budget the plan set and then changed.
+- The first-load request budget: the plan set at most 6 API requests for a
+  first load. Over ten natural loads measured in Task 13 before the
+  restatement, a first load sent 5 to 10 requests before the banner showed
+  and 7 to 11 in all (10 or 11 in nine of the ten, so in some loads one route
+  was read three times; the ledger's correction of Task 13 gives 10 to 11,
+  leaving out the one load of 7), because the stream's first event
+  (`hello`) refetches every query, which covers a change between a response and the
+  subscription. The controller kept the refetch and restated the budget for
+  the requests made before the banner shows: at most 2 reads per route, at
+  most 6 routes and no per-card or per-sample request (Task 13). The
+  restated test counts only that phase; nothing bounds the requests after
+  the banner shows. This is a budget the plan set and then changed.
 
 ## Operator review package
 
@@ -465,7 +483,7 @@ which this phase can choose between:
 | Phase | Programme surface | Per reproduced callback | Per page (7 surface tasks and 13 review passes per page) |
 |---|---|---|---|
 | 3 | 59 callbacks, five tabs | about 83 surface tasks, 153 review passes, 41 h elapsed | about 35 surface tasks, 65 review passes, 17.5 h elapsed |
-| 4 | 102 callbacks and 24 background jobs, three tabs | about 143 surface tasks, 265 review passes, 71 h elapsed | about 21 surface tasks, 39 review passes, 10.5 h elapsed |
+| 4 | 102 callbacks and 24 background jobs, three tabs | about 143 surface tasks, 265 review passes, 71 h elapsed (the 102 callbacks only) | about 21 surface tasks, 39 review passes, 10.5 h elapsed |
 
 The per-callback figure probably overstates later phases, because this
 phase's five callbacks carry the verdict and the alerts and each needed a
@@ -474,7 +492,10 @@ figure probably understates them, because a Phase 3 tab holds about twelve
 callbacks against this page's five. Both leave out work this phase did not
 contain: charts and grids (Phase 3), and state-changing endpoints with a
 token and an origin check, a job manager for the 24 background jobs, a
-configuration service and forms (Phase 4). For a rough sense of
+configuration service and forms (Phase 4). The 24 background jobs are not
+in the Phase 4 multiplication: this phase converted none, so it gives no
+rate per job, and both Phase 4 figures are therefore lower bounds on the
+same terms. For a rough sense of
 infrastructure, this phase's six infrastructure tasks took 190 minutes of
 elapsed time and 13 review passes. Phases 5 and 6 (a field rehearsal with
 people; removal of Dash and migration of tests) have no counterpart here and
@@ -499,6 +520,8 @@ Owed to a machine or a person this work could not reach:
 - A run to completion with a `/v2` tab open: the live run was ended with
   Ctrl-C after 30 files.
 - More than one barcode in a live run (see "Live real-time run").
+- The cause of three live arrivals (3.12, 3.33 and 3.46 s) above the 3.03 s
+  bound computed for the test server: unexplained (see "Latency").
 - A Start from the React page, which does not exist until Phase 4; Stop and
   Continue were not exercised in this phase's live run.
 - The 96-barcode drill in a pipeline run: the scale figures come from
@@ -524,7 +547,8 @@ Checks that were a reduced form of what the plan asked:
 
 - The browser latency tests use an in-process server with a mock backend,
   not a pipeline; the live latency sample is 20 arrivals on one barcode.
-- The first-load request budget was restated rather than met (above).
+- The first-load request budget was restated rather than met, and only for
+  the requests before the banner shows (above).
 - The gates ran on `326d9bc`, one commit before the head; only the full
   suite was run on `d9732db`.
 - The frontend gates ran on Node 25.7.0, which vitest declares unsupported;
@@ -533,9 +557,14 @@ Checks that were a reduced form of what the plan asked:
 
 ## Checks of this note
 
-Every file path, test name, commit hash and number in this note and its
-companion was checked against the repository, the ledger
-(`.superpowers/sdd/2026-11-27-react-migration-phase2-shell-and-dashboard/progress.md`),
-the task reports or the evidence folder `/tmp/nm-phase2-task16/`. The full
-suite was run on `d9732db` with both notes in place; its result is in the
-Task 16 report.
+The commit hashes, file paths and test names in this note were checked by
+a script (`git cat-file` for each hash, file existence for each path, a
+`def` of each test in its named file); routes, the branch name and the
+catalogue image names were checked by hand. The numbers were compared by
+hand with the ledger, the task reports (kept outside the repository with the
+ledger) and the raw output named above; the latency figures were re-derived
+by re-running the controller's `latency.py`. A first version of this note
+gave three WARNING lines for the live run where the log holds four (found
+by review and corrected); the companion has since been brought up to the
+ledger's current state. The full suite on `d9732db` with both notes in place: 5857
+passed, 142 skipped.
