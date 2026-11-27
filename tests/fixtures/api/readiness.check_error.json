@@ -1,4 +1,9 @@
 {
+  "badge": {
+    "label": "Unknown",
+    "level": "unknown",
+    "note": "Error: [Errno 2] No such file or directory: '/nonexistent/readiness_input'"
+  },
   "blocks_start": [
     "Readiness check failed: [Errno 2] No such file or directory: '/nonexistent/readiness_input'"
   ],

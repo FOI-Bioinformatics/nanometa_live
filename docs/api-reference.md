@@ -351,7 +351,7 @@ The API is served only by the default server. With `--debug` or
 | `GET /api/v1/run/status` | `{epoch, run, header, status}`: `run` is the run state, `header` the header's status line `{color, text, details}` decided by `viewmodels.run.header_status` (without the clock reading, which is in `status.last_update`), `status` the backend status |
 | `GET /api/v1/verdict` | `{epoch, results_dir, verdict}`: the verdict view decided by `select_verdict`; its `tone` (`danger`, `caution`, `ok`, `info` or `neutral`) says how the state is coloured, and only ALL_CLEAR is `ok` |
 | `GET /api/v1/samples` | `{epoch, samples}`: the detected samples. Each has `has_output` (a result file is on disk) and `unreadable_reports` (how many of its reports the verdict's load could not open or parse) |
-| `GET /api/v1/run/readiness` | `{epoch, checked, ready, summary, checks, computed_at, error, blocks_start}`: the readiness checklist as the readiness service last computed it (below) |
+| `GET /api/v1/run/readiness` | `{epoch, checked, ready, summary, checks, computed_at, error, blocks_start, badge}`: the readiness checklist as the readiness service last computed it (below) |
 | `GET /api/v1/alerts` | `{epoch, results_dir, panel}`: the pathogen alert panel, built from the watchlist hits above threshold that the verdict was decided on (below) |
 | `GET /api/v1/alerts/{taxid}/samples` | `{epoch, taxid, samples}`: every sample row of the shown card whose `attribution_taxid` is `taxid`, sorted by reads (descending); HTTP 404 when no shown card has that key |
 | `GET /api/v1/events` | Server-sent events (below) |
@@ -399,8 +399,17 @@ failed. `blocks_start` is what the server-side Start gate
 (`readiness_blocks_start`) answers for this state and the active
 configuration: the name and message of each failed critical check, the
 "not checked" message, or an empty list when a start would proceed (also
-when the operator has set `start_without_readiness`). A client refetches
-`/run/readiness` on `readiness.changed`.
+when the operator has set `start_without_readiness`). `badge` is
+`{label, level, note}`, the label the dashboard's header pill shows for the
+same state, decided by `readiness_badge` (`viewmodels/readiness.py`): `level`
+is `ready` ("Ready"), `blocking` ("<n> blocking", critical checks failed),
+`warning` ("<n> warning(s)"), `unknown` ("Unknown", the check itself failed;
+`note` is "Error: <error>"), `unconfigured` ("Not configured") or `checking`
+("Checking...", also before a first check). It names what is wrong rather
+than a passed/total count, which operators read as a count of failures.
+`note` is set only for the last three. A client shows `label` verbatim and
+chooses colour and icon from `level`. A client refetches `/run/readiness`
+on `readiness.changed`.
 
 ### Event stream
 

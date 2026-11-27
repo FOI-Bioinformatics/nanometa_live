@@ -2,9 +2,10 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { fixture } from '../test/fixtures'
+import { fixture, index } from '../test/fixtures'
 import { renderWithData } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
+import { readinessStyle } from '../theme/tone'
 import { ReadinessBadge } from './ReadinessBadge'
 
 async function open(name: string) {
@@ -19,16 +20,26 @@ describe('ReadinessBadge', () => {
   beforeEach(() => installStreamFakes())
   afterEach(() => uninstallStreamFakes())
 
-  it('says "Not checked" with the gate message for not_checked', async () => {
+  it.each(index.readiness)('shows badge.label verbatim, coloured by badge.level, and no passed/total for %s', async (name) => {
+    const body = fixture('readiness', name)
+    await renderWithData(<ReadinessBadge />, { seed: { readiness: body } })
+    const button = screen.getByRole('button', { name: /readiness/i })
+    expect(button).toHaveTextContent(body.badge.label)
+    expect(button.getAttribute('style')).toContain(readinessStyle(body.badge.level).bg)
+    expect(button).not.toHaveTextContent(`${body.summary.passed}/${body.summary.total}`)
+    for (const word of ['Not ready', 'Not checked']) expect(button).not.toHaveTextContent(word)
+  })
+
+  it('shows the note and the gate message for not_checked', async () => {
     const { body, button, panel } = await open('not_checked')
-    expect(button).toHaveTextContent('Not checked')
+    expect(button).toHaveTextContent('Checking...')
+    expect(within(panel).getByText(body.badge.note as string)).toBeInTheDocument()
     expect(within(panel).getByText(body.blocks_start[0])).toBeInTheDocument()
   })
 
-  it('shows passed/total and lists every failed check with its message for critical_failure', async () => {
+  it('names what is wrong and lists every failed check with its message for critical_failure', async () => {
     const { body, button, panel } = await open('critical_failure')
-    expect(button).toHaveTextContent('Not ready')
-    expect(button).toHaveTextContent(`${body.summary.passed}/${body.summary.total}`)
+    expect(button).toHaveTextContent('2 blocking')
     const failed = body.checks.filter((c) => !c.passed)
     expect(failed).toHaveLength(3)
     const items = within(panel).getAllByRole('listitem').filter((li) => li.hasAttribute('data-check'))
@@ -50,19 +61,24 @@ describe('ReadinessBadge', () => {
     expect(lines).toEqual(body.blocks_start)
   })
 
-  it('says Ready for a ready checklist, and that checks are run from the current interface', async () => {
-    const { body, button, panel } = await open('ready')
+  it('says that checks are run from the current interface, and offers no button', async () => {
+    const { button, panel } = await open('ready')
     expect(button).toHaveTextContent('Ready')
-    expect(button).not.toHaveTextContent('Not ready')
-    expect(button).toHaveTextContent(`${body.summary.passed}/${body.summary.total}`)
     expect(within(panel).getByText(/checks are run from the current interface/i)).toBeInTheDocument()
     expect(within(panel).queryByRole('button')).toBeNull()       // read-only in this phase
   })
 
-  it('states that the check itself failed for check_error', async () => {
-    const { body, panel } = await open('check_error')
-    expect(within(panel).getByText(body.error as string)).toBeInTheDocument()
-    expect(within(panel).getByText(body.blocks_start[0])).toBeInTheDocument()
+  it('shows the note naming the error for check_error', async () => {
+    const failed = await open('check_error')
+    expect(failed.button).toHaveTextContent('Unknown')
+    expect(within(failed.panel).getByText(failed.body.badge.note as string)).toBeInTheDocument()
+    expect(within(failed.panel).getByText(failed.body.blocks_start[0])).toBeInTheDocument()
+  })
+
+  it('shows the note for unconfigured', async () => {
+    const { body, button, panel } = await open('unconfigured')
+    expect(button).toHaveTextContent('Not configured')
+    expect(within(panel).getByText(body.badge.note as string)).toBeInTheDocument()
   })
 
   it('opens its panel from the keyboard', async () => {

@@ -3,6 +3,8 @@ import {
   IconAlertTriangle,
   IconCircleCheck,
   IconCircleDashed,
+  IconHelpCircle,
+  IconHourglass,
   IconInfoCircle,
   type Icon,
 } from '@tabler/icons-react'
@@ -62,4 +64,23 @@ const RUN_TONES: Record<RunColor, Exclude<Tone, 'danger' | 'ok'>> = {
 export function runColor(c: RunColor): { bg: string; border: string; fg: string } {
   const tone = RUN_TONES[c]
   return { bg: v(tone, 'bg'), border: v(tone, 'border'), fg: v(tone, 'fg') }
+}
+
+type ReadinessLevel = components['schemas']['ReadinessBadgeView']['level']
+
+// The readiness badge's colour and icon, from the level Python sends
+// (badge.level). Ready is info, not green: green is reserved for an earned
+// ALL CLEAR. Blocking and warning are cautions; the other three neutral.
+const READINESS: Record<ReadinessLevel, { tone: Exclude<Tone, 'danger' | 'ok'>; Icon: Icon }> = {
+  ready: { tone: 'info', Icon: IconCircleCheck },
+  blocking: { tone: 'caution', Icon: IconAlertTriangle },
+  warning: { tone: 'caution', Icon: IconAlertTriangle },
+  unknown: { tone: 'neutral', Icon: IconHelpCircle },
+  unconfigured: { tone: 'neutral', Icon: IconCircleDashed },
+  checking: { tone: 'neutral', Icon: IconHourglass },
+}
+
+export function readinessStyle(level: ReadinessLevel): { bg: string; border: string; fg: string; Icon: Icon } {
+  const { tone, Icon } = READINESS[level]
+  return { bg: v(tone, 'bg'), border: v(tone, 'border'), fg: v(tone, 'fg'), Icon }
 }

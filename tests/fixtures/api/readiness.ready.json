@@ -1,4 +1,9 @@
 {
+  "badge": {
+    "label": "Ready",
+    "level": "ready",
+    "note": null
+  },
   "blocks_start": [],
   "checked": true,
   "checks": [

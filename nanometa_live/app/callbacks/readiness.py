@@ -16,10 +16,12 @@ from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.app import background_callback_manager
 from nanometa_live.viewmodels.readiness import (
+    NO_CONFIGURATION,
     empty_readiness_state,
     get_readiness_service,
     probe_window_is_fresh,
     readiness_fingerprint,
+    readiness_badge,
     readiness_unchanged,
     serialize_report,
 )
@@ -36,6 +38,25 @@ _SEVERITY_ICON = {
     "critical": "bi bi-x-circle-fill text-danger",
     "warning": "bi bi-exclamation-triangle-fill text-warning",
     "info": "bi bi-info-circle-fill text-info",
+}
+
+# The header pill's icon and Bootstrap colour per badge level
+# (``readiness_badge`` decides the level and the label).
+_BADGE_ICON = {
+    "ready": "bi bi-check-circle-fill me-1",
+    "blocking": "bi bi-exclamation-triangle-fill me-1",
+    "warning": "bi bi-exclamation-triangle-fill me-1",
+    "unknown": "bi bi-dash-circle me-1",
+    "unconfigured": "bi bi-dash-circle me-1",
+    "checking": "bi bi-hourglass-split me-1",
+}
+_BADGE_COLOR = {
+    "ready": "success",
+    "blocking": "danger",
+    "warning": "warning",
+    "unknown": "secondary",
+    "unconfigured": "secondary",
+    "checking": "secondary",
 }
 
 
@@ -214,7 +235,7 @@ def register_readiness(app, backend_manager):
             forced = False
 
         if not config:
-            new = empty_readiness_state("No configuration loaded")
+            new = empty_readiness_state(NO_CONFIGURATION)
             return (
                 no_update if readiness_unchanged(prev_state, new) else new,
                 no_update,
@@ -290,51 +311,20 @@ def register_readiness(app, backend_manager):
         Input("readiness-state", "data"),
     )
     def render_readiness_badge(state):
-        """Render the header readiness pill from the shared Store (no I/O)."""
+        """Render the header readiness pill from the shared Store (no I/O).
+
+        The label, the note and the level come from ``readiness_badge``,
+        which the API sends as well.
+        """
         state = state or {}
         checks = state.get("checks") or []
-        error = state.get("error")
-
+        badge = readiness_badge(state)
+        children = [html.I(className=_BADGE_ICON[badge.level]), badge.label]
+        color = _BADGE_COLOR[badge.level]
         if not checks:
-            if error and error != "No configuration loaded":
-                return (
-                    [html.I(className="bi bi-dash-circle me-1"), "Unknown"],
-                    "secondary",
-                    html.Div(f"Error: {error}", className="text-danger small"),
-                )
-            if error == "No configuration loaded":
-                return (
-                    [html.I(className="bi bi-dash-circle me-1"), "Not configured"],
-                    "secondary",
-                    html.Div("Load a configuration to see readiness checks.",
-                             className="text-muted small"),
-                )
-            # Initial Store value, before the first recompute lands.
-            return (
-                [html.I(className="bi bi-hourglass-split me-1"), "Checking..."],
-                "secondary",
-                html.Div("Running readiness checks...", className="text-muted small"),
-            )
-
-        summary = state.get("summary", {})
-        ready = state.get("ready", False)
-        if ready:
-            badge_children = [html.I(className="bi bi-check-circle-fill me-1"), "Ready"]
-            badge_color = "success"
-        else:
-            # Name what is wrong: "17/25 checks" in red read as seventeen
-            # (or eight) failures when most of the rest were warnings.
-            n_crit = summary.get("critical_failures", 0)
-            n_warn = summary.get("warnings", 0)
-            if n_crit:
-                label = f"{n_crit} blocking"
-            else:
-                label = f"{n_warn} warning{'s' if n_warn != 1 else ''}"
-            badge_children = [
-                html.I(className="bi bi-exclamation-triangle-fill me-1"),
-                label,
-            ]
-            badge_color = "danger" if n_crit > 0 else "warning"
+            note_class = "text-danger small" if badge.level == "unknown" else "text-muted small"
+            return children, color, html.Div(badge.note, className=note_class)
+        ready = badge.level == "ready"
 
         popover_items = []
         for c in checks:
@@ -356,7 +346,7 @@ def register_readiness(app, backend_manager):
                 html.Div("Click badge to go to Watchlist & Preparation",
                          className="text-muted small fst-italic"),
             ])
-        return badge_children, badge_color, popover_content
+        return children, color, popover_content
 
     app.clientside_callback(
         """

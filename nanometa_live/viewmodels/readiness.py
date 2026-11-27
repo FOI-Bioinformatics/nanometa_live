@@ -26,7 +26,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Mapping, Optional
+from typing import Any, Callable, Dict, Literal, Mapping, Optional
 
 from nanometa_live.core.watchlist.snapshot import watchlist_entries_snapshot
 
@@ -204,6 +204,51 @@ def readiness_unchanged(prev: Optional[Dict[str, Any]],
         and prev.get("summary") == new.get("summary")
         and prev.get("checks") == new.get("checks")
     )
+
+
+#: What the readiness badge says, as a word a client colours and picks an
+#: icon for. "checking" covers a state that was never computed.
+ReadinessLevel = Literal["ready", "blocking", "warning", "unknown",
+                         "unconfigured", "checking"]
+
+#: The error ``empty_readiness_state`` carries when there is no configuration.
+NO_CONFIGURATION = "No configuration loaded"
+
+
+@dataclass(frozen=True)
+class ReadinessBadge:
+    """The readiness badge: its label, its level and an optional note."""
+    label: str
+    level: ReadinessLevel
+    note: Optional[str] = None
+
+
+def readiness_badge(state: Optional[Mapping[str, Any]]) -> ReadinessBadge:
+    """The badge for a readiness-state Store value; the one place it is decided.
+
+    A failed state names what is wrong ("2 blocking", "1 warning") rather
+    than a passed/total count: "17/25 checks" in red was read as seventeen
+    (or eight) failures when most of the rest were warnings. With no checks
+    the badge says why: the check errored, there is no configuration, or no
+    check has run yet (also the state of a service that computed nothing).
+    """
+    state = state or {}
+    error = state.get("error")
+    if not (state.get("checks") or []):
+        if error and error != NO_CONFIGURATION:
+            return ReadinessBadge("Unknown", "unknown", f"Error: {error}")
+        if error == NO_CONFIGURATION:
+            return ReadinessBadge("Not configured", "unconfigured",
+                                  "Load a configuration to see readiness checks.")
+        return ReadinessBadge("Checking...", "checking", "Running readiness checks...")
+    if state.get("ready", False):
+        return ReadinessBadge("Ready", "ready")
+    summary = state.get("summary") or {}
+    n_crit = summary.get("critical_failures", 0)
+    if n_crit:
+        return ReadinessBadge(f"{n_crit} blocking", "blocking")
+    n_warn = summary.get("warnings", 0)
+    return ReadinessBadge(f"{n_warn} warning{'s' if n_warn != 1 else ''}", "warning")
 
 
 @dataclass(frozen=True)

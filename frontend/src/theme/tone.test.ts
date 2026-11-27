@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { tokens } from './tokens'
-import { headerColor, runColor, toneStyle, type Tone } from './tone'
+import { headerColor, readinessStyle, runColor, toneStyle, type Tone } from './tone'
 
 const TONES: Tone[] = ['danger', 'caution', 'ok', 'info', 'neutral']
 
@@ -163,6 +163,27 @@ describe('tone', () => {
         expect(hue >= 25 && hue <= 50, `${theme} header ${name} hue ${hue.toFixed(0)} is caution`).toBe(true)
       }
       expect(saturation(h.gray), `${theme} header gray is neutral`).toBeLessThanOrEqual(0.15)
+    }
+  })
+
+  it('colours the readiness badge by level without red or green, at text contrast, with an icon per level', () => {
+    const isRed = (h: number) => h >= 345 || h <= 15
+    const isGreen = (h: number) => h >= 100 && h <= 160
+    const reserved = (hex: string) => saturation(hex) > 0.15 && (isRed(hueOf(hex)) || isGreen(hueOf(hex)))
+    const expected = { ready: 'info', blocking: 'caution', warning: 'caution', unknown: 'neutral',
+      unconfigured: 'neutral', checking: 'neutral' } as const
+    for (const [level, tone] of Object.entries(expected)) {
+      const style = readinessStyle(level as keyof typeof expected)
+      expect(style.fg, level).toBe(`var(--nm-tone-${tone}-fg)`)
+      expect(style.bg, level).toBe(`var(--nm-tone-${tone}-bg)`)
+      expect(style.Icon, level).toBeTruthy()
+      for (const theme of ['light', 'dark'] as const) {
+        const p = tokens.color[theme]
+        const t = p.tone[tone]
+        for (const part of ['bg', 'border', 'fg'] as const) expect(reserved(t[part]), `${theme} ${level} ${part}`).toBe(false)
+        expect(contrast(t.fg, t.bg), `${theme} ${level} text`).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(t.border, p.surface), `${theme} ${level} border`).toBeGreaterThanOrEqual(3)
+      }
     }
   })
 })

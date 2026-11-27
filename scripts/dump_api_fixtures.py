@@ -534,6 +534,7 @@ def readiness_fixtures(root: Path) -> Dict[str, dict]:
     from nanometa_live.core.utils.kraken_utils import KRAKEN_REQUIRED_FILES
     from nanometa_live.core.workflow.readiness_checker import (
         ReadinessChecker, _database_memory_verdict)
+    from nanometa_live.viewmodels.readiness import NO_CONFIGURATION
 
     db = root / "kraken2_demo"
     db.mkdir()
@@ -575,6 +576,8 @@ def readiness_fixtures(root: Path) -> Dict[str, dict]:
         "readiness.warnings_only": readiness_response(
             [database_ok, memory_tight, input_missing, output_missing]),
         "readiness.check_error": readiness_response([], error=failure),
+        "readiness.unconfigured": readiness_response(
+            [], error=NO_CONFIGURATION),
     }
 
 

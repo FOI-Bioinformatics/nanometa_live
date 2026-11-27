@@ -438,6 +438,44 @@
         "title": "PathogenAttributionView",
         "type": "object"
       },
+      "ReadinessBadgeView": {
+        "description": "What the readiness badge says: ``readiness_badge`` decides it.\n\n``label`` is shown verbatim (\"Ready\", \"2 blocking\", \"1 warning\",\n\"Unknown\", \"Not configured\", \"Checking...\"); ``level`` is what a client\ncolours and picks an icon for; ``note`` explains a badge with no checks.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "ready",
+              "blocking",
+              "warning",
+              "unknown",
+              "unconfigured",
+              "checking"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "label",
+          "level"
+        ],
+        "title": "ReadinessBadgeView",
+        "type": "object"
+      },
       "ReadinessCheckView": {
         "properties": {
           "message": {
@@ -472,8 +510,11 @@
         "type": "object"
       },
       "ReadinessResponse": {
-        "description": "The readiness checklist as the readiness service last computed it.\n\n``checked`` is False until a check has run; ``computed_at`` (seconds\nsince the epoch) is then null. ``blocks_start`` is what the server-side\nStart gate (``readiness_blocks_start``) answers for this state and the\nactive configuration: the refusal reasons, or an empty list when a\nstart would proceed.",
+        "description": "The readiness checklist as the readiness service last computed it.\n\n``checked`` is False until a check has run; ``computed_at`` (seconds\nsince the epoch) is then null. ``blocks_start`` is what the server-side\nStart gate (``readiness_blocks_start``) answers for this state and the\nactive configuration: the refusal reasons, or an empty list when a\nstart would proceed. ``badge`` is the label the Dash header shows for\nthe same state; a state never computed has no checks and no error, so\nits badge is \"Checking...\".",
         "properties": {
+          "badge": {
+            "$ref": "#/components/schemas/ReadinessBadgeView"
+          },
           "blocks_start": {
             "items": {
               "type": "string"
@@ -534,7 +575,8 @@
           "checks",
           "computed_at",
           "error",
-          "blocks_start"
+          "blocks_start",
+          "badge"
         ],
         "title": "ReadinessResponse",
         "type": "object"

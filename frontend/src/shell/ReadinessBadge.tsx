@@ -3,37 +3,26 @@ import { Popover, Text, Title, UnstyledButton } from '@mantine/core'
 import type { ReadinessResponse } from '../api/client'
 import { useReadiness } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
-import { toneStyle } from '../theme/tone'
+import { readinessStyle } from '../theme/tone'
 import { NOT_CURRENT } from './texts'
 
 type Severity = ReadinessResponse['checks'][number]['severity']
 
-// Every word the badge writes from a field, each from the field named.
+// The words the panel writes from a field, each from the field named. The
+// badge's own label is badge.label, decided in Python.
 const WORDS = {
-  notChecked: 'Not checked',       // checked: false
-  ready: 'Ready',                  // checked: true, ready: true
-  notReady: 'Not ready',           // checked: true, ready: false
-  checkFailed: 'The readiness check could not be completed',   // error set
   allPassed: (n: number) => `All ${n} checks passed.`,         // checks all passed
   nothingBlocks: 'Nothing blocks Start.',                      // blocks_start: []
 }
 const SEVERITY: Record<Severity, string> = { critical: 'Critical', warning: 'Warning', info: 'Info' }  // checks[].severity
 
-function word(r: ReadinessResponse): string {
-  if (!r.checked) return WORDS.notChecked
-  return r.ready ? WORDS.ready : WORDS.notReady
-}
-
-// What blocks Start comes first: it is what an operator acts on.
+// The note, then what blocks Start (what an operator acts on), then the failed checks.
 function Panel({ r }: { r: ReadinessResponse }) {
   const failed = r.checks.filter((c) => !c.passed)
   return (
     <div className="nm-panel">
-      {r.error !== null && r.error !== undefined ? (
-        <section>
-          <Title order={3}>{WORDS.checkFailed}</Title>
-          <Text size="sm" className="nm-wrap">{r.error}</Text>
-        </section>
+      {r.badge.note !== null && r.badge.note !== undefined ? (
+        <Text size="sm" className="nm-wrap">{r.badge.note}</Text>
       ) : null}
       <section>
         <Title order={3}>What blocks Start</Title>
@@ -71,15 +60,13 @@ function Panel({ r }: { r: ReadinessResponse }) {
   )
 }
 
-/** Ready, Not ready or Not checked, with a panel of what failed and what blocks Start. */
+/** badge.label as sent, with a panel of the note, what blocks Start and what failed. */
 export function ReadinessBadge() {
   const query = useReadiness()
   return (
     <QueryFrame query={query} inline errorText="Readiness unavailable" staleText={NOT_CURRENT}>
       {(r) => {
-        // Ready is neutral (green is reserved for an earned ALL CLEAR); not
-        // ready and not checked are cautions.
-        const t = toneStyle(r.checked && r.ready ? 'neutral' : 'caution')
+        const t = readinessStyle(r.badge.level)
         return (
           <Popover position="bottom-end" width={440} shadow="md" trapFocus returnFocus withArrow={false}>
             <Popover.Target>
@@ -89,13 +76,7 @@ export function ReadinessBadge() {
               >
                 <t.Icon size={14} aria-hidden="true" />
                 <span className="nm-badge-label">Readiness</span>{' '}
-                <span>{word(r)}</span>
-                {r.summary.total > 0 ? (
-                  <>
-                    {' '}
-                    <span className="nm-count">{r.summary.passed}/{r.summary.total}</span>
-                  </>
-                ) : null}
+                <span>{r.badge.label}</span>
               </UnstyledButton>
             </Popover.Target>
             <Popover.Dropdown>

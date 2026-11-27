@@ -341,6 +341,25 @@ export interface components {
             /** Top Reads */
             top_reads: number;
         };
+        /**
+         * ReadinessBadgeView
+         * @description What the readiness badge says: ``readiness_badge`` decides it.
+         *
+         *     ``label`` is shown verbatim ("Ready", "2 blocking", "1 warning",
+         *     "Unknown", "Not configured", "Checking..."); ``level`` is what a client
+         *     colours and picks an icon for; ``note`` explains a badge with no checks.
+         */
+        ReadinessBadgeView: {
+            /** Label */
+            label: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "ready" | "blocking" | "warning" | "unknown" | "unconfigured" | "checking";
+            /** Note */
+            note?: string | null;
+        };
         /** ReadinessCheckView */
         ReadinessCheckView: {
             /** Message */
@@ -363,9 +382,12 @@ export interface components {
          *     since the epoch) is then null. ``blocks_start`` is what the server-side
          *     Start gate (``readiness_blocks_start``) answers for this state and the
          *     active configuration: the refusal reasons, or an empty list when a
-         *     start would proceed.
+         *     start would proceed. ``badge`` is the label the Dash header shows for
+         *     the same state; a state never computed has no checks and no error, so
+         *     its badge is "Checking...".
          */
         ReadinessResponse: {
+            badge: components["schemas"]["ReadinessBadgeView"];
             /** Blocks Start */
             blocks_start: string[];
             /** Checked */

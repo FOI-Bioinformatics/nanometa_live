@@ -6,6 +6,7 @@ dataclasses, so the dashboard still imports and runs on the Werkzeug server
 in an environment that lacks pydantic.
 """
 
+from dataclasses import asdict
 from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
@@ -13,7 +14,8 @@ from pydantic import BaseModel, ConfigDict
 from nanometa_live.core.utils.attribution import _attribution_phrase
 from nanometa_live.viewmodels.alerts import (
     AlertCard, AlertPanel, AlertSample, Tier)
-from nanometa_live.viewmodels.readiness import ReadinessSnapshot
+from nanometa_live.viewmodels.readiness import (
+    ReadinessLevel, ReadinessSnapshot, readiness_badge)
 from nanometa_live.viewmodels.run import HeaderColor, HeaderStatus, RunStateView
 from nanometa_live.viewmodels.verdict import (
     VERDICT_TONE, Tone, VerdictResult, VerdictState)
@@ -263,6 +265,18 @@ class ReadinessSummary(BaseModel):
     warnings: int
 
 
+class ReadinessBadgeView(BaseModel):
+    """What the readiness badge says: ``readiness_badge`` decides it.
+
+    ``label`` is shown verbatim ("Ready", "2 blocking", "1 warning",
+    "Unknown", "Not configured", "Checking..."); ``level`` is what a client
+    colours and picks an icon for; ``note`` explains a badge with no checks.
+    """
+    label: str
+    level: ReadinessLevel
+    note: Optional[str] = None
+
+
 class ReadinessResponse(BaseModel):
     """The readiness checklist as the readiness service last computed it.
 
@@ -270,7 +284,9 @@ class ReadinessResponse(BaseModel):
     since the epoch) is then null. ``blocks_start`` is what the server-side
     Start gate (``readiness_blocks_start``) answers for this state and the
     active configuration: the refusal reasons, or an empty list when a
-    start would proceed.
+    start would proceed. ``badge`` is the label the Dash header shows for
+    the same state; a state never computed has no checks and no error, so
+    its badge is "Checking...".
     """
     epoch: int
     checked: bool
@@ -280,6 +296,7 @@ class ReadinessResponse(BaseModel):
     computed_at: Optional[float]
     error: Optional[str]
     blocks_start: List[str]
+    badge: ReadinessBadgeView
 
     @classmethod
     def from_snapshot(cls, epoch: int, snapshot: ReadinessSnapshot,
@@ -301,4 +318,5 @@ class ReadinessResponse(BaseModel):
                          else None),
             error=state.get("error"),
             blocks_start=list(blocks_start),
+            badge=ReadinessBadgeView(**asdict(readiness_badge(state))),
         )

@@ -1,4 +1,9 @@
 {
+  "badge": {
+    "label": "Checking...",
+    "level": "checking",
+    "note": "Running readiness checks..."
+  },
   "blocks_start": [
     "Readiness has not been checked yet. Open Watchlist & Preparation and click Check Everything, then start."
   ],
