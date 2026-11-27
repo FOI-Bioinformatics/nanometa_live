@@ -391,3 +391,122 @@ def test_gather_returns_an_error_panel_when_the_build_raises(tmp_path):
         panel = gather_alert_panel(result, {"main_dir": str(tmp_path)},
                                    ["All Samples"])
     assert panel.cards == () and panel.error
+
+
+def test_a_missing_name_is_never_none():
+    hit = dict(_hits(1)[0], name=None, common_name=None)
+    card = build_alert_panel([hit], {}, None).cards[0]
+    assert card.name == "Unknown organism"
+    assert card.common_name == ""
+
+
+# --------------------------------------------------------------------------- #
+# The API's cards show the sample rows the Dash cards show
+# --------------------------------------------------------------------------- #
+
+# A hit above threshold resolves through its NCBI taxid (1000) because its
+# report taxid (2000) has no floored rows; a sub-threshold hit on report
+# taxid 2000 resolves nothing, so the second look adds below-floor rows
+# under 2000, which the first hit then finds first. The Dash panel gives
+# the second look over both lists, so the API must as well.
+_ABOVE = {"name": "Testus criticus", "taxid": 1000, "detected_taxid": 2000,
+          "reads": 400, "abundance": 2.0, "threat_level": "critical"}
+_BELOW = {"name": "Testus quietus", "taxid": 2000, "detected_taxid": 2000,
+          "reads": 3, "abundance": 0.1, "threat_level": "moderate"}
+_FLOORED = {1000: [_sample("barcode01", 400)]}
+_BELOW_FLOOR = {2000: [dict(_sample("barcode02", 3),
+                            below_discovery_floor=True)]}
+
+
+def _second_look_patches():
+    from nanometa_live.app.tabs import dashboard_helpers
+    from nanometa_live.app.utils import organisms_memo
+
+    def below_floor(_main_dir, _samples, taxids, _config=None):
+        return {t: rows for t, rows in _BELOW_FLOOR.items() if t in taxids}
+
+    return (
+        patch.object(organisms_memo, "get_per_sample_organisms_cached",
+                     return_value=_FLOORED),
+        patch.object(dashboard_helpers, "resolve_below_floor_samples",
+                     below_floor),
+    )
+
+
+def _dash_panel(tmp_path):
+    """The AlertPanel the Dash callback renders for _ABOVE and _BELOW."""
+    import pandas as pd
+    from tests.dash_test_utils import get_callback_fn, make_callback_app
+    from nanometa_live.app.tabs import dashboard_tab as dt
+
+    app = make_callback_app(dt.register_dashboard_callbacks)
+    panel_fn = get_callback_fn(app, "dashboard-pathogen-alert-container",
+                               input_contains="results-fingerprint")
+    kraken = pd.DataFrame({
+        "%": [80.0], "cumul_reads": [800], "reads": [800], "rank": ["S"],
+        "taxid": [1000], "name": ["Testus criticus"]})
+    rendered = []
+    memo, below = _second_look_patches()
+    with memo, below, \
+            patch.object(dt, "get_per_sample_organisms_cached",
+                         return_value=_FLOORED), \
+            patch.object(dt, "load_kraken_data", return_value=kraken), \
+            patch.object(dt, "_check_pathogens_both",
+                         return_value=([dict(_ABOVE)], [dict(_BELOW)])), \
+            patch.object(dt, "render_alert_panel",
+                         side_effect=lambda p: rendered.append(p) or (
+                             None, {})), \
+            patch.object(dt, "interval_tick_is_redundant",
+                         return_value=False), \
+            patch.object(dt, "should_skip_update", return_value=False), \
+            patch.object(dt, "ctx") as mock_ctx:
+        mock_ctx.triggered_id = "results-fingerprint"
+        panel_fn({"fp": "1"}, None, 1,
+                 {"visualization_only": True, "main_dir": str(tmp_path)},
+                 {}, ["All Samples", "barcode01", "barcode02"])
+    (panel,) = rendered
+    return panel
+
+
+def test_api_cards_show_the_sample_rows_of_the_dash_cards(tmp_path):
+    from nanometa_live.app.tabs.dashboard_helpers import _standby_descriptor
+    from nanometa_live.viewmodels.verdict import VerdictResult
+
+    dash = _dash_panel(tmp_path)
+    result = VerdictResult(descriptor=_standby_descriptor(),
+                           main_dir=str(tmp_path),
+                           dangerous=(dict(_ABOVE),),
+                           subthreshold=(dict(_BELOW),))
+    memo, below = _second_look_patches()
+    with memo, below:
+        api = gather_alert_panel(result, {"main_dir": str(tmp_path)},
+                                 ["All Samples", "barcode01", "barcode02"])
+    assert [c.samples for c in api.cards] == [c.samples for c in dash.cards]
+    assert [s.sample for s in api.cards[0].samples] == ["barcode02"]
+    assert [c.name for c in api.cards] == ["Testus criticus"]
+
+
+def test_verdict_result_carries_the_hits_below_threshold(
+        results_tree_with_detection):
+    from nanometa_live.core.watchlist.watchlist_manager import (
+        WatchlistManager,
+        get_watchlist_manager,
+    )
+    with patch.object(WatchlistManager, "_save_toggle_state",
+                      lambda self: None):
+        get_watchlist_manager().add_custom_entry({
+            "taxid": 562, "name": "Escherichia coli",
+            "threat_level": "moderate", "enabled": True,
+            "alert_threshold": 100000,
+        })
+    result = _gather_verdict(results_tree_with_detection)
+    assert isinstance(result.subthreshold, tuple)
+    assert [d["name"] for d in result.subthreshold] == ["Escherichia coli"]
+    assert [d["name"] for d in result.dangerous] == ["Francisella tularensis"]
+
+
+def test_a_hidden_hit_without_a_name_is_listed_as_unnamed():
+    hits = _hits(31)
+    hits[30]["name"] = None
+    panel = build_alert_panel(hits, {}, None)
+    assert panel.overflow_names == ("?",)

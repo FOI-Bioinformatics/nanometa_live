@@ -103,6 +103,10 @@ class VerdictResult:
     #: run a second time. Per-call copies of the matcher's memo; read-only
     #: for every consumer.
     dangerous: Tuple[Dict[str, Any], ...] = ()
+    #: The hits below their entry's alert threshold from the same matching
+    #: pass. The alert panel's attribution looks at these too, as the Dash
+    #: panel does; no card is built from them. Read-only, as above.
+    subthreshold: Tuple[Dict[str, Any], ...] = ()
 
 
 def _unreadable_summary(entries) -> str:
@@ -405,6 +409,7 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
         attribution_note=attribution_note,
         unreadable_by_sample=dict(Counter(i.sample for i in unreadable)),
         dangerous=tuple(dangerous),
+        subthreshold=tuple(subthreshold),
     )
 
 

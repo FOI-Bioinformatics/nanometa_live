@@ -166,8 +166,8 @@ def _card(detection: Mapping[str, Any], rows: List[Dict[str, Any]],
             or THREAT_LEVELS[tier]["action"])
     return AlertCard(
         tier=tier,
-        name=detection.get("name", "Unknown organism"),
-        common_name=detection.get("common_name", "") or "",
+        name=detection.get("name") or "Unknown organism",
+        common_name=detection.get("common_name") or "",
         taxid=detection.get("taxid"),
         reads=reads,
         abundance_pct=float(detection.get("abundance", 0.0) or 0.0),
@@ -230,16 +230,21 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
         high_count=counts["high"],
         watched_count=counts["watched"],
         overflow_count=len(hidden),
-        overflow_names=tuple(d.get("name", "?") for d in hidden[:3]),
+        overflow_names=tuple(d.get("name") or "?" for d in hidden[:3]),
     )
 
 
 def _attribution_for_hits(main_dir: str,
                           available_samples: Optional[List[str]],
                           config: Optional[Mapping[str, Any]],
-                          dangerous: List[Dict[str, Any]]
+                          hits: List[Dict[str, Any]]
                           ) -> Dict[int, List[Dict[str, Any]]]:
-    """Per-sample rows for the hits, with the banner's second look applied."""
+    """Per-sample rows for the hits, with the banner's second look applied.
+
+    ``hits`` are the hits above and below threshold, as the Dash panel's
+    attribution takes them: rows the second look adds for a sub-threshold
+    hit can be the first rows an above-threshold card finds.
+    """
     from nanometa_live.app.tabs.dashboard_helpers import (
         augment_attribution_for_unresolved,
     )
@@ -248,7 +253,7 @@ def _attribution_for_hits(main_dir: str,
     taxid_to_samples = organisms_memo.get_per_sample_organisms_cached(
         main_dir, samples, config)
     return augment_attribution_for_unresolved(
-        main_dir, samples, dangerous, taxid_to_samples, config)
+        main_dir, samples, hits, taxid_to_samples, config)
 
 
 def gather_alert_panel(result: "VerdictResult",
@@ -257,7 +262,9 @@ def gather_alert_panel(result: "VerdictResult",
                        ) -> AlertPanel:
     """The alert panel for the hits the verdict decided on.
 
-    Works from ``result.dangerous`` and never loads the aggregate report
+    Cards come from ``result.dangerous``; the per-sample attribution looks
+    at ``result.subthreshold`` too, as the Dash panel's does, so a card
+    shows the same sample rows on both. Never loads the aggregate report
     again. With no hit it returns ``EMPTY_ALERT_PANEL`` without touching the
     disk. Never raises: when the per-sample attribution fails the cards are
     built without samples, and when the build itself fails the panel has
@@ -270,7 +277,8 @@ def gather_alert_panel(result: "VerdictResult",
     error = None
     try:
         taxid_to_samples = _attribution_for_hits(
-            main_dir, available_samples, config, dangerous)
+            main_dir, available_samples, config,
+            dangerous + list(result.subthreshold))
     except Exception as exc:
         error = (f"Sample attribution unavailable: "
                  f"{type(exc).__name__}: {str(exc)[:160]}")
