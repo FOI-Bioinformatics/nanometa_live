@@ -339,7 +339,7 @@ The API is served only by the default server. With `--debug` or
 | `GET /api/v1/health` | `{status: "ok", version, api: "v1"}` |
 | `GET /api/v1/run/status` | `{epoch, run, status}`: `run` is the run state, `status` the backend status |
 | `GET /api/v1/verdict` | `{epoch, results_dir, verdict}`: the verdict view decided by `select_verdict` |
-| `GET /api/v1/samples` | `{epoch, samples}`: the detected samples |
+| `GET /api/v1/samples` | `{epoch, samples}`: the detected samples. Each has `has_output` (a result file is on disk) and `unreadable_reports` (how many of its reports the verdict's load could not open or parse) |
 | `GET /api/v1/events` | Server-sent events (below) |
 
 Backend status values are converted to JSON-safe forms: datetimes to

@@ -42,6 +42,7 @@ class SampleView(BaseModel):
     display_name: str
     has_output: bool
     negative_control: bool
+    unreadable_reports: int = 0
 
 
 class PathogenAttributionView(BaseModel):

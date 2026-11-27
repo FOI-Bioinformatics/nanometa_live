@@ -169,11 +169,14 @@ class StateHub:
         self._epoch = 0
 
         self._samples: Optional[List[SampleView]] = None
-        self._samples_key: Optional[Tuple[int, int]] = None
+        self._samples_key: Optional[Tuple[Any, ...]] = None
         self._samples_dir: Optional[str] = None
 
         self._verdict: Optional[VerdictView] = None
         self._verdict_key: Optional[Tuple[Any, ...]] = None
+        # Sample -> reports the held verdict's load could not read
+        # (tick-only); the sample list is built from it.
+        self._unreadable_by_sample: Dict[str, int] = {}
         # The RESULTS UNREADABLE message last logged, or None (tick-only).
         self._logged_unreadable: Optional[str] = None
 
@@ -201,9 +204,15 @@ class StateHub:
         inputs = self._read_inputs()
         run, run_key = self._observe_run(inputs, pending)
         results = self._observe_results(inputs.status, pending)
+        # The verdict is computed first, because the sample list takes the
+        # per-sample count of unreadable reports from the verdict's own
+        # load; its event is still published after the sample list's.
+        verdict_pending: List[Tuple[str, dict]] = []
+        verdict, verdict_key, unreadable = self._observe_verdict(
+            inputs, results, verdict_pending)
         samples, samples_key, samples_dir = self._observe_samples(
-            inputs, results, pending)
-        verdict, verdict_key = self._observe_verdict(inputs, results, pending)
+            inputs, results, unreadable, pending)
+        pending.extend(verdict_pending)
 
         with self._lock:
             self._status = inputs.status
@@ -220,6 +229,7 @@ class StateHub:
             self._samples_dir = samples_dir
             self._verdict = verdict
             self._verdict_key = verdict_key
+            self._unreadable_by_sample = unreadable
             self._last_tick_at = self._clock()
             events = []
             for event_type, data in pending:
@@ -303,11 +313,13 @@ class StateHub:
                             epoch=epoch)
 
     def _observe_samples(self, inputs: _TickInputs, results: _TickResults,
+                         unreadable: Dict[str, int],
                          pending: List[Tuple[str, dict]]):
-        """Step 3: the sample list; (samples, samples_key, samples_dir).
+        """Step 4: the sample list; (samples, samples_key, samples_dir).
 
         Rebuilt when the epoch or the configuration moved (a declared
-        negative control changes the list without touching the tree). A
+        negative control changes the list without touching the tree), or
+        when the verdict's count of unreadable reports per sample did. A
         failed build leaves samples_key behind, so the next tick tries
         again. samples.changed is published when the list differs AND on
         every switch of results directory, even when the sample names are
@@ -317,11 +329,13 @@ class StateHub:
         samples = self._samples
         samples_key = self._samples_key
         samples_dir = self._samples_dir
-        new_samples_key = (results.epoch, inputs.version)
+        new_samples_key = (results.epoch, inputs.version,
+                           tuple(sorted(unreadable.items())))
         if new_samples_key != samples_key:
             try:
                 built = [SampleView(**asdict(info)) for info in
-                         build_sample_views(results.results_dir, inputs.config)]
+                         build_sample_views(results.results_dir, inputs.config,
+                                            unreadable)]
                 samples_key = new_samples_key
                 if built != samples or results.results_dir != samples_dir:
                     samples = built
@@ -336,14 +350,16 @@ class StateHub:
 
     def _observe_verdict(self, inputs: _TickInputs, results: _TickResults,
                          pending: List[Tuple[str, dict]]):
-        """Step 4: the verdict; (verdict, verdict_key).
+        """Step 3: the verdict; (verdict, verdict_key, unreadable_by_sample).
 
         Recomputed when one of its inputs changed. The existence of the
         directory is part of the key because an empty directory and a
-        missing one share a fingerprint.
+        missing one share a fingerprint. The third value is the count of
+        unreadable reports per sample from the verdict's own load.
         """
         verdict = self._verdict
         verdict_key = self._verdict_key
+        unreadable = self._unreadable_by_sample
         try:
             watchlist_sig = get_watchlist_manager().watchlist_signature()
         except Exception:
@@ -352,10 +368,12 @@ class StateHub:
         key = (results.results_dir, results.fingerprint, results.dir_exists,
                results.dir_seen, inputs.sig, watchlist_sig, inputs.version)
         if key == verdict_key:
-            return verdict, verdict_key
+            return verdict, verdict_key, unreadable
         try:
-            view = VerdictView.from_result(server_verdict(
-                inputs.config, inputs.status, dir_seen=results.dir_seen))
+            result = server_verdict(
+                inputs.config, inputs.status, dir_seen=results.dir_seen)
+            view = VerdictView.from_result(result)
+            unreadable = dict(result.unreadable_by_sample)
             # gather_verdict returns a loader failure as RESULTS
             # UNREADABLE rather than raising; like a raised failure and
             # like a verdict built on an unread input, it is not
@@ -369,6 +387,7 @@ class StateHub:
             # transient failure must not hold RESULTS UNREADABLE until
             # the tree next changes.
             verdict_key = None
+            unreadable = {}
             view = VerdictView.from_result(VerdictResult(
                 descriptor=results_unreadable_descriptor(_error_detail(exc)),
                 main_dir=results.results_dir or "",
@@ -380,7 +399,7 @@ class StateHub:
             verdict = view
             pending.append(("verdict.changed", {
                 "epoch": results.epoch, "verdict": view.model_dump()}))
-        return verdict, verdict_key
+        return verdict, verdict_key, unreadable
 
     def _log_unreadable(self, view: VerdictView,
                         exc: Optional[BaseException] = None) -> None:

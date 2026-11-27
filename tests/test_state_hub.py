@@ -411,3 +411,92 @@ class TestTickIntervalFollowsCost:
             hub._run_loop()
         assert done.is_set()
         assert seen == [pytest.approx(8.0)]
+
+
+class TestTheSampleListUsesTheVerdictsLoad:
+    """The sample list says how many of a sample's reports could not be
+    read. A first version loaded the aggregate itself, before the verdict
+    did: on a tick whose result cannot be cached (a report still inside its
+    stability window, the usual first tick after a change) the whole load
+    ran twice (review of 2026-11-27: 67 -> 121 ms at 8 samples x 30
+    batches), and the hub spaces its ticks by their cost."""
+
+    GOOD = os.path.join(os.path.dirname(__file__), "fixtures",
+                        "realtime_attribution", "kraken2",
+                        "barcode06.cumulative.kraken2.report.txt")
+
+    @pytest.fixture
+    def tree(self, tmp_path):
+        import shutil
+        from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+        from nanometa_live.core.utils.sample_detector import invalidate_sample_cache
+
+        kraken = tmp_path / "results" / "kraken2"
+        kraken.mkdir(parents=True)
+        for name in ("barcode01", "barcode02"):
+            shutil.copyfile(self.GOOD, kraken / f"{name}.kraken2.report.txt")
+        self._age(kraken)
+        clear_all_loader_caches()
+        invalidate_sample_cache()
+        yield tmp_path / "results"
+        clear_all_loader_caches()
+        invalidate_sample_cache()
+
+    @staticmethod
+    def _age(kraken, seconds=30):
+        old = time.time() - seconds
+        for path in list(kraken.iterdir()) + [kraken]:
+            os.utime(path, (old, old))
+
+    def test_a_change_tick_loads_the_aggregate_once(self, tree):
+        from nanometa_live.core.utils import classification_loaders as cl
+        hub, _, _ = _hub(tree)
+        hub.tick()
+        # A report rewritten just now: inside the window, so nothing the
+        # load returns may be cached.
+        (tree / "kraken2" / "barcode02.kraken2.report.txt").write_text(
+            open(self.GOOD).read())
+        with patch.object(cl, "_parse_kraken_data_uncached",
+                          wraps=cl._parse_kraken_data_uncached) as parse:
+            hub.tick()
+        aggregate = [c for c in parse.call_args_list if c.args[1] in (None, "All Samples")]
+        assert len(aggregate) == 1, len(aggregate)
+
+    def test_the_count_reaches_the_sample_list(self, tree):
+        (tree / "kraken2" / "barcode02.kraken2.report.txt").write_text(
+            "this\tis\tnot\na kraken2 report\n" * 5)
+        self._age(tree / "kraken2")
+        hub, _, _ = _hub(tree)
+        hub.tick()
+        counts = {s.name: s.unreadable_reports for s in hub.snapshot().samples}
+        assert counts == {"barcode01": 0, "barcode02": 1}
+
+    @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0,
+                        reason="needs a file the process may not open")
+    def test_a_count_that_changes_alone_publishes_samples_changed(self, tree):
+        # A report made readable by a change of permissions: no mtime moves,
+        # so the epoch stays. The verdict recovers on the hub's retry, and
+        # the sample list has to follow it.
+        os.remove(tree / "kraken2" / "barcode01.kraken2.report.txt")
+        locked = tree / "kraken2" / "barcode02.kraken2.report.txt"
+        self._age(tree / "kraken2")
+        os.chmod(locked, 0)
+        try:
+            hub, _, _ = _hub(tree)
+            hub.tick()
+            before = hub.snapshot()
+            assert before.verdict.state == "RESULTS_UNREADABLE"
+            assert [s.unreadable_reports for s in before.samples] == [1]
+        finally:
+            os.chmod(locked, 0o644)
+        events = {e.type: e for e in hub.tick()}
+        after = hub.snapshot()
+        assert after.epoch == before.epoch
+        assert after.verdict.state != "RESULTS_UNREADABLE"
+        assert [s["unreadable_reports"]
+                for s in events["samples.changed"].data["samples"]] == [0]
+
+    def test_samples_are_still_published_before_the_verdict(self, tree):
+        hub, _, _ = _hub(tree)
+        types = _types(hub.tick())
+        assert types.index("samples.changed") < types.index("verdict.changed")

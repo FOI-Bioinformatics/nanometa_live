@@ -236,6 +236,11 @@
           "negative_control": {
             "title": "Negative Control",
             "type": "boolean"
+          },
+          "unreadable_reports": {
+            "default": 0,
+            "title": "Unreadable Reports",
+            "type": "integer"
           }
         },
         "required": [
