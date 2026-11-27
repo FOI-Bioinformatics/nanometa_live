@@ -422,3 +422,24 @@ class TestNfSchemaPluginCached:
         assert rows == []
         out = capsys.readouterr().out
         assert "nf-schema plugin" in out and "pipeline pin not known" in out
+
+
+class TestDoctorFrontendBuild:
+    """A missing frontend build is informational: Dash works without it."""
+
+    def test_missing_build_is_an_info_row_naming_the_command(self, tmp_path, capsys):
+        from nanometa_live.web import BUILD_COMMAND
+        rows = []
+        doctor_mod._doctor_check_frontend(
+            lambda *a, **k: rows.append(a), dist=tmp_path / "absent")
+        assert rows == []
+        out = capsys.readouterr().out
+        assert "Frontend build" in out and "INFO" in out and BUILD_COMMAND in out
+
+    def test_present_build_passes(self, tmp_path):
+        (tmp_path / "index.html").write_text("<html></html>")
+        rows = []
+        doctor_mod._doctor_check_frontend(
+            lambda *a, **k: rows.append((a, k)), dist=tmp_path)
+        assert len(rows) == 1 and rows[0][0][0] == "Frontend build"
+        assert rows[0][0][1] is True

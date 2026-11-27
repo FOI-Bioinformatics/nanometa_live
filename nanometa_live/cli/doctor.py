@@ -48,6 +48,7 @@ def _doctor(args):
     _doctor_check_runtimes(report)
     _doctor_check_pipeline(args, report)
     _doctor_check_nf_schema_plugin(args, report)
+    _doctor_check_frontend(report)
     _doctor_check_data_dirs(args, report)
     _doctor_summarise(problems)
 
@@ -315,6 +316,25 @@ def _doctor_check_nf_schema_plugin(args, report):
         "NXF_HOME from there and a bundle export copies it, so without it an "
         "air-gapped machine reaches for registry.nextflow.io and fails.",
         fatal=False,
+    )
+
+
+def _doctor_check_frontend(report, dist=None):
+    """Whether the built web interface (served at /v2) is in this install.
+
+    Informational: the Dash interface at "/" works without it. A wheel
+    carries the build; a source checkout needs ``BUILD_COMMAND`` once.
+    """
+    from nanometa_live.web import BUILD_COMMAND, dist_dir, frontend_built
+
+    where = dist if dist is not None else dist_dir()
+    if frontend_built(where):
+        report("Frontend build", True, f"present at {where}")
+        return
+    print(
+        f"  {_DIM}INFO{_RESET}  {'Frontend build':<22} "
+        f"not built; the Dash interface is unaffected. From a source "
+        f"checkout run: {BUILD_COMMAND}"
     )
 
 

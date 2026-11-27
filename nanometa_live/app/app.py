@@ -174,6 +174,8 @@ def create_app(
     config: Dict[str, Any],
     data_dir: str,
     backend_manager: BackendManager,
+    *,
+    new_interface_link: bool = False,
 ) -> Dash:
     """
     Create and configure the Dash application.
@@ -187,6 +189,8 @@ def create_app(
         config: Application configuration
         data_dir: Per-installation data directory (e.g. ~/.nanometa)
         backend_manager: BackendManager instance
+        new_interface_link: Show the header link to the /v2 interface; the
+            entry points decide it with ``new_interface_offered``
 
     Returns:
         Configured Dash application
@@ -511,7 +515,8 @@ def create_app(
         dcc.Store(id='visibility-watch-init'),
 
         # Header with title, controls, and status
-        create_header(config.get('analysis_name', 'Nanometa Live Analysis')),
+        create_header(config.get('analysis_name', 'Nanometa Live Analysis'),
+                      new_interface_link=new_interface_link),
 
         # Sample selector bar with live indicator
         html.Div([

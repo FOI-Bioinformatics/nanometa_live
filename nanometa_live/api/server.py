@@ -18,6 +18,7 @@ from a2wsgi import WSGIMiddleware
 from uvicorn.config import STARTUP_FAILURE
 from fastapi import FastAPI
 
+from nanometa_live import web
 from nanometa_live.api.app import create_api
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.server_choice import use_legacy_server  # noqa: F401  (re-export)
@@ -80,8 +81,9 @@ def build_asgi_app(dash_app, backend_manager,
         finally:
             hub.stop()
 
-    api = create_api(backend_manager, session, hub, lifespan=lifespan)
-    # Mounted last: "/" matches every path the API routes did not.
+    api = create_api(backend_manager, session, hub, lifespan=lifespan,
+                     frontend_dist=web.dist_dir())
+    # /api/v1 and /v2 are registered by create_api; mounted last: "/" matches every path the API routes did not.
     api.mount("/", WSGIMiddleware(dash_app.server, workers=wsgi_workers))
     return api
 

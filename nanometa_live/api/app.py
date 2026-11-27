@@ -3,6 +3,8 @@
 import datetime
 import logging
 import math
+from pathlib import Path
+from typing import Optional
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
@@ -10,6 +12,7 @@ from pydantic import ValidationError
 
 import nanometa_live
 from nanometa_live.api.events import event_stream
+from nanometa_live.api.frontend import add_frontend_routes
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.models import (
     AlertPanelView,
@@ -121,10 +124,17 @@ def _add_alert_routes(router: APIRouter, hub: StateHub) -> None:
             samples=[AlertSampleView.from_sample(s) for s in card.samples])
 
 
+# Swagger UI and ReDoc load their scripts from a CDN, which an air-gapped
+# machine cannot reach; the schema itself stays available.
+_NO_CDN_DOCS = dict(docs_url=None, redoc_url=None,
+                    openapi_url="/api/v1/openapi.json")
+
+
 def create_api(backend_manager, session: ActiveSession, hub: StateHub,
-               *, lifespan=None) -> FastAPI:
+               *, lifespan=None, frontend_dist: Optional[Path] = None
+               ) -> FastAPI:
     app = FastAPI(title="Nanometa Live", version=nanometa_live.__version__,
-                  lifespan=lifespan)
+                  lifespan=lifespan, **_NO_CDN_DOCS)
     app.state.backend_manager = backend_manager
     app.state.session = session
     app.state.hub = hub
@@ -197,4 +207,5 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
                 data=event.data, event=event.type, id=str(event.id))
 
     app.include_router(router)
+    add_frontend_routes(app, frontend_dist)
     return app

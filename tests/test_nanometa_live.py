@@ -110,7 +110,7 @@ def mocked_main(tmp_path):
 
     fake_app = mock.MagicMock(name="dash_app")
 
-    def _create_app(config, data_dir, backend_manager):
+    def _create_app(config, data_dir, backend_manager, **kwargs):
         captured["config"] = config
         captured["data_dir"] = data_dir
         captured["backend_manager"] = backend_manager

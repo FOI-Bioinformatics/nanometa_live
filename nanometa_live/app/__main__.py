@@ -178,7 +178,10 @@ def _run_visualization_mode(args) -> None:
     backend_manager = BackendManager(data_dir)
 
     # Create app
-    app = create_app(config, data_dir, backend_manager)
+    from nanometa_live.api.server_choice import new_interface_offered
+    app = create_app(
+        config, data_dir, backend_manager,
+        new_interface_link=new_interface_offered(args.debug, backend_manager))
 
     # Start server
     _run_server(app, host=args.host, port=args.port, debug=args.debug,

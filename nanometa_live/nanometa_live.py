@@ -253,7 +253,10 @@ def main():
     backend_manager = BackendManager(data_dir)
 
     # Create and start the Dash application
-    app = create_app(config, data_dir, backend_manager)
+    from nanometa_live.api.server_choice import new_interface_offered
+    app = create_app(
+        config, data_dir, backend_manager,
+        new_interface_link=new_interface_offered(args.debug, backend_manager))
 
     # Dash resets its own logger to INFO during construction, undoing
     # the WARNING level we set in setup_logging. Re-apply here so the

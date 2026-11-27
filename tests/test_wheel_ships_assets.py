@@ -92,3 +92,34 @@ class TestVendoredAssetsAreShipped:
             assert font in wheel_contents, (
                 "the icon stylesheet ships without the font it references"
             )
+
+
+class TestFrontendBuild:
+    """The built interface (nanometa_live/web/dist) ships in the wheel.
+
+    package-data globs are not recursive, so web/dist/* alone would drop
+    web/dist/assets/*, which holds the scripts, styles and fonts.
+    """
+
+    def test_both_globs_are_listed(self):
+        import tomllib
+        data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())[
+            "tool"]["setuptools"]["package-data"]["nanometa_live"]
+        assert "web/dist/*" in data and "web/dist/assets/*" in data
+
+    def test_the_sdist_manifest_includes_the_build(self):
+        manifest = (REPO_ROOT / "MANIFEST.in").read_text()
+        assert "recursive-include nanometa_live/web/dist *" in manifest
+
+    def test_every_built_file_is_in_the_wheel(self, wheel_contents):
+        import os
+        from nanometa_live.web import dist_dir, frontend_built
+        if not frontend_built():
+            if os.environ.get("NANOMETA_REQUIRE_FRONTEND") == "1":
+                pytest.fail("the frontend build is required here and is absent")
+            pytest.skip("no frontend build in this checkout")
+        dist = dist_dir()
+        for f in dist.rglob("*"):
+            if f.is_file():
+                rel = f.relative_to(dist).as_posix()
+                assert f"nanometa_live/web/dist/{rel}" in wheel_contents, rel

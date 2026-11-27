@@ -57,7 +57,7 @@ def captured_config(monkeypatch):
     monkeypatch.setenv("NANOMETA_DATA_DIR", "")
     monkeypatch.setenv("NANOMETA_PROJECT_DIR", "")
 
-    def fake_create_app(config, data_dir, backend_manager):
+    def fake_create_app(config, data_dir, backend_manager, **kwargs):
         seen["config"] = config
 
         class _App:

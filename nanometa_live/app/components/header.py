@@ -10,12 +10,13 @@ import dash_bootstrap_components as dbc
 import dash_daq as daq
 
 
-def create_header(title="Nanometa Live"):
+def create_header(title="Nanometa Live", *, new_interface_link: bool = False):
     """
     Create the header component for the Nanometa Live application.
 
     Args:
         title: Title to display in the header
+        new_interface_link: Show a link to the /v2 preview interface
 
     Returns:
         A dash component representing the header
@@ -45,6 +46,15 @@ def create_header(title="Nanometa Live"):
                         className="ms-2 align-self-center",
                         style={"display": "none", "fontSize": "0.7rem"}
                     ),
+                    # A plain anchor: /v2 is a different page, served by the
+                    # API server, so this is a full page load, not a Dash
+                    # navigation.
+                    *([html.A(
+                        "New interface (preview)",
+                        href="/v2/",
+                        className="ms-3 small text-muted align-self-center",
+                        id="new-interface-link",
+                    )] if new_interface_link else []),
                 ], className="d-flex align-items-center")
             # Content-sized outer columns: with fixed 4/5/3 widths the
             # controls overflowed a quarter of a 1366 px screen and spilled
