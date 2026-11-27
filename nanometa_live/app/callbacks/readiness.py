@@ -255,28 +255,31 @@ def register_readiness(app, backend_manager):
     @app.callback(
         Output("readiness-adopted", "data"),
         Input("readiness-state", "data"),
-        State("app-config", "data"),
-        State("watchlist-entries-snapshot", "data"),
+        State("readiness-probe-stamp", "data"),
         prevent_initial_call=True,
     )
-    def adopt_checked_readiness(state, config, watchlist_entries):
+    def adopt_checked_readiness(state, probe_stamp):
         """Hand a worker-computed readiness state to the readiness service.
 
         The "Check Everything" worker runs in its own OS process, so its
         result reaches the service (and through it the API and the other
         tabs) only through this main-process callback; the probes do not
-        run a second time. The service refuses a state that is not newer
-        than the one it holds, which is every state the publisher above
-        copied from it. A tab without a configuration computed nothing,
-        and its "No configuration loaded" state is not handed on. This
-        callback has its own Output Store because Dash keys callbacks on
-        Output plus Inputs: one sharing another's Output and Input set
-        would silently replace it.
+        run a second time. The fingerprint is the one the worker wrote into
+        ``readiness-probe-stamp`` in the same response as the state: the
+        inputs it checked, which the tab's configuration may no longer be
+        (an Apply while the check ran). Without a stamp naming them nothing
+        is adopted. The service refuses a state that is not newer than the
+        one it holds, which is every state the publisher above copied from
+        it. This callback has its own Output Store because Dash keys
+        callbacks on Output plus Inputs: one sharing another's Output and
+        Input set would silently replace it.
         """
-        if not config or not isinstance(state, dict):
+        fingerprint = (probe_stamp.get("fingerprint")
+                       if isinstance(probe_stamp, dict) else None)
+        if not isinstance(fingerprint, str) or not fingerprint:
             raise PreventUpdate
-        if not get_readiness_service().adopt(
-                state, readiness_fingerprint(config, watchlist_entries)):
+        if not isinstance(state, dict) or not get_readiness_service().adopt(
+                state, fingerprint):
             raise PreventUpdate
         return state.get("computed_at")
 

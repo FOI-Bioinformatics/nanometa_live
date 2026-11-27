@@ -92,13 +92,15 @@ def probe_window_is_fresh(stamp: Optional[Dict[str, Any]],
                           ttl_s: float = READINESS_TTL_S) -> bool:
     """True when the last probe run covers *fingerprint* and is within the TTL.
 
-    ``stamp`` is the ``readiness-probe-stamp`` Store value, written on every
-    recompute (unlike ``readiness-state``, which is deliberately left alone
-    when the result is unchanged so the checklist does not re-open under the
-    operator). Keeping the timestamp on its own Store means an unchanged result
-    still refreshes the TTL window; folding it into readiness-state would have
-    made the window unrenewable, and the probes would resume every tick after
-    the first expiry.
+    ``stamp`` is ``{fingerprint, ts}`` of a probe run: the service's held
+    result (``ReadinessService.submit``), or, in the "Check Everything"
+    worker, the ``readiness-probe-stamp`` Store value. That Store is written
+    on every recompute and every publication (unlike ``readiness-state``,
+    which is deliberately left alone when the result is unchanged so the
+    checklist does not re-open under the operator), so an unchanged result
+    still refreshes the window; folding the timestamp into readiness-state
+    would have made the window unrenewable, and the probes would resume
+    every tick after the first expiry.
     """
     if not isinstance(stamp, dict):
         return False
@@ -136,6 +138,54 @@ def readiness_fingerprint(
         if e.get("enabled", True) and e.get("taxid")
     )
     return hashlib.md5(json.dumps(relevant, sort_keys=True).encode()).hexdigest()
+
+
+_SUMMARY_KEYS = ("total", "passed", "failed", "critical_failures", "warnings")
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def store_schema_problem(state) -> Optional[str]:
+    """Why ``state`` lacks the readiness-state Store schema, or None.
+
+    The schema is what ``serialize_report`` and ``empty_readiness_state``
+    write: ``ready`` a bool, ``summary`` a dict of int counts, ``checks`` a
+    list of dicts each with a str ``name``, a bool ``passed``, a
+    ``severity`` among ``Severity``'s values and a str ``message``,
+    ``computed_at`` a number and ``error`` None or a str. A state adopted
+    from a browser Store is checked against it, so a malformed one cannot
+    reach a client of the API.
+    """
+    from nanometa_live.core.workflow.readiness_checker import Severity
+    if not isinstance(state, Mapping):
+        return "not a mapping"
+    if not isinstance(state.get("ready"), bool):
+        return "ready is not a bool"
+    summary = state.get("summary")
+    if not isinstance(summary, Mapping) or not all(
+            _is_int(summary.get(k)) for k in _SUMMARY_KEYS):
+        return "summary does not hold the five int counts"
+    computed_at = state.get("computed_at")
+    if not isinstance(computed_at, (int, float)) or isinstance(computed_at, bool):
+        return "computed_at is not a number"
+    error = state.get("error")
+    if error is not None and not isinstance(error, str):
+        return "error is neither None nor a str"
+    checks = state.get("checks")
+    if not isinstance(checks, list):
+        return "checks is not a list"
+    severities = {s.value for s in Severity}
+    for c in checks:
+        if not isinstance(c, Mapping):
+            return "a check is not a mapping"
+        if not (isinstance(c.get("name"), str)
+                and isinstance(c.get("passed"), bool)
+                and c.get("severity") in severities
+                and isinstance(c.get("message"), str)):
+            return f"check {c.get('name')!r} lacks the check schema"
+    return None
 
 
 def readiness_unchanged(prev: Optional[Dict[str, Any]],
@@ -261,6 +311,7 @@ class ReadinessService:
         with self._lock:
             self._input["config"] = config
             self._input["watchlist_entries"] = watchlist_entries
+            self._input["fingerprint"] = fingerprint
             if genome_changed:
                 self._input["genome_changed"] = True
             held = self._snapshot
@@ -271,39 +322,53 @@ class ReadinessService:
             self._wakeup.set()
 
     def adopt(self, state: Mapping[str, Any], fingerprint: str) -> bool:
-        """Hold a state computed elsewhere when it is newer than the held one.
+        """Hold a state computed elsewhere for the inputs ``fingerprint`` names.
 
-        Used for the "Check Everything" worker's result. A state without a
-        ``computed_at``, or not newer than the held state's, is refused.
-        Returns whether the state was taken.
+        Used for the "Check Everything" worker's result, with the fingerprint
+        of the inputs that worker checked. Refused (False returned) when the
+        state lacks the Store schema (``store_schema_problem``; one DEBUG
+        line), when it is not newer than the held state, and when it was
+        computed for other inputs than the current ones while the held
+        result is for the current ones: the operator changed the
+        configuration after asking for the check, and the later result
+        describes the earlier configuration. Taken for other inputs, it
+        does not stand for the current ones: their window is not renewed
+        and the thread is woken to check them.
         """
-        try:
-            computed_at = float(state.get("computed_at"))
-        except (TypeError, ValueError, AttributeError):
+        problem = store_schema_problem(state)
+        if problem is not None:
+            logger.debug("Readiness: refused an adopted state: %s", problem)
             return False
         return self._hold(copy.deepcopy(dict(state)), fingerprint,
-                          not_before=computed_at)
+                          not_before=float(state["computed_at"]))
 
     def _hold(self, new: Dict[str, Any], fingerprint: str, *,
               not_before: Optional[float] = None) -> bool:
         """Store ``new`` as the latest result; call on_change if it differs.
 
-        With ``not_before`` (an adopted state's ``computed_at``) the state
-        is refused, and False returned, when the held state was computed at
-        or after that time. The comparison is made under the lock, so an
-        adopt that races the thread cannot replace a newer result.
+        ``not_before`` (an adopted state's ``computed_at``) applies the
+        rules of ``adopt`` under the lock, so an adopt that races the thread
+        cannot replace a newer result or one for the current inputs.
         """
+        wake = False
         with self._lock:
             held = self._snapshot
             if not_before is not None:
                 held_at = held.state.get("computed_at")
                 if held_at is not None and not_before <= float(held_at):
                     return False
+                current = self._input.get("fingerprint")
+                if current is not None and fingerprint != current:
+                    if held.checked and held.fingerprint == current:
+                        return False
+                    wake = bool(self._input.get("config"))
             changed = (not held.checked
                        or not readiness_unchanged(held.state, new))
             self._snapshot = ReadinessSnapshot(
                 state=new, ts=self._clock(), fingerprint=fingerprint,
                 checked=True)
+        if wake:
+            self._wakeup.set()
         hook = self.on_change
         if changed and hook is not None:
             try:

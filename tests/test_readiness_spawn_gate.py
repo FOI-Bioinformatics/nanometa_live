@@ -54,8 +54,9 @@ def service(monkeypatch):
 
 
 def _fresh_result(svc, fingerprint):
-    svc.adopt({"ready": True, "summary": {}, "checks": [],
-               "computed_at": time.time(), "error": None}, fingerprint)
+    from nanometa_live.viewmodels.readiness import serialize_report
+    from nanometa_live.core.workflow.readiness_checker import ReadinessReport
+    assert svc.adopt(serialize_report(ReadinessReport()), fingerprint)
     svc._wakeup.clear()
 
 
@@ -106,6 +107,24 @@ class TestGate:
         assert service._wakeup.is_set()
         with service._lock:
             assert service._input.get("genome_changed") is True
+
+    def test_no_snapshot_reads_the_live_watchlist(self, service, monkeypatch):
+        # At boot the watchlist-entries-snapshot Store may not be hydrated
+        # yet; the service then reads the live watchlist in this process.
+        from nanometa_live.viewmodels import readiness as vm
+        entries = [{"name": "Escherichia coli", "taxid": 562, "enabled": True}]
+        seen = []
+        monkeypatch.setattr(vm, "watchlist_entries_snapshot",
+                            lambda config: seen.append(config) or list(entries))
+        app = _app()
+        fn = _gate(app)
+        with ctx_with("update-interval"):
+            with pytest.raises(PreventUpdate):
+                fn(5, CONFIG, 0, None, None, {"n": 3})
+        assert seen == [CONFIG]
+        with service._lock:
+            assert service._input.get("watchlist_entries") == entries
+        assert service._wakeup.is_set()
 
     def test_gate_reaps_finished_children(self, service):
         import nanometa_live.app.callbacks.readiness as rd

@@ -124,3 +124,24 @@ def test_the_operator_override_is_applied_as_the_gate_applies_it(service):
 def test_severity_literal_matches_the_checker():
     from nanometa_live.api.models import SeverityName
     assert set(get_args(SeverityName)) == {s.value for s in Severity}
+
+
+@pytest.mark.parametrize("bad", [
+    {"severity": "fatal"}, {"message": None}, {"name": None}])
+def test_a_malformed_adopt_attempt_leaves_the_route_answering(client, service, bad):
+    good = _state([_DB_OK])
+    assert service.adopt(good, "fp")
+    malformed = _state([dict(_DB_OK, **bad)], computed_at=6000.0)
+    assert service.adopt(malformed, "fp") is False
+    response = client.get("/api/v1/run/readiness")
+    assert response.status_code == 200
+    assert response.json()["checks"] == [_DB_OK]
+
+
+def test_a_malformed_first_adopt_leaves_readiness_not_checked(client, service):
+    malformed = _state([_DB_OK])
+    malformed["checks"] = "Kraken2 Database"
+    assert service.adopt(malformed, "fp") is False
+    response = client.get("/api/v1/run/readiness")
+    assert response.status_code == 200
+    assert response.json()["checked"] is False

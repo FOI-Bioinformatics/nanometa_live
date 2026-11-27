@@ -310,6 +310,100 @@ def test_get_readiness_service_returns_one_instance_per_process():
     assert vm.get_readiness_service() is vm.get_readiness_service()
 
 
+def test_a_late_worker_result_for_old_inputs_does_not_replace_the_current_one(
+        fake_checker):
+    # The review's sequence: Check Everything is requested with config A,
+    # the operator applies B, the thread checks B, and A's result arrives
+    # afterwards with a newer computed_at.
+    config_a = CONFIG
+    config_b = {**CONFIG, "kraken_db": "/db-b"}
+    fp_a = readiness_fingerprint(config_a, ENTRIES)
+    fp_b = readiness_fingerprint(config_b, ENTRIES)
+    service = _service(fake_checker)
+    service.submit(config_a, ENTRIES)       # the worker starts on A
+    service.submit(config_b, ENTRIES)       # the operator applies B
+    assert _drain(service)                  # the thread checks B
+    held_b = service.latest()
+    assert held_b.fingerprint == fp_b
+
+    late_a = _state(held_b.state["computed_at"] + 10.0, passed=False)
+    assert service.adopt(late_a, fp_a) is False
+    snap = service.latest()
+    assert snap.fingerprint == fp_b and snap.state == held_b.state
+    # B's window stands: the next submission of B runs no second check.
+    service.submit(config_b, ENTRIES)
+    assert not _drain(service)
+    assert len(fake_checker.calls) == 1
+
+
+def test_a_result_for_other_inputs_does_not_renew_the_window_of_the_current(
+        fake_checker):
+    # Nothing is held for the current inputs (B) yet, so a result for A may
+    # be shown, but it must not stand for B: the thread is woken to check B.
+    config_b = {**CONFIG, "kraken_db": "/db-b"}
+    fp_a = readiness_fingerprint(CONFIG, ENTRIES)
+    service = _service(fake_checker)
+    service.submit(config_b, ENTRIES)
+    service._wakeup.clear()
+    assert service.adopt(_state(2000.0), fp_a) is True
+    assert service._wakeup.is_set(), "B must still be checked"
+    assert _drain(service)
+    assert fake_checker.calls[-1]["config"] == config_b
+    assert service.latest().fingerprint == readiness_fingerprint(config_b, ENTRIES)
+
+
+def _malformed(kind):
+    state = _state(2000.0)
+    if kind == "unknown severity":
+        state["checks"][0]["severity"] = "fatal"
+    elif kind == "None message":
+        state["checks"][0]["message"] = None
+    elif kind == "None name":
+        state["checks"][0]["name"] = None
+    elif kind == "passed not a bool":
+        state["checks"][0]["passed"] = "yes"
+    elif kind == "checks not a list":
+        state["checks"] = {"Kraken2 Database": True}
+    elif kind == "check not a dict":
+        state["checks"] = ["Kraken2 Database"]
+    elif kind == "summary count not an int":
+        state["summary"]["total"] = "one"
+    elif kind == "ready not a bool":
+        state["ready"] = "true"
+    elif kind == "error not a str":
+        state["error"] = {"message": "x"}
+    elif kind == "not a dict":
+        state = ["ready"]
+    return state
+
+
+_MALFORMED = ["unknown severity", "None message", "None name",
+              "passed not a bool", "checks not a list", "check not a dict",
+              "summary count not an int", "ready not a bool",
+              "error not a str", "not a dict"]
+
+
+@pytest.mark.parametrize("kind", _MALFORMED)
+def test_adopt_refuses_a_state_without_the_store_schema(kind, caplog):
+    import logging
+    service = ReadinessService(checker_factory=FakeChecker())
+    assert service.adopt(_state(1000.0), "fp")
+    caplog.set_level(logging.DEBUG, logger="nanometa_live.viewmodels.readiness")
+    assert service.adopt(_malformed(kind), "fp") is False
+    assert service.latest().state == _state(1000.0)
+    lines = [r for r in caplog.records
+             if r.name == "nanometa_live.viewmodels.readiness"]
+    assert len(lines) == 1 and lines[0].levelno == logging.DEBUG
+
+
+def test_adopt_takes_both_shapes_the_store_is_written_in():
+    service = ReadinessService(checker_factory=FakeChecker())
+    assert service.adopt(vm.serialize_report(_report()), "fp")
+    error_state = vm.empty_readiness_state("docker info hung")
+    error_state["computed_at"] += 1.0
+    assert service.adopt(error_state, "fp")
+
+
 # --------------------------------------------------------------------------- #
 # Dash reads and feeds the process service
 # --------------------------------------------------------------------------- #
@@ -364,23 +458,29 @@ class TestDashUsesTheService:
         assert state2 is no_update
         assert stamp2["ts"] == service.latest().ts
 
-    def test_adopt_hands_a_worker_result_to_the_service(self):
+    def test_adopt_takes_the_fingerprint_the_worker_checked(self):
+        # The worker writes its state and its stamp in one response; the
+        # stamp names the inputs it checked, which the tab's current
+        # app-config may no longer be.
         from dash.exceptions import PreventUpdate
         fn = self._adopter(self._app())
-        assert fn(_state(2000.0), CONFIG, ENTRIES) == 2000.0
+        stamp = {"fingerprint": "fp-worker", "ts": 1999.0}
+        assert fn(_state(2000.0), stamp) == 2000.0
         snap = vm.get_readiness_service().latest()
         assert snap.checked and snap.state == _state(2000.0)
-        assert snap.fingerprint == readiness_fingerprint(CONFIG, ENTRIES)
+        assert snap.fingerprint == "fp-worker"
         # The publisher's copy of the same state is not adopted again.
         with pytest.raises(PreventUpdate):
-            fn(_state(2000.0), CONFIG, ENTRIES)
+            fn(_state(2000.0), stamp)
 
-    def test_adopt_ignores_a_tab_without_a_configuration(self):
+    @pytest.mark.parametrize("stamp", [None, {}, {"ts": 1.0},
+                                       {"fingerprint": "", "ts": 1.0},
+                                       {"fingerprint": 7, "ts": 1.0}])
+    def test_adopt_without_a_usable_stamp_adopts_nothing(self, stamp):
         from dash.exceptions import PreventUpdate
         fn = self._adopter(self._app())
-        no_config = vm.empty_readiness_state("No configuration loaded")
         with pytest.raises(PreventUpdate):
-            fn(no_config, None, None)
+            fn(_state(2000.0), stamp)
         assert vm.get_readiness_service().latest().checked is False
 
     def test_every_readiness_callback_is_registered(self, tmp_path,
