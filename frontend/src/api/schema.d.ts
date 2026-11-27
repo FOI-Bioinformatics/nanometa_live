@@ -105,14 +105,11 @@ export interface paths {
          * Run Readiness
          * @description The readiness checklist the readiness service last computed.
          *
-         *     ``blocks_start`` is what the Start gate would answer for it. The
-         *     dashboard's Start reads its tab's copy of the checklist, which
-         *     follows the service on the tab's polling interval, so the two can
-         *     differ for up to one interval. A checklist that was never computed
-         *     is passed to the gate as no state at all,
-         *     so the gate's own "not checked" answer applies; the configuration
-         *     is the active one, so an operator override is applied as the gate
-         *     would apply it.
+         *     ``blocks_start``: what the Start gate would answer for it (Dash's
+         *     Start reads its tab's copy, up to one polling interval behind; see
+         *     ReadinessResponse). Never computed: passed as no state, so the
+         *     gate's "not checked" applies; the active configuration's override
+         *     is applied as the gate would apply it.
          */
         get: operations["run_readiness_api_v1_run_readiness_get"];
         put?: never;

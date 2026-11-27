@@ -1131,7 +1131,7 @@
     },
     "/api/v1/run/readiness": {
       "get": {
-        "description": "The readiness checklist the readiness service last computed.\n\n``blocks_start`` is what the Start gate would answer for it. The\ndashboard's Start reads its tab's copy of the checklist, which\nfollows the service on the tab's polling interval, so the two can\ndiffer for up to one interval. A checklist that was never computed\nis passed to the gate as no state at all,\nso the gate's own \"not checked\" answer applies; the configuration\nis the active one, so an operator override is applied as the gate\nwould apply it.",
+        "description": "The readiness checklist the readiness service last computed.\n\n``blocks_start``: what the Start gate would answer for it (Dash's\nStart reads its tab's copy, up to one polling interval behind; see\nReadinessResponse). Never computed: passed as no state, so the\ngate's \"not checked\" applies; the active configuration's override\nis applied as the gate would apply it.",
         "operationId": "run_readiness_api_v1_run_readiness_get",
         "responses": {
           "200": {
