@@ -1,6 +1,7 @@
 import { act, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { useVerdict } from '../api/queries'
 import { fixture } from '../test/fixtures'
 import { renderWithData } from '../test/render'
 import { flushMicrotasks, installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
@@ -77,5 +78,45 @@ describe('ConnectionNotice', () => {
     await advance(35_000)                         // silence, then a probe that fails
     await act(async () => flushMicrotasks())
     expect(screen.getByRole('status')).toHaveTextContent('as last received at 09:03:07.')
+  })
+
+  describe('after events were missed', () => {
+    function VerdictUser() {
+      useVerdict()
+      return null
+    }
+
+    // Data at 09:00:00, a heartbeat while live at 09:00:10, 35 s of silence and
+    // a failed probe (lost), then an event at 09:01:30 that starts a refetch.
+    async function gapThenEvent(verdictAnswer: () => Response) {
+      vi.useFakeTimers({ shouldAdvanceTime: false })
+      vi.setSystemTime(new Date(2026, 10, 27, 9, 0, 0))
+      const { sources } = installStreamFakes()
+      await renderWithData(<><ConnectionNotice /><VerdictUser /></>, {
+        seed: { verdict: fixture('verdict', 'screening') },
+        answers: { '/verdict': verdictAnswer },
+      })
+      await act(async () => flushMicrotasks())
+      await advance(10_000)
+      await act(async () => sources.open()[0].emit('heartbeat'))
+      await advance(35_000)
+      await act(async () => flushMicrotasks())
+      expect(screen.getByRole('status')).toHaveTextContent('as last received at 09:00:10.')
+      await advance(45_000)                                     // 09:01:30
+      await act(async () => sources.open()[0].emit('hello'))
+      await advance(5_000)                                      // the refetch and its retries
+      await advance(40_000)                                     // silence again, a failed probe
+      await act(async () => flushMicrotasks())
+    }
+
+    it('does not take the time of the first event after a gap when its refetch fails', async () => {
+      await gapThenEvent(() => new Response('no', { status: 500 }))
+      expect(screen.getByRole('status')).toHaveTextContent('as last received at 09:00:10.')
+    })
+
+    it('takes the time of the refetch that event caused when it succeeds', async () => {
+      await gapThenEvent(() => Response.json(fixture('verdict', 'screening')))
+      expect(screen.getByRole('status')).toHaveTextContent('as last received at 09:01:30.')
+    })
   })
 })

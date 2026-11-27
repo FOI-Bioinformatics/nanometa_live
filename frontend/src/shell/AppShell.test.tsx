@@ -51,7 +51,7 @@ describe('AppShell', () => {
     // The strip leads with a "Not current" mark before its title, and keeps its verdict.
     const mark = strip.querySelector('[data-stale-mark]') as HTMLElement
     expect(mark).toHaveTextContent(/^Not current$/)
-    expect(mark.compareDocumentPosition(screen.getByText('ACTION REQUIRED')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(mark.compareDocumentPosition(screen.getByText('ACTION REQUIRED', { selector: '.nm-strip-title' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // Each top-bar item has an icon-only mark named "Not current", with the words as a tooltip.
     const bar = container.querySelector('.nm-topbar') as HTMLElement
     const compact = within(bar).getAllByRole('img', { name: 'Not current' })

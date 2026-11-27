@@ -74,6 +74,15 @@ describe('StateFrame', () => {
     expect(screen.queryByText('content')).toBeNull()
   })
 
+  it('keeps Retry outside the alert, so a retry does not change the alert text', () => {
+    const { container } = renderWithProviders(
+      <StateFrame state="error" errorText="The server did not answer" onRetry={() => {}}><p>x</p></StateFrame>,
+    )
+    const alert = container.querySelector('[role="alert"]') as HTMLElement
+    expect(alert).toHaveTextContent('The server did not answer')
+    expect(alert.contains(screen.getByRole('button', { name: 'Retry' }))).toBe(false)
+  })
+
   it('shows the empty text given', () => {
     renderWithProviders(
       <StateFrame state="empty" emptyText="No samples were detected"><p>content</p></StateFrame>,

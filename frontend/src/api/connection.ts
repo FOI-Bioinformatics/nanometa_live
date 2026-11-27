@@ -108,7 +108,10 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
   }
 
   const onEvent = (type: StreamEventType) => {
-    received()
+    // An event shows what is on screen is current only when nothing was
+    // missed before it; after a gap, the refetch it starts stamps the time
+    // when it succeeds (the query-cache subscription in ConnectionProvider).
+    if (!missed && current === 'live') received()
     stopProbing()
     if (missed || current !== 'live') {
       missed = false

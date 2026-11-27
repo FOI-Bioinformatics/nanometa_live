@@ -89,16 +89,18 @@ export function StateFrame(props: StateFrameProps) {
     case 'error': {
       // A failed request is a caution, not an alarm: red is reserved.
       const { Icon, word, bg, border, fg } = toneStyle('caution')
+      // Retry sits outside the alert, so its label changing does not change
+      // (and re-announce) the alert's text.
       return (
-        <Group
-          role="alert"
-          justify="space-between"
-          wrap="nowrap"
-          p={props.inline ? 4 : 'sm'}
-          gap={props.inline ? 'xs' : undefined}
-          style={{ background: bg, border: `1px solid ${border}`, color: fg, borderRadius: 'var(--mantine-radius-default)' }}
-        >
-          <Group gap="xs" wrap="nowrap" align="flex-start">
+        <Group gap="xs" wrap="nowrap" align="center">
+          <Group
+            role="alert"
+            gap="xs"
+            wrap="nowrap"
+            align="flex-start"
+            p={props.inline ? 4 : 'sm'}
+            style={{ flex: 1, background: bg, border: `1px solid ${border}`, color: fg, borderRadius: 'var(--mantine-radius-default)' }}
+          >
             <Icon size={18} aria-hidden="true" />
             <Text inherit fw={600}>{word}</Text>
             <Text inherit>{props.errorText}</Text>

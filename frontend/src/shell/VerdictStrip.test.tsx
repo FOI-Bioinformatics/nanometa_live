@@ -87,10 +87,52 @@ describe('VerdictStrip', () => {
     expect(mark.getAttribute('data-tone')).toBe('caution')
     expect(mark.getAttribute('data-size')).toBe('lg')
     expect(mark).toHaveTextContent('Not current')
-    const title = screen.getByText('ALL CLEAR')
+    const title = screen.getByText('ALL CLEAR', { selector: '.nm-strip-title' })
     expect(mark.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(strip().style.borderStyle).toBe('dashed')
+    // The thin border is dashed; the thick left edge stays solid.
+    expect(strip().style.borderTopStyle).toBe('dashed')
+    expect(strip().style.borderRightStyle).toBe('dashed')
+    expect(strip().style.borderBottomStyle).toBe('dashed')
+    expect(strip().style.borderLeftStyle).toBe('solid')
     // The tone stays: an ALL CLEAR keeps its colour, and the mark says it is not current.
     expect(strip().getAttribute('style')).toContain(toneStyle('ok').bg)
+  })
+
+  it('announces the first verdict and each change through one region mounted before any data', async () => {
+    let answer: (r: Response) => void = () => {}
+    const { client, container } = await renderWithData(<VerdictStrip />, {
+      answers: { '/verdict': () => new Promise<Response>((resolve) => { answer = resolve }) },
+    })
+    const regions = () => container.querySelectorAll('[aria-live]')
+    expect(regions()).toHaveLength(1)
+    const region = regions()[0] as HTMLElement
+    expect(region.getAttribute('aria-live')).toBe('polite')
+    expect(region.getAttribute('aria-atomic')).toBe('true')
+    expect(region).toBeEmptyDOMElement()                         // loading: present and empty
+    await act(async () => {
+      answer(Response.json(fixture('verdict', 'action_required')))
+    })
+    expect(await screen.findByRole('link', { name: /verdict/i })).toHaveTextContent('ACTION REQUIRED')
+    expect(regions()).toHaveLength(1)
+    expect(regions()[0]).toBe(region)
+    expect(region.textContent).toBe('ACTION REQUIRED')
+    await act(async () => {
+      client.setQueryData(keys.verdict, fixture('verdict', 'all_clear'))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(regions()[0]).toBe(region)
+    expect(region.textContent).toBe('ALL CLEAR')
+    // The visible title is not a second live region.
+    expect(screen.getByText('ALL CLEAR', { selector: '.nm-strip-title' }).closest('[aria-live]')).toBeNull()
+  })
+
+  it('keeps the region empty while the verdict failed with no data', async () => {
+    const { container } = await renderWithData(<VerdictStrip />, {
+      seed: {},
+      answers: { '/verdict': () => new Response('no', { status: 500 }) },
+    })
+    const region = container.querySelector('[aria-live]') as HTMLElement
+    expect(region).not.toBeNull()
+    expect(region).toBeEmptyDOMElement()
   })
 })
