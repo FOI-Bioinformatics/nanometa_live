@@ -24,28 +24,23 @@ const ICONS: Record<Tone, Icon> = {
   neutral: IconCircleDashed,
 }
 
-// A short generic word beside the icon. The verdict's own title is rendered
-// elsewhere, so these words only name the kind of state.
+// A short generic word beside the icon. It names the tone, never the run or
+// the verdict, which carries its own title elsewhere.
 const WORDS: Record<Tone, string> = {
   danger: 'Action',
   caution: 'Caution',
   ok: 'Clear',
-  info: 'In progress',
-  neutral: 'Idle',
+  info: 'Info',
+  neutral: 'Inactive',
 }
 
 export function toneStyle(tone: Tone): { bg: string; border: string; fg: string; Icon: Icon; word: string } {
   return { bg: v(tone, 'bg'), border: v(tone, 'border'), fg: v(tone, 'fg'), Icon: ICONS[tone], word: WORDS[tone] }
 }
 
-const HEADER_TONE: Record<HeaderColor, Tone> = {
-  green: 'ok',
-  red: 'danger',
-  blue: 'info',
-  orange: 'caution',
-  gray: 'neutral',
-}
-
+// A foreground colour for the run-status dot and the text beside it. These
+// have their own tokens because a tone border is a boundary colour (3:1), not
+// a text colour (4.5:1).
 export function headerColor(c: HeaderColor): string {
-  return v(HEADER_TONE[c], 'border')
+  return `var(--nm-header-${c})`
 }

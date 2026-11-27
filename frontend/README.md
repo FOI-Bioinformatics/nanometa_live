@@ -13,6 +13,7 @@ npm run gen:api    # regenerate src/api/schema.d.ts from docs/api/openapi-v1.jso
 npm run check:api  # fail when schema.d.ts differs from the committed OpenAPI file
 ```
 
-`.npmrc` sets `legacy-peer-deps` because openapi-typescript declares a peer of
-TypeScript 5; `scripts/ts-compat.mjs` points its one import at
-`@typescript/typescript6`, while the project itself type-checks with TypeScript 7.
+openapi-typescript needs the TypeScript 5 compiler API, which TypeScript 7 lacks.
+`package.json` overrides its peer to the installed TypeScript so `npm ci` resolves,
+and `scripts/ts-compat-hooks.mjs` redirects its one `typescript` import to
+`@typescript/typescript6` (see the comment there for scope and removal).

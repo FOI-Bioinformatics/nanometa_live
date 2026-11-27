@@ -12,6 +12,18 @@ export const theme = createTheme({
     lg: `${tokens.fontSize.lg}px`,
     xl: `${tokens.fontSize.lg}px`,
   },
+  headings: {
+    fontFamily: tokens.fontFamily,
+    fontWeight: '600',
+    sizes: {
+      h1: { fontSize: `${tokens.fontSize.lg}px`, lineHeight: '1.3' },
+      h2: { fontSize: `${tokens.fontSize.lg}px`, lineHeight: '1.3' },
+      h3: { fontSize: `${tokens.fontSize.md}px`, lineHeight: '1.4' },
+      h4: { fontSize: `${tokens.fontSize.md}px`, lineHeight: '1.4' },
+      h5: { fontSize: `${tokens.fontSize.sm}px`, lineHeight: '1.4' },
+      h6: { fontSize: `${tokens.fontSize.sm}px`, lineHeight: '1.4' },
+    },
+  },
   spacing: {
     xs: `${tokens.space[1]}px`,
     sm: `${tokens.space[1]}px`,
@@ -34,6 +46,7 @@ function variables(p: Palette): Record<string, string> {
     '--mantine-color-body': p.background,
     '--mantine-color-text': p.text,
   }
+  for (const [name, colour] of Object.entries(p.header)) out[`--nm-header-${name}`] = colour
   for (const [tone, c] of Object.entries(p.tone)) {
     out[`--nm-tone-${tone}-bg`] = c.bg
     out[`--nm-tone-${tone}-border`] = c.border

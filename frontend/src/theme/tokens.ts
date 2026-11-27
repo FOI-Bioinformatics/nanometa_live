@@ -4,12 +4,16 @@
 
 export type ToneColors = { bg: string; border: string; fg: string }
 
+export type HeaderColors = { green: string; red: string; blue: string; orange: string; gray: string }
+
 export type Palette = {
   background: string
   surface: string
   text: string
   textMuted: string
   border: string
+  // Foreground values for the run-status dot and its text, per header colour.
+  header: HeaderColors
   tone: {
     danger: ToneColors
     caution: ToneColors
@@ -25,12 +29,13 @@ const light: Palette = {
   text: '#1a1d21',
   textMuted: '#495057',
   border: '#ced4da',
+  header: { green: '#1f6f43', red: '#b3261e', blue: '#2a5aa0', orange: '#8a5200', gray: '#565e66' },
   tone: {
     danger: { bg: '#fdecea', border: '#c62828', fg: '#8e1b1b' },
     caution: { bg: '#fff3d1', border: '#a86a00', fg: '#5e3b00' },
     ok: { bg: '#e4f4e9', border: '#2b7a4b', fg: '#11502c' },
     info: { bg: '#e6effb', border: '#3463a8', fg: '#1b3a73' },
-    neutral: { bg: '#eef0f2', border: '#868e96', fg: '#2b3036' },
+    neutral: { bg: '#eef0f2', border: '#6c757d', fg: '#2b3036' },
   },
 }
 
@@ -40,6 +45,7 @@ const dark: Palette = {
   text: '#e9ecef',
   textMuted: '#adb5bd',
   border: '#3a3f46',
+  header: { green: '#6fcf97', red: '#ff8a80', blue: '#8fb8ee', orange: '#f0b255', gray: '#adb5bd' },
   tone: {
     danger: { bg: '#3d1717', border: '#ef5350', fg: '#ffc2bd' },
     caution: { bg: '#3a2a06', border: '#e0a030', fg: '#ffd98a' },

@@ -13,6 +13,24 @@ function luminance(hex: string): number {
   return 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2)
 }
 
+function hsl(hex: string): { h: number; s: number } {
+  const [r, g, b] = [0, 1, 2].map((i) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255)
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const d = max - min
+  const l = (max + min) / 2
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1))
+  let h = 0
+  if (d !== 0) {
+    if (max === r) h = ((g - b) / d) % 6
+    else if (max === g) h = (b - r) / d + 2
+    else h = (r - g) / d + 4
+  }
+  return { h: (h * 60 + 360) % 360, s }
+}
+const hueOf = (hex: string) => hsl(hex).h
+const saturation = (hex: string) => hsl(hex).s
+
 function contrast(a: string, b: string): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
   return (hi + 0.05) / (lo + 0.05)
@@ -28,33 +46,63 @@ describe('tone', () => {
     expect(new Set(TONES.map((t) => toneStyle(t).word)).size).toBe(5)
   })
 
-  it('uses the ok colours for ok only', () => {
-    const ok = toneStyle('ok').bg
-    for (const tone of TONES.filter((t) => t !== 'ok')) {
-      expect(toneStyle(tone).bg).not.toBe(ok)
+  it('keeps red for danger and green for ok: each tone sits in its own hue family', () => {
+    const families: Record<string, (h: number) => boolean> = {
+      danger: (h) => h >= 345 || h <= 15,
+      caution: (h) => h >= 25 && h <= 50,
+      ok: (h) => h >= 100 && h <= 160,
+      info: (h) => h >= 200 && h <= 230,
     }
     for (const theme of ['light', 'dark'] as const) {
       const colors = tokens.color[theme].tone
-      for (const tone of TONES.filter((t) => t !== 'ok')) {
-        expect(colors[tone].bg).not.toBe(colors.ok.bg)
-        expect(colors[tone].border).not.toBe(colors.ok.border)
+      for (const [tone, inFamily] of Object.entries(families)) {
+        for (const part of ['bg', 'border', 'fg'] as const) {
+          const hue = hueOf(colors[tone as Tone][part])
+          expect(inFamily(hue), `${theme} ${tone}.${part} hue ${hue.toFixed(0)}`).toBe(true)
+        }
+      }
+      // Neither red nor green appears in any other tone.
+      for (const tone of ['caution', 'info', 'neutral'] as const) {
+        for (const part of ['bg', 'border', 'fg'] as const) {
+          const hue = hueOf(colors[tone][part])
+          const sat = saturation(colors[tone][part])
+          if (sat > 0.15) {
+            expect(families.danger(hue) || families.ok(hue), `${theme} ${tone}.${part}`).toBe(false)
+          }
+        }
       }
     }
+    const ok = toneStyle('ok').bg
+    for (const tone of TONES.filter((t) => t !== 'ok')) expect(toneStyle(tone).bg).not.toBe(ok)
   })
 
-  it('meets 4.5:1 contrast for text on every tone background, light and dark', () => {
+  it('meets the contrast rule for every pairing the tokens allow, light and dark', () => {
     for (const theme of ['light', 'dark'] as const) {
-      const colors = tokens.color[theme].tone
+      const p = tokens.color[theme]
       for (const tone of TONES) {
-        expect(contrast(colors[tone].fg, colors[tone].bg), `${theme} ${tone}`).toBeGreaterThanOrEqual(4.5)
+        const c = p.tone[tone]
+        expect(contrast(c.fg, c.bg), `${theme} ${tone} text on tone background`).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(c.border, c.bg), `${theme} ${tone} border on tone background`).toBeGreaterThanOrEqual(3)
+        expect(contrast(c.border, p.surface), `${theme} ${tone} border on surface`).toBeGreaterThanOrEqual(3)
       }
-      expect(contrast(tokens.color[theme].text, tokens.color[theme].surface)).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(tokens.color[theme].textMuted, tokens.color[theme].surface)).toBeGreaterThanOrEqual(4.5)
+      for (const [name, colour] of Object.entries(p.header)) {
+        expect(contrast(colour, p.surface), `${theme} header ${name} on surface`).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(colour, p.background), `${theme} header ${name} on background`).toBeGreaterThanOrEqual(4.5)
+      }
+      for (const text of [p.text, p.textMuted]) {
+        expect(contrast(text, p.surface)).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(text, p.background)).toBeGreaterThanOrEqual(4.5)
+      }
     }
   })
 
   it('maps each header colour to its own value', () => {
     const colors = ['green', 'red', 'blue', 'orange', 'gray'] as const
     expect(new Set(colors.map(headerColor)).size).toBe(5)
+    for (const c of colors) expect(headerColor(c)).toBe(`var(--nm-header-${c})`)
+  })
+
+  it('names the tone with its word, never the run', () => {
+    expect(TONES.map((t) => toneStyle(t).word)).toEqual(['Action', 'Caution', 'Clear', 'Info', 'Inactive'])
   })
 })

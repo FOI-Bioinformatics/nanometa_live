@@ -8,7 +8,7 @@ import { join } from 'node:path'
 const dir = mkdtempSync(join(tmpdir(), 'nm-api-'))
 const out = join(dir, 'schema.d.ts')
 try {
-  execFileSync('npx', ['openapi-typescript', '../docs/api/openapi-v1.json', '-o', out], {
+  execFileSync('./node_modules/.bin/openapi-typescript', ['../docs/api/openapi-v1.json', '-o', out], {
     stdio: 'inherit',
     env: { ...process.env, NODE_OPTIONS: '--import ./scripts/ts-compat.mjs' },
   })

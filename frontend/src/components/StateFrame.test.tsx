@@ -37,18 +37,42 @@ describe('StateFrame', () => {
     expect(screen.queryByText('content')).toBeNull()
   })
 
-  it('shows the empty text given, never a default', () => {
+  it('shows the empty text given', () => {
     renderWithProviders(
       <StateFrame state="empty" emptyText="No samples were detected"><p>content</p></StateFrame>,
     )
     expect(screen.getByText('No samples were detected')).toBeTruthy()
     expect(screen.queryByText('content')).toBeNull()
-    const bare = renderWithProviders(<StateFrame state="empty"><p>x</p></StateFrame>)
-    expect(bare.container.querySelector('.mantine-Text-root')?.textContent).toBe('')
+  })
+
+  it('states a failed request as a caution with an icon and a word, never red', () => {
+    const { container } = renderWithProviders(
+      <StateFrame state="error" errorText="The server did not answer"><p>x</p></StateFrame>,
+    )
+    expect(screen.getByText('Caution')).toBeTruthy()
+    expect(container.querySelector('svg')).not.toBeNull()
+    const frame = container.querySelector('[role="alert"]') as HTMLElement
+    expect(frame.getAttribute('style') ?? '').toContain('--nm-tone-caution')
+    expect(frame.getAttribute('data-mantine-color') ?? '').not.toContain('red')
   })
 
   it('renders children when ready', () => {
     renderWithProviders(<StateFrame state="ready"><p>content</p></StateFrame>)
     expect(screen.getByText('content')).toBeTruthy()
+  })
+
+  it('requires the text for the empty, error and stale states (checked by tsc)', () => {
+    // These lines are compiled, not run: each omits a required text.
+    const compileOnly = () => (
+      <>
+        {/* @ts-expect-error emptyText is required when state is "empty" */}
+        <StateFrame state="empty"><p>x</p></StateFrame>
+        {/* @ts-expect-error errorText is required when state is "error" */}
+        <StateFrame state="error"><p>x</p></StateFrame>
+        {/* @ts-expect-error staleText is required when state is "stale" */}
+        <StateFrame state="stale"><p>x</p></StateFrame>
+      </>
+    )
+    expect(typeof compileOnly).toBe('function')
   })
 })

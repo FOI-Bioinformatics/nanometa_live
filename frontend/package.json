@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "gen:api": "NODE_OPTIONS='--import ./scripts/ts-compat.mjs' openapi-typescript ../docs/api/openapi-v1.json -o src/api/schema.d.ts",
+    "gen:api": "NODE_OPTIONS='--import ./scripts/ts-compat.mjs' ./node_modules/.bin/openapi-typescript ../docs/api/openapi-v1.json -o src/api/schema.d.ts",
     "check:api": "node scripts/check-api.mjs",
     "size": "node scripts/check-bundle-size.mjs"
   },
@@ -25,7 +25,6 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.13",
@@ -44,5 +43,10 @@
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
   }
 }
