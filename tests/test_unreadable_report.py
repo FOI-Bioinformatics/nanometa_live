@@ -459,3 +459,88 @@ class TestExportedReport:
         _report(results, "barcode01", text=MALFORMED)
         banner = self._banner(self._html(results, tmp_path))
         assert "1 report could not be read" in banner
+
+
+# --------------------------------------------------------------------------- #
+# Cost while a report stays unreadable (re-review of 99dd776, N1 and N2)
+# --------------------------------------------------------------------------- #
+
+class TestOneBadReportDoesNotCostTheWholeTree:
+    """The per-sample accumulation cache makes an aggregate rebuild cost the
+    changed sample only. A first version of this fix sent the whole
+    aggregate to the uncached loop as soon as one segment held a report
+    that would not parse: with one malformed batch report in a tree of
+    per-batch reports, every change anywhere re-read every file (2.4 s per
+    load at 24 samples and 9.3 s at 96, where a healthy tree took 45 ms and
+    172 ms)."""
+
+    def _tree(self, results, samples=4, batches=3):
+        for s in range(1, samples + 1):
+            for n in range(1, batches + 1):
+                bad = (s == 2 and n == 2)
+                _batch(results, f"barcode{s:02d}", n,
+                       **({"text": MALFORMED} if bad else {"src": GOOD}))
+
+    def _count_parses(self, fn):
+        real = cl._parse_kraken2_report_uncached
+        seen = []
+
+        def counting(path, *a, **k):
+            seen.append(os.path.basename(os.path.dirname(os.path.dirname(path)))
+                        + "/" + os.path.basename(path))
+            return real(path, *a, **k)
+
+        with patch.object(cl, "_parse_kraken2_report_uncached", counting):
+            out = fn()
+        return out, seen
+
+    def test_a_change_elsewhere_reads_only_the_changed_file(self, results):
+        self._tree(results)
+        load_kraken_data(results, ALL)
+        assert [i.sample for i in kraken_load_issues(results, ALL)] == ["barcode02"]
+        # A new batch arrives for another sample.
+        _batch(results, "barcode04", 4, src=GOOD, age=20)
+        _age(os.path.dirname(_batch(results, "barcode04", 4, src=GOOD, age=20)))
+        df, parsed = self._count_parses(lambda: load_kraken_data(results, ALL))
+        assert parsed == ["barcode04/batch_4.kraken2.report.txt"], parsed
+        assert _root(df) == 377 * 12          # 11 readable batches + the new one
+        assert [i.sample for i in kraken_load_issues(results, ALL)] == ["barcode02"]
+
+    def test_an_unchanged_tree_with_no_readable_report_is_not_read_again(
+            self, results):
+        for s in (1, 2, 3):
+            _batch(results, f"barcode{s:02d}", 1, text=MALFORMED)
+        load_kraken_data(results, ALL)
+        assert len(kraken_load_issues(results, ALL)) == 3
+        _df, parsed = self._count_parses(lambda: load_kraken_data(results, ALL))
+        assert parsed == [], parsed
+        assert len(kraken_load_issues(results, ALL)) == 3
+
+    @pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0,
+                        reason="needs a file the process may not open")
+    def test_a_permission_repair_is_picked_up_without_any_other_change(
+            self, results):
+        path = _batch(results, "barcode01", 1, src=GOOD)
+        os.chmod(path, 0)
+        try:
+            assert load_kraken_data(results, ALL).empty
+            assert len(kraken_load_issues(results, ALL)) == 1
+        finally:
+            os.chmod(path, 0o644)
+        assert _root(load_kraken_data(results, ALL)) == 377
+        assert kraken_load_issues(results, ALL) == []
+
+
+class TestTheListIsWrittenOnEveryAnswer:
+    def test_a_canonical_answer_clears_the_per_sample_list(self, results):
+        # The canonical JSON answers before any report is parsed; the list
+        # of an earlier report-based load must not survive it.
+        _report(results, "barcode01", text=MALFORMED)
+        load_kraken_data(results, "barcode01")
+        assert _samples(results, "barcode01") == ["barcode01"]
+        import pandas as pd
+        with patch.object(cl, "_canonical_is_current", return_value=True), \
+                patch.object(cl, "load_canonical_classification",
+                             return_value=pd.DataFrame({"taxid": [1]})):
+            load_kraken_data(results, "barcode01")
+        assert kraken_load_issues(results, "barcode01") == []

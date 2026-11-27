@@ -1733,17 +1733,27 @@ all probed, and each is now a test in `tests/test_unreadable_report.py`:
   writes it. `_unreadable_paths` is a hand-off between the parser and the
   loop that just called it; nothing else may read it as the truth.
 - **The list has the lifetime of the frame.** It is rewritten by every parse
-  of the key and is otherwise left alone, so it always describes the frame
-  the key's caches hold: a deleted, replaced or repaired report changes the
-  tree's fingerprint, the next load parses again and the list follows. (A
-  `chmod` alone changes no mtime; the report stays listed, and its reads stay
-  missing, until that sample's files change. The two are consistent.)
-- **The accumulation cache must not swallow the file.**
-  `report_accumulation._build_segment` returns None for a segment with a
-  stable failed report (`is_unreadable`), which sends the aggregate to the
-  plain loop. Cached without it, the segment was never built again while the
-  file's mtime and size stayed the same, and nothing could say which report
-  was missing from the sums.
+  of the key and is otherwise left alone, so it describes the frame the
+  key's caches hold: a deleted or replaced report changes the tree's
+  fingerprint, the next load parses again and the list follows. A canonical
+  JSON answer for one sample clears that sample's list. (Known limit: the
+  frame and the list are two reads. A parse by another thread between them
+  can pair a frame with the next parse's list for one render; the changed
+  fingerprint that caused that parse also re-renders.)
+- **The accumulation cache keeps the fact with the sums.**
+  `report_accumulation._build_segment` skips a stable failed report and
+  returns it in the segment's third element, which is cached with the
+  segment and handed back on every reuse (`unreadable=`). Two wrong designs
+  preceded this, both measured: caching the segment without the fact (the
+  file was never looked at again and nothing could say which report was
+  missing), and sending the whole aggregate to the plain loop when a segment
+  had a failed report (every change anywhere re-read every file: 1.7 s per
+  load at 24 samples and 7.3 s at 96 with 30 batches each, against 57 ms and
+  190 ms now, which is what a healthy tree costs). The segment's state
+  includes each file's ctime, so a report made readable by a change of
+  permissions is picked up: at once when nothing else is readable (an empty
+  aggregate is never cached), otherwise with the next change of the tree,
+  because the aggregate above it is cached on mtime and size.
 
 Further rules:
 
@@ -1767,11 +1777,16 @@ Further rules:
   name the same sample as "not readable this poll"; the two statements agree.
 
 `GET /api/v1/samples` still reports `has_output: true` for such a sample (a
-file is on disk). Seen live on 2026-11-27 with the first version, in a
-running real-time run: a garbled report gave RESULTS UNREADABLE on the API
-after 1.4 s and on the banner after 3.9 s; replaced by a readable report,
-both showed its verdict within 2.5 s. Pinned in
-`tests/test_unreadable_report.py`. Every branch
+file is on disk). The exported report words the fact as the dashboard does;
+its PIPELINE ERROR banner carries no run clause, as the dashboard's does
+not, and with nothing readable it reads INSUFFICIENT READS or NOT SCREENED
+with the clause where the dashboard reads RESULTS UNREADABLE. Seen live on
+2026-11-27 in running real-time runs: with the first version a garbled
+report as the only report gave RESULTS UNREADABLE on the API after 1.4 s and
+on the banner after 3.9 s, and its verdict within 2.5 s of being replaced;
+with the reworked version a garbled report beside a real detection added the
+clause within 3 s on both and it was gone within 3 s of the file being
+deleted. Pinned in `tests/test_unreadable_report.py`. Every branch
 is unit-tested in `tests/test_verdict_selector.py`; keep new states in the pure
 function so they stay testable without a running app. This mirrors the broader
 `*_tab.py` → `*_helpers.py` split (pure logic in helpers, thin callback wiring
@@ -1898,7 +1913,11 @@ with nanorunner and found the end of a run to be the least truthful moment:
   folder. It now resolves via `resolve_run_outdir` and pins the directory
   the modal showed. `app.layout` is static, so a new tab hydrates app-config
   from the boot-time config, not the session's; `hydrate_app_config_from_live_run`
-  reconciles it, but ONLY while the run is active. Once the run ends
+  reconciles it, but ONLY while the run is active (a launch in flight
+  counts: the callback also fires on the tab's `run-state` change and asks
+  `transition_in_progress()`, so a tab that did not press Start adopts the
+  run's folder at the Start and not on the first polling tick after the
+  launch, when it showed "STANDBY" under an ACTIVE badge for nine seconds). Once the run ends
   `backend_manager.config` still holds the launched config, so a per-tick
   overlay kept reverting a post-run Apply that moved the results folder for
   the next run (the new folder reads as a divergent tab). Hydration now stands

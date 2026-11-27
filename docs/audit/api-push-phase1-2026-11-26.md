@@ -326,15 +326,81 @@ frame it describes. The clause counts reports ("1 report could not be read -
 its reads are not in these counts"), the RESULTS UNREADABLE wording no
 longer says "this poll", and the exported report states the same beside its
 decision banner. Each probe is a test. The live readings in the table above
-were taken with the third commit; the reworked version was checked in the
-runs of the next section. The suite after the rework: 5477 passed, 120
-skipped; the per-poll cost gate passes.
+were taken with the third commit; the reworked version was checked live in
+the real-time run of "Runs with the real database" below.
+
+A second review of the rework confirmed every earlier finding as addressed
+and found a cost defect, fixed in a fifth commit: the rework sent the whole
+aggregate to the uncached loop whenever one sample's segment held a report
+that would not parse, so with one malformed per-batch report every change
+anywhere re-read every file. Each sample's segment now carries its own list
+of unreadable reports and stays cached.
+
+| One "All Samples" load after one new batch elsewhere, 30 batches per sample | Healthy tree | One malformed batch, before | One malformed batch, after |
+|---|---|---|---|
+| 24 samples | 54 ms, 1 file read | 1,706 ms, 721 file reads | 57 ms, 1 file read |
+| 96 samples | 187 ms, 1 file read | 7,345 ms, 2,881 file reads | 190 ms, 1 file read |
+
+The suite after the fifth commit: 5484 passed, 120 skipped; the per-poll
+cost gate and the code-size gate pass.
 
 For the first two commits: F5 was not provoked live; the raising-loader case is covered by unit tests on
 the selector, the banner path and the API path. The two-tab data case and the
 starting-flag case were not run live either; they are covered by unit tests.
 The suite after both commits: 5433 passed, 120 skipped in the `nf-core`
 environment.
+
+## Runs with the real database (2026-11-27)
+
+The comparison under the old server, and a run with a detection, were the
+steps the detached drive had blocked. The 8 GB database was copied to the
+internal disk (the drive dropped out once more during the copy). Two
+Bioshield barcodes, a watchlist of two organisms, `dev` at the fifth loader
+commit minus its cost fix for the batch runs and the real-time run.
+
+Batch run, the same workload under both servers, three tabs. Both runs
+completed 75 of 75 tasks with none failed and read ACTION REQUIRED, 2 of 2
+watched organisms.
+
+| Reading | uvicorn with a2wsgi | Werkzeug |
+|---|---|---|
+| Run length | 143 s | 149 s |
+| Start click to header RUNNING, the tab that clicked | 1.9 s | 0.9 s |
+| The same, the two other tabs | 1.0 s and 1.1 s | 9.7 s and 10.0 s |
+| Header fell back after RUNNING | no | no |
+| First batch-tier report on disk to banner ACTION REQUIRED | 1.9 s to 2.3 s | 4.2 s to 5.5 s |
+| Header Complete to banner badge COMPLETE | 0.3 s to 0.4 s, all tabs | 1.1 s to 1.4 s, all tabs |
+| `/_dash-update-component` during the run, requests | 4,559 | 2,867 |
+| mean / median | 14.2 ms / 4.9 ms | 15.8 ms / 4.5 ms |
+| p90 / p95 / p99 | 36.0 / 61.5 / 114.2 ms | 36.4 / 62.0 / 168.5 ms |
+
+The p95 under the new server is 1% below the old one's, so the 20% criterion
+is met during a run and the runs at 16 and 64 workers were not made. Neither
+sample reaches the 5,000 requests the plan asked for, because the run lasts
+two and a half minutes; the new server answers more requests in the same
+time because the stream brings more refreshes. The request times are several
+times those of the first batch run of this note (median 1.7 ms), which
+classified almost nothing: here every refresh carries real results.
+
+One thing seen in the two tabs that did not press Start, under the new
+server: for nine seconds their banner read "STANDBY - Start an analysis to
+begin" under an ACTIVE badge, until they received the run's results folder
+on a polling tick. The callback that hands a tab the run's configuration now
+also fires on the run-state change and treats a launch in flight as a run.
+That change is covered by unit tests and was not re-run live.
+
+Real-time run, nanorunner at one file per 4 s, one tab. The verdict was a
+detection (*F. tularensis* in `barcode05`).
+
+| Step | Header | Banner | API |
+|---|---|---|---|
+| Start | RUNNING 1.5 s, no fallback | SCREENING 3.1 s | ACTIVE with `starting` 0.2 s, running 5.7 s |
+| First detection | | ACTION REQUIRED 29.3 s | ACTION REQUIRED 28.2 s |
+| A garbled report written for an extra sample | | "1 report could not be read - its reads are not in these counts" within 2.6 s; ACTION REQUIRED kept | the same within 3.1 s |
+| That report deleted | | clause gone within 2.3 s | clause gone within 2.8 s |
+| Stop confirmed | Stopped 4.2 s | badge STOPPED and the "run stopped" clause 5.2 s | STOPPED with the clause 3.1 s |
+| Start, then Continue | RUNNING 2.2 s, no fallback | badge ACTIVE 3.6 s, no stopped wording | ACTIVE with `starting` 0.5 s |
+| Ctrl-C during the continued run | server exit after 7.6 s, no Nextflow process left, run recorded as stopped by the operator | | |
 
 ## Refresh cadence by sample count (2026-11-27)
 
@@ -374,11 +440,10 @@ that many barcodes.
 
 ## Not shown
 
-- A run under the old server for comparison with the batch readings above
-  (Start timing, report-to-banner time, latency during a run).
-- The 20% criterion on p95 during a run, and `NANOMETA_WSGI_WORKERS` at 16 and
-  64. Only 32 workers were run.
-- A detection: the real-time run could only read ALL CLEAR.
+- `NANOMETA_WSGI_WORKERS` at 16 and 64. Only 32 workers were run; the
+  criterion that would have called for them was met.
+- A latency sample of 5,000 requests during one run: the runs gave 4,559 and
+  2,867.
 - The two-hour soak (open files and threads at start and end).
 - An install from a local channel copy on the air-gapped rig, and the app
   booting there.

@@ -91,7 +91,7 @@ class TestNewTabGetsTheLiveRunConfig:
         backend.config = {"results_output_directory": "/runs/r2",
                           "negative_control_samples": ["unclassified"]}
         backend.status = {"start_time": "2026-09-01T23:07:22", "running": True}
-        out = self._fn(backend)(1, "dashboard-tab", {"results_output_directory": "", "kraken_db": "/db"})
+        out = self._fn(backend)(1, "dashboard-tab", None, {"results_output_directory": "", "kraken_db": "/db"})
         assert out["results_output_directory"] == "/runs/r2"
         assert out["negative_control_samples"] == ["unclassified"]
         assert out["kraken_db"] == "/db", "boot keys the run did not set survive"
@@ -101,14 +101,14 @@ class TestNewTabGetsTheLiveRunConfig:
         backend = MagicMock()
         backend.config = None
         backend.status = {"start_time": None}
-        assert self._fn(backend)(1, "dashboard-tab", {"kraken_db": "/db"}) is no_update
+        assert self._fn(backend)(1, "dashboard-tab", None, {"kraken_db": "/db"}) is no_update
 
     def test_identical_config_is_a_noop(self):
         from dash import no_update
         backend = MagicMock()
         backend.config = {"results_output_directory": "/runs/r2"}
         backend.status = {"start_time": "x"}
-        assert self._fn(backend)(1, "dashboard-tab", {"results_output_directory": "/runs/r2"}) is no_update
+        assert self._fn(backend)(1, "dashboard-tab", None, {"results_output_directory": "/runs/r2"}) is no_update
 
 
 class TestHydratedTabKeepsItsApplies:
@@ -147,7 +147,7 @@ class TestHydratedTabKeepsItsApplies:
     def test_fresh_tab_is_hydrated_wholesale(self):
         boot = {"results_output_directory": "", "kraken_db": "/db",
                 "negative_control_samples": ["stale"]}
-        out = self._fn()(1, "dashboard-tab", boot)
+        out = self._fn()(1, "dashboard-tab", None, boot)
         assert out["results_output_directory"] == "/runs/r2"
         assert out["nanopore_output_directory"] == "/inbox/r2"
         assert out["negative_control_samples"] == []
@@ -159,7 +159,7 @@ class TestHydratedTabKeepsItsApplies:
         # still the truth for that tab (round-4 audit, H33/H34).
         other = {"results_output_directory": "/runs/old", "kraken_db": "/db",
                  "negative_control_samples": ["old-ctrl"]}
-        out = self._fn()(1, "dashboard-tab", other)
+        out = self._fn()(1, "dashboard-tab", None, other)
         assert out["results_output_directory"] == "/runs/r2"
         assert out["negative_control_samples"] == []
 
@@ -170,7 +170,7 @@ class TestHydratedTabKeepsItsApplies:
             min_reads_for_validation=25,
             update_interval_seconds=30,
         )
-        assert self._fn()(2, "dashboard-tab", applied) is no_update
+        assert self._fn()(2, "dashboard-tab", None, applied) is no_update
 
     def test_hydrated_tab_still_has_its_path_keys_pinned(self):
         # Should a hydrated tab's path keys ever drift (a stale backend-status
@@ -181,7 +181,7 @@ class TestHydratedTabKeepsItsApplies:
             results_dir_override="/somewhere/else",
             negative_control_samples=["barcode16"],
         )
-        out = self._fn()(2, "dashboard-tab", applied)
+        out = self._fn()(2, "dashboard-tab", None, applied)
         assert out["nanopore_output_directory"] == "/inbox/r2"
         # Mirrors pin_running_run_paths: an EMPTY live value is not a folder
         # to restore, so the applied override stands there too.
@@ -190,7 +190,7 @@ class TestHydratedTabKeepsItsApplies:
 
     def test_hydrated_tab_with_nothing_differing_is_a_noop(self):
         from dash import no_update
-        assert self._fn()(3, "dashboard-tab", dict(self.LIVE)) is no_update
+        assert self._fn()(3, "dashboard-tab", None, dict(self.LIVE)) is no_update
 
 
 class TestPostRunReconfigurationSurvives:
@@ -232,13 +232,13 @@ class TestPostRunReconfigurationSurvives:
             "negative_control_samples": ["barcode16"],
             "kraken_db": "/db",
         }
-        assert self._fn(running=False)(5, "dashboard-tab", applied) is no_update
+        assert self._fn(running=False)(5, "dashboard-tab", None, applied) is no_update
 
     def test_running_run_still_pins_a_divergent_folder(self):
         # While the run IS active the same divergent tab is still reconciled,
         # so a live run cannot be moved out from under itself.
         other = {"results_output_directory": "/runs/old", "kraken_db": "/db"}
-        out = self._fn(running=True)(5, "dashboard-tab", other)
+        out = self._fn(running=True)(5, "dashboard-tab", None, other)
         assert out["results_output_directory"] == "/runs/r2"
 
 
@@ -276,3 +276,47 @@ def test_no_orphan_toast_for_a_quiet_folder(startup_app, tmp_path):
     results = tmp_path / "results"; results.mkdir()
     fn = _orphan_fn(startup_app)
     assert fn(str(results)) is no_update
+
+
+class TestATabAdoptsTheRunWhileItIsBeingLaunched:
+    """Seen in a three-tab run on 2026-11-27: the two tabs that had not
+    pressed Start showed "STANDBY - Start an analysis to begin" with the
+    badge ACTIVE for nine seconds. The badge follows the run state at once;
+    the banner's body needs the run's results folder, which those tabs
+    received only on the first polling tick after the launch had finished.
+    Hydration now also fires on the tab's run-state change and treats a
+    launch in flight as a run."""
+
+    LIVE = {"results_output_directory": "/runs/r9", "results_dir_override": "",
+            "nanopore_output_directory": "/inbox/r9", "kraken_db": "/db"}
+
+    def _app(self, *, raw_status, launching):
+        from dash import Dash
+        backend = MagicMock()
+        backend.config = dict(self.LIVE)
+        backend.status = raw_status
+        backend.transition_in_progress.return_value = launching
+        app = Dash(__name__, suppress_callback_exceptions=True)
+        register_startup(app, backend)
+        return app
+
+    def test_it_fires_on_the_run_state(self):
+        app = self._app(raw_status={}, launching=False)
+        for key, spec in app.callback_map.items():
+            ids = [i["id"] for i in spec["inputs"]]
+            if "app-config" in key and "tabs" in ids:
+                assert "run-state" in ids
+                return
+        raise AssertionError("hydration callback not found")
+
+    def test_a_launch_in_flight_is_adopted(self):
+        app = self._app(raw_status={"running": False}, launching=True)
+        fn = get_callback_fn(app, "app-config.data", input_contains="tabs")
+        out = fn(1, "dashboard-tab", "ACTIVE", {"kraken_db": "/db"})
+        assert out["results_output_directory"] == "/runs/r9"
+
+    def test_an_idle_backend_is_still_left_alone(self):
+        from dash import no_update
+        app = self._app(raw_status={"running": False}, launching=False)
+        fn = get_callback_fn(app, "app-config.data", input_contains="tabs")
+        assert fn(1, "dashboard-tab", "STANDBY", {"kraken_db": "/db"}) is no_update

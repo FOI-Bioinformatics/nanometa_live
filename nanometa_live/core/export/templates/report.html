@@ -289,7 +289,7 @@
   {% if data.unreadable_reports %}
     {% set unread_names = [] %}
     {% for u in data.unreadable_reports %}{% set _ = unread_names.append(u.sample ~ " [" ~ u.file ~ " " ~ u.reason ~ "]") %}{% endfor %}
-    {% set run_clause = run_clause ~ " (" ~ (unread_names | length) ~ " report" ~ ("s" if (unread_names | length) != 1 else "") ~ " could not be read - " ~ ("their" if (unread_names | length) != 1 else "its") ~ " reads are in no count: " ~ (unread_names | join(", ")) ~ ")" %}
+    {% set run_clause = run_clause ~ " (" ~ (unread_names | length) ~ " report" ~ ("s" if (unread_names | length) != 1 else "") ~ " could not be read - " ~ ("their" if (unread_names | length) != 1 else "its") ~ " reads are not in these counts: " ~ (unread_names | join(", ")) ~ ")" %}
   {% endif %}
 
   <!-- DECISION BANNER -->

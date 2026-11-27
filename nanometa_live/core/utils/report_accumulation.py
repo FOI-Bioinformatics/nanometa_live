@@ -34,8 +34,11 @@ from typing import Callable, Dict, List, Optional, Tuple
 from nanometa_live.core.utils.loader_utils import _is_file_stable
 
 _lock = threading.Lock()
-# (kraken_dir, sample_key) -> (files_state, agg fragment, ordered taxids)
-_sample_accum: Dict[Tuple[str, str], Tuple[tuple, Dict[int, list], List[int]]] = {}
+# (kraken_dir, sample_key) -> (files_state, agg fragment, ordered taxids,
+# [(path, reason)] of the sample's reports that would not open or parse).
+# The last element travels with the sums it explains: a segment built
+# without a report must be able to say so every time it is reused.
+_sample_accum: Dict[Tuple[str, str], tuple] = {}
 
 # The accumulate function is injected by the caller (classification_loaders)
 # to avoid an import cycle; module-level so tests can wrap it.
@@ -69,7 +72,10 @@ def _files_state(files: List[str]) -> Optional[tuple]:
             st = os.stat(fp)
         except OSError:
             return None
-        state.append((fp, st.st_mtime_ns, st.st_size))
+        # ctime as well as mtime: a report made readable again by a change
+        # of permissions keeps its mtime and size, and the segment that
+        # skipped it must be rebuilt then.
+        state.append((fp, st.st_mtime_ns, st.st_size, st.st_ctime_ns))
     return tuple(state)
 
 
@@ -78,11 +84,16 @@ def _build_segment(
     parse_fn: Callable,
     is_transient: Optional[Callable[[str], bool]],
     is_unreadable: Optional[Callable[[str], object]] = None,
-) -> Optional[Tuple[Dict[int, list], List[int]]]:
-    """Accumulate one sample's reports; None when the result is transient."""
+) -> Optional[Tuple[Dict[int, list], List[int], List[Tuple[str, str]]]]:
+    """Accumulate one sample's reports; None when the result is transient.
+
+    The third element lists the reports that were stable and still would
+    not open or parse, with the reason ``is_unreadable`` gave.
+    """
     s_agg: Dict[int, list] = {}
     s_ordered: List[int] = []
     s_seen: set = set()
+    s_unreadable: List[Tuple[str, str]] = []
     for fp in sample_files:
         df = parse_fn(fp)
         if df is None or df.empty:
@@ -98,16 +109,16 @@ def _build_segment(
                     "Report %s inside the stability window; "
                     "aggregate not cacheable this tick.", fp)
                 return None
-            if df is None and is_unreadable is not None and is_unreadable(fp):
-                # A stable report that would not open or parse. A segment
-                # cached without it would never look at the file again
-                # while its mtime and size stay the same, and the caller
-                # could not say which report is missing from the sums.
-                # Bail to the caller's plain loop, which records it.
-                logging.debug(
-                    "Report %s could not be read; aggregate built by the "
-                    "plain loop.", fp)
-                return None
+            reason = (is_unreadable(fp)
+                      if df is None and is_unreadable is not None else None)
+            if reason:
+                # A stable report that would not open or parse. The segment
+                # is cached without it, and the fact is cached with the
+                # segment, so every reuse can still say which report is
+                # missing from the sums. (Sending the whole aggregate to the
+                # plain loop instead re-read every file of every sample on
+                # each change: 9.3 s per load at 96 samples, 2026-11-27.)
+                s_unreadable.append((fp, str(reason)))
             continue
         if is_transient is not None and is_transient(fp):
             # parse_fn served a last-good stand-in for a file that
@@ -120,7 +131,7 @@ def _build_segment(
                 "cacheable this tick.", fp)
             return None
         _accumulate(df, s_agg, s_ordered, s_seen)
-    return s_agg, s_ordered
+    return s_agg, s_ordered, s_unreadable
 
 
 def aggregate_with_sample_cache(
@@ -131,8 +142,14 @@ def aggregate_with_sample_cache(
     accumulate_fn: Callable,
     is_transient: Optional[Callable[[str], bool]] = None,
     is_unreadable: Optional[Callable[[str], object]] = None,
+    unreadable: Optional[List[Tuple[str, str]]] = None,
 ) -> Optional[Tuple[Dict[int, list], List[int]]]:
     """Aggregate ``files`` into (agg, ordered_taxids), sample-cached.
+
+    ``is_unreadable(path)`` returns why the latest parse of a stable report
+    failed, or a false value. ``unreadable``, if given, receives a
+    ``(path, reason)`` pair for every such report in the segments used,
+    rebuilt or reused; it is meaningful only when the result is not None.
 
     Returns None when the segment precondition fails or a file vanished
     mid-scan; the caller then runs its plain loop, which is always
@@ -151,6 +168,7 @@ def aggregate_with_sample_cache(
 
     g_agg: Dict[int, list] = {}
     g_ordered: List[int] = []
+    g_unreadable: List[Tuple[str, str]] = []
     live_keys = set()
     for sample_key, sample_files in segments:
         cache_key = (kraken_dir, sample_key)
@@ -165,11 +183,13 @@ def aggregate_with_sample_cache(
                                    is_unreadable)
             if built is None:
                 return None
-            s_agg, s_ordered = built
+            s_agg, s_ordered, s_unreadable = built
             with _lock:
-                _sample_accum[cache_key] = (state, s_agg, s_ordered)
+                _sample_accum[cache_key] = (state, s_agg, s_ordered,
+                                            s_unreadable)
         else:
-            s_agg, s_ordered = hit[1], hit[2]
+            s_agg, s_ordered, s_unreadable = hit[1], hit[2], hit[3]
+        g_unreadable.extend(s_unreadable)
 
         for taxid in s_ordered:
             fragment = s_agg[taxid]
@@ -189,6 +209,8 @@ def aggregate_with_sample_cache(
                     and k not in live_keys]:
             del _sample_accum[key]
 
+    if unreadable is not None:
+        unreadable.extend(g_unreadable)
     return g_agg, g_ordered
 
 

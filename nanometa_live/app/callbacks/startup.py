@@ -99,10 +99,11 @@ def register_startup(app, backend_manager):
         Output("app-config", "data", allow_duplicate=True),
         Input("update-interval", "n_intervals"),
         Input("tabs", "active_tab"),
+        Input("run-state", "data"),
         State("app-config", "data"),
         prevent_initial_call=True,
     )
-    def hydrate_app_config_from_live_run(_n, _tab, config):
+    def hydrate_app_config_from_live_run(_n, _tab, _run_state, config):
         """Give a new tab the configuration the running app is actually using.
 
         ``app.layout`` is built once, so every new tab (or refresh) receives
@@ -137,7 +138,15 @@ def register_startup(app, backend_manager):
         """
         live = getattr(backend_manager, "config", None)
         status = getattr(backend_manager, "status", None) or {}
-        started = bool(status.get("start_time"))
+        # A launch in flight counts as a run: the Start path assigns
+        # ``backend_manager.config`` before it starts the launch thread, and
+        # the raw status says "running" only when that thread has finished.
+        # A tab that did not press Start otherwise showed "STANDBY - Start an
+        # analysis to begin" under an ACTIVE badge until the first polling
+        # tick after the launch (nine seconds, 2026-11-27); the run-state
+        # Input is what brings this callback at the moment of the Start.
+        launching = backend_manager.transition_in_progress() is True
+        started = bool(status.get("start_time")) or launching
         if not live or not started or not isinstance(live, dict):
             return no_update
         # Hydration owns the run's folders only while the run is RUNNING.
@@ -150,7 +159,7 @@ def register_startup(app, backend_manager):
         # operator may reconfigure freely; a fresh tab opened afterwards is
         # adopted by ``reseed_config_after_refresh`` (which fires for a
         # completed/errored/stopped run too), not here.
-        if not status.get("running"):
+        if not (status.get("running") or launching):
             return no_update
         config = config or {}
         live_dir = resolve_outdir_for_fingerprint(live)

@@ -113,7 +113,7 @@ class TestCacheInventory:
         cl._report_frame_cache[("p", 1, 1)] = None
         cl._frame_sizes[("p", 1, 1)] = 1
         sbc._cache[("p", 1, 1)] = None
-        ra._sample_accum[("d", "s")] = ((), {}, [])
+        ra._sample_accum[("d", "s")] = ((), {}, [], [])
         loader_utils.clear_all_loader_caches()
         assert not loader_utils._kraken_cache
         assert not cl._report_frame_cache and not cl._frame_sizes

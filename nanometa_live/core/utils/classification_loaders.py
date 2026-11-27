@@ -915,6 +915,10 @@ def load_kraken_data(main_dir: str, sample: Optional[str] = None) -> pd.DataFram
             canonical_df = load_canonical_classification(main_dir, sample)
             if canonical_df is not None:
                 logging.debug("Using canonical classification for %s", sample)
+                # No report was parsed for this answer, so none was
+                # unreadable; an earlier report-based list must not outlive it.
+                with _report_frame_cache_lock:
+                    _load_issues.pop(_get_cache_key(main_dir, sample), None)
                 return canonical_df
 
     # Check cache first
@@ -1441,17 +1445,24 @@ def _parse_kraken_data_uncached(
         from nanometa_live.core.utils.report_accumulation import (
             aggregate_with_sample_cache,
         )
+        seg_unreadable: List[Tuple[str, str]] = []
         cached = aggregate_with_sample_cache(
             kraken_dir, kreport_files, _report_sample_key,
             _parse_kraken2_report, _accumulate_kraken_df,
             is_transient=_served_from_fallback,
             is_unreadable=_unreadable_reason,
+            unreadable=seg_unreadable,
         )
         # A sample held on its older tier because its cumulative report has
         # just appeared makes this union a stand-in for the poll (H6).
         transient_skip = _has_pending_cumulative(kraken_dir)
         if cached is not None:
             agg, ordered_taxids = cached
+            if issues is not None:
+                issues.extend(
+                    UnreadableReport(path=path, reason=reason,
+                                     sample=_report_sample_key(path))
+                    for path, reason in seg_unreadable)
         else:
             agg = {}
             ordered_taxids = []
