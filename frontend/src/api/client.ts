@@ -25,11 +25,13 @@ export class ApiError extends Error {
 
 const BASE = '/api/v1'
 
-// A network failure rejects with the error fetch raised.
-async function get<T>(path: string): Promise<T> {
+// A network failure rejects with the error fetch raised; an aborted request
+// rejects with fetch's AbortError.
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${BASE}${path}`, {
     cache: 'no-store',
     headers: { Accept: 'application/json' },
+    signal,
   })
   if (!response.ok) {
     throw new ApiError(response.status, `GET ${BASE}${path} answered HTTP ${response.status}`)
@@ -38,7 +40,7 @@ async function get<T>(path: string): Promise<T> {
 }
 
 export const api = {
-  health: () => get<Health>('/health'),
+  health: (signal?: AbortSignal) => get<Health>('/health', signal),
   runStatus: () => get<RunStatusResponse>('/run/status'),
   verdict: () => get<VerdictResponse>('/verdict'),
   samples: () => get<SamplesResponse>('/samples'),

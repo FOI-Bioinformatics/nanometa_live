@@ -70,30 +70,44 @@ const HEALTH = { status: 'ok', version: 'test', api: 'v1' }
 const HEALTH_URL = '/api/v1/health'
 
 // A server the test controls: /health answers ('up'), fails ('down'), or
-// waits until the test settles it ('hang'); every other route answers.
+// waits until the test settles it ('hang'); a waiting request rejects with an
+// AbortError when its signal is aborted, as fetch does. Every other route
+// answers, or waits for ever while `slowRunStatus` is set.
 type Health = 'up' | 'down' | 'hang'
 let health: Health
+let slowRunStatus: boolean
 let hung: Array<(answered: boolean) => void>
+let signals: AbortSignal[]
 let fetchMock: ReturnType<typeof vi.fn>
 
 function stubServer() {
   health = 'down'
+  slowRunStatus = false
   hung = []
-  fetchMock = vi.fn(async (url: string) => {
-    if (url !== HEALTH_URL) return Response.json(fixture('run_status', 'standby'))
+  signals = []
+  fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url !== HEALTH_URL) {
+      if (slowRunStatus && url === '/api/v1/run/status') return new Promise<Response>(() => {})
+      return Response.json(fixture('run_status', 'standby'))
+    }
+    if (init?.signal) signals.push(init.signal)
     if (health === 'up') return Response.json(HEALTH)
     if (health === 'down') throw new TypeError('Failed to fetch')
     return new Promise<Response>((resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')))
       hung.push((answered) => (answered ? resolve(Response.json(HEALTH)) : reject(new TypeError('Failed to fetch'))))
     })
   })
   vi.stubGlobal('fetch', fetchMock)
 }
 
+/** Probes sent and not aborted. */
+const liveProbes = () => signals.filter((sig) => !sig.aborted).length
+
 const calls = (url: string) => fetchMock.mock.calls.filter((c) => c[0] === url).length
 const probes = () => calls(HEALTH_URL)
 const allCount = (spy: ReturnType<typeof mountTab>['invalidate']) =>
-  spy.mock.calls.filter((c) => c.length === 0).length
+  spy.mock.calls.filter((c) => c[0] === undefined).length
 
 describe('ConnectionProvider', () => {
   let fakes: StreamFakes
@@ -371,20 +385,81 @@ describe('ConnectionProvider', () => {
       expect(tab.state()).toBe('live')
     })
 
-    it('starts no second probe while one is in flight, and calls an unanswered probe lost', async () => {
+    it('abandons a probe still unanswered at the next tick, reports lost and probes again at once', async () => {
       health = 'hang'
       const tab = mountTab()
       await advance(HEARTBEAT_TIMEOUT_MS)
       expect(probes()).toBe(1)
-      await advance(POLL_INTERVAL_MS * 3)
-      expect(probes()).toBe(1)
+      await advance(POLL_INTERVAL_MS)
+      expect(signals[0].aborted).toBe(true)
       expect(tab.state()).toBe('lost')
-      // A late answer to the probe of this round still counts.
+      expect(probes()).toBe(2)
+      expect(liveProbes()).toBe(1)                  // never two at once
+      health = 'up'
+      await advance(POLL_INTERVAL_MS)
+      expect(signals[1].aborted).toBe(true)
+      expect(probes()).toBe(3)
+      expect(tab.state()).toBe('polling')
+    })
+
+    it('a probe hung in an earlier round does not hold up the next one', async () => {
+      // The reviewer's sequence: a probe hangs, an event arrives, the stream goes silent again.
+      health = 'hang'
+      const tab = mountTab()
+      await advance(HEARTBEAT_TIMEOUT_MS)
       await act(async () => {
-        hung[0](true)
+        dash.postMessage('heartbeat')
         await vi.advanceTimersByTimeAsync(0)
       })
+      expect(tab.state()).toBe('live')
+      await advance(HEARTBEAT_TIMEOUT_MS)
+      expect(probes()).toBe(2)                      // the new round probes at once
+      await advance(POLL_INTERVAL_MS)
+      expect(tab.state()).toBe('lost')              // within one interval of the second silence
+      health = 'up'
+      await advance(POLL_INTERVAL_MS)
       expect(tab.state()).toBe('polling')
+    })
+
+    it('a stream event aborts the probe in flight', async () => {
+      health = 'hang'
+      mountTab()
+      await advance(HEARTBEAT_TIMEOUT_MS)
+      expect(signals[0].aborted).toBe(false)
+      await act(async () => {
+        dash.postMessage('heartbeat')
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(signals[0].aborted).toBe(true)
+      expect(liveProbes()).toBe(0)
+    })
+
+    it("an aborted probe's rejection changes no state and logs nothing", async () => {
+      const logged = [vi.spyOn(console, 'error'), vi.spyOn(console, 'warn'), vi.spyOn(console, 'log')]
+      health = 'hang'
+      const tab = mountTab()
+      await advance(HEARTBEAT_TIMEOUT_MS)
+      await act(async () => {
+        dash.postMessage('heartbeat')
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      tab.invalidate.mockClear()
+      await advance(1_000)
+      expect(tab.state()).toBe('live')
+      expect(tab.invalidate).not.toHaveBeenCalled()
+      for (const spy of logged) expect(spy).not.toHaveBeenCalled()
+    })
+
+    it('does not restart a slow refetch on each successful probe', async () => {
+      health = 'up'
+      mountTab(<RunStatusUser />)
+      await advance(0)
+      expect(calls('/api/v1/run/status')).toBe(1)
+      // With data in hand, TanStack Query would cancel a refetch in flight and start another.
+      slowRunStatus = true
+      await advance(HEARTBEAT_TIMEOUT_MS + POLL_INTERVAL_MS * 3)
+      expect(probes()).toBe(4)
+      expect(calls('/api/v1/run/status')).toBe(2)   // one refetch, left to finish
     })
 
     it('ignores a probe result that arrives after a stream event', async () => {
@@ -411,6 +486,7 @@ describe('ConnectionProvider', () => {
       await advance(HEARTBEAT_TIMEOUT_MS)
       tab.view.unmount()
       expect(vi.getTimerCount()).toBe(0)
+      expect(signals[0].aborted).toBe(true)
       tab.invalidate.mockClear()
       await act(async () => {
         hung[0](true)

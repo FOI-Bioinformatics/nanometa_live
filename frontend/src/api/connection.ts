@@ -12,8 +12,16 @@
 // BroadcastChannel: polling mode, probed from the start) or when it has seen
 // no event for HEARTBEAT_TIMEOUT_MS. The second case covers a lock holder
 // whose stream died and is not reopened, which is what a Dash tab does
-// (sse_client.js). One probe is in flight at a time, and a probe result that
-// arrives after a stream event or after unmount is ignored.
+// (sse_client.js). One probe is in flight at a time. A probe is abandoned
+// (aborted, its result ignored) when probing stops on a stream event, at
+// unmount, and on the tick that finds it still unanswered; that tick reports
+// lost and sends a fresh probe at once, so a server that comes back is seen
+// within one interval and no round waits on a probe of an earlier one.
+// After the last event the page therefore shows live for at most
+// HEARTBEAT_TIMEOUT_MS + POLL_INTERVAL_MS (45 s) while receiving nothing.
+// The refetch after a successful probe does not cancel a refetch still in
+// flight (cancelRefetch: false), so a slow request is not restarted every
+// interval.
 //
 // Any stream event makes the page live and stops the probing; when events
 // were missed (after a silence, or in any state other than live) it
@@ -43,13 +51,11 @@ const ConnectionContext = createContext<Connection | null>(null)
 
 /** Join the stream and keep `report` told of the state; returns the cleanup. */
 function watchConnection(queryClient: QueryClient, report: (state: Connection) => void): () => void {
-  let disposed = false
   let missed = false                  // events may have been missed since the last one
   let current: Connection = 'live'
   let silence: ReturnType<typeof setTimeout> | undefined
   let probeTimer: ReturnType<typeof setInterval> | undefined
-  let round = 0                       // advances whenever probing starts or stops
-  let inFlightRound: number | null = null
+  let inFlight: AbortController | null = null
 
   const set = (next: Connection) => {
     current = next
@@ -57,20 +63,25 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
   }
   const refetchAll = () => void queryClient.invalidateQueries()
 
+  const abandonProbe = () => {
+    inFlight?.abort()
+    inFlight = null
+  }
+
   const probe = () => {
-    if (inFlightRound !== null) {
-      // No second probe; one of this round unanswered for a whole interval counts as no answer.
-      if (inFlightRound === round) set('lost')
-      return
+    if (inFlight !== null) {
+      // Unanswered for a whole interval: no answer. Abandon it and ask again.
+      abandonProbe()
+      set('lost')
     }
-    const mine = round
-    inFlightRound = mine
-    void api.health().then(() => true, () => false).then((answered) => {
-      inFlightRound = null
-      if (disposed || mine !== round) return
+    const mine = new AbortController()
+    inFlight = mine
+    void api.health(mine.signal).then(() => true, () => false).then((answered) => {
+      if (mine.signal.aborted) return        // abandoned: by a stream event, unmount or the next tick
+      inFlight = null
       if (answered) {
         set('polling')
-        refetchAll()
+        void queryClient.invalidateQueries(undefined, { cancelRefetch: false })
       } else {
         set('lost')
       }
@@ -78,14 +89,13 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
   }
   const startProbing = () => {
     if (probeTimer !== undefined) return
-    round++
     probe()
     probeTimer = setInterval(probe, POLL_INTERVAL_MS)
   }
   const stopProbing = () => {
     clearInterval(probeTimer)
     probeTimer = undefined
-    round++
+    abandonProbe()
   }
 
   const armSilence = () => {
@@ -125,7 +135,6 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
   document.addEventListener('visibilitychange', onVisibility)
 
   return () => {
-    disposed = true
     document.removeEventListener('visibilitychange', onVisibility)
     clearTimeout(silence)
     stopProbing()
