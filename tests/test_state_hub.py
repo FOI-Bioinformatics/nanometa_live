@@ -500,3 +500,76 @@ class TestTheSampleListUsesTheVerdictsLoad:
         hub, _, _ = _hub(tree)
         types = _types(hub.tick())
         assert types.index("samples.changed") < types.index("verdict.changed")
+
+
+class TestEventsArriveInOrder:
+    def test_overlapping_ticks_deliver_in_id_order(self, test_datasets):
+        import threading
+        from nanometa_live.api.hub import StateHub
+
+        hub, backend, _ = _hub(test_datasets["single_species"])
+        hub.tick()
+        real_publish = StateHub._publish
+        calls = []
+        guard = threading.Lock()
+
+        def slow_first(self, events):
+            with guard:
+                calls.append(1)
+                first = len(calls) == 1
+            if first:
+                time.sleep(0.2)
+            real_publish(self, events)
+
+        async def scenario():
+            loop = asyncio.get_running_loop()
+            sub = hub.subscribe(loop)
+
+            def tick_with(n, delay):
+                time.sleep(delay)
+                backend.status = {"files_processed": n}
+                hub.tick()
+
+            with patch.object(StateHub, "_publish", slow_first):
+                await asyncio.gather(
+                    asyncio.to_thread(tick_with, 1, 0.0),
+                    asyncio.to_thread(tick_with, 2, 0.05))
+            ids = []
+            while True:
+                try:
+                    ids.append((await sub.get(timeout=0.3)).id)
+                except Exception:
+                    break
+            hub.unsubscribe(sub)
+            return ids
+
+        delivered_ids = asyncio.run(scenario())
+        assert len(delivered_ids) >= 2
+        assert delivered_ids == sorted(delivered_ids)
+
+    def test_concurrent_first_snapshots_tick_once(self, test_datasets):
+        import threading
+        from nanometa_live.api.hub import StateHub
+
+        hub, _, _ = _hub(test_datasets["single_species"])
+        real_tick = StateHub._tick_serialised
+        tick_calls = []
+
+        def counting(self):
+            tick_calls.append(1)
+            time.sleep(0.1)
+            return real_tick(self)
+
+        barrier = threading.Barrier(8)
+
+        def call():
+            barrier.wait()
+            hub.snapshot()
+
+        with patch.object(StateHub, "_tick_serialised", counting):
+            threads = [threading.Thread(target=call) for _ in range(8)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        assert len(tick_calls) == 1

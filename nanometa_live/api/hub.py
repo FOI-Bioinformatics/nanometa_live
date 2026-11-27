@@ -192,9 +192,12 @@ class StateHub:
 
     def tick(self) -> List[Event]:
         """Observe once, update the held state and publish what changed."""
+        # Publishing happens under the tick lock so that the order in which
+        # events reach subscribers is the order of their ids. _publish does
+        # not block (call_soon_threadsafe).
         with self._tick_lock:
             events = self._tick_serialised()
-        self._publish(events)
+            self._publish(events)
         return events
 
     def _tick_serialised(self) -> List[Event]:
@@ -481,7 +484,11 @@ class StateHub:
         with self._lock:
             ticked = self._last_tick_at is not None
         if not ticked:
-            self.tick()
+            # Re-check under the tick lock so that threads arriving together
+            # run one first tick between them.
+            with self._tick_lock:
+                if self._last_tick_at is None:
+                    self._publish(self._tick_serialised())
         with self._lock:
             return HubSnapshot(
                 epoch=self._epoch,
