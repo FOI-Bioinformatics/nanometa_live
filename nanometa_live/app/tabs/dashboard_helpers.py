@@ -33,6 +33,7 @@ from nanometa_live.core.utils.qc_loaders import (
 from nanometa_live.core.utils.alert_engine import get_alert_engine
 from nanometa_live.core.taxonomy.ranks import species_rank_mask, count_organisms_found
 from nanometa_live.core.utils.attribution import (  # noqa: F401  (re-exported)
+    ATTRIBUTION_LABEL,
     PER_SAMPLE_DISCOVERY_FLOOR,
     PathogenAttribution,
     build_pathogen_attribution,
@@ -144,14 +145,14 @@ def _attribution_children(
         overflow = max(0, len(triggering_samples) - len(shown))
         names = ", ".join(shown)
         if overflow > 0:
-            flat = f"Triggered by: {names} (+{overflow} more"
+            flat = f"{ATTRIBUTION_LABEL} {names} (+{overflow} more"
             if total_sample_count:
                 flat += f" of {total_sample_count} samples"
             flat += ")"
         else:
             n_total = total_sample_count or len(triggering_samples)
             flat = (
-                f"Triggered by: {names} ({len(triggering_samples)} of "
+                f"{ATTRIBUTION_LABEL} {names} ({len(triggering_samples)} of "
                 f"{n_total} samples)"
             )
         children.append(_line(flat))

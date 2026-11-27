@@ -20,6 +20,7 @@
     ],
     "attribution_failed": false,
     "attribution_failed_note": null,
+    "attribution_label": "Triggered by:",
     "attribution_note": null,
     "state": "ACTION_REQUIRED",
     "subtitle": "1 of 5 watched pathogens above alert threshold \u2014 on only 8 reads total",

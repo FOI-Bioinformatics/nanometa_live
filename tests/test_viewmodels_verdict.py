@@ -170,3 +170,30 @@ def test_the_dash_banner_writes_the_same_failed_attribution_sentence():
     assert [line.children for line in lines] == [
         _FAILED, "1 sample not readable."]
     assert lines[0].style["fontStyle"] == "italic"
+
+
+def test_the_attribution_label_is_sent_with_phrases_and_matches_dash():
+    from nanometa_live.api.models import VerdictView
+    from nanometa_live.app.tabs.dashboard_helpers import _standby_descriptor
+    from nanometa_live.core.utils.attribution import (
+        PathogenAttribution, format_attribution_text)
+    from nanometa_live.viewmodels.verdict import VerdictResult
+    resolved = PathogenAttribution(pathogen="Francisella tularensis",
+                                   samples=["barcode11"],
+                                   below_threshold_samples=[], top_reads=900)
+    unresolved = PathogenAttribution(pathogen="Bacillus anthracis",
+                                      samples=[], below_threshold_samples=[],
+                                      top_reads=240)
+
+    def view(atts):
+        return VerdictView.from_result(VerdictResult(
+            descriptor=_standby_descriptor(), main_dir="/x",
+            triggering_attribution=atts))
+
+    with_phrase = view([resolved])
+    assert with_phrase.attribution_label == "Triggered by:"
+    # The Dash line is the label, a space and the phrases.
+    assert format_attribution_text([resolved]) == (
+        f"{with_phrase.attribution_label} {with_phrase.attribution[0].phrase}")
+    assert view([unresolved]).attribution_label is None
+    assert view([]).attribution_label is None

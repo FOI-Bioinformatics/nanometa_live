@@ -332,6 +332,12 @@ def _attribution_phrase(attribution: PathogenAttribution) -> Optional[str]:
     return None
 
 
+#: The label before the pathogen-to-sample phrases on the verdict banner.
+#: ``format_attribution_text`` writes it with a space before the phrases;
+#: the API sends it as ``VerdictView.attribution_label``.
+ATTRIBUTION_LABEL = "Triggered by:"
+
+
 def format_attribution_text(
     attributions: List[PathogenAttribution],
     max_pathogens: int = 4,
@@ -345,7 +351,7 @@ def format_attribution_text(
         return None
     shown = phrases[:max_pathogens]
     overflow = len(phrases) - len(shown)
-    text = "Triggered by: " + "; ".join(shown)
+    text = f"{ATTRIBUTION_LABEL} " + "; ".join(shown)
     if overflow > 0:
         text += f" (+{overflow} more)"
     return text

@@ -5,6 +5,7 @@
     "attribution": [],
     "attribution_failed": false,
     "attribution_failed_note": null,
+    "attribution_label": null,
     "attribution_note": null,
     "state": "ALL_CLEAR",
     "subtitle": "0 of 5 watched pathogens above alert threshold across 34,096 reads -- run stopped before its input was exhausted (operator) - counts are partial",

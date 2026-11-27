@@ -891,7 +891,7 @@
         "type": "object"
       },
       "VerdictView": {
-        "description": "Serialisable form of ``VerdictResult``.\n\nCarries the state, its tone and the two sentences. The tone says how\nthe state is coloured; the icon is the frontend's concern.\n``attribution_failed_note`` is the sentence the banner shows when\nper-sample attribution did not resolve (set exactly when\n``attribution_failed``); ``attribution_note`` names samples that could\nnot be read this poll. A client shows each whenever it is set.",
+        "description": "Serialisable form of ``VerdictResult``.\n\nCarries the state, its tone and the two sentences. The tone says how\nthe state is coloured; the icon is the frontend's concern.\n``attribution_label`` is the label the banner writes before the\nattribution phrases (\"Triggered by:\"), set when any phrase is sent.\n``attribution_failed_note`` is the sentence the banner shows when\nper-sample attribution did not resolve (set exactly when\n``attribution_failed``); ``attribution_note`` names samples that could\nnot be read this poll. A client shows each whenever it is set.",
         "properties": {
           "attribution": {
             "items": {
@@ -914,6 +914,17 @@
               }
             ],
             "title": "Attribution Failed Note"
+          },
+          "attribution_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution Label"
           },
           "attribution_note": {
             "anyOf": [
@@ -988,6 +999,7 @@
           "total_sample_count",
           "triggering_pathogens",
           "attribution",
+          "attribution_label",
           "attribution_failed",
           "attribution_failed_note",
           "attribution_note"

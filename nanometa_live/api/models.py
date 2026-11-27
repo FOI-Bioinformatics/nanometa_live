@@ -11,7 +11,8 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
 
-from nanometa_live.core.utils.attribution import _attribution_phrase
+from nanometa_live.core.utils.attribution import (
+    ATTRIBUTION_LABEL, _attribution_phrase)
 from nanometa_live.core.utils.read_support import (
     READ_SUPPORT_TOOLTIP, read_support_label)
 from nanometa_live.core.utils.sample_labels import display_sample_name
@@ -72,6 +73,8 @@ class VerdictView(BaseModel):
 
     Carries the state, its tone and the two sentences. The tone says how
     the state is coloured; the icon is the frontend's concern.
+    ``attribution_label`` is the label the banner writes before the
+    attribution phrases ("Triggered by:"), set when any phrase is sent.
     ``attribution_failed_note`` is the sentence the banner shows when
     per-sample attribution did not resolve (set exactly when
     ``attribution_failed``); ``attribution_note`` names samples that could
@@ -84,6 +87,7 @@ class VerdictView(BaseModel):
     total_sample_count: Optional[int]
     triggering_pathogens: List[str]
     attribution: List[PathogenAttributionView]
+    attribution_label: Optional[str]
     attribution_failed: bool
     attribution_failed_note: Optional[str]
     attribution_note: Optional[str]
@@ -91,6 +95,20 @@ class VerdictView(BaseModel):
     @classmethod
     def from_result(cls, result: VerdictResult) -> "VerdictView":
         d = result.descriptor
+        attribution = [
+            PathogenAttributionView(
+                pathogen=a.pathogen,
+                samples=list(a.samples),
+                below_threshold_samples=list(a.below_threshold_samples),
+                top_reads=a.top_reads,
+                negative_control_samples=list(a.negative_control_samples),
+                negative_control_reads=a.negative_control_reads,
+                negative_control_fraction=a.negative_control_fraction,
+                resolved=a.resolved,
+                phrase=_attribution_phrase(a),
+            )
+            for a in (result.triggering_attribution or [])
+        ]
         return cls(
             state=d.state,
             tone=VERDICT_TONE[d.state],
@@ -98,20 +116,9 @@ class VerdictView(BaseModel):
             subtitle=d.subtitle,
             total_sample_count=result.total_sample_count,
             triggering_pathogens=list(result.triggering_pathogens or []),
-            attribution=[
-                PathogenAttributionView(
-                    pathogen=a.pathogen,
-                    samples=list(a.samples),
-                    below_threshold_samples=list(a.below_threshold_samples),
-                    top_reads=a.top_reads,
-                    negative_control_samples=list(a.negative_control_samples),
-                    negative_control_reads=a.negative_control_reads,
-                    negative_control_fraction=a.negative_control_fraction,
-                    resolved=a.resolved,
-                    phrase=_attribution_phrase(a),
-                )
-                for a in (result.triggering_attribution or [])
-            ],
+            attribution=attribution,
+            attribution_label=(ATTRIBUTION_LABEL
+                               if any(a.phrase for a in attribution) else None),
             attribution_failed=result.attribution_failed,
             attribution_failed_note=(ATTRIBUTION_FAILED_NOTE
                                      if result.attribution_failed else None),

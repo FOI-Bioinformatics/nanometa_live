@@ -555,6 +555,8 @@ export interface components {
          *
          *     Carries the state, its tone and the two sentences. The tone says how
          *     the state is coloured; the icon is the frontend's concern.
+         *     ``attribution_label`` is the label the banner writes before the
+         *     attribution phrases ("Triggered by:"), set when any phrase is sent.
          *     ``attribution_failed_note`` is the sentence the banner shows when
          *     per-sample attribution did not resolve (set exactly when
          *     ``attribution_failed``); ``attribution_note`` names samples that could
@@ -567,6 +569,8 @@ export interface components {
             attribution_failed: boolean;
             /** Attribution Failed Note */
             attribution_failed_note: string | null;
+            /** Attribution Label */
+            attribution_label: string | null;
             /** Attribution Note */
             attribution_note: string | null;
             /**

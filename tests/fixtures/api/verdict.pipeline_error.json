@@ -5,6 +5,7 @@
     "attribution": [],
     "attribution_failed": false,
     "attribution_failed_note": null,
+    "attribution_label": null,
     "attribution_note": null,
     "state": "PIPELINE_ERROR",
     "subtitle": "The run produced no results. KRAKEN2_KRAKEN2 (barcode03) failed with exit status 137",
