@@ -7,10 +7,40 @@ import { fixture, index } from '../test/fixtures'
 import { renderApp, type Seed } from '../test/render'
 import { FakeBroadcastChannel, FakeEventSource, flushMicrotasks, installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { colorSchemeManager, cssVariablesResolver, theme } from '../theme/theme'
+import catalogueCss from './catalogue.css?raw'
 import { CataloguePage } from './CataloguePage'
 import { entries, fixtureId, groups } from './entries'
 
 const ids = entries.map((e) => e.id)
+
+const NOTICE = 'Examples only. Everything below this line is built from fixed example data to show how the '
+  + 'interface looks. Nothing here comes from the current run. The run\'s own state is in the bar above.'
+const TITLE = 'Component catalogue (examples) - Nanometa Live'
+// On paper the live bar is not printed, so the print copies leave out the sentence that points to it.
+const PRINT_NOTICE = 'Examples only. Everything below this line is built from fixed example data to show how the '
+  + 'interface looks. Nothing here comes from the current run.'
+
+/** The body of the first `@media print { ... }` block of a style sheet. */
+function printBlock(css: string): string {
+  const start = css.indexOf('@media print')
+  expect(start).toBeGreaterThanOrEqual(0)
+  let depth = 0
+  const open = css.indexOf('{', start)
+  for (let i = open; i < css.length; i++) {
+    if (css[i] === '{') depth++
+    else if (css[i] === '}' && --depth === 0) return css.slice(open + 1, i)
+  }
+  throw new Error('unbalanced @media print block')
+}
+
+/** The declarations of the rule whose selector list contains `selector`, in `css`. */
+function declarationsFor(css: string, selector: string): string {
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selectors = m[1].replace(/\/\*[\s\S]*?\*\//g, '').split(',').map((x) => x.trim())
+    if (selectors.includes(selector)) return m[2]
+  }
+  return ''
+}
 const byId = (id: string) => {
   const entry = entries.find((e) => e.id === id)
   if (!entry) throw new Error(`no entry ${id}`)
@@ -156,7 +186,7 @@ describe('catalogue states', () => {
     await settle()
     const article = document.getElementById('alert-panel/empty') as HTMLElement
     const frame = article.querySelector('[data-entry-frame]') as HTMLElement
-    expect(frame.textContent).toBe('')
+    expect((frame.querySelector('[data-entry-content]') as HTMLElement).textContent).toBe('')
     const caption = within(article).getByText(entry.caption as string, { exact: false })
     expect(frame.contains(caption)).toBe(false)
   })
@@ -214,6 +244,81 @@ describe('catalogue page', () => {
   })
 })
 
+describe('catalogue marked as examples', () => {
+  beforeEach(() => installStreamFakes())
+  afterEach(() => uninstallStreamFakes())
+
+  it('opens with the examples notice, once on screen, in the info tone with its icon, and sticky', async () => {
+    const { container } = render(inMantine(<CataloguePage />))
+    await settle()
+    const page = container.querySelector('.nm-catalogue') as HTMLElement
+    const shown = [...page.querySelectorAll('[data-catalogue-notice]')].filter((n) => !n.closest('[aria-hidden="true"]'))
+    expect(shown).toHaveLength(1)
+    const notice = shown[0] as HTMLElement
+    expect(page.firstElementChild).toBe(notice)
+    expect(notice).toHaveTextContent(NOTICE)
+    expect(notice.querySelector('svg')).not.toBeNull()
+    expect(notice.getAttribute('style') ?? '').toContain('--nm-tone-info')
+    expect(declarationsFor(catalogueCss, '.nm-cat-notice')).toMatch(/position:\s*sticky/)
+  })
+
+  it('repeats the notice for print at the start of every group, hidden on screen', async () => {
+    render(inMantine(<CataloguePage />))
+    await settle()
+    for (const g of groups) {
+      const section = document.getElementById(g.id) as HTMLElement
+      const copy = section.querySelector('[data-catalogue-notice="print"]') as HTMLElement
+      expect(copy, g.id).not.toBeNull()
+      expect(copy.textContent).toBe(PRINT_NOTICE)
+      expect(copy).toHaveAttribute('aria-hidden', 'true')
+    }
+    expect(declarationsFor(catalogueCss, '.nm-cat-notice-print')).toMatch(/display:\s*none/)
+    expect(declarationsFor(printBlock(catalogueCss), '.nm-cat-notice-print')).toMatch(/display:\s*flex/)
+  })
+
+  it('heads every printed page with the notice while the catalogue is shown, and only then', async () => {
+    expect(catalogueCss).not.toContain('@page')   // a loaded chunk's CSS would stay for every later page
+    const { unmount } = render(inMantine(<CataloguePage />))
+    await settle()
+    const pageRules = [...document.querySelectorAll('style')].filter((st) => (st.textContent ?? '').includes('@page'))
+    expect(pageRules).toHaveLength(1)
+    const css = pageRules[0].textContent ?? ''
+    expect(css).toMatch(/@media print/)
+    expect(css).toMatch(/@top-left\s*\{[^}]*content:\s*"[^"]*EXAMPLES ONLY[^"]*Nothing here comes from the current run\./)
+    unmount()
+    expect([...document.querySelectorAll('style')].some((st) => (st.textContent ?? '').includes('@page'))).toBe(false)
+  })
+
+  it('tags every entry frame "Example", inside the frame', async () => {
+    render(inMantine(<CataloguePage />))
+    await settle()
+    for (const e of entries) {
+      const frame = (document.getElementById(e.id) as HTMLElement).querySelector('[data-entry-frame]') as HTMLElement
+      const tag = frame.querySelector('.nm-cat-tag') as HTMLElement
+      expect(tag, e.id).not.toBeNull()
+      expect(tag.textContent, e.id).toBe('Example')
+      expect(tag.closest('[data-entry-content]'), e.id).toBeNull()
+    }
+  })
+
+  it('sets the document title while the catalogue is shown, and restores it after', async () => {
+    document.title = 'Nanometa Live'
+    const { unmount } = render(inMantine(<CataloguePage />))
+    await settle()
+    expect(document.title).toBe(TITLE)
+    unmount()
+    expect(document.title).toBe('Nanometa Live')
+  })
+
+  it('hides the live shell (banner and navigation) in print on the catalogue route, and prints the copies instead of the top notice', () => {
+    const print = printBlock(catalogueCss)
+    for (const selector of ['.nm-shell:has(.nm-catalogue) > .nm-banner', '.nm-shell:has(.nm-catalogue) .nm-nav']) {
+      expect(declarationsFor(print, selector), selector).toMatch(/display:\s*none/)
+    }
+    expect(declarationsFor(print, '.nm-cat-notice:not(.nm-cat-notice-print)')).toMatch(/display:\s*none/)
+  })
+})
+
 describe('catalogue route', () => {
   beforeEach(() => installStreamFakes())
   afterEach(() => uninstallStreamFakes())
@@ -223,6 +328,7 @@ describe('catalogue route', () => {
       samples: fixture('samples', 'two'), readiness: fixture('readiness', 'ready'), alerts: fixture('alerts', 'empty') }
     await renderApp({ seed, url: '/catalogue' })
     expect(await screen.findByRole('heading', { level: 1, name: 'Component catalogue' })).toBeInTheDocument()
+    expect(document.title).toBe(TITLE)
     const nav = screen.getByRole('navigation', { name: 'Pages' })
     expect(within(nav).getByRole('link', { name: 'Component catalogue' })).toHaveAttribute('aria-current', 'page')
   })

@@ -69,6 +69,12 @@
   font-weight: 600;
 }
 
+/* A link to an entry or a group stops below the sticky notice, not under it. */
+.nm-cat-entry,
+.nm-cat-group {
+  scroll-margin-top: 96px;
+}
+
 .nm-cat-entry {
   display: flex;
   flex-direction: column;
@@ -103,21 +109,68 @@
   color: var(--nm-text-muted);
 }
 
+/* The examples notice: opens the page and stays in view under the shell's
+   banner while the main area scrolls (it is the scroll container). */
+.nm-cat-notice {
+  position: sticky;
+  top: -16px;                    /* the main area's top padding */
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 1px solid;
+  border-left-width: 6px;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+}
+
+.nm-cat-notice p {
+  margin: 0;
+}
+
+.nm-cat-notice-icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* The copies at the start of each group are for print only. */
+.nm-cat-notice-print {
+  display: none;
+}
+
 /* The frame around a component: a thin plain line, nothing else. */
 .nm-cat-frame {
   margin-top: 4px;
   border: 1px solid var(--nm-border);
   border-radius: var(--mantine-radius-sm);
   min-height: 24px;
+  overflow: hidden;
 }
 
 .nm-cat-frame-content {
-  padding: 16px 24px;
   background: var(--nm-bg);
 }
 
-.nm-cat-frame-bar {
-  overflow: hidden;
+.nm-cat-frame-content > .nm-cat-frame-body {
+  padding: 0 24px 16px;
+}
+
+/* The "Example" tag: catalogue chrome in the frame's top corner, plain. */
+.nm-cat-frame-head {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 8px;
+}
+
+.nm-cat-tag {
+  padding: 0 4px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--nm-text-muted);
 }
 
 /* The bar entries sit in the banner, whose own lower edge the frame replaces;
@@ -166,6 +219,17 @@
 
   .nm-cat-toggle {
     display: none;
+  }
+
+  /* The top notice points to the live bar, which is not printed; on paper
+     the page-margin notice and the copy at the start of each group stand in. */
+  .nm-cat-notice:not(.nm-cat-notice-print) {
+    display: none;
+  }
+
+  .nm-cat-notice-print {
+    display: flex;
+    break-after: avoid;
   }
 
   .nm-catalogue .nm-panel,

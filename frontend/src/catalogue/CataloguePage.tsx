@@ -9,7 +9,62 @@ import './catalogue.css'
 import { Button, useComputedColorScheme, useMantineColorScheme } from '@mantine/core'
 import { useEffect } from 'react'
 
+import { toneStyle } from '../theme/tone'
 import { entries, groups, type Entry } from './entries'
+
+const TITLE = 'Component catalogue (examples) - Nanometa Live'
+
+// The catalogue sits inside the live shell: an example must never be taken for
+// a result of the current run, on screen or on paper.
+const NOTICE_LEAD = 'Examples only.'
+const NOTICE_BODY = 'Everything below this line is built from fixed example data to show how the interface looks. '
+  + 'Nothing here comes from the current run.'
+// On paper the live bar is not printed (catalogue.css), so the print copies
+// leave out the sentence that points to it.
+const NOTICE_BAR = 'The run\'s own state is in the bar above.'
+
+// The notice at the top of every printed page, in the page's margin. A rule
+// in a style sheet would outlive the catalogue (the chunk's CSS stays loaded
+// after navigating away), so it lives in a <style> element that exists only
+// while this page is shown. Where page-margin boxes are not supported, the
+// copies at the start of every group and the tag on every frame remain.
+const PRINT_PAGE_CSS = `@media print {
+  @page {
+    margin: 22mm 12mm 14mm;
+    @top-left {
+      content: "(i) EXAMPLES ONLY - built from fixed example data to show how the interface looks. Nothing here comes from the current run.";
+      font-family: sans-serif;
+      font-size: 9pt;
+      font-weight: 600;
+      color: #1c4f8c;
+      vertical-align: bottom;
+      padding-bottom: 3mm;
+      border-bottom: 0.5pt solid #1c4f8c;
+    }
+  }
+}`
+
+/**
+ * The examples notice. On screen it opens the page and stays in view while
+ * the page scrolls; it is not printed. A copy without the sentence about the
+ * live bar opens every group in print only (hidden from assistive
+ * technology, which reads the first one).
+ */
+function Notice({ print = false }: { print?: boolean }) {
+  const t = toneStyle('info')
+  return (
+    <div
+      data-catalogue-notice={print ? 'print' : 'top'}
+      aria-hidden={print ? 'true' : undefined}
+      role={print ? undefined : 'note'}
+      className={print ? 'nm-cat-notice nm-cat-notice-print' : 'nm-cat-notice'}
+      style={{ background: t.bg, color: t.fg, borderColor: t.border }}
+    >
+      <t.Icon size={20} aria-hidden="true" className="nm-cat-notice-icon" />
+      <p><strong>{NOTICE_LEAD}</strong> {NOTICE_BODY}{print ? null : ` ${NOTICE_BAR}`}</p>
+    </div>
+  )
+}
 
 function ThemeSwitch() {
   const { setColorScheme } = useMantineColorScheme()
@@ -37,7 +92,11 @@ function EntryFrame({ entry }: { entry: Entry }) {
       {entry.caption !== undefined ? (
         <p className="nm-cat-caption"><strong>Catalogue note:</strong> {entry.caption}</p>
       ) : null}
-      <div data-entry-frame className={`nm-cat-frame nm-cat-frame-${entry.width}`}>{entry.render()}</div>
+      <div data-entry-frame className={`nm-cat-frame nm-cat-frame-${entry.width}`}>
+        {/* Catalogue chrome inside the border, so a cropped or printed frame still says what it is. */}
+        <div className="nm-cat-frame-head"><span className="nm-cat-tag">Example</span></div>
+        <div data-entry-content className="nm-cat-frame-body">{entry.render()}</div>
+      </div>
     </article>
   )
 }
@@ -50,8 +109,18 @@ export function CataloguePage() {
     if (id !== '') document.getElementById(id)?.scrollIntoView()
   }, [])
 
+  useEffect(() => {
+    const previous = document.title
+    document.title = TITLE
+    return () => {
+      document.title = previous
+    }
+  }, [])
+
   return (
     <div className="nm-catalogue">
+      <Notice />
+      <style>{PRINT_PAGE_CSS}</style>
       <div className="nm-cat-head">
         <h1 className="nm-cat-h1">Component catalogue</h1>
         <p className="nm-cat-intro">
@@ -78,6 +147,7 @@ export function CataloguePage() {
       </nav>
       {groups.map((g) => (
         <section key={g.id} id={g.id} aria-labelledby={`${g.id}-heading`} className="nm-cat-group">
+          <Notice print />
           <h2 id={`${g.id}-heading`} className="nm-cat-h2">{g.title}</h2>
           <p className="nm-cat-intro">{g.description}</p>
           {entries.filter((e) => e.group === g.id).map((e) => <EntryFrame key={e.id} entry={e} />)}
