@@ -73,3 +73,18 @@ def test_legacy_entry_point_is_a_thin_wrapper(hits):
     assert _all_text(legacy) == _all_text(direct)
     assert str(legacy) == str(direct)
     assert legacy_style == direct_style == {"display": "block"}
+
+
+@pytest.mark.parametrize("reads,label", [(12, "low read support"),
+                                         (50, "moderate read support"),
+                                         (500, "high read support")])
+def test_a_high_risk_card_states_the_read_support_of_its_reads(reads, label):
+    hit = {"name": "Testus highus", "common_name": "", "taxid": 1,
+           "detected_taxid": 1, "reads": reads, "abundance": 0.5,
+           "threat_level": "high", "ambiguous_with": []}
+    text = _all_text(render_alert_panel(build_alert_panel([hit], {}, None))[0])
+    assert label in text
+    for other in ("low read support", "moderate read support",
+                  "high read support"):
+        if other != label:
+            assert other not in text

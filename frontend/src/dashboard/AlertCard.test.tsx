@@ -48,15 +48,17 @@ describe('AlertCard', () => {
     }
   })
 
-  it('shows confidence on critical only', async () => {
+  it('shows read support where it is sent (critical and high), and none on a watched card', async () => {
     const [critical, high, watched] = mixed
-    await renderCard(critical)
-    expect(card()).toHaveTextContent('High read support')
-    for (const c of [high, watched]) {
+    expect(high.confidence).not.toBeNull()
+    expect(watched.confidence).toBeNull()
+    for (const c of [critical, high]) {
       const { unmount } = await renderCard(c)
-      expect(screen.getAllByRole('listitem', { name: /./ }).at(-1)).not.toHaveTextContent('read support')
+      expect(card()).toHaveTextContent('High read support')
       unmount()
     }
+    await renderCard(watched)
+    expect(card()).not.toHaveTextContent('read support')
   })
 
   it('shows "or <name>" for ambiguous_with', async () => {

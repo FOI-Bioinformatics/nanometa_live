@@ -87,11 +87,15 @@ def test_a_hit_without_threat_level_is_watched():
     assert build_alert_panel([hit], {}, None).cards[0].tier == "watched"
 
 
-def test_confidence_only_on_critical_and_recommendation_not_on_watched():
+def test_confidence_on_critical_and_high_and_recommendation_not_on_watched():
     panel = build_alert_panel(_hits(3), {}, None)
     critical, high, watched = panel.cards
-    assert critical.confidence == "HIGH"
-    assert high.confidence is None and watched.confidence is None
+    # Both cards state read support (the high card used to show "high read
+    # support" whatever its reads); the watched card states none.
+    assert critical.confidence == "HIGH" and high.confidence == "HIGH"
+    assert watched.confidence is None
+    low = build_alert_panel([dict(_hits(2)[1], reads=12)], {}, None)
+    assert low.cards[0].tier == "high" and low.cards[0].confidence == "LOW"
     assert critical.recommendation == "Notify the safety officer"
     assert high.recommendation == "Notify the safety officer"
     assert watched.recommendation is None

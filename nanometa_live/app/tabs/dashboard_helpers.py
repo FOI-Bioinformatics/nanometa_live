@@ -2048,8 +2048,10 @@ def _alert_card_component(card: AlertCard):
             common_name=card.common_name, confidence=card.confidence,
             recommendation=card.recommendation, **common)
     if card.tier == "high":
+        # The card states read support; without the card's own value it fell
+        # back to the "HIGH" default whatever the reads.
         return HighRiskPathogenAlert(
-            common_name=card.common_name,
+            common_name=card.common_name, confidence=card.confidence,
             recommendation=card.recommendation, **common)
     return WatchedSpeciesAlert(**common)
 

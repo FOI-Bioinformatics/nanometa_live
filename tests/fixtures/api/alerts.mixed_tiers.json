@@ -43,7 +43,7 @@
         ],
         "attribution_taxid": 100002,
         "common_name": "Glanders",
-        "confidence": null,
+        "confidence": "HIGH",
         "name": "Burkholderia mallei",
         "reads": 800,
         "recommendation": "Follow your safety protocols",

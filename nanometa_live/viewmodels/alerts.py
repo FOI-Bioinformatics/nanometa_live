@@ -248,7 +248,10 @@ def _card(detection: Mapping[str, Any], rows: List[Dict[str, Any]],
         taxid=detection.get("taxid"),
         reads=reads,
         abundance_pct=float(detection.get("abundance", 0.0) or 0.0),
-        confidence=_card_confidence(reads) if tier == "critical" else None,
+        # Read support for the two tiers whose cards state it; the watched
+        # card shows none.
+        confidence=(_card_confidence(reads)
+                    if tier in ("critical", "high") else None),
         recommendation=recommendation,
         samples=_alert_samples(rows),
         attribution_taxid=attribution_taxid,
