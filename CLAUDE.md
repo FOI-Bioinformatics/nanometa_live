@@ -14,12 +14,14 @@ Input FASTQ -> nanometanf Pipeline -> Output Files -> Data Loaders -> Dash Callb
 Output Files -> StateHub (one thread) -> /api/v1 (HTTP + event stream) -> browser
                      |                                    |
               gather_verdict                  sse_client.js -> sse-tick -> Dash callbacks
+              gather_alert_panel              frontend/ (React, /v2) -> query refetch
 ```
 
 Top-level layout:
 
 ```
 nanometa_live/
+├── api/         # FastAPI app, state hub, event stream, /v2 file route, pydantic models
 ├── app/         # Dash app: app.py, callbacks.py, components/, layouts/, tabs/, utils/
 ├── core/
 │   ├── config/      # Config loading, parameter mapping, built-in watchlist YAMLs
@@ -28,7 +30,10 @@ nanometa_live/
 │   ├── utils/       # Data loaders, sample detector, genome manager, alert engine
 │   ├── watchlist/   # Watchlist loader, manager (singleton), taxonomy matcher
 │   └── workflow/    # Backend, Nextflow, bundle, on-demand validator, readiness
+├── viewmodels/  # What Dash renders and the API serialises: verdict, run, alerts, readiness
+├── web/         # dist/ = the built React interface (git-ignored, shipped in the wheel)
 └── docs/        # Active docs at top; archive/ for historical
+frontend/        # React source (repository root); see frontend/README.md
 ```
 
 Loader package: import directly from the leaf module that owns the symbol
@@ -167,8 +172,10 @@ Concretely: any background callback that needs the watchlist MUST take
 `update_readiness_state` (`app/callbacks/readiness.py`) passes the snapshot into
 `ReadinessChecker.check_readiness(..., watchlist_entries=...)`; without it the
 worker's empty singleton makes every watchlist check report "not enabled". The
-snapshot carries `enabled` per entry (set in `hydrate_watchlist_entries_snapshot`)
-so the checks can filter to the active set.
+snapshot carries `enabled` per entry (set in `watchlist_entries_snapshot`,
+`core/watchlist/snapshot.py`, which the Store's callback
+`hydrate_watchlist_entries_snapshot` and the readiness service both call) so
+the checks can filter to the active set.
 
 **Update cadence and session writes.** A single global
 `dcc.Interval(id='update-interval')` drives all polling: 10 s while a
@@ -2425,19 +2432,25 @@ Linux-native path (Docker volume or `/root/.nextflow`); short-term workaround is
 
 Phase 1 of the React migration (`docs/decisions/0011-react-frontend-on-a-typed-api.md`,
 `0012-state-lives-on-the-server.md`) added a typed HTTP API beside the Dash
-app. It is read-only. Alerts and readiness endpoints come in Phase 2;
-state-changing endpoints with a token come in Phase 4. Reference:
-`docs/api-reference.md` ("HTTP API (v1)"); schema: `docs/api/openapi-v1.json`.
+app; Phase 2 (2026-11-27) added the alert and readiness endpoints and a
+read-only React preview at `/v2` (`0013-frontend-is-built-at-release.md`).
+The API is read-only; state-changing endpoints with a token come in Phase 4.
+Reference: `docs/api-reference.md` ("HTTP API (v1)"), schema
+`docs/api/openapi-v1.json`; frontend: `docs/developer-guide.md`.
 
-Layout: `nanometa_live/viewmodels/` (`run.py`, `verdict.py`, `samples.py`),
-`nanometa_live/api/` (`session.py`, `hub.py`, `events.py`, `app.py`,
-`models.py`, `server.py`, `server_choice.py`) and
-`nanometa_live/app/assets/sse_client.js`. The pydantic response models live
+Layout: `nanometa_live/viewmodels/` (`run.py`, `verdict.py`, `samples.py`,
+`alerts.py`, `readiness.py`), `nanometa_live/api/` (`session.py`, `hub.py`,
+`events.py`, `app.py`, `models.py`, `frontend.py`, `server.py`,
+`server_choice.py`), `nanometa_live/web/` (stdlib only: Dash imports it),
+`frontend/` and `nanometa_live/app/assets/sse_client.js`. The pydantic response models live
 in `api/models.py`, which only `api/` imports; `viewmodels/` holds plain
 functions and dataclasses, because the Dash app imports it and must still
 start on the old server where pydantic is absent.
-Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/verdict`,
-`/samples`, `/events`. The API changes only by addition within v1.
+Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
+`/verdict`, `/samples`, `/alerts`, `/alerts/{taxid}/samples`, `/events`.
+Phase 2 added the three routes, the fields `RunStatusResponse.header`,
+`VerdictView.tone`, `attribution_label` and `attribution_failed_note`, and
+the event `readiness.changed`. The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
   (`viewmodels/verdict.py`). The Dash banner callback and the hub (through
@@ -2461,8 +2474,9 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/verdict`,
   the spacing it is 2.0 s, 2.3 s and 7.2 s. Do not replace it with a fixed
   short interval. It also ticks at once when woken: `StateHub.wake()` is called when a
   backend start or stop begins and ends (`BackendManager.on_transition`) and
-  when the session's configuration version moves (`ActiveSession.on_change`),
-  both set by `api/server.py`; the backend does not import the hub. Never
+  when the session's configuration version moves (`ActiveSession.on_change`)
+  or the readiness result changes (`ReadinessService.on_change`), all set by
+  `api/server.py`; the backend does not import the hub. Never
   call `wake()` from a signal handler (`threading.Event.set` takes a lock).
   Per-tick parsing would multiply the cost the cache-scope
   invariants above exist to bound. Pinned in `tests/test_state_hub.py`.
@@ -2482,14 +2496,17 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/verdict`,
   and `compute_results_fingerprint`. No `background=True` callback may; the
   spawn-per-tick leak recorded under the round-3 invariants applies to it as
   to `update-interval`. Fence: `tests/test_readiness_spawn_gate.py`.
-- **One event stream per browser profile.** `sse_client.js` takes a Web Lock
-  named `nanometa-sse` in one tab and relays through a `BroadcastChannel` of
-  the same name to the others; it bumps `sse-tick` at most once per 250 ms.
-  Six open streams in one browser profile stall every other request to the
-  app (the HTTP/1.1 per-origin connection limit). Without Web Locks or
-  `BroadcastChannel` (Web Locks need a secure context, so a page at
-  `http://<LAN address>` lacks them) the client opens no stream and the
-  polling interval drives the page; pinned in `tests/test_sse_dash_bridge.py`.
+- **One event stream per browser profile, shared by Dash and React tabs.**
+  `sse_client.js` and `frontend/src/api/events.ts` take a Web Lock named
+  `nanometa-sse` in one tab and relay the bare event type through a
+  `BroadcastChannel` of the same name, so either can hold the stream for the
+  other (names, URL and type lists compared in `tests/test_frontend_contract.py`).
+  Six open streams in one profile stall every other request to the app
+  (HTTP/1.1 per-origin limit). Without Web Locks or `BroadcastChannel` (Web
+  Locks need a secure context; `http://<LAN address>` lacks them) neither
+  opens a stream: Dash polls on its interval, React every 10 s. Dash bumps
+  `sse-tick` at most once per 250 ms; React reopens a stream that ended for
+  good every 10 s, Dash does not. Pinned in `tests/test_sse_dash_bridge.py`.
 - **The event stream ends itself when the server is told to stop.** uvicorn
   waits for open responses before it shuts down, and an event stream never
   ends by itself: with a tab attached, Ctrl-C waited the whole
@@ -2530,6 +2547,80 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/verdict`,
 - **Run status is made JSON-safe, and a malformed typed field takes its
   default.** Datetimes become ISO-8601 strings, sets and tuples lists,
   non-finite floats null; the problem is logged once per process.
+- **Hub events reach each client in the order they were made** (2026-11-27):
+  `tick()` publishes inside the tick lock (two overlapping ticks delivered
+  ids 6 then 5). `hello` and `heartbeat` are stamped by the stream and may
+  interleave, so ids are for de-duplication only. `Event` refuses a type
+  outside `HUB_EVENT_TYPES`. Pinned in `TestEventsArriveInOrder`.
+- **The alert panel comes from what the verdict found, never a second
+  load** (`viewmodels/alerts.py`). The hub calls `gather_alert_panel` on the
+  `VerdictResult` it just computed (`dangerous` for the cards, `subthreshold`
+  too for the attribution's second look, as Dash takes it), so a tick loads
+  the aggregate once and `/alerts` and `/verdict` of one epoch agree. Dash
+  renders the same `AlertPanel` (`build_alert_panel`, `render_alert_panel`).
+  A failed build is data (`panel.error`, HTTP 200; RESULTS UNREADABLE gives
+  no cards and the subtitle as `error`), retried each tick and logged once
+  per message. An empty panel without an error says nothing about why (it is
+  empty under NOT SCREENED, INSUFFICIENT READS, PIPELINE ERROR and RESULTS
+  UNAVAILABLE too), so React renders nothing for it, as Dash hides it.
+- **Words are decided once in Python and sent as data.** Which count a label
+  names is a decision: Dash had replaced the readiness pill's "17/25 checks"
+  with "N blocking" because operators read it as seventeen failures. One
+  Python definition serves the Dash component and the API for the header
+  status (`header_status`), verdict tone (`VERDICT_TONE`; only ALL_CLEAR is
+  `ok`), readiness badge (`readiness_badge`), validation badge label and detail
+  (`validation_badge_text`), read-support label (`read_support_label`,
+  `READ_SUPPORT_TOOLTIP`), "Triggered by:" (`ATTRIBUTION_LABEL`), the
+  failed-attribution sentence (`ATTRIBUTION_FAILED_NOTE`) and sample display
+  names (`display_sample_name`); only words for a boolean (sample marks) are
+  composed in the browser. Fence: `test_no_state_literal_in_component_code`
+  (`tests/test_frontend_contract.py`) refuses a verdict-state or run-state
+  literal in `frontend/src/` outside `test/`, `catalogue/`, `*.test.ts(x)`
+  and `schema.d.ts`; colour and icon follow `tone`, `color` and `level`.
+- **Correction found while porting (commit `a5c9787`):** Dash never passed a
+  confidence to `HighRiskPathogenAlert` (default "HIGH"), so a high-tier hit
+  with 12 reads read "high read support". The high tier now gets it as the
+  critical tier does: 12 reads "low", 50 "moderate", 500 "high".
+- **Readiness is one service per process; the hub never runs a check**
+  (`viewmodels/readiness.py`). Dash and the API session `submit`; Dash's
+  publisher and the hub read `latest()`; `on_change` wakes the hub. The
+  "Check Everything" worker's result is adopted under the fingerprint the
+  worker itself wrote (`readiness-probe-stamp`): under the tab's current one,
+  a check of A finishing after an Apply of B stood in for B, Start gate
+  included, for up to 60 s. `adopt` refuses an older state, one for other
+  inputs while the held one is current, and one without the Store schema
+  (else a 500 on `/run/readiness`). Pinned in `tests/test_readiness_service.py`.
+- **`/v2` never answers 500 and always carries the CSP** (`api/frontend.py`;
+  `tests/test_frontend_serving.py`). Registered before Dash is mounted at
+  "/"; served only when the path resolves to a regular file in the build,
+  with every filesystem call in one `try` (an over-long name was a 500
+  without CSP). The immutable cache is for `assets/` only: a cached
+  `index.html` would point at deleted assets after an upgrade. No build:
+  404 naming `BUILD_COMMAND`. `/docs` and `/redoc` are off (CDN scripts).
+  Dash shows its `/v2` link only when the server `resolve_server` chose
+  serves it (`new_interface_link_for`).
+- **The React client holds no state.** Data lives in the TanStack Query
+  cache; events only invalidate (`INVALIDATES`). `live` while events arrive;
+  without a stream (polling mode, or 35 s of silence, e.g. a Dash holder whose
+  stream died) it probes `/api/v1/health` every 10 s: `polling` on an answer
+  (refetch all), `lost` without. The sample is the URL parameter `sample`,
+  kept as literal text by the router's own `parseSearch`/`stringifySearch`
+  (the default turned `12` or `true` into a number or boolean). Every data
+  component has loading, empty, stale and error states (`StateFrame`); a
+  stale verdict keeps its tone behind a "Not current" mark. Red is reserved
+  for ACTION REQUIRED and watched organisms, green for ALL CLEAR. `/v2/catalogue`
+  shows fixture data, each entry on its own query client, marked "Examples
+  only" on screen and on paper.
+- **Tests.** `scripts/dump_api_fixtures.py` writes each state's response
+  through the real models; `tests/test_api_fixtures.py` fails while the
+  committed `tests/fixtures/api/` differ (add a fixture as a case in the
+  script, rerun, commit; `index.json` feeds the catalogue). `tests/e2e/`
+  runs `/v2` in Chromium against `build_asgi_app`; it skips unless
+  `NANOMETA_E2E=1`, which makes anything missing an error (`tests/e2e_gate.py`).
+  CI adds `frontend` and `e2e` jobs (the latter fails on any skip), and the
+  release builds the frontend and runs `tests/test_wheel_ships_assets.py`
+  with `NANOMETA_REQUIRE_FRONTEND=1` on the wheel and sdist it uploads.
+  Their first GitHub run is owed (`tests/test_ci_workflows.py` pins them).
 
 Known limits of Phase 1:
 
@@ -2554,6 +2645,23 @@ Known limits of Phase 1:
   disk reached a tab that did not hold the stream 7.3 s later (Dash's idle
   polling interval is 60 s there). These are measurements on that machine,
   not guarantees.
+
+Known limits of Phase 2 (2026-11-27):
+
+- React covers the shell and the Dashboard's verdict banner, alert panel and
+  sample list; the rest of that tab is Dash only (the page links there), and
+  acknowledge, dismiss and Export are Phase 4.
+- The header dot keeps red and green reserved: running is blue, an error or
+  a stop amber, unlike Dash; the word beside it carries the difference.
+- No "preliminary N of M" mark in the React sample selector (`/samples` has
+  no batch-progress field), and no counterpart of Dash's fallback line
+  "Triggered by: names (N of M samples)".
+- `hello` refetches every query, so a first load reads a route up to twice
+  (5 to 10 requests measured); the e2e budget is two per route.
+- The readiness probes start with the server: with no browser open, `docker
+  info` and `nextflow -version` run every 60 s (before, only after a tab).
+- The catalogue imports the fixture loader from `frontend/src/test/`.
+- `POST`/`PUT`/`OPTIONS` on `/v2` reach the Dash mount without the CSP.
 
 ## Testing
 
@@ -2597,7 +2705,9 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-4650 tests as of 2026-09-05 (120 skipped by default; measured coverage ~77%).
+5857 tests passed on 2026-11-27 (142 skipped by default; coverage was
+~77% when last measured, 2026-09-05). The frontend's own suite is
+`npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.
 `pytest.ini` enforces a
 `fail_under = 76` floor on coverage runs only (the default `pytest` dev loop
 does not load coverage); the floor ratchets up as coverage rises — keep it ~1
@@ -2651,7 +2761,8 @@ Kraken2 DB: /Users/andreassjodin/Desktop/ONT/demodata_ONT/database/kraken2.gtdb_
 | `docs/OPERATOR_GUIDE.md` | Field deployment |
 | `docs/configuration.md` | All config options |
 | `docs/developer-guide.md` | Architecture details |
-| `docs/api-reference.md` | Parser and loader APIs |
+| `docs/api-reference.md` | Parser and loader APIs; HTTP API (v1) |
+| `frontend/README.md` | React preview: commands and rules |
 | `docs/MIGRATION_GUIDE_V2.md` | v1 to v2 migration |
 | `docs/archive/` | Audits, plans, migration notes (not maintained) |
 | `docs/decisions/` | Decision records; fence in tests/test_decision_records.py |

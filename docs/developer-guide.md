@@ -8,6 +8,9 @@ see [`CLAUDE.md`](../CLAUDE.md).
 ## Technology stack
 
 - **Frontend**: Dash 4.x, Plotly 6.x, Dash Bootstrap Components, dash-ag-grid
+- **Web interface (preview, `/v2`)**: React 19, TypeScript, Vite, Mantine,
+  TanStack Router and Query, served by FastAPI beside Dash (see
+  "Frontend (React, preview)" below)
 - **Data processing**: pandas, NumPy
 - **Backend**: nanometanf (Nextflow pipeline)
 - **Configuration**: YAML files
@@ -234,6 +237,172 @@ Then add the re-export in `data_loaders.py`:
 ```python
 from nanometa_live.core.utils.my_loaders import load_my_data  # noqa: F401
 ```
+
+## Frontend (React, preview)
+
+A second interface is being built in React beside the Dash app
+(decision records 0011 to 0013 in `docs/decisions/`). It is served at `/v2`
+by the same server, reads the HTTP API under `/api/v1` (see
+`docs/api-reference.md`, "HTTP API (v1)") and is read-only. As of
+2026-11-27 it covers the application shell (run state, verdict strip,
+readiness, sample selector) and part of the Dashboard tab (verdict banner,
+alert panel, sample list), plus a component catalogue at `/v2/catalogue`.
+The Dash interface at `/` remains the one to operate from.
+
+### Layout
+
+```
+frontend/
+|-- package.json, package-lock.json   # npm only; the lock file is committed
+|-- vite.config.ts                    # base /v2/, build into ../nanometa_live/web/dist
+|-- .nvmrc                            # the Node version CI uses
+|-- scripts/                          # check-api, bundle-size check, TypeScript 6 shim for gen:api
+`-- src/
+    |-- api/          # typed client, query keys and hooks, shared event stream, connection state
+    |   `-- schema.d.ts   # generated from docs/api/openapi-v1.json; never edited by hand
+    |-- shell/        # top bar: run state, header status, verdict strip, readiness, sample selector
+    |-- dashboard/    # Dashboard page: verdict banner, alert panel and cards, sample list
+    |-- components/   # StateFrame / QueryFrame (loading, empty, stale, error), Count, marks
+    |-- theme/        # design tokens (one file for both themes), tone -> colour and icon
+    |-- catalogue/    # /v2/catalogue: every component in every state, from fixtures
+    `-- test/         # vitest setup, render helpers, stream fakes, fixture loader
+```
+
+The build output, `nanometa_live/web/dist/`, is git-ignored and ships in the
+wheel and the sdist (`pyproject.toml` package data, `MANIFEST.in`).
+`nanometa_live/web/__init__.py` (`dist_dir`, `frontend_built`,
+`BUILD_COMMAND`) imports only the standard library, because the Dash app
+imports it.
+
+### Commands
+
+Run them in `frontend/` (or with `npm --prefix frontend ...`). Node is the
+version in `frontend/.nvmrc`. Install with lifecycle scripts disabled:
+
+```bash
+npm ci --ignore-scripts
+npm run dev          # Vite dev server; open http://localhost:5173/v2/
+npm run typecheck    # tsc -b, strict
+npm run lint         # oxlint
+npm test             # vitest (jsdom)
+npm run build        # writes ../nanometa_live/web/dist
+npm run size         # initial gzip budget: JavaScript 250 kB, CSS 60 kB
+npm run gen:api      # regenerate src/api/schema.d.ts from docs/api/openapi-v1.json
+npm run check:api    # fail when schema.d.ts differs from the committed schema
+```
+
+`npm run dev` proxies `/api` to `http://127.0.0.1:8050`, so run the Python
+app on port 8050 with the default server, for example
+`python -m nanometa_live.app --main_dir /path/to/results --port 8050`. Not
+with `--debug` or `NANOMETA_SERVER=werkzeug`: those run the Werkzeug server,
+which serves no API. typecheck, lint and test pass before every commit that
+touches `frontend/`; CI runs all of the above except `dev` (`tests.yml`, job
+`frontend`).
+
+### Components render; Python decides
+
+A component shows text and chooses colour and icon; it does not decide what
+a state is or how it is worded. Verdict titles, subtitles, attribution
+phrases, header details, readiness labels, validation badge words and
+read-support labels come from the API and are rendered verbatim and
+completely (no truncation; the one-line verdict strip may ellipsise and
+then carries the full text in `title`). Colour follows the `tone`, `color`
+and `level` fields. `tests/test_frontend_contract.py` fails when a file
+under `frontend/src/` outside `test/`, `catalogue/`, `*.test.ts(x)` and
+`schema.d.ts` contains a verdict-state or run-state literal.
+
+Worked example from Phase 2. The plan specified a readiness badge reading
+"passed/total checks". The Dash pill had replaced that form with
+"N blocking" and "N warnings", because operators had read "17/25 checks" as
+seventeen failures. Which count to name is a decision, so it was moved into
+Python: `readiness_badge` (`viewmodels/readiness.py`) returns `label`,
+`level` and `note`; the Dash pill renders from it, `/run/readiness` sends it
+as `badge`, and the React `ReadinessBadge` shows `label` as sent and picks
+its colour and icon from `level`. A browser copy of the older rule would
+have brought the misreading back on the new screen only.
+
+Other rules the code relies on:
+
+- The browser holds no authoritative state. Server data lives in the
+  TanStack Query cache; an event only marks queries stale (`INVALIDATES` in
+  `src/api/events.ts`); the selected sample is the URL parameter `sample`,
+  carried as literal text.
+- One event stream per browser profile, shared with Dash tabs through the
+  Web Lock and `BroadcastChannel` named `nanometa-sse`. The page reports
+  `live`, `polling` or `lost` (`src/api/connection.ts`) and, without a
+  stream, probes `GET /api/v1/health` every 10 s.
+- Red only for ACTION REQUIRED and watched organisms, amber for not
+  measured or caution, green only for an earned ALL CLEAR; every state has
+  an icon and a word as well as a colour.
+- Every data component has a loading, empty, stale and error state
+  (`StateFrame`, `QueryFrame`); "no data yet" and "measured, nothing found"
+  never share wording.
+- No request leaves the origin: fonts and icons are bundled, and `/v2` is
+  served with `Content-Security-Policy: default-src 'self'; ...`.
+
+### How a new field reaches the screen
+
+1. Add the field to the view model in `nanometa_live/viewmodels/` (a plain
+   dataclass or function; no pydantic there) and to the response model in
+   `nanometa_live/api/models.py`. Additions only: v1 never removes or
+   renames a field.
+2. `python scripts/dump_openapi.py` rewrites `docs/api/openapi-v1.json`
+   (`tests/test_api_openapi_snapshot.py` fails until it is run).
+3. `npm --prefix frontend run gen:api` rewrites `src/api/schema.d.ts`
+   (`npm run check:api` in CI fails until it is run).
+4. `python scripts/dump_api_fixtures.py` rewrites `tests/fixtures/api/`
+   (`tests/test_api_fixtures.py` fails until it is run). Review the
+   difference and commit the files with the change.
+5. Render the field in the component, with a vitest test that loads a
+   fixture (`fixture('alerts', 'one_critical')` from `src/test/fixtures.ts`).
+6. The catalogue shows every fixture in `tests/fixtures/api/index.json`;
+   add an entry in `src/catalogue/entries.tsx` only for a state that no
+   fixture produces.
+
+### Adding a fixture
+
+Each fixture is one JSON response body built by
+`scripts/dump_api_fixtures.py` through the real view models and response
+models; the functions that read a results tree are given constructed
+inputs, and no state wording is written in the script. To add one, add a
+case to the builder of its group (`verdict_cases`, `alert_fixtures`,
+`run_status_fixtures`, `sample_fixtures` or `readiness_fixtures`), run
+`python scripts/dump_api_fixtures.py` and commit the new file together with
+the rewritten `index.json`. `python scripts/dump_api_fixtures.py --check`
+exits 1 while the committed files differ. Name a fixture that a frontend
+test or the catalogue depends on in `test_the_required_fixture_names_exist`
+(`tests/test_api_fixtures.py`).
+
+### Browser tests
+
+`tests/e2e/` drives `/v2` in headless Chromium against a real server
+(`build_asgi_app` under uvicorn on a free port, a mock backend, a generated
+results tree): verdict, latency from disk to screen, shared stream, lost
+connection, deep links, no external request, no content-security-policy
+violation, bundled fonts, axe accessibility checks, keyboard reach, and the
+DOM, payload and request budgets at 96 barcodes. They need the build, the
+`e2e` extra, Chromium and `frontend/node_modules/axe-core`:
+
+```bash
+pip install -e ".[dev,e2e]"
+python -m playwright install chromium
+npm --prefix frontend ci --ignore-scripts && npm --prefix frontend run build
+NANOMETA_E2E=1 pytest tests/e2e -o addopts=""
+```
+
+Without `NANOMETA_E2E=1` they skip. With it set they must run: a missing
+Playwright, build, Chromium or axe-core is an error naming the remedy
+(`tests/e2e_gate.py`), and the CI job `e2e` fails when any test was skipped.
+
+### For Python-only contributors
+
+Nothing in the Python workflow needs Node. Without a build the default
+`pytest` run passes (the browser tests skip, and the wheel's frontend
+checks skip unless `NANOMETA_REQUIRE_FRONTEND=1`), the Dash header shows no
+link to `/v2`, `/v2` answers 404 with a page naming the build command, and
+`nanometa-prepare doctor` reports the missing build as information. A change
+to a response model needs steps 2 and 4 above in Python; step 3 needs Node,
+and the `frontend` CI job reports it when it was left out.
 
 ## Testing
 

@@ -43,3 +43,17 @@ single implementation. Phase 1 adds the tests below to this list.
 - `tests/test_viewmodels_verdict.py`
 - `tests/test_state_hub.py`
 - `tests/test_api_openapi_snapshot.py`
+
+Phase 2 adds:
+
+- `tests/test_api_fixtures.py`: the committed response fixtures, which the
+  frontend's tests and catalogue are built from, equal what the Python view
+  and response models produce now.
+- `tests/test_frontend_contract.py`: no verdict-state or run-state literal in
+  frontend component code, and the event types and stream names of the two
+  browser clients agree with the hub's.
+- `tests/test_viewmodels_alerts.py` and `tests/test_api_alerts.py`: the
+  alert panel is built from the hits the verdict decided on, as data, for
+  Dash and the API alike.
+- `tests/test_readiness_badge.py` and `tests/test_api_readiness.py`: the
+  readiness badge's label is decided in Python and sent as data.

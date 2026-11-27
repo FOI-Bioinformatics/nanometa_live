@@ -38,3 +38,9 @@ retires. Phase 1 adds the tests below to this list.
 - `tests/test_viewmodels_verdict.py`
 - `tests/test_state_hub.py`
 - `tests/test_api_openapi_snapshot.py`
+
+Phase 2 adds:
+
+- `tests/test_readiness_service.py`: one readiness service per process holds
+  the result that Dash and the API read; the hub never runs a check; a
+  worker's result is adopted only under the fingerprint it checked.

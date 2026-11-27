@@ -1,19 +1,55 @@
-# Nanometa Live web interface
+# Nanometa Live web interface (preview)
 
-React interface served at `/v2/` beside the Dash app. It reads the typed API
-under `/api/v1`; it holds no authoritative state.
+A React interface served at `/v2` beside the Dash app, by the same server.
+It reads the read-only HTTP API under `/api/v1` and holds no state of its
+own. As of 2026-11-27 it covers the application shell and part of the
+Dashboard (verdict banner, alert panel, sample list), plus a component
+catalogue at `/v2/catalogue`. The Dash interface at `/` remains the one to
+operate from.
+
+## Commands
+
+Node is the version in `.nvmrc`. Install without lifecycle scripts:
 
 ```
 npm ci --ignore-scripts
-npm run dev        # Vite dev server, proxies /api to 127.0.0.1:8050
-npm run build      # writes ../nanometa_live/web/dist (ignored by git)
-npm run typecheck && npm run lint && npm test
+npm run dev        # Vite dev server at http://localhost:5173/v2/; proxies /api to 127.0.0.1:8050
+npm run typecheck  # tsc -b, strict
+npm run lint       # oxlint
+npm test           # vitest
+npm run build      # writes ../nanometa_live/web/dist
 npm run size       # initial gzip budget: JavaScript 250 kB, CSS 60 kB
-npm run gen:api    # regenerate src/api/schema.d.ts from docs/api/openapi-v1.json
-npm run check:api  # fail when schema.d.ts differs from the committed OpenAPI file
+npm run gen:api    # regenerate src/api/schema.d.ts from ../docs/api/openapi-v1.json
+npm run check:api  # fail when schema.d.ts differs from the committed schema
 ```
 
-openapi-typescript needs the TypeScript 5 compiler API, which TypeScript 7 lacks.
-`package.json` overrides its peer to the installed TypeScript so `npm ci` resolves,
-and `scripts/ts-compat-hooks.mjs` redirects its one `typescript` import to
-`@typescript/typescript6` (see the comment there for scope and removal).
+For `npm run dev`, run the Python app on port 8050 with the default server
+(not `--debug`, which serves no API).
+
+## Where the build goes
+
+`npm run build` writes `nanometa_live/web/dist/`, which git ignores. The
+release job builds it before the wheel and the sdist, and both ship it, so
+an installed package needs no Node. Without a build, `/v2` answers 404 with
+the build command and the Dash interface is unaffected.
+
+## Rules
+
+- Components render what Python sends and decide nothing: no verdict-state
+  or run-state literal outside `test/`, `catalogue/` and test files
+  (`tests/test_frontend_contract.py`).
+- Server data lives in the TanStack Query cache; events only mark queries
+  stale; the selected sample is the URL parameter `sample`.
+- One event stream per browser profile, shared with Dash tabs (Web Lock and
+  `BroadcastChannel` named `nanometa-sse`).
+- Red only for ACTION REQUIRED and watched organisms, green only for an
+  earned ALL CLEAR; every data component has loading, empty, stale and
+  error states.
+- No request leaves the origin: fonts and icons are bundled.
+
+openapi-typescript needs the TypeScript 5/6 compiler API, which TypeScript 7
+lacks: `package.json` overrides its peer to the installed TypeScript, and
+`scripts/ts-compat-hooks.mjs` redirects its one `typescript` import to
+`@typescript/typescript6`.
+
+More: `docs/developer-guide.md`, section "Frontend (React, preview)".

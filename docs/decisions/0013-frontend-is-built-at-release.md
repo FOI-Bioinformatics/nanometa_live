@@ -29,4 +29,19 @@ change, because the interface ships inside the Python package.
 ## Evidence
 
 `tests/test_wheel_ships_assets.py` inspects a built wheel for the Dash
-assets; Phase 2 extends it to the frontend build.
+assets and, in `TestFrontendBuild` and `TestWheelHoldsExactlyTheCurrentBuild`,
+for the frontend build: both package-data globs are listed, the sdist
+manifest includes the build, and with `NANOMETA_REQUIRE_FRONTEND=1` the
+wheel holds exactly the files of the current build, the sdist holds every
+one of them, and no check may skip. Phase 2 adds the tests below to this list.
+
+- `tests/test_frontend_serving.py`: `/v2` serves only files inside the
+  build, every response carries the content security policy, the long
+  cache applies only under `assets/`, and a missing build answers 404
+  naming the build command.
+- `tests/test_server_composition.py`: the Dash header links to `/v2` only
+  when the server that runs serves it and the build is present.
+- `tests/test_ci_workflows.py`: the release job builds the frontend from a
+  clean build directory before the wheel and checks the wheel and the sdist
+  it uploads; the default test job needs no Node; installs never run
+  package scripts.

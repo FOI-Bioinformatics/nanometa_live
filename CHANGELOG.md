@@ -7,7 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 Fixes from the feedback on the October 2026 Barcelona exercise (run on
-v0.18.0).
+v0.18.0), the typed HTTP API, and a first read-only preview of a new
+interface at `/v2`.
 
 ### Fixed
 
@@ -65,8 +66,37 @@ v0.18.0).
   unclassified) differs by more than 1% (and 10 reads),
   say that the two describe different sets of reads
   (`qc_tab_helpers.read_set_note`).
+- **A high-risk alert card states the read support of its own reads.** The
+  Dash card was never given a read-support level and fell back to "high",
+  so a high-risk hit with 12 reads read "12 DNA matches | 0.50% of sample |
+  high read support". High-risk cards now take the level from their reads
+  as critical cards do: 12 reads read "low read support", 50 "moderate",
+  500 "high". Found while the card was ported to the new interface.
 
 ### Added
+
+- **A preview of a new interface at `/v2`** (React, read-only), served by
+  the same server when the package was built with its frontend; the Dash
+  header links to it only then. It shows the run state, header status,
+  verdict strip, readiness and sample selector, and on its Dashboard the
+  verdict banner with attribution, the pathogen alert panel and the sample
+  list, all as the Python side words them. It makes no request outside the
+  server and sends a content security policy that forbids one. It does not
+  replace the Dash interface, which covers everything else. The release
+  builds the frontend into the wheel and the sdist, so an installed package
+  needs no Node; without a build `/v2` names the command that makes one and
+  `nanometa-prepare doctor` reports it.
+- **HTTP API additions** (read-only, under `/api/v1`): `GET /alerts`, the
+  pathogen alert panel built from the same matching as the verdict;
+  `GET /alerts/{taxid}/samples`, every sample row of one card;
+  `GET /run/readiness`, the readiness checklist with the Start gate's
+  answer and the header badge's label; the header status line on
+  `/run/status` and the verdict's tone and attribution wording on
+  `/verdict`; the event `readiness.changed`. The schema is at
+  `/api/v1/openapi.json` (`docs/api-reference.md`).
+- The typed HTTP API, the state hub and the event stream of the previous
+  phase (decision records 0011 and 0012 in `docs/decisions/`) are also
+  unreleased and ship with this release.
 
 - `scripts/field_run_triage.py RESULTS_DIR [--json]`: every per-sample read
   count the GUI could show (Kraken2, SeqKit merged and per batch, chopper's
@@ -74,6 +104,14 @@ v0.18.0).
   different reads, and the run's outcome, failed tasks, lost-input markers
   and the pipeline's file-size read estimate. For reading a results folder
   brought back from the field.
+
+### Changed
+
+- **The readiness checklist is computed by one service in the app
+  process**, which the dashboard and the API both read; the state hub never
+  runs a check. Under the default server its probes start with the server,
+  so `docker info` and `nextflow -version` run once a minute from start-up,
+  not only after a first browser tab has opened.
 
 ## [0.20.0] - 2026-11-24
 
