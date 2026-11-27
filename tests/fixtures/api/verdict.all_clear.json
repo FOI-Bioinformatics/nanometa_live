@@ -1,0 +1,15 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "verdict": {
+    "attribution": [],
+    "attribution_failed": false,
+    "attribution_note": null,
+    "state": "ALL_CLEAR",
+    "subtitle": "0 of 5 watched pathogens above alert threshold across 34,096 reads",
+    "title": "ALL CLEAR",
+    "tone": "ok",
+    "total_sample_count": null,
+    "triggering_pathogens": []
+  }
+}

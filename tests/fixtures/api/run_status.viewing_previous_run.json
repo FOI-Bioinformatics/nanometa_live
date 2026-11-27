@@ -1,0 +1,22 @@
+{
+  "epoch": 7,
+  "header": {
+    "color": "blue",
+    "details": "Completed at 09:12 (ran 1 h 12 min). Results shown are from that run; Start Analysis begins a new one.",
+    "text": "LAST RUN"
+  },
+  "run": {
+    "color": "info",
+    "from_previous_run": true,
+    "previous_duration_s": 4320.0,
+    "run_state": "COMPLETE"
+  },
+  "status": {
+    "completed": false,
+    "errors": [],
+    "pipeline_status": "stopped",
+    "running": false,
+    "stop_reason": null,
+    "stopped_run": false
+  }
+}

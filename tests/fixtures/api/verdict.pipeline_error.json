@@ -1,0 +1,15 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "verdict": {
+    "attribution": [],
+    "attribution_failed": false,
+    "attribution_note": null,
+    "state": "PIPELINE_ERROR",
+    "subtitle": "The run produced no results. KRAKEN2_KRAKEN2 (barcode03) failed with exit status 137",
+    "title": "PIPELINE ERROR",
+    "tone": "caution",
+    "total_sample_count": null,
+    "triggering_pathogens": []
+  }
+}

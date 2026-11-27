@@ -1,0 +1,24 @@
+{
+  "epoch": 7,
+  "header": {
+    "color": "orange",
+    "details": "Run stopped (operator), at 09:30:12, 14 files processed",
+    "text": "Stopped"
+  },
+  "run": {
+    "color": "warning",
+    "from_previous_run": false,
+    "previous_duration_s": null,
+    "run_state": "STOPPED"
+  },
+  "status": {
+    "completed": false,
+    "ended_at": "2026-11-27T09:30:12",
+    "errors": [],
+    "files_processed": 14,
+    "pipeline_status": "stopped",
+    "running": false,
+    "stop_reason": "operator",
+    "stopped_run": true
+  }
+}

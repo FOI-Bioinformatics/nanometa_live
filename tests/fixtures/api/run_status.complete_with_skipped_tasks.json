@@ -1,0 +1,28 @@
+{
+  "epoch": 7,
+  "header": {
+    "color": "blue",
+    "details": "Pipeline finished successfully -- 2 tasks failed (skipped): CHOPPER (barcode06_chunk3.fastq.gz), CHOPPER (barcode09_chunk1.fastq.gz)",
+    "text": "Complete"
+  },
+  "run": {
+    "color": "info",
+    "from_previous_run": false,
+    "previous_duration_s": null,
+    "run_state": "COMPLETE"
+  },
+  "status": {
+    "completed": true,
+    "errors": [],
+    "failed_tasks": [
+      "CHOPPER (barcode06_chunk3.fastq.gz)",
+      "CHOPPER (barcode09_chunk1.fastq.gz)"
+    ],
+    "files_processed": 24,
+    "pipeline_status": "completed",
+    "processes_failed": 2,
+    "running": false,
+    "stop_reason": null,
+    "stopped_run": false
+  }
+}

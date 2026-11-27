@@ -1,0 +1,24 @@
+{
+  "epoch": 7,
+  "header": {
+    "color": "red",
+    "details": "KRAKEN2_KRAKEN2 (barcode03) failed with exit status 137",
+    "text": "ERROR"
+  },
+  "run": {
+    "color": "danger",
+    "from_previous_run": false,
+    "previous_duration_s": null,
+    "run_state": "ERROR"
+  },
+  "status": {
+    "completed": false,
+    "errors": [
+      "KRAKEN2_KRAKEN2 (barcode03) failed with exit status 137"
+    ],
+    "pipeline_status": "error",
+    "running": false,
+    "stop_reason": null,
+    "stopped_run": false
+  }
+}

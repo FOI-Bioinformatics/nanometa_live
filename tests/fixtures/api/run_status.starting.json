@@ -1,0 +1,31 @@
+{
+  "epoch": 7,
+  "header": {
+    "color": "green",
+    "details": "Files processed: 0 / 0",
+    "text": "RUNNING"
+  },
+  "run": {
+    "color": "success",
+    "from_previous_run": false,
+    "previous_duration_s": null,
+    "run_state": "ACTIVE"
+  },
+  "status": {
+    "completed": false,
+    "completion_note": null,
+    "ended_at": null,
+    "errors": [],
+    "failed_tasks": [],
+    "files_processed": 0,
+    "files_waiting": 0,
+    "pipeline_status": "starting",
+    "processes_failed": 0,
+    "running": true,
+    "start_time": "2026-11-27T09:00:00",
+    "starting": true,
+    "stop_reason": null,
+    "stopped_run": false,
+    "unprocessed_input_files": null
+  }
+}

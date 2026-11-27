@@ -1,0 +1,49 @@
+{
+  "epoch": 7,
+  "panel": {
+    "cards": [
+      {
+        "abundance_pct": 15.84,
+        "ambiguous_with": [],
+        "attribution_taxid": 100001,
+        "common_name": "Tularemia",
+        "confidence": "HIGH",
+        "name": "Francisella tularensis",
+        "reads": 5400,
+        "recommendation": "Contact your safety officer immediately",
+        "sample_count": 2,
+        "samples": [
+          {
+            "abundance": 32.5,
+            "is_negative_control": false,
+            "reads": 3900,
+            "sample": "barcode03"
+          },
+          {
+            "abundance": 12.5,
+            "is_negative_control": false,
+            "reads": 1500,
+            "sample": "barcode07"
+          }
+        ],
+        "taxid": 100001,
+        "tier": "critical",
+        "validation": {
+          "identity": 0.0,
+          "method": "",
+          "n_samples": 2,
+          "n_validated": 0,
+          "status": "pending"
+        }
+      }
+    ],
+    "critical_count": 1,
+    "error": null,
+    "high_count": 0,
+    "overflow_count": 0,
+    "overflow_names": [],
+    "total": 1,
+    "watched_count": 0
+  },
+  "results_dir": "/results/demo"
+}

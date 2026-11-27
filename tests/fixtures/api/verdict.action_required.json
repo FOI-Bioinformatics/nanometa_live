@@ -1,0 +1,32 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "verdict": {
+    "attribution": [
+      {
+        "below_threshold_samples": [],
+        "negative_control_fraction": null,
+        "negative_control_reads": 0,
+        "negative_control_samples": [],
+        "pathogen": "Francisella tularensis",
+        "phrase": "Francisella tularensis (barcode03, barcode07)",
+        "resolved": true,
+        "samples": [
+          "barcode03",
+          "barcode07"
+        ],
+        "top_reads": 3900
+      }
+    ],
+    "attribution_failed": false,
+    "attribution_note": null,
+    "state": "ACTION_REQUIRED",
+    "subtitle": "1 of 5 watched pathogens above alert threshold",
+    "title": "ACTION REQUIRED",
+    "tone": "danger",
+    "total_sample_count": 3,
+    "triggering_pathogens": [
+      "Francisella tularensis"
+    ]
+  }
+}

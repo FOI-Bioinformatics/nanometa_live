@@ -1,0 +1,18 @@
+{
+  "blocks_start": [
+    "Readiness has not been checked yet. Open Watchlist & Preparation and click Check Everything, then start."
+  ],
+  "checked": false,
+  "checks": [],
+  "computed_at": null,
+  "epoch": 7,
+  "error": null,
+  "ready": false,
+  "summary": {
+    "critical_failures": 0,
+    "failed": 0,
+    "passed": 0,
+    "total": 0,
+    "warnings": 0
+  }
+}

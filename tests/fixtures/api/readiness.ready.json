@@ -1,0 +1,41 @@
+{
+  "blocks_start": [],
+  "checked": true,
+  "checks": [
+    {
+      "message": "Valid database at kraken2_demo",
+      "name": "Kraken2 Database",
+      "passed": true,
+      "severity": "critical"
+    },
+    {
+      "message": "Database fits in memory (database 4.0 GB, memory 16 GB, 25%)",
+      "name": "Database Memory",
+      "passed": true,
+      "severity": "warning"
+    },
+    {
+      "message": "Found 1 FASTQ file(s) in fastq_pass",
+      "name": "Input Directory",
+      "passed": true,
+      "severity": "warning"
+    },
+    {
+      "message": "Output directory exists: results_demo",
+      "name": "Output Directory",
+      "passed": true,
+      "severity": "warning"
+    }
+  ],
+  "computed_at": 1790000000.0,
+  "epoch": 7,
+  "error": null,
+  "ready": true,
+  "summary": {
+    "critical_failures": 0,
+    "failed": 0,
+    "passed": 4,
+    "total": 4,
+    "warnings": 0
+  }
+}

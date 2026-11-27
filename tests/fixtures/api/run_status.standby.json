@@ -1,0 +1,22 @@
+{
+  "epoch": 7,
+  "header": {
+    "color": "gray",
+    "details": "Click 'Start Analysis' to begin processing",
+    "text": "STANDBY"
+  },
+  "run": {
+    "color": "secondary",
+    "from_previous_run": false,
+    "previous_duration_s": null,
+    "run_state": "STANDBY"
+  },
+  "status": {
+    "completed": false,
+    "errors": [],
+    "pipeline_status": "stopped",
+    "running": false,
+    "stop_reason": null,
+    "stopped_run": false
+  }
+}

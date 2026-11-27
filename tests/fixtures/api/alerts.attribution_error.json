@@ -1,0 +1,62 @@
+{
+  "epoch": 7,
+  "panel": {
+    "cards": [
+      {
+        "abundance_pct": 15.84,
+        "ambiguous_with": [],
+        "attribution_taxid": null,
+        "common_name": "Tularemia",
+        "confidence": "HIGH",
+        "name": "Francisella tularensis",
+        "reads": 5400,
+        "recommendation": "Contact your safety officer immediately",
+        "sample_count": 0,
+        "samples": [],
+        "taxid": 100001,
+        "tier": "critical",
+        "validation": null
+      },
+      {
+        "abundance_pct": 2.35,
+        "ambiguous_with": [
+          "Burkholderia pseudomallei"
+        ],
+        "attribution_taxid": null,
+        "common_name": "Glanders",
+        "confidence": null,
+        "name": "Burkholderia mallei",
+        "reads": 800,
+        "recommendation": "Follow your safety protocols",
+        "sample_count": 0,
+        "samples": [],
+        "taxid": 100002,
+        "tier": "high",
+        "validation": null
+      },
+      {
+        "abundance_pct": 0.91,
+        "ambiguous_with": [],
+        "attribution_taxid": null,
+        "common_name": "E. coli",
+        "confidence": null,
+        "name": "Escherichia coli",
+        "reads": 310,
+        "recommendation": null,
+        "sample_count": 0,
+        "samples": [],
+        "taxid": 100003,
+        "tier": "watched",
+        "validation": null
+      }
+    ],
+    "critical_count": 1,
+    "error": "Sample attribution unavailable: OSError: per-sample reports are not readable",
+    "high_count": 1,
+    "overflow_count": 0,
+    "overflow_names": [],
+    "total": 3,
+    "watched_count": 1
+  },
+  "results_dir": "/results/demo"
+}

@@ -1,0 +1,15 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "verdict": {
+    "attribution": [],
+    "attribution_failed": false,
+    "attribution_note": null,
+    "state": "NOT_SCREENED",
+    "subtitle": "No watchlist active - results are not screened for pathogens",
+    "title": "NOT SCREENED",
+    "tone": "caution",
+    "total_sample_count": null,
+    "triggering_pathogens": []
+  }
+}

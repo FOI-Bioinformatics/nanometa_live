@@ -1,0 +1,15 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "verdict": {
+    "attribution": [],
+    "attribution_failed": false,
+    "attribution_note": null,
+    "state": "SCREENING",
+    "subtitle": "First results pending",
+    "title": "SCREENING IN PROGRESS",
+    "tone": "info",
+    "total_sample_count": null,
+    "triggering_pathogens": []
+  }
+}

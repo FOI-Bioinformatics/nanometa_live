@@ -1,0 +1,52 @@
+{
+  "alerts": [
+    "attribution_error",
+    "capped_129",
+    "empty",
+    "mixed_tiers",
+    "one_critical",
+    "panel_error",
+    "validated",
+    "validation_pending"
+  ],
+  "readiness": [
+    "check_error",
+    "critical_failure",
+    "not_checked",
+    "ready",
+    "warnings_only"
+  ],
+  "run_status": [
+    "complete_with_skipped_tasks",
+    "error",
+    "running_batch",
+    "running_realtime",
+    "standby",
+    "starting",
+    "stopped_operator",
+    "viewing_previous_run"
+  ],
+  "samples": [
+    "ninety_six",
+    "two"
+  ],
+  "verdict": [
+    "action_required",
+    "action_required_ambiguous",
+    "action_required_attribution_failed",
+    "action_required_many",
+    "action_required_negative_control",
+    "action_required_shallow",
+    "action_required_unreadable_reports",
+    "all_clear",
+    "all_clear_stopped_run",
+    "insufficient_reads",
+    "monitoring",
+    "not_screened",
+    "pipeline_error",
+    "results_unavailable",
+    "results_unreadable",
+    "screening",
+    "standby"
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "epoch": 7,
+  "header": {
+    "color": "green",
+    "details": "Files processed: 9 / 24, Barcodes: 2 complete, 1 in progress, 1 pending of 4",
+    "text": "RUNNING"
+  },
+  "run": {
+    "color": "success",
+    "from_previous_run": false,
+    "previous_duration_s": null,
+    "run_state": "ACTIVE"
+  },
+  "status": {
+    "completed": false,
+    "errors": [],
+    "files_processed": 9,
+    "files_waiting": 24,
+    "pipeline_status": "running",
+    "processes_failed": 0,
+    "running": true,
+    "start_time": "2026-11-27T09:00:00",
+    "stop_reason": null,
+    "stopped_run": false
+  }
+}

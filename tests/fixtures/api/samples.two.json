@@ -1,0 +1,19 @@
+{
+  "epoch": 7,
+  "samples": [
+    {
+      "display_name": "barcode01",
+      "has_output": true,
+      "name": "barcode01",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode02",
+      "has_output": true,
+      "name": "barcode02",
+      "negative_control": false,
+      "unreadable_reports": 0
+    }
+  ]
+}
