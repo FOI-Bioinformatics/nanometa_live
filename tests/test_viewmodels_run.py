@@ -51,3 +51,60 @@ def test_signature_ignores_last_update():
     from nanometa_live.viewmodels.run import status_signature
     assert status_signature({"running": True, "last_update": 1}) == \
         status_signature({"running": True, "last_update": 2})
+
+
+_PREV = SimpleNamespace(
+    run_state="completed", started_at="2026-09-01T23:00:00",
+    ended_at="2026-09-01T23:01:31", duration_s=91, stop_reason=None)
+
+HEADER_CASES = [
+    pytest.param({"running": True, "files_processed": 3, "files_waiting": 5},
+                 {"processing_mode": "batch"}, id="running-batch"),
+    pytest.param({"running": True, "files_processed": 7, "files_waiting": 5},
+                 {"processing_mode": "realtime"}, id="running-realtime"),
+    pytest.param({"running": False, "pipeline_status": "error",
+                  "errors": ["boom"]}, {}, id="error"),
+    pytest.param({"pipeline_status": "completed", "processes_failed": 2,
+                  "failed_tasks": ["A (x)"]}, {}, id="completed-skipped"),
+    pytest.param({"stopped_run": True, "stop_reason": "operator",
+                  "ended_at": "2026-09-01T23:23:45", "files_processed": 58},
+                 {"processing_mode": "realtime"}, id="stopped"),
+    pytest.param({"running": False}, {"visualization_only": True},
+                 id="visualization"),
+    pytest.param({"running": False}, {}, id="idle"),
+    pytest.param(None, {}, id="none"),
+]
+
+
+class TestHeaderStatus:
+    @pytest.mark.parametrize("status,config", HEADER_CASES)
+    @pytest.mark.parametrize("previous", [None, _PREV], ids=["no-prev", "prev"])
+    def test_dash_header_equals_the_view_model(self, status, config, previous,
+                                               monkeypatch):
+        from dataclasses import astuple
+        from unittest.mock import MagicMock
+        from dash import Dash
+        from nanometa_live.app.callbacks.status import register_status
+        from nanometa_live.viewmodels import run
+        from tests.dash_test_utils import get_callback_fn
+
+        monkeypatch.setattr(run, "previous_run_status", lambda d: previous)
+        app = Dash(__name__)
+        register_status(app, MagicMock())
+        fn = get_callback_fn(app, "status-indicator",
+                             input_contains="backend-status")
+        assert tuple(fn(status, config)) == astuple(
+            run.header_status(status, config))
+
+    def test_standby_text_when_idle_without_a_previous_run(self, monkeypatch):
+        from nanometa_live.viewmodels import run
+        monkeypatch.setattr(run, "previous_run_status", lambda d: None)
+        assert run.header_status({"running": False}, {}).text == "STANDBY"
+
+    def test_api_form_omits_the_clock_reading(self):
+        from nanometa_live.viewmodels.run import header_status
+        with_clock = header_status({"running": True, "last_update": 1.0}, {})
+        without = header_status({"running": True, "last_update": 1.0}, {},
+                                include_last_update=False)
+        assert "Last update" in with_clock.details
+        assert "Last update" not in without.details

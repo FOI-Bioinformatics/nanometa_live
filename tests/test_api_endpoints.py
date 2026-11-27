@@ -129,3 +129,15 @@ def test_verdict_never_500(tmp_path, make_dir):
     response = _client(main_dir).get("/api/v1/verdict")
     assert response.status_code == 200
     assert response.json()["verdict"]["state"] == "STANDBY"
+
+
+def test_run_status_carries_the_header(tmp_path):
+    body = _client(tmp_path, {"running": False}).get("/api/v1/run/status").json()
+    assert body["header"]["text"] == "STANDBY"
+    assert body["header"]["color"] == "gray"
+
+
+def test_verdict_carries_its_tone(tmp_path):
+    body = _client(None).get("/api/v1/verdict").json()
+    assert body["verdict"]["state"] == "STANDBY"
+    assert body["verdict"]["tone"] == "neutral"

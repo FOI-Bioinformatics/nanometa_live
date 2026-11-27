@@ -11,8 +11,9 @@ from typing import List, Literal, Optional
 from pydantic import BaseModel, ConfigDict
 
 from nanometa_live.core.utils.attribution import _attribution_phrase
-from nanometa_live.viewmodels.run import RunStateView
-from nanometa_live.viewmodels.verdict import VerdictResult, VerdictState
+from nanometa_live.viewmodels.run import HeaderColor, HeaderStatus, RunStateView
+from nanometa_live.viewmodels.verdict import (
+    VERDICT_TONE, Tone, VerdictResult, VerdictState)
 
 
 class Health(BaseModel):
@@ -61,10 +62,11 @@ class PathogenAttributionView(BaseModel):
 class VerdictView(BaseModel):
     """Serialisable form of ``VerdictResult``.
 
-    Carries the state and the two sentences. Colour and icon are the
-    frontend's concern and are not part of the view.
+    Carries the state, its tone and the two sentences. The tone says how
+    the state is coloured; the icon is the frontend's concern.
     """
     state: VerdictState
+    tone: Tone
     title: str
     subtitle: str
     total_sample_count: Optional[int]
@@ -78,6 +80,7 @@ class VerdictView(BaseModel):
         d = result.descriptor
         return cls(
             state=d.state,
+            tone=VERDICT_TONE[d.state],
             title=d.title,
             subtitle=d.subtitle,
             total_sample_count=result.total_sample_count,
@@ -101,9 +104,20 @@ class VerdictView(BaseModel):
         )
 
 
+class HeaderStatusView(BaseModel):
+    color: HeaderColor
+    text: str
+    details: str
+
+    @classmethod
+    def from_status(cls, h: HeaderStatus) -> "HeaderStatusView":
+        return cls(color=h.color, text=h.text, details=h.details)
+
+
 class RunStatusResponse(BaseModel):
     epoch: int
     run: RunStateView
+    header: HeaderStatusView
     status: RunStatus
 
 

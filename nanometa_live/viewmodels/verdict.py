@@ -406,6 +406,18 @@ VerdictState = Literal[
     "NOT_SCREENED", "SCREENING", "STANDBY", "PIPELINE_ERROR",
     "RESULTS_UNAVAILABLE", "RESULTS_UNREADABLE"]
 
+#: How a client colours a verdict. Only a completed screening with nothing
+#: found is "ok"; a state that did not measure is never "ok".
+Tone = Literal["danger", "caution", "ok", "info", "neutral"]
+
+VERDICT_TONE: Dict[str, Tone] = {
+    "ACTION_REQUIRED": "danger",
+    "MONITORING": "caution", "NOT_SCREENED": "caution",
+    "INSUFFICIENT_READS": "caution", "PIPELINE_ERROR": "caution",
+    "RESULTS_UNAVAILABLE": "caution", "RESULTS_UNREADABLE": "caution",
+    "ALL_CLEAR": "ok", "SCREENING": "info", "STANDBY": "neutral",
+}
+
 
 def validation_has_results(main_dir: Optional[str]) -> bool:
     """Whether any validation result exists under ``main_dir``.

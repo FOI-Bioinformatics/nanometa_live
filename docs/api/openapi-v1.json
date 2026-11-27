@@ -1,6 +1,36 @@
 {
   "components": {
     "schemas": {
+      "HeaderStatusView": {
+        "properties": {
+          "color": {
+            "enum": [
+              "green",
+              "red",
+              "blue",
+              "orange",
+              "gray"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "details": {
+            "title": "Details",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "color",
+          "text",
+          "details"
+        ],
+        "title": "HeaderStatusView",
+        "type": "object"
+      },
       "Health": {
         "properties": {
           "api": {
@@ -204,6 +234,9 @@
             "title": "Epoch",
             "type": "integer"
           },
+          "header": {
+            "$ref": "#/components/schemas/HeaderStatusView"
+          },
           "run": {
             "$ref": "#/components/schemas/RunStateView"
           },
@@ -214,6 +247,7 @@
         "required": [
           "epoch",
           "run",
+          "header",
           "status"
         ],
         "title": "RunStatusResponse",
@@ -296,7 +330,7 @@
         "type": "object"
       },
       "VerdictView": {
-        "description": "Serialisable form of ``VerdictResult``.\n\nCarries the state and the two sentences. Colour and icon are the\nfrontend's concern and are not part of the view.",
+        "description": "Serialisable form of ``VerdictResult``.\n\nCarries the state, its tone and the two sentences. The tone says how\nthe state is coloured; the icon is the frontend's concern.",
         "properties": {
           "attribution": {
             "items": {
@@ -344,6 +378,17 @@
             "title": "Title",
             "type": "string"
           },
+          "tone": {
+            "enum": [
+              "danger",
+              "caution",
+              "ok",
+              "info",
+              "neutral"
+            ],
+            "title": "Tone",
+            "type": "string"
+          },
           "total_sample_count": {
             "anyOf": [
               {
@@ -365,6 +410,7 @@
         },
         "required": [
           "state",
+          "tone",
           "title",
           "subtitle",
           "total_sample_count",

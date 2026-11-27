@@ -14,11 +14,13 @@ from nanometa_live.api.hub import StateHub
 from nanometa_live.api.models import (
     Health,
     RunStatus,
+    HeaderStatusView,
     RunStatusResponse,
     SamplesResponse,
     VerdictResponse,
 )
 from nanometa_live.api.session import ActiveSession
+from nanometa_live.viewmodels.run import header_status
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +103,9 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
         snap = hub.snapshot()
         return RunStatusResponse(
             epoch=snap.epoch, run=snap.run,
+            header=HeaderStatusView.from_status(header_status(
+                snap.status, session.effective_config(snap.status),
+                include_last_update=False)),
             status=_lenient_run_status(snap.status))
 
     @router.get("/verdict", response_model=VerdictResponse)

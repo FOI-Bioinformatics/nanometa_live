@@ -129,3 +129,18 @@ def test_validation_has_results_is_false_without_a_directory(tmp_path):
     from nanometa_live.viewmodels.verdict import validation_has_results
     assert validation_has_results(None) is False
     assert validation_has_results(str(tmp_path / "gone")) is False
+
+
+class TestTone:
+    def test_every_state_has_a_tone(self):
+        from typing import get_args
+        from nanometa_live.viewmodels.verdict import VERDICT_TONE, VerdictState
+        assert set(VERDICT_TONE) == set(get_args(VerdictState))
+
+    def test_only_all_clear_is_ok(self):
+        from nanometa_live.viewmodels.verdict import VERDICT_TONE
+        assert [s for s, t in VERDICT_TONE.items() if t == "ok"] == ["ALL_CLEAR"]
+
+    def test_only_action_required_is_danger(self):
+        from nanometa_live.viewmodels.verdict import VERDICT_TONE
+        assert [s for s, t in VERDICT_TONE.items() if t == "danger"] == ["ACTION_REQUIRED"]
