@@ -54,11 +54,19 @@ _now = time.perf_counter      # the tick's cost; a name the tests can replace
 logger = logging.getLogger(__name__)
 
 
+#: Every event type the hub publishes or a stream makes. The browser clients
+#: (``app/assets/sse_client.js`` and ``frontend/src/api/events.ts``) list the
+#: same types; ``tests/test_frontend_contract.py`` compares the three lists.
+HUB_EVENT_TYPES = frozenset({
+    "hello", "run.status", "results.changed", "samples.changed",
+    "verdict.changed", "readiness.changed", "resync", "heartbeat",
+})
+
+
 @dataclass(frozen=True)
 class Event:
     id: int
-    type: str   # hello | run.status | results.changed | samples.changed |
-                # verdict.changed | readiness.changed | heartbeat | resync
+    type: str   # one of HUB_EVENT_TYPES
     data: dict
 
 

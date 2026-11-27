@@ -90,3 +90,80 @@ def test_vite_writes_into_the_package():
     assert "base: '/v2/'" in cfg
     assert "../nanometa_live/web/dist" in cfg
     assert "assetsDir: 'assets'" in cfg
+
+
+# --- The event stream shared by Dash and React tabs ----------------------
+
+ASSETS = ROOT / "nanometa_live" / "app" / "assets"
+_STRING = r"'[^'\\]*'|\"[^\"\\]*\""
+
+
+def _string_array(path: Path, pattern: str, name: str) -> list[str]:
+    """The string literals of the array assigned to `name` in `path`.
+
+    Fails when the assignment cannot be found, when it is empty, or when it
+    holds anything but string literals, so that a refactor of either file
+    cannot make the comparison pass on two empty lists.
+    """
+    match = re.search(pattern, path.read_text())
+    assert match, f"no array assigned to {name} in {path.name}"
+    body = match.group(1)
+    rest = re.sub(_STRING, "", body)
+    assert re.fullmatch(r"[\s,]*", rest), (
+        f"{name} in {path.name} holds more than string literals: {rest!r}")
+    items = [s[1:-1] for s in re.findall(_STRING, body)]
+    assert items, f"{name} in {path.name} is empty"
+    return items
+
+
+def _ts_string_array(path: Path, name: str) -> list[str]:
+    return _string_array(
+        path, rf"export const {name}\s*=\s*\[([^\]]*)\]\s*as const", name)
+
+
+def _js_string_array(path: Path, name: str) -> list[str]:
+    return _string_array(path, rf"\bvar {name}\s*=\s*\[([^\]]*)\]", name)
+
+
+def _string_constant(path: Path, pattern: str, name: str) -> str:
+    match = re.search(pattern, path.read_text())
+    assert match, f"no string assigned to {name} in {path.name}"
+    return match.group(1)
+
+
+def test_event_type_lists_agree():
+    from nanometa_live.api.hub import HUB_EVENT_TYPES
+
+    ts = _ts_string_array(FRONTEND / "src/api/events.ts", "EVENT_TYPES")
+    js = _js_string_array(ASSETS / "sse_client.js", "TYPES")
+    assert len(ts) == len(set(ts)) and len(js) == len(set(js))
+    assert set(ts) == set(js) == set(HUB_EVENT_TYPES)
+
+
+def test_stream_name_and_url_agree():
+    events_ts = FRONTEND / "src/api/events.ts"
+    client_js = ASSETS / "sse_client.js"
+    ts_name = _string_constant(
+        events_ts, r"export const STREAM_NAME\s*=\s*'([^']*)'", "STREAM_NAME")
+    ts_url = _string_constant(
+        events_ts, r"export const STREAM_URL\s*=\s*'([^']*)'", "STREAM_URL")
+    js_name = _string_constant(client_js, r"\bvar NAME\s*=\s*'([^']*)'", "NAME")
+    js_url = _string_constant(client_js, r"\bvar URL_PATH\s*=\s*'([^']*)'", "URL_PATH")
+    assert ts_name == js_name == "nanometa-sse"
+    assert ts_url == js_url == "/api/v1/events"
+    assert ts_url in json.loads(OPENAPI.read_text())["paths"]
+
+
+def test_the_array_reader_fails_loudly(tmp_path):
+    import pytest
+
+    f = tmp_path / "x.ts"
+    f.write_text("export const OTHER = ['a'] as const\n")
+    with pytest.raises(AssertionError, match="no array assigned"):
+        _ts_string_array(f, "EVENT_TYPES")
+    f.write_text("export const EVENT_TYPES = [] as const\n")
+    with pytest.raises(AssertionError, match="is empty"):
+        _ts_string_array(f, "EVENT_TYPES")
+    f.write_text("export const EVENT_TYPES = [...BASE, 'a'] as const\n")
+    with pytest.raises(AssertionError, match="more than string literals"):
+        _ts_string_array(f, "EVENT_TYPES")

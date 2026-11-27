@@ -1,0 +1,137 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import {
+  FakeBroadcastChannel,
+  FakeEventSource,
+  flushMicrotasks,
+  installStreamFakes,
+  type StreamFakes,
+  uninstallStreamFakes,
+} from '../test/streamFakes'
+import { EVENT_TYPES, openStream, STREAM_NAME, STREAM_URL } from './events'
+
+describe('openStream', () => {
+  let fakes: StreamFakes
+  beforeEach(() => {
+    fakes = installStreamFakes()
+  })
+  afterEach(() => uninstallStreamFakes())
+
+  it('the lock holder opens one EventSource and posts each type string on the channel', async () => {
+    const stream = openStream(() => {})
+    await flushMicrotasks()
+    expect(stream.mode).toBe('shared')
+    expect(FakeEventSource.instances).toHaveLength(1)
+    expect(FakeEventSource.instances[0].url).toBe(STREAM_URL)
+    expect(fakes.locks.isHeld(STREAM_NAME)).toBe(true)
+
+    // A bare channel on the same name stands in for a Dash tab.
+    const posted: unknown[] = []
+    const listener = new FakeBroadcastChannel(STREAM_NAME)
+    listener.onmessage = (e) => posted.push(e.data)
+    for (const type of EVENT_TYPES) FakeEventSource.instances[0].emit(type, '{"epoch": 3}')
+    await flushMicrotasks()
+    expect(posted).toEqual([...EVENT_TYPES])
+    stream.close()
+  })
+
+  it('the holder delivers to its own handler, since the channel does not echo', async () => {
+    const seen: string[] = []
+    const stream = openStream((t) => seen.push(t))
+    await flushMicrotasks()
+    FakeEventSource.instances[0].emit('verdict.changed')
+    await flushMicrotasks()
+    expect(seen).toEqual(['verdict.changed'])
+    stream.close()
+  })
+
+  it('a second tab opens no EventSource and receives from the channel', async () => {
+    const first: string[] = []
+    const second: string[] = []
+    const a = openStream((t) => first.push(t))
+    const b = openStream((t) => second.push(t))
+    await flushMicrotasks()
+    expect(b.mode).toBe('shared')
+    expect(FakeEventSource.instances).toHaveLength(1)
+    expect(fakes.locks.pending(STREAM_NAME)).toBe(2)
+    FakeEventSource.instances[0].emit('results.changed')
+    await flushMicrotasks()
+    expect(first).toEqual(['results.changed'])
+    expect(second).toEqual(['results.changed'])
+    a.close()
+    b.close()
+  })
+
+  it('ignores a channel message that is not a known type', async () => {
+    const seen: string[] = []
+    const stream = openStream((t) => seen.push(t))
+    await flushMicrotasks()
+    const other = new FakeBroadcastChannel(STREAM_NAME)
+    other.postMessage('verdict.changed')
+    other.postMessage('something.else')
+    other.postMessage({ type: 'verdict.changed' })
+    other.postMessage(7)
+    await flushMicrotasks()
+    expect(seen).toEqual(['verdict.changed'])
+    stream.close()
+  })
+
+  it('falls back to polling when Web Locks or BroadcastChannel is missing, and opens no stream', async () => {
+    uninstallStreamFakes()
+    installStreamFakes({ sharing: false })
+    const neither = openStream(() => {})
+    expect(neither.mode).toBe('polling')
+
+    // Only one of the two missing is enough to fall back.
+    uninstallStreamFakes()
+    fakes = installStreamFakes()
+    vi.stubGlobal('BroadcastChannel', undefined)
+    const noChannel = openStream(() => {})
+    expect(noChannel.mode).toBe('polling')
+
+    uninstallStreamFakes()
+    installStreamFakes()
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined })
+    const noLocks = openStream(() => {})
+    expect(noLocks.mode).toBe('polling')
+
+    await flushMicrotasks()
+    expect(FakeEventSource.instances).toHaveLength(0)
+    expect(FakeBroadcastChannel.instances).toHaveLength(0)
+    neither.close()
+    noChannel.close()
+    noLocks.close()
+  })
+
+  it('close() releases the lock it holds and closes its EventSource', async () => {
+    const a = openStream(() => {})
+    await flushMicrotasks()
+    a.close()
+    await flushMicrotasks()
+    expect(FakeEventSource.open()).toHaveLength(0)
+    expect(fakes.locks.isHeld(STREAM_NAME)).toBe(false)
+  })
+
+  it('close() before the grant leaves no EventSource and no lock behind', async () => {
+    const a = openStream(() => {})
+    a.close()
+    const b = openStream(() => {})
+    await flushMicrotasks()
+    expect(FakeEventSource.instances).toHaveLength(1)
+    expect(fakes.locks.pending(STREAM_NAME)).toBe(1)
+    b.close()
+    await flushMicrotasks()
+    expect(fakes.locks.pending(STREAM_NAME)).toBe(0)
+  })
+
+  it('does not reopen the EventSource on an error and keeps the lock when it ends for good', async () => {
+    const stream = openStream(() => {})
+    await flushMicrotasks()
+    FakeEventSource.instances[0].fail(false)
+    FakeEventSource.instances[0].fail(true)
+    await flushMicrotasks()
+    expect(FakeEventSource.instances).toHaveLength(1)
+    expect(fakes.locks.isHeld(STREAM_NAME)).toBe(true)
+    stream.close()
+  })
+})
