@@ -12,7 +12,7 @@ every finding left as minor is listed in
 The checks that could be run on one laptop passed, with five findings. One of
 them was made worse by this branch and is fixed on it (F1). One is addressed
 on the branch but the fix was not seen in a live run (F3). Three were present
-before this branch; F2 and F4 were fixed on `dev` after the merge, F5 in part. A whole-branch
+before this branch; all three were fixed on `dev` after the merge. A whole-branch
 review followed; what it changed and what it left as release gates is in the
 last two sections.
 
@@ -206,9 +206,8 @@ mechanism leaves the badge on ACTIVE until the next idle tick (61 s in the
 single-tab batch run), where the header says Complete within a second.
 
 **F5. While a run is active, an unreadable report reads as SCREENING IN
-PROGRESS. Present before this branch; fixed on `dev` afterwards for a loader
-that raises, and still open for a report file that cannot be opened or
-parsed (see "Banner fixes").** Found by the review of the
+PROGRESS. Present before this branch; fixed on `dev` afterwards, in two
+steps (see "Banner fixes").** Found by the review of the
 fix wave with a loader made to raise during a running run.
 `safe_load_kraken_data` turns the exception into an empty frame, so the check
 for "the run has produced nothing yet" answers yes and the starting state
@@ -269,7 +268,8 @@ interface).
   parsed does not raise (the parser catches the error and the load comes back
   empty), and an independent review of the fix showed with a permission-denied
   report and with a malformed one that the banner and the API still read
-  SCREENING IN PROGRESS during a run. That part is open.
+  SCREENING IN PROGRESS during a run. That part was closed in a third commit
+  (below).
 
 The same review (of commit `71500bf`) found two more things, fixed in the
 commit that followed:
@@ -292,7 +292,26 @@ commit that followed:
 | Continue: "run stopped ... counts are partial" shown beside ACTIVE | not looked for | not shown in any tab |
 | Continue: header falls back from RUNNING | no | no |
 
-F5 was not provoked live; the raising-loader case is covered by unit tests on
+**A report that cannot be opened or parsed (third commit).** The parser now
+reports why a stable, existing, non-empty file failed, the staleness registry
+records it per sample, and the verdict reads RESULTS UNREADABLE when nothing
+else is readable, or keeps its state and adds "N samples could not be read -
+not in these counts" when other samples are. Checked in a running real-time
+run by writing reports into its results folder by hand:
+
+| Step | API | Banner |
+|---|---|---|
+| Run active, nothing classified | SCREENING | SCREENING IN PROGRESS |
+| A garbled report for `barcode01` is written | RESULTS UNREADABLE after 1.4 s, "the report of barcode01 has 3 columns, expected 6" | the same after 3.9 s |
+| It is replaced by a readable report that holds *F. tularensis* | ACTION REQUIRED after 2.3 s | the same after 2.5 s, naming `barcode01` |
+| A garbled report for `barcode02` is added | ACTION REQUIRED, with "1 sample could not be read - not in these counts" | the same |
+
+The log carried one warning per sample, not one per poll. Not covered: a
+report truncated to zero bytes is still treated as "nothing yet", and
+`GET /api/v1/samples` reports `has_output: true` for a sample whose report is
+on disk and unreadable. The suite after this commit: 5457 passed, 120 skipped.
+
+For the first two commits: F5 was not provoked live; the raising-loader case is covered by unit tests on
 the selector, the banner path and the API path. The two-tab data case and the
 starting-flag case were not run live either; they are covered by unit tests.
 The suite after both commits: 5433 passed, 120 skipped in the `nf-core`
@@ -300,9 +319,6 @@ environment.
 
 ## Release gates for 0.21.0 that remain open
 
-- The open part of F5: a report that cannot be opened or parsed during a run
-  reads as SCREENING IN PROGRESS. The loader has to report such a file so the
-  verdict can say RESULTS UNREADABLE.
 - Ctrl-C with a browser tab open waits the 5 s grace period (5.4 s to 6.9 s
   here against 0.5 s with no tab) and prints a `CancelledError` traceback.
   The pipeline is stopped correctly afterwards. Changing it touches the signal

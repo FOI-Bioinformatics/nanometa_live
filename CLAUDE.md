@@ -1691,14 +1691,52 @@ read for the verdict also outranks the starting flag: the flag comes from a
 status cache that may be one render behind, and with the flag first a
 detection could sit behind SCREENING for one refresh, or behind PIPELINE
 ERROR after a crash during startup
-(`TestStartingPrecedence`). **Still open:** this covers a loader that
-RAISES. A single report that cannot be opened or parsed does not raise:
-`_parse_kraken2_report_uncached` catches the error and returns None, the load
-comes back empty, and during a run the banner and the API still read
-SCREENING IN PROGRESS (probed with a chmod-000 report and with a malformed
-one, 2026-11-27). Closing it needs the loader to report "past its stability
-window, did not parse, no last-good frame" so that `gather_verdict` can set
-`load_failed`. Every branch
+(`TestStartingPrecedence`).
+
+**A report that cannot be opened or parsed is recorded, not skipped
+(2026-11-27; do not regress).** The cases above cover a loader that RAISES.
+A single report that will not open or parse does not raise:
+`_parse_kraken2_report_uncached` catches the error and returns None, and the
+load came back empty, so during a run the banner and the API read SCREENING
+IN PROGRESS for as long as the file stayed that way (probed with a chmod-000
+report and with a malformed one), and with other barcodes readable an ALL
+CLEAR said nothing about the one that was not. The parser now appends a
+one-line reason to its `failure` argument when a file that exists, is not
+empty and has passed the stability window fails; `_stand_in_for_failed_parse`
+serves the last-good frame if there is one (that is the existing "stale"
+case) and otherwise calls `staleness.record_unreadable`. `gather_verdict`
+reads `unreadable_entries(main_dir)` after its load: with no data in hand it
+sets `load_failed` (RESULTS UNREADABLE, naming the sample and the reason);
+with data it passes `unreadable_samples`, and `with_failure_clauses` appends
+"N samples could not be read - not in these counts" to the detection,
+sub-threshold and all-clear states. Rules that keep it sound:
+
+- **No grace period.** The stale list waits 30 s because a mid-write miss
+  heals; an unreadable entry is recorded only for a file already past the
+  stability window, and a state that changed with time alone would never
+  reach the hub, which recomputes when the results tree changes. The first
+  poll inside the window still reads as before; the `:settling` marker in the
+  fingerprint brings the next one.
+- **A missing, zero-byte or still-changing file is not unreadable.** Those are
+  normal in real time. A report truncated to zero bytes by a full disk is
+  therefore still silent; the disk-space clause is what covers that case.
+- **The registry is cleared by a successful parse of the same sample, by
+  serving a last-good frame, and by `staleness.clear()`** (both cache-reset
+  paths). An aggregate built from the readable samples is cached under the
+  tree's fingerprint, so the unreadable entry, like the data, stays until the
+  tree changes; a `chmod` alone changes no mtime and is picked up with the
+  next real change.
+- **The loader logs the per-attempt failure at DEBUG when the caller passed
+  `failure`; the registry owns one throttled WARNING per sample.** The hub
+  retries an unreadable verdict every tick, and a WARNING per attempt would
+  be a line every 2 s.
+
+`GET /api/v1/samples` still reports `has_output: true` for such a sample (a
+file is on disk). Seen live on 2026-11-27 in a running real-time run: a
+garbled report gave RESULTS UNREADABLE on the API after 1.4 s and on the
+banner after 3.9 s; replaced by a readable report, both showed its verdict
+within 2.5 s; a second garbled report beside it added the clause. Pinned in
+`tests/test_unreadable_report.py`. Every branch
 is unit-tested in `tests/test_verdict_selector.py`; keep new states in the pure
 function so they stay testable without a running app. This mirrors the broader
 `*_tab.py` → `*_helpers.py` split (pure logic in helpers, thin callback wiring

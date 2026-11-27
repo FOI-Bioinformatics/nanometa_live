@@ -124,6 +124,7 @@ def with_failure_clauses(
     input_layout_mismatch: Optional[str] = None,
     batch_progress_clause: Optional[str] = None,
     disk_low: Optional[str] = None,
+    unreadable_samples: int = 0,
 ) -> VerdictDescriptor:
     """Append run-health clauses to a data-state descriptor's subtitle.
 
@@ -160,6 +161,15 @@ def with_failure_clauses(
         clauses.append(
             f"{stale_samples} sample{'s' if stale_samples != 1 else ''} "
             "serving stale data"
+        )
+    if unreadable_samples:
+        # A report that exists and cannot be opened or parsed, with no
+        # earlier copy to show. The verdict is built from the other samples;
+        # an ALL CLEAR over them says nothing about this one (2026-11-27).
+        clauses.append(
+            f"{unreadable_samples} sample"
+            f"{'s' if unreadable_samples != 1 else ''} could not be read - "
+            "not in these counts"
         )
     if input_layout_mismatch:
         # The sample names this verdict attributes to are the pipeline's

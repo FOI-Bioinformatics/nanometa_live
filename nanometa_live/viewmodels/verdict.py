@@ -37,7 +37,9 @@ from nanometa_live.core.utils.attribution import (
 )
 from nanometa_live.core.parsers.blast_validation_parser import get_validation_parser
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
-from nanometa_live.core.utils.staleness import stale_sample_count
+from nanometa_live.core.utils.staleness import (
+    stale_sample_count, unreadable_entries,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +94,18 @@ class VerdictResult:
     triggering_attribution: Optional[List[PathogenAttribution]] = None
     attribution_failed: bool = False
     attribution_note: Optional[str] = None
+
+
+def _unreadable_summary(entries) -> str:
+    """One line naming the reports that could not be read, and why."""
+    first = entries[0]
+    if len(entries) == 1:
+        return f"the report of {first.sample} {first.reason}"[:200]
+    names = ", ".join(e.sample for e in entries[:3])
+    if len(entries) > 3:
+        names += f", +{len(entries) - 3} more"
+    return (f"{len(entries)} reports could not be read: {names}; "
+            f"{first.sample} {first.reason}")[:240]
 
 
 def gather_verdict(*, config: Optional[Mapping[str, Any]],
@@ -217,6 +231,16 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
             dangerous = []
             subthreshold = []
 
+    # Reports that exist and could not be opened or parsed (the load above
+    # is what finds them). With nothing else readable that is RESULTS
+    # UNREADABLE, not "nothing classified yet"; with other samples readable
+    # the verdict stands and names the gap.
+    unreadable = (unreadable_entries(main_dir)
+                  if has_config and main_dir_available else [])
+    if unreadable and not kraken_has_data and not load_failed:
+        load_failed = True
+        load_error = _unreadable_summary(unreadable)
+
     descriptor = select_verdict(
         has_config=has_config,
         pipeline_running=pipeline_running,
@@ -241,6 +265,7 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
         pipeline_error_detail=pipeline_error_detail,
         results_dir_lost=results_dir_lost,
         stale_samples=stale_sample_count(main_dir),
+        unreadable_samples=len(unreadable),
         run_stopped=run_stopped,
         stop_reason=stop_reason,
         failed_tasks=failed_tasks,

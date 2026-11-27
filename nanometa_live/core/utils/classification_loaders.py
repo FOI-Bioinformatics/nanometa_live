@@ -272,39 +272,56 @@ def _parse_kraken2_report(filepath: str, check_stability: bool = True) -> Option
         _record_staleness(filepath, served_fallback=False)
         return cached
 
-    df = _parse_kraken2_report_uncached(filepath, check_stability)
+    failure: List[str] = []
+    df = _parse_kraken2_report_uncached(filepath, check_stability, failure)
     if df is None:
-        # Transient (unstable/empty/malformed) -- do not cache the miss, but
-        # serve the last successful parse of this physical report so the
-        # sample does not vanish from the aggregate for the poll that landed
-        # inside nanometanf's per-batch rewrite window (see _last_good_frame).
-        with _report_frame_cache_lock:
-            fallback = _last_good_frame.get(key[0])
-            if fallback is not None:
-                # Mark the path so callers know this frame is a stand-in.
-                # A caller that cached it under the file's new fingerprint
-                # served it until the NEXT rewrite and never reached this
-                # function again to clear the staleness flag (round-4
-                # audit, H26/H28, reproduced by snapshot replay).
-                _fallback_served_paths.add(key[0])
-        if fallback is not None:
-            logging.debug(
-                "Report transiently unparseable; serving last good parse: %s",
-                filepath,
-            )
-            # Honesty hook (round 3): a fallback that persists is frozen
-            # data. The registry tracks it per sample so the verdict banner
-            # can say "N samples serving stale data" instead of presenting
-            # last-good numbers as live; it also owns the throttled warning
-            # for the permanently-corrupt case (the disk-full signature).
-            _record_staleness(filepath, served_fallback=True)
-        return fallback
+        return _stand_in_for_failed_parse(filepath, key[0], failure)
 
     _store_parsed_frame(key, df)
     with _report_frame_cache_lock:
         _fallback_served_paths.discard(key[0])
     _record_staleness(filepath, served_fallback=False)
     return df
+
+
+def _stand_in_for_failed_parse(filepath: str, realpath: str,
+                               failure: List[str]) -> Optional[pd.DataFrame]:
+    """What ``_parse_kraken2_report`` returns when the parse gave nothing.
+
+    The miss is not cached. The last successful parse of this physical
+    report is served if there is one, so the sample does not vanish from
+    the aggregate for the poll that landed inside nanometanf's per-batch
+    rewrite window (see ``_last_good_frame``). ``failure`` holds the
+    parser's reason when a stable file would not open or parse.
+    """
+    with _report_frame_cache_lock:
+        fallback = _last_good_frame.get(realpath)
+        if fallback is not None:
+            # Mark the path so callers know this frame is a stand-in.
+            # A caller that cached it under the file's new fingerprint
+            # served it until the NEXT rewrite and never reached this
+            # function again to clear the staleness flag (round-4
+            # audit, H26/H28, reproduced by snapshot replay).
+            _fallback_served_paths.add(realpath)
+    if fallback is not None:
+        logging.debug(
+            "Report transiently unparseable; serving last good parse: %s",
+            filepath,
+        )
+        # Honesty hook (round 3): a fallback that persists is frozen
+        # data. The registry tracks it per sample so the verdict banner
+        # can say "N samples serving stale data" instead of presenting
+        # last-good numbers as live; it also owns the throttled warning
+        # for the permanently-corrupt case (the disk-full signature).
+        _record_staleness(filepath, served_fallback=True)
+    elif failure:
+        # A stable file that would not open or parse, and nothing to
+        # stand in for it. Returning None alone reads downstream as
+        # "this sample has produced nothing"; the registry lets the
+        # verdict say the report could not be read (review 2026-11-27).
+        _record_staleness(filepath, served_fallback=False,
+                          unreadable_reason=failure[0])
+    return fallback
 
 
 def _cumulative_readable_now(filepath: str) -> bool:
@@ -384,8 +401,11 @@ def _store_parsed_frame(key: Tuple[str, int, int], df: pd.DataFrame) -> None:
         _evict_to_budget_locked()
 
 
-def _record_staleness(filepath: str, *, served_fallback: bool) -> None:
+def _record_staleness(filepath: str, *, served_fallback: bool,
+                      unreadable_reason: Optional[str] = None) -> None:
     """Report a parse outcome to the staleness registry.
+
+    ``unreadable_reason`` marks a failed parse with no fallback to serve.
 
     Scope is the results dir (the parent of the ``kraken2`` path component);
     the sample is derived the same way report discovery derives it. Never
@@ -406,6 +426,8 @@ def _record_staleness(filepath: str, *, served_fallback: bool) -> None:
         sample = _report_sample_key(filepath)
         if served_fallback:
             staleness.record_last_good_served(scope, sample)
+        elif unreadable_reason:
+            staleness.record_unreadable(scope, sample, unreadable_reason)
         else:
             staleness.record_parse_ok(scope, sample)
     except Exception:  # pragma: no cover - defensive
@@ -413,17 +435,33 @@ def _record_staleness(filepath: str, *, served_fallback: bool) -> None:
                       exc_info=True)
 
 
-def _parse_kraken2_report_uncached(filepath: str, check_stability: bool = True) -> Optional[pd.DataFrame]:
+def _parse_kraken2_report_uncached(filepath: str, check_stability: bool = True,
+                                   failure: Optional[List[str]] = None,
+                                   ) -> Optional[pd.DataFrame]:
     """
     Parse and validate a Kraken2 report file.
 
     Args:
         filepath: Path to Kraken2 report file
         check_stability: If True, verify file is not being written to (default: True)
+        failure: If given, a one-line reason is appended when a file that
+            exists, is not empty and is stable could not be opened or parsed.
+            Nothing is appended for a missing, empty or still-changing file:
+            those are expected in real-time mode and are not failures. The
+            caller that passes it owns the (throttled) warning, so the
+            per-attempt messages below are logged at DEBUG for it.
 
     Returns:
         DataFrame with validated columns, or None if parsing fails or file unstable
     """
+    def _failed(reason: str, level: int = logging.WARNING, *, exc_info=False):
+        if failure is not None:
+            failure.append(reason)
+            level = logging.DEBUG
+        logging.log(level, "Kraken2 report %s: %s", filepath, reason,
+                    exc_info=exc_info)
+        return None
+
     # Guard against files that vanish or are empty (expected in real-time mode)
     try:
         if not os.path.exists(filepath):
@@ -451,11 +489,9 @@ def _parse_kraken2_report_uncached(filepath: str, check_stability: bool = True) 
 
         # Validate column count
         if len(df.columns) != KRAKEN2_EXPECTED_COLUMN_COUNT:
-            logging.warning(
-                f"Kraken2 report {filepath} has {len(df.columns)} columns, "
-                f"expected {KRAKEN2_EXPECTED_COLUMN_COUNT}. Skipping file."
-            )
-            return None
+            return _failed(
+                f"has {len(df.columns)} columns, expected "
+                f"{KRAKEN2_EXPECTED_COLUMN_COUNT}")
 
         # Assign column names
         df.columns = KRAKEN2_EXPECTED_COLUMNS
@@ -531,18 +567,15 @@ def _parse_kraken2_report_uncached(filepath: str, check_stability: bool = True) 
         logging.debug("Kreport file disappeared during parsing (expected in real-time mode): %s", filepath)
         return None
     except OSError as e:
-        logging.warning("OS error reading kreport file %s: %s", filepath, e)
-        return None
+        return _failed(f"cannot be opened ({e.strerror or e})")
     except (pd.errors.ParserError, pd.errors.EmptyDataError, ValueError) as e:
-        logging.warning("Malformed Kraken2 report %s: %s", filepath, e)
-        return None
-    except Exception:
+        return _failed(f"is malformed ({e})")
+    except Exception as e:
         # Unexpected failure in the parsing logic above. Keep a single
         # catch-all so a single corrupt file cannot bring the whole
-        # dashboard down, but log with exception() so the stack trace
-        # reaches the debug log.
-        logging.exception("Unexpected error parsing Kraken2 report %s", filepath)
-        return None
+        # dashboard down, but log the stack trace.
+        return _failed(f"could not be parsed ({type(e).__name__})",
+                       logging.ERROR, exc_info=True)
 
 
 def _is_incremental_layout(kraken_dir: str, sample: Optional[str] = None) -> bool:

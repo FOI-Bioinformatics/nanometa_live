@@ -59,7 +59,9 @@ COVERED_OR_EXEMPT = {
     "_cache",            # seqkit_batch_cache
     "_counts_cache", "_sample_memo",  # chopper_counts (clear_chopper_counts_cache, both paths)
     "_sample_accum",     # report_accumulation
-    "_serving_since", "_last_warned",   # staleness
+    # staleness: all three cleared by staleness.clear(), which both reset
+    # paths call
+    "_serving_since", "_last_warned", "_unreadable_since",
     "_breadth_cache",    # paf_coverage_parser (harness reset)
     "_length_cache",     # read_length_probe (capped + superseded in place)
     "_parser_singletons",  # blast_validation_parser (reset_validation_parsers)
