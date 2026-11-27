@@ -17,6 +17,12 @@ export const WORDS = {
   alerts: 'Alerts',
   samples: 'Samples',
 
+  /**
+   * dashboard_helpers._make_banner_content: html.Strong("Above threshold: ")
+   * before the triggering pathogens, joined with ", ". Dash shows the first
+   * five and "(+N more)"; this page shows every name.
+   */
+  aboveThreshold: 'Above threshold:',
   /** dashboard_helpers.render_alert_panel: the heading above more than one hit. */
   total: (n: number) => `${n} WATCHED ORGANISMS DETECTED`,
   /** dashboard_helpers.render_alert_panel: the watched-tier group heading. */

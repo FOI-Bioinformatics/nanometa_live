@@ -12,10 +12,14 @@ type Verdict = VerdictResponse['verdict']
 
 /**
  * The verdict for all samples, in full: the tone's icon and word, the title,
- * the subtitle, one line per attribution phrase, the failed-attribution
+ * the subtitle, the pathogens above threshold (every name, after "Above
+ * threshold:", as the current interface writes them, also when attribution
+ * failed), one line per attribution phrase, the failed-attribution
  * sentence (in the caution tone) and the unmeasured-samples note, each shown
- * whenever it is sent, in the order the current interface uses, exactly as sent and wrapping, never cut. It composes no sentence of
- * its own and does not follow the selected sample. When `stale` it keeps its
+ * whenever it is sent, in the order the current interface uses, exactly as
+ * sent and wrapping, never cut. It composes no sentence of its own (the one
+ * fixed word is the label "Above threshold:", which the current interface
+ * writes) and does not follow the selected sample. When `stale` it keeps its
  * tone, is led by the "Not current" mark and has a dashed thin border with
  * a solid thick edge. A changed title is highlighted for 1.5 s (never on the
  * first render, never with reduced motion). It is not a live region: the
@@ -48,6 +52,11 @@ export function VerdictBanner({ verdict, stale }: { verdict: Verdict; stale: boo
       <div className="nm-verdict-text" data-testid="verdict-text">
         <h2 className="nm-verdict-title">{verdict.title}</h2>
         <p className="nm-verdict-subtitle">{verdict.subtitle}</p>
+        {verdict.triggering_pathogens.length > 0 ? (
+          <p className="nm-verdict-pathogens" data-testid="verdict-pathogens">
+            <strong>{WORDS.aboveThreshold}</strong> {verdict.triggering_pathogens.join(', ')}
+          </p>
+        ) : null}
         {phrases.length > 0 ? (
           <ul className="nm-verdict-attribution">
             {phrases.map((phrase, i) => <li key={i}>{phrase}</li>)}

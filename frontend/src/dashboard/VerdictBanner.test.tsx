@@ -76,6 +76,7 @@ describe('VerdictBanner', () => {
       const { unmount } = renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
       const expected = [
         verdict.title, verdict.subtitle,
+        ...(verdict.triggering_pathogens.length > 0 ? [`Above threshold: ${verdict.triggering_pathogens.join(', ')}`] : []),
         ...verdict.attribution.map((a) => a.phrase).filter((p): p is string => p !== null),
         ...(verdict.attribution_failed_note ? [verdict.attribution_failed_note] : []),
         ...(verdict.attribution_note ? [verdict.attribution_note] : []),
@@ -93,6 +94,36 @@ describe('VerdictBanner', () => {
     const failedAt = text.indexOf(both.attribution_failed_note as string)
     expect(failedAt).toBeGreaterThan(-1)
     expect(failedAt).toBeLessThan(text.indexOf(both.attribution_note))
+  })
+
+  it('names every triggering pathogen after "Above threshold:" when attribution failed, beside the failed-attribution sentence', () => {
+    const { verdict } = fixture('verdict', 'action_required_attribution_failed')
+    expect(verdict.triggering_pathogens).toEqual(['Bacillus anthracis'])
+    renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+    const line = within(banner()).getByTestId('verdict-pathogens')
+    expect(line.textContent).toBe('Above threshold: Bacillus anthracis')
+    expect(within(line).getByText('Above threshold:').tagName).toBe('STRONG')
+    expect(banner()).toHaveTextContent(verdict.attribution_failed_note as string)
+  })
+
+  it('names all 12 triggering pathogens of action_required_many, joined as Dash joins them, none cut', () => {
+    const { verdict } = fixture('verdict', 'action_required_many')
+    renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+    const line = within(banner()).getByTestId('verdict-pathogens')
+    expect(verdict.triggering_pathogens).toHaveLength(12)
+    expect(line.textContent).toBe(`Above threshold: ${verdict.triggering_pathogens.join(', ')}`)
+    expect(line.textContent).not.toContain('more')
+  })
+
+  it('has no names line for a verdict without triggering pathogens', () => {
+    for (const name of index.verdict) {
+      const { verdict } = fixture('verdict', name)
+      if (verdict.triggering_pathogens.length > 0) continue
+      const { unmount } = renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+      expect(within(banner()).queryByTestId('verdict-pathogens'), name).toBeNull()
+      expect(banner(), name).not.toHaveTextContent('Above threshold:')
+      unmount()
+    }
   })
 
   it('renders all 12 pathogens of action_required_many without truncation', () => {

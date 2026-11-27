@@ -44,8 +44,10 @@
   font-weight: 600;
 }
 
+/* A zero basis keeps the text beside the icon column however long its lines
+   are (the banner wraps only to put the stale mark on its own line). */
 .nm-verdict-text {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -60,6 +62,13 @@
 .nm-verdict-subtitle {
   margin: 4px 0 0;
   font-size: 14px;
+  line-height: 1.5;
+}
+
+.nm-verdict-pathogens {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 600;
   line-height: 1.5;
 }
 
