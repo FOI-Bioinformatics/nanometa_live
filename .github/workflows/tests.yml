@@ -105,3 +105,85 @@ jobs:
             --scenarios quiet,incremental \
             --layouts batch,realtime_incremental \
             --no-figures --repeat 1 --check
+
+  frontend:
+    # The React interface under frontend/. Installs from the lockfile without
+    # running package scripts, then type-checks, lints, runs the unit tests,
+    # builds, checks the bundle budgets and checks that the generated API types
+    # match docs/api/openapi-v1.json. The Python jobs above never need Node.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test
+
+      - name: Build
+        run: npm run build
+
+      - name: Bundle size budget
+        run: npm run size
+
+      - name: API types match the committed schema
+        run: npm run check:api
+
+  e2e:
+    # Browser tests of /v2 in Chromium. They need the built interface in
+    # nanometa_live/web/dist, so the Node build comes first; the ordinary
+    # pytest job skips them (they run only with NANOMETA_E2E=1).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci --ignore-scripts
+
+      - name: Build the frontend
+        run: npm --prefix frontend run build
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install package + test extras
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,e2e]"
+
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - name: Run the browser tests
+        run: NANOMETA_E2E=1 pytest tests/e2e -o addopts=""

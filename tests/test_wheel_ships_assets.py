@@ -46,6 +46,18 @@ REQUIRED_ASSETS = (
 )
 
 
+_WHEEL_DIST = "nanometa_live/web/dist/"
+
+
+def dist_drift(wheel_names, dist):
+    """(extra, missing): paths under web/dist in the wheel vs files of the build."""
+    in_wheel = {n[len(_WHEEL_DIST):] for n in wheel_names
+                if n.startswith(_WHEEL_DIST) and not n.endswith("/")}
+    built = {f.relative_to(dist).as_posix()
+             for f in pathlib.Path(dist).rglob("*") if f.is_file()}
+    return sorted(in_wheel - built), sorted(built - in_wheel)
+
+
 @pytest.fixture(scope="module")
 def wheel_contents(tmp_path_factory):
     """Build a wheel and return the set of paths inside it."""
@@ -123,3 +135,46 @@ class TestFrontendBuild:
             if f.is_file():
                 rel = f.relative_to(dist).as_posix()
                 assert f"nanometa_live/web/dist/{rel}" in wheel_contents, rel
+
+
+class TestWheelHoldsExactlyTheCurrentBuild:
+    """With NANOMETA_REQUIRE_FRONTEND=1 the wheel's web/dist equals the build.
+
+    A stale build/lib directory once put two old hashed assets into a locally
+    built wheel; "every built file is present" cannot see an extra file.
+    """
+
+    def test_an_extra_file_in_the_wheel_is_reported(self, tmp_path):
+        (tmp_path / "assets").mkdir()
+        (tmp_path / "index.html").write_text("x")
+        (tmp_path / "assets" / "app-AAAA.js").write_text("x")
+        wheel = {
+            "nanometa_live/web/dist/index.html",
+            "nanometa_live/web/dist/assets/app-AAAA.js",
+            "nanometa_live/web/dist/assets/app-OLD1.js",
+            "nanometa_live/app/assets/styles.css",
+        }
+        extra, missing = dist_drift(wheel, tmp_path)
+        assert extra == ["assets/app-OLD1.js"] and missing == []
+
+    def test_a_missing_file_in_the_wheel_is_reported(self, tmp_path):
+        (tmp_path / "index.html").write_text("x")
+        (tmp_path / "other.txt").write_text("x")
+        wheel = {"nanometa_live/web/dist/index.html"}
+        assert dist_drift(wheel, tmp_path) == ([], ["other.txt"])
+
+    def test_an_identical_set_has_no_drift(self, tmp_path):
+        (tmp_path / "index.html").write_text("x")
+        wheel = {"nanometa_live/web/dist/index.html"}
+        assert dist_drift(wheel, tmp_path) == ([], [])
+
+    def test_the_built_wheel_matches_the_build(self, wheel_contents):
+        import os
+        from nanometa_live.web import dist_dir, frontend_built
+        if os.environ.get("NANOMETA_REQUIRE_FRONTEND") != "1":
+            pytest.skip("exact match is checked when NANOMETA_REQUIRE_FRONTEND=1")
+        assert frontend_built(), "the frontend build is required here and is absent"
+        extra, missing = dist_drift(wheel_contents, dist_dir())
+        assert not extra and not missing, (
+            f"the wheel's web/dist differs from the current build: "
+            f"extra {extra}, missing {missing}")
