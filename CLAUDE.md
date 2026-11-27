@@ -2545,7 +2545,10 @@ the event `readiness.changed`. The API changes only by addition within v1.
   `tests/test_api_openapi_snapshot.py` fails when the two differ.
 - **Run status is made JSON-safe, and a malformed typed field takes its
   default.** Datetimes become ISO-8601 strings, sets and tuples lists,
-  non-finite floats null; the problem is logged once per process.
+  non-finite floats null; the problem is logged once per process. The
+  header is built from the fields that could be read (`_header_input`), so
+  a malformed status is never a 500 (`header_status` raised on `errors:
+  null` or a string `files_waiting`).
 - **Hub events reach each client in the order they were made** (2026-11-27):
   `tick()` publishes inside the tick lock (two overlapping ticks delivered
   ids 6 then 5). `hello`, `heartbeat` and `resync` are stamped by the stream
@@ -2556,12 +2559,17 @@ the event `readiness.changed`. The API changes only by addition within v1.
   `VerdictResult` it just computed (`dangerous`, and `subthreshold` for the
   attribution's second look), so a tick loads the aggregate once and
   `/alerts` and `/verdict` of one epoch agree. Dash renders the same
-  `AlertPanel` type from its own callback's matching, not the hub's result
-  (same rows on a real tree: not yet verified). A failed build is data
+  `AlertPanel` type from its own callback's matching, not the hub's result;
+  the two are equal card for card and sample row for sample row on a
+  synthetic tree with a negative control, a capped list, a second-look hit
+  and three validation states
+  (`tests/test_alert_panel_dual_rendering.py::test_the_dash_callback_and_the_hub_hold_the_same_panel`).
+  A failed build is data
   (`panel.error`; under RESULTS UNREADABLE the verdict's subtitle), retried
   each tick, logged once. An empty panel without an error says nothing
   about why (also empty under NOT SCREENED, INSUFFICIENT READS, PIPELINE
-  ERROR, RESULTS UNAVAILABLE), so React renders nothing for it, as Dash.
+  ERROR, RESULTS UNAVAILABLE), so React renders nothing for a current one,
+  as Dash; one that is not current shows the ALERTS heading and its mark.
 - **Words are decided once in Python and sent as data.** Which count a
   label names is a decision: Dash had replaced the readiness pill's "17/25
   checks" with "N blocking" because operators read it as seventeen failures.
@@ -2604,6 +2612,17 @@ the event `readiness.changed`. The API changes only by addition within v1.
   router's own `parseSearch`/`stringifySearch`: the default turned `12` or
   `true` into a number or boolean and dropped the sample. Other rules
   (reserved colours, the four states, the catalogue): `docs/developer-guide.md`.
+- **What is not current says so and keeps its tone.** A verdict or panel
+  that is not current is marked "Not current" with its tone kept behind the
+  mark: a stale ACTION REQUIRED must stay alarming, a stale ALL CLEAR must
+  not look current.
+- **Each mark dates its own data; the notice dates the contact**
+  (2026-11-28). A mark reads "Not current, received HH:MM:SS" from its
+  query's `dataUpdatedAt`; the lost notice reads "Last contact at HH:MM:SS"
+  (any event or response). One time for the whole screen dated an old
+  verdict by the `verdict.changed` that announced its change.
+- **Every catalogue example is marked as example data**, on screen and in
+  print: an example must never be mistaken for a run's result.
 - **Tests.** `tests/test_api_fixtures.py` fails while `tests/fixtures/api/`
   differs from what `scripts/dump_api_fixtures.py` writes (`--check`). The
   browser tests skip unless `NANOMETA_E2E=1`, which makes anything missing an
@@ -2648,6 +2667,20 @@ Known limits of Phase 2 (2026-11-27):
   overwrite each other's readiness input (last submitter wins), so a correct
   Check Everything is refused when the other tab submitted last.
 - `POST`/`PUT`/`OPTIONS` on `/v2` reach the Dash mount without the CSP.
+- A hub that stalls without dying keeps the stream's heartbeat going, and the
+  React page reads no heartbeat payload, so it stays "live" over frozen data
+  (the heartbeat's `hub_age_s` is there for a later client state).
+- `/run/readiness` does not say which configuration its result describes:
+  after a change the previous configuration's result is served as checked
+  until the probe for the new one finishes.
+- Under MONITORING the alert panel builds the per-sample attribution itself
+  (about 100 ms at 96 barcodes on the machine of 2026-11-27, against 2 to
+  3 ms under ACTION REQUIRED, where the verdict already built it).
+- `/run/readiness` `blocks_start` is what the gate would answer for the
+  service's state; Dash's Start reads the tab's `readiness-state` copy, which
+  follows the service on the tab's polling tick (10 s in a run, 60 s idle,
+  paused while hidden), so they can disagree for one interval. Phase 4 makes
+  the Start gate read the service.
 
 ## Testing
 

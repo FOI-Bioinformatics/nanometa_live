@@ -368,7 +368,9 @@ backend status: `running`, `pipeline_status`, `completed`, `stopped_run`,
 Backend values are converted to JSON-safe forms (datetimes to ISO-8601
 strings, sets and tuples to lists, non-finite floats to null); a malformed
 typed field is answered with that field's default and a warning is logged
-once per process.
+once per process. The header is built from the fields that could be read
+(a field of the wrong type takes the header's own default), so a malformed
+status never makes this route answer HTTP 500.
 
 ### Verdict
 
@@ -415,9 +417,9 @@ A card has `tier` (`critical`, `high` or `watched`), `name`, `common_name`,
 (the other watchlist entries that resolve to the same database node).
 `confidence` is set on critical and high cards and null on watched ones;
 with it come `confidence_label` (`read_support_label`, for example "Low read
-support"; the Dash card writes it in lower case) and `confidence_detail`,
-the explanation of the read-support bands (`READ_SUPPORT_TOOLTIP`), both
-null where `confidence` is. Each card carries its first five sample rows in
+support"; the Dash high-risk card writes it in lower case) and
+`confidence_detail`, the explanation of the read-support bands
+(`READ_SUPPORT_TOOLTIP`), both null where `confidence` is. Each card carries its first five sample rows in
 `samples` and the number of all of them in `sample_count`; a client that
 shows the rest fetches `/alerts/{attribution_taxid}/samples`, which returns
 every row of that card sorted by reads (descending). `attribution_taxid` is
@@ -462,11 +464,15 @@ clicks Check Everything.
 is null. `summary` counts `total`, `passed`, `failed`, `critical_failures`
 and `warnings`. Each check carries `name`, `passed`, `severity`
 (`critical`, `warning` or `info`) and `message`. `error` is set when the
-check itself failed. `blocks_start` is what the server-side Start gate
-(`readiness_blocks_start`) answers for this state and the active
-configuration: the name and message of each failed critical check, the
-"not checked" message, or an empty list when a start would proceed (also
-when the operator has set `start_without_readiness`).
+check itself failed. `blocks_start` is what the Start gate
+(`readiness_blocks_start`) would answer for the state the readiness service
+holds and the active configuration: the name and message of each failed
+critical check, the "not checked" message, or an empty list when a start
+would proceed (also when the operator has set `start_without_readiness`).
+It is not the answer the dashboard's Start gives at that moment: the Start
+callback reads its tab's copy of the checklist, which follows the service
+on that tab's polling interval (10 s during a run, 60 s otherwise, paused
+while the tab is hidden), so the two can differ for up to one interval.
 
 `badge` is `{label, level, note}`, the label the dashboard's header pill
 shows for the same state, decided by `readiness_badge`: `level` is `ready`
