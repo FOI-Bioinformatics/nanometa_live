@@ -602,6 +602,151 @@ smaller points were taken too:
 - A stale fallback on a tree gone quiet was no longer logged at all after
   the warning was made to wait; it is now logged when the banner asks.
 
+Four limits were left recorded at that point and were taken next:
+
+- **Past about 24 batches per barcode, a load that could not be cached
+  re-read every file.** Two causes. A report inside its stability window
+  sent the whole aggregate to the uncached loop, on the first tick after
+  most changes of a real-time run; and the cap on parsed reports followed
+  the sample count (24 each), so a longer barcode was parsed again in full
+  whenever it changed. Now the changed barcode's segment is rebuilt for
+  that tick and the others come from their cache, and the cap follows the
+  number of reports. Generated trees, one new batch for one barcode:
+
+  | Tree | Load with the report in its window, before | After | Load once it has settled, before | After |
+  |---|---|---|---|---|
+  | 8 samples x 30 batches | 63 ms, 2 parses | 17 ms, 1 | 20 ms, 1 | 20 ms, 1 |
+  | 24 x 30 | 1,372 ms, 691 parses | 42 ms, 1 | 92 ms, 30 | 45 ms, 1 |
+  | 24 x 100 | 4,453 ms, 2,301 parses | 127 ms, 1 | 293 ms, 100 | 130 ms, 1 |
+
+  The parsed reports of the 24 x 100 tree (300 taxa each) hold about 60 MB;
+  the existing byte budget (2 GB by default) is what bounds a long run. Two
+  older cost tests in that area asserted nothing, because they patched a
+  name the code overwrites on every call; they now count.
+  An independent review ran 600 randomized trees through both paths (2,441
+  transient ticks) and found the cached path identical to the uncached loop
+  in frame and in list of unreadable reports, and it confirmed the timings
+  (40 ms and 116 ms against 1,247 ms and 4,243 ms on the commit before).
+  It also showed two consequences of holding the whole tree, both fixed
+  here: the byte budget summed every tracked size on each insert, which is
+  quadratic over a cold load (now a running total, about 0.2 ms per stored
+  report at any size), and it counted each frame twice, once for the
+  per-file cache and once for the last-good stand-in, and evicted the
+  per-file entries first although that freed nothing, so past half the
+  budget one new report emptied the per-file cache. A frame is now counted
+  once and the least recently used report leaves both caches together. The
+  default budget is 1,024 MB counted once, the same resident memory as the
+  2,048 MB counted twice before. Three of my new tests could not fail (they
+  settled a report by rewriting its mtime, which invalidates the cache they
+  were meant to test); they now let the clock pass instead and fail when
+  the transient segment is stored.
+- **A cumulative report cut off with no earlier parse behind it** kept its
+  sample and the aggregate uncached. It is treated as pending only while it
+  is inside the stability window; after that the lower tier is the answer
+  and is cached.
+- **The per-file warning was repeated by every background worker.** Only
+  the app process logs it now; a worker logs it at debug level. A malformed
+  report that only a worker reads (the latest per-batch report behind the
+  QC tab) is therefore no longer in the terminal output; it was never in
+  the log file, which the workers do not write to, and it is in no verdict
+  count.
+- **A stub run reads RESULTS UNREADABLE.** Left as it is, on purpose: its
+  reports are empty files, which is what the banner says, and a disk that
+  was full from the start leaves the same tree. A test pins it.
+
+One real-time run on the final code (new results folder, real database, one
+tab, one file per 5 s): API SCREENING 0.6 s after the Start click, header
+RUNNING 1.9 s, banner SCREENING IN PROGRESS 3.0 s; the first detection on
+the API after 19.9 s and on the banner after 21.4 s. After 26 files: no
+task failed, 3 pipe ends, no traceback and no warning in the log; Ctrl-C
+with the tab attached ended the process after 2.2 s with the run recorded
+as stopped by the operator. Two barcodes, so the tree sizes of the table
+above were not reached in a run.
+
+## Ctrl-C with a tab attached (2026-11-27)
+
+With a tab attached the server waited its whole 5 s grace period for the
+event stream and then cancelled it, printing a `CancelledError` traceback.
+At the end of the soak, on the old code, the process took 12.3 s to end, of
+which 5.4 s were the pipeline stop and the run report. The stream now ends
+when the server is told to stop (`serve()` hands the stream the server's
+flag). Two interrupts during a real-time run on the new code, one tab
+attached each time:
+
+| Reading | Old code (end of the soak) | New code, first | New code, second | New code, third |
+|---|---|---|---|---|
+| Signal to the end of the process | 12.3 s | 7.6 s | 2.05 s | 6.70 s |
+| of which pipeline stop and run report | 5.4 s | 5.2 s | 1.3 s | 4.8 s |
+| Signal to the app's own shutdown | not timed | not timed | 0.32 s | about 1.5 s |
+| `CancelledError` traceback in the log | yes | no | no | no |
+| Nextflow process left | none | none | none | none |
+| Run recorded as | stopped, operator | stopped, operator | stopped, operator | not read |
+
+The first two columns were timed with a loop that adds a few tenths of a
+second; the last two used timestamps (the third run's signal-to-shutdown
+figure is derived from the end of the process and the log). A stream asks for
+the flag once a second, which bounds that figure at a little over a second.
+An independent review measured 6.2 s before the change and 1.3 s to 1.7 s
+after it for the whole exit with a stream open and no pipeline. The checks
+ran with uvloop and httptools, as every live check in this note did.
+
+## Known limits closed (2026-11-27)
+
+Four limits this note and `CLAUDE.md` recorded were removed after the soak.
+All four are covered by unit tests. The first and the third were also seen
+in a continued real-time run with a real detection on screen: an empty
+report written for an extra sample gave "1 report could not be read - its
+reads are not in these counts" on the API verdict after 2.6 s and on the
+banner after 4.3 s, with ACTION REQUIRED kept, and `/api/v1/samples` listed
+the sample with `has_output: true` and `unreadable_reports: 1`; the clause
+was gone 2.0 s (API) and 4.9 s (banner) after the file was deleted. The log
+carried one warning for the file from the app process and one from each of
+two background worker processes, which keep their own five-minute throttle.
+
+- **A report cut off to a few bytes.** A report that has been left alone
+  for the stability window and holds fewer than 10 bytes is now listed as
+  unreadable ("is empty", "holds only N bytes"), with the same consequences
+  as a malformed one: RESULTS UNREADABLE when nothing else is readable, the
+  "N reports could not be read" clause otherwise. It used to count as "still
+  being written" for ever, because the stability check also demanded 10
+  bytes; that also meant a tree holding such a file was parsed again on
+  every load. A file touched within the window is still skipped without
+  comment. With a last-good parse behind it the report is served as stale
+  data, as before, and between two copies of a batch report the readable one
+  is still used.
+- **The frame and its list of unreadable reports were two reads.** The list
+  now rides on the frame the load answers with, so the verdict, the export
+  and the sample list each read both in one step. The lookup by cache key is
+  gone.
+- **`GET /api/v1/samples`** gained `unreadable_reports` per sample (an
+  addition within v1; `has_output` keeps its meaning, a file on disk). The
+  committed schema was regenerated.
+- **The stale-data log warning** now waits for the 30 s grace period the
+  banner's clause already had, so a report read while the pipeline rewrites
+  it no longer writes "check disk space" to the log.
+
+A fifth item on the list was already done: the collision modal describes
+Continue in real time by what the pipeline's ledger does; only a sentence in
+`CLAUDE.md` still said otherwise.
+
+An independent review of these changes found no case in which a healthy run
+would show a false "could not be read", and one defect of mine: the sample
+list loaded the aggregate itself, before the verdict did, so a tick whose
+result cannot be cached ran the whole load twice (67 to 121 ms at 8 samples
+of 30 batches, 119 to 236 ms at 12 of 40). The hub now computes the verdict
+first and builds the sample list from the verdict's count. The review's
+smaller points were taken too:
+
+- A report that settles between the parser's check and the caller's was
+  cached as absent for good (an older race in the lines this change edited,
+  about 4 microseconds wide; probed at 1,508 reads kept where 1,885 were on
+  disk). The callers now read the clock once, before the parse.
+- pandas copies a frame's attributes into every frame derived from it; the
+  list is now a tuple that copies to itself.
+- The export passes its own frame instead of loading again.
+- A stale fallback on a tree gone quiet was no longer logged at all after
+  the warning was made to wait; it is now logged when the banner asks.
+
 Left as recorded limits:
 
 - A cumulative report cut off with no earlier parse behind it is still

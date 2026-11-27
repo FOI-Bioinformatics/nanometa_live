@@ -838,13 +838,44 @@ realtime run plus failure drills:
   (`seqkit_batch_cache`, `_report_frame_cache`) plus the per-sample
   accumulation cache (`report_accumulation.py`, byte-identical via
   contiguous-segment merge with an interleaved-names fallback) make a
-  rebuild O(changed sample). The latest-batch path and the validation
+  rebuild O(changed sample). That holds on a tick where a report is
+  still inside its stability window too, which in real time is the first
+  tick after most changes: such a segment is "transient"
+  (`_build_segment`), it is used for that answer and not stored, every
+  other sample still comes from its cached segment, and
+  `aggregate_with_sample_cache` reports `transient` so the caller does
+  not cache the aggregate. Until 2026-11-27 one transient segment sent
+  the WHOLE aggregate to the uncached loop over every file of every
+  sample: 1.4 s per load at 24 samples of 30 batches and 4.5 s at 24 of
+  100, against 42 ms and 127 ms now (generated trees). The uncached loop
+  remains for the interleaved-names case only. The latest-batch path and the validation
   batch-id enumeration memoize on directory mtimes (adding a file bumps
   the dir mtime; in-place rewrites bump the FILE mtime and are covered
   by per-file keys -- do not swap one for the other).
 - **Caches are byte-budgeted and inventoried.** The frame caches honor
-  `NANOMETA_FRAME_CACHE_MB` (default 2048) with eager same-path
-  supersession; `_cache_and_return` stores ONE shared frame (consumers
+  `NANOMETA_FRAME_CACHE_MB` (default 1024) with eager same-path
+  supersession. A parsed report is held by the per-file cache AND as the
+  last-good stand-in, and it is one object: its bytes are counted once, by
+  identity (`_frame_refs`, running total `_frame_bytes`), and budget
+  eviction drops the least recently used report from both caches together
+  (`_drop_oldest_frame_locked(with_last_good=True)`), which is what frees
+  the memory. Old batch reports go first; they are never rewritten and
+  need no stand-in. Until 2026-11-27 the budget counted each frame in both
+  caches (the old default of 2048 was about 1 GB resident, as 1024 is now)
+  and evicted per-file entries first although that freed nothing, so past
+  half the budget every new report emptied the per-file cache; and it
+  summed every size on each insert, which is quadratic over a cold load
+  once the cache holds the whole tree. The per-file frame cache's entry cap follows the number
+  of reports the load asks about (`_ensure_frame_cache_capacity`), not
+  the sample count: at 24 per sample a barcode with more batches than
+  that no longer fitted, and every rebuild of a changed barcode parsed
+  its whole history again (100 parses and 293 ms for one new batch at 24
+  samples of 100 batches). The cap only grows; the byte budget is what
+  evicts on a long run (24 x 100 reports of 300 taxa hold about 60 MB;
+  storing a parsed report costs about 0.2 ms whatever the cache holds).
+  `_frame_key_by_path` is the one key each path has in the cache, kept in
+  step by `_drop_oldest_frame_locked`; without it every insert scanned
+  the cache. `_cache_and_return` stores ONE shared frame (consumers
   copy before mutating); every module-level cache must be wired into
   BOTH `clear_all_loader_caches` and `instrument.reset_caches` --
   `tests/test_cache_inventory.py` greps for unwired cache-shaped
@@ -1825,10 +1856,11 @@ Further rules:
   which also means such a report is a cached answer and not re-parsed on
   every load. `_report_readable_now` keeps `_is_file_stable`, so between
   two copies of a batch report the one that can be read still wins;
-  `_cumulative_readable_now` keeps it too, so a cumulative report cut off
-  with no last-good parse behind it still reads as "just appeared" and the
-  lower tier is used in its place, correctly but uncached for as long as it
-  stays that way (known cost limit). The three places that decide whether a
+  `_cumulative_readable_now` keeps it too: a cumulative report cut off
+  with no last-good parse behind it cannot give a frame, and the lower tier
+  is used in its place. It is recorded as pending (so that the result is
+  not cached) only while it is inside the window; once it has been left
+  alone, the lower tier is the answer and is cached like any other. The three places that decide whether a
   skipped report was mid-write read the clock BEFORE the parse and ask
   `_was_settled_at(path, that time)`: with a second clock read after it, a
   report that crossed the window between the parser's check and the
@@ -1836,8 +1868,12 @@ Further rules:
   and silent; `tests/test_settle_race.py`). A
   six-column file whose numeric columns are all unparseable yields an empty
   frame and is not listed.
-- **One WARNING per file per five minutes** (`_unreadable_warned`, cleared
-  when that same file parses). The per-attempt message is logged at DEBUG on
+- **One WARNING per file per five minutes, from the app process**
+  (`_unreadable_warned`, cleared when that same file parses). A background
+  callback runs in a process of its own with an empty throttle, and each
+  one repeated the line (three for one file in a live run); a worker
+  (`loader_utils._in_worker_process`) now logs it at DEBUG. The app process
+  loads every report the verdict counts. The per-attempt message is logged at DEBUG on
   this path; an unexpected exception in the parser is still logged at ERROR
   with its traceback every time.
 - **INSUFFICIENT READS, NOT SCREENED and PIPELINE ERROR carry no clause**,
