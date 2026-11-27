@@ -8,28 +8,31 @@ lists every such decision with what it costs if it is wrong, and every
 finding a reviewer graded as minor and that was not acted on. The lines are
 taken from the execution ledger
 (`.superpowers/sdd/2026-11-27-react-migration-phase2-shell-and-dashboard/progress.md`)
-as written, in order, up to line 259 of the ledger. **Nothing here has
-been reviewed by the project owner.** Rulings and findings made after that
-line (the final review was under way when this file was last updated) are in
-the ledger and will be appended here.
+as written, in order, up to line 287 of the ledger, its end when this file
+was last updated (after the final review's fix wave and its re-review).
+**Nothing here has been reviewed by the project owner.** Rulings and findings made after that
+line are in the ledger and are not listed here.
 
 The lists can be reproduced from the ledger: rulings are the lines matching
 `grep -E "Ruling( \(|:)"` (some are written "Ruling:" and some "Ruling
 (...)", so a count of "Ruling:" alone gives fewer), deferred findings the
-lines matching `grep -E "minor \(deferred"`.
+lines matching `grep -E "minor \(deferred"`, and the last section the lines
+matching `grep -E "out-of-scope|cannot-verify|left open by"`. Findings the
+final review parked are rulings ("Ruling: parked") and are in the first
+list; there are 4.
 
-A label such as "Task 5" refers to the plan's task; "Final review" to the
-review of the whole branch. "Pre-flight" rows come
-from the ledger's check of the tasks against each other before execution.
+A label such as "Task 5" refers to the plan's task; "Final" and "Final
+review" to the review of the whole branch and its fix wave. "Pre-flight"
+rows come from the ledger's check of the tasks against each other before execution.
 Where the ledger states no cost for a ruling, the line says so. Deferred
 findings that the controller labelled "fix before merge" are marked
-**[fix before merge]**; nine are so marked. The ledger records none of them
-as fixed, and the six checked in the code at `d9732db` (Task 2's header test,
-Task 4's always-true assertion, Task 5's no-config stamp, both Task 6 items,
-Task 15's CLAUDE.md rules) are still open. One Task 14 finding appears twice
+**[fix before merge]**; nine are so marked. All nine were taken in the final
+review's fix wave (commits `0049888` to `466be4c`, points B1 to B8 of its
+report) and were checked in the code at `5a95035`; the lines below keep the
+ledger's wording from before the fix. One Task 14 finding appears twice
 in the ledger and is kept twice.
 
-## Decisions (49)
+## Decisions (58)
 
 - Setup: Ruling: no worktree; the branch lives in the existing checkout — the worktree tool is reserved for an explicit request (standing instruction) — cost if wrong: the checkout sits on the feature branch while Phase 2 runs.
 - Setup: Ruling: implementers use the nf-core environment by path (it has fastapi, httpx, pytest-xdist, pytest-cov, playwright 1.58.0, build) and install nothing into a conda environment; npm installs go only into frontend/node_modules — cost if wrong: none expected.
@@ -80,8 +83,17 @@ in the ledger and is kept twice.
 - Task 13: Ruling: the focus-ring fix (591d4ed) is CSS only; jsdom cannot evaluate :focus-visible, so the e2e keyboard test is its covering test and no component test is required — cost if wrong: the fix is guarded only when the e2e suite runs.
 - Task 13: Ruling (re-grade of the re-reviewer's Minor): the committed fresh-report test lands on one tick phase only, so its 5.0 s bound is untested against the slow path and the 2.1 to 2.9 s sweep is not test evidence. A second small round adds a test that writes at a controlled offset shortly before an observed hub tick, so the "skipped by the first tick" path is exercised and timed — the number will be quoted at Gate B — cost if wrong: one more slow test. Held until the Task 14 fix round has committed.
 - Final review: dispatched as two opus seats over the whole branch b67c3e3..4101e3d (server side incl. packaging, CI and Python tests; frontend), plus the Task 16 note review (sonnet). Ruling: the whole-branch diff is about 900 kB without generated files, too large for one read, so the final review is split by area with the ledger's deferred findings handed to each seat for triage — cost: two final-review seats where the process names one.
+- Task 16: Ruling: the scoped re-review of this wording round is combined with the note's last update after the final review's fix wave (new rulings and final counts must be appended then) — one re-review of the notes in their final state serves both — cost if wrong: a wording slip in the notes is found one step later.
+- Final: Ruling: the fix wave takes the three Important findings, the five confirmed must-fix items, the four disputed ones (each is a few lines and the wave is already in those files), the /run/status 500, the dead _create_pathogen_alert_panel wrapper, the stale docstrings, and the small frontend Minor items the frontend seat marks should-fix — cost if wrong: a larger fix diff for the one re-review.
+- Final: Ruling (FE-I2): the lost notice says when the server was last in contact, not how old the data is ("Connection to the server lost. Last contact at HH:MM:SS."), and each "Not current" mark gives the time its own data was received — the Task 10 ruling's wording promised the data's age but the code measured contact, and an old verdict could carry a time after it was known to have changed — cost if wrong: two times on screen in the lost state.
+- Final: Ruling (FE-I1): an alert panel that is not current is marked even when its last read was empty (the heading with the "Not current" mark and the time it was read; no statement about what it held) — the "empty panel renders nothing" ruling did not consider the stale case — cost if wrong: an alerts heading appears in a lost state where nothing was detected.
+- Final: Ruling (declined-to-judge items): hub liveness: a hub that stalls without dying (for example a filesystem call hanging on an unplugged volume) keeps the stream's heartbeat going, and the React client reads no heartbeat payload, so the page stays "live" with frozen data; this is recorded as a known limit and reported to the user, not built in the final wave — a fourth connection state is a design change too large for a wave that gets one re-review — cost if wrong: a stalled watcher is not announced in the React page until Phase 3 adds it. REPORT TO USER. The other declined items stand as the seats describe them: the owner-reported visible differences and the latency misses are in the Gate B note; the moves of /openapi.json, /docs and /redoc were required by a ruling; two tabs with different configurations and the cost of _species_df_to_organisms predate this branch; Windows MIME types, Safari and Firefox are outside the plan's targets; extra headers on /v2 belong to Phase 4; npm audit's level and whether the action versions resolve wait for the first GitHub run; sleep-timer behaviour was not tried on hardware.
+- Final: Ruling: parked — the frontend seat's M4 (the header details line has no stale mark of its own when the run-status refetch fails while the connection is live) — the run-state badge beside it carries the compact mark for the same response, and a second mark on the line under the strip was removed on purpose in Task 10 — cost if wrong: an operator reads an old "Files processed" line without noticing the badge's mark.
+- Final: Ruling: parked — the frontend seat's M12 (read-support and validation explanations are hover-only) — it is the same in Dash, the explanation's text is not needed to read the card, and making 150 elements focusable is a presentation decision for the operator review — cost if wrong: a keyboard-only user cannot read two explanations.
+- Final: Ruling: parked — N1 (with two tabs, a tab that boots with no configuration and then applies one can show "Not configured", Start blocked, for up to 60 s, because its no-config stamp makes the publisher refuse the service's older result) — real, bounded, and it fails closed — cost if wrong: an operator waits up to a minute or presses Check Everything.
+- Final: Ruling: parked — N2 (on a malformed status whose fields are all dropped the API header reads "Unable to determine backend status" while Dash reads the idle text, and in visualization mode STANDBY against VIEWING) — the backend does not write such statuses, and the API's answer is the more truthful one — cost if wrong: two screens disagree on a status that cannot be read.
 
-## Deferred findings (53)
+## Deferred findings (54)
 
 - Task 1: minor (deferred): snapshot() repeats tick()'s lock / _tick_serialised / _publish sequence; a shared helper would keep the rule in one place.
 - Task 1: minor (deferred): the in-order test's drain loop catches bare Exception.
@@ -136,14 +148,20 @@ in the ledger and is kept twice.
 - Task 15: minor (deferred): the make_event docstring in api/hub.py still names only hello and heartbeat (resync is made through it too); the re-review's last Minor on CLAUDE.md was cut off in transit (see the re-reviewer's transcript if needed).
 - **[fix before merge]** Task 15: minor (deferred; controller's view: fix before merge): the CLAUDE.md trim dropped two things that are rules, not descriptions, and neither is in docs/developer-guide.md now: a verdict that is not current must be marked "Not current" (it keeps its tone behind the mark), and every catalogue example must be marked as example data. Restore each as one line with its reason.
 - Task 15: minor (deferred): "HTTP 200" for a failed panel build was dropped from the CLAUDE.md bullet (still in docs/api-reference.md); a few edited lines exceed 72 characters.
+- Final: minor (deferred): N3 tests/test_pathogen_alert_rendering.py:446 is now identical to the empty-list test while its message claims another case; N4 no test shows two marks with different times.
 
-## Out of scope and cannot-verify (4)
+## Out of scope, cannot-verify and left open (7)
 
 Lines of the ledger that are neither a ruling nor a deferred finding but
-record something left open; the audit note's "Not shown" section refers to
-the second (Task 4).
+record something left open; the audit note's "Not shown" and "Final review"
+sections refer to them. The Task 4 item was closed by the final review's
+server seat (a committed parity test on a synthetic tree); that seat's
+summary line is listed here because it records the closure.
 
 - Task 3: cannot-verify, resolved by controller: "the hub calls gather_alert_panel only when the verdict key changes, logs a repeated failure once, and a quiet tick stays one freshness check" is Task 4's requirement and has tests there (test_a_quiet_tick_builds_no_panel). CARRIED to Task 4.
 - Task 4: cannot-verify (for the final review): that the Dash panel and the hub's panel show the same sample rows on a real tree; the hub passes available_samples=None and Dash no longer calls gather_alert_panel.
 - Task 5: out-of-scope (predates Task 5): the clicking tab's own Store shows the worker's result for the old configuration, and its Start gate reads that Store, until the next update-interval tick; two tabs on different configurations: a correct Check Everything in one is refused by the service when the other submitted last.
 - Task 11: out-of-scope note: Dash's fallback line "Triggered by: names (N of M samples)" has no API counterpart (attribution_label is null there).
+- Final review, server seat (opus): ready to merge with fixes; no Critical, 1 Important, 7 Minor. The verdict's decisions are unchanged; the hub's locking, quiet tick and retry rules hold; the hub thread cannot die on an exception. Verified by script: the Dash alert panel at base and head differ only by the high card's read support, and the head Dash panel and the hub's panel are byte-identical on a synthetic tree (4 barcodes, a negative control, 36 hits, a spread-thin second-look hit, three validation states), which closes Task 4's cannot-verify item; header status identical over 26 statuses; readiness badge identical over 11 states; OpenAPI against b67c3e3 additions only; /v2 containment and CSP hold. Full report: final-review-server.md.
+- Final: left open by the fix wave: the frontend seat's M12 (the read-support and validation explanations are hover-only; making them keyboard reachable needs a presentation decision and adds about 150 tab stops); the fixture loader's move out of src/test/ (19 importers plus the fence's excluded-directory list); Minor items the seats did not mark must or should.
+- Final: out-of-scope observations kept for the user: while the page reads "lost", a query that has just been refetched is still marked "Not current" (errs toward caution, predates the wave).

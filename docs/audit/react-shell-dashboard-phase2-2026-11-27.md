@@ -27,8 +27,13 @@ so the 3 s target cannot hold at that scale; this is computed from tick
 costs, not measured in a browser. The first-load request budget of 6 was
 not met as written; it was restated during Task 13 for the requests made
 before the banner shows, and the whole first load is not bounded. The
-operator review has not taken place, and the estimates are re-based only in tasks and review
-rounds, not in person-weeks.
+operator review has not taken place, and the estimates are re-based only in
+tasks and review rounds, not in person-weeks.
+
+A final review of the whole branch (two seats) found no Critical and three
+Important findings; one fix wave of five commits addressed them, and its
+re-review found nothing new of that weight (section "Final review"). No
+Gate B verdict changed with it.
 
 While porting the alert panel, a false statement in the current Dash
 interface was found and corrected (section "A correction to the current
@@ -46,9 +51,11 @@ server side gained three read-only routes (`GET /api/v1/alerts`,
 header status and the verdict tone as data, the alert panel as a view model
 that Dash renders from and the API serialises, and one server-held readiness
 service that Dash and the API both read. 41 response fixtures written by
-Python feed the component tests and the catalogue. The work is 44 commits,
-`d88da2b` to `d9732db` (range `b67c3e3..d9732db`), from 16:37 to 23:16 on
-2026-11-27.
+Python feed the component tests and the catalogue. Before this update the
+branch held 51 commits (`git log b67c3e3..5a95035`), from 16:37 on
+2026-11-27 to 00:32 on 2026-11-28: 44 for Tasks 1 to 15, two for the first
+versions of this note (`4101e3d`, `b313488`) and five for the final review's
+fix wave (`0049888` to `5a95035`). The head before this update is `5a95035`.
 
 ## Conditions
 
@@ -68,19 +75,24 @@ Python feed the component tests and the catalogue. The work is 44 commits,
   regenerated schema and types (comment text only under `frontend/src`) and
   documentation; the gates were not re-run on it except the full suite at the
   end of this task (section "Gates").
+- After the final review: the fix wave's implementer ran the gates on
+  `5a95035` (section "Gates"). The controller's own gate run is the one on
+  `326d9bc`. The catalogue was captured again on `5a95035` (section
+  "Operator review package").
 
 Every number below is a reading on that machine on 2026-11-27. None is a
-guarantee. Raw output was under `/tmp/nm-phase2-task16/` and
-`/tmp/nm-catalogue-2026-11-27/` when this note was written; those folders are
-not part of the repository and are not kept.
+guarantee. Raw output was under `/tmp/nm-phase2-task16/`,
+`/tmp/nm-catalogue-2026-11-27/` and `/tmp/nm-catalogue-2026-11-28/` when this
+note was written; those folders are not part of the repository and are not
+kept.
 
 ## Gate B table
 
 | Criterion | Target | Measured | Source | Verdict |
 |---|---|---|---|---|
 | Latency, report on disk to screen | 3 s or less, localhost (programme) | Browser tests: fast phase 1.886 to 1.935 s, slow phase 2.323 to 2.361 s, computed worst phase about 3.03 s. Live run, 20 arrivals: 1.35 / 2.05 / 3.46 s (min / median / max), 4 of 20 above 3.0 s | Task 13 report; Task 16 step 2 | not met |
-| Bundle size | initial JS at most 250 kB gzip, CSS at most 60 kB gzip (working budget set by this plan) | 166.2 kB and 39.2 kB | `npm run size`, `326d9bc` | met |
-| 96-barcode drill: payload | `GET /alerts` at most 64 kB, `GET /samples` at most 16 kB at 96 barcodes with 129 hits | 32,651 B and 10,967 B (real tree, real watchlist); 15,780 B for the 96-sample fixture with marks and longer names | Task 13 report; Task 6 report | met on generated trees of 129 or 300 taxa per report, without validation summaries; not shown at about 3,100 taxa |
+| Bundle size | initial JS at most 250 kB gzip, CSS at most 60 kB gzip (working budget set by this plan) | 166.2 kB and 39.2 kB on `326d9bc`; 166.3 kB and 39.2 kB on `5a95035` | `npm run size` | met |
+| 96-barcode drill: payload | `GET /alerts` at most 64 kB, `GET /samples` at most 16 kB at 96 barcodes with 129 hits | 32,651 B and 10,967 B (real tree, real watchlist, no validation summaries); `/alerts` 41,234 B with a validation summary on every card (inputs installed through seams); 15,780 B for the 96-sample fixture with marks and longer names | Task 13 report; `tests/test_api_alerts.py::test_alerts_payload_budget` (fix wave); Task 6 report | met on generated trees of 129 or 300 taxa per report; not shown at about 3,100 taxa |
 | 96-barcode drill: DOM | at most 3,000 elements on the Dashboard | 1,929 | `tests/e2e/test_v2_scale.py::test_dashboard_dom_budget_at_scale`, Task 13 report | met on generated trees of 129 or 300 taxa per report; not shown at about 3,100 taxa |
 | 96-barcode drill: first-load requests | at most 6 API requests for a first load (plan); restated in Task 13 for the requests before the banner shows: at most 2 reads per route, at most 6 routes, no per-card request | Ten natural loads (Task 13, before the restatement): 5 to 10 requests before the banner, 7 to 11 in the whole first load (10 or 11 in nine of them, so one route was read three times in some loads). Ten runs of the restated test: 5 requests before the banner in nine, 10 in one; at most 2 per route, 5 routes, 0 per-card | `test_first_load_requests_at_scale`, Task 13 report | not met as first written; met for the pre-banner phase as restated; the whole load is not bounded |
 | 96-barcode drill: local interaction | under 100 ms for sample, level or filter changes on loaded data (programme) | 8.9 to 10.3 ms from option click to new URL | `test_sample_select_stays_responsive_at_96`, Task 13 report | met for a sample selection updating the URL; no page in this phase re-renders loaded data on selection, so the target is not exercised |
@@ -107,6 +119,22 @@ Run by the controller on `326d9bc`, 23:03 to 23:07 (evidence
 
 The full suite was run once more on `d9732db` with this note in place:
 5857 passed, 142 skipped.
+
+Run by the fix wave's implementer on `5a95035` (from its report, not
+repeated by the controller):
+
+| Gate | Result |
+|---|---|
+| Full suite | 5900 passed, 142 skipped (54 s) |
+| `scripts/check_code_size.py` | OK, 195 baselined (it failed once on `create_api` at 83 lines, which `5a95035` fixed) |
+| Per-poll cost gate, CI arguments | OK |
+| Frontend typecheck, lint, test, build, check:api | pass; 312 tests in 28 files |
+| `npm run size` | initial JavaScript 166.3 kB gzip, CSS 39.2 kB |
+| `NANOMETA_E2E=1 pytest tests/e2e` | 20 passed (103 s) |
+| `NANOMETA_REQUIRE_FRONTEND=1`, wheel module | 17 passed, after a stale `build/` directory was removed (see "Known limits") |
+
+The full suite was run on the head with this update in place (section
+"Checks of this note").
 
 ## Latency
 
@@ -243,8 +271,16 @@ every configuration with the watchlist and was 31,865 B (real-time, 24), 31,896 
 
 The alert panel itself costs 0.7 to 2.8 ms: its per-sample attribution reads
 the organisms memo that the verdict's own attribution filled in the same
-tick. The cost of 129 hits is in the verdict: at 96 samples on the real-time
-tree `server_verdict` takes 509 ms with the watchlist and 274 ms without it.
+tick. That holds under ACTION REQUIRED only: under MONITORING the verdict
+builds no attribution, and the panel builds the per-sample attribution
+itself, about 100 ms at 96 barcodes (the final review's server seat, on this
+machine). The cost of 129 hits is in the verdict: at 96 samples on the
+real-time tree `server_verdict` takes 509 ms with the watchlist and 274 ms
+without it. The server seat profiled a change tick on the 96 x 129 flat tree
+with cProfile: about 92% of `server_verdict` (222 of 242 ms under the
+profiler) is the per-sample attribution, `_load_per_sample_organisms`, most
+of it `_species_df_to_organisms` (141 ms). That code predates this branch;
+the Dash banner and the Dash panel use it too.
 Task 4 measured the change tick at 140.2 ms (24) and 563.4 ms (96) with 30
 hits on the same fixture; with 129 hits it is 144.2 ms and 583.5 ms. The
 "next tick" column is `StateHub.next_interval` applied to the median change
@@ -260,7 +296,10 @@ stream and no health probe (the whole first load is not counted by that
 test; see "Visible differences"); one
 event stream on the server with two tabs; option click to new URL 8.9 to
 10.3 ms. Neither tree has validation results, so the validation label and
-detail are in none of the payload figures (deferred finding of Task 11).
+detail are in none of those figures. The budget test now carries a
+validation summary on every card (the longest badge detail, 182 characters
+at 96 samples): 41,234 B against 64,000, with the hub's inputs installed
+through seams (fix wave, B8).
 Both trees have 129 or 300 taxa per report, not the programme's "about
 3,100 taxa".
 
@@ -308,9 +347,26 @@ Differences chosen on purpose:
   (Aggregated)"); before the first readiness result the badge reads "Not
   checked" (Dash: "Checking..."); a negative control is marked "negative
   control" (Dash: "(NC)") (Tasks 10 and 11).
-- The React high-tier card shows the recommendation, which Dash computes and
-  does not render; the React watched card lists up to five sample rows inline
-  where Dash shows one chip and "+N more" (Task 11).
+- The Dash high-risk card is passed a recommended action and does not
+  render it; the React high-tier card shows it (Task 11; confirmed in the
+  final fix wave, whose per-card test pins the Dash card as it is). The
+  React watched card lists up to five sample rows inline where Dash shows
+  one chip and "+N more" (Task 11).
+- On a status from which nothing readable is left (for example
+  `{"errors": "boom"}`) the API header reads "Unable to determine backend
+  status" where Dash reads the idle text ("Click 'Start Analysis' to begin
+  processing"), and in visualization mode STANDBY where Dash reads VIEWING.
+  The backend does not write such statuses; parked with a ruling (final
+  review, N2).
+- When the connection is lost, the notice reads "Connection to the server
+  lost. Last contact at HH:MM:SS." ("No contact with the server yet." before
+  any contact), and each part of the page that is not current carries
+  "Not current, received HH:MM:SS" with the time its own data was received
+  (final fix wave, `2f65d9a`). Dash has neither. The live run of 2026-11-27
+  23:09 was made before this change and did not exercise the lost state. In
+  the re-captured catalogue the prominent mark is drawn with a gap before
+  the comma ("Not current , received"); its text and accessible name have no
+  such space.
 - The sample selector marks a negative control and unreadable reports, for
   which Task 10 found no mark in Dash's selector, and says when the selected
   sample is not in the results folder (Dash keeps no selection in the URL)
@@ -348,7 +404,7 @@ Parity gaps:
 
 ## Operator review package
 
-Folder: `/tmp/nm-catalogue-2026-11-27/`, 193 files (18 MB), written by
+Folder: `/tmp/nm-catalogue-2026-11-28/`, 193 files (18 MB), written by
 `scripts/capture_catalogue.py` against a server on the PATHOGEN_DETECTED
 synthetic dataset: 190 images of the 95 catalogue entries (light and dark,
 one PNG per entry under `light/` and `dark/`, in the groups alert-panel,
@@ -356,11 +412,12 @@ alert-samples, connection-notice, header, readiness-badge, sample-list,
 sample-select, verdict-banner, verdict-strip), two full-page images
 (`catalogue-light.png`, `catalogue-dark.png`) and one PDF of the print layout
 (`catalogue-print.pdf`). Every entry carries an "Example" tag and the page an
-"Examples only" notice. It was captured at 22:35 on 2026-11-27, after the
-last change to a component (`591d4ed`, 22:05); the commits after it changed
-only comment text in the generated `frontend/src/api/schema.d.ts` and the
-frontend README, so it was not re-captured. `/tmp` is not durable: the folder
-should be copied elsewhere before it is sent.
+"Examples only" notice. It was captured at 00:51 on 2026-11-28 from the
+build of `5a95035`, after the fix wave changed the stale marks, the lost
+notice and the catalogue's entry titles (`2f65d9a`, C4 of the fix report);
+the first capture (`/tmp/nm-catalogue-2026-11-27/`, 22:35 on 2026-11-27)
+shows the earlier wording and should not be sent. `/tmp` is not durable: the
+folder should be copied elsewhere before it is sent.
 
 Questions for the reviewer:
 
@@ -448,6 +505,12 @@ Tasks 13, 14 and 15 overlapped. Tasks that needed more than one round:
   restated; the review found that the 3 s result held only for a back-dated
   report; the re-review found that the slow tick phase was not exercised.
 
+After Task 15, the phase also took: this note (two commits and one review
+round so far), a final review of the whole branch in two seats (no
+Critical, three Important, 21 Minor), one fix wave of five commits (00:20
+to 00:32 on 2026-11-28) and one re-review of it. These are not in the table
+or in the ratios below.
+
 What these figures are and are not. Elapsed hours of agents working in
 parallel with reviews are not person-weeks and cannot be converted into
 them: they include no time of the project owner beyond the questions
@@ -529,15 +592,18 @@ Owed to a machine or a person this work could not reach:
   costs, not measured in a browser.
 - About 3,100 taxa per report: the scale trees held 129 (flat) and 300
   (real-time).
-- Validation results in the payload measurements.
-- A row-by-row comparison of the Dash and React alert panels on a real tree
-  (Task 4, cannot-verify).
+- Validation results in the payload measurement on a real tree; the budget
+  test with a summary on every card uses inputs installed through seams.
+- The Dash and React alert panels compared on a pipeline run. The final
+  review's server seat showed the Dash panel and the hub's panel
+  byte-identical on a synthetic tree, now a committed test; the React
+  rendering of the hub's panel is covered by component tests.
 - An assistive-technology check by a person: accessibility was checked with
   axe only (no serious or critical violation; a moderate `landmark-unique`
   on the catalogue).
-- A tab hidden by the browser for a long time: the 45 s bound on "live while
-  receiving nothing" assumes timers fire on schedule (Task 9, note for
-  Gate B).
+- A laptop that sleeps with the page open: the 35 s silence check now also
+  follows the wall clock (fix wave, M2), but sleep was not tried on
+  hardware.
 - The cost of the readiness probes that the server's lifespan now starts
   with no browser open (`docker info` and `nextflow -version` every 60 s,
   Task 5, note for Gate B): not measured.
@@ -549,11 +615,85 @@ Checks that were a reduced form of what the plan asked:
   not a pipeline; the live latency sample is 20 arrivals on one barcode.
 - The first-load request budget was restated rather than met, and only for
   the requests before the banner shows (above).
-- The gates ran on `326d9bc`, one commit before the head; only the full
-  suite was run on `d9732db`.
+- The controller's gates ran on `326d9bc`; on `d9732db` only the full suite
+  was run, and on `5a95035` the fix wave's implementer ran the gates.
 - The frontend gates ran on Node 25.7.0, which vitest declares unsupported;
   CI uses `.nvmrc` (26).
 - The Dash and React banners were compared at one reading in the live run.
+- The fix wave's gates were run by its implementer; the controller did not
+  repeat them.
+
+## Known limits after the final review
+
+Recorded in CLAUDE.md or the ledger; none is a Gate B criterion.
+
+- A hub that stalls without dying (for example a filesystem call hanging on
+  an unplugged volume) is not visible in the React page: the stream's
+  heartbeat continues and the page reads no heartbeat payload, so it stays
+  "live" over frozen data. Recorded as a known limit by ruling; a fourth
+  connection state was judged too large for the fix wave.
+- `blocks_start` on `/run/readiness` and Dash's Start gate can disagree for
+  up to one polling interval of the tab (10 s during a run, 60 s otherwise,
+  paused while hidden): Dash's Start reads the tab's `readiness-state` copy.
+  Phase 4 makes the Start gate read the service.
+- The read-support and validation explanations are hover-only, as in Dash;
+  making them keyboard reachable is a presentation decision (about 150 tab
+  stops at 30 cards), parked for the operator review.
+- The fixture loader is still under `frontend/src/test/` although the
+  catalogue imports it (19 importers and the fence's excluded-directory
+  list would change).
+- A locally built wheel takes stale files from a leftover, git-ignored
+  `build/` directory: recorded in Task 8 and again in the final fix wave,
+  where the exact-set wheel check failed until `build/` was removed. CI
+  builds from a clean checkout.
+- Parked with rulings in the final review: the header details line has no
+  stale mark of its own when only the run-status refetch fails (M4); with
+  two tabs, a tab that boots without a configuration can show "Not
+  configured" with Start blocked for up to 60 s after it applies one (N1);
+  the malformed-status header wording above (N2).
+
+## Final review
+
+Two seats reviewed the whole branch (`b67c3e3..4101e3d`), one for the server
+side (including packaging, CI and the Python tests) and one for the
+frontend; both read the ledger's deferred findings and triaged them.
+Neither found a Critical defect. Three Important findings, and what was
+done:
+
+| Finding | Seat | Done |
+|---|---|---|
+| FE-I1: an alert panel whose last read was empty showed nothing when it was no longer current (no mark, no error) | frontend | `AlertPanel` renders the heading and the "Not current, received HH:MM:SS" mark, and says nothing about what the panel held (`2f65d9a`) |
+| FE-I2: the lost notice's time was stamped by every stream event and query success, so an old verdict could carry a time after it was known to have changed | frontend | the notice now states the last contact with the server; each mark states when its own data was received (`2f65d9a`) |
+| SV-I1: `blocks_start` was described as what the Start gate answers, while Dash's Start reads the tab's copy, which follows the service only on the tab's polling tick | server | documented with its limit in the response model, the API reference and CLAUDE.md (`4503963`, `466be4c`); no behaviour change |
+
+Verified by the server seat by script: the Dash alert panel at the base
+(`b67c3e3`) and at the head differs only by the high card's read support
+(section "A correction to the current interface"); the Dash panel and the
+hub's panel are byte-identical on a synthetic tree (4 barcodes, a negative
+control, 36 hits, a spread-thin second-look hit, three validation states),
+now committed as
+`tests/test_alert_panel_dual_rendering.py::test_the_dash_callback_and_the_hub_hold_the_same_panel`;
+the header status is identical at base and head over 26 statuses and the
+readiness badge over 11 states; the OpenAPI schema changed against
+`b67c3e3` by addition only; `/v2` keeps its path containment and content
+security policy.
+
+The fix wave (`0049888`, `4503963`, `2f65d9a`, `466be4c`, `5a95035`) took
+the three Important findings, the nine deferred findings the controller had
+labelled "fix before merge" (five confirmed by both seats, four that the
+server seat called "should"), an HTTP 500 on `/run/status` for malformed
+status fields, the uncalled `_create_pathogen_alert_panel`, stale docstrings
+and the frontend Minor items marked should-fix (among them the wall-clock
+silence check and a fence keeping `FixedConnectionProvider` in the
+catalogue). Its re-review found all 15 points addressed and no new Critical
+or Important finding.
+
+Left open or parked, each with its ruling in the companion file: hub
+liveness (known limit), M4, M12 (hover-only explanations), N1 and N2
+(above); the fixture loader's move; two minor test findings of the
+re-review (N3, N4); and the out-of-scope observation that while the page
+reads "lost", a query just refetched is still marked "Not current" (errs
+toward caution, predates the wave).
 
 ## Checks of this note
 
@@ -565,6 +705,9 @@ hand with the ledger, the task reports (kept outside the repository with the
 ledger) and the raw output named above; the latency figures were re-derived
 by re-running the controller's `latency.py`. A first version of this note
 gave three WARNING lines for the live run where the log holds four (found
-by review and corrected); the companion has since been brought up to the
-ledger's current state. The full suite on `d9732db` with both notes in place: 5857
-passed, 142 skipped.
+by review and corrected). The full suite on `d9732db` with both notes in
+place: 5857 passed, 142 skipped. The figures of the final review and its
+fix wave are taken from their reports and the ledger, not re-measured,
+except the catalogue capture, which was made again. The Gate B table was
+re-checked against the final review: no verdict changed. The full suite on
+`5a95035` with this update in place: 5900 passed, 142 skipped.
