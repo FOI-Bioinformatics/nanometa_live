@@ -248,11 +248,30 @@
   color: var(--nm-text-muted);
 }
 
+.nm-nav-foot {
+  margin-top: 24px;
+  padding: 8px 8px 0;
+  border-top: 1px solid var(--nm-border);
+}
+
+.nm-nav-foot-link {
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-nav-foot-link[aria-current='page'] {
+  font-weight: 600;
+  color: var(--nm-text);
+}
+
 .nm-main {
   flex: 1 1 auto;
   min-width: 0;
   overflow: auto;
   padding: 16px 24px;
+  /* Visually hidden text is positioned absolutely; contained here, it scrolls
+     with the page instead of making the window itself scrollable. */
+  position: relative;
 }
 
 .nm-panel {

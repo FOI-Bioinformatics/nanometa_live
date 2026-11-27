@@ -40,10 +40,15 @@ function NavGroup({ name, later, dashboard }: (typeof GROUPS)[number]) {
   )
 }
 
+// The catalogue of components is review material, not an operator's page:
+// one small link at the foot, outside the page groups.
 export function Navigation() {
   return (
     <nav aria-label="Pages" className="nm-nav">
       {GROUPS.map((g) => <NavGroup key={g.name} {...g} />)}
+      <div className="nm-nav-foot">
+        <Link to="/catalogue" search={(prev) => prev} className="nm-nav-foot-link">Component catalogue</Link>
+      </div>
     </nav>
   )
 }

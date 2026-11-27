@@ -23,11 +23,12 @@ describe('AppShell', () => {
     for (const url of ['/', '/catalogue']) {
       installStreamFakes()
       const { unmount } = await renderApp({ seed, url })
-      expect(screen.getByRole('banner')).toBeInTheDocument()
-      expect(screen.getByRole('navigation')).toBeInTheDocument()
+      // Within the banner: the catalogue's own entries contain strips and details lines too.
+      const banner = screen.getByRole('banner')
+      expect(screen.getByRole('navigation', { name: 'Pages' })).toBeInTheDocument()
       expect(screen.getByRole('main')).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: /verdict/i })).toHaveTextContent('ACTION REQUIRED')
-      expect(screen.getByText(seed.runStatus?.header.details as string)).toBeInTheDocument()
+      expect(within(banner).getByRole('link', { name: /verdict/i })).toHaveTextContent('ACTION REQUIRED')
+      expect(within(banner).getByText(seed.runStatus?.header.details as string)).toBeInTheDocument()
       unmount()
       uninstallStreamFakes()
     }

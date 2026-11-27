@@ -102,6 +102,14 @@ describe('StateFrame', () => {
     expect(frame.getAttribute('data-mantine-color') ?? '').not.toContain('red')
   })
 
+  it('keeps the error word and its icon whole in a narrow box (they do not shrink)', () => {
+    const { container } = renderWithProviders(
+      <StateFrame state="error" errorText="The server did not answer">{null}</StateFrame>,
+    )
+    expect(screen.getByText('Caution').style.flexShrink).toBe('0')
+    expect((container.querySelector('[role="alert"] svg') as SVGElement).style.flexShrink).toBe('0')
+  })
+
   it('renders children when ready', () => {
     renderWithProviders(<StateFrame state="ready"><p>content</p></StateFrame>)
     expect(screen.getByText('content')).toBeTruthy()

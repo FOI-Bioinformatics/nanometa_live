@@ -185,7 +185,22 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   )
 }
 
-/** The page's connection state; only inside a ConnectionProvider. */
+/**
+ * A connection state that does not change, for a view drawn from data already
+ * in its query cache (the component catalogue): it opens no stream, takes no
+ * lock and sends no probe. useConnection and useLastReceived read the values
+ * given.
+ */
+export function FixedConnectionProvider({ connection, lastReceived, children }:
+  { connection: Connection; lastReceived: number | null; children: ReactNode }) {
+  return createElement(
+    ConnectionContext.Provider,
+    { value: connection },
+    createElement(LastReceivedContext.Provider, { value: lastReceived }, children),
+  )
+}
+
+/** The page's connection state; only inside a ConnectionProvider (or FixedConnectionProvider). */
 export function useConnection(): Connection {
   const connection = useContext(ConnectionContext)
   if (connection === null) throw new Error('useConnection needs a ConnectionProvider above it')
@@ -195,7 +210,7 @@ export function useConnection(): Connection {
 /**
  * When this tab last received data from the server (ms since the epoch): the
  * last stream event or successful fetch, whichever is later; null before any.
- * Only inside a ConnectionProvider.
+ * Only inside a ConnectionProvider (or FixedConnectionProvider).
  */
 export function useLastReceived(): number | null {
   const at = useContext(LastReceivedContext)

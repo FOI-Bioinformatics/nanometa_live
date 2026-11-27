@@ -101,8 +101,9 @@ export function StateFrame(props: StateFrameProps) {
             p={props.inline ? 4 : 'sm'}
             style={{ flex: 1, background: bg, border: `1px solid ${border}`, color: fg, borderRadius: 'var(--mantine-radius-default)' }}
           >
-            <Icon size={18} aria-hidden="true" />
-            <Text inherit fw={600}>{word}</Text>
+            {/* The icon and the word keep their size; only the text wraps. */}
+            <Icon size={18} aria-hidden="true" style={{ flex: 'none' }} />
+            <Text inherit fw={600} style={{ flex: 'none' }}>{word}</Text>
             <Text inherit>{props.errorText}</Text>
           </Group>
           {props.onRetry ? (

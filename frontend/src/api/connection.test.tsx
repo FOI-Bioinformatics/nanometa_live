@@ -11,7 +11,14 @@ import {
   type StreamFakes,
   uninstallStreamFakes,
 } from '../test/streamFakes'
-import { ConnectionProvider, HEARTBEAT_TIMEOUT_MS, POLL_INTERVAL_MS, useConnection } from './connection'
+import {
+  ConnectionProvider,
+  FixedConnectionProvider,
+  HEARTBEAT_TIMEOUT_MS,
+  POLL_INTERVAL_MS,
+  useConnection,
+  useLastReceived,
+} from './connection'
 import { EVENT_TYPES, INVALIDATES, STREAM_NAME } from './events'
 import { useRunStatus } from './queries'
 
@@ -494,5 +501,32 @@ describe('ConnectionProvider', () => {
       })
       expect(tab.invalidate).not.toHaveBeenCalled()
     })
+  })
+})
+
+describe('FixedConnectionProvider', () => {
+  afterEach(() => uninstallStreamFakes())
+
+  it('supplies the state and time given, and opens no stream, takes no lock and sends no request', async () => {
+    const fakes = installStreamFakes()
+    const request = vi.spyOn(fakes.locks, 'request')
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    function Both() {
+      return <span data-testid="both">{`${useConnection()} ${String(useLastReceived())}`}</span>
+    }
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FixedConnectionProvider connection="lost" lastReceived={1234}>
+          <Both />
+        </FixedConnectionProvider>
+      </QueryClientProvider>,
+    )
+    await act(async () => {})
+    expect(within(view.container).getByTestId('both').textContent).toBe('lost 1234')
+    expect(FakeEventSource.instances).toHaveLength(0)
+    expect(FakeBroadcastChannel.instances).toHaveLength(0)
+    expect(request).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

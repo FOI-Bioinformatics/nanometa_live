@@ -1,0 +1,184 @@
+/* The component catalogue. Its chrome is plain and muted, so that it does not
+   compete with the components it shows; sizes follow the 8 px grid and the
+   three text sizes (12, 14, 18 px). */
+
+.nm-catalogue {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  color: var(--nm-text);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.nm-cat-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-cat-h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.nm-cat-intro {
+  margin: 0;
+  max-width: 80ch;
+  font-size: 14px;
+  color: var(--nm-text-muted);
+}
+
+.nm-cat-theme {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  color: var(--nm-text-muted);
+}
+
+.nm-cat-toc ol {
+  margin: 0;
+  padding-left: 24px;
+  font-size: 14px;
+  columns: 3 240px;
+}
+
+.nm-cat-toc a {
+  color: var(--nm-text);
+}
+
+.nm-cat-count {
+  color: var(--nm-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-cat-group {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--nm-border);
+}
+
+.nm-cat-h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.nm-cat-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nm-cat-entry-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-cat-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-cat-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--nm-text-muted);
+}
+
+.nm-cat-caption {
+  margin: 0;
+  max-width: 80ch;
+  font-size: 12px;
+  font-style: italic;
+  color: var(--nm-text-muted);
+}
+
+/* The frame around a component: a thin plain line, nothing else. */
+.nm-cat-frame {
+  margin-top: 4px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  min-height: 24px;
+}
+
+.nm-cat-frame-content {
+  padding: 16px 24px;
+  background: var(--nm-bg);
+}
+
+.nm-cat-frame-bar {
+  overflow: hidden;
+}
+
+/* The bar entries sit in the banner, whose own lower edge the frame replaces;
+   the strip and the notice get the top padding the top bar gives them in the
+   shell. */
+.nm-cat-frame-bar > .nm-banner {
+  display: flow-root;
+  border-bottom: 0;
+  padding-top: 8px;
+}
+
+/* The readiness panel, as it reads in its dropdown when the badge is opened. */
+.nm-cat-dropdown {
+  width: 440px;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0 16px 16px auto;
+  padding: 12px 16px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  box-shadow: var(--mantine-shadow-md);
+}
+
+@media print {
+  /* Print the catalogue alone and in full: the live banner and the
+     navigation are left out, and nothing scrolls. */
+  .nm-shell:has(.nm-catalogue) {
+    display: block;
+    height: auto;
+  }
+
+  .nm-shell:has(.nm-catalogue) > .nm-banner,
+  .nm-shell:has(.nm-catalogue) .nm-nav {
+    display: none;
+  }
+
+  .nm-shell:has(.nm-catalogue) .nm-body {
+    display: block;
+  }
+
+  .nm-shell:has(.nm-catalogue) .nm-main {
+    overflow: visible;
+    padding: 0;
+  }
+
+  .nm-cat-toggle {
+    display: none;
+  }
+
+  .nm-catalogue .nm-panel,
+  .nm-catalogue .nm-attr-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .nm-cat-entry {
+    break-inside: avoid;
+  }
+
+  .nm-cat-h2 {
+    break-after: avoid;
+  }
+}

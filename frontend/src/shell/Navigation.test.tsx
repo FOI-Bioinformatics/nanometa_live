@@ -40,4 +40,15 @@ describe('Navigation', () => {
     await user.tab()
     expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveFocus()
   })
+
+  it('links the component catalogue once, from the foot of the navigation, keeping the selected sample', async () => {
+    await renderWithData(<Navigation />, { url: '/?sample=barcode02' })
+    const nav = screen.getByRole('navigation')
+    const links = within(nav).getAllByRole('link', { name: 'Component catalogue' })
+    expect(links).toHaveLength(1)
+    expect(links[0].getAttribute('href')).toBe('/v2/catalogue?sample=barcode02')
+    // After the page groups, not among them.
+    expect(nav.lastElementChild?.contains(links[0])).toBe(true)
+    for (const group of within(nav).getAllByRole('group')) expect(group.contains(links[0])).toBe(false)
+  })
 })

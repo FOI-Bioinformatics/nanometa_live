@@ -17,8 +17,9 @@ const SEVERITY: Record<Severity, string> = { critical: 'Critical', warning: 'War
 
 // The read-only line and the note, then what blocks Start (what an operator
 // acts on), then the failed checks. The panel scrolls past 70vh, so it is a
-// focusable named region: a keyboard user can scroll it.
-function Panel({ r }: { r: ReadinessResponse }) {
+// focusable named region: a keyboard user can scroll it. Exported for the
+// component catalogue, which shows it open below the badge.
+export function ReadinessPanel({ r }: { r: ReadinessResponse }) {
   const failed = r.checks.filter((c) => !c.passed)
   return (
     <div className="nm-panel" role="region" aria-label="Readiness details" tabIndex={0}>
@@ -81,7 +82,7 @@ export function ReadinessBadge() {
               </UnstyledButton>
             </Popover.Target>
             <Popover.Dropdown>
-              <Panel r={r} />
+              <ReadinessPanel r={r} />
             </Popover.Dropdown>
           </Popover>
         )

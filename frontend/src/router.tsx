@@ -2,11 +2,12 @@
 // one piece of view state, the selected sample, in the search parameter
 // `sample` (absent means All Samples).
 
-import { Text, Title } from '@mantine/core'
+import { Text } from '@mantine/core'
 import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   type RouterHistory,
 } from '@tanstack/react-router'
 
@@ -67,12 +68,12 @@ const dashboardRoute = createRoute({
   component: DashboardPage,
 })
 
-// Placeholder: the catalogue page is added in a later step.
-
+// The component catalogue is loaded only when opened: it adds nothing to the
+// Dashboard's first load.
 const catalogueRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/catalogue',
-  component: () => <Title order={1}>Component catalogue</Title>,
+  component: lazyRouteComponent(() => import('./catalogue/CataloguePage'), 'CataloguePage'),
 })
 
 const routeTree = rootRoute.addChildren([dashboardRoute, catalogueRoute])
