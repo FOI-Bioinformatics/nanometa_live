@@ -75,6 +75,18 @@
   line-height: 1.5;
 }
 
+.nm-verdict-failed {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 2px 8px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+  font-style: italic;
+}
+
 .nm-verdict-note {
   margin: 8px 0 0;
   font-size: 14px;

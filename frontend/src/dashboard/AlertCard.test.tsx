@@ -48,16 +48,26 @@ describe('AlertCard', () => {
     }
   })
 
-  it('shows read support where it is sent (critical and high), and none on a watched card', async () => {
+  it('shows the read-support label and its detail as sent, and none on a watched card', async () => {
     const [critical, high, watched] = mixed
-    expect(high.confidence).not.toBeNull()
-    expect(watched.confidence).toBeNull()
     for (const c of [critical, high]) {
+      const label = c.confidence_label as string
+      expect(label).toBe('High read support')
       const { unmount } = await renderCard(c)
-      expect(card()).toHaveTextContent('High read support')
+      const el = within(card()).getByText(label)
+      expect(el.textContent).toBe(label)
+      expect(el.getAttribute('title')).toBe(c.confidence_detail)
       unmount()
     }
-    await renderCard(watched)
+    // The label is what Python sent, not a word the browser chose.
+    await renderCard({ ...critical, confidence_label: 'Some label', confidence_detail: 'Some detail' })
+    expect(within(card()).getByText('Some label').getAttribute('title')).toBe('Some detail')
+    expect(card()).not.toHaveTextContent('High read support')
+    expect(watched.confidence_label).toBeNull()
+  })
+
+  it('shows no read support on a card that has none', async () => {
+    await renderCard(mixed[2])
     expect(card()).not.toHaveTextContent('read support')
   })
 

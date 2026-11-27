@@ -13,7 +13,7 @@ type Validation = NonNullable<Card['validation']>
 
 /**
  * Where a detection was found: the samples the card carries, each a chip
- * with its name and reads (a negative control says so in words), then
+ * with its display name (as sent; `sample` is the key) and reads (a negative control says so in words), then
  * "+N more" when the card counts more samples than it carries. Opening it
  * fetches every sample of the card (GET /alerts/{attribution_taxid}/samples)
  * then, not before, and lists them in a scrollable region the keyboard can
@@ -35,7 +35,7 @@ export function SampleAttribution({ card }: { card: Card }) {
             <li key={s.sample} className="nm-chip">
               {/* The title sits inside the item, so the item is not named by it. */}
               <span className="nm-chip-body" title={WORDS.chipTitle(formatCount(s.reads), percentText(s.abundance), i + 1)}>
-                <span className="nm-chip-name">{s.sample}</span>
+                <span className="nm-chip-name">{s.display_name}</span>
                 {s.is_negative_control ? <>{' '}<span className="nm-chip-nc">{SAMPLE_WORDS.negativeControl}</span></> : null}
                 {' '}
                 <span className="nm-chip-reads"><Count value={s.reads} /> {WORDS.reads}</span>
@@ -89,7 +89,7 @@ function AllSamples({ id, taxid, validation }: { id: string; taxid: number; vali
                   <tr key={s.sample}>
                     <td className="nm-num">{i + 1}</td>
                     <td>
-                      {s.sample}
+                      {s.display_name}
                       {s.is_negative_control ? <>{' '}<span className="nm-chip-nc">{SAMPLE_WORDS.negativeControl}</span></> : null}
                     </td>
                     <td className="nm-num"><Count value={s.reads} /></td>

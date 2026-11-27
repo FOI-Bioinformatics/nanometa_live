@@ -77,6 +77,20 @@ describe('SampleAttribution', () => {
     expect(list.parentElement).toHaveTextContent(card.validation?.detail as string)
   })
 
+  it('names each sample by its display name, inline and in the opened list', async () => {
+    const unassigned = { sample: 'unclassified', display_name: 'unclassified (no barcode)', reads: 40, abundance: 0.5,
+      is_negative_control: false }
+    const card = { ...capped, samples: [unassigned, ...capped.samples.slice(1)] }
+    await renderWithData(<SampleAttribution card={card} />, {
+      answers: { '/alerts/100000/samples': () => Response.json({ ...all96, samples: [unassigned, ...all96.samples.slice(1)] }) },
+    })
+    const chips = within(row()).getAllByRole('listitem')
+    expect(chips[0].querySelector('.nm-chip-name')?.textContent).toBe('unclassified (no barcode)')
+    await userEvent.click(screen.getByRole('button', { name: '+91 more' }))
+    const list = await screen.findByRole('region', { name: /All 96 samples/ })
+    expect(within(list).getAllByRole('row')[1]).toHaveTextContent('unclassified (no barcode)')
+  })
+
   it('marks negative-control samples', async () => {
     await renderWithData(<SampleAttribution card={mixed[0]} />)
     const chips = within(row()).getAllByRole('listitem')

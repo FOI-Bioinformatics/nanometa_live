@@ -57,12 +57,42 @@ describe('VerdictBanner', () => {
     expect(within(banner()).getByText(note).textContent).toBe(note)
   })
 
-  it('shows the sentence Python sends when attribution failed, and composes none of its own', () => {
+  it('shows attribution_failed_note when attribution failed, in the caution tone with its icon', () => {
     const { verdict } = fixture('verdict', 'action_required_attribution_failed')
+    const note = verdict.attribution_failed_note as string
+    expect(note).toBe('Sample attribution unavailable \u2014 see the Organisms tab for per-sample counts.')
     renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
-    const expected = [verdict.title, verdict.subtitle, ...(verdict.attribution_note ? [verdict.attribution_note] : [])]
-    const text = within(banner()).getByTestId('verdict-text').textContent
-    expect(text).toBe(expected.join(''))
+    const line = within(banner()).getByText(note).closest('[data-tone]') as HTMLElement
+    expect(line).not.toBe(banner())
+    expect(line.getAttribute('data-tone')).toBe('caution')
+    expect(line.getAttribute('style')).toContain(toneStyle('caution').bg)
+    expect(line.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+    expect(line.textContent).toBe(note)
+  })
+
+  it('composes no sentence of its own: the text is the sent fields, in Dash order', () => {
+    for (const name of index.verdict) {
+      const { verdict } = fixture('verdict', name)
+      const { unmount } = renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+      const expected = [
+        verdict.title, verdict.subtitle,
+        ...verdict.attribution.map((a) => a.phrase).filter((p): p is string => p !== null),
+        ...(verdict.attribution_failed_note ? [verdict.attribution_failed_note] : []),
+        ...(verdict.attribution_note ? [verdict.attribution_note] : []),
+      ]
+      expect(within(banner()).getByTestId('verdict-text').textContent, name).toBe(expected.join(''))
+      unmount()
+    }
+  })
+
+  it('shows both notes when both are sent', () => {
+    const { verdict } = fixture('verdict', 'action_required_attribution_failed')
+    const both = { ...verdict, attribution_note: '1 sample not readable this poll, so not screened: barcode05.' }
+    renderWithProviders(<VerdictBanner verdict={both} stale={false} />)
+    const text = within(banner()).getByTestId('verdict-text').textContent as string
+    const failedAt = text.indexOf(both.attribution_failed_note as string)
+    expect(failedAt).toBeGreaterThan(-1)
+    expect(failedAt).toBeLessThan(text.indexOf(both.attribution_note))
   })
 
   it('renders all 12 pathogens of action_required_many without truncation', () => {

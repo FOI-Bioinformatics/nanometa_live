@@ -14,7 +14,8 @@ type Validation = NonNullable<Card['validation']>
  * One watched organism above its alert threshold, as the API sent it: the
  * tier's icon and word, the organism (with "or <name>" for each database
  * node it shares), its common name, reads, abundance, read support and the
- * recommendation where they are sent, the validation badge, and the samples
+ * recommendation where they are sent (read support as its label, with the
+ * explanation of the bands as its tooltip), the validation badge, and the samples
  * that carry it. A list item, named by the organism.
  */
 export function AlertCard({ card }: { card: Card }) {
@@ -42,7 +43,9 @@ export function AlertCard({ card }: { card: Card }) {
       <p className="nm-card-metrics">
         <span><Count value={card.reads} /> {WORDS.matches[card.tier]}</span>
         <span>{percentText(card.abundance_pct)}{WORDS.ofSample}</span>
-        {card.confidence !== null ? <span>{WORDS.readSupport[card.confidence] ?? card.confidence}</span> : null}
+        {card.confidence_label !== null ? (
+          <span title={card.confidence_detail ?? undefined}>{card.confidence_label}</span>
+        ) : null}
       </p>
       {card.recommendation !== null ? (
         <p className="nm-card-recommendation">

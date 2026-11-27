@@ -12,8 +12,9 @@ type Verdict = VerdictResponse['verdict']
 
 /**
  * The verdict for all samples, in full: the tone's icon and word, the title,
- * the subtitle, one line per attribution phrase and the attribution note,
- * each exactly as sent and wrapping, never cut. It composes no sentence of
+ * the subtitle, one line per attribution phrase, the failed-attribution
+ * sentence (in the caution tone) and the unmeasured-samples note, each shown
+ * whenever it is sent, in the order the current interface uses, exactly as sent and wrapping, never cut. It composes no sentence of
  * its own and does not follow the selected sample. When `stale` it keeps its
  * tone, is led by the "Not current" mark and has a dashed thin border with
  * a solid thick edge. A changed title is highlighted for 1.5 s (never on the
@@ -52,9 +53,21 @@ export function VerdictBanner({ verdict, stale }: { verdict: Verdict; stale: boo
             {phrases.map((phrase, i) => <li key={i}>{phrase}</li>)}
           </ul>
         ) : null}
+        {verdict.attribution_failed_note ? <FailedAttribution text={verdict.attribution_failed_note} /> : null}
         {verdict.attribution_note ? <p className="nm-verdict-note">{verdict.attribution_note}</p> : null}
       </div>
     </section>
+  )
+}
+
+/** Attribution did not resolve: a caution inside the banner, with its icon. */
+function FailedAttribution({ text }: { text: string }) {
+  const { Icon, bg, border, fg } = toneStyle('caution')
+  return (
+    <p className="nm-verdict-failed" data-tone="caution" style={{ background: bg, color: fg, borderColor: border }}>
+      <Icon size={16} aria-hidden="true" />
+      {text}
+    </p>
   )
 }
 

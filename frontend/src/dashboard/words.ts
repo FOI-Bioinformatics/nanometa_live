@@ -45,14 +45,6 @@ export const WORDS = {
   ofSample: '% of sample',
   /** pathogen_alert.CriticalPathogenAlert: "Recommended Action: " before the text sent. */
   recommendation: 'Recommended Action:',
-  /**
-   * core/utils/read_support.py: READ_SUPPORT_LABELS, keyed by the word the
-   * card's confidence carries (read_support_label). A word not listed here
-   * is shown as sent.
-   */
-  readSupport: { HIGH: 'High read support', MODERATE: 'Moderate read support', MEDIUM: 'Moderate read support',
-    LOW: 'Low read support' } as Record<string, string>,
-
   /** attribution._render_sample_attribution: the row label. */
   detectedIn: 'DETECTED IN:',
   /** Accessible name of the attribution row. */
