@@ -20,6 +20,8 @@ def dist(tmp_path):
     (d / "index.html").write_text(INDEX)
     (d / "assets" / "app-abc.js").write_text("console.log(1)")
     (d / "assets" / "inter-xyz.woff2").write_bytes(b"wOF2")
+    (d / "assets" / "style-abc.css").write_text("body{}")
+    (d / "favicon.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
     (d / "assets" / "sub").mkdir()
     (tmp_path / "site" / "secret.txt").write_text("OUTSIDE-SECRET")
     return d
@@ -198,22 +200,47 @@ def test_header_link_only_with_a_build():
     assert not _has_href(create_header(), "/v2/")
 
 
-def test_the_link_is_offered_only_when_the_new_server_runs(tmp_path):
-    from nanometa_live.api.server_choice import new_interface_offered
-    built = tmp_path / "dist"
-    built.mkdir()
-    (built / "index.html").write_text(INDEX)
-    bm = object()
-    assert new_interface_offered(False, bm, dist=built, environ={})
-    assert not new_interface_offered(True, bm, dist=built, environ={})
-    assert not new_interface_offered(
-        False, bm, dist=built, environ={"NANOMETA_SERVER": "werkzeug"})
-    assert not new_interface_offered(False, None, dist=built, environ={})
-    assert not new_interface_offered(False, bm, dist=tmp_path / "none",
-                                     environ={})
-
-
 def test_frontend_built_follows_index_html(tmp_path):
     assert not frontend_built(tmp_path)
     (tmp_path / "index.html").write_text(INDEX)
     assert frontend_built(tmp_path)
+
+
+IMMUTABLE = "public, max-age=31536000, immutable"
+
+
+def test_only_hashed_assets_get_the_long_cache(client):
+    assert client.get("/v2/assets/app-abc.js").headers["cache-control"] == IMMUTABLE
+    for path in ("/v2/index.html", "/v2/favicon.svg"):
+        r = client.get(path)
+        assert r.status_code == 200
+        assert r.headers["cache-control"] == "no-cache", path
+        assert r.headers["content-security-policy"] == _csp()
+
+
+@pytest.mark.parametrize("path,kind", [
+    ("/v2/assets/style-abc.css", "text/css"),
+    ("/v2/assets/inter-xyz.woff2", "font/woff2"),
+    ("/v2/favicon.svg", "image/svg+xml"),
+    ("/v2/assets/app-abc.js", "javascript"),
+])
+def test_content_types(client, path, kind):
+    assert kind in client.get(path).headers["content-type"]
+
+
+@pytest.mark.parametrize("path", [
+    "/v2/" + "a" * 300,
+    "/v2/" + "a" * 300 + ".js",
+    "/v2/assets/" + "b" * 300,
+    "/v2/" + "/".join(["d"] * 2000),
+    "/v2/assets/" + "/".join(["d"] * 2000),
+])
+def test_an_unresolvable_path_is_never_a_500(client, dist, path, caplog):
+    r = client.get(path)
+    assert r.status_code in (200, 404)
+    assert r.headers["content-security-policy"] == _csp()
+    if "/assets/" in path:
+        assert r.status_code == 404
+    else:
+        assert '<div id="root">' in r.text
+    assert not [x for x in caplog.records if x.exc_info]

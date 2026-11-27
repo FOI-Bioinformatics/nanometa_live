@@ -178,14 +178,13 @@ def _run_visualization_mode(args) -> None:
     backend_manager = BackendManager(data_dir)
 
     # Create app
-    from nanometa_live.api.server_choice import new_interface_offered
-    app = create_app(
-        config, data_dir, backend_manager,
-        new_interface_link=new_interface_offered(args.debug, backend_manager))
+    serve = resolve_server(args.debug, backend_manager)
+    app = create_app(config, data_dir, backend_manager,
+                     new_interface_link=new_interface_link_for(serve))
 
     # Start server
     _run_server(app, host=args.host, port=args.port, debug=args.debug,
-                backend_manager=backend_manager, config=config)
+                backend_manager=backend_manager, config=config, serve=serve)
 
 
 def _port_is_free(host: str, port: int) -> None:
@@ -205,15 +204,65 @@ def _port_is_free(host: str, port: int) -> None:
         sock.bind((host, port))
 
 
+def resolve_server(debug: bool, backend_manager):
+    """The ``serve`` function of the API server, or None for Werkzeug.
+
+    The one place that decides which server runs, including the fallback
+    when the API stack cannot be imported (one warning). The header link is
+    derived from the result, so Dash never links to a /v2 it does not serve.
+    """
+    import logging
+    import sys
+
+    # server_choice imports nothing heavy, so the Werkzeug fallback works
+    # even when the API stack (fastapi, uvicorn, a2wsgi) cannot be imported.
+    from nanometa_live.api.server_choice import use_legacy_server
+
+    if backend_manager is None or use_legacy_server(debug):
+        return None
+    # Only this import is guarded: an ImportError raised later, from
+    # inside serve(), is not taken for a missing package.
+    try:
+        from nanometa_live.api.server import serve
+    except ImportError as e:
+        # An environment updated by `git pull` without being recreated
+        # lacks fastapi/uvicorn/a2wsgi; the analysis must still start.
+        missing = e.name or str(e)
+        fallback = (
+            f"could not import '{missing}', so the API under /api/v1 and "
+            f"the event stream are not served; the dashboard runs on the "
+            f"Werkzeug server and status follows the polling interval. "
+            f"To restore them, install the packages listed in "
+            f"requirements.txt or recreate the environment from "
+            f"nanometa_live_env.yml."
+        )
+        logging.warning(fallback)
+        print(f"WARNING: {fallback}", file=sys.stderr)
+        return None
+    return serve
+
+
+def new_interface_link_for(serve, dist=None) -> bool:
+    """The header links to /v2 only when the server that serves it runs."""
+    from nanometa_live.web import frontend_built
+
+    return serve is not None and frontend_built(dist)
+
+
+_RESOLVE = object()
+
+
 def _run_server(app, *, host: str, port: int, debug: bool,
-                backend_manager=None, config=None) -> None:
+                backend_manager=None, config=None,
+                serve=_RESOLVE) -> None:
     """Run the server, turning port-in-use into an actionable message.
 
     By default uvicorn serves the API under /api/v1 and the Dash app
     (``nanometa_live.api.server.serve``). The Werkzeug server, which serves
     the Dash app alone, is used with ``--debug``, with
     ``NANOMETA_SERVER=werkzeug``, when no backend manager is given, or, with
-    a warning, when the API stack cannot be imported.
+    a warning, when the API stack cannot be imported. ``serve`` is the
+    result of ``resolve_server``; when omitted it is resolved here.
 
     A second GUI instance on the same port used to die with a raw OSError
     traceback (round 3); errno EADDRINUSE now names the port and the fix.
@@ -223,35 +272,14 @@ def _run_server(app, *, host: str, port: int, debug: bool,
     import logging
     import sys
 
-    # server_choice imports nothing heavy, so the Werkzeug fallback works
-    # even when the API stack (fastapi, uvicorn, a2wsgi) cannot be imported.
-    from nanometa_live.api.server_choice import use_legacy_server
     from nanometa_live.app.utils.network_posture import exposure_warning
 
     warning = exposure_warning(host)
     if warning:
         logging.warning(warning)
         print(f"WARNING: {warning}", file=sys.stderr)
-    serve = None
-    if backend_manager is not None and not use_legacy_server(debug):
-        # Only this import is guarded: an ImportError raised later, from
-        # inside serve(), is not taken for a missing package.
-        try:
-            from nanometa_live.api.server import serve
-        except ImportError as e:
-            # An environment updated by `git pull` without being recreated
-            # lacks fastapi/uvicorn/a2wsgi; the analysis must still start.
-            missing = e.name or str(e)
-            fallback = (
-                f"could not import '{missing}', so the API under /api/v1 and "
-                f"the event stream are not served; the dashboard runs on the "
-                f"Werkzeug server and status follows the polling interval. "
-                f"To restore them, install the packages listed in "
-                f"requirements.txt or recreate the environment from "
-                f"nanometa_live_env.yml."
-            )
-            logging.warning(fallback)
-            print(f"WARNING: {fallback}", file=sys.stderr)
+    if serve is _RESOLVE:
+        serve = resolve_server(debug, backend_manager)
     try:
         if serve is None:
             logging.info(

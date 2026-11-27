@@ -345,3 +345,44 @@ def test_lifespan_starts_the_probes_and_submits_the_boot_config(
                       wraps=service.submit) as submit, TestClient(asgi):
         assert service._thread is not None and service._thread.daemon
         assert submit.call_args.args[0]["main_dir"] == sample_config["main_dir"]
+
+
+# The header link and the server follow one decision (resolve_server).
+
+def test_the_link_follows_the_resolved_server(monkeypatch, tmp_path):
+    import sys
+    from nanometa_live.app import __main__ as entry
+    (tmp_path / "index.html").write_text("<html></html>")
+    monkeypatch.delenv("NANOMETA_SERVER", raising=False)
+    bm = MagicMock()
+    assert entry.new_interface_link_for(
+        entry.resolve_server(False, bm), dist=tmp_path)
+    assert not entry.new_interface_link_for(
+        entry.resolve_server(False, bm), dist=tmp_path / "none")
+    assert not entry.new_interface_link_for(
+        entry.resolve_server(True, bm), dist=tmp_path)
+    assert not entry.new_interface_link_for(
+        entry.resolve_server(False, None), dist=tmp_path)
+    monkeypatch.setenv("NANOMETA_SERVER", "werkzeug")
+    assert entry.resolve_server(False, bm) is None
+    monkeypatch.delenv("NANOMETA_SERVER")
+    monkeypatch.setitem(sys.modules, "uvicorn", None)
+    monkeypatch.delitem(sys.modules, "nanometa_live.api.server", raising=False)
+    serve = entry.resolve_server(False, bm)
+    assert serve is None and not entry.new_interface_link_for(
+        serve, dist=tmp_path)
+
+
+def test_the_fallback_warning_is_printed_once(monkeypatch, capsys):
+    import sys
+    from nanometa_live.app import __main__ as entry
+    monkeypatch.delenv("NANOMETA_SERVER", raising=False)
+    monkeypatch.setitem(sys.modules, "uvicorn", None)
+    monkeypatch.delitem(sys.modules, "nanometa_live.api.server", raising=False)
+    bm = MagicMock()
+    serve = entry.resolve_server(False, bm)
+    app = MagicMock()
+    entry._run_server(app, host="127.0.0.1", port=8050, debug=False,
+                      backend_manager=bm, config={}, serve=serve)
+    app.run.assert_called_once()
+    assert capsys.readouterr().err.count("could not import") == 1

@@ -32,11 +32,13 @@ def _missing_build_page() -> HTMLResponse:
 
 def _inside(dist: Path, target: Path) -> Optional[Path]:
     """The resolved file when it is a regular file inside ``dist``."""
+    # Every filesystem call on a request-derived path is inside the try: an
+    # over-long name or a very deep path raises OSError, never a 500.
     try:
         resolved = target.resolve()
-    except (OSError, RuntimeError):
-        return None
-    if dist not in resolved.parents or not resolved.is_file():
+        if dist not in resolved.parents or not resolved.is_file():
+            return None
+    except (OSError, RuntimeError, ValueError):
         return None
     return resolved
 
@@ -53,8 +55,12 @@ def add_frontend_routes(app: FastAPI, dist: Optional[Path] = None) -> None:
         if rel and "\x00" not in rel:
             found = _inside(base, base / rel)
             if found is not None:
-                return FileResponse(
-                    found, headers={**_HEADERS, "Cache-Control": _IMMUTABLE})
+                # Hashed names live under assets/ only; any other file
+                # (index.html by name included) must be revalidated.
+                hashed = (base / "assets") in found.parents
+                return FileResponse(found, headers={
+                    **_HEADERS,
+                    "Cache-Control": _IMMUTABLE if hashed else "no-cache"})
         if rel.startswith("assets/") or rel == "assets":
             return Response("Not found", status_code=404,
                             media_type="text/plain", headers=_HEADERS)
