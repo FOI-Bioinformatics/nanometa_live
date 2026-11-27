@@ -6,15 +6,25 @@ import { toneStyle } from '../theme/tone'
 // The wording of each non-ready state is the caller's: "no data yet" and
 // "measured, nothing found" are different statements, and a failed request or
 // stale data must always say so. The union makes each text required.
-export type StateFrameProps =
+// `inline` lays the frame out on one line, for a bar: one skeleton line, the
+// stale text before the content, a compact error.
+export type StateFrameProps = { inline?: boolean } & (
   | { state: 'loading' | 'ready'; children: ReactNode }
   | { state: 'empty'; emptyText: string; children: ReactNode }
   | { state: 'error'; errorText: string; onRetry?: () => void; children: ReactNode }
   | { state: 'stale'; staleText: string; children: ReactNode }
+)
 
 export function StateFrame(props: StateFrameProps) {
   switch (props.state) {
     case 'loading':
+      if (props.inline) {
+        return (
+          <span aria-busy="true" data-skeleton style={{ display: 'inline-block', width: 120 }}>
+            <Skeleton height={16} animate={false} />
+          </span>
+        )
+      }
       return (
         <Stack gap="xs" aria-busy="true" data-skeleton>
           <Skeleton height={16} width="40%" animate={false} />
@@ -32,7 +42,8 @@ export function StateFrame(props: StateFrameProps) {
           role="alert"
           justify="space-between"
           wrap="nowrap"
-          p="sm"
+          p={props.inline ? 4 : 'sm'}
+          gap={props.inline ? 'xs' : undefined}
           style={{ background: bg, border: `1px solid ${border}`, color: fg, borderRadius: 'var(--mantine-radius-default)' }}
         >
           <Group gap="xs" wrap="nowrap" align="flex-start">
@@ -45,6 +56,14 @@ export function StateFrame(props: StateFrameProps) {
       )
     }
     case 'stale':
+      if (props.inline) {
+        return (
+          <Group gap="xs" wrap="nowrap">
+            <Text size="sm" c="var(--nm-text-muted)" role="status">{props.staleText}</Text>
+            {props.children}
+          </Group>
+        )
+      }
       return (
         <Stack gap="xs">
           <Text size="sm" c="var(--nm-text-muted)" role="status">{props.staleText}</Text>

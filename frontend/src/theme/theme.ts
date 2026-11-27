@@ -1,4 +1,4 @@
-import { createTheme, type CSSVariablesResolver } from '@mantine/core'
+import { createTheme, localStorageColorSchemeManager, type CSSVariablesResolver } from '@mantine/core'
 
 import { tokens, type Palette } from './tokens'
 
@@ -60,3 +60,7 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
   light: variables(tokens.color.light),
   dark: variables(tokens.color.dark),
 })
+
+// The light or dark choice is remembered in this browser only; it is a view
+// preference, not server state.
+export const colorSchemeManager = localStorageColorSchemeManager({ key: 'nanometa-color-scheme' })

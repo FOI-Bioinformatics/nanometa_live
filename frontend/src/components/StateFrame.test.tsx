@@ -61,6 +61,24 @@ describe('StateFrame', () => {
     expect(screen.getByText('content')).toBeTruthy()
   })
 
+  it('lays out on one line when inline: one skeleton line, the stale text beside the content', () => {
+    const { container, unmount } = renderWithProviders(
+      <StateFrame state="loading" inline><p>content</p></StateFrame>,
+    )
+    const skeleton = container.querySelector('[data-skeleton]') as HTMLElement
+    expect(skeleton).not.toBeNull()
+    expect(skeleton.querySelectorAll('.mantine-Skeleton-root')).toHaveLength(1)
+    unmount()
+    const stale = renderWithProviders(
+      <StateFrame state="stale" staleText="Not current" inline><span>content</span></StateFrame>,
+    )
+    const text = screen.getByText('Not current')
+    const row = text.parentElement as HTMLElement
+    expect(row.className).toContain('mantine-Group-root')
+    expect(row).toHaveTextContent('Not currentcontent')
+    stale.unmount()
+  })
+
   it('requires the text for the empty, error and stale states (checked by tsc)', () => {
     // These lines are compiled, not run: each omits a required text.
     const compileOnly = () => (

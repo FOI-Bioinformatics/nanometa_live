@@ -44,3 +44,22 @@ export function toneStyle(tone: Tone): { bg: string; border: string; fg: string;
 export function headerColor(c: HeaderColor): string {
   return `var(--nm-header-${c})`
 }
+
+type RunColor = components['schemas']['RunStateView']['color']
+
+// The run-state badge borrows the tone tokens. Red and green stay reserved
+// (a detection, an earned ALL CLEAR), so a run that is going is info, a stop
+// or a failure is a caution, and an idle or finished run is neutral; the
+// word beside the colour, run.run_state as sent, tells them apart.
+const RUN_TONES: Record<RunColor, Exclude<Tone, 'danger' | 'ok'>> = {
+  success: 'info',
+  danger: 'caution',
+  warning: 'caution',
+  info: 'neutral',
+  secondary: 'neutral',
+}
+
+export function runColor(c: RunColor): { bg: string; border: string; fg: string } {
+  const tone = RUN_TONES[c]
+  return { bg: v(tone, 'bg'), border: v(tone, 'border'), fg: v(tone, 'fg') }
+}

@@ -25,4 +25,9 @@ class ResizeObserverStub {
 }
 globalThis.ResizeObserver = ResizeObserverStub
 
+// jsdom does not lay out: Mantine's combobox scrolls the selected option into
+// view and the router scrolls the window on navigation.
+Element.prototype.scrollIntoView = function scrollIntoView() {}
+window.scrollTo = (() => {}) as typeof window.scrollTo
+
 afterEach(() => cleanup())

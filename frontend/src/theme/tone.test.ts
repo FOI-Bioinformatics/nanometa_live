@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { tokens } from './tokens'
-import { headerColor, toneStyle, type Tone } from './tone'
+import { headerColor, runColor, toneStyle, type Tone } from './tone'
 
 const TONES: Tone[] = ['danger', 'caution', 'ok', 'info', 'neutral']
 
@@ -104,5 +104,29 @@ describe('tone', () => {
 
   it('names the tone with its word, never the run', () => {
     expect(TONES.map((t) => toneStyle(t).word)).toEqual(['Action', 'Caution', 'Clear', 'Info', 'Inactive'])
+  })
+
+  it('colours the run-state badge without red or green, at text contrast in both themes', () => {
+    const colors = ['success', 'danger', 'info', 'warning', 'secondary'] as const
+    for (const c of colors) {
+      const style = runColor(c)
+      const tone = /--nm-tone-(\w+)-fg/.exec(style.fg)?.[1] as Tone | undefined
+      expect(tone, `run colour ${c}`).toBeDefined()
+      // Red is reserved for a detection and green for an earned ALL CLEAR.
+      expect(['danger', 'ok']).not.toContain(tone)
+      expect(style.bg).toBe(`var(--nm-tone-${tone}-bg)`)
+      expect(style.border).toBe(`var(--nm-tone-${tone}-border)`)
+      for (const theme of ['light', 'dark'] as const) {
+        const p = tokens.color[theme]
+        const t = p.tone[tone as Tone]
+        expect(contrast(t.fg, t.bg), `${theme} run ${c} text`).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(t.border, p.surface), `${theme} run ${c} border`).toBeGreaterThanOrEqual(3)
+      }
+    }
+    // A run that is going looks different from one that is idle, and a stop or
+    // a failure is a caution.
+    expect(runColor('success')).not.toEqual(runColor('secondary'))
+    expect(runColor('warning')).toEqual(runColor('danger'))
+    expect(runColor('danger').fg).toBe('var(--nm-tone-caution-fg)')
   })
 })
