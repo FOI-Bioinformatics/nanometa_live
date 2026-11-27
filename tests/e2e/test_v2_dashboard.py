@@ -21,6 +21,7 @@ EXPECT_TIMEOUT_MS = 15_000
 LOST_TIMEOUT_MS = 60_000
 STALE_WORD = "Not current"        # frontend/src/components/StateFrame.tsx
 LATENCY_BOUND_S = 3.0
+FRESH_LATENCY_BOUND_S = 5.0
 
 
 def _expect():
@@ -72,6 +73,7 @@ def test_dashboard_shows_the_verdict_the_api_reports(live_server, page,
     expect(page.locator(f"{BANNER} [data-testid=verdict-pathogens]")).to_contain_text(
         ", ".join(verdict["triggering_pathogens"]))
     phrases = [a["phrase"] for a in verdict["attribution"] if a["phrase"]]
+    assert phrases, verdict["attribution"]
     expect(page.locator(f"{BANNER} .nm-verdict-attribution li")).to_have_text(phrases)
     # The alert panel shows the cards the API holds, in its order.
     cards = server.get_json("/api/v1/alerts")["panel"]["cards"]
@@ -80,40 +82,97 @@ def test_dashboard_shows_the_verdict_the_api_reports(live_server, page,
         [" or ".join([c["name"], *c["ambiguous_with"]]) for c in cards])
 
 
-def _write_report(results_dir, sample: str, text: str, age_s: float) -> float:
-    """Put a report in place with its mtime ``age_s`` in the past; the time of the write."""
+def _write_report(results_dir, sample: str, text: str,
+                  age_s: float = 0.0) -> float:
+    """Put a report in place; the time of the write.
+
+    With ``age_s`` the file's mtime is set that far in the past; with 0 it
+    keeps the mtime of the moment it was written.
+    """
     staging = results_dir.parent / f".{sample}.staging"
     staging.write_text(text)
-    then = time.time() - age_s
-    os.utime(staging, (then, then))
+    if age_s:
+        then = time.time() - age_s
+        os.utime(staging, (then, then))
     os.replace(staging, results_dir / "kraken2" / f"{sample}.kraken2.report.txt")
     return time.time()
 
 
-def test_a_changed_report_reaches_the_screen_within_3_s(live_server, page,
-                                                        dataset_clear):
-    # An active run: the hub ticks every 2 s. The report is written with its
-    # mtime 2 s in the past, so the loaders' 1 s stability window has
-    # already passed and the next tick reads it.
-    server = live_server(dataset_clear, running=True)
+# Records each banner title the page shows, with the time (ms since the
+# epoch) it appeared, so a test can find when an expected title first showed
+# and cannot be ended early by a transient render.
+WATCH_TITLES = """() => {
+    const seen = []
+    window.__nmTitles = seen
+    const note = () => {
+        const el = document.querySelector('.nm-dashboard section.nm-verdict h2.nm-verdict-title')
+        const text = el === null ? null : el.textContent
+        if (seen.length === 0 || seen[seen.length - 1][1] !== text) seen.push([Date.now(), text])
+    }
+    note()
+    new MutationObserver(note).observe(document.body,
+        {childList: true, subtree: true, characterData: true})
+}"""
+
+DETECTION_REPORT = kraken_report([(1392, "Bacillus anthracis", 500),
+                                  (562, "Escherichia coli", 20_000)],
+                                 unclassified=4_000)
+
+
+def _latency_of_new_detection(page, server, dataset, age_s: float,
+                              timeout_s: float) -> float:
+    """Seconds from writing a report with a detection to its title on the screen."""
     before = open_dashboard(page, server)
     assert before["state"] != "ACTION_REQUIRED", before
-    report = kraken_report([(1392, "Bacillus anthracis", 500),
-                            (562, "Escherichia coli", 20_000)],
-                           unclassified=4_000)
-    written = _write_report(dataset_clear.results_dir, "barcode04", report, 2.0)
-    changed_at_ms = page.wait_for_function(
-        """prev => {
-            const el = document.querySelector('.nm-dashboard section.nm-verdict h2.nm-verdict-title')
-            return el !== null && el.textContent !== prev ? Date.now() : false
-        }""", arg=before["title"], polling="raf", timeout=15_000).json_value()
-    elapsed = changed_at_ms / 1000.0 - written
-    after = server.get_json("/api/v1/verdict")["verdict"]
-    print(f"\nreport-to-screen latency: {elapsed:.3f} s")
-    assert after["state"] == "ACTION_REQUIRED", after
-    _expect()(banner_title(page)).to_have_text(after["title"])
+    page.evaluate(WATCH_TITLES)
+    shown = page.evaluate("window.__nmTitles.map((t) => t[1])")
+    assert shown == [before["title"]], shown
+    written = _write_report(dataset.results_dir, "barcode04", DETECTION_REPORT,
+                            age_s)
+    after = wait_until(
+        lambda: (lambda v: v if v["state"] == "ACTION_REQUIRED" else None)(
+            server.get_json("/api/v1/verdict")["verdict"]),
+        timeout_s, "the API to report the detection")
+    page.wait_for_function(
+        "title => window.__nmTitles.some((t) => t[1] === title)",
+        arg=after["title"], timeout=timeout_s * 1000)
+    titles = page.evaluate("window.__nmTitles")
+    shown_at_ms = next(t for t, text in titles if text == after["title"])
+    return shown_at_ms / 1000.0 - written
+
+
+def test_a_changed_report_reaches_the_screen_within_3_s(live_server, page,
+                                                        dataset_clear):
+    """A settled report reaches the screen within 3 s during a run.
+
+    What it measures: the path from a report that is already past the
+    loaders' 1 s stability window (its mtime is set 2 s in the past) to the
+    banner, which the hub's 2 s tick during a run bounds. A report read
+    while it is still inside the window takes longer; see
+    test_a_freshly_written_report_reaches_the_screen.
+    """
+    server = live_server(dataset_clear, running=True)
+    elapsed = _latency_of_new_detection(page, server, dataset_clear,
+                                        age_s=2.0, timeout_s=15)
+    print(f"\nreport-to-screen latency (settled report): {elapsed:.3f} s")
     assert elapsed <= LATENCY_BOUND_S, (
-        f"the banner changed {elapsed:.3f} s after the report was written")
+        f"the banner showed the detection {elapsed:.3f} s after the report was written")
+
+
+def test_a_freshly_written_report_reaches_the_screen(live_server, page,
+                                                     dataset_clear):
+    """A report written now reaches the screen within 5 s during a run.
+
+    Its mtime is the moment of writing, so the first hub tick may find it
+    inside the loaders' 1 s stability window and skip it; the next tick,
+    2 s later, reads it.
+    """
+    server = live_server(dataset_clear, running=True)
+    elapsed = _latency_of_new_detection(page, server, dataset_clear,
+                                        age_s=0.0, timeout_s=20)
+    print(f"\nreport-to-screen latency (fresh report): {elapsed:.3f} s")
+    assert elapsed <= FRESH_LATENCY_BOUND_S, (
+        f"the banner showed the detection {elapsed:.3f} s after the report was written")
 
 
 def test_two_tabs_share_one_stream(live_server, context, dataset_with_detection):
@@ -154,6 +213,9 @@ def test_stopped_server_is_announced(live_server, page, dataset_with_detection):
     verdict = open_dashboard(page, server)
     stopped = time.monotonic()
     server.stop()
+    # The process's readiness service no longer wakes the stopped hub.
+    from nanometa_live.viewmodels.readiness import get_readiness_service
+    assert get_readiness_service().on_change is None
     notice = page.locator("header.nm-banner .nm-notice-lost")
     _expect()(notice).to_have_text(re.compile(
         r"^Connection to the server lost\. Everything shown is as last "
@@ -233,8 +295,10 @@ def test_examples_never_reach_the_dashboard(live_server, page,
     expect(page.locator(f"{BANNER} .nm-verdict-subtitle")).to_have_text(
         verdict["subtitle"])
     cards = server.get_json("/api/v1/alerts")["panel"]["cards"]
+    assert cards
     expect(page.locator(".nm-dashboard li.nm-card .nm-card-organism")).to_have_text(
         [" or ".join([c["name"], *c["ambiguous_with"]]) for c in cards])
     names = [s["display_name"] for s in server.get_json("/api/v1/samples")["samples"]]
+    assert names
     expect(page.locator(".nm-dashboard .nm-samples .nm-sample-name")).to_have_text(
         ["All Samples", *names])

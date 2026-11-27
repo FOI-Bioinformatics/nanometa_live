@@ -62,8 +62,16 @@ def _clear_process_state() -> None:
 
 
 @pytest.fixture(autouse=True)
-def _isolated_state(monkeypatch, tmp_path):
-    """The resets tests/test_api_alerts.py applies, before and after each test."""
+def _isolated_state(_fresh_readiness_service, monkeypatch, tmp_path):
+    """The resets tests/test_api_alerts.py applies, before and after each test.
+
+    The readiness service is the fresh one ``_fresh_readiness_service``
+    (tests/conftest.py) installs for each test, named here so it is in place
+    before any server is built: ``build_asgi_app`` reads the process's
+    service, and a service shared across tests would carry one test's
+    result and its ``on_change`` hook into the next. A stopped server also
+    clears that hook (``LiveServer.stop``).
+    """
     from nanometa_live.core.utils import loader_utils
     monkeypatch.setenv("NANOMETA_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(loader_utils, "_freshness_epoch", 0)
@@ -220,6 +228,8 @@ class LiveServer(str):
     backend: MockBackend
     _server: Any
     _thread: threading.Thread
+    _socket: socket.socket
+    _readiness: Any
 
     @property
     def hub(self):
@@ -238,9 +248,16 @@ class LiveServer(str):
             return response.read()
 
     def stop(self) -> None:
-        """Stop the server and wait for its thread; idempotent."""
+        """Stop the server and wait for its thread; idempotent.
+
+        The readiness service's ``on_change`` (set by ``build_asgi_app`` to
+        this server's ``hub.wake``) is cleared, so a stopped hub is never
+        woken by the service.
+        """
         self._server.should_exit = True
         self._thread.join(timeout=30)
+        if self._readiness.on_change == self.hub.wake:
+            self._readiness.on_change = None
         if self._thread.is_alive():
             raise RuntimeError(f"the server at {self} did not stop")
 
@@ -252,6 +269,7 @@ def _start_server(results, *, running: bool, watchlist: Optional[Path],
     from dash import html
 
     from nanometa_live.api.server import GRACEFUL_SHUTDOWN_S, build_asgi_app
+    from nanometa_live.viewmodels.readiness import get_readiness_service
 
     if isinstance(results, Dataset):
         watchlist = watchlist or results.watchlist
@@ -268,6 +286,7 @@ def _start_server(results, *, running: bool, watchlist: Optional[Path],
     dash_app.layout = html.Div("end-to-end test")
     backend = MockBackend(running)
     app = build_asgi_app(dash_app, backend, config, wsgi_workers=4)
+    readiness = get_readiness_service()      # the one build_asgi_app wired
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -289,7 +308,7 @@ def _start_server(results, *, running: bool, watchlist: Optional[Path],
         time.sleep(0.02)
     url = LiveServer(f"http://127.0.0.1:{port}")
     url.app, url.backend, url._server, url._thread = app, backend, server, thread
-    url._socket = sock
+    url._socket, url._readiness = sock, readiness
     return url
 
 

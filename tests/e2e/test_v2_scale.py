@@ -13,6 +13,7 @@ counts at most two reads per route and forbids per-card and per-sample
 requests; do not meet it by removing that refetch.
 """
 
+import json
 import re
 from collections import Counter
 
@@ -35,8 +36,10 @@ PER_CARD = re.compile(r"^/api/v1/alerts/[^/]+/samples$")
 SELECT_BUDGET_MS = 100
 
 # Counts the page's own API requests (the event stream is an EventSource,
-# not a fetch) and notes how many had been sent when the banner first
-# appeared in the document; installed before any script of the page.
+# not a fetch) and notes which had been sent when the banner first held the
+# title the API reports (window.__nmExpectedTitle, set by the caller; a
+# loading placeholder does not count); installed before any script of the
+# page.
 COUNT_REQUESTS = """
 (() => {
   const sent = []
@@ -48,12 +51,14 @@ COUNT_REQUESTS = """
     return fetch.apply(this, arguments)
   }
   const mark = () => {
-    if (window.__nmAtBanner === undefined
-        && document.querySelector('.nm-dashboard section.nm-verdict h2') !== null) {
+    const title = document.querySelector('.nm-dashboard section.nm-verdict h2.nm-verdict-title')
+    if (window.__nmAtBanner === undefined && title !== null
+        && title.textContent === window.__nmExpectedTitle) {
       window.__nmAtBanner = sent.slice()
     }
   }
-  new MutationObserver(mark).observe(document, {childList: true, subtree: true})
+  new MutationObserver(mark).observe(document,
+    {childList: true, subtree: true, characterData: true})
 })()
 """
 
@@ -108,9 +113,13 @@ def test_first_load_requests_at_scale(scale_server, page):
     page.on("request", lambda r: streams.append(r.url) if r.url.endswith(
         "/api/v1/events") else probes.append(r.url) if r.url.endswith(
         "/api/v1/health") else None)
-    page.add_init_script(COUNT_REQUESTS)
+    expected = scale_server.get_json("/api/v1/verdict")["verdict"]["title"]
+    page.add_init_script(
+        f"window.__nmExpectedTitle = {json.dumps(expected)};\n" + COUNT_REQUESTS)
     _open(page, scale_server)
-    at_banner = _api_paths(page.evaluate("window.__nmAtBanner"))
+    at_banner = page.evaluate("window.__nmAtBanner")
+    assert at_banner is not None, "the banner never held the API's title"
+    at_banner = _api_paths(at_banner)
     per_route = Counter(at_banner)
     message = (f"API requests before the banner: {len(at_banner)} "
                f"{dict(sorted(per_route.items()))}; event streams "

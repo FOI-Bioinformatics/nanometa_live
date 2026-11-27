@@ -70,9 +70,13 @@ def capture(base_url: str, outdir: Path) -> list:
                 try:
                     page.evaluate(UNROLL)
                     entries = page.locator("article.nm-cat-entry")
+                    if entries.count() == 0:
+                        raise RuntimeError("the catalogue shows no entries")
                     for i in range(entries.count()):
                         entry = entries.nth(i)
                         entry_id = entry.get_attribute("id")
+                        if not entry_id:
+                            raise RuntimeError(f"catalogue entry {i} has no id")
                         target = outdir / scheme / f"{entry_id}.png"
                         target.parent.mkdir(parents=True, exist_ok=True)
                         entry.screenshot(path=str(target), animations="disabled")
