@@ -162,6 +162,10 @@ def _reap_spawn_children() -> None:
     fds for every spawn (4,500+ over two hours). active_children() joins
     the finished ones and drops their references, releasing the plumbing.
     Called from the main-process gate below, so it runs once per tick.
+
+    It cannot release a job that Dash ended through psutil, because the
+    exit status is then gone and multiprocess reads the job as unfinished;
+    ``app/utils/background_manager.ReapingDiskcacheManager`` covers those.
     """
     try:
         import multiprocess
@@ -176,7 +180,9 @@ def _reap_spawn_children() -> None:
 # Even with the TTL gate, the idle 60 s tick meets an expired 60 s TTL every
 # time, so the background worker still spawned once per minute -- and each
 # DiskcacheManager spawn leaks parent-side pipe fds that reaping does not
-# reclaim (measured 5-7 fds/min on the soak). The PERIODIC recompute
+# reclaim (measured 5-7 fds/min on the soak; traced on 2026-11-27 to Dash
+# ending jobs through psutil, see app/utils/background_manager.py, and
+# fixed there. A thread is still the cheaper design.) The PERIODIC recompute
 # therefore runs in a plain daemon THREAD in the main process (the round-2
 # start/stop pattern): no process spawn, no pipes, and the probes were
 # in-process before round 2 anyway. The gate feeds the thread the latest

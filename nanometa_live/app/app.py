@@ -16,6 +16,8 @@ import dash_bootstrap_components as dbc
 import diskcache
 import multiprocess
 
+from nanometa_live.app.utils.background_manager import ReapingDiskcacheManager
+
 # Use 'spawn' instead of 'fork' to avoid BrokenPipeError on macOS/Python 3.13
 # when DiskcacheManager forks a process with a closed stderr pipe.
 multiprocess.set_start_method("spawn", force=True)
@@ -103,7 +105,7 @@ def _ensure_background_callback_manager(base_cache_dir: str) -> DiskcacheManager
     run_dir = _per_run_cache_dir(base_cache_dir)
     os.makedirs(run_dir, exist_ok=True)
     _cache = diskcache.FanoutCache(run_dir, shards=8, timeout=1.0)
-    background_callback_manager = DiskcacheManager(_cache, expire=3600)
+    background_callback_manager = ReapingDiskcacheManager(_cache, expire=3600)
 
     # Tear down the per-process cache on graceful exit so the typical
     # ``Ctrl-C`` flow does not leave stale shards around. Crashes are
