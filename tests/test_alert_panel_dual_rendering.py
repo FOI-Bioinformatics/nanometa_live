@@ -88,3 +88,22 @@ def test_a_high_risk_card_states_the_read_support_of_its_reads(reads, label):
                   "high read support"):
         if other != label:
             assert other not in text
+
+
+@pytest.mark.parametrize("tier", ["critical", "high", "moderate"])
+def test_a_no_data_validation_summary_renders_as_no_validation(tier):
+    # The API sends validation null for a summary whose status has no badge
+    # (no_data); the Dash card, which reads AlertCard.validation, must render
+    # exactly as it does with no validation at all.
+    from dataclasses import replace
+    hit = {"name": "Testus", "common_name": "", "taxid": 1,
+           "detected_taxid": 1, "reads": 500, "abundance": 0.5,
+           "threat_level": tier, "ambiguous_with": []}
+    panel = build_alert_panel([hit], {}, None)
+    no_data = {"status": "no_data", "identity": 0.0, "method": "",
+               "n_validated": 0, "n_samples": 1}
+    with_summary = replace(panel, cards=(replace(panel.cards[0],
+                                                 validation=no_data),))
+    without = replace(panel, cards=(replace(panel.cards[0], validation=None),))
+    assert str(render_alert_panel(with_summary)[0]) == str(
+        render_alert_panel(without)[0])
