@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { tokens } from './tokens'
-import { headerColor, readinessStyle, runColor, toneStyle, type Tone } from './tone'
+import { alertTierStyle, headerColor, readinessStyle, runColor, toneStyle, validationStyle, type Tone } from './tone'
 
 const TONES: Tone[] = ['danger', 'caution', 'ok', 'info', 'neutral']
 
@@ -183,6 +183,47 @@ describe('tone', () => {
         for (const part of ['bg', 'border', 'fg'] as const) expect(reserved(t[part]), `${theme} ${level} ${part}`).toBe(false)
         expect(contrast(t.fg, t.bg), `${theme} ${level} text`).toBeGreaterThanOrEqual(4.5)
         expect(contrast(t.border, p.surface), `${theme} ${level} border`).toBeGreaterThanOrEqual(3)
+      }
+    }
+  })
+
+  it('colours the validation badge without red or green, at text contrast, with an icon per status', () => {
+    const isRed = (h: number) => h >= 345 || h <= 15
+    const isGreen = (h: number) => h >= 100 && h <= 160
+    const reserved = (hex: string) => saturation(hex) > 0.15 && (isRed(hueOf(hex)) || isGreen(hueOf(hex)))
+    // A confirmed validation is information, not an earned ALL CLEAR; a result
+    // that did not confirm is a caution, not an alarm.
+    const expected = { confirmed: 'info', validated: 'info', partial: 'caution', uncertain: 'caution',
+      low: 'caution', failed: 'caution', pending: 'neutral', something_new: 'neutral' } as const
+    for (const [status, tone] of Object.entries(expected)) {
+      const style = validationStyle(status)
+      expect(style.fg, status).toBe(`var(--nm-tone-${tone}-fg)`)
+      expect(style.bg, status).toBe(`var(--nm-tone-${tone}-bg)`)
+      expect(style.border, status).toBe(`var(--nm-tone-${tone}-border)`)
+      expect(style.Icon, status).toBeTruthy()
+      for (const theme of ['light', 'dark'] as const) {
+        const p = tokens.color[theme]
+        const t = p.tone[tone]
+        for (const part of ['bg', 'border', 'fg'] as const) expect(reserved(t[part]), `${theme} ${status} ${part}`).toBe(false)
+        expect(contrast(t.fg, t.bg), `${theme} ${status} text`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+    expect(validationStyle('confirmed').Icon).not.toBe(validationStyle('failed').Icon)
+  })
+
+  it('colours a critical and a high card in the danger family and a watched card in caution, with page text readable on each', () => {
+    expect(alertTierStyle('critical').tone).toBe('danger')
+    expect(alertTierStyle('high').tone).toBe('danger')
+    expect(alertTierStyle('watched').tone).toBe('caution')
+    const icons = new Set((['critical', 'high', 'watched'] as const).map((t) => alertTierStyle(t).Icon))
+    expect(icons.size).toBe(3)
+    for (const theme of ['light', 'dark'] as const) {
+      const p = tokens.color[theme]
+      // A card's body text sits on its tone background (critical) or on the surface.
+      for (const tone of ['danger', 'caution'] as const) {
+        expect(contrast(p.text, p.tone[tone].bg), `${theme} text on ${tone}`).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(p.textMuted, p.tone[tone].bg), `${theme} muted text on ${tone}`).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(p.tone[tone].fg, p.surface), `${theme} ${tone} text on surface`).toBeGreaterThanOrEqual(4.5)
       }
     }
   })

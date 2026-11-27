@@ -1,5 +1,5 @@
-const formatter = new Intl.NumberFormat('en-US')
+import { formatCount } from './format'
 
 export function Count({ value }: { value: number }) {
-  return <span className="nm-count">{formatter.format(value)}</span>
+  return <span className="nm-count">{formatCount(value)}</span>
 }

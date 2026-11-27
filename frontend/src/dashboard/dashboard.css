@@ -1,0 +1,378 @@
+/* The Dashboard page. Laid out for 1366 x 768 first; sizes follow the 8 px
+   grid and the three text sizes (12, 14, 18 px). Nothing animates: the one
+   highlight of a changed verdict is switched on and off, not transitioned. */
+
+.nm-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1120px;
+}
+
+/* The verdict banner. */
+.nm-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 16px;
+  padding: 16px;
+  border: 1px solid;
+  border-left-width: 6px;
+  border-radius: var(--mantine-radius-sm);
+}
+
+/* A stale verdict: the mark on a line of its own, first. */
+.nm-verdict-stale {
+  flex: 0 0 100%;
+}
+
+.nm-verdict[data-flash] {
+  box-shadow: 0 0 0 4px var(--nm-flash-ring);
+}
+
+.nm-verdict-mark {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 56px;
+}
+
+.nm-verdict-word {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nm-verdict-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nm-verdict-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.nm-verdict-subtitle {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Many phrases flow into columns rather than one tall list; each phrase
+   wraps within its column and is never cut. */
+.nm-verdict-attribution {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  column-width: 320px;
+  column-gap: 32px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.nm-verdict-note {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-style: italic;
+}
+
+/* Sections below the banner. */
+.nm-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-section-heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--nm-text-muted);
+}
+
+.nm-alerts-total,
+.nm-alerts-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.nm-alerts-group {
+  margin: 8px 0;
+  font-weight: 600;
+  color: var(--nm-text-muted);
+}
+
+.nm-boxed {
+  margin: 0;
+  padding: 8px 16px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.nm-alerts-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* Alert cards: compact, so that thirty stay usable. */
+.nm-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-card {
+  padding: 8px 16px;
+  border: 1px solid var(--nm-border);
+  border-left: 6px solid;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.nm-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-card-tier,
+.nm-validation {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.nm-validation {
+  font-weight: 600;
+}
+
+.nm-card-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin-top: 4px;
+}
+
+.nm-card-organism {
+  margin: 0;
+  font-size: 14px;
+  font-style: italic;
+  font-weight: 700;
+}
+
+.nm-card-common {
+  color: var(--nm-text-muted);
+}
+
+.nm-card-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin: 0;
+}
+
+.nm-card-recommendation {
+  margin: 0;
+}
+
+/* Sample attribution. */
+.nm-attr-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+}
+
+.nm-attr-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nm-text-muted);
+}
+
+.nm-chips {
+  display: contents;
+  list-style: none;
+}
+
+.nm-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.nm-chip-name {
+  font-weight: 600;
+}
+
+.nm-chip-nc {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nm-tone-caution-fg);
+  background: var(--nm-tone-caution-bg);
+  padding: 0 4px;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.nm-chip-more {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+.nm-attr-count {
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-attr-all {
+  max-width: 560px;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+}
+
+.nm-attr-detail {
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+
+.nm-attr-scroll {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.nm-attr-caption {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.nm-attr-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12px;
+}
+
+.nm-attr-table th,
+.nm-attr-table td {
+  padding: 2px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--nm-border);
+}
+
+.nm-attr-table th {
+  position: sticky;
+  top: 0;
+  background: var(--nm-surface);
+  color: var(--nm-text-muted);
+  font-weight: 600;
+}
+
+.nm-attr-table .nm-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The sample list. */
+.nm-samples {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 4px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-sample-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+  min-height: 32px;
+  padding: 4px 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  font-size: 14px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.nm-sample-row[aria-selected='true'] {
+  background: var(--nm-tone-info-bg);
+  border-color: var(--nm-tone-info-border);
+  color: var(--nm-tone-info-fg);
+  font-weight: 600;
+}
+
+.nm-sample-mark {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 4px;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-tone-neutral-bg);
+  color: var(--nm-tone-neutral-fg);
+}
+
+.nm-foot {
+  margin: 0;
+  font-size: 14px;
+  color: var(--nm-text-muted);
+}
+
+.nm-foot a {
+  color: var(--nm-text);
+}
+
+.nm-chip-body {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.nm-verdict-attribution li {
+  break-inside: avoid;
+}

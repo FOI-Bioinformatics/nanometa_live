@@ -10,6 +10,7 @@ const seed: Seed = {
   verdict: fixture('verdict', 'action_required'),
   samples: fixture('samples', 'two'),
   readiness: fixture('readiness', 'ready'),
+  alerts: fixture('alerts', 'mixed_tiers'),
 }
 
 describe('AppShell', () => {
@@ -78,6 +79,7 @@ describe('AppShell', () => {
         '/health': () => (healthy ? Response.json({ status: 'ok' }) : new Response('no', { status: 503 })),
         '/run/status': ok(seed.runStatus), '/verdict': ok(seed.verdict),
         '/samples': ok(seed.samples), '/run/readiness': ok(seed.readiness),
+        '/alerts': ok(seed.alerts),
       },
     })
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
@@ -88,7 +90,9 @@ describe('AppShell', () => {
     healthy = false
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
     expect(screen.getByText(/Connection to the server lost/)).toBeInTheDocument()
-    expect(container.querySelectorAll('[data-stale-mark]')).toHaveLength(4)      // the strip and three bar items
+    // The strip and three bar items; the page below (the Dashboard) marks its own.
+    const header = container.querySelector('.nm-banner') as HTMLElement
+    expect(header.querySelectorAll('[data-stale-mark]')).toHaveLength(4)
     const changed = liveRegions().filter((el) => before.get(el) !== el.textContent)
     expect(changed).toHaveLength(1)
     expect(changed[0]).toHaveTextContent('Connection to the server lost')

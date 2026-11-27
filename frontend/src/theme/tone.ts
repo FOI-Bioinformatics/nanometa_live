@@ -3,9 +3,15 @@ import {
   IconAlertTriangle,
   IconCircleCheck,
   IconCircleDashed,
+  IconEye,
   IconHelpCircle,
   IconHourglass,
   IconInfoCircle,
+  IconShieldCheck,
+  IconShieldExclamation,
+  IconShieldOff,
+  IconShieldQuestion,
+  IconShieldX,
   type Icon,
 } from '@tabler/icons-react'
 
@@ -83,4 +89,46 @@ const READINESS: Record<ReadinessLevel, { tone: Exclude<Tone, 'danger' | 'ok'>; 
 export function readinessStyle(level: ReadinessLevel): { bg: string; border: string; fg: string; Icon: Icon } {
   const { tone, Icon } = READINESS[level]
   return { bg: v(tone, 'bg'), border: v(tone, 'border'), fg: v(tone, 'fg'), Icon }
+}
+
+type ValidationTone = Exclude<Tone, 'danger' | 'ok'>
+
+// The validation badge's colour and icon, from the summary's status as sent
+// (its words come from Python: validation.label). A confirmed validation is
+// info, not green, and a result that did not confirm is a caution, not red:
+// both colours are reserved. Statuses mirror the Dash badge's appearance
+// table (_VALIDATION_BADGE_STYLES, app/components/pathogen_alert.py); one
+// this table does not know is neutral, with a question icon.
+const VALIDATION: Record<string, { tone: ValidationTone; Icon: Icon }> = {
+  confirmed: { tone: 'info', Icon: IconShieldCheck },
+  validated: { tone: 'info', Icon: IconShieldCheck },
+  partial: { tone: 'caution', Icon: IconShieldExclamation },
+  uncertain: { tone: 'caution', Icon: IconShieldExclamation },
+  low: { tone: 'caution', Icon: IconShieldX },
+  failed: { tone: 'caution', Icon: IconShieldOff },
+  pending: { tone: 'neutral', Icon: IconHourglass },
+}
+
+export function validationStyle(status: string): { bg: string; border: string; fg: string; Icon: Icon } {
+  const { tone, Icon } = VALIDATION[status] ?? { tone: 'neutral', Icon: IconShieldQuestion }
+  return { bg: v(tone, 'bg'), border: v(tone, 'border'), fg: v(tone, 'fg'), Icon }
+}
+
+type AlertTier = components['schemas']['AlertCardView']['tier']
+
+// An alert card's colour family and icon, from the tier Python sends. Red is
+// for watched organisms above threshold, so critical and high cards are the
+// danger family; a watched-tier card is a caution. The tier word beside the
+// icon tells critical from high (see dashboard/words.ts); a critical card is
+// also filled with its tone, the others sit on the surface with a tone edge.
+const TIERS: Record<AlertTier, { tone: 'danger' | 'caution'; Icon: Icon; filled: boolean }> = {
+  critical: { tone: 'danger', Icon: IconAlertOctagon, filled: true },
+  high: { tone: 'danger', Icon: IconAlertTriangle, filled: false },
+  watched: { tone: 'caution', Icon: IconEye, filled: false },
+}
+
+export function alertTierStyle(tier: AlertTier):
+  { tone: 'danger' | 'caution'; bg: string; border: string; fg: string; Icon: Icon; filled: boolean } {
+  const { tone, Icon, filled } = TIERS[tier]
+  return { tone, bg: v(tone, 'bg'), border: v(tone, 'border'), fg: v(tone, 'fg'), Icon, filled }
 }

@@ -10,6 +10,7 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router'
 
+import { DashboardPage } from './dashboard/DashboardPage'
 import { AppShell } from './shell/AppShell'
 
 export type RootSearch = { sample?: string }
@@ -60,12 +61,13 @@ const rootRoute = createRootRoute({
   notFoundComponent: () => <Text>This page is not part of the new interface.</Text>,
 })
 
-// Placeholders: the Dashboard and the catalogue pages are added in later steps.
 const dashboardRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: () => <Title order={1}>Dashboard</Title>,
+  component: DashboardPage,
 })
+
+// Placeholder: the catalogue page is added in a later step.
 
 const catalogueRoute = createRoute({
   getParentRoute: () => rootRoute,

@@ -1,0 +1,106 @@
+import { useId, useState } from 'react'
+
+import type { AlertsResponse } from '../api/client'
+import { useAlertSamples } from '../api/queries'
+import { Count } from '../components/Count'
+import { formatCount } from '../components/format'
+import { QueryFrame } from '../components/QueryFrame'
+import { SAMPLE_WORDS } from '../components/sampleWords'
+import { percentText, WORDS } from './words'
+
+type Card = AlertsResponse['panel']['cards'][number]
+type Validation = NonNullable<Card['validation']>
+
+/**
+ * Where a detection was found: the samples the card carries, each a chip
+ * with its name and reads (a negative control says so in words), then
+ * "+N more" when the card counts more samples than it carries. Opening it
+ * fetches every sample of the card (GET /alerts/{attribution_taxid}/samples)
+ * then, not before, and lists them in a scrollable region the keyboard can
+ * reach. Without an attribution key the full list cannot be fetched, and the
+ * row states the count instead. A card without samples has no row.
+ */
+export function SampleAttribution({ card }: { card: Card }) {
+  const [open, setOpen] = useState(false)
+  const listId = useId()
+  if (card.samples.length === 0) return null
+  const hidden = card.sample_count - card.samples.length
+  const taxid = card.attribution_taxid
+  return (
+    <div className="nm-attr">
+      <div role="group" aria-label={WORDS.detectedInName} className="nm-attr-row">
+        <span className="nm-attr-label" aria-hidden="true">{WORDS.detectedIn}</span>
+        <ul className="nm-chips">
+          {card.samples.map((s, i) => (
+            <li key={s.sample} className="nm-chip">
+              {/* The title sits inside the item, so the item is not named by it. */}
+              <span className="nm-chip-body" title={WORDS.chipTitle(formatCount(s.reads), percentText(s.abundance), i + 1)}>
+                <span className="nm-chip-name">{s.sample}</span>
+                {s.is_negative_control ? <>{' '}<span className="nm-chip-nc">{SAMPLE_WORDS.negativeControl}</span></> : null}
+                {' '}
+                <span className="nm-chip-reads"><Count value={s.reads} /> {WORDS.reads}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        {hidden > 0 && taxid !== null ? (
+          <button
+            type="button"
+            className="nm-chip nm-chip-more"
+            aria-expanded={open}
+            aria-controls={open ? listId : undefined}
+            onClick={() => setOpen((o) => !o)}
+          >
+            {WORDS.more(hidden)}
+          </button>
+        ) : null}
+        {hidden > 0 && taxid === null ? <span className="nm-attr-count">{WORDS.inAll(card.sample_count)}</span> : null}
+      </div>
+      {open && taxid !== null ? <AllSamples id={listId} taxid={taxid} validation={card.validation} /> : null}
+    </div>
+  )
+}
+
+function AllSamples({ id, taxid, validation }: { id: string; taxid: number; validation: Validation | null }) {
+  const query = useAlertSamples(taxid, true)
+  return (
+    <div id={id} className="nm-attr-all">
+      {validation ? <p className="nm-attr-detail">{validation.detail}</p> : null}
+      <QueryFrame query={query} errorText={WORDS.alertSamplesError} staleText="">
+        {(d) => (
+          <div
+            role="region"
+            aria-label={WORDS.allSamples(d.samples.length)}
+            tabIndex={0}
+            className="nm-attr-scroll"
+          >
+            <div className="nm-attr-caption" aria-hidden="true">{WORDS.allSamples(d.samples.length)}</div>
+            <table className="nm-attr-table">
+              <thead>
+                <tr>
+                  <th scope="col" className="nm-num">{WORDS.columns.rank}</th>
+                  <th scope="col">{WORDS.columns.sample}</th>
+                  <th scope="col" className="nm-num">{WORDS.columns.reads}</th>
+                  <th scope="col" className="nm-num">{WORDS.ofSample}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.samples.map((s, i) => (
+                  <tr key={s.sample}>
+                    <td className="nm-num">{i + 1}</td>
+                    <td>
+                      {s.sample}
+                      {s.is_negative_control ? <>{' '}<span className="nm-chip-nc">{SAMPLE_WORDS.negativeControl}</span></> : null}
+                    </td>
+                    <td className="nm-num"><Count value={s.reads} /></td>
+                    <td className="nm-num nm-count">{percentText(s.abundance)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </QueryFrame>
+    </div>
+  )
+}
