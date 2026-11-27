@@ -20,21 +20,21 @@ async function advance(ms: number) {
 describe('VerdictBanner', () => {
   it.each(index.verdict)('renders title and subtitle verbatim for %s', (name) => {
     const { verdict } = fixture('verdict', name)
-    renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+    renderWithProviders(<VerdictBanner verdict={verdict} stale={null} />)
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(verdict.title)
     expect(within(banner()).getByText(verdict.subtitle, { normalizer: (s) => s }).textContent).toBe(verdict.subtitle)
   })
 
   it.each(index.verdict)('uses the tone Python sent for %s', (name) => {
     const { verdict } = fixture('verdict', name)
-    renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+    renderWithProviders(<VerdictBanner verdict={verdict} stale={null} />)
     expect(banner().getAttribute('data-tone')).toBe(verdict.tone)
     expect(banner().getAttribute('style')).toContain(toneStyle(verdict.tone).bg)
   })
 
   it('renders every attribution phrase verbatim for action_required', () => {
     const { verdict } = fixture('verdict', 'action_required')
-    renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+    renderWithProviders(<VerdictBanner verdict={verdict} stale={null} />)
     const phrases = verdict.attribution.map((a) => a.phrase).filter((p): p is string => p !== null)
     expect(phrases.length).toBeGreaterThan(0)
     const items = within(banner()).getAllByRole('listitem')
@@ -44,7 +44,7 @@ describe('VerdictBanner', () => {
   it('writes the label Python sends before the attribution phrases', () => {
     const { verdict } = fixture('verdict', 'action_required')
     expect(verdict.attribution_label).toBe('Triggered by:')
-    renderWithProviders(<VerdictBanner verdict={{ ...verdict, attribution_label: 'Label as sent:' }} stale={false} />)
+    renderWithProviders(<VerdictBanner verdict={{ ...verdict, attribution_label: 'Label as sent:' }} stale={null} />)
     const label = within(banner()).getByText('Label as sent:')
     expect(label.compareDocumentPosition(within(banner()).getByRole('list')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(banner()).not.toHaveTextContent('Triggered by:')
@@ -52,7 +52,7 @@ describe('VerdictBanner', () => {
 
   it('shows the negative-control clause for action_required_negative_control', () => {
     const { verdict } = fixture('verdict', 'action_required_negative_control')
-    renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+    renderWithProviders(<VerdictBanner verdict={verdict} stale={null} />)
     const phrase = verdict.attribution[0].phrase as string
     expect(phrase).toContain('also in negative control barcode16 (6 reads, 0.11% of positives)')
     expect(within(banner()).getByRole('listitem').textContent).toBe(phrase)
@@ -60,7 +60,7 @@ describe('VerdictBanner', () => {
 
   it('shows attribution_note when one is sent', () => {
     const { verdict } = fixture('verdict', 'action_required_unreadable_reports')
-    renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+    renderWithProviders(<VerdictBanner verdict={verdict} stale={null} />)
     const note = verdict.attribution_note as string
     expect(note).toBe('1 sample not readable this poll, so not screened: barcode05.')
     expect(within(banner()).getByText(note).textContent).toBe(note)
@@ -70,7 +70,7 @@ describe('VerdictBanner', () => {
     const { verdict } = fixture('verdict', 'action_required_attribution_failed')
     const note = verdict.attribution_failed_note as string
     expect(note).toBe('Sample attribution unavailable \u2014 see the Organisms tab for per-sample counts.')
-    renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+    renderWithProviders(<VerdictBanner verdict={verdict} stale={null} />)
     const line = within(banner()).getByText(note).closest('[data-tone]') as HTMLElement
     expect(line).not.toBe(banner())
     expect(line.getAttribute('data-tone')).toBe('caution')
@@ -82,7 +82,7 @@ describe('VerdictBanner', () => {
   it('composes no sentence of its own: the text is the sent fields, in Dash order', () => {
     for (const name of index.verdict) {
       const { verdict } = fixture('verdict', name)
-      const { unmount } = renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+      const { unmount } = renderWithProviders(<VerdictBanner verdict={verdict} stale={null} />)
       const expected = [
         verdict.title, verdict.subtitle,
         ...(verdict.triggering_pathogens.length > 0 ? [`Above threshold: ${verdict.triggering_pathogens.join(', ')}`] : []),
@@ -99,7 +99,7 @@ describe('VerdictBanner', () => {
   it('shows both notes when both are sent', () => {
     const { verdict } = fixture('verdict', 'action_required_attribution_failed')
     const both = { ...verdict, attribution_note: '1 sample not readable this poll, so not screened: barcode05.' }
-    renderWithProviders(<VerdictBanner verdict={both} stale={false} />)
+    renderWithProviders(<VerdictBanner verdict={both} stale={null} />)
     const text = within(banner()).getByTestId('verdict-text').textContent as string
     const failedAt = text.indexOf(both.attribution_failed_note as string)
     expect(failedAt).toBeGreaterThan(-1)
@@ -109,7 +109,7 @@ describe('VerdictBanner', () => {
   it('names every triggering pathogen after "Above threshold:" when attribution failed, beside the failed-attribution sentence', () => {
     const { verdict } = fixture('verdict', 'action_required_attribution_failed')
     expect(verdict.triggering_pathogens).toEqual(['Bacillus anthracis'])
-    renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+    renderWithProviders(<VerdictBanner verdict={verdict} stale={null} />)
     const line = within(banner()).getByTestId('verdict-pathogens')
     expect(line.textContent).toBe('Above threshold: Bacillus anthracis')
     expect(within(line).getByText('Above threshold:').tagName).toBe('STRONG')
@@ -118,7 +118,7 @@ describe('VerdictBanner', () => {
 
   it('names all 12 triggering pathogens of action_required_many, joined as Dash joins them, none cut', () => {
     const { verdict } = fixture('verdict', 'action_required_many')
-    renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+    renderWithProviders(<VerdictBanner verdict={verdict} stale={null} />)
     const line = within(banner()).getByTestId('verdict-pathogens')
     expect(verdict.triggering_pathogens).toHaveLength(12)
     expect(line.textContent).toBe(`Above threshold: ${verdict.triggering_pathogens.join(', ')}`)
@@ -129,7 +129,7 @@ describe('VerdictBanner', () => {
     for (const name of index.verdict) {
       const { verdict } = fixture('verdict', name)
       if (verdict.triggering_pathogens.length > 0) continue
-      const { unmount } = renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+      const { unmount } = renderWithProviders(<VerdictBanner verdict={verdict} stale={null} />)
       expect(within(banner()).queryByTestId('verdict-pathogens'), name).toBeNull()
       expect(banner(), name).not.toHaveTextContent('Above threshold:')
       unmount()
@@ -138,7 +138,7 @@ describe('VerdictBanner', () => {
 
   it('renders all 12 pathogens of action_required_many without truncation', () => {
     const { verdict } = fixture('verdict', 'action_required_many')
-    renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+    renderWithProviders(<VerdictBanner verdict={verdict} stale={null} />)
     const items = within(banner()).getAllByRole('listitem')
     expect(items).toHaveLength(12)
     expect(items.map((li) => li.textContent)).toEqual(verdict.attribution.map((a) => a.phrase))
@@ -149,7 +149,7 @@ describe('VerdictBanner', () => {
   it('has an icon and a word for every tone, so it does not rely on colour', () => {
     for (const name of index.verdict) {
       const { verdict } = fixture('verdict', name)
-      const { unmount } = renderWithProviders(<VerdictBanner verdict={verdict} stale={false} />)
+      const { unmount } = renderWithProviders(<VerdictBanner verdict={verdict} stale={null} />)
       expect(banner().querySelector('svg[aria-hidden="true"]')).not.toBeNull()
       expect(within(banner()).getByText(toneStyle(verdict.tone).word)).toBeInTheDocument()
       unmount()
@@ -158,9 +158,10 @@ describe('VerdictBanner', () => {
 
   it('leads a stale verdict with the "Not current" mark, keeps its tone and dashes its thin border', () => {
     const { verdict } = fixture('verdict', 'action_required')
-    renderWithProviders(<VerdictBanner verdict={verdict} stale />)
+    const receivedAt = new Date(2026, 10, 27, 7, 45, 1).getTime()
+    renderWithProviders(<VerdictBanner verdict={verdict} stale={{ receivedAt }} />)
     const mark = banner().querySelector('[data-stale-mark]') as HTMLElement
-    expect(mark).toHaveTextContent('Not current')
+    expect(mark).toHaveTextContent(/^Not current, received 07:45:01$/)
     const title = screen.getByRole('heading', { level: 2 })
     expect(mark.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(banner().getAttribute('data-tone')).toBe('danger')

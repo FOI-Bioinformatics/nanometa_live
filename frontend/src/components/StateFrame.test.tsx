@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '../test/render'
 import { StateFrame } from './StateFrame'
 
+/** 14:32:05 local time on 27 November 2026. */
+const AT = new Date(2026, 10, 27, 14, 32, 5).getTime()
+
 describe('StateFrame', () => {
   it('shows a skeleton while loading and no spinner', () => {
     const { container } = renderWithProviders(
@@ -18,11 +21,12 @@ describe('StateFrame', () => {
 
   it('keeps children visible behind a stale mark that is as prominent as the content', () => {
     const { container } = renderWithProviders(
-      <StateFrame state="stale" staleText="last answer received"><p>content</p></StateFrame>,
+      <StateFrame state="stale" receivedAt={AT}><p>content</p></StateFrame>,
     )
     expect(screen.getByText('content')).toBeTruthy()
     const mark = container.querySelector('[data-stale-mark]') as HTMLElement
-    expect(mark).toHaveTextContent('Not current last answer received')
+    // The time its own data was received, local 24-hour.
+    expect(mark).toHaveTextContent(/^Not current, received 14:32:05$/)
     // A caution with its icon, at body size, not muted, and not a live region of its own.
     expect(mark.getAttribute('data-tone')).toBe('caution')
     expect(mark.getAttribute('style')).toContain('--nm-tone-caution-fg')
@@ -33,22 +37,22 @@ describe('StateFrame', () => {
     expect(mark.compareDocumentPosition(screen.getByText('content')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('has a compact stale mark: an icon with the accessible name and tooltip "Not current", no visible text', () => {
+  it('has a compact stale mark: an icon named and titled with the same words, no visible text', () => {
     const { container } = renderWithProviders(
-      <StateFrame state="stale" staleText="" staleMark="compact" inline><span>content</span></StateFrame>,
+      <StateFrame state="stale" receivedAt={AT} staleMark="compact" inline><span>content</span></StateFrame>,
     )
-    const mark = screen.getByRole('img', { name: 'Not current' })
+    const mark = screen.getByRole('img', { name: 'Not current, received 14:32:05' })
     expect(mark.textContent).toBe('')
-    expect(mark.getAttribute('title')).toBe('Not current')
+    expect(mark.getAttribute('title')).toBe('Not current, received 14:32:05')
     expect(mark.getAttribute('data-tone')).toBe('caution')
     expect(mark.querySelector('svg')).not.toBeNull()
     expect(container.querySelector('[data-stale-mark]')).toBe(mark)
   })
 
   it('uses the prominent mark when no size is given', () => {
-    renderWithProviders(<StateFrame state="stale" staleText=""><p>content</p></StateFrame>)
+    renderWithProviders(<StateFrame state="stale" receivedAt={AT}><p>content</p></StateFrame>)
     expect(screen.getByText('Not current')).toBeVisible()
-    expect(screen.queryByRole('img', { name: 'Not current' })).toBeNull()
+    expect(screen.queryByRole('img', { name: /^Not current/ })).toBeNull()
   })
 
   it('disables Retry and says so while a retry is in flight', () => {
@@ -124,12 +128,12 @@ describe('StateFrame', () => {
     expect(skeleton.querySelectorAll('.mantine-Skeleton-root')).toHaveLength(1)
     unmount()
     const stale = renderWithProviders(
-      <StateFrame state="stale" staleText="" inline><span>content</span></StateFrame>,
+      <StateFrame state="stale" receivedAt={AT} inline><span>content</span></StateFrame>,
     )
     const mark = stale.container.querySelector('[data-stale-mark]') as HTMLElement
     const row = mark.parentElement as HTMLElement
     expect(row.className).toContain('mantine-Group-root')
-    expect(row).toHaveTextContent('Not currentcontent')
+    expect(row).toHaveTextContent('Not current, received 14:32:05content')
     stale.unmount()
   })
 
@@ -141,7 +145,7 @@ describe('StateFrame', () => {
         <StateFrame state="empty"><p>x</p></StateFrame>
         {/* @ts-expect-error errorText is required when state is "error" */}
         <StateFrame state="error"><p>x</p></StateFrame>
-        {/* @ts-expect-error staleText is required when state is "stale" */}
+        {/* @ts-expect-error receivedAt is required when state is "stale" */}
         <StateFrame state="stale"><p>x</p></StateFrame>
       </>
     )

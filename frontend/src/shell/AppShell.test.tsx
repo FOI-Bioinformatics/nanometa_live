@@ -42,6 +42,8 @@ describe('AppShell', () => {
   })
 
   it('marks server data stale while the connection is lost, with one statement of the loss', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(2026, 10, 27, 16, 40, 2))
     installStreamFakes({ sharing: false })
     const { container } = await renderApp({ seed, answers: {} })            // the health probe fails
     await act(async () => flushMicrotasks())
@@ -52,15 +54,15 @@ describe('AppShell', () => {
     expect(notice.nextElementSibling?.contains(strip)).toBe(true)
     // The strip leads with a "Not current" mark before its title, and keeps its verdict.
     const mark = strip.querySelector('[data-stale-mark]') as HTMLElement
-    expect(mark).toHaveTextContent(/^Not current$/)
+    expect(mark).toHaveTextContent(/^Not current, received 16:40:02$/)
     expect(mark.compareDocumentPosition(screen.getByText('ACTION REQUIRED', { selector: '.nm-strip-title' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // Each top-bar item has an icon-only mark named "Not current", with the words as a tooltip.
+    // Each top-bar item has an icon-only mark named with the same words, which are also its tooltip.
     const bar = container.querySelector('.nm-topbar') as HTMLElement
-    const compact = within(bar).getAllByRole('img', { name: 'Not current' })
+    const compact = within(bar).getAllByRole('img', { name: 'Not current, received 16:40:02' })
     expect(compact).toHaveLength(3)
     for (const m of compact) {
       expect(m.textContent).toBe('')
-      expect(m.getAttribute('title')).toBe('Not current')
+      expect(m.getAttribute('title')).toBe('Not current, received 16:40:02')
     }
     expect(within(bar).queryByText('Not current')).toBeNull()
     // The details line keeps its text and carries no mark.

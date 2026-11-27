@@ -83,7 +83,8 @@ function ThemeSwitch() {
 function EntryFrame({ entry }: { entry: Entry }) {
   return (
     <article id={entry.id} className="nm-cat-entry" aria-labelledby={`${entry.id}-title`}>
-      <h3 id={`${entry.id}-title`} className="nm-cat-entry-title">{entry.title}</h3>
+      {/* Not a heading: the framed component brings its own (an h2 for the banner), and an h3 here put it above them. */}
+      <p id={`${entry.id}-title`} className="nm-cat-entry-title">{entry.title}</p>
       <p className="nm-cat-meta">
         <a href={`#${entry.id}`} className="nm-cat-id">{entry.id}</a>
         <span>{entry.source}</span>

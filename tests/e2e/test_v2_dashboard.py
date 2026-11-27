@@ -287,9 +287,9 @@ def _strip_leads_with_stale_mark(page) -> bool:
         const mark = document.querySelector('header.nm-banner .nm-strip-link [data-stale-mark]')
         const title = document.querySelector('header.nm-banner .nm-strip-link .nm-strip-title')
         return mark !== null && title !== null
-            && mark.textContent.trim() === %s
+            && new RegExp(%s).test(mark.textContent.trim())
             && Boolean(mark.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING)
-    }""" % repr(STALE_WORD))
+    }""" % repr(f"^{STALE_WORD}, received \\d\\d:\\d\\d:\\d\\d$"))
 
 
 def test_stopped_server_is_announced(live_server, page, dataset_with_detection):
@@ -302,8 +302,8 @@ def test_stopped_server_is_announced(live_server, page, dataset_with_detection):
     assert get_readiness_service().on_change is None
     notice = page.locator("header.nm-banner .nm-notice-lost")
     _expect()(notice).to_have_text(re.compile(
-        r"^Connection to the server lost\. Everything shown is as last "
-        r"received at \d\d:\d\d:\d\d\.$"), timeout=LOST_TIMEOUT_MS)
+        r"^Connection to the server lost\. Last contact at "
+        r"\d\d:\d\d:\d\d\.$"), timeout=LOST_TIMEOUT_MS)
     print(f"\ntime to the lost notice: {time.monotonic() - stopped:.1f} s")
     # What is shown is kept, and the strip is led by the mark that it is not current.
     _expect()(strip_title(page)).to_have_text(verdict["title"])

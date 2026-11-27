@@ -14,7 +14,6 @@ function Samples() {
     <QueryFrame
       query={query}
       errorText="The sample list could not be loaded"
-      staleText="last list received"
       emptyText="No samples in this results folder yet"
       isEmpty={(d) => d.samples.length === 0}
     >
@@ -95,9 +94,10 @@ describe('QueryFrame', () => {
     expect(screen.getByText('barcode01,barcode02')).toBeInTheDocument()
   })
 
-  it('keeps the last data with the stale text when a refetch failed', async () => {
+  it('keeps the last data with a mark giving the time it was received when a refetch failed', async () => {
     installStreamFakes()
-    const { client } = await renderWithData(<Samples />, {
+    vi.setSystemTime(new Date(2026, 10, 27, 8, 15, 0))
+    const { client, container } = await renderWithData(<Samples />, {
       seed: { samples: two },
       answers: { '/samples': fail },
     })
@@ -106,7 +106,7 @@ describe('QueryFrame', () => {
       void client.invalidateQueries()
     })
     await advance(10_000)
-    expect(screen.getByText('Not current')).toBeInTheDocument()
+    expect(container.querySelector('[data-stale-mark]')).toHaveTextContent(/^Not current, received 08:15:00$/)
     expect(screen.getByText('barcode01,barcode02')).toBeInTheDocument()
   })
 

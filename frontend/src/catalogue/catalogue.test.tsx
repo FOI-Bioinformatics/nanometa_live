@@ -150,7 +150,21 @@ describe('catalogue states', () => {
     }
   })
 
-  it('marks the stale entries as not current and the error entries as failed, with no data', async () => {
+  it('marks every stale entry as not current, with the time its example answer was received', async () => {
+    const stale = [...DATA_COMPONENTS.map((c) => `${c}/stale`), 'alert-samples/refetch-failed']
+    for (const id of stale) {
+      const { container, unmount } = await renderEntry(id)
+      const marks = [...container.querySelectorAll('[data-stale-mark]')]
+      expect(marks.length, id).toBeGreaterThan(0)
+      for (const mark of marks) {
+        const words = mark.getAttribute('data-size') === 'compact' ? mark.getAttribute('aria-label') : mark.textContent
+        expect(words, id).toBe('Not current, received 14:32:05')
+      }
+      unmount()
+    }
+  })
+
+  it('marks the stale banner entry and keeps its verdict; the error entries as failed, with no data', async () => {
     let view = await renderEntry('verdict-banner/stale')
     expect(view.container.querySelector('[data-stale-mark]')).not.toBeNull()
     expect(screen.getByRole('heading', { name: fixture('verdict', 'action_required').verdict.title })).toBeInTheDocument()
@@ -223,8 +237,33 @@ describe('catalogue page', () => {
       const article = document.getElementById(e.id) as HTMLElement
       expect(article, e.id).not.toBeNull()
       expect(within(article).getByRole('link', { name: e.id }).getAttribute('href')).toBe(`#${e.id}`)
-      expect(within(article).getByRole('heading', { level: 3, name: e.title })).toBeInTheDocument()
+      // The entry is named by its title, which is not a heading: the framed
+      // component's own headings follow the group's h2 without a skipped level.
+      expect(screen.getByRole('article', { name: e.title })).toBe(article)
+      expect(within(article).queryByRole('heading', { name: e.title })).toBeNull()
     }
+  })
+
+  it('keeps the heading outline: no skipped level, and no framed heading above the heading its entry sits under', async () => {
+    render(inMantine(<CataloguePage />))
+    await settle()
+    const headings = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')]
+    const level = (h: Element) => Number(h.tagName[1])
+    expect(level(headings[0])).toBe(1)
+    const skips = headings.flatMap((h, i) => (i > 0 && level(h) > level(headings[i - 1]) + 1
+      ? [`h${level(headings[i - 1])} -> h${level(h)}`] : []))
+    expect(skips).toEqual([])
+    const above: string[] = []
+    for (const e of entries) {
+      const content = (document.getElementById(e.id) as HTMLElement).querySelector('[data-entry-content]') as HTMLElement
+      // The last page heading (not one drawn by an entry) before this entry's content.
+      const outer = headings.filter((h) => h.closest('[data-entry-content]') === null
+        && (h.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).at(-1) as Element
+      for (const h of content.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+        if (level(h) < level(outer)) above.push(`${e.id}: h${level(h)} under h${level(outer)}`)
+      }
+    }
+    expect(above).toEqual([])
   })
 
   it('switches the whole page between the light and the dark theme', async () => {

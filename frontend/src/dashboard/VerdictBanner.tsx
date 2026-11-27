@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import type { VerdictResponse } from '../api/client'
 import { useVerdict } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
-import { StaleMark } from '../components/StateFrame'
+import { StaleMark, type Stale } from '../components/StateFrame'
 import { useFlashOnChange } from '../components/useFlashOnChange'
 import { toneStyle } from '../theme/tone'
 import { WORDS } from './words'
@@ -21,12 +21,12 @@ type Verdict = VerdictResponse['verdict']
  * sent and wrapping, never cut. It composes no sentence of its own (the one
  * fixed word is the label "Above threshold:", which the current interface
  * writes) and does not follow the selected sample. When `stale` it keeps its
- * tone, is led by the "Not current" mark and has a dashed thin border with
- * a solid thick edge. A changed title is highlighted for 1.5 s (never on the
+ * tone, is led by the "Not current" mark with the time the verdict was
+ * received, and has a dashed thin border with a solid thick edge. A changed title is highlighted for 1.5 s (never on the
  * first render, never with reduced motion). It is not a live region: the
  * verdict strip announces the verdict.
  */
-export function VerdictBanner({ verdict, stale }: { verdict: Verdict; stale: boolean }) {
+export function VerdictBanner({ verdict, stale }: { verdict: Verdict; stale: Stale }) {
   const t = toneStyle(verdict.tone)
   const flash = useFlashOnChange(verdict.title)
   const phrases = verdict.attribution.map((a) => a.phrase).filter((p): p is string => p !== null)
@@ -34,7 +34,7 @@ export function VerdictBanner({ verdict, stale }: { verdict: Verdict; stale: boo
     background: t.bg,
     color: t.fg,
     borderColor: t.border,
-    borderStyle: stale ? 'dashed dashed dashed solid' : 'solid',
+    borderStyle: stale !== null ? 'dashed dashed dashed solid' : 'solid',
     '--nm-flash-ring': t.border,
   } as CSSProperties
   return (
@@ -45,7 +45,9 @@ export function VerdictBanner({ verdict, stale }: { verdict: Verdict; stale: boo
       data-flash={flash ? 'true' : undefined}
       style={style}
     >
-      {stale ? <div className="nm-verdict-stale"><StaleMark text="" size="lg" /></div> : null}
+      {stale !== null ? (
+        <div className="nm-verdict-stale"><StaleMark receivedAt={stale.receivedAt} size="lg" /></div>
+      ) : null}
       <div className="nm-verdict-mark">
         <t.Icon size={24} aria-hidden="true" />
         <span className="nm-verdict-word">{t.word}</span>
@@ -86,7 +88,7 @@ function FailedAttribution({ text }: { text: string }) {
 export function DashboardVerdict() {
   const query = useVerdict()
   return (
-    <QueryFrame query={query} marksStale retry={false} errorText={WORDS.verdictError} staleText="">
+    <QueryFrame query={query} marksStale retry={false} errorText={WORDS.verdictError}>
       {({ verdict }, stale) => <VerdictBanner verdict={verdict} stale={stale} />}
     </QueryFrame>
   )

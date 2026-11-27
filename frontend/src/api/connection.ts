@@ -19,6 +19,10 @@
 // within one interval and no round waits on a probe of an earlier one.
 // After the last event the page therefore shows live for at most
 // HEARTBEAT_TIMEOUT_MS + POLL_INTERVAL_MS (45 s) while receiving nothing.
+// Timers may count only the time the machine is awake (a system sleep stops
+// them), so the wall clock is also compared with the last event every
+// WALL_CHECK_MS and on visibilitychange, online and pageshow: a silence
+// longer than HEARTBEAT_TIMEOUT_MS by the clock starts the probing at once.
 // The refetch after a successful probe does not cancel a refetch still in
 // flight (cancelRefetch: false), so a slow request is not restarted every
 // interval.
@@ -27,6 +31,13 @@
 // were missed (after a silence, or in any state other than live) it
 // refetches everything once instead of the event's own keys. A tab that
 // becomes visible again refetches everything.
+//
+// The provider also records the last contact with the server: the later of
+// the last stream event of any type and the last successful response of any
+// kind (a query's data or an answered health probe). The connection notice
+// states it; it is not the age of what is shown, which each stale mark
+// states from its own query (a verdict.changed received just before the
+// server died is contact, and the verdict on screen is older than it).
 //
 // A tab that does not hold the stream sees the holder's events on the
 // channel, so the same rules apply to it. When the holder closes, the next tab
@@ -41,6 +52,8 @@ import { api } from './client'
 import { INVALIDATES, openStream, POLL_INTERVAL_MS, streamSupported, type StreamEventType } from './events'
 
 export const HEARTBEAT_TIMEOUT_MS = 35_000
+/** How often the wall clock is compared with the time of the last event. */
+export const WALL_CHECK_MS = 5_000
 // Defined in events.ts, which reopens a closed stream after it and cannot
 // import this module (this module imports it).
 export { POLL_INTERVAL_MS }
@@ -51,9 +64,10 @@ const ConnectionContext = createContext<Connection | null>(null)
 
 /** Join the stream and keep `report` told of the state; returns the cleanup. */
 function watchConnection(queryClient: QueryClient, report: (state: Connection) => void,
-  received: () => void): () => void {
+  contact: () => void): () => void {
   let missed = false                  // events may have been missed since the last one
   let current: Connection = 'live'
+  let lastEventAt = Date.now()        // wall clock (ms) of the last event, or of the start
   let silence: ReturnType<typeof setTimeout> | undefined
   let probeTimer: ReturnType<typeof setInterval> | undefined
   let inFlight: AbortController | null = null
@@ -81,6 +95,7 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
       if (mine.signal.aborted) return        // abandoned: by a stream event, unmount or the next tick
       inFlight = null
       if (answered) {
+        contact()
         set('polling')
         void queryClient.invalidateQueries(undefined, { cancelRefetch: false })
       } else {
@@ -107,11 +122,17 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
     }, HEARTBEAT_TIMEOUT_MS)
   }
 
+  // A silence the timers did not count (the machine slept): probe now.
+  const checkWall = () => {
+    if (probeTimer !== undefined || Date.now() - lastEventAt <= HEARTBEAT_TIMEOUT_MS) return
+    clearTimeout(silence)
+    missed = true
+    startProbing()
+  }
+
   const onEvent = (type: StreamEventType) => {
-    // An event shows what is on screen is current only when nothing was
-    // missed before it; after a gap, the refetch it starts stamps the time
-    // when it succeeds (the query-cache subscription in ConnectionProvider).
-    if (!missed && current === 'live') received()
+    contact()
+    lastEventAt = Date.now()
     stopProbing()
     if (missed || current !== 'live') {
       missed = false
@@ -135,12 +156,20 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
   }
 
   const onVisibility = () => {
-    if (document.visibilityState === 'visible') refetchAll()
+    if (document.visibilityState !== 'visible') return
+    checkWall()
+    refetchAll()
   }
   document.addEventListener('visibilitychange', onVisibility)
+  window.addEventListener('online', checkWall)
+  window.addEventListener('pageshow', checkWall)
+  const wallTimer = setInterval(checkWall, WALL_CHECK_MS)
 
   return () => {
     document.removeEventListener('visibilitychange', onVisibility)
+    window.removeEventListener('online', checkWall)
+    window.removeEventListener('pageshow', checkWall)
+    clearInterval(wallTimer)
     clearTimeout(silence)
     stopProbing()
     stream.close()
@@ -157,17 +186,17 @@ function latestData(queryClient: QueryClient): number | null {
   return latest
 }
 
-const LastReceivedContext = createContext<number | null | undefined>(undefined)
+const LastContactContext = createContext<number | null | undefined>(undefined)
 
 export function ConnectionProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const [connection, setConnection] = useState<Connection>(() => (streamSupported() ? 'live' : 'polling'))
-  // When this tab last received data from the server: the last stream event
-  // or the last successful fetch, whichever is later.
-  const [lastReceived, setLastReceived] = useState<number | null>(() => latestData(queryClient))
+  // The last contact with the server: the last stream event, successful
+  // fetch or answered probe, whichever is later.
+  const [lastContact, setLastContact] = useState<number | null>(() => latestData(queryClient))
 
   useEffect(() => {
-    const later = (at: number) => setLastReceived((prev) => (prev === null || at > prev ? at : prev))
+    const later = (at: number) => setLastContact((prev) => (prev === null || at > prev ? at : prev))
     const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
       if (event.type === 'updated' && event.action.type === 'success') later(event.query.state.dataUpdatedAt)
     })
@@ -181,22 +210,22 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   return createElement(
     ConnectionContext.Provider,
     { value: connection },
-    createElement(LastReceivedContext.Provider, { value: lastReceived }, children),
+    createElement(LastContactContext.Provider, { value: lastContact }, children),
   )
 }
 
 /**
  * A connection state that does not change, for a view drawn from data already
  * in its query cache (the component catalogue): it opens no stream, takes no
- * lock and sends no probe. useConnection and useLastReceived read the values
+ * lock and sends no probe. useConnection and useLastContact read the values
  * given.
  */
-export function FixedConnectionProvider({ connection, lastReceived, children }:
-  { connection: Connection; lastReceived: number | null; children: ReactNode }) {
+export function FixedConnectionProvider({ connection, lastContact, children }:
+  { connection: Connection; lastContact: number | null; children: ReactNode }) {
   return createElement(
     ConnectionContext.Provider,
     { value: connection },
-    createElement(LastReceivedContext.Provider, { value: lastReceived }, children),
+    createElement(LastContactContext.Provider, { value: lastContact }, children),
   )
 }
 
@@ -208,12 +237,14 @@ export function useConnection(): Connection {
 }
 
 /**
- * When this tab last received data from the server (ms since the epoch): the
- * last stream event or successful fetch, whichever is later; null before any.
- * Only inside a ConnectionProvider (or FixedConnectionProvider).
+ * The last contact with the server (ms since the epoch): the last stream
+ * event of any type, successful fetch or answered health probe, whichever is
+ * later; null before any. Not the age of what is shown: each stale mark gives
+ * its own query's time. Only inside a ConnectionProvider (or
+ * FixedConnectionProvider).
  */
-export function useLastReceived(): number | null {
-  const at = useContext(LastReceivedContext)
-  if (at === undefined) throw new Error('useLastReceived needs a ConnectionProvider above it')
+export function useLastContact(): number | null {
+  const at = useContext(LastContactContext)
+  if (at === undefined) throw new Error('useLastContact needs a ConnectionProvider above it')
   return at
 }

@@ -4,7 +4,7 @@ import { useId } from 'react'
 import type { AlertsResponse } from '../api/client'
 import { useAlerts } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
-import { StaleMark } from '../components/StateFrame'
+import { StaleMark, type Stale } from '../components/StateFrame'
 import { toneStyle } from '../theme/tone'
 import { AlertCard } from './AlertCard'
 import { cardKeys } from './cardKeys'
@@ -17,15 +17,17 @@ type Panel = AlertsResponse['panel']
  * current interface lays them out: the total heading above more than one
  * hit, the critical and high cards in the order sent, the row stating what
  * the display cap hid, then the watched-tier cards under "Watched Species
- * (N)". An empty panel without an error renders nothing: the banner states
- * why there is nothing (a measured negative, too few reads, no watchlist,
- * an unreadable folder). An error is shown as sent, in the caution tone,
- * with or without cards.
+ * (N)". A current empty panel without an error renders nothing: the banner
+ * states why there is nothing (a measured negative, too few reads, no
+ * watchlist, an unreadable folder). One that is not current renders the
+ * section heading and the "Not current" mark with the time it was received,
+ * and nothing about what it held: a detection may have arrived since. An
+ * error is shown as sent, in the caution tone, with or without cards.
  */
-export function AlertPanel({ panel, stale = false }: { panel: Panel; stale?: boolean }) {
+export function AlertPanel({ panel, stale = null }: { panel: Panel; stale?: Stale }) {
   const headingId = useId()
   const watchedId = useId()
-  if (panel.cards.length === 0 && panel.error === null) return null
+  if (panel.cards.length === 0 && panel.error === null && stale === null) return null
   const keyOf = cardKeys(panel.cards)
   const top = panel.cards.filter((c) => c.tier !== 'watched')
   const watched = panel.cards.filter((c) => c.tier === 'watched')
@@ -34,7 +36,7 @@ export function AlertPanel({ panel, stale = false }: { panel: Panel; stale?: boo
   return (
     <section aria-labelledby={headingId} className="nm-section nm-alerts">
       <h2 id={headingId} className="nm-section-heading">{WORDS.alerts}</h2>
-      {stale ? <div><StaleMark text="" /></div> : null}
+      {stale !== null ? <div><StaleMark receivedAt={stale.receivedAt} /></div> : null}
       {panel.error !== null ? <PanelError text={panel.error} /> : null}
       {panel.total > 1 ? (
         <h3 className="nm-alerts-total" style={{ color: danger.fg }}>
@@ -94,7 +96,7 @@ function PanelError({ text }: { text: string }) {
 export function DashboardAlerts() {
   const query = useAlerts()
   return (
-    <QueryFrame query={query} marksStale errorText={WORDS.alertsError} staleText="">
+    <QueryFrame query={query} marksStale errorText={WORDS.alertsError}>
       {(d, stale) => <AlertPanel panel={d.panel} stale={stale} />}
     </QueryFrame>
   )

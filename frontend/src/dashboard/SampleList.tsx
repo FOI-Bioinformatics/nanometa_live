@@ -110,7 +110,6 @@ export function DashboardSamples() {
         query={query}
         retry={false}
         errorText={WORDS.samplesError}
-        staleText=""
         // The banner and the alert panel carry the prominent marks; the list
         // takes the compact one.
         staleMark="compact"

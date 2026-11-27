@@ -8,7 +8,7 @@ import { headerColor, runColor } from '../theme/tone'
 export function RunStateBadge() {
   const query = useRunStatus()
   return (
-    <QueryFrame query={query} inline retry={false} errorText="Run status unavailable" staleText="" staleMark="compact">
+    <QueryFrame query={query} inline retry={false} errorText="Run status unavailable" staleMark="compact">
       {({ run, header }) => {
         const c = runColor(run.color)
         const fg = headerColor(header.color)

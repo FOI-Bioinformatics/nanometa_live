@@ -1,10 +1,10 @@
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fixture } from '../test/fixtures'
 import { renderWithData } from '../test/render'
-import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
+import { flushMicrotasks, installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { toneStyle } from '../theme/tone'
 import { keys } from '../api/queries'
 import { AlertPanel, DashboardAlerts } from './AlertPanel'
@@ -84,9 +84,13 @@ describe('AlertPanel', () => {
     expect(cards()).toHaveLength(3)
   })
 
-  it('marks a stale panel and keeps its cards', async () => {
-    await renderWithData(<AlertPanel panel={panelOf('mixed_tiers')} stale />)
-    expect(screen.getByText('Not current')).toBeInTheDocument()
+  it('marks a stale panel once, at the top, with the time it was received, and keeps its cards', async () => {
+    const receivedAt = new Date(2026, 10, 27, 10, 20, 30).getTime()
+    const { container } = await renderWithData(<AlertPanel panel={panelOf('mixed_tiers')} stale={{ receivedAt }} />)
+    const marks = container.querySelectorAll('[data-stale-mark]')
+    expect(marks).toHaveLength(1)
+    expect(marks[0]).toHaveTextContent(/^Not current, received 10:20:30$/)
+    expect(marks[0].compareDocumentPosition(cards()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(cards()).toHaveLength(3)
   })
 
@@ -110,5 +114,63 @@ describe('AlertPanel', () => {
     expect(screen.getAllByRole('listitem', { name: /./ })[0]).toHaveAccessibleName('Inserted organism')
     expect(within(cardOf(second.name)).getByRole('button', { name: '+91 more' })).toHaveAttribute('aria-expanded', 'true')
     expect(within(cardOf(second.name)).getByRole('region', { name: /All 5 samples/ })).toBeInTheDocument()
+  })
+})
+
+describe('DashboardAlerts, an empty panel that is not current', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    uninstallStreamFakes()
+  })
+
+  const empty = fixture('alerts', 'empty')
+
+  // The section heading and the mark with the time the empty panel was read;
+  // nothing about what the panel held (no cards, no count, no error).
+  function expectMarkedAndSilent(container: HTMLElement, at: string) {
+    const section = screen.getByRole('region', { name: 'Alerts' })
+    expect(within(section).getByRole('heading', { level: 2, name: 'Alerts' })).toBeInTheDocument()
+    const marks = container.querySelectorAll('[data-stale-mark]')
+    expect(marks).toHaveLength(1)
+    expect(marks[0]).toHaveTextContent(new RegExp(`^Not current, received ${at}$`))
+    expect(marks[0].getAttribute('data-size')).not.toBe('compact')
+    expect(section.textContent).toBe(`Alerts${marks[0].textContent ?? ''}`)
+    expect(screen.queryByTestId('alert-panel-error')).toBeNull()
+  }
+
+  it('shows the heading and the mark when its refetch failed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(2026, 10, 27, 12, 0, 0))
+    installStreamFakes()
+    const { client, container } = await renderWithData(<div data-testid="host"><DashboardAlerts /></div>, {
+      seed: { alerts: empty },
+      answers: { '/alerts': () => new Response('no', { status: 500 }) },
+    })
+    expect(screen.getByTestId('host')).toBeEmptyDOMElement()
+    await act(async () => {
+      void client.invalidateQueries()
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expectMarkedAndSilent(container, '12:00:00')
+  })
+
+  it('shows the heading and the mark when the connection is lost', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(2026, 10, 27, 12, 30, 0))
+    installStreamFakes({ sharing: false })
+    const { container } = await renderWithData(<DashboardAlerts />, {
+      seed: { alerts: empty },
+      answers: { '/alerts': () => Response.json(empty) },     // no /health: every probe fails
+    })
+    await act(async () => flushMicrotasks())
+    expectMarkedAndSilent(container, '12:30:00')
+  })
+
+  it('renders nothing while it is current', async () => {
+    installStreamFakes()
+    await renderWithData(<div data-testid="host"><DashboardAlerts /></div>, { seed: { alerts: empty } })
+    expect(screen.getByTestId('host')).toBeEmptyDOMElement()
   })
 })

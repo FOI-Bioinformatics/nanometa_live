@@ -2,6 +2,7 @@ import { Button, Group, Skeleton, Stack, Text } from '@mantine/core'
 import type { ReactNode } from 'react'
 
 import { toneStyle } from '../theme/tone'
+import { clock } from './format'
 
 // The wording of each non-ready state is the caller's: "no data yet" and
 // "measured, nothing found" are different statements, and a failed request or
@@ -12,7 +13,7 @@ export type StateFrameProps = { inline?: boolean } & (
   | { state: 'loading' | 'ready'; children: ReactNode }
   | { state: 'empty'; emptyText: string; children: ReactNode }
   | { state: 'error'; errorText: string; onRetry?: () => void; retrying?: boolean; children: ReactNode }
-  | { state: 'stale'; staleText: string; staleMark?: StaleMarkSize; children: ReactNode }
+  | { state: 'stale'; receivedAt: number; staleMark?: StaleMarkSize; children: ReactNode }
 )
 
 /**
@@ -26,16 +27,30 @@ export type StaleMarkSize = 'prominent' | 'compact'
 export const STALE_WORD = 'Not current'
 
 /**
+ * What is shown of a query that is not current: null when it is current,
+ * otherwise when the data shown was received (ms since the epoch, the
+ * query's dataUpdatedAt).
+ */
+export type Stale = { receivedAt: number } | null
+
+/** ", received HH:MM:SS" for a known time, else nothing. */
+function receivedWords(receivedAt: number): string {
+  return receivedAt > 0 ? `, received ${clock(receivedAt)}` : ''
+}
+
+/**
  * Data shown from an earlier answer must not look current: a caution with its
- * icon. Prominent (the default): the word and the caller's text, at body size
+ * icon and the time that data was received ("Not current, received
+ * HH:MM:SS", local 24-hour). Prominent (the default): the words, at body size
  * or (lg) at the size of the text it qualifies. Compact: the icon alone, named
  * and titled with the same words. It is never a live region: the connection
- * notice is the one that announces a loss.
+ * notice is the one that announces a loss, with the time of the last contact.
  */
-export function StaleMark({ text, size = 'md', mark = 'prominent' }:
-  { text: string; size?: 'md' | 'lg'; mark?: StaleMarkSize }) {
+export function StaleMark({ receivedAt, size = 'md', mark = 'prominent' }:
+  { receivedAt: number; size?: 'md' | 'lg'; mark?: StaleMarkSize }) {
   const { Icon, bg, border, fg } = toneStyle('caution')
-  const words = text ? `${STALE_WORD} ${text}` : STALE_WORD
+  const received = receivedWords(receivedAt)
+  const words = `${STALE_WORD}${received}`
   if (mark === 'compact') {
     return (
       <span
@@ -62,7 +77,7 @@ export function StaleMark({ text, size = 'md', mark = 'prominent' }:
     >
       <Icon size={size === 'lg' ? 18 : 16} aria-hidden="true" />
       <strong>{STALE_WORD}</strong>
-      {text ? <>{' '}<span>{text}</span></> : null}
+      {received ? <span>{received}</span> : null}
     </span>
   )
 }
@@ -118,14 +133,14 @@ export function StateFrame(props: StateFrameProps) {
       if (props.inline) {
         return (
           <Group gap="xs" wrap="nowrap">
-            <StaleMark text={props.staleText} mark={props.staleMark} />
+            <StaleMark receivedAt={props.receivedAt} mark={props.staleMark} />
             {props.children}
           </Group>
         )
       }
       return (
         <Stack gap="xs">
-          <div><StaleMark text={props.staleText} mark={props.staleMark} /></div>
+          <div><StaleMark receivedAt={props.receivedAt} mark={props.staleMark} /></div>
           {props.children}
         </Stack>
       )

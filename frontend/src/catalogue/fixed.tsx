@@ -39,8 +39,8 @@ export interface Setup {
   /** Requests are never answered (the loading state); otherwise they fail at once. */
   pending?: boolean
   connection?: Connection
-  /** When the page last received data; RECEIVED_AT unless given. */
-  lastReceived?: number | null
+  /** The last contact with the server; RECEIVED_AT unless given. */
+  lastContact?: number | null
   /** The entry's own URL under /v2, e.g. '/?sample=barcode99'. */
   url?: string
 }
@@ -110,7 +110,7 @@ export function Fixed({ setup, children }: { setup: Setup; children: ReactNode }
     <QueryClientProvider client={client}>
       <FixedConnectionProvider
         connection={setup.connection ?? 'live'}
-        lastReceived={setup.lastReceived === undefined ? RECEIVED_AT : setup.lastReceived}
+        lastContact={setup.lastContact === undefined ? RECEIVED_AT : setup.lastContact}
       >
         <RouterProvider router={router} />
       </FixedConnectionProvider>

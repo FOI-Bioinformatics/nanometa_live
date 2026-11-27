@@ -242,10 +242,10 @@ function noticeEntries(): Entry[] {
       + 'is present, so that a later change of state is announced.'),
     entry(noticeComponent, 'polling', 'polling', 'The page has no stream and the server answers.',
       { connection: 'polling' }, notice),
-    entry(noticeComponent, 'lost', 'lost', 'The server does not answer; data was last received at the time the notice gives.',
+    entry(noticeComponent, 'lost', 'lost', 'The server does not answer; the notice gives the time of the last contact with it.',
       { connection: 'lost' }, notice),
     entry(noticeComponent, 'lost-before-data', 'lost before any data',
-      'The server does not answer, and nothing has been received yet.', { connection: 'lost', lastReceived: null }, notice),
+      'The server does not answer, and there has been no contact with it yet.', { connection: 'lost', lastContact: null }, notice),
   ]
 }
 

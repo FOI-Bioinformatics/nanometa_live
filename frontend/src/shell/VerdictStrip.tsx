@@ -32,7 +32,6 @@ export function VerdictStrip() {
         inline
         marksStale
         errorText="The verdict could not be loaded"
-        staleText=""
       >
         {({ verdict }, stale) => {
           const t = toneStyle(verdict.tone)
@@ -47,10 +46,10 @@ export function VerdictStrip() {
               title={full}
               // While stale the thin border is dashed; the thick left edge stays solid.
               style={{ background: t.bg, color: t.fg, borderColor: t.border,
-                borderStyle: stale ? 'dashed dashed dashed solid' : 'solid' }}
+                borderStyle: stale !== null ? 'dashed dashed dashed solid' : 'solid' }}
             >
               <VisuallyHidden>Verdict for all samples:</VisuallyHidden>
-              {stale ? <StaleMark text="" size="lg" /> : null}
+              {stale !== null ? <StaleMark receivedAt={stale.receivedAt} size="lg" /> : null}
               <t.Icon size={20} aria-hidden="true" className="nm-strip-icon" />
               <span className="nm-strip-word">{t.word}</span>
               <span className="nm-strip-text">

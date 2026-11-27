@@ -77,10 +77,10 @@ function AllSamples({ id, taxid, validation }: { id: string; taxid: number; vali
       {isGone(query.error) ? (
         // The card has left the server's panel: asking again cannot help.
         <StateFrame state="error" errorText={WORDS.alertSamplesGone}>{null}</StateFrame>
-      ) : <QueryFrame query={query} marksStale errorText={WORDS.alertSamplesError} staleText="">
+      ) : <QueryFrame query={query} marksStale errorText={WORDS.alertSamplesError}>
         {(d) => (
           <>
-            {ownFailure ? <StaleMark text="" mark="compact" /> : null}
+            {ownFailure ? <StaleMark receivedAt={query.dataUpdatedAt} mark="compact" /> : null}
             <div
               role="region"
               aria-label={WORDS.allSamples(d.samples.length)}

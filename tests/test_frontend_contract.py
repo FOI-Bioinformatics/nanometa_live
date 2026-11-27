@@ -8,6 +8,8 @@ import subprocess
 from pathlib import Path
 from typing import get_args
 
+import pytest
+
 from nanometa_live.viewmodels.run import RunState
 from nanometa_live.viewmodels.verdict import VerdictState
 
@@ -167,3 +169,33 @@ def test_the_array_reader_fails_loudly(tmp_path):
     f.write_text("export const EVENT_TYPES = [...BASE, 'a'] as const\n")
     with pytest.raises(AssertionError, match="more than string literals"):
         _ts_string_array(f, "EVENT_TYPES")
+
+
+def test_only_the_catalogue_uses_the_fixed_connection_state():
+    # FixedConnectionProvider never reports "lost" and never marks anything
+    # stale: wrapping the live page in it would show held data as current.
+    # It is defined in api/connection.ts and used by the catalogue (and tests).
+    src = FRONTEND / "src"
+    users = sorted(
+        p.relative_to(src).as_posix()
+        for p in src.rglob("*.ts*")
+        if "FixedConnectionProvider" in p.read_text()
+        and not re.search(r"\.test\.tsx?$", p.name)
+    )
+    allowed = {"api/connection.ts"}
+    assert [u for u in users if u not in allowed
+            and not u.startswith("catalogue/")] == []
+    assert "catalogue/fixed.tsx" in users
+
+
+def test_the_fixed_connection_fence_sees_a_new_user(tmp_path, monkeypatch):
+    # The fence reads the source tree; a user outside the catalogue fails it.
+    import shutil
+    fake = tmp_path / "frontend"
+    shutil.copytree(FRONTEND / "src", fake / "src",
+                    ignore=shutil.ignore_patterns("node_modules"))
+    (fake / "src" / "shell" / "Wrapped.tsx").write_text(
+        "import { FixedConnectionProvider } from '../api/connection'\n")
+    monkeypatch.setitem(globals(), "FRONTEND", fake)
+    with pytest.raises(AssertionError):
+        test_only_the_catalogue_uses_the_fixed_connection_state()

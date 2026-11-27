@@ -17,7 +17,8 @@ import {
   HEARTBEAT_TIMEOUT_MS,
   POLL_INTERVAL_MS,
   useConnection,
-  useLastReceived,
+  useLastContact,
+  WALL_CHECK_MS,
 } from './connection'
 import { EVENT_TYPES, INVALIDATES, STREAM_NAME } from './events'
 import { useRunStatus } from './queries'
@@ -179,6 +180,43 @@ describe('ConnectionProvider', () => {
     // The count starts again: the tab can be lost a second time.
     await advance(HEARTBEAT_TIMEOUT_MS)
     expect(tab.state()).toBe('lost')
+  })
+
+  it('probes at once when the wall clock passed 35 s of silence that the timers did not count (system sleep)', async () => {
+    for (const wake of ['online', 'pageshow', 'tick'] as const) {
+      const tab = mountTab()
+      await advance(0)
+      await emit(FakeEventSource.instances.at(-1) as FakeEventSource, 'hello')
+      await advance(1_000)
+      expect(probes()).toBe(0)
+      // Asleep for an hour: the clock moves, no timer fires.
+      vi.setSystemTime(Date.now() + 60 * 60_000)
+      if (wake === 'tick') await advance(WALL_CHECK_MS)
+      else await act(async () => {
+        window.dispatchEvent(new Event(wake))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(probes(), wake).toBe(1)
+      expect(tab.state(), wake).toBe('lost')
+      tab.view.unmount()
+      fetchMock.mockClear()
+    }
+  })
+
+  it('sends no probe from the wall-clock check while events arrive', async () => {
+    const tab = mountTab()
+    await advance(0)
+    const source = FakeEventSource.instances[0]
+    for (let i = 0; i < 6; i++) {
+      await emit(source, 'heartbeat')
+      await advance(15_000)
+    }
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(probes()).toBe(0)
+    expect(tab.state()).toBe('live')
   })
 
   it('refetches everything when the tab becomes visible again', async () => {
@@ -507,17 +545,17 @@ describe('ConnectionProvider', () => {
 describe('FixedConnectionProvider', () => {
   afterEach(() => uninstallStreamFakes())
 
-  it('supplies the state and time given, and opens no stream, takes no lock and sends no request', async () => {
+  it('supplies the state and contact time given, and opens no stream, takes no lock and sends no request', async () => {
     const fakes = installStreamFakes()
     const request = vi.spyOn(fakes.locks, 'request')
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
     function Both() {
-      return <span data-testid="both">{`${useConnection()} ${String(useLastReceived())}`}</span>
+      return <span data-testid="both">{`${useConnection()} ${String(useLastContact())}`}</span>
     }
     const view = render(
       <QueryClientProvider client={new QueryClient()}>
-        <FixedConnectionProvider connection="lost" lastReceived={1234}>
+        <FixedConnectionProvider connection="lost" lastContact={1234}>
           <Both />
         </FixedConnectionProvider>
       </QueryClientProvider>,
