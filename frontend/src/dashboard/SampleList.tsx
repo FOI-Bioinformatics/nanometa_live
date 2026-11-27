@@ -110,6 +110,9 @@ export function DashboardSamples() {
         retry={false}
         errorText={WORDS.samplesError}
         staleText=""
+        // The banner and the alert panel carry the prominent marks; the list
+        // takes the compact one.
+        staleMark="compact"
         emptyText={SAMPLE_WORDS.empty}
         isEmpty={(d) => d.samples.length === 0}
       >

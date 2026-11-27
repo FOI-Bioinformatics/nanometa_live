@@ -1,6 +1,6 @@
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fixture } from '../test/fixtures'
 import { renderApp, type Answers } from '../test/render'
@@ -87,5 +87,44 @@ describe('DashboardPage', () => {
     await settle()
     const count = document.body.querySelectorAll('*').length
     expect(count).toBeLessThanOrEqual(3000)
+  })
+
+  it('marks a lost connection once per part: prominent on the banner and the panel, compact on the sample list', async () => {
+    uninstallStreamFakes()
+    installStreamFakes({ sharing: false })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      let healthy = true
+      const page = answers('capped_129', 'ninety_six')
+      const all = { epoch: 7, taxid: 100000, samples: fixture('alerts', 'capped_129').panel.cards[0].samples }
+      await renderApp({ answers: {
+        ...page,
+        '/alerts/100000/samples': () => Response.json(all),
+        '/health': () => (healthy ? page['/health']() : new Response('no', { status: 503 })),
+      } })
+      await screen.findByRole('listbox', { name: 'Samples' })
+      await screen.findByRole('region', { name: 'Alerts' })
+      // Open one card's full sample list before the connection is lost.
+      await userEvent.click(within(panel()).getAllByRole('button', { name: '+91 more' })[0])
+      await screen.findByRole('region', { name: /All 5 samples/ })
+      expect(main().querySelectorAll('[data-stale-mark]')).toHaveLength(0)
+      healthy = false
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+      expect(screen.getByText(/Connection to the server lost/)).toBeInTheDocument()
+      const marks = [...main().querySelectorAll<HTMLElement>('[data-stale-mark]')]
+      const where = (m: HTMLElement) =>
+        banner().contains(m) ? 'banner' : panel().contains(m) ? 'alerts'
+          : screen.getByRole('region', { name: 'Samples' }).contains(m) ? 'samples' : 'elsewhere'
+      expect(marks.map((m) => [where(m), m.getAttribute('data-size')])).toEqual([
+        ['banner', 'lg'], ['alerts', 'md'], ['samples', 'compact']])
+      // The panel's mark sits above its cards, not on any of them.
+      const firstCard = within(panel()).getAllByRole('listitem', { name: /./ })[0]
+      expect(marks[1].compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      // The opened sample list inside a card adds no mark of its own.
+      expect(screen.getByRole('region', { name: /All 5 samples/ })).toBeInTheDocument()
+      expect(within(panel()).getAllByRole('listitem', { name: /./ }).every((li) => li.querySelector('[data-stale-mark]') === null)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

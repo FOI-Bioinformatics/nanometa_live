@@ -1,10 +1,12 @@
 import { useId, useState } from 'react'
 
 import type { AlertsResponse } from '../api/client'
+import { useConnection } from '../api/connection'
 import { useAlertSamples } from '../api/queries'
 import { Count } from '../components/Count'
 import { formatCount } from '../components/format'
 import { QueryFrame } from '../components/QueryFrame'
+import { StaleMark } from '../components/StateFrame'
 import { SAMPLE_WORDS } from '../components/sampleWords'
 import { percentText, WORDS } from './words'
 
@@ -63,42 +65,50 @@ export function SampleAttribution({ card }: { card: Card }) {
 
 function AllSamples({ id, taxid, validation }: { id: string; taxid: number; validation: Validation | null }) {
   const query = useAlertSamples(taxid, true)
+  const connection = useConnection()
+  // A lost connection is marked once, at the top of the alert panel. The list
+  // marks itself (compactly) only when its own request failed while the
+  // connection is up, which nothing else on the page would show.
+  const ownFailure = query.isError && connection !== 'lost'
   return (
     <div id={id} className="nm-attr-all">
       {validation ? <p className="nm-attr-detail">{validation.detail}</p> : null}
-      <QueryFrame query={query} errorText={WORDS.alertSamplesError} staleText="">
+      <QueryFrame query={query} marksStale errorText={WORDS.alertSamplesError} staleText="">
         {(d) => (
-          <div
-            role="region"
-            aria-label={WORDS.allSamples(d.samples.length)}
-            tabIndex={0}
-            className="nm-attr-scroll"
-          >
-            <div className="nm-attr-caption" aria-hidden="true">{WORDS.allSamples(d.samples.length)}</div>
-            <table className="nm-attr-table">
-              <thead>
-                <tr>
-                  <th scope="col" className="nm-num">{WORDS.columns.rank}</th>
-                  <th scope="col">{WORDS.columns.sample}</th>
-                  <th scope="col" className="nm-num">{WORDS.columns.reads}</th>
-                  <th scope="col" className="nm-num">{WORDS.ofSample}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.samples.map((s, i) => (
-                  <tr key={s.sample}>
-                    <td className="nm-num">{i + 1}</td>
-                    <td>
-                      {s.display_name}
-                      {s.is_negative_control ? <>{' '}<span className="nm-chip-nc">{SAMPLE_WORDS.negativeControl}</span></> : null}
-                    </td>
-                    <td className="nm-num"><Count value={s.reads} /></td>
-                    <td className="nm-num nm-count">{percentText(s.abundance)}</td>
+          <>
+            {ownFailure ? <StaleMark text="" mark="compact" /> : null}
+            <div
+              role="region"
+              aria-label={WORDS.allSamples(d.samples.length)}
+              tabIndex={0}
+              className="nm-attr-scroll"
+            >
+              <div className="nm-attr-caption" aria-hidden="true">{WORDS.allSamples(d.samples.length)}</div>
+              <table className="nm-attr-table">
+                <thead>
+                  <tr>
+                    <th scope="col" className="nm-num">{WORDS.columns.rank}</th>
+                    <th scope="col">{WORDS.columns.sample}</th>
+                    <th scope="col" className="nm-num">{WORDS.columns.reads}</th>
+                    <th scope="col" className="nm-num">{WORDS.ofSample}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {d.samples.map((s, i) => (
+                    <tr key={s.sample}>
+                      <td className="nm-num">{i + 1}</td>
+                      <td>
+                        {s.display_name}
+                        {s.is_negative_control ? <>{' '}<span className="nm-chip-nc">{SAMPLE_WORDS.negativeControl}</span></> : null}
+                      </td>
+                      <td className="nm-num"><Count value={s.reads} /></td>
+                      <td className="nm-num nm-count">{percentText(s.abundance)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </QueryFrame>
     </div>

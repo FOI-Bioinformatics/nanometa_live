@@ -1,6 +1,6 @@
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AlertSamplesResponse } from '../api/client'
 import { fixture } from '../test/fixtures'
@@ -89,6 +89,34 @@ describe('SampleAttribution', () => {
     await userEvent.click(screen.getByRole('button', { name: '+91 more' }))
     const list = await screen.findByRole('region', { name: /All 96 samples/ })
     expect(within(list).getAllByRole('row')[1]).toHaveTextContent('unclassified (no barcode)')
+  })
+
+  it('marks the opened list compactly when its own refetch failed while the connection is up', async () => {
+    let fail = false
+    const { client } = await renderWithData(<SampleAttribution card={capped} />, {
+      answers: {
+        '/alerts/100000/samples': () => (fail ? new Response('no', { status: 500 }) : Response.json(all96)),
+        '/health': () => Response.json({ status: 'ok' }),
+      },
+    })
+    await userEvent.click(screen.getByRole('button', { name: '+91 more' }))
+    const list = await screen.findByRole('region', { name: /All 96 samples/ })
+    const box = list.closest('.nm-attr-all') as HTMLElement
+    expect(box.querySelector('[data-stale-mark]')).toBeNull()
+    fail = true
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      await act(async () => {
+        void client.invalidateQueries({ queryKey: ['alerts', 100000, 'samples'] })
+        await vi.advanceTimersByTimeAsync(10_000)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+    const mark = box.querySelector('[data-stale-mark]') as HTMLElement
+    expect(mark).not.toBeNull()
+    expect(mark.getAttribute('data-size')).toBe('compact')
+    expect(within(box).getAllByRole('row')).toHaveLength(97)          // the last list stays
   })
 
   it('marks negative-control samples', async () => {
