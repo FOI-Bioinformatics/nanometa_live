@@ -80,17 +80,84 @@ def _lenient_run_status(status: dict) -> RunStatus:
     """
     global _warned_malformed_status
     data = _json_safe(status)
-    try:
+    bad = _malformed_status_keys(data)
+    if not bad:
         return RunStatus.model_validate(data)
+    if not _warned_malformed_status:
+        _warned_malformed_status = True
+        logger.warning(
+            "Backend status has malformed field(s) %s; "
+            "serving their defaults", sorted(map(str, bad)))
+    return RunStatus.model_validate(
+        {k: v for k, v in data.items() if k not in bad})
+
+
+def _malformed_status_keys(data) -> set:
+    """The keys of a JSON-safe status that the status model refuses."""
+    try:
+        RunStatus.model_validate(data)
     except ValidationError as exc:
-        bad = {err["loc"][0] for err in exc.errors() if err["loc"]}
-        if not _warned_malformed_status:
-            _warned_malformed_status = True
-            logger.warning(
-                "Backend status has malformed field(s) %s; "
-                "serving their defaults", sorted(map(str, bad)))
-        return RunStatus.model_validate(
-            {k: v for k, v in data.items() if k not in bad})
+        return {err["loc"][0] for err in exc.errors() if err["loc"]}
+    return set()
+
+
+#: Fields the header reads that the status model does not type, and the
+#: types the header can read them as. A value of another type is left out
+#: of the header's input, as the status model leaves out a malformed typed
+#: field.
+_HEADER_FIELD_TYPES = {
+    "files_waiting": (int, float),
+    "files_processed": (int, float),
+    "failed_tasks": (list, tuple),
+}
+
+_warned_unbuildable_header = False
+
+
+def _header_input(status: dict) -> dict:
+    """The fields of a backend status the header can read.
+
+    A field the status model refuses is left out, so the header uses its
+    own default, and a typed field takes the model's value (``"false"`` is
+    False for both). Fields the model does not type are checked against
+    ``_HEADER_FIELD_TYPES``; the rest pass unchanged.
+    """
+    safe = _json_safe(status)
+    bad = _malformed_status_keys(safe)
+    typed = RunStatus.model_validate(
+        {k: v for k, v in safe.items() if k not in bad})
+    readable = {
+        k: v for k, v in status.items()
+        if k not in bad and not (k in _HEADER_FIELD_TYPES
+                                 and not isinstance(v, _HEADER_FIELD_TYPES[k]))
+    }
+    for name in RunStatus.model_fields:
+        if name in readable:
+            readable[name] = getattr(typed, name)
+    return readable
+
+
+def _lenient_header(status, config) -> HeaderStatusView:
+    """The header for a backend status; a malformed field never gives a 500.
+
+    The header is built from the fields that could be read
+    (``_header_input``). Should it still fail, the header for an unknown
+    status is returned ("Unable to determine backend status") and the
+    failure is logged once at warning level.
+    """
+    global _warned_unbuildable_header
+    try:
+        readable = _header_input(status) if isinstance(status, dict) else status
+        return HeaderStatusView.from_status(header_status(
+            readable, config, include_last_update=False))
+    except Exception:
+        if not _warned_unbuildable_header:
+            _warned_unbuildable_header = True
+            logger.warning("Could not build the header from the backend "
+                           "status; serving the unknown-status header",
+                           exc_info=True)
+        return HeaderStatusView.from_status(header_status(
+            None, config, include_last_update=False))
 
 
 def _add_alert_routes(router: APIRouter, hub: StateHub) -> None:
@@ -150,17 +217,19 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
         snap = hub.snapshot()
         return RunStatusResponse(
             epoch=snap.epoch, run=snap.run,
-            header=HeaderStatusView.from_status(header_status(
-                snap.status, session.effective_config(snap.status),
-                include_last_update=False)),
+            header=_lenient_header(snap.status,
+                                   session.effective_config(snap.status)),
             status=_lenient_run_status(snap.status))
 
     @router.get("/run/readiness", response_model=ReadinessResponse)
     def run_readiness() -> ReadinessResponse:
         """The readiness checklist the readiness service last computed.
 
-        ``blocks_start`` is what the Start gate answers for it. A checklist
-        that was never computed is passed to the gate as no state at all,
+        ``blocks_start`` is what the Start gate would answer for it. The
+        dashboard's Start reads its tab's copy of the checklist, which
+        follows the service on the tab's polling interval, so the two can
+        differ for up to one interval. A checklist that was never computed
+        is passed to the gate as no state at all,
         so the gate's own "not checked" answer applies; the configuration
         is the active one, so an operator override is applied as the gate
         would apply it.

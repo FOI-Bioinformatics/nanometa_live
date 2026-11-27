@@ -336,19 +336,12 @@ class TestAlertPanelBudget:
 
     def _panel(self, n_detections, n_samples):
         from nanometa_live.app.tabs.dashboard_helpers import (
-            _create_pathogen_alert_panel,
+            render_alert_panel,
         )
+        from nanometa_live.viewmodels.alerts import build_alert_panel
         detections = self._detections(n_detections)
-        with patch(
-            "nanometa_live.app.tabs.dashboard_helpers."
-            "_check_pathogens_with_mapping",
-            return_value=detections,
-        ):
-            panel, style = _create_pathogen_alert_panel(
-                detections, [], {}, self._samples_map(detections, n_samples),
-                main_dir=None,
-            )
-        return panel, style
+        return render_alert_panel(build_alert_panel(
+            detections, self._samples_map(detections, n_samples), None))
 
     def test_panel_stays_under_budget_at_scale(self):
         panel, _style = self._panel(129, 96)

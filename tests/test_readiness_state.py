@@ -111,3 +111,42 @@ class TestHeaderPill:
             {"checks": [], "error": "No configuration loaded"})
         assert color == "secondary"
         assert "Not configured" in _text(children)
+
+
+class TestNoConfigurationStamp:
+    """The no-configuration state carries its own probe stamp.
+
+    ``adopt_checked_readiness`` files a state under the fingerprint of the
+    stamp written in the same response. Without a stamp of its own the
+    "No configuration loaded" state was filed under the tab's previous
+    stamp, i.e. under the inputs of a configuration that is no longer there.
+    """
+
+    def _worker(self):
+        app = Dash(__name__, suppress_callback_exceptions=True)
+        from unittest.mock import MagicMock
+        register_readiness(app, MagicMock())
+        return get_callback_fn(app, "readiness-state.data",
+                               input_contains="readiness-recompute-due")
+
+    def test_the_no_configuration_branch_writes_a_no_config_stamp(
+            self, monkeypatch):
+        from nanometa_live.app.callbacks import readiness as mod
+        monkeypatch.setattr(mod.time, "time", lambda: 1234.5)
+        state, stamp = self._worker()(
+            {"n": 1}, None, None, [],
+            {"fingerprint": "abc-previous-config", "ts": 1000.0})
+        assert state["error"] == "No configuration loaded"
+        assert stamp == {"fingerprint": "no-config", "ts": 1234.5}
+
+    def test_an_unchanged_no_configuration_state_still_stamps(
+            self, monkeypatch):
+        from nanometa_live.app.callbacks import readiness as mod
+        from nanometa_live.viewmodels.readiness import (
+            NO_CONFIGURATION, empty_readiness_state)
+        from dash import no_update
+        monkeypatch.setattr(mod.time, "time", lambda: 99.0)
+        prev = empty_readiness_state(NO_CONFIGURATION)
+        state, stamp = self._worker()({"n": 2}, {}, prev, [], None)
+        assert state is no_update
+        assert stamp == {"fingerprint": "no-config", "ts": 99.0}

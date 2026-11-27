@@ -105,8 +105,11 @@ export interface paths {
          * Run Readiness
          * @description The readiness checklist the readiness service last computed.
          *
-         *     ``blocks_start`` is what the Start gate answers for it. A checklist
-         *     that was never computed is passed to the gate as no state at all,
+         *     ``blocks_start`` is what the Start gate would answer for it. The
+         *     dashboard's Start reads its tab's copy of the checklist, which
+         *     follows the service on the tab's polling interval, so the two can
+         *     differ for up to one interval. A checklist that was never computed
+         *     is passed to the gate as no state at all,
          *     so the gate's own "not checked" answer applies; the configuration
          *     is the active one, so an operator override is applied as the gate
          *     would apply it.
@@ -186,8 +189,9 @@ export interface components {
          *     earlier card. ``validation`` is null when the card shows no validation
          *     badge: validation never ran, or its status has none ("no_data").
          *     ``confidence_label`` and ``confidence_detail`` are the read-support
-         *     words the Dash card shows (``read_support_label`` and
-         *     ``READ_SUPPORT_TOOLTIP``), null where ``confidence`` is null.
+         *     words of the Dash cards (``read_support_label`` and
+         *     ``READ_SUPPORT_TOOLTIP``; the Dash high-risk card writes the label in
+         *     lower case), null where ``confidence`` is null.
          */
         AlertCardView: {
             /** Abundance Pct */
@@ -405,10 +409,14 @@ export interface components {
          * @description The readiness checklist as the readiness service last computed it.
          *
          *     ``checked`` is False until a check has run; ``computed_at`` (seconds
-         *     since the epoch) is then null. ``blocks_start`` is what the server-side
-         *     Start gate (``readiness_blocks_start``) answers for this state and the
-         *     active configuration: the refusal reasons, or an empty list when a
-         *     start would proceed. ``badge`` is the label the Dash header shows for
+         *     since the epoch) is then null. ``blocks_start`` is what the Start gate
+         *     (``readiness_blocks_start``) would answer for the state the readiness
+         *     service holds and the active configuration: the refusal reasons, or an
+         *     empty list when a start would proceed. The dashboard's Start reads its
+         *     tab's copy of the checklist, which follows the service on that tab's
+         *     polling interval (10 s during a run, 60 s otherwise, paused while the
+         *     tab is hidden), so the two answers can differ for up to that interval.
+         *     ``badge`` is the label the Dash header shows for
          *     the same state; a state never computed has no checks and no error, so
          *     its badge is "Checking...".
          */

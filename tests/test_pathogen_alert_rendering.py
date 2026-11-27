@@ -10,7 +10,8 @@ or not at all -- and nothing in the suite would fail.
 The path under test:
 
     _generate_alerts()             -- dashboard alert list (AlertEngine)
-    _create_pathogen_alert_panel() -- detection dicts -> alert cards
+    build_alert_panel()            -- detection dicts -> AlertPanel
+    render_alert_panel()           -- AlertPanel -> alert cards
       -> CriticalPathogenAlert / HighRiskPathogenAlert / WatchedSpeciesAlert
     PathogenAlertPanel()           -- standalone panel used by components
 
@@ -42,9 +43,10 @@ from nanometa_live.app.components.pathogen_alert import (
 )
 from nanometa_live.app.tabs import dashboard_helpers
 from nanometa_live.app.tabs.dashboard_helpers import (
-    _create_pathogen_alert_panel,
     _generate_alerts,
+    render_alert_panel,
 )
+from nanometa_live.viewmodels.alerts import build_alert_panel
 
 pytestmark = pytest.mark.unit
 
@@ -185,21 +187,16 @@ def _contrast_ratio(fg: str, bg: str) -> float:
     return (lum[1] + 0.05) / (lum[0] + 0.05)
 
 
-def _panel(detections, **kwargs):
-    """Render _create_pathogen_alert_panel with detection matching stubbed.
+def _panel(detections, taxid_to_samples=None, main_dir=None):
+    """Build and render the alert panel for hits above threshold.
 
-    The panel's own job starts once detections exist; stubbing the watchlist
-    match keeps these tests off the WatchlistManager singleton (shared state
-    across a worker) and off the taxid-mapping cache.
+    The panel's own job starts once the watchlist match has produced its
+    hits; these tests hand the hits in directly, which keeps them off the
+    WatchlistManager singleton (shared state across a worker) and off the
+    taxid-mapping cache.
     """
-    with patch.object(
-        dashboard_helpers, "_check_pathogens_with_mapping",
-        return_value=detections,
-    ):
-        return _create_pathogen_alert_panel(
-            detected_organisms=detections or [{"taxid": 1, "name": "x"}],
-            **kwargs,
-        )
+    return render_alert_panel(
+        build_alert_panel(detections, taxid_to_samples or {}, main_dir))
 
 
 class TestCriticalDetectionContent:
@@ -440,7 +437,7 @@ class TestDegradedInput:
         )
 
     def test_empty_detection_list_renders_nothing_visible(self):
-        panel, style = _create_pathogen_alert_panel([])
+        panel, style = _panel([])
         assert style == {"display": "none"}, (
             "the panel container is shown with no detections in it"
         )
@@ -520,9 +517,35 @@ class TestDegradedInput:
         )
 
     def test_a_broken_detection_does_not_take_down_the_dashboard(self):
-        """The panel swallows its own errors by design -- assert it does,
-        rather than propagating into the dashboard callback."""
-        panel, style = _panel([{"threat_level": "critical", "reads": "many"}])
+        """The dashboard callback swallows a panel error by design -- assert
+        it does, rather than propagating and blanking the dashboard."""
+        from tests.dash_test_utils import get_callback_fn, make_callback_app
+        from nanometa_live.app.tabs import dashboard_tab as dt
+        import pandas as pd
+
+        broken = {"threat_level": "critical", "reads": "many"}
+        with pytest.raises(ValueError):
+            build_alert_panel([broken], {}, None)
+        app = make_callback_app(dt.register_dashboard_callbacks)
+        fn = get_callback_fn(app, "dashboard-pathogen-alert-container",
+                             input_contains="results-fingerprint")
+        report = pd.DataFrame({
+            "%": [80.0], "cumul_reads": [800], "reads": [800],
+            "rank": ["S"], "taxid": [666], "name": ["Testus organismus"]})
+        with patch.object(dt, "load_kraken_data", return_value=report), \
+                patch.object(dt, "_check_pathogens_both",
+                             return_value=([broken], [])), \
+                patch.object(dt, "get_per_sample_organisms_cached",
+                             return_value={}), \
+                patch.object(dt, "augment_attribution_for_unresolved",
+                             return_value={}), \
+                patch.object(dt, "interval_tick_is_redundant",
+                             return_value=False), \
+                patch.object(dt, "should_skip_update", return_value=False):
+            panel, style = fn({"fp": "1"}, None, 1,
+                              {"visualization_only": True,
+                               "results_output_directory": "/x"},
+                              {}, ["barcode01"])
         assert style == {"display": "none"}, (
             "a malformed detection must degrade to a hidden panel, not raise "
             "into the callback and blank the dashboard"

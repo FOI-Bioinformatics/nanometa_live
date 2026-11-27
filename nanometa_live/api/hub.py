@@ -557,8 +557,10 @@ class StateHub:
     def make_event(self, type: str, data: dict) -> Event:
         """An event stamped with the next id, not published.
 
-        For events a stream creates for its own client (``hello``,
-        ``heartbeat``), so their ids interleave with published ones.
+        For events made for one client rather than published to all
+        (``hello`` and ``heartbeat``, which a stream creates for its own
+        client, and the ``resync`` a subscription receives after its queue
+        overflowed), so their ids interleave with published ones.
         """
         with self._lock:
             event = Event(id=self._next_id, type=type, data=data)

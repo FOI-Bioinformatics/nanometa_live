@@ -1984,46 +1984,6 @@ def _get_alerts_badge_color(alerts_data: List[Dict[str, Any]]) -> str:
         return "success"
 
 
-def _create_pathogen_alert_panel(
-    detected_organisms: List[Dict[str, Any]],
-    watched_species: Optional[List[Dict[str, Any]]] = None,
-    config: Optional[Dict[str, Any]] = None,
-    taxid_to_samples: Optional[Dict[int, List[Dict[str, Any]]]] = None,
-    main_dir: Optional[str] = None,
-) -> Tuple[html.Div, Dict[str, str]]:
-    """
-    Create pathogen alert panel based on detected dangerous organisms.
-
-    Matches ``detected_organisms`` against the watchlist, builds the panel
-    as data (``viewmodels.alerts.build_alert_panel``) and renders it
-    (``render_alert_panel``). The dashboard callback starts from the hits it
-    already holds and calls the two directly.
-
-    Args:
-        detected_organisms: List of organisms from Kraken2 classification
-        watched_species: Unused; kept in the signature for its callers
-        config: Application configuration dict (used for taxid mapping)
-        taxid_to_samples: Per-taxid sample attribution dict built by
-            _load_per_sample_organisms (keyed by Kraken2 db taxid)
-        main_dir: Pipeline results directory; used to load
-            ``validation_results.json`` for each card's validation badge.
-
-    Returns:
-        Tuple of (alert_panel_component, container_style)
-    """
-    if not detected_organisms:
-        return html.Div(), {"display": "none"}
-    try:
-        # Taxid-mapped matching: handles GTDB databases where Kraken2
-        # taxids differ from NCBI taxids.
-        dangerous = _check_pathogens_with_mapping(detected_organisms, config)
-        return render_alert_panel(
-            build_alert_panel(dangerous, taxid_to_samples or {}, main_dir))
-    except Exception as e:
-        logger.error(f"Error creating pathogen alert panel: {e}")
-        return html.Div(), {"display": "none"}
-
-
 def _alert_card_component(card: AlertCard):
     """The Dash card for one ``AlertCard``."""
     samples = [

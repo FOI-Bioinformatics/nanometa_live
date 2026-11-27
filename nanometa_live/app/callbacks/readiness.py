@@ -235,10 +235,12 @@ def register_readiness(app, backend_manager):
             forced = False
 
         if not config:
+            # The state carries a stamp of its own, so that the adopter files
+            # it under "no-config" and not under the previous inputs' stamp.
             new = empty_readiness_state(NO_CONFIGURATION)
             return (
                 no_update if readiness_unchanged(prev_state, new) else new,
-                no_update,
+                {"fingerprint": readiness_fingerprint(None), "ts": time.time()},
             )
 
         fingerprint = readiness_fingerprint(config, watchlist_entries)

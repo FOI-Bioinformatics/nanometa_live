@@ -112,6 +112,66 @@ def test_status_malformed_field_is_logged_once(caplog):
     assert len([r for r in caplog.records if "malformed" in r.message]) == 1
 
 
+# Each malformed status of the lenient-status tests above, and the ones the
+# final review probed, with the header built from the fields that could be
+# read: a dropped field takes the header's own default.
+@pytest.mark.parametrize("status,header", [
+    ({"pipeline_status": None, "running": True},
+     ("green", "RUNNING", "Files processed: 0 / 0")),
+    # Nothing readable is left: the header for an unknown status.
+    ({"errors": "boom"},
+     ("gray", "STANDBY", "Unable to determine backend status")),
+    ({"stop_reason": 5},
+     ("gray", "STANDBY", "Unable to determine backend status")),
+    ({"running": "false", "stop_reason": "operator"},
+     ("orange", "Stopped", "Run stopped (operator)")),
+    ({"running": False, "pipeline_status": "error", "errors": [{"code": 1}]},
+     ("red", "ERROR", "Unknown error")),
+    ({"running": False, "pipeline_status": "error", "errors": None},
+     ("red", "ERROR", "Unknown error")),
+    ({"running": False, "pipeline_status": "error", "errors": "boom"},
+     ("red", "ERROR", "Unknown error")),
+    ({"running": True, "files_waiting": "12", "files_processed": 3},
+     ("green", "RUNNING", "Files processed: 3 / 0")),
+    ({"running": True, "files_waiting": 5, "files_processed": [3]},
+     ("green", "RUNNING", "Files processed: 0 / 5")),
+    ({"running": False, "pipeline_status": "completed",
+      "processes_failed": "x"},
+     ("blue", "Complete", "Pipeline finished successfully")),
+    ({"running": False, "pipeline_status": "completed",
+      "processes_failed": 2, "failed_tasks": 5},
+     ("blue", "Complete",
+      "Pipeline finished successfully -- 2 tasks failed (skipped)")),
+], ids=["pipeline-status-none", "errors-string", "stop-reason-int",
+        "running-string",
+        "errors-dicts", "errors-none", "error-errors-string",
+        "files-waiting-string", "files-processed-list",
+        "processes-failed-string", "failed-tasks-int"])
+def test_a_malformed_status_gives_a_header_not_a_500(status, header):
+    response = _client(None, status).get("/api/v1/run/status")
+    assert response.status_code == 200, response.text
+    body = response.json()["header"]
+    assert (body["color"], body["text"], body["details"]) == header
+
+
+def test_a_header_that_cannot_be_built_is_the_unknown_status_header(
+        monkeypatch):
+    import nanometa_live.api.app as api_app
+    real = api_app.header_status
+
+    def fails_on_a_status(status, config, **kw):
+        if status is not None:
+            raise RuntimeError("unexpected status shape")
+        return real(status, config, **kw)
+
+    monkeypatch.setattr(api_app, "header_status", fails_on_a_status)
+    response = _client(None, {"running": True}).get("/api/v1/run/status")
+    assert response.status_code == 200
+    header = response.json()["header"]
+    assert (header["color"], header["text"], header["details"]) == (
+        "gray", "STANDBY", "Unable to determine backend status")
+
+
 def test_samples(test_datasets):
     body = _client(test_datasets["medium_diversity"]).get("/api/v1/samples").json()
     assert body["samples"] and "All Samples" not in [s["name"] for s in body["samples"]]

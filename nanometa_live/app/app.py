@@ -190,7 +190,7 @@ def create_app(
         data_dir: Per-installation data directory (e.g. ~/.nanometa)
         backend_manager: BackendManager instance
         new_interface_link: Show the header link to the /v2 interface; the
-            entry points decide it with ``new_interface_offered``
+            entry points decide it with ``new_interface_link_for``
 
     Returns:
         Configured Dash application
