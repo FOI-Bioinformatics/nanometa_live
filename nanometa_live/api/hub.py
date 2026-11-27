@@ -54,9 +54,11 @@ _now = time.perf_counter      # the tick's cost; a name the tests can replace
 logger = logging.getLogger(__name__)
 
 
-#: Every event type the hub publishes or a stream makes. The browser clients
-#: (``app/assets/sse_client.js`` and ``frontend/src/api/events.ts``) list the
-#: same types; ``tests/test_frontend_contract.py`` compares the three lists.
+#: Every event type the hub publishes or a stream makes. ``Event`` refuses any
+#: other type, so a new one cannot be emitted without being added here. The
+#: browser clients (``app/assets/sse_client.js`` and
+#: ``frontend/src/api/events.ts``) list the same types and drop any other;
+#: ``tests/test_frontend_contract.py`` compares the three lists.
 HUB_EVENT_TYPES = frozenset({
     "hello", "run.status", "results.changed", "samples.changed",
     "verdict.changed", "readiness.changed", "resync", "heartbeat",
@@ -68,6 +70,11 @@ class Event:
     id: int
     type: str   # one of HUB_EVENT_TYPES
     data: dict
+
+    def __post_init__(self):
+        if self.type not in HUB_EVENT_TYPES:
+            raise ValueError(f"unknown event type {self.type!r}; add it to HUB_EVENT_TYPES "
+                             "and to both browser clients")
 
 
 @dataclass(frozen=True)

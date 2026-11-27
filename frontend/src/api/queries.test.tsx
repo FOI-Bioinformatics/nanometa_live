@@ -48,7 +48,7 @@ describe('queries', () => {
     expect(observer?.options.staleTime).toBe(Infinity)
     expect(observer?.options.retry).toBe(2)
     expect(observer?.options.refetchOnWindowFocus).toBe(false)
-    expect(observer?.options.refetchInterval).toBe(false)
+    expect(observer?.options.refetchInterval).toBeUndefined()   // the provider drives refetches
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/run/status', expect.anything())
   })
 
@@ -70,6 +70,24 @@ describe('queries', () => {
     await settle()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/alerts/1392/samples', expect.anything())
+  })
+
+  it('keeps the previous answer on screen while it refetches', async () => {
+    function Epoch() {
+      const { data, isFetching } = useRunStatus()
+      return <span data-testid="epoch">{`${data?.epoch ?? 'none'} ${isFetching ? 'fetching' : 'idle'}`}</span>
+    }
+    const client = mount(<Epoch />)
+    await settle()
+    const shown = () => document.querySelector('[data-testid="epoch"]')?.textContent
+    const epoch = fixture('run_status', 'standby').epoch
+    expect(shown()).toBe(`${epoch} idle`)
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+    await act(async () => {
+      void client.invalidateQueries()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(shown()).toBe(`${epoch} fetching`)
   })
 
   it('keys an alert under the alerts prefix, so an alerts invalidation reaches it', () => {

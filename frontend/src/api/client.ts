@@ -10,6 +10,7 @@ export type SamplesResponse = Schemas['SamplesResponse']
 export type AlertsResponse = Schemas['AlertsResponse']
 export type AlertSamplesResponse = Schemas['AlertSamplesResponse']
 export type ReadinessResponse = Schemas['ReadinessResponse']
+export type Health = Schemas['Health']
 
 /** The server answered, with a status outside 200-299. */
 export class ApiError extends Error {
@@ -37,6 +38,7 @@ async function get<T>(path: string): Promise<T> {
 }
 
 export const api = {
+  health: () => get<Health>('/health'),
   runStatus: () => get<RunStatusResponse>('/run/status'),
   verdict: () => get<VerdictResponse>('/verdict'),
   samples: () => get<SamplesResponse>('/samples'),

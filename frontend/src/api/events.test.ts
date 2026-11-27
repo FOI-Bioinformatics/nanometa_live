@@ -62,6 +62,20 @@ describe('openStream', () => {
     b.close()
   })
 
+  it('the holder still posts an event when its own handler throws', async () => {
+    const second: string[] = []
+    const a = openStream(() => {
+      throw new Error('handler failed')
+    })
+    const b = openStream((t) => second.push(t))
+    await flushMicrotasks()
+    expect(() => FakeEventSource.instances[0].emit('verdict.changed')).toThrow('handler failed')
+    await flushMicrotasks()
+    expect(second).toEqual(['verdict.changed'])
+    a.close()
+    b.close()
+  })
+
   it('ignores a channel message that is not a known type', async () => {
     const seen: string[] = []
     const stream = openStream((t) => seen.push(t))
@@ -154,6 +168,20 @@ describe('openStream', () => {
       expect(seen).toEqual(['hello'])
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3)
       expect(FakeEventSource.instances).toHaveLength(3)
+      stream.close()
+    })
+
+    it('an EventSource that cannot be created is tried again after 10 s, with the lock kept', async () => {
+      FakeEventSource.throwOnConstruct = 2
+      const stream = openStream(() => {})
+      await flushMicrotasks()
+      expect(FakeEventSource.instances).toHaveLength(0)
+      expect(fakes.locks.isHeld(STREAM_NAME)).toBe(true)
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+      expect(FakeEventSource.instances).toHaveLength(0)
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+      expect(FakeEventSource.open()).toHaveLength(1)
+      expect(fakes.locks.pending(STREAM_NAME)).toBe(1)
       stream.close()
     })
 

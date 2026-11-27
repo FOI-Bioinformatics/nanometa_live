@@ -69,7 +69,9 @@ export interface Stream {
  * discards the closed source and opens a new one after POLL_INTERVAL_MS, and
  * again every POLL_INTERVAL_MS until one opens. It keeps the lock throughout,
  * so no second stream appears. The new source's `hello` reaches the other tabs
- * on the channel. close() cancels a pending reopen.
+ * on the channel. close() cancels a pending reopen. An EventSource that
+ * cannot be created is tried again in the same way. The holder posts each
+ * event even when its own handler throws.
  */
 export function openStream(onEvent: (type: StreamEventType) => void): Stream {
   if (!streamSupported()) return { mode: 'polling', close() {} }
@@ -84,22 +86,35 @@ export function openStream(onEvent: (type: StreamEventType) => void): Stream {
     if (!closed && isStreamEventType(e.data)) onEvent(e.data)
   }
 
-  const connect = () => {
+  const scheduleReopen = () => {
+    reopen = setTimeout(connect, POLL_INTERVAL_MS)
+  }
+
+  function connect() {
     reopen = undefined
     if (closed) return
-    const opened = new EventSource(STREAM_URL)
+    let opened: EventSource
+    try {
+      opened = new EventSource(STREAM_URL)
+    } catch {
+      scheduleReopen()             // keep the lock and try again
+      return
+    }
     source = opened
     for (const type of EVENT_TYPES) {
       opened.addEventListener(type, () => {
         if (closed) return
-        onEvent(type)              // a channel does not deliver to its sender
-        channel.postMessage(type)
+        try {
+          onEvent(type)            // a channel does not deliver to its sender
+        } finally {
+          channel.postMessage(type)
+        }
       })
     }
     opened.addEventListener('error', () => {
       if (closed || opened !== source || opened.readyState !== EventSource.CLOSED) return
       source = null                // already closed by the browser
-      reopen = setTimeout(connect, POLL_INTERVAL_MS)
+      scheduleReopen()
     })
   }
 

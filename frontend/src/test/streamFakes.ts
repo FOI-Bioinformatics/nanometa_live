@@ -110,11 +110,17 @@ export class FakeEventSource {
   static readonly OPEN = 1
   static readonly CLOSED = 2
   static instances: FakeEventSource[] = []
+  /** The number of constructions still to fail, as a browser may throw on a bad URL. */
+  static throwOnConstruct = 0
   readyState = FakeEventSource.CONNECTING
   private listeners = new Map<string, Array<(e: MessageEvent) => void>>()
   readonly url: string
 
   constructor(url: string) {
+    if (FakeEventSource.throwOnConstruct > 0) {
+      FakeEventSource.throwOnConstruct--
+      throw new DOMException('The EventSource could not be created.', 'SyntaxError')
+    }
     this.url = url
     FakeEventSource.instances.push(this)
   }
@@ -158,6 +164,7 @@ export interface StreamFakes {
  */
 export function installStreamFakes({ sharing = true }: { sharing?: boolean } = {}): StreamFakes {
   FakeEventSource.instances = []
+  FakeEventSource.throwOnConstruct = 0
   FakeBroadcastChannel.instances = []
   const locks = new FakeLockManager()
   vi.stubGlobal('EventSource', FakeEventSource)

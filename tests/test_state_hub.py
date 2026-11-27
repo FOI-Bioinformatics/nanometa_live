@@ -874,3 +874,14 @@ class TestReadinessIsReadNotComputed:
         snap = hub.snapshot()
         assert snap.readiness.checked is False
         assert snap.readiness.state["ready"] is False
+
+
+def test_an_event_of_an_unknown_type_is_refused():
+    from nanometa_live.api.hub import Event
+    with pytest.raises(ValueError, match="'verdict.updated'"):
+        Event(id=1, type="verdict.updated", data={})
+
+
+def test_every_listed_type_makes_an_event():
+    from nanometa_live.api.hub import HUB_EVENT_TYPES, Event
+    assert {Event(id=1, type=t, data={}).type for t in HUB_EVENT_TYPES} == HUB_EVENT_TYPES
