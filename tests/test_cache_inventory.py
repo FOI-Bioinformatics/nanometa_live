@@ -54,7 +54,7 @@ COVERED_OR_EXEMPT = {
     "_sample_cache", "_file_mapping_cache",
     # classification_loaders: cleared by clear_report_frame_cache
     "_report_frame_cache", "_last_good_frame", "_latest_batch_memo",
-    "_frame_sizes", "_last_good_sizes",
+    "_frame_refs", "_frame_key_by_path",
     # unreadable-report records: cleared by clear_report_frame_cache too
     "_unreadable_paths", "_unreadable_warned",
     # round-3 modules with their own registered clear functions
@@ -111,12 +111,12 @@ class TestCacheInventory:
         sd._sample_cache["d"] = ((), [])
         sd._file_mapping_cache["d"] = ((), {})
         cl._report_frame_cache[("p", 1, 1)] = None
-        cl._frame_sizes[("p", 1, 1)] = 1
+        cl._frame_refs[1] = [1, 1]
         sbc._cache[("p", 1, 1)] = None
         ra._sample_accum[("d", "s")] = ((), {}, [], [])
         loader_utils.clear_all_loader_caches()
         assert not loader_utils._kraken_cache
-        assert not cl._report_frame_cache and not cl._frame_sizes
+        assert not cl._report_frame_cache and not cl._frame_refs
         assert not sbc._cache
         assert not ra._sample_accum
         assert not sd._sample_cache

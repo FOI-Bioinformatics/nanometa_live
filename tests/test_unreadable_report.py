@@ -262,6 +262,40 @@ class TestAnEmptyOrTruncatedReport:
             assert _root(load_kraken_data(results, ALL)) == 377
         assert _samples(results) == ["barcode01"]
 
+    @pytest.mark.parametrize("sample", [ALL, "barcode01"])
+    def test_an_empty_cumulative_over_good_batches_is_a_cached_answer(
+            self, results, sample):
+        # The batch tier stands in for a cumulative report that cannot be
+        # read. For one that has JUST appeared that is a stand-in for the
+        # poll; for one that was cut off and left alone it is the answer,
+        # and treating it as pending kept the sample and the aggregate
+        # uncached for as long as the file stayed that way.
+        _batch(results, "barcode01", 1, src=GOOD)
+        _batch(results, "barcode01", 2, src=GOOD)
+        _cumulative(results, "barcode01", text="")
+        assert _root(load_kraken_data(results, sample)) == 2 * 377
+        assert not cl._has_pending_cumulative(os.path.join(results, "kraken2"))
+        # The answer came from the loader's own caches, not a new parse.
+        with patch.object(cl, "_parse_kraken_data_uncached",
+                          side_effect=AssertionError("loaded again")):
+            assert _root(load_kraken_data(results, sample)) == 2 * 377
+
+    def test_a_cumulative_that_has_just_appeared_is_still_pending(self, results):
+        _batch(results, "barcode01", 1, src=GOOD)
+        _cumulative(results, "barcode01", text="", age=0)
+        load_kraken_data(results, ALL)
+        assert cl._has_pending_cumulative(os.path.join(results, "kraken2"))
+
+    def test_a_tree_of_empty_reports_is_unreadable_when_idle(self, results):
+        # What a stub run of the pipeline leaves (its reports are written by
+        # ``touch``), and what a disk that was full from the start leaves.
+        # Neither is "nothing to do": the reports are there and hold nothing.
+        for sample in ("barcode01", "barcode02"):
+            _report(results, sample, text="")
+        d = _gather(results, {})
+        assert d.state == "RESULTS_UNREADABLE"
+        assert "barcode01" in d.subtitle and "barcode02" in d.subtitle
+
     def test_the_verdict_during_a_run(self, results):
         _report(results, "barcode01", text="")
         d = _gather(results, {"running": True})
@@ -462,6 +496,39 @@ class TestOneWarningPerFile:
                 load_kraken_latest_batch(results, "barcode01")
         lines = [r for r in caplog.records if "in no count" in r.getMessage()]
         assert len(lines) == 1
+
+
+class TestTheAppProcessOwnsTheWarning:
+    """Each background callback runs in a process of its own, with its own
+    throttle: one unreadable file gave one warning from the app and one more
+    from every worker that met it (three lines for one file in a live run,
+    2026-11-27), on every later job as well."""
+
+    def test_a_worker_does_not_warn(self, results, caplog, monkeypatch):
+        monkeypatch.setattr(cl, "_in_worker_process", lambda: True)
+        _report(results, "barcode01", text=MALFORMED)
+        with caplog.at_level("DEBUG"):
+            load_kraken_data(results, ALL)
+        assert [r for r in caplog.records
+                if r.levelname == "WARNING" and "in no count" in r.getMessage()] == []
+        assert [r for r in caplog.records
+                if r.levelname == "DEBUG" and "in no count" in r.getMessage()]
+        assert _samples(results) == ["barcode01"]      # still listed
+
+    def test_the_app_process_is_not_a_worker(self):
+        from nanometa_live.core.utils.loader_utils import _in_worker_process
+        assert _in_worker_process() is False
+
+    def test_a_background_job_is_a_worker(self, tmp_path):
+        import multiprocess
+        import background_jobs_helper as jobs
+
+        flag = tmp_path / "flag.txt"
+        process = multiprocess.Process(target=jobs.write_worker_flag,
+                                       args=(str(flag),))
+        process.start()
+        process.join(60)
+        assert flag.read_text() == "True"
 
 
 # --------------------------------------------------------------------------- #

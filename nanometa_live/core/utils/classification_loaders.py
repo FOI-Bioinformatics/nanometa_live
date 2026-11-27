@@ -25,6 +25,7 @@ from nanometa_live.core.utils.loader_utils import (
     FILE_STABILITY_MIN_SIZE_BYTES,
     _cache_lock,
     _kraken_cache,
+    _in_worker_process,
     _is_file_settled,
     _is_file_stable,
     _was_settled_at,
@@ -65,34 +66,100 @@ KRAKEN2_EXPECTED_COLUMN_COUNT = 6
 _REPORT_FRAME_CACHE_MAX = 512
 _report_frame_cache: "OrderedDict[Tuple[str, int, int], pd.DataFrame]" = OrderedDict()
 _report_frame_cache_lock = threading.Lock()
+# Realpath -> the one key that path has in _report_frame_cache (a rewritten
+# report's older parse is dropped when the new one lands), so replacing it
+# does not scan the whole cache.
+_frame_key_by_path: Dict[str, Tuple[str, int, int]] = {}
 
-# Round-3 byte budget over BOTH frame caches. The count cap alone is
+# Byte budget over BOTH frame caches (round 3). The count cap alone is
 # size-blind: at the 96-barcode envelope with 5,000-row reports the
-# harness measured 3.8 GB of frames resident behind an in-cap entry
-# count. Per-entry sizes are tracked at insert (memory_usage(deep) is
-# O(rows), amortised by the parse that just ran); eviction pops plain
-# LRU entries first and touches the last-good fallbacks -- the honesty
-# layer -- only when the plain side alone cannot fit the budget.
+# harness measured 3.8 GB of frames resident behind an in-cap entry count.
+#
+# A parsed report is normally held twice, by the per-file cache and as the
+# last-good stand-in, and it is ONE object, so it is counted once: each
+# frame's size is tracked by identity with the number of caches holding it.
+# The budget used to count it in both (default 2048 MB of tracked bytes,
+# about 1 GB resident) and evicted per-file entries first although that
+# freed nothing; past half the budget every new report emptied the per-file
+# cache (review of 2026-11-27). The default is that same gigabyte.
 _FRAME_CACHE_BUDGET_BYTES = int(
-    os.environ.get("NANOMETA_FRAME_CACHE_MB", "2048")) * 1024 * 1024
-_frame_sizes: Dict[Tuple[str, int, int], int] = {}
-_last_good_sizes: Dict[str, int] = {}
+    os.environ.get("NANOMETA_FRAME_CACHE_MB", "1024")) * 1024 * 1024
+# id(frame) -> [size in bytes, caches holding it]; entries exist only while
+# a cache holds the frame, so an id cannot be reused under an entry.
+_frame_refs: Dict[int, List[int]] = {}
+_frame_bytes = 0
 
 
 def report_frame_cache_bytes() -> int:
-    """Tracked byte total of both frame caches. Lock-free read of ints."""
-    return sum(_frame_sizes.values()) + sum(_last_good_sizes.values())
+    """Bytes of the distinct frames both caches hold. Lock-free int read."""
+    return _frame_bytes
+
+
+def _hold_frame_locked(df: pd.DataFrame, size: int) -> None:
+    """One more cache holds ``df``."""
+    global _frame_bytes
+    entry = _frame_refs.get(id(df))
+    if entry is None:
+        _frame_refs[id(df)] = [size, 1]
+        _frame_bytes += size
+    else:
+        entry[1] += 1
+
+
+def _release_frame_locked(df: Optional[pd.DataFrame]) -> None:
+    """One cache let go of ``df``; its bytes go when the last one does."""
+    global _frame_bytes
+    entry = _frame_refs.get(id(df)) if df is not None else None
+    if entry is None:
+        return
+    entry[1] -= 1
+    if entry[1] <= 0:
+        del _frame_refs[id(df)]
+        _frame_bytes -= entry[0]
+
+
+def _drop_oldest_frame_locked(with_last_good: bool = False) -> None:
+    """Pop the least recently used parsed frame.
+
+    ``with_last_good`` also drops that report's last-good entry when it is
+    the same frame, which is what frees the memory. The least recently used
+    reports are old batch reports, which are never rewritten and so never
+    need a stand-in; a cumulative report is read on every poll and is the
+    last to go.
+    """
+    old_key, old_df = _report_frame_cache.popitem(last=False)
+    if _frame_key_by_path.get(old_key[0]) == old_key:
+        del _frame_key_by_path[old_key[0]]
+    _release_frame_locked(old_df)
+    if with_last_good and _last_good_frame.get(old_key[0]) is old_df:
+        del _last_good_frame[old_key[0]]
+        _release_frame_locked(old_df)
+
+
+def _ensure_frame_cache_capacity(n_reports: int) -> None:
+    """Let the frame caches hold every report of the load that asks.
+
+    The entry cap used to follow the sample count alone (24 per sample).
+    Batch reports are write-once and a barcode gains one per batch, so past
+    about 24 batches a barcode's reports no longer fitted and every rebuild
+    of a changed barcode parsed its whole history again (100 parses and
+    293 ms for one new batch at 24 samples of 100 batches, 2026-11-27). The
+    cap only grows; memory is bounded by the byte budget above, which is
+    what evicts on a long run.
+    """
+    global _REPORT_FRAME_CACHE_MAX
+    wanted = n_reports + n_reports // 4 + 64
+    if wanted > _REPORT_FRAME_CACHE_MAX:
+        _REPORT_FRAME_CACHE_MAX = wanted
 
 
 def _evict_to_budget_locked() -> None:
-    """Pop LRU entries until the byte budget holds. Caller holds the lock."""
-    total = sum(_frame_sizes.values()) + sum(_last_good_sizes.values())
-    while total > _FRAME_CACHE_BUDGET_BYTES and _report_frame_cache:
-        old_key, _ = _report_frame_cache.popitem(last=False)
-        total -= _frame_sizes.pop(old_key, 0)
-    while total > _FRAME_CACHE_BUDGET_BYTES and len(_last_good_frame) > 1:
-        old_path, _ = _last_good_frame.popitem(last=False)
-        total -= _last_good_sizes.pop(old_path, 0)
+    """Pop LRU frames until the byte budget holds. Caller holds the lock."""
+    while _frame_bytes > _FRAME_CACHE_BUDGET_BYTES and _report_frame_cache:
+        _drop_oldest_frame_locked(with_last_good=True)
+    while _frame_bytes > _FRAME_CACHE_BUDGET_BYTES and len(_last_good_frame) > 1:
+        _old_path, old_df = _last_good_frame.popitem(last=False)
+        _release_frame_locked(old_df)
 
 # Last successful parse per physical report, keyed on realpath alone. Served
 # when the CURRENT file state is transiently unparseable -- nanometanf
@@ -177,13 +244,15 @@ def _safe_mtime_ns(path: str) -> int:
 
 def clear_report_frame_cache() -> None:
     """Drop the per-file parsed-frame cache (test/teardown helper)."""
+    global _frame_bytes
     with _report_frame_cache_lock:
+        _frame_bytes = 0
         _report_frame_cache.clear()
+        _frame_key_by_path.clear()
         _last_good_frame.clear()
         _fallback_served_paths.clear()
         _tier_fallback_paths.clear()
-        _frame_sizes.clear()
-        _last_good_sizes.clear()
+        _frame_refs.clear()
         _unreadable_paths.clear()
         _unreadable_warned.clear()
     with _latest_batch_memo_lock:
@@ -405,7 +474,11 @@ def _note_unreadable(filepath: str, key: Tuple[str, int, int],
             _unreadable_warned[realpath] = now
             warn = True
     if warn:
-        logging.warning(
+        # The app process owns the warning: it loads every report the
+        # verdict counts. A background worker is a fresh process with an
+        # empty throttle, and each one repeated the line.
+        logging.log(
+            logging.DEBUG if _in_worker_process() else logging.WARNING,
             "Kraken2 report %s %s; its reads are in no count. If this "
             "persists, check the file, disk space and the pipeline log.",
             filepath, reason)
@@ -462,20 +535,30 @@ def _cumulative_readable_now(filepath: str) -> bool:
     """Can this cumulative report yield a frame on the current poll?
 
     True when it is past the stability window, or when a last-good parse of
-    it exists to stand in. False only for a report that has just appeared
-    for the first time, which report discovery answers by keeping the
-    previous tier for one poll.
+    it exists to stand in. False for a report that has just appeared for the
+    first time, which report discovery answers by keeping the previous tier
+    for one poll and which is recorded as pending, so that poll's result is
+    not cached. False as well for a report that has been left alone for the
+    window and is too short to hold a row (cut off by a full disk): the
+    previous tier is used in its place, but that is the answer and not a
+    stand-in, so it is not recorded as pending. Recorded as pending it kept
+    the sample's loads and the aggregate uncached for as long as the file
+    stayed that way.
     """
     real = os.path.realpath(filepath)
     if _is_file_stable(filepath):
         with _report_frame_cache_lock:
             _tier_fallback_paths.discard(real)
         return True
+    settled = _is_file_settled(filepath)
     with _report_frame_cache_lock:
         if real in _last_good_frame:
             _tier_fallback_paths.discard(real)
             return True
-        _tier_fallback_paths.add(real)
+        if settled:
+            _tier_fallback_paths.discard(real)
+        else:
+            _tier_fallback_paths.add(real)
         return False
 
 
@@ -516,22 +599,23 @@ def _store_parsed_frame(key: Tuple[str, int, int], df: pd.DataFrame) -> None:
     """
     size = int(df.memory_usage(deep=True).sum())
     with _report_frame_cache_lock:
-        for stale_key in [k for k in _report_frame_cache
-                          if k[0] == key[0] and k != key]:
-            del _report_frame_cache[stale_key]
-            _frame_sizes.pop(stale_key, None)
+        stale_key = _frame_key_by_path.get(key[0])
+        if stale_key is not None and stale_key != key:
+            _release_frame_locked(_report_frame_cache.pop(stale_key, None))
+        _release_frame_locked(_report_frame_cache.get(key))
+        _frame_key_by_path[key[0]] = key
         _report_frame_cache[key] = df
-        _frame_sizes[key] = size
+        _hold_frame_locked(df, size)
         _report_frame_cache.move_to_end(key)
         while len(_report_frame_cache) > _REPORT_FRAME_CACHE_MAX:
-            old_key, _ = _report_frame_cache.popitem(last=False)
-            _frame_sizes.pop(old_key, None)
+            _drop_oldest_frame_locked()
+        _release_frame_locked(_last_good_frame.get(key[0]))
         _last_good_frame[key[0]] = df
-        _last_good_sizes[key[0]] = size
+        _hold_frame_locked(df, size)
         _last_good_frame.move_to_end(key[0])
         while len(_last_good_frame) > _REPORT_FRAME_CACHE_MAX:
-            old_path, _ = _last_good_frame.popitem(last=False)
-            _last_good_sizes.pop(old_path, None)
+            _old_path, old_df = _last_good_frame.popitem(last=False)
+            _release_frame_locked(old_df)
         _evict_to_budget_locked()
 
 
@@ -1481,6 +1565,7 @@ def _parse_kraken_data_uncached(
             logging.warning(_diagnose_empty_kraken_dir(kraken_dir))
             return pd.DataFrame(columns=KRAKEN2_EXPECTED_COLUMNS)
         kreport_files = _dedup_reports_by_sample_batch(kreport_files)
+        _ensure_frame_cache_capacity(len(kreport_files))
 
         # Accumulate reads/cumul_reads per taxid in a running dict, avoiding
         # pd.concat of all raw reports (O(unique_taxa) memory instead of
@@ -1504,7 +1589,8 @@ def _parse_kraken_data_uncached(
         # just appeared makes this union a stand-in for the poll (H6).
         transient_skip = _has_pending_cumulative(kraken_dir)
         if cached is not None:
-            agg, ordered_taxids = cached
+            agg, ordered_taxids, segment_transient = cached
+            transient_skip = transient_skip or segment_transient
             if issues is not None:
                 issues.extend(
                     UnreadableReport(path=path, reason=reason,
@@ -1568,6 +1654,7 @@ def _parse_kraken_data_uncached(
     # result when file_count == 1, an O(rows) pass wasted on every single-file
     # load (cProfile, 2026-06-05).
     parsed_frames: List[pd.DataFrame] = []
+    _ensure_frame_cache_capacity(len(sample_files))
     # A tier fallback for a just-appeared cumulative report is a stand-in for
     # this poll only (round-4 audit, H6).
     transient_skip = _has_pending_cumulative(kraken_dir, sample)

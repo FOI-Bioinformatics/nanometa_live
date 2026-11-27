@@ -9,6 +9,7 @@ validation).
 import hashlib
 import logging
 import os
+import sys
 import threading
 import time
 import pandas as pd
@@ -131,6 +132,24 @@ def _stability_window_seconds(wait_ms: int = FILE_STABILITY_CHECK_INTERVAL_MS) -
     fingerprint's settling marker covers exactly the files the loaders skip.
     """
     return max(wait_ms / 1000.0, 1.0)
+
+
+def _in_worker_process() -> bool:
+    """Is this a background-callback worker and not the app process?
+
+    Dash runs each background callback in a ``multiprocess`` child. A worker
+    is short-lived and starts with empty module state, so anything throttled
+    "once per file" in the loaders is repeated by every worker that meets
+    the file. ``multiprocess`` is looked up, not imported: the command-line
+    tools use the loaders without it, and there the answer is no.
+    """
+    multiprocess = sys.modules.get("multiprocess")
+    if multiprocess is None:
+        return False
+    try:
+        return multiprocess.parent_process() is not None
+    except Exception:
+        return False
 
 
 def _is_file_settled(filepath: str, wait_ms: int = FILE_STABILITY_CHECK_INTERVAL_MS) -> bool:

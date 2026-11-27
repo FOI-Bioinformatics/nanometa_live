@@ -21,3 +21,11 @@ def job_with_a_subprocess(key, progress_key, pid_file, context):
     with open(pid_file, "w") as handle:
         handle.write(str(child.pid))
     time.sleep(120)
+
+
+def write_worker_flag(path):
+    """Record what the loader's worker check says inside a child process."""
+    from nanometa_live.core.utils.loader_utils import _in_worker_process
+
+    with open(path, "w") as handle:
+        handle.write(str(_in_worker_process()))
