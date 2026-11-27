@@ -258,7 +258,7 @@ class ReportGenerator:
             "alerts": alerts,
             "per_sample": per_sample,
             "pipeline_reports": pipeline_reports,
-            "unreadable_reports": unreadable_report_rows(self.results_dir),
+            "unreadable_reports": unreadable_report_rows(kraken_all),
             "raw_skip_reason": raw_skip_reason,
             **self._assembly_data(),
             # Run health (round 3): every verdict surface says the same

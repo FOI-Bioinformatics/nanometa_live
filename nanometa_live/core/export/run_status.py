@@ -199,21 +199,22 @@ def read_final_run_status(results_dir: str) -> Dict[str, Any]:
     return result
 
 
-def unreadable_report_rows(results_dir: str) -> List[Dict[str, str]]:
+def unreadable_report_rows(aggregate_frame) -> List[Dict[str, str]]:
     """Reports the aggregate Kraken2 load could not open or parse.
 
-    For the exported report, which builds its decision banner from the frame
-    ``load_kraken_data(results_dir, None)`` returned: call this after that
-    load. A negative result over the frame says nothing about these reports,
-    so the template states them beside every banner, as the dashboard does
-    (``verdict_states.unreadable_reports_clause``; review of 2026-11-27).
+    ``aggregate_frame`` is the frame the exported report builds its decision
+    banner from (``load_kraken_data(results_dir, None)``); the list is the
+    one that frame carries. A negative result over the frame says nothing
+    about these reports, so the template states them beside every banner, as
+    the dashboard does (``verdict_states.unreadable_reports_clause``; review
+    of 2026-11-27).
     """
     from nanometa_live.core.utils.classification_loaders import (
-        kraken_load_issues,
+        unreadable_reports_of,
     )
 
     return [
         {"sample": i.sample, "reason": i.reason,
          "file": os.path.basename(i.path)}
-        for i in kraken_load_issues(results_dir, None)
+        for i in unreadable_reports_of(aggregate_frame)
     ]

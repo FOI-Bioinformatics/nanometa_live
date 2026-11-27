@@ -133,6 +133,36 @@ def _stability_window_seconds(wait_ms: int = FILE_STABILITY_CHECK_INTERVAL_MS) -
     return max(wait_ms / 1000.0, 1.0)
 
 
+def _is_file_settled(filepath: str, wait_ms: int = FILE_STABILITY_CHECK_INTERVAL_MS) -> bool:
+    """Has the file been left alone for the stability window, whatever its size?
+
+    ``_is_file_stable`` also demands ``FILE_STABILITY_MIN_SIZE_BYTES``, so a
+    report cut off by a full disk read as "still being written" for ever. A
+    loader that must tell "mid-write" from "finished and unusable" asks this:
+    a writer creates a file before it fills it, and a file nobody has touched
+    for the window is as complete as it is going to get.
+    """
+    return _was_settled_at(filepath, time.time(), wait_ms)
+
+
+def _was_settled_at(filepath: str, when: float,
+                    wait_ms: int = FILE_STABILITY_CHECK_INTERVAL_MS) -> bool:
+    """``_is_file_settled`` as of the clock reading ``when``.
+
+    For a caller that must judge a parser's "skipped, still being written"
+    after the fact: it reads the clock BEFORE the parse and asks here
+    afterwards. Asking the current time instead lets a report cross the
+    window between the parser's read and the caller's, and the caller then
+    takes a skipped report for a final miss and caches the result without
+    it. A report settled before the parse is still settled during it.
+    """
+    try:
+        age_seconds = when - os.stat(filepath).st_mtime
+    except OSError:
+        return False
+    return age_seconds >= _stability_window_seconds(wait_ms)
+
+
 def _is_file_stable(filepath: str, wait_ms: int = FILE_STABILITY_CHECK_INTERVAL_MS) -> bool:
     """
     Check if a file is stable (not currently being written to).

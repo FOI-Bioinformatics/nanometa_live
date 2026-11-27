@@ -29,9 +29,10 @@ with the perf harness reset.
 import logging
 import os
 import threading
+import time
 from typing import Callable, Dict, List, Optional, Tuple
 
-from nanometa_live.core.utils.loader_utils import _is_file_stable
+from nanometa_live.core.utils.loader_utils import _was_settled_at
 
 _lock = threading.Lock()
 # (kraken_dir, sample_key) -> (files_state, agg fragment, ordered taxids,
@@ -95,9 +96,10 @@ def _build_segment(
     s_seen: set = set()
     s_unreadable: List[Tuple[str, str]] = []
     for fp in sample_files:
+        asked_at = time.time()
         df = parse_fn(fp)
         if df is None or df.empty:
-            if df is None and not _is_file_stable(fp):
+            if df is None and not _was_settled_at(fp, asked_at):
                 # Skipped by the file-stability gate: transient by
                 # definition (the file only has to AGE past the
                 # window, which changes no mtime and therefore not

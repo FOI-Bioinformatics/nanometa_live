@@ -14,7 +14,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass
 import pandas as pd
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 from nanometa_live.core.utils.canonical_loaders import load_canonical_classification
 from nanometa_live.core.utils.sample_detector import (
@@ -22,9 +22,12 @@ from nanometa_live.core.utils.sample_detector import (
     resolve_analysis_directory
 )
 from nanometa_live.core.utils.loader_utils import (
+    FILE_STABILITY_MIN_SIZE_BYTES,
     _cache_lock,
     _kraken_cache,
+    _is_file_settled,
     _is_file_stable,
+    _was_settled_at,
     _get_cache_key,
     _is_cache_valid,
     _check_mtime_cache,
@@ -123,17 +126,35 @@ class UnreadableReport:
 
 
 # Realpath -> why the most recent parse attempt of that file failed, for a
-# file that existed, was not empty, was past the stability window and
+# file that existed, had been left alone for the stability window, was
 # unchanged across the attempt, and had no last-good frame to stand in. One
 # entry per FILE and removed by the next attempt on that same file that does
 # not fail this way, so a sibling report of the same sample can neither set
 # nor clear it (a per-sample record did both, review of 2026-11-27).
 _unreadable_paths: Dict[str, str] = {}
-# Loader cache key -> the reports the most recent parse for that key could
-# not read. Written by every parse of the key, cached or not, so it always
-# describes the frame that key's caches hold. A load answers for its own
-# horizon only: the latest-batch loads the QC tab makes never write here.
-_load_issues: Dict[str, Tuple[UnreadableReport, ...]] = {}
+# The reports a load wanted to use and could not read ride on the frame it
+# answers with, under this key of ``DataFrame.attrs`` (see
+# ``unreadable_reports_of``). Only ``load_kraken_data`` writes it, and never
+# on a per-file parse, which every load of that file shares.
+_ISSUES_ATTR = "nanometa_unreadable_reports"
+
+
+class _IssueList(tuple):
+    """The list a frame carries; copying it gives the list itself.
+
+    pandas deep-copies ``attrs`` into every frame derived from one (a slice,
+    a ``copy()``), entry by entry. The entries are immutable, and with many
+    unreadable reports the copies cost more than the work they accompany
+    (96 reports: 45 ms against 10 ms for the dashboard's computations,
+    review of 2026-11-27).
+    """
+    __slots__ = ()
+
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
 # Realpath -> time of the last WARNING about it (one per file per interval).
 _unreadable_warned: Dict[str, float] = {}
 _UNREADABLE_WARN_INTERVAL_S = 300.0
@@ -164,7 +185,6 @@ def clear_report_frame_cache() -> None:
         _frame_sizes.clear()
         _last_good_sizes.clear()
         _unreadable_paths.clear()
-        _load_issues.clear()
         _unreadable_warned.clear()
     with _latest_batch_memo_lock:
         _latest_batch_memo.clear()
@@ -371,7 +391,7 @@ def _note_unreadable(filepath: str, key: Tuple[str, int, int],
         try:
             st = os.stat(filepath)
             unchanged = ((st.st_mtime_ns, st.st_size) == key[1:]
-                         and _is_file_stable(filepath))
+                         and _is_file_settled(filepath))
         except OSError:
             unchanged = False
     warn = False
@@ -408,17 +428,34 @@ def _collect_issue(filepath: str,
             path=filepath, sample=_report_sample_key(filepath), reason=reason))
 
 
-def kraken_load_issues(main_dir: str,
-                       sample: Optional[str] = None) -> List[UnreadableReport]:
-    """Reports the latest ``load_kraken_data(main_dir, sample)`` could not read.
+def unreadable_reports_of(
+        frame: Optional[pd.DataFrame]) -> Tuple[UnreadableReport, ...]:
+    """Reports the load that answered with ``frame`` could not read.
 
-    Call it after the load it asks about. The list belongs to that load's
-    own files: for "All Samples" each sample's chosen tier, for one sample
-    that sample's. An empty list means every report the load used was read.
+    The list belongs to that load's own files: for "All Samples" each
+    sample's chosen tier, for one sample that sample's. An empty tuple means
+    every report the load used was read. It is carried by the frame, so a
+    caller reads the frame and its list in one step; a lookup by cache key
+    after the load could return the list of a later parse (2026-11-27).
     """
-    key = _get_cache_key(resolve_analysis_directory(main_dir), sample)
-    with _report_frame_cache_lock:
-        return list(_load_issues.get(key, ()))
+    if frame is None:
+        return ()
+    return tuple(frame.attrs.get(_ISSUES_ATTR, ()))
+
+
+def _with_issues(frame: pd.DataFrame,
+                 issues: Sequence[UnreadableReport]) -> pd.DataFrame:
+    """``frame`` carrying ``issues``; ``frame`` itself when there are none.
+
+    A new frame object over the same data, never ``frame`` annotated in
+    place: a load that used one file answers with that file's parse, which
+    other loads share.
+    """
+    if not issues:
+        return frame
+    annotated = frame.copy(deep=False)
+    annotated.attrs[_ISSUES_ATTR] = _IssueList(issues)
+    return annotated
 
 
 def _cumulative_readable_now(filepath: str) -> bool:
@@ -537,9 +574,10 @@ def _parse_kraken2_report_uncached(filepath: str, check_stability: bool = True,
         filepath: Path to Kraken2 report file
         check_stability: If True, verify file is not being written to (default: True)
         failure: If given, a one-line reason is appended when a file that
-            exists, is not empty and is stable could not be opened or parsed.
-            Nothing is appended for a missing, empty or still-changing file:
-            those are expected in real-time mode and are not failures. The
+            exists and has been left alone for the stability window could not
+            be opened or parsed, or is too short to hold a report row.
+            Nothing is appended for a missing or still-changing file: those
+            are expected in real-time mode and are not failures. The
             caller that passes it owns the (throttled) warning, so the
             per-attempt messages below are logged at DEBUG for it.
 
@@ -554,22 +592,31 @@ def _parse_kraken2_report_uncached(filepath: str, check_stability: bool = True,
         logging.log(level, "Kraken2 report %s: %s", filepath, reason)
         return None
 
-    # Guard against files that vanish or are empty (expected in real-time mode)
+    # Guard against files that vanish (expected in real-time mode)
     try:
         if not os.path.exists(filepath):
             logging.debug("Kreport file no longer exists (may have been rotated): %s", filepath)
             return None
-        if os.path.getsize(filepath) == 0:
-            logging.debug("Skipping empty kreport file: %s", filepath)
-            return None
+        size = os.path.getsize(filepath)
     except OSError:
         logging.debug("Cannot stat kreport file (may have been removed): %s", filepath)
         return None
 
-    # Check file stability before reading (prevents reading partial files in real-time mode)
-    if check_stability and not _is_file_stable(filepath):
+    # A file touched within the stability window may still be written to
+    # (a writer creates it before it fills it): not read, not a failure.
+    if check_stability and not _is_file_settled(filepath):
         logging.debug(f"Skipping unstable file (may still be writing): {filepath}")
         return None
+    if size == 0 and not check_stability:
+        logging.debug("Skipping empty kreport file: %s", filepath)
+        return None
+    # Left alone for the window and still too short to hold one report row:
+    # cut off (a full disk), not mid-write. A real run does not write an
+    # empty report: nanometanf sends a sample without reads to a one-row
+    # placeholder before the classifier. (A stub run does, by ``touch``.)
+    if check_stability and size < FILE_STABILITY_MIN_SIZE_BYTES:
+        return _failed("is empty" if size == 0 else
+                       f"holds only {size} byte{'s' if size != 1 else ''}")
 
     try:
         # Read file without header - Kraken2 reports don't have headers
@@ -915,10 +962,6 @@ def load_kraken_data(main_dir: str, sample: Optional[str] = None) -> pd.DataFram
             canonical_df = load_canonical_classification(main_dir, sample)
             if canonical_df is not None:
                 logging.debug("Using canonical classification for %s", sample)
-                # No report was parsed for this answer, so none was
-                # unreadable; an earlier report-based list must not outlive it.
-                with _report_frame_cache_lock:
-                    _load_issues.pop(_get_cache_key(main_dir, sample), None)
                 return canonical_df
 
     # Check cache first
@@ -986,17 +1029,14 @@ def load_kraken_data(main_dir: str, sample: Optional[str] = None) -> pd.DataFram
                     if _is_cache_valid(cache_time):
                         return cached_df
 
+        # What this parse could not read goes onto the frame it answers
+        # with, cached or not (the caches store their copy with it too).
         issues: List[UnreadableReport] = []
-        try:
-            return _parse_kraken_data_uncached(
+        return _with_issues(
+            _parse_kraken_data_uncached(
                 main_dir, sample, cache_key, kraken_dir, mtime_key,
-                fingerprint_paths, fingerprint, issues,
-            )
-        finally:
-            # Whatever the parse returned, cached or not, this is what it
-            # could not read; kraken_load_issues answers from here.
-            with _report_frame_cache_lock:
-                _load_issues[cache_key] = tuple(issues)
+                fingerprint_paths, fingerprint, issues),
+            issues)
 
 
 def _accumulate_kraken_df(
@@ -1370,8 +1410,13 @@ def _cache_and_return(result_df: pd.DataFrame, cache_key: str, mtime_key: str,
                       kraken_dir: str,
                       fingerprint_paths: Optional[List[str]] = None,
                       fingerprint: Optional[Tuple[float, int, int]] = None,
+                      issues: Sequence[UnreadableReport] = (),
                       ) -> pd.DataFrame:
     """Store result_df in the TTL and mtime caches under the lock, then return it.
+
+    ``issues`` are the reports this parse could not read; the stored copy
+    carries them (``unreadable_reports_of``), so a cache hit answers with
+    the list of the parse that built the frame.
 
     ``fingerprint_paths`` must be the same sample-scoped path list used for the
     matching ``_check_mtime_cache`` lookup, or the entry can never be hit.
@@ -1386,6 +1431,8 @@ def _cache_and_return(result_df: pd.DataFrame, cache_key: str, mtime_key: str,
     # while the TTL and mtime layers share one object (frames served from
     # cache are read-only by loader contract; mutating consumers copy).
     shared = result_df.copy()
+    if issues:
+        shared.attrs[_ISSUES_ATTR] = _IssueList(issues)
     with _cache_lock:
         _kraken_cache[cache_key] = (time.time(), shared)
     _store_mtime_cache(
@@ -1468,9 +1515,10 @@ def _parse_kraken_data_uncached(
             ordered_taxids = []
             seen_taxids: set = set()
             for kreport_file in kreport_files:
+                asked_at = time.time()
                 df = _parse_kraken2_report(kreport_file)
                 if df is None or df.empty:
-                    if df is None and not _is_file_stable(kreport_file):
+                    if df is None and not _was_settled_at(kreport_file, asked_at):
                         # Inside the file-stability window: transient by
                         # definition (the file only has to age past it,
                         # which changes no mtime and thus no cache key).
@@ -1494,7 +1542,7 @@ def _parse_kraken_data_uncached(
         if transient_skip:
             return result_df
         return _cache_and_return(result_df, cache_key, mtime_key, kraken_dir,
-                                 fingerprint_paths, fingerprint)
+                                 fingerprint_paths, fingerprint, issues or ())
 
     # Specific sample - may have multiple batch files to combine.
     sample_files = _discover_sample_reports(kraken_dir, sample)
@@ -1524,9 +1572,10 @@ def _parse_kraken_data_uncached(
     # this poll only (round-4 audit, H6).
     transient_skip = _has_pending_cumulative(kraken_dir, sample)
     for sample_file in sample_files:
+        asked_at = time.time()
         df = _parse_kraken2_report(sample_file)
         if df is None or df.empty:
-            if df is None and not _is_file_stable(sample_file):
+            if df is None and not _was_settled_at(sample_file, asked_at):
                 # Same rule as the aggregate branch above: a stability-gate
                 # skip changes no mtime when it heals, so the reduced
                 # result must not enter the mtime-keyed caches.
@@ -1546,7 +1595,8 @@ def _parse_kraken_data_uncached(
     if len(parsed_frames) == 1 and not transient_skip:
         # Single file: return its DataFrame directly (no aggregation needed).
         return _cache_and_return(parsed_frames[0], cache_key, mtime_key,
-                                 kraken_dir, fingerprint_paths, fingerprint)
+                                 kraken_dir, fingerprint_paths, fingerprint,
+                                 issues or ())
     if len(parsed_frames) == 1:
         return parsed_frames[0]
 
@@ -1559,7 +1609,7 @@ def _parse_kraken_data_uncached(
     if transient_skip:
         return result_df
     return _cache_and_return(result_df, cache_key, mtime_key, kraken_dir,
-                             fingerprint_paths, fingerprint)
+                             fingerprint_paths, fingerprint, issues or ())
 
 
 def load_kraken_latest_batch(main_dir: str, sample_name: str) -> pd.DataFrame:

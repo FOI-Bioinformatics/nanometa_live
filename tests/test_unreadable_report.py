@@ -7,9 +7,12 @@ SCREENING IN PROGRESS for as long as the file stays that way. With other
 barcodes readable the verdict was built from them alone, and an ALL CLEAR
 said nothing about the report that could not be read.
 
-The parser now says why a stable, existing, non-empty file failed. The fact
+The parser now says why an existing file that has been left alone for the
+stability window failed (a settled file too short to hold a report row
+included). The fact
 is kept per FILE, and each load lists the reports it wanted to use and could
-not (``kraken_load_issues``). The verdict reads RESULTS UNREADABLE when its
+not, on the frame it answers with (``unreadable_reports_of``). The verdict
+reads RESULTS UNREADABLE when its
 load has nothing else, and carries a clause when it has.
 
 A first version kept the fact per sample in a shared registry. A review
@@ -28,7 +31,7 @@ import pytest
 
 from nanometa_live.core.utils import classification_loaders as cl
 from nanometa_live.core.utils.classification_loaders import (
-    kraken_load_issues, load_kraken_data, load_kraken_latest_batch,
+    load_kraken_data, load_kraken_latest_batch, unreadable_reports_of,
 )
 from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
 from nanometa_live.core.utils.sample_detector import invalidate_sample_cache
@@ -84,6 +87,11 @@ def _batch(results, sample, n, **kw):
                                f"batch_{n}.kraken2.report.txt"), **kw)
 
 
+def kraken_load_issues(main_dir, sample=None):
+    """The reports the current answer for (main_dir, sample) could not read."""
+    return list(unreadable_reports_of(load_kraken_data(main_dir, sample)))
+
+
 def _root(df):
     return int(df.loc[df["taxid"] == 1, "cumul_reads"].iloc[0])
 
@@ -126,22 +134,18 @@ class TestALoadListsWhatItCouldNotRead:
         _report(results, "barcode01", text=MALFORMED)
         assert load_kraken_data(results, "barcode01").empty
         assert _samples(results, "barcode01") == ["barcode01"]
-        assert _samples(results, ALL) == [], "the aggregate has not loaded yet"
-
-    def test_nothing_is_listed_before_a_load(self, results):
-        _report(results, "barcode01", text=MALFORMED)
-        assert kraken_load_issues(results, ALL) == []
 
     def test_a_file_still_being_written_is_not_listed(self, results, monkeypatch):
         # Stability is decided by the loaders' clock, so the test fixes it
         # instead of racing a real one-second window.
         _report(results, "barcode01", text=MALFORMED)
-        monkeypatch.setattr(cl, "_is_file_stable", lambda *_a, **_k: False)
+        monkeypatch.setattr(cl, "_is_file_settled", lambda *_a, **_k: False)
         load_kraken_data(results, ALL)
         assert kraken_load_issues(results, ALL) == []
 
-    def test_an_empty_file_is_not_listed(self, results):
-        _report(results, "barcode01", text="")
+    def test_an_empty_file_just_written_is_not_listed(self, results):
+        # A writer creates the file before it fills it.
+        _report(results, "barcode01", text="", age=0)
         load_kraken_data(results, ALL)
         assert kraken_load_issues(results, ALL) == []
 
@@ -194,6 +198,169 @@ class TestALoadListsWhatItCouldNotRead:
 # The list follows the file
 # --------------------------------------------------------------------------- #
 
+class TestAnEmptyOrTruncatedReport:
+    """A report cut off by a full disk. It used to count as "still being
+    written" for ever, because the stability check also demanded ten bytes,
+    so nothing said that the sample's reads were missing."""
+
+    def test_a_settled_empty_report_is_listed(self, results):
+        _report(results, "barcode01", text="")
+        assert load_kraken_data(results, ALL).empty
+        (issue,) = kraken_load_issues(results, ALL)
+        assert issue.sample == "barcode01"
+        assert issue.reason == "is empty"
+
+    def test_a_settled_report_of_a_few_bytes_is_listed(self, results):
+        _report(results, "barcode01", text="100.0")
+        load_kraken_data(results, ALL)
+        (issue,) = kraken_load_issues(results, ALL)
+        assert issue.reason == "holds only 5 bytes"
+
+    def test_beside_a_good_report_the_good_one_is_counted(self, results):
+        _report(results, "barcode01", text="")
+        _report(results, "barcode02", src=GOOD)
+        assert _root(load_kraken_data(results, ALL)) == 377
+        assert _samples(results) == ["barcode01"]
+
+    def test_the_per_sample_load_lists_it(self, results):
+        _report(results, "barcode01", text="")
+        load_kraken_data(results, "barcode01")
+        assert _samples(results, "barcode01") == ["barcode01"]
+
+    def test_an_empty_batch_report_among_good_ones(self, results):
+        _batch(results, "barcode01", 1, src=GOOD)
+        _batch(results, "barcode01", 2, text="")
+        _batch(results, "barcode01", 3, src=GOOD)
+        assert _root(load_kraken_data(results, ALL)) == 2 * 377
+        (issue,) = kraken_load_issues(results, ALL)
+        assert os.path.basename(issue.path) == "batch_2.kraken2.report.txt"
+
+    def test_the_readable_copy_of_a_batch_report_is_used(self, results):
+        # nanometanf publishes each batch report twice; one copy cut off
+        # must not displace the copy that can be read.
+        _batch(results, "barcode01", 1, src=GOOD)
+        _write(os.path.join(results, "kraken2", "barcode01", "batch_reports",
+                            "barcode01_batch1.kraken2.report.txt"), text="")
+        assert _root(load_kraken_data(results, ALL)) == 377
+        assert kraken_load_issues(results, ALL) == []
+
+    def test_with_a_last_good_parse_it_is_stale_not_unreadable(self, results):
+        path = _report(results, "barcode01", src=GOOD)
+        assert _root(load_kraken_data(results, ALL)) == 377
+        _write(path, text="")
+        assert _root(load_kraken_data(results, ALL)) == 377
+        assert kraken_load_issues(results, ALL) == []
+
+    def test_an_unchanged_tree_is_not_read_again(self, results):
+        # A settled failure is a cached answer like any other; treated as
+        # "still being written" it was parsed again on every load.
+        _report(results, "barcode01", text="")
+        _report(results, "barcode02", src=GOOD)
+        load_kraken_data(results, ALL)
+        with patch.object(cl, "_parse_kraken2_report",
+                          side_effect=AssertionError("parsed again")):
+            assert _root(load_kraken_data(results, ALL)) == 377
+        assert _samples(results) == ["barcode01"]
+
+    def test_the_verdict_during_a_run(self, results):
+        _report(results, "barcode01", text="")
+        d = _gather(results, {"running": True})
+        assert d.state == "RESULTS_UNREADABLE"
+        assert "barcode01" in d.subtitle and "is empty" in d.subtitle
+
+
+class TestTheListTravelsWithTheFrame:
+    """The frame and its list used to be two reads: the load returned the
+    frame, and a second call looked the list up by cache key. A parse by
+    another thread between the two could pair a frame with the next parse's
+    list for one render. The list now rides on the frame."""
+
+    def test_each_answer_keeps_its_own_list(self, results):
+        path = _report(results, "barcode01", text=MALFORMED)
+        _report(results, "barcode02", src=GOOD)
+        before = load_kraken_data(results, ALL)
+        _write(path, src=GOOD)
+        after = load_kraken_data(results, ALL)
+        assert [i.sample for i in unreadable_reports_of(before)] == ["barcode01"]
+        assert unreadable_reports_of(after) == ()
+
+    def test_a_cached_frame_carries_it(self, results):
+        _report(results, "barcode01", text=MALFORMED)
+        _report(results, "barcode02", src=GOOD)
+        load_kraken_data(results, ALL)
+        with patch.object(cl, "_parse_kraken2_report",
+                          side_effect=AssertionError("parsed again")):
+            cached = load_kraken_data(results, ALL)
+        assert [i.sample for i in unreadable_reports_of(cached)] == ["barcode01"]
+
+    def test_an_empty_answer_carries_it(self, results):
+        _report(results, "barcode01", text=MALFORMED)
+        frame = load_kraken_data(results, ALL)
+        assert frame.empty
+        assert [i.sample for i in unreadable_reports_of(frame)] == ["barcode01"]
+
+    def test_a_single_byte_is_worded_as_one(self, results):
+        _report(results, "barcode01", text="1")
+        (issue,) = kraken_load_issues(results, ALL)
+        assert issue.reason == "holds only 1 byte"
+
+    def test_deriving_a_frame_does_not_copy_the_entries(self, results):
+        import copy
+        _report(results, "barcode01", text=MALFORMED)
+        _report(results, "barcode02", src=GOOD)
+        frame = load_kraken_data(results, ALL)
+        carried = frame.attrs[cl._ISSUES_ATTR]
+        assert copy.deepcopy(frame.attrs)[cl._ISSUES_ATTR] is carried
+        assert frame.copy().attrs[cl._ISSUES_ATTR] is carried
+        assert unreadable_reports_of(frame[frame["taxid"] == 1]) == tuple(carried)
+
+    def test_a_frame_without_a_list_has_none(self):
+        import pandas as pd
+        assert unreadable_reports_of(pd.DataFrame({"taxid": [1]})) == ()
+        assert unreadable_reports_of(None) == ()
+
+    def test_the_parse_of_one_file_is_never_annotated(self, results):
+        # One sample, one good batch report and one bad: the load answers
+        # with the good file's frame. The per-file parse is shared with every
+        # other load of that file and must not carry this load's list.
+        good = _batch(results, "barcode01", 1, src=GOOD)
+        _batch(results, "barcode01", 2, text=MALFORMED)
+        answer = load_kraken_data(results, "barcode01")
+        assert len(unreadable_reports_of(answer)) == 1
+        assert unreadable_reports_of(cl._parse_kraken2_report(good)) == ()
+        assert unreadable_reports_of(
+            load_kraken_latest_batch(results, "barcode01")) == ()
+
+    def test_a_copy_made_by_a_consumer_keeps_it(self, results):
+        _report(results, "barcode01", text=MALFORMED)
+        _report(results, "barcode02", src=GOOD)
+        frame = load_kraken_data(results, ALL).copy()
+        assert len(unreadable_reports_of(frame)) == 1
+
+    def test_no_second_lookup_is_left(self):
+        from nanometa_live.viewmodels import verdict
+        assert not hasattr(cl, "kraken_load_issues")
+        assert not hasattr(cl, "_load_issues")
+        assert not hasattr(verdict, "kraken_load_issues")
+
+    def test_the_verdict_reads_the_list_from_the_frame_it_was_given(self, results):
+        # The loader is replaced after the fact: whatever it would answer
+        # now, the verdict must speak about the frame it holds.
+        from nanometa_live.viewmodels import verdict
+        _report(results, "barcode01", text=MALFORMED)
+        _report(results, "barcode02", src=GOOD)
+        held = load_kraken_data(results, ALL)
+        os.remove(os.path.join(results, "kraken2",
+                               "barcode01.kraken2.report.txt"))
+        with patch.object(verdict, "load_kraken_data", return_value=held), \
+                patch.object(verdict, "_get_active_watchlist_entries",
+                             return_value=WATCHED), \
+                patch.object(verdict, "_check_pathogens_both",
+                             return_value=([], [])):
+            d = _gather(results, {})
+        assert "1 report could not be read" in d.subtitle
+
+
 class TestTheListFollowsTheFile:
     def test_it_clears_when_the_report_is_rewritten_readable(self, results):
         _report(results, "barcode01", text=MALFORMED)
@@ -224,8 +391,9 @@ class TestTheListFollowsTheFile:
     def test_the_reset_of_the_loader_caches_forgets(self, results):
         _report(results, "barcode01", text=MALFORMED)
         load_kraken_data(results, ALL)
+        assert cl._unreadable_paths
         clear_all_loader_caches()
-        assert kraken_load_issues(results, ALL) == []
+        assert not cl._unreadable_paths and not cl._unreadable_warned
 
 
 # --------------------------------------------------------------------------- #
@@ -473,12 +641,15 @@ class TestOneBadReportDoesNotCostTheWholeTree:
     load at 24 samples and 9.3 s at 96, where a healthy tree took 45 ms and
     172 ms)."""
 
-    def _tree(self, results, samples=4, batches=3):
+    BAD = pytest.mark.parametrize("bad_text", [MALFORMED, ""],
+                                  ids=["malformed", "empty"])
+
+    def _tree(self, results, bad_text, samples=4, batches=3):
         for s in range(1, samples + 1):
             for n in range(1, batches + 1):
                 bad = (s == 2 and n == 2)
                 _batch(results, f"barcode{s:02d}", n,
-                       **({"text": MALFORMED} if bad else {"src": GOOD}))
+                       **({"text": bad_text} if bad else {"src": GOOD}))
 
     def _count_parses(self, fn):
         real = cl._parse_kraken2_report_uncached
@@ -493,8 +664,10 @@ class TestOneBadReportDoesNotCostTheWholeTree:
             out = fn()
         return out, seen
 
-    def test_a_change_elsewhere_reads_only_the_changed_file(self, results):
-        self._tree(results)
+    @BAD
+    def test_a_change_elsewhere_reads_only_the_changed_file(self, results,
+                                                           bad_text):
+        self._tree(results, bad_text)
         load_kraken_data(results, ALL)
         assert [i.sample for i in kraken_load_issues(results, ALL)] == ["barcode02"]
         # A new batch arrives for another sample.
@@ -505,10 +678,11 @@ class TestOneBadReportDoesNotCostTheWholeTree:
         assert _root(df) == 377 * 12          # 11 readable batches + the new one
         assert [i.sample for i in kraken_load_issues(results, ALL)] == ["barcode02"]
 
+    @BAD
     def test_an_unchanged_tree_with_no_readable_report_is_not_read_again(
-            self, results):
+            self, results, bad_text):
         for s in (1, 2, 3):
-            _batch(results, f"barcode{s:02d}", 1, text=MALFORMED)
+            _batch(results, f"barcode{s:02d}", 1, text=bad_text)
         load_kraken_data(results, ALL)
         assert len(kraken_load_issues(results, ALL)) == 3
         _df, parsed = self._count_parses(lambda: load_kraken_data(results, ALL))
@@ -530,10 +704,11 @@ class TestOneBadReportDoesNotCostTheWholeTree:
         assert kraken_load_issues(results, ALL) == []
 
 
-class TestTheListIsWrittenOnEveryAnswer:
-    def test_a_canonical_answer_clears_the_per_sample_list(self, results):
-        # The canonical JSON answers before any report is parsed; the list
-        # of an earlier report-based load must not survive it.
+class TestAnAnswerWithoutAReport:
+    def test_a_canonical_answer_carries_no_list(self, results):
+        # The canonical JSON answers before any report is parsed, so the
+        # frame it gives has no list, whatever an earlier report-based load
+        # of the same sample could not read.
         _report(results, "barcode01", text=MALFORMED)
         load_kraken_data(results, "barcode01")
         assert _samples(results, "barcode01") == ["barcode01"]
@@ -541,5 +716,5 @@ class TestTheListIsWrittenOnEveryAnswer:
         with patch.object(cl, "_canonical_is_current", return_value=True), \
                 patch.object(cl, "load_canonical_classification",
                              return_value=pd.DataFrame({"taxid": [1]})):
-            load_kraken_data(results, "barcode01")
-        assert kraken_load_issues(results, "barcode01") == []
+            answer = load_kraken_data(results, "barcode01")
+        assert unreadable_reports_of(answer) == ()

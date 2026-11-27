@@ -9,7 +9,8 @@ this one function, so the two cannot disagree about the same run.
 """
 import logging
 import os
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Literal, Mapping, Optional
 
 from nanometa_live.app.tabs.dashboard_helpers import (
@@ -36,7 +37,7 @@ from nanometa_live.core.utils.attribution import (
 )
 from nanometa_live.core.parsers.blast_validation_parser import get_validation_parser
 from nanometa_live.core.utils.classification_loaders import (
-    kraken_load_issues, load_kraken_data,
+    load_kraken_data, unreadable_reports_of,
 )
 from nanometa_live.core.utils.staleness import stale_sample_count
 
@@ -93,6 +94,9 @@ class VerdictResult:
     triggering_attribution: Optional[List[PathogenAttribution]] = None
     attribution_failed: bool = False
     attribution_note: Optional[str] = None
+    #: Sample -> how many of its reports the verdict's load could not read.
+    #: The sample list of the API takes it from here.
+    unreadable_by_sample: Dict[str, int] = field(default_factory=dict)
 
 
 def _unreadable_summary(entries) -> str:
@@ -168,6 +172,7 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
     )
 
     kraken_has_data = False
+    unreadable: tuple = ()
     load_failed = False
     load_error: Optional[str] = None
     dangerous: List[Dict[str, Any]] = []
@@ -185,6 +190,10 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
     if has_config and main_dir_available:
         try:
             kraken_df = load_kraken_data(main_dir, "All Samples")
+            # Reports that load wanted to use and could not open or parse.
+            # The list comes with the frame, so it covers exactly the files
+            # these counts are built from.
+            unreadable = unreadable_reports_of(kraken_df)
             if not kraken_df.empty:
                 species_df = _species_discovery_df(kraken_df)
                 detected_organisms = _species_df_to_organisms(species_df)
@@ -228,15 +237,11 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
             kraken_has_data = False
             dangerous = []
             subthreshold = []
+            unreadable = ()
 
-    # Reports the load above wanted to use and could not open or parse.
-    # The list belongs to that load, so it covers exactly the files these
-    # counts are built from. With nothing else readable that is RESULTS
-    # UNREADABLE, not "nothing classified yet"; with other reports readable
-    # the verdict stands and says how many are missing from its counts.
-    unreadable = (kraken_load_issues(main_dir, "All Samples")
-                  if has_config and main_dir_available and not load_failed
-                  else [])
+    # With nothing else readable an unreadable report is RESULTS UNREADABLE,
+    # not "nothing classified yet"; with other reports readable the verdict
+    # stands and says how many are missing from its counts.
     if unreadable and not kraken_has_data:
         load_failed = True
         load_error = _unreadable_summary(unreadable)
@@ -392,6 +397,7 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
         triggering_attribution=triggering_attribution,
         attribution_failed=attribution_failed,
         attribution_note=attribution_note,
+        unreadable_by_sample=dict(Counter(i.sample for i in unreadable)),
     )
 
 
