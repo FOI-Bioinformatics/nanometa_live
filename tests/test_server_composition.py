@@ -87,13 +87,59 @@ def test_serve_sets_a_shutdown_grace_period(tmp_path, sample_config, test_datase
     from nanometa_live.api import server
     from nanometa_live.api.session import set_active_session
     dash_app, backend = _dash(tmp_path, sample_config)
+    servers = []
+
+    class FakeServer:
+        def __init__(self, config):
+            self.config, self.should_exit, self.started = config, False, False
+            servers.append(self)
+
+        def run(self):
+            self.started = True
+
     try:
-        with patch.object(server.uvicorn, "run") as run:
+        with patch.object(server.uvicorn, "Server", FakeServer), \
+                patch.object(server.uvicorn, "run",
+                             side_effect=AssertionError("serve() builds its own Server")):
             server.serve(dash_app, host="127.0.0.1", port=8050,
                          backend_manager=backend, config=sample_config)
     finally:
         set_active_session(None)
-    assert run.call_args.kwargs["timeout_graceful_shutdown"] == 5
+    (fake,) = servers
+    assert fake.started
+    assert fake.config.timeout_graceful_shutdown == 5
+    assert (fake.config.host, fake.config.port) == ("127.0.0.1", 8050)
+    # The event stream asks the app whether the server is stopping, so that
+    # it can end at once instead of holding the shutdown for the grace period.
+    should_exit = fake.config.app.state.should_exit
+    assert should_exit() is False
+    fake.should_exit = True
+    assert should_exit() is True
+
+
+def test_a_server_that_never_started_exits_with_an_error(tmp_path, sample_config,
+                                                         test_datasets):
+    from nanometa_live.api import server
+    from nanometa_live.api.session import set_active_session
+    dash_app, backend = _dash(tmp_path, sample_config)
+
+    class NeverStarts:
+        def __init__(self, config):
+            self.should_exit, self.started = False, False
+
+        def run(self):
+            pass
+
+    try:
+        with patch.object(server.uvicorn, "Server", NeverStarts), \
+                patch.object(server.uvicorn, "run",
+                             side_effect=AssertionError("serve() builds its own Server")), \
+                pytest.raises(SystemExit) as exc:
+            server.serve(dash_app, host="127.0.0.1", port=8050,
+                         backend_manager=backend, config=sample_config)
+    finally:
+        set_active_session(None)
+    assert exc.value.code not in (0, None)
 
 
 def test_fallback_runs_the_old_server(monkeypatch):

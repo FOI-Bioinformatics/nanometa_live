@@ -10,10 +10,12 @@ select the previous Werkzeug server, which serves Dash alone and no API
 import contextlib
 import logging
 import os
+import sys
 from typing import Any, Mapping, Optional
 
 import uvicorn
 from a2wsgi import WSGIMiddleware
+from uvicorn.config import STARTUP_FAILURE
 from fastapi import FastAPI
 
 from nanometa_live.api.app import create_api
@@ -90,5 +92,23 @@ def serve(dash_app, *, host: str, port: int, backend_manager,
     """
     app = build_asgi_app(dash_app, backend_manager, config,
                          wsgi_workers=_wsgi_workers_from_env())
-    uvicorn.run(app, host=host, port=port, log_level="warning",
-                timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S)
+    # The Server is built here, not by uvicorn.run, so that the event stream
+    # can ask it whether it is stopping. An open stream never ends by itself:
+    # with a browser tab attached a Ctrl-C waited the whole grace period,
+    # logged a CancelledError traceback for the cancelled stream, and only
+    # then reached the handler that stops the pipeline (5 s or more from the
+    # signal to that handler, against 0.3 s to about 1.5 s now; a stream
+    # asks once a second). The grace period stays as the backstop for a
+    # stream that does not end. Nothing is called from the signal handler:
+    # uvicorn sets the flag and the streams read it. STARTUP_FAILURE is the
+    # status uvicorn.run exits with when the server never started.
+    server = uvicorn.Server(uvicorn.Config(
+        app, host=host, port=port, log_level="warning",
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S))
+    app.state.should_exit = lambda: bool(server.should_exit)
+    try:
+        server.run()
+    except KeyboardInterrupt:      # as uvicorn.run does
+        pass
+    if not server.started:
+        sys.exit(STARTUP_FAILURE)

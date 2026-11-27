@@ -124,7 +124,11 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
         events are not replayed: a client that reconnects receives ``hello``
         and should refetch what it shows.
         """
-        async for event in event_stream(hub, request.is_disconnected):
+        # The server sets ``should_exit`` on the app it serves (api/server.py);
+        # under a test client or another server there is none.
+        should_stop = getattr(request.app.state, "should_exit", None)
+        async for event in event_stream(hub, request.is_disconnected,
+                                        should_stop=should_stop):
             yield ServerSentEvent(
                 data=event.data, event=event.type, id=str(event.id))
 

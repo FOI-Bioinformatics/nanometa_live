@@ -1,7 +1,7 @@
 """Event stream: turns a hub subscription into an async sequence of events."""
 
 import asyncio
-from typing import AsyncIterator, Awaitable, Callable
+from typing import AsyncIterator, Awaitable, Callable, Optional
 
 from nanometa_live.api.hub import Event, StateHub
 
@@ -10,8 +10,16 @@ async def event_stream(
     hub: StateHub,
     is_disconnected: Callable[[], Awaitable[bool]],
     *, heartbeat_s: float = 15.0,
+    should_stop: Optional[Callable[[], bool]] = None,
+    poll_s: float = 1.0,
 ) -> AsyncIterator[Event]:
     """Yield ``hello``, then each hub event; a heartbeat when idle.
+
+    ``should_stop`` is asked at most every ``poll_s`` seconds and ends the
+    stream when it answers true. The server passes "am I shutting down":
+    an open stream never ends by itself, so without it a Ctrl-C waited the
+    whole shutdown grace period, cancelled this task with a traceback, and
+    only then reached the handler that stops the pipeline.
 
     A reconnecting client is not replayed missed events: it receives ``hello`` and
     refetches what it shows. Event ids are unique but may arrive slightly
@@ -29,11 +37,20 @@ async def event_stream(
     sub = hub.subscribe(asyncio.get_running_loop())
     try:
         yield hub.make_event("hello", {"epoch": snap.epoch, "api": "v1"})
+        wait = heartbeat_s if should_stop is None else min(poll_s, heartbeat_s)
+        idle = 0.0
         while True:
-            event = await sub.get(heartbeat_s)
+            if should_stop is not None and should_stop():
+                return
+            event = await sub.get(wait)
             if event is not None:
+                idle = 0.0
                 yield event
                 continue
+            idle += wait
+            if idle < heartbeat_s:
+                continue
+            idle = 0.0
             if await is_disconnected():
                 return
             yield hub.make_event(
