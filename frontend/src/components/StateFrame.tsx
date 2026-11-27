@@ -76,8 +76,9 @@ export function StaleMark({ receivedAt, size = 'md', mark = 'prominent' }:
       style={{ background: bg, color: fg, borderColor: border, fontSize: size === 'lg' ? 18 : 14 }}
     >
       <Icon size={size === 'lg' ? 18 : 16} aria-hidden="true" />
-      <strong>{STALE_WORD}</strong>
-      {received ? <span>{received}</span> : null}
+      {/* One flex item for the whole phrase: the row's gap would otherwise
+          stand between the word and its comma ("Not current , received"). */}
+      <span><strong>{STALE_WORD}</strong>{received}</span>
     </span>
   )
 }

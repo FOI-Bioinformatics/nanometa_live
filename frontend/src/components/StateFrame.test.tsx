@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { renderWithProviders } from '../test/render'
-import { StateFrame } from './StateFrame'
+import { StaleMark, StateFrame } from './StateFrame'
 
 /** 14:32:05 local time on 27 November 2026. */
 const AT = new Date(2026, 10, 27, 14, 32, 5).getTime()
@@ -47,6 +47,33 @@ describe('StateFrame', () => {
     expect(mark.getAttribute('data-tone')).toBe('caution')
     expect(mark.querySelector('svg')).not.toBeNull()
     expect(container.querySelector('[data-stale-mark]')).toBe(mark)
+  })
+
+  it.each(['md', 'lg'] as const)('draws the %s mark as one phrase: the icon, then the words as one flex item', (size) => {
+    // The mark is a flex row with a gap; a comma in a flex item of its own
+    // was drawn as "Not current , received". Only the icon and one element
+    // holding the whole phrase may be flex items.
+    const { container } = renderWithProviders(<StaleMark receivedAt={AT} size={size} />)
+    const mark = container.querySelector('[data-stale-mark]') as HTMLElement
+    const items = [...mark.childNodes].filter((n) => n.nodeType === Node.ELEMENT_NODE
+      || (n.textContent ?? '').trim() !== '')
+    expect(items).toHaveLength(2)
+    expect((items[0] as Element).tagName.toLowerCase()).toBe('svg')
+    const words = items[1] as HTMLElement
+    expect(words.textContent).toBe('Not current, received 14:32:05')
+    // The bold word is an inline child of that one element, and the comma
+    // follows it as text in the same element.
+    expect([...words.children].map((c) => c.tagName.toLowerCase())).toEqual(['strong'])
+    expect(words.querySelector('strong')?.textContent).toBe('Not current')
+    expect(mark.textContent).toBe('Not current, received 14:32:05')
+  })
+
+  it('keeps the compact mark unchanged: the icon alone, named with the phrase', () => {
+    const { container } = renderWithProviders(<StaleMark receivedAt={AT} mark="compact" />)
+    const mark = container.querySelector('[data-stale-mark]') as HTMLElement
+    expect(mark.getAttribute('aria-label')).toBe('Not current, received 14:32:05')
+    expect(mark.getAttribute('title')).toBe('Not current, received 14:32:05')
+    expect([...mark.children].map((c) => c.tagName.toLowerCase())).toEqual(['svg'])
   })
 
   it('uses the prominent mark when no size is given', () => {
