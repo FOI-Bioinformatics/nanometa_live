@@ -804,6 +804,28 @@ realtime run plus failure drills:
   the periodic readiness probes run in a daemon thread with no spawn.
   `tests/test_readiness_spawn_gate.py` greps every background decorator
   and fails on `update-interval` Inputs.
+- **A background job is ended through the handle `multiprocess` holds
+  (2026-11-27).** The leak above was reduced in round 3 and its cause was
+  not found until the two-hour soak of the API branch: Dash ends a job
+  whose result is collected while its process is still exiting, and a job
+  that a newer request replaces, through psutil (kill, then
+  `psutil.Process.wait`). For a child process that wait collects the exit
+  status, after which `multiprocess` reads the job as unfinished for ever
+  (its own poll gets ECHILD) and keeps the Process object with its two pipe
+  ends; `multiprocess.active_children()` does not release it. Measured: 43
+  to 463 open pipe ends in two hours of a real-time run with two barcodes
+  and one tab, about six per arriving file, threads and memory flat.
+  `ReapingDiskcacheManager` (`app/utils/background_manager.py`, built in
+  `app/app.py`) ends the job through the handle `active_children()`
+  returns, so the status is collected where the handle lives and the pipes
+  close at once; on the same workload at three files a minute the count
+  stayed at 3 for 16 minutes and 48 files. It ends only a live child of
+  this process: the job id arrives in the request's query string, and
+  Dash's own method kills whatever process that number names. The rule
+  above stays, because a spawn per tick still costs a process start per
+  tick. Pinned in `tests/test_background_job_reaping.py`, which also holds
+  one test that fails when Dash stops keeping the handle, at which point
+  the override can go.
 - **Batch-axis loaders are cached on immutability.** seqkit batch TSVs
   and kraken batch reports are write-once: per-file frame caches
   (`seqkit_batch_cache`, `_report_frame_cache`) plus the per-sample
@@ -1544,9 +1566,17 @@ ACTIVE after a run ended under the idle cadence). Four rules:
   which looks at every trigger. `ctx.triggered_id` names one, and when the
   interval tick and the Store it caused fire a callback together that one can
   be the interval.
-- The banner passes `overall_status_starting` only while `backend-status` is
-  running. The status cache is a State and may be one render behind; at the
-  moment a run ends it still describes the run that was starting.
+- The banner does not read the dashboard's status cache. "The run is
+  starting" (the run is active and the verdict's own read counted nothing)
+  is decided inside `gather_verdict`, for the banner and the API alike. The
+  banner used to take it from the cache, a State that a callback fired by
+  the same run-state change computes, so it could hold the value from before
+  the change: at the moment a run ended it still described the run that was
+  starting, and at a Start into a results folder that did not exist yet the
+  banner read "STANDBY - Start an analysis to begin" under a RUNNING header
+  until something else fired it (35 s on 2026-11-27, with the API reading
+  SCREENING IN PROGRESS after 4 s). `gather_verdict` takes no starting
+  argument, so no caller can hand it a different answer.
 
 The status the Start click writes to the page is built by
 `BackendManager.launch_in_flight_status(...)`, the function `get_status()`
@@ -1675,23 +1705,24 @@ The `update_verdict_banner` callback only gathers inputs (Kraken load,
 `_check_pathogens_with_mapping`), delegates the state choice, runs per-sample
 attribution when `descriptor.needs_attribution` is set (ACTION REQUIRED only),
 and renders via `_make_banner_content` / `_verdict_banner_style`. The precedence
-is fixed: no-config → starting → data-driven → running-no-data → standby; note
-a results dir that was never created yields STANDBY even while the pipeline
-runs, and one that existed and is gone yields RESULTS UNAVAILABLE ahead of
-the starting state (2026-11-26). A read that failed also outranks the starting
-state: "starting" claims that a read of the results gave zero reads, the
-status cache that reports it turns a failed read into an empty frame
-(`safe_load_kraken_data`), and `gather_verdict` used to skip its own load in
+is fixed: no-config → starting → data-driven → running-no-data → standby. A
+results dir that was never created yields STANDBY while nothing runs and
+SCREENING IN PROGRESS once a run is active (the folder is created during
+the launch, a second or more after the click); one that existed and is gone
+yields RESULTS
+UNAVAILABLE ahead of the starting state (2026-11-26). "Starting" is decided
+in `gather_verdict` from its own read: the run is active and no read was
+counted (2026-11-27; before that each caller passed a flag, and the banner's
+came from a status cache that could be one render behind). A read that
+failed outranks the starting state: "starting" claims that a read of the
+results gave zero reads, and `gather_verdict` used to skip its own load in
 that state, so a loader that raised during a run was shown as SCREENING IN
-PROGRESS. `gather_verdict` now loads in the starting state too and
-`_starting_applies` sends a failed load to the no-data tail, which reports
-RESULTS UNREADABLE after a lost directory and a pipeline error
+PROGRESS. `_starting_applies` sends a failed load to the no-data tail, which
+reports RESULTS UNREADABLE after a lost directory and a pipeline error
 (`tests/test_verdict_selector.py::TestStartingNeedsAReadableResult`). Data
-read for the verdict also outranks the starting flag: the flag comes from a
-status cache that may be one render behind, and with the flag first a
-detection could sit behind SCREENING for one refresh, or behind PIPELINE
-ERROR after a crash during startup
-(`TestStartingPrecedence`).
+read for the verdict also outranks the starting state in `select_verdict`,
+so a detection cannot sit behind SCREENING, or behind PIPELINE ERROR after a
+crash during startup (`TestStartingPrecedence`).
 
 **A report that cannot be opened or parsed is listed by the load that
 wanted it (2026-11-27; do not regress).** The cases above cover a loader that
@@ -2377,13 +2408,29 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/verdict`,
   `BroadcastChannel` (Web Locks need a secure context, so a page at
   `http://<LAN address>` lacks them) the client opens no stream and the
   polling interval drives the page; pinned in `tests/test_sse_dash_bridge.py`.
-- **uvicorn is started with `timeout_graceful_shutdown=5`.** With its default
-  an open event stream keeps the process alive after Ctrl-C. No signal
-  handler was added: uvicorn shuts down and re-raises the signal to the
-  handler the app installs in full mode, which stops the pipeline. FastAPI is
-  the outer app; Dash (Flask) is mounted at "/" through
-  `a2wsgi.WSGIMiddleware` with 32 workers (`NANOMETA_WSGI_WORKERS`
-  overrides).
+- **The event stream ends itself when the server is told to stop.** uvicorn
+  waits for open responses before it shuts down, and an event stream never
+  ends by itself: with a tab attached, Ctrl-C waited the whole
+  `timeout_graceful_shutdown=5` and then cancelled the stream task, which
+  printed a `CancelledError` traceback (5 s or more from the signal to the
+  app's own shutdown; whole exits of 5.4 s to 12.3 s against 0.5 s with no
+  tab). `serve()`
+  (`api/server.py`) therefore builds `uvicorn.Server` itself and puts
+  `app.state.should_exit` on the app, a function that reads the server's
+  flag; `event_stream` asks it once a second between events and returns.
+  Measured on 2026-11-27 during real-time runs with a tab attached: 0.32 s
+  and about 1.5 s from the signal to the app's shutdown in two runs (the
+  once-a-second poll is the bound), 2.05 s to the end of the process with
+  the pipeline stopped in the faster one, no traceback. The grace period
+  stays as the
+  bound for any other slow response. The heartbeat still comes every 15 s
+  (the stream counts its idle seconds). `serve()` exits with status 3 when
+  the server never started, as `uvicorn.run` does. No signal handler was
+  added: uvicorn shuts down and re-raises the signal to the handler the app
+  installs in full mode, which stops the pipeline. FastAPI is the outer app;
+  Dash (Flask) is mounted at "/" through `a2wsgi.WSGIMiddleware` with 32
+  workers (`NANOMETA_WSGI_WORKERS` overrides). Pinned in
+  `tests/test_api_events.py` and `tests/test_server_composition.py`.
 - **The old server stays available.** Werkzeug without the API is used for
   `--debug`, `NANOMETA_SERVER=werkzeug`, no backend manager, or
   automatically (one warning) when fastapi, uvicorn, a2wsgi or pydantic

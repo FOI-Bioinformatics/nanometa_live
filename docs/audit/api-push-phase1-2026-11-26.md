@@ -15,7 +15,10 @@ on the branch but the fix was not seen in a live run (F3). Three were present
 before this branch; all three were fixed on `dev` after the merge (F5 in
 three steps, the last one reworked after review). A whole-branch
 review followed; what it changed and what it left as release gates is in the
-last two sections.
+last two sections. The two-hour soak, run later, showed a leak of pipe ends
+that predates the branch; its cause was found and fixed on `dev`, and the
+slow Ctrl-C with a tab attached was fixed with it (sections "Two-hour soak"
+and "Ctrl-C with a tab attached").
 
 Part of the plan was not carried out. The external volume holding the 8 GB
 Kraken2 database was detached during the session and the laptop was on
@@ -355,8 +358,9 @@ environment.
 The comparison under the old server, and a run with a detection, were the
 steps the detached drive had blocked. The 8 GB database was copied to the
 internal disk (the drive dropped out once more during the copy). Two
-Bioshield barcodes, a watchlist of two organisms, `dev` at the fifth loader
-commit minus its cost fix for the batch runs and the real-time run.
+Bioshield barcodes, a watchlist of two organisms, `dev` at `99dd776` (the
+reworked unreadable-report fix, before the commit that restored its cost)
+for the batch runs and the real-time run.
 
 Batch run, the same workload under both servers, three tabs. Both runs
 completed 75 of 75 tasks with none failed and read ACTION REQUIRED, 2 of 2
@@ -425,12 +429,123 @@ where the figure is about seven seconds; that is still shorter than before.
 These are loader timings on generated trees, not readings from a run with
 that many barcodes.
 
+## Two-hour soak (2026-11-27)
+
+A real-time run with the real database on `dev` at `0ce35c0`: new server, one
+tab, nanorunner at one file per 105 s (75 files over two barcodes). The app
+process was sampled every five minutes for 125 minutes.
+
+| Reading | Start | After 60 min | End |
+|---|---|---|---|
+| Open files | 362 | 571 | 787 |
+| of which pipe ends | 43 | 251 | 463 |
+| Threads | 22 | 21 | 21 |
+| Resident memory | 140 MB | 190 MB | 190 MB |
+| Files processed | 0 | 34 | 72 |
+
+At every sample the run was ACTIVE, the verdict ACTION REQUIRED, `/health`
+answered and no task had failed. Threads and memory were flat (memory moved
+between 127 and 191 MB). Open files did not stay within 20 of the start, which
+was the criterion: 420 pipe ends were added at a steady rate, about 3.4 a
+minute or six per arriving file. Nothing else grew.
+
+The cause is in how Dash ends a background job. It does so in two routine
+situations (the result is collected while the worker process is still
+exiting; a newer request replaces a job) and it kills and waits for the
+process through psutil. For a child process that wait collects the exit
+status, after which `multiprocess` reads the job as unfinished for ever and
+keeps its Process object and the two pipe ends the object holds. Reproduced
+outside the app: ten jobs ended that way left 20 descriptors and ten held
+handles, and `multiprocess.active_children()` released none; ten jobs left to
+exit by themselves left none. This is the leak the round-3 audit measured
+(4,500 pipes in two hours before its spawn gates) and reduced without
+finding the cause.
+
+The app now builds `ReapingDiskcacheManager`
+(`nanometa_live/app/utils/background_manager.py`), which ends a job through
+the handle `multiprocess` already holds, and only when the id names a live
+child of this process (the id arrives in the request's query string; Dash's
+method kills whatever process the number names). Checked on a new run of the
+same workload at one file per 20 s:
+
+| Reading | Start | After 8 min | After 16 min |
+|---|---|---|---|
+| Open files | 251 | 251 | 251 |
+| of which pipe ends | 3 | 3 | 3 |
+| Files processed | 0 | 23 | 48 |
+
+Single samples read 5 pipe ends while a job was running. On the old code the
+count was 43 before the first sample and would have grown by about 290 over
+these 48 files. A two-hour run on the new code was not repeated.
+
+Three further observations from this run:
+
+- The log carried 39 lines of "Serving last-good (stale) data for sample ...
+  the current report cannot be parsed. If this persists, check disk space" in
+  two hours in which every report was sound. Each is a report read while the
+  pipeline was rewriting it, which heals on the next read; a successful parse
+  resets the warning's five-minute throttle, so each new miss warns again.
+  The banner's stale-data clause has a 30 s grace period and is not affected.
+  The log line is unchanged here.
+- One `KeyError: Callback function not found for output 'app-config.data@...'`
+  at start-up, from a tab that had been loaded from the previous server
+  process, whose code differed in that callback's inputs. A reload clears it.
+- F6: on a Start into a results folder that does not exist yet, the banner
+  could keep "STANDBY - Start an analysis to begin" under a RUNNING header
+  while the API read SCREENING IN PROGRESS. Seen once, at the start of the
+  check run described above: header RUNNING 1.3 s after the click, API
+  SCREENING at 4.3 s, banner and badge at 35.1 s (the machine was under
+  load; the text shown in between was not recorded and is inferred from the
+  probe that follows). The verdict function gave STANDBY for a running
+  pipeline without a results folder unless it was told the run was starting
+  (probed: `gather_verdict` with a running status and a folder that was
+  never created returned STANDBY with the flag off and SCREENING with it
+  on). The API computed that flag itself; the banner took it from the
+  dashboard's status cache, a State computed by a callback that the same
+  run-state change fires, so the banner could read the value from before the
+  Start, and nothing fired it again until the results changed. The folder is
+  created during the launch, so the window is the time between the banner's
+  render and that. It was present before the API branch.
+
+  Fixed: `gather_verdict` now decides "starting" from its own read (the run
+  is active and no read was counted) and takes no such argument, the banner
+  no longer reads the status cache, and the function the API used for the
+  flag is gone. Unit tests cover it and fail without it. One live Start into
+  a new folder on the fixed code: API SCREENING 1.2 s after the click,
+  header RUNNING 3.9 s, banner SCREENING IN PROGRESS and badge ACTIVE 5.3 s.
+  In that run the folder existed 1.2 s after the click, before the banner
+  rendered, so the run shows the banner at a Start and does not by itself
+  separate the old code from the new.
+
+## Ctrl-C with a tab attached (2026-11-27)
+
+With a tab attached the server waited its whole 5 s grace period for the
+event stream and then cancelled it, printing a `CancelledError` traceback.
+At the end of the soak, on the old code, the process took 12.3 s to end, of
+which 5.4 s were the pipeline stop and the run report. The stream now ends
+when the server is told to stop (`serve()` hands the stream the server's
+flag). Two interrupts during a real-time run on the new code, one tab
+attached each time:
+
+| Reading | Old code (end of the soak) | New code, first | New code, second | New code, third |
+|---|---|---|---|---|
+| Signal to the end of the process | 12.3 s | 7.6 s | 2.05 s | 6.70 s |
+| of which pipeline stop and run report | 5.4 s | 5.2 s | 1.3 s | 4.8 s |
+| Signal to the app's own shutdown | not timed | not timed | 0.32 s | about 1.5 s |
+| `CancelledError` traceback in the log | yes | no | no | no |
+| Nextflow process left | none | none | none | none |
+| Run recorded as | stopped, operator | stopped, operator | stopped, operator | not read |
+
+The first two columns were timed with a loop that adds a few tenths of a
+second; the last two used timestamps (the third run's signal-to-shutdown
+figure is derived from the end of the process and the log). A stream asks for
+the flag once a second, which bounds that figure at a little over a second.
+An independent review measured 6.2 s before the change and 1.3 s to 1.7 s
+after it for the whole exit with a stream open and no pipeline. The checks
+ran with uvloop and httptools, as every live check in this note did.
+
 ## Release gates for 0.21.0 that remain open
 
-- Ctrl-C with a browser tab open waits the 5 s grace period (5.4 s to 6.9 s
-  here against 0.5 s with no tab) and prints a `CancelledError` traceback.
-  The pipeline is stopped correctly afterwards. Changing it touches the signal
-  path and needs live checks during a run.
 - One start and Ctrl-C from a pip installation: `requirements.txt` installs
   plain uvicorn (h11, asyncio loop), and every live check here ran with uvloop
   and httptools.
@@ -444,7 +559,7 @@ that many barcodes.
   criterion that would have called for them was met.
 - A latency sample of 5,000 requests during one run: the runs gave 4,559 and
   2,867.
-- The two-hour soak (open files and threads at start and end).
+- A two-hour run on the code with the pipe fix: the check lasted 16 minutes.
 - An install from a local channel copy on the air-gapped rig, and the app
   booting there.
 - Browsers other than Chromium.
