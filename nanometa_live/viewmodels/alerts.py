@@ -1,0 +1,288 @@
+"""Alert panel view model.
+
+The cards of the pathogen alert panel, built as data from the watchlist hits
+above threshold. The Dash panel renders its components from an
+``AlertPanel`` (``dashboard_helpers.render_alert_panel``) and the HTTP API
+serialises the same object, so the two cannot state different things about
+one run.
+
+Import note: ``dashboard_helpers`` imports this module, so the names this
+module needs from it are imported inside the functions that use them. A
+module-level import would make the two modules import each other while the
+first is only partly initialised.
+"""
+import logging
+from dataclasses import dataclass, replace
+from typing import (
+    TYPE_CHECKING, Any, Dict, List, Literal, Mapping, Optional, Sequence,
+    Set, Tuple,
+)
+
+from nanometa_live.app.utils import organisms_memo
+from nanometa_live.core.config.threat_levels import THREAT_LEVELS
+from nanometa_live.core.utils.attribution import samples_for_detection
+
+if TYPE_CHECKING:
+    from nanometa_live.viewmodels.verdict import VerdictResult
+
+logger = logging.getLogger(__name__)
+
+Tier = Literal["critical", "high", "watched"]
+
+
+@dataclass(frozen=True)
+class AlertSample:
+    """One sample that carries a hit, as the attribution build counted it."""
+    sample: str
+    reads: int
+    abundance: float
+    is_negative_control: bool
+
+
+@dataclass(frozen=True)
+class AlertCard:
+    """One alert card.
+
+    ``samples`` are in the order the attribution build sorted them (reads,
+    descending). ``attribution_taxid`` is the key the per-sample list is
+    fetched by; it is None when the card has no samples or when an earlier
+    card already uses the same key (two watchlist entries on one database
+    node). ``validation`` is the cross-sample summary of
+    ``_summarise_validation_for_taxid``, a "pending" summary when
+    validation ran for other taxids only, or None when validation never ran.
+    """
+    tier: Tier
+    name: str
+    common_name: str
+    taxid: Optional[int]
+    reads: int
+    abundance_pct: float
+    confidence: Optional[str]
+    recommendation: Optional[str]
+    samples: Tuple[AlertSample, ...]
+    attribution_taxid: Optional[int]
+    validation: Optional[Dict[str, Any]]
+    ambiguous_with: Tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class AlertPanel:
+    """The cards shown and the counts of every hit, shown or not.
+
+    At most ``ALERT_PANEL_CARD_CAP`` cards, in the threat order the hits
+    arrived in. The counts cover every hit, and ``overflow_count`` with
+    ``overflow_names`` (the first three hidden names) states what the cap
+    hid. ``error`` is set when the panel could not be built in full.
+    """
+    cards: Tuple[AlertCard, ...]
+    critical_count: int
+    high_count: int
+    watched_count: int
+    overflow_count: int
+    overflow_names: Tuple[str, ...]
+    error: Optional[str] = None
+
+    @property
+    def total(self) -> int:
+        return self.critical_count + self.high_count + self.watched_count
+
+
+EMPTY_ALERT_PANEL = AlertPanel(
+    cards=(), critical_count=0, high_count=0, watched_count=0,
+    overflow_count=0, overflow_names=())
+
+
+def _tier(detection: Mapping[str, Any]) -> Tier:
+    level = detection.get("threat_level", "moderate")
+    if level == "critical":
+        return "critical"
+    if level in ("high", "high_risk"):
+        return "high"
+    return "watched"
+
+
+def _alert_samples(rows: List[Dict[str, Any]]) -> Tuple[AlertSample, ...]:
+    return tuple(
+        AlertSample(
+            sample=str(row.get("sample", "")),
+            reads=int(row.get("reads", 0) or 0),
+            abundance=float(row.get("abundance", 0.0) or 0.0),
+            is_negative_control=bool(row.get("is_negative_control", False)),
+        )
+        for row in rows
+    )
+
+
+def _attribution_key(detection: Mapping[str, Any],
+                     taxid_to_samples: Mapping[int, Any]) -> Optional[int]:
+    """The key the card's samples were found under.
+
+    The same lookup order ``samples_for_detection`` uses, so the on-open
+    popover reads the exact list the card's chips summarise.
+    """
+    detected = detection.get("detected_taxid")
+    key = (detected if detected is not None and detected in taxid_to_samples
+           else detection.get("taxid"))
+    try:
+        return int(key)
+    except (TypeError, ValueError):
+        return None
+
+
+def _validation(rows: List[Dict[str, Any]], taxid: Any,
+                lookup: Mapping[Any, Any]) -> Optional[Dict[str, Any]]:
+    """The card's validation summary; "pending" when validation ran elsewhere.
+
+    A hit with no validation entry while validation has run for other taxids
+    is shown as pending, so the operator sees the gap rather than nothing.
+    """
+    from nanometa_live.app.tabs.dashboard_helpers import (
+        _summarise_validation_for_taxid,
+    )
+    summary = _summarise_validation_for_taxid(rows, taxid, lookup)
+    if summary is None and lookup:
+        summary = {
+            "status": "pending",
+            "identity": 0.0,
+            "method": "",
+            "n_validated": 0,
+            "n_samples": len(rows),
+        }
+    return summary
+
+
+def _card(detection: Mapping[str, Any], rows: List[Dict[str, Any]],
+          attribution_taxid: Optional[int],
+          validation: Optional[Dict[str, Any]]) -> AlertCard:
+    from nanometa_live.app.tabs.dashboard_helpers import _card_confidence
+    tier = _tier(detection)
+    reads = int(detection.get("reads", 0) or 0)
+    recommendation = None
+    if tier != "watched":
+        # The card shows the threat level's own action when the entry
+        # names none; carrying that text lets every client show it as is.
+        recommendation = (
+            detection.get("action_required", "Follow biosafety protocols")
+            or THREAT_LEVELS[tier]["action"])
+    return AlertCard(
+        tier=tier,
+        name=detection.get("name", "Unknown organism"),
+        common_name=detection.get("common_name", "") or "",
+        taxid=detection.get("taxid"),
+        reads=reads,
+        abundance_pct=float(detection.get("abundance", 0.0) or 0.0),
+        confidence=_card_confidence(reads) if tier == "critical" else None,
+        recommendation=recommendation,
+        samples=_alert_samples(rows),
+        attribution_taxid=attribution_taxid,
+        validation=validation,
+        ambiguous_with=tuple(
+            str(a) for a in (detection.get("ambiguous_with") or ()) if a),
+    )
+
+
+def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
+                      taxid_to_samples: Mapping[int, List[Dict[str, Any]]],
+                      main_dir: Optional[str]) -> AlertPanel:
+    """Build the alert panel from the hits above threshold.
+
+    ``dangerous`` arrives threat-sorted and keeps its order, so the display
+    cap can never hide the worst hits. Every hit is counted; cards are built
+    for the first ``ALERT_PANEL_CARD_CAP`` only (129 hits with per-sample
+    popovers were 17.8k to 55k Dash components per tick, round-2 audit,
+    2026-08-22). ``main_dir`` locates ``validation_results.json`` for the
+    validation summaries. Neither argument is modified.
+    """
+    from nanometa_live.app.tabs.dashboard_helpers import (
+        ALERT_PANEL_CARD_CAP,
+        _load_validation_lookup,
+    )
+    if not dangerous:
+        return EMPTY_ALERT_PANEL
+    taxid_to_samples = taxid_to_samples or {}
+    counts = {"critical": 0, "high": 0, "watched": 0}
+    for detection in dangerous:
+        counts[_tier(detection)] += 1
+
+    shown = dangerous[:ALERT_PANEL_CARD_CAP]
+    hidden = dangerous[ALERT_PANEL_CARD_CAP:]
+    validation_lookup = _load_validation_lookup(main_dir or "")
+    # One attribution key per card: two entries can share a database node
+    # (GTDB folds B. mallei into pseudomallei), and a duplicate key would
+    # give two Dash popovers one id.
+    used_keys: Set[int] = set()
+    cards = []
+    for detection in shown:
+        rows = samples_for_detection(detection, taxid_to_samples)
+        attribution_taxid = None
+        if rows:
+            key = _attribution_key(detection, taxid_to_samples)
+            if key is not None and key not in used_keys:
+                used_keys.add(key)
+                attribution_taxid = key
+        validation = _validation(rows, detection.get("taxid"),
+                                 validation_lookup)
+        cards.append(_card(detection, rows, attribution_taxid, validation))
+
+    return AlertPanel(
+        cards=tuple(cards),
+        critical_count=counts["critical"],
+        high_count=counts["high"],
+        watched_count=counts["watched"],
+        overflow_count=len(hidden),
+        overflow_names=tuple(d.get("name", "?") for d in hidden[:3]),
+    )
+
+
+def _attribution_for_hits(main_dir: str,
+                          available_samples: Optional[List[str]],
+                          config: Optional[Mapping[str, Any]],
+                          dangerous: List[Dict[str, Any]]
+                          ) -> Dict[int, List[Dict[str, Any]]]:
+    """Per-sample rows for the hits, with the banner's second look applied."""
+    from nanometa_live.app.tabs.dashboard_helpers import (
+        augment_attribution_for_unresolved,
+    )
+    from nanometa_live.viewmodels.verdict import resolve_samples
+    samples = resolve_samples(main_dir, available_samples or []) or []
+    taxid_to_samples = organisms_memo.get_per_sample_organisms_cached(
+        main_dir, samples, config)
+    return augment_attribution_for_unresolved(
+        main_dir, samples, dangerous, taxid_to_samples, config)
+
+
+def gather_alert_panel(result: "VerdictResult",
+                       config: Optional[Mapping[str, Any]],
+                       available_samples: Optional[List[str]] = None
+                       ) -> AlertPanel:
+    """The alert panel for the hits the verdict decided on.
+
+    Works from ``result.dangerous`` and never loads the aggregate report
+    again. With no hit it returns ``EMPTY_ALERT_PANEL`` without touching the
+    disk. Never raises: when the per-sample attribution fails the cards are
+    built without samples, and when the build itself fails the panel has
+    no cards; either way ``error`` says why and one WARNING is logged.
+    """
+    dangerous = list(result.dangerous)
+    if not dangerous:
+        return EMPTY_ALERT_PANEL
+    main_dir = result.main_dir
+    error = None
+    try:
+        taxid_to_samples = _attribution_for_hits(
+            main_dir, available_samples, config, dangerous)
+    except Exception as exc:
+        error = (f"Sample attribution unavailable: "
+                 f"{type(exc).__name__}: {str(exc)[:160]}")
+        logger.warning("Alert panel: %s", error)
+        logger.debug("Alert panel attribution failed", exc_info=True)
+        taxid_to_samples = {}
+    try:
+        panel = build_alert_panel(dangerous, taxid_to_samples, main_dir)
+    except Exception as exc:
+        error = (f"Alert panel could not be built: "
+                 f"{type(exc).__name__}: {str(exc)[:160]}")
+        logger.warning("Alert panel: %s", error)
+        logger.debug("Alert panel build failed", exc_info=True)
+        return replace(EMPTY_ALERT_PANEL, error=error)
+    return replace(panel, error=error) if error else panel

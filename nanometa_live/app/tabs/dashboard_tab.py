@@ -59,8 +59,6 @@ from nanometa_live.app.components.pathogen_alert import (
 from nanometa_live.app.tabs.dashboard_helpers import (
     _species_discovery_df,
     _species_df_to_organisms,
-
-    _get_active_watchlist_entries,
     _check_pathogens_both,
     _count_input_files,
     _make_banner_content,
@@ -79,7 +77,7 @@ from nanometa_live.app.tabs.dashboard_helpers import (
     _estimate_pass_rate_from_quality,
     _estimate_classified_rate,
     _get_alerts_badge_color,
-    _create_pathogen_alert_panel,
+    render_alert_panel,
     build_reference_links,
     compute_detection_confidence,
     build_detection_meta,
@@ -87,6 +85,7 @@ from nanometa_live.app.tabs.dashboard_helpers import (
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.previous_run import format_duration
+from nanometa_live.viewmodels.alerts import build_alert_panel
 from nanometa_live.viewmodels.run import resolve_run_state
 from nanometa_live.viewmodels.verdict import (
     batch_progress_verdict_clause as _batch_progress_verdict_clause,
@@ -674,17 +673,12 @@ def register_dashboard_callbacks(app: Dash):
             taxid_to_samples = _panel_attribution(
                 main_dir, available_samples, config, dangerous, subthreshold)
 
-            # Get only ENABLED watchlist entries for alerting
-            watched_species = _get_active_watchlist_entries(config)
-
-            # Create alert panel with per-sample attribution +
-            # validation badges. main_dir lets the panel load
+            # The panel is built as data (the view model the API also
+            # serves), then rendered. main_dir lets it load
             # validation_results.json so each card can show whether the
             # detection has been validated and at what confidence.
-            return _create_pathogen_alert_panel(
-                detected_organisms, watched_species, config, taxid_to_samples,
-                main_dir=main_dir,
-            )
+            return render_alert_panel(
+                build_alert_panel(dangerous, taxid_to_samples, main_dir))
 
         except Exception as e:
             logger.error(f"Error updating pathogen alert panel: {e}")

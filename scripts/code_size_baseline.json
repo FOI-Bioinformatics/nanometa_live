@@ -78,7 +78,6 @@
     "nanometa_live/app/tabs/config_tab_helpers.py::build_config_from_form",
     "nanometa_live/app/tabs/dashboard_helpers.py",
     "nanometa_live/app/tabs/dashboard_helpers.py::_collect_samples_data",
-    "nanometa_live/app/tabs/dashboard_helpers.py::_create_pathogen_alert_panel",
     "nanometa_live/app/tabs/dashboard_helpers.py::_generate_alerts",
     "nanometa_live/app/tabs/dashboard_helpers.py::_generate_status_display",
     "nanometa_live/app/tabs/dashboard_helpers.py::_make_banner_content",

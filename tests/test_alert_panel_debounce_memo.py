@@ -46,8 +46,8 @@ def _call(panel_fn, trigger, fp):
 
     with patch.object(dt, "load_kraken_data", return_value=KRAKEN_DF), \
          patch.object(dt, "_check_pathogens_both", return_value=([], [])), \
-         patch.object(dt, "_get_active_watchlist_entries", return_value=[]), \
-         patch.object(dt, "_create_pathogen_alert_panel",
+         patch.object(dt, "build_alert_panel", return_value=None), \
+         patch.object(dt, "render_alert_panel",
                       return_value=("rendered", {"display": "block"})), \
          patch.object(dt, "os") as mock_os, \
          patch.object(dt, "ctx") as mock_ctx:

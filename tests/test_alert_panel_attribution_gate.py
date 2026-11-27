@@ -45,8 +45,8 @@ def _run(panel_fn, dangerous, subthreshold, attribution_counter):
          patch.object(dt, "_check_pathogens_both",
                       return_value=(dangerous, subthreshold)), \
          patch.object(dt, "get_per_sample_organisms_cached", counting), \
-         patch.object(dt, "_get_active_watchlist_entries", return_value=[]), \
-         patch.object(dt, "_create_pathogen_alert_panel",
+         patch.object(dt, "build_alert_panel", return_value=None), \
+         patch.object(dt, "render_alert_panel",
                       return_value=(None, {"display": "none"})), \
          patch.object(dt, "interval_tick_is_redundant", return_value=False), \
          patch.object(dt, "should_skip_update", return_value=False), \

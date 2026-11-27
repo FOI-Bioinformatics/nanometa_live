@@ -57,6 +57,11 @@ from nanometa_live.app.components.pathogen_alert import (
     HighRiskPathogenAlert,
     WatchedSpeciesAlert,
 )
+from nanometa_live.viewmodels.alerts import (
+    AlertCard,
+    AlertPanel,
+    build_alert_panel,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1992,213 +1997,119 @@ def _create_pathogen_alert_panel(
     """
     Create pathogen alert panel based on detected dangerous organisms.
 
+    Matches ``detected_organisms`` against the watchlist, builds the panel
+    as data (``viewmodels.alerts.build_alert_panel``) and renders it
+    (``render_alert_panel``). The dashboard callback starts from the hits it
+    already holds and calls the two directly.
+
     Args:
         detected_organisms: List of organisms from Kraken2 classification
-        watched_species: Optional user-configured watchlist (legacy, kept for compatibility)
+        watched_species: Unused; kept in the signature for its callers
         config: Application configuration dict (used for taxid mapping)
         taxid_to_samples: Per-taxid sample attribution dict built by
             _load_per_sample_organisms (keyed by Kraken2 db taxid)
         main_dir: Pipeline results directory; used to load
-            ``validation_results.json`` so each pathogen-alert card can
-            render a "Validated 95%" / "Partial" / "Not validated" /
-            "Pending" badge. Falls through to no badge when main_dir
-            is empty or no validation entry exists for the
-            (sample, taxid) pair (the case for runs where validation
-            has not been enabled).
+            ``validation_results.json`` for each card's validation badge.
 
     Returns:
         Tuple of (alert_panel_component, container_style)
     """
     if not detected_organisms:
         return html.Div(), {"display": "none"}
-
-    taxid_to_samples = taxid_to_samples or {}
-    # Load validation lookup once per call. Cheap (single JSON read +
-    # in-memory dict build) and avoids re-parsing inside the per-detection
-    # loop below. Returns {} when validation has not run.
-    validation_lookup = _load_validation_lookup(main_dir or "")
-
     try:
-        # Check for dangerous pathogens using proper taxid mapping
-        # This handles GTDB databases where Kraken2 taxids differ from NCBI taxids
-        dangerous_detections = _check_pathogens_with_mapping(detected_organisms, config)
-
-        if not dangerous_detections:
-            return html.Div(), {"display": "none"}
-
-        # Build alert components
-        alert_components = []
-        watch_components = []
-        critical_count = 0
-        high_count = 0
-        watch_count = 0
-
-        # Display cap: every hit is still counted (tier counts + the
-        # overflow row state the total), but only the first
-        # ALERT_PANEL_CARD_CAP cards are built. Detections arrive
-        # threat-sorted, so the cap can never hide the worst hits, and the
-        # verdict banner remains the uncapped alarm surface. Uncapped, 129
-        # hits x per-sample popovers were 17.8k-55k components per tick
-        # (round-2 audit, 2026-08-22).
-        overflow_detections = dangerous_detections[ALERT_PANEL_CARD_CAP:]
-        # One lazy popover per resolved attribution key: two entries can
-        # legitimately share a database node (GTDB folds B. mallei into
-        # pseudomallei), and duplicate dict ids tear Dash's bookkeeping --
-        # the second card falls back to the eager popover.
-        used_attribution_keys: set = set()
-
-        for detection in dangerous_detections:
-            threat_level = detection.get("threat_level", "moderate")
-            pathogen_name = detection.get("name", "Unknown organism")
-            common_name = detection.get("common_name", "")
-            reads = detection.get("reads", 0)
-            abundance = detection.get("abundance", 0.0)
-            action = detection.get("action_required", "Follow biosafety protocols")
-            taxid = detection.get("taxid")
-
-            # Resolve per-sample attribution: prefer the Kraken2 db taxid used
-            # during detection, fall back to the NCBI taxid stored on the
-            # watchlist entry. Shared with the verdict banner so the two
-            # cannot drift.
-            detection_samples = samples_for_detection(detection, taxid_to_samples)
-
-            # Cross-sample validation summary for this watchlist hit. Returns
-            # None when no sample in the detection has a validation entry --
-            # the alert components treat None as "validation not run" and
-            # render "Pending" only when validation_lookup is non-empty (i.e.
-            # validation has run for OTHER taxids), suppressing the badge
-            # entirely otherwise.
-            validation = _summarise_validation_for_taxid(
-                detection_samples, taxid, validation_lookup
-            )
-            if validation is None and validation_lookup:
-                # Validation has run elsewhere but produced no result for
-                # this (sample, taxid). Surface as "Pending" so the operator
-                # sees the gap rather than a silent omission.
-                validation = {
-                    "status": "pending",
-                    "identity": 0.0,
-                    "method": "",
-                    "n_validated": 0,
-                    "n_samples": len(detection_samples),
-                }
-
-            # The resolved attribution key: the same lookup order
-            # samples_for_detection uses, so the on-open popover reads the
-            # exact list this card's chips summarise.
-            attribution_taxid = None
-            if detection_samples:
-                detected = detection.get("detected_taxid")
-                key = (detected if detected is not None
-                       and detected in (taxid_to_samples or {}) else taxid)
-                try:
-                    key = int(key)
-                except (TypeError, ValueError):
-                    key = None
-                if key is not None and key not in used_attribution_keys:
-                    used_attribution_keys.add(key)
-                    attribution_taxid = key
-
-            card_capped = (critical_count + high_count + watch_count
-                           >= ALERT_PANEL_CARD_CAP)
-
-            if threat_level == "critical":
-                critical_count += 1
-                if not card_capped:
-                    alert_components.append(
-                        CriticalPathogenAlert(
-                            pathogen_name=pathogen_name,
-                            common_name=common_name,
-                            read_count=reads,
-                            abundance_pct=abundance,
-                            confidence=_card_confidence(reads),
-                            taxid=taxid,
-                            recommendation=action,
-                            samples=detection_samples,
-                            validation=validation,
-                            attribution_taxid=attribution_taxid,
-                        )
-                    )
-            elif threat_level in ["high", "high_risk"]:
-                high_count += 1
-                if not card_capped:
-                    alert_components.append(
-                        HighRiskPathogenAlert(
-                            pathogen_name=pathogen_name,
-                            common_name=common_name,
-                            read_count=reads,
-                            abundance_pct=abundance,
-                            taxid=taxid,
-                            recommendation=action,
-                            samples=detection_samples,
-                            validation=validation,
-                            attribution_taxid=attribution_taxid,
-                        )
-                    )
-            else:
-                # Moderate / watched species
-                watch_count += 1
-                if not card_capped:
-                    watch_components.append(
-                        WatchedSpeciesAlert(
-                            pathogen_name=pathogen_name,
-                            read_count=reads,
-                            abundance_pct=abundance,
-                            taxid=taxid,
-                            samples=detection_samples,
-                            validation=validation,
-                            attribution_taxid=attribution_taxid,
-                        )
-                    )
-
-        if not alert_components and not watch_components:
-            return html.Div(), {"display": "none"}
-
-        # State the hidden count explicitly -- caps hide cards, never state.
-        if overflow_detections:
-            names = ", ".join(
-                d.get("name", "?") for d in overflow_detections[:3])
-            alert_components.append(dbc.Alert(
-                f"...and {len(overflow_detections)} more watched organisms "
-                f"above threshold ({names}, ...). The exported report "
-                f"lists every detection.",
-                color="warning", className="py-2 mb-2",
-            ))
-
-        # Create summary header if multiple threats
-        total_count = critical_count + high_count + watch_count
-        header = None
-        if total_count > 1:
-            header = html.Div([
-                html.H4([
-                    html.I(className="bi bi-exclamation-triangle-fill me-2"),
-                    f"{total_count} WATCHED ORGANISMS DETECTED"
-                ], className="text-danger mb-0 fw-bold")
-            ], className="mb-3")
-
-        # Add watched species section with header if present
-        if watch_components:
-            alert_components.append(
-                html.Div([
-                    html.H6([
-                        html.I(className="bi bi-eye me-2"),
-                        f"Watched Species ({watch_count})"
-                    ], className="text-muted mb-2 mt-3")
-                ])
-            )
-            alert_components.extend(watch_components)
-
-        # Combine into panel
-        panel = html.Div([
-            header,
-            *alert_components
-        ] if header else alert_components)
-
-        return panel, {"display": "block"}
-
+        # Taxid-mapped matching: handles GTDB databases where Kraken2
+        # taxids differ from NCBI taxids.
+        dangerous = _check_pathogens_with_mapping(detected_organisms, config)
+        return render_alert_panel(
+            build_alert_panel(dangerous, taxid_to_samples or {}, main_dir))
     except Exception as e:
         logger.error(f"Error creating pathogen alert panel: {e}")
         return html.Div(), {"display": "none"}
+
+
+def _alert_card_component(card: AlertCard):
+    """The Dash card for one ``AlertCard``."""
+    samples = [
+        {"sample": s.sample, "reads": s.reads, "abundance": s.abundance,
+         "is_negative_control": s.is_negative_control}
+        for s in card.samples
+    ]
+    common = dict(
+        pathogen_name=card.name,
+        read_count=card.reads,
+        abundance_pct=card.abundance_pct,
+        taxid=card.taxid,
+        samples=samples,
+        validation=card.validation,
+        attribution_taxid=card.attribution_taxid,
+    )
+    if card.tier == "critical":
+        return CriticalPathogenAlert(
+            common_name=card.common_name, confidence=card.confidence,
+            recommendation=card.recommendation, **common)
+    if card.tier == "high":
+        return HighRiskPathogenAlert(
+            common_name=card.common_name,
+            recommendation=card.recommendation, **common)
+    return WatchedSpeciesAlert(**common)
+
+
+def _overflow_row(panel: AlertPanel) -> dbc.Alert:
+    """State the hidden count explicitly: caps hide cards, never state."""
+    names = ", ".join(panel.overflow_names)
+    return dbc.Alert(
+        f"...and {panel.overflow_count} more watched organisms "
+        f"above threshold ({names}, ...). The exported report "
+        f"lists every detection.",
+        color="warning", className="py-2 mb-2",
+    )
+
+
+def render_alert_panel(panel: AlertPanel) -> Tuple[html.Div, Dict[str, str]]:
+    """Render an ``AlertPanel`` as the Dash alert panel.
+
+    Critical and high-risk cards first, in the order they arrived, then the
+    overflow row when the cap hid hits, then the "Watched Species (N)"
+    group. The summary heading appears above more than one hit. ``error``
+    is not rendered: the dashboard callback reports a failure by hiding the
+    panel, as it always has.
+
+    Returns:
+        Tuple of (alert_panel_component, container_style)
+    """
+    if not panel.cards:
+        return html.Div(), {"display": "none"}
+
+    alert_components = [_alert_card_component(c) for c in panel.cards
+                        if c.tier != "watched"]
+    watch_components = [_alert_card_component(c) for c in panel.cards
+                        if c.tier == "watched"]
+    if panel.overflow_count:
+        alert_components.append(_overflow_row(panel))
+
+    header = None
+    if panel.total > 1:
+        header = html.Div([
+            html.H4([
+                html.I(className="bi bi-exclamation-triangle-fill me-2"),
+                f"{panel.total} WATCHED ORGANISMS DETECTED"
+            ], className="text-danger mb-0 fw-bold")
+        ], className="mb-3")
+
+    if watch_components:
+        alert_components.append(
+            html.Div([
+                html.H6([
+                    html.I(className="bi bi-eye me-2"),
+                    f"Watched Species ({panel.watched_count})"
+                ], className="text-muted mb-2 mt-3")
+            ])
+        )
+        alert_components.extend(watch_components)
+
+    content = html.Div([header, *alert_components] if header
+                       else alert_components)
+    return content, {"display": "block"}
 
 
 def _species_discovery_df(

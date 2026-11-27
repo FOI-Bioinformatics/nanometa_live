@@ -11,7 +11,7 @@ import logging
 import os
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Literal, Mapping, Optional
+from typing import Any, Dict, List, Literal, Mapping, Optional, Tuple
 
 from nanometa_live.app.tabs.dashboard_helpers import (
     DEFAULT_LOW_READ_FLOOR,
@@ -97,6 +97,12 @@ class VerdictResult:
     #: Sample -> how many of its reports the verdict's load could not read.
     #: The sample list of the API takes it from here.
     unreadable_by_sample: Dict[str, int] = field(default_factory=dict)
+    #: The watchlist hits above threshold the verdict was decided on,
+    #: threat-sorted. The alert panel is built from these
+    #: (``viewmodels.alerts.gather_alert_panel``) so the matching is not
+    #: run a second time. Per-call copies of the matcher's memo; read-only
+    #: for every consumer.
+    dangerous: Tuple[Dict[str, Any], ...] = ()
 
 
 def _unreadable_summary(entries) -> str:
@@ -398,6 +404,7 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
         attribution_failed=attribution_failed,
         attribution_note=attribution_note,
         unreadable_by_sample=dict(Counter(i.sample for i in unreadable)),
+        dangerous=tuple(dangerous),
     )
 
 
