@@ -22,6 +22,8 @@ LOST_TIMEOUT_MS = 60_000
 STALE_WORD = "Not current"        # frontend/src/components/StateFrame.tsx
 LATENCY_BOUND_S = 3.0
 FRESH_LATENCY_BOUND_S = 5.0
+STABILITY_WINDOW_S = 1.0          # the loaders' file stability window
+LEAD_BEFORE_TICK_S = 0.3          # how long before a due tick the slow-phase write lands
 
 
 def _expect():
@@ -163,14 +165,96 @@ def test_a_freshly_written_report_reaches_the_screen(live_server, page,
                                                      dataset_clear):
     """A report written now reaches the screen within 5 s during a run.
 
-    Its mtime is the moment of writing, so the first hub tick may find it
-    inside the loaders' 1 s stability window and skip it; the next tick,
-    2 s later, reads it.
+    Its mtime is the moment of writing. The test does not control where the
+    write lands relative to the hub's 2 s tick; its fixed sequence after the
+    server starts puts the write more than 1 s before the next tick, the fast
+    phase, so the first tick reads it. The slow phase is pinned by
+    test_a_report_written_just_before_a_tick_is_read_by_the_next.
     """
     server = live_server(dataset_clear, running=True)
     elapsed = _latency_of_new_detection(page, server, dataset_clear,
                                         age_s=0.0, timeout_s=20)
     print(f"\nreport-to-screen latency (fresh report): {elapsed:.3f} s")
+    assert elapsed <= FRESH_LATENCY_BOUND_S, (
+        f"the banner showed the detection {elapsed:.3f} s after the report was written")
+
+
+def _tick_end(hub) -> float:
+    """The time (time.monotonic) at which the hub's last tick finished."""
+    return time.monotonic() - hub.last_tick_age()
+
+
+# _tick_end reads two clocks a few microseconds apart, so one tick's end can
+# read as slightly later on a second call; ticks are 2 s apart, so a tick
+# that ended more than this after ``after`` is a new one.
+TICK_JITTER_S = 0.1
+
+
+def _next_tick_end(hub, after: float, timeout_s: float) -> float:
+    """Wait for a tick that finishes after ``after``; the time it finished."""
+    return wait_until(
+        lambda: (lambda t: t if t > after + TICK_JITTER_S else None)(_tick_end(hub)),
+        timeout_s, "the hub's next tick")
+
+
+def test_a_report_written_just_before_a_tick_is_read_by_the_next(
+        live_server, page, dataset_clear):
+    """The slow phase: the tick after the write skips the report, the next reads it.
+
+    The report is written with its own mtime about 0.3 s before the next hub
+    tick is due, so that tick finds it inside the loaders' 1 s stability
+    window. The page must keep the old title through that tick and show the
+    detection after the following one, within 5 s of the write, with no
+    further write. A tick starts ``StateHub.ACTIVE_TICK_S`` after the
+    previous one finished (its cost here is a few milliseconds, well under
+    the 1/20 duty factor); the end of the last tick is read from
+    ``hub.last_tick_age()``.
+    """
+    from nanometa_live.api.hub import StateHub
+
+    server = live_server(dataset_clear, running=True)
+    hub = server.hub
+    before = open_dashboard(page, server)
+    assert before["state"] != "ACTION_REQUIRED", before
+    page.evaluate(WATCH_TITLES)
+    assert page.evaluate("window.__nmTitles.map((t) => t[1])") == [before["title"]]
+
+    # Find a tick boundary, then write 0.3 s before the next tick is due.
+    last = _next_tick_end(hub, _tick_end(hub), timeout_s=10)
+    due = last + StateHub.ACTIVE_TICK_S
+    time.sleep(max(0.0, due - LEAD_BEFORE_TICK_S - time.monotonic()))
+    written_mono = time.monotonic()
+    written = _write_report(dataset_clear.results_dir, "barcode04",
+                            DETECTION_REPORT, age_s=0.0)
+    wall_minus_mono = written - written_mono
+
+    # The tick that ran while the report was unsettled.
+    first = _next_tick_end(hub, written_mono, timeout_s=10)
+    assert first - written_mono < STABILITY_WINDOW_S, (
+        f"the first tick after the write finished {first - written_mono:.3f} s "
+        "after it, so it may have read the report as settled; the phase was "
+        "not controlled")
+    held = server.get_json("/api/v1/verdict")["verdict"]
+    assert held["title"] == before["title"], held
+
+    # The next tick reads it; the page shows the title the API then reports.
+    second = _next_tick_end(hub, first, timeout_s=10)
+    after = server.get_json("/api/v1/verdict")["verdict"]
+    assert after["state"] == "ACTION_REQUIRED", after
+    page.wait_for_function(
+        "title => window.__nmTitles.some((t) => t[1] === title)",
+        arg=after["title"], timeout=FRESH_LATENCY_BOUND_S * 1000)
+    titles = page.evaluate("window.__nmTitles")
+    shown_at = next(t for t, text in titles if text == after["title"]) / 1000.0
+    first_wall = first + wall_minus_mono
+    # Through the first tick, and until the event of the second, the page
+    # showed only the old title.
+    assert [text for t, text in titles if t / 1000.0 <= first_wall] == [before["title"]]
+    assert shown_at > first_wall
+    elapsed = shown_at - written
+    print(f"\nreport-to-screen latency (written {LEAD_BEFORE_TICK_S} s before a "
+          f"tick): {elapsed:.3f} s; ticks finished {first - written_mono:.3f} s "
+          f"and {second - written_mono:.3f} s after the write")
     assert elapsed <= FRESH_LATENCY_BOUND_S, (
         f"the banner showed the detection {elapsed:.3f} s after the report was written")
 
