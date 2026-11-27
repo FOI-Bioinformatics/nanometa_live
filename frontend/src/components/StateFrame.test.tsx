@@ -33,6 +33,24 @@ describe('StateFrame', () => {
     expect(mark.compareDocumentPosition(screen.getByText('content')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it('has a compact stale mark: an icon with the accessible name and tooltip "Not current", no visible text', () => {
+    const { container } = renderWithProviders(
+      <StateFrame state="stale" staleText="" staleMark="compact" inline><span>content</span></StateFrame>,
+    )
+    const mark = screen.getByRole('img', { name: 'Not current' })
+    expect(mark.textContent).toBe('')
+    expect(mark.getAttribute('title')).toBe('Not current')
+    expect(mark.getAttribute('data-tone')).toBe('caution')
+    expect(mark.querySelector('svg')).not.toBeNull()
+    expect(container.querySelector('[data-stale-mark]')).toBe(mark)
+  })
+
+  it('uses the prominent mark when no size is given', () => {
+    renderWithProviders(<StateFrame state="stale" staleText=""><p>content</p></StateFrame>)
+    expect(screen.getByText('Not current')).toBeVisible()
+    expect(screen.queryByRole('img', { name: 'Not current' })).toBeNull()
+  })
+
   it('disables Retry and says so while a retry is in flight', () => {
     renderWithProviders(
       <StateFrame state="error" errorText="The server did not answer" onRetry={() => {}} retrying>

@@ -12,20 +12,46 @@ export type StateFrameProps = { inline?: boolean } & (
   | { state: 'loading' | 'ready'; children: ReactNode }
   | { state: 'empty'; emptyText: string; children: ReactNode }
   | { state: 'error'; errorText: string; onRetry?: () => void; retrying?: boolean; children: ReactNode }
-  | { state: 'stale'; staleText: string; children: ReactNode }
+  | { state: 'stale'; staleText: string; staleMark?: StaleMarkSize; children: ReactNode }
 )
+
+/**
+ * prominent: the word and the caller's text, for page-level content and the
+ * verdict strip. compact: an icon with the word as accessible name and
+ * tooltip, for small items in the top bar.
+ */
+export type StaleMarkSize = 'prominent' | 'compact'
 
 /** The word that leads every stale mark. */
 export const STALE_WORD = 'Not current'
 
 /**
  * Data shown from an earlier answer must not look current: a caution with its
- * icon, the word and the caller's text, at body size or (lg) at the size of
- * the text it qualifies. It carries no role: the connection notice is the one
- * live region that announces a loss.
+ * icon. Prominent (the default): the word and the caller's text, at body size
+ * or (lg) at the size of the text it qualifies. Compact: the icon alone, named
+ * and titled with the same words. It is never a live region: the connection
+ * notice is the one that announces a loss.
  */
-export function StaleMark({ text, size = 'md' }: { text: string; size?: 'md' | 'lg' }) {
+export function StaleMark({ text, size = 'md', mark = 'prominent' }:
+  { text: string; size?: 'md' | 'lg'; mark?: StaleMarkSize }) {
   const { Icon, bg, border, fg } = toneStyle('caution')
+  const words = text ? `${STALE_WORD} ${text}` : STALE_WORD
+  if (mark === 'compact') {
+    return (
+      <span
+        data-stale-mark
+        data-tone="caution"
+        data-size="compact"
+        role="img"
+        aria-label={words}
+        title={words}
+        className="nm-stale-mark nm-stale-mark-compact"
+        style={{ background: bg, color: fg, borderColor: border }}
+      >
+        <Icon size={16} aria-hidden="true" />
+      </span>
+    )
+  }
   return (
     <span
       data-stale-mark
@@ -89,14 +115,14 @@ export function StateFrame(props: StateFrameProps) {
       if (props.inline) {
         return (
           <Group gap="xs" wrap="nowrap">
-            <StaleMark text={props.staleText} />
+            <StaleMark text={props.staleText} mark={props.staleMark} />
             {props.children}
           </Group>
         )
       }
       return (
         <Stack gap="xs">
-          <div><StaleMark text={props.staleText} /></div>
+          <div><StaleMark text={props.staleText} mark={props.staleMark} /></div>
           {props.children}
         </Stack>
       )

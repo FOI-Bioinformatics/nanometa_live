@@ -28,7 +28,7 @@ export function VerdictStrip() {
         inline
         marksStale
         errorText="The verdict could not be loaded"
-        staleText="last verdict received"
+        staleText=""
       >
         {({ verdict }, stale) => {
           const t = toneStyle(verdict.tone)
@@ -44,7 +44,7 @@ export function VerdictStrip() {
               style={{ background: t.bg, color: t.fg, borderColor: t.border, borderStyle: stale ? 'dashed' : 'solid' }}
             >
               <VisuallyHidden>Verdict for all samples:</VisuallyHidden>
-              {stale ? <StaleMark text="last verdict received" size="lg" /> : null}
+              {stale ? <StaleMark text="" size="lg" /> : null}
               <t.Icon size={20} aria-hidden="true" className="nm-strip-icon" />
               <span className="nm-strip-word">{t.word}</span>
               <span className="nm-strip-text">

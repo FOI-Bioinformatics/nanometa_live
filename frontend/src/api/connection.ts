@@ -50,7 +50,8 @@ export type Connection = 'live' | 'lost' | 'polling'
 const ConnectionContext = createContext<Connection | null>(null)
 
 /** Join the stream and keep `report` told of the state; returns the cleanup. */
-function watchConnection(queryClient: QueryClient, report: (state: Connection) => void): () => void {
+function watchConnection(queryClient: QueryClient, report: (state: Connection) => void,
+  received: () => void): () => void {
   let missed = false                  // events may have been missed since the last one
   let current: Connection = 'live'
   let silence: ReturnType<typeof setTimeout> | undefined
@@ -107,6 +108,7 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
   }
 
   const onEvent = (type: StreamEventType) => {
+    received()
     stopProbing()
     if (missed || current !== 'live') {
       missed = false
@@ -142,13 +144,42 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
   }
 }
 
+/** The latest time (ms) any query in the cache received data, or null. */
+function latestData(queryClient: QueryClient): number | null {
+  let latest: number | null = null
+  for (const query of queryClient.getQueryCache().getAll()) {
+    const at = query.state.dataUpdatedAt
+    if (at > 0 && (latest === null || at > latest)) latest = at
+  }
+  return latest
+}
+
+const LastReceivedContext = createContext<number | null | undefined>(undefined)
+
 export function ConnectionProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const [connection, setConnection] = useState<Connection>(() => (streamSupported() ? 'live' : 'polling'))
+  // When this tab last received data from the server: the last stream event
+  // or the last successful fetch, whichever is later.
+  const [lastReceived, setLastReceived] = useState<number | null>(() => latestData(queryClient))
 
-  useEffect(() => watchConnection(queryClient, setConnection), [queryClient])
+  useEffect(() => {
+    const later = (at: number) => setLastReceived((prev) => (prev === null || at > prev ? at : prev))
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'success') later(event.query.state.dataUpdatedAt)
+    })
+    const stop = watchConnection(queryClient, setConnection, () => later(Date.now()))
+    return () => {
+      unsubscribe()
+      stop()
+    }
+  }, [queryClient])
 
-  return createElement(ConnectionContext.Provider, { value: connection }, children)
+  return createElement(
+    ConnectionContext.Provider,
+    { value: connection },
+    createElement(LastReceivedContext.Provider, { value: lastReceived }, children),
+  )
 }
 
 /** The page's connection state; only inside a ConnectionProvider. */
@@ -156,4 +187,15 @@ export function useConnection(): Connection {
   const connection = useContext(ConnectionContext)
   if (connection === null) throw new Error('useConnection needs a ConnectionProvider above it')
   return connection
+}
+
+/**
+ * When this tab last received data from the server (ms since the epoch): the
+ * last stream event or successful fetch, whichever is later; null before any.
+ * Only inside a ConnectionProvider.
+ */
+export function useLastReceived(): number | null {
+  const at = useContext(LastReceivedContext)
+  if (at === undefined) throw new Error('useLastReceived needs a ConnectionProvider above it')
+  return at
 }

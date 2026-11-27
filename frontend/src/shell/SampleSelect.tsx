@@ -61,6 +61,7 @@ export function SampleSelect() {
         inline
         errorText="Sample list unavailable"
         staleText=""
+        staleMark="compact"
         emptyText={WORDS.empty}
         isEmpty={(d) => d.samples.length === 0 && selected === null}
       >

@@ -12,7 +12,9 @@ export function HeaderStatus() {
   const query = useRunStatus()
   return (
     <div className="nm-details">
-      <QueryFrame query={query} errorText="The run status could not be loaded" staleText="last status received">
+      {/* No stale mark here: the connection notice states the loss and its
+          time, and the run state above carries its own mark. */}
+      <QueryFrame query={query} marksStale errorText="The run status could not be loaded" staleText="">
         {({ header }) => <Text size="sm" className="nm-wrap">{header.details}</Text>}
       </QueryFrame>
     </div>

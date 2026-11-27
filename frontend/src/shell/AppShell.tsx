@@ -12,9 +12,9 @@ import { VerdictStrip } from './VerdictStrip'
 
 /**
  * The frame every page sits in. The banner holds, from the top: the bar of
- * run state and controls (one row), the verdict strip, the connection notice
- * when the page is not receiving events, and the run details, which wrap
- * freely on their own line. The banner does not scroll; the navigation and
+ * run state and controls (one row), the connection notice when the page is
+ * not receiving events (directly above the strip it qualifies), the verdict
+ * strip, and the run details, which wrap freely on their own line. The banner does not scroll; the navigation and
  * the page below it do, each on its own.
  */
 export function AppShell() {
@@ -30,8 +30,8 @@ export function AppShell() {
           <ThemeToggle />
           <a href="/" className="nm-topbar-link">Current interface</a>
         </div>
-        <VerdictStrip />
         <ConnectionNotice />
+        <VerdictStrip />
         <HeaderStatus />
       </header>
       <div className="nm-body">

@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { fixture } from '../test/fixtures'
@@ -39,14 +39,32 @@ describe('AppShell', () => {
     expect(link.getAttribute('href')).toBe('/')
   })
 
-  it('marks server data stale while the connection is lost', async () => {
+  it('marks server data stale while the connection is lost, with one statement of the loss', async () => {
     installStreamFakes({ sharing: false })
-    await renderApp({ seed, answers: {} })            // the health probe fails
+    const { container } = await renderApp({ seed, answers: {} })            // the health probe fails
     await act(async () => flushMicrotasks())
-    expect(screen.getByText('Connection to the server lost')).toBeInTheDocument()
-    // Each data component keeps its last answer and says it is not current.
-    expect(screen.getAllByText('Not current').length).toBe(5)
-    expect(screen.getByRole('link', { name: /verdict/i })).toHaveTextContent('ACTION REQUIRED')
+    expect(screen.getAllByText(/Connection to the server lost/)).toHaveLength(1)
+    // The notice sits directly above the strip.
+    const notice = screen.getByText(/Connection to the server lost/).closest('[role="status"]') as HTMLElement
+    const strip = screen.getByRole('link', { name: /verdict/i })
+    expect(notice.nextElementSibling?.contains(strip)).toBe(true)
+    // The strip leads with a "Not current" mark before its title, and keeps its verdict.
+    const mark = strip.querySelector('[data-stale-mark]') as HTMLElement
+    expect(mark).toHaveTextContent(/^Not current$/)
+    expect(mark.compareDocumentPosition(screen.getByText('ACTION REQUIRED')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Each top-bar item has an icon-only mark named "Not current", with the words as a tooltip.
+    const bar = container.querySelector('.nm-topbar') as HTMLElement
+    const compact = within(bar).getAllByRole('img', { name: 'Not current' })
+    expect(compact).toHaveLength(3)
+    for (const m of compact) {
+      expect(m.textContent).toBe('')
+      expect(m.getAttribute('title')).toBe('Not current')
+    }
+    expect(within(bar).queryByText('Not current')).toBeNull()
+    // The details line keeps its text and carries no mark.
+    const details = container.querySelector('.nm-details') as HTMLElement
+    expect(details).toHaveTextContent(seed.runStatus?.header.details as string)
+    expect(details.querySelector('[data-stale-mark]')).toBeNull()
   })
 
   it('announces the loss once: only the connection notice changes among the live regions', async () => {
@@ -69,8 +87,8 @@ describe('AppShell', () => {
     const before = new Map(liveRegions().map((el) => [el, el.textContent]))
     healthy = false
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
-    expect(screen.getByText('Connection to the server lost')).toBeInTheDocument()
-    expect(screen.getAllByText('Not current').length).toBe(5)
+    expect(screen.getByText(/Connection to the server lost/)).toBeInTheDocument()
+    expect(container.querySelectorAll('[data-stale-mark]')).toHaveLength(4)      // the strip and three bar items
     const changed = liveRegions().filter((el) => before.get(el) !== el.textContent)
     expect(changed).toHaveLength(1)
     expect(changed[0]).toHaveTextContent('Connection to the server lost')

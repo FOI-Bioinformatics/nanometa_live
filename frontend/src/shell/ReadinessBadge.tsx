@@ -65,7 +65,7 @@ function Panel({ r }: { r: ReadinessResponse }) {
 export function ReadinessBadge() {
   const query = useReadiness()
   return (
-    <QueryFrame query={query} inline errorText="Readiness unavailable" staleText="">
+    <QueryFrame query={query} inline errorText="Readiness unavailable" staleText="" staleMark="compact">
       {(r) => {
         const t = readinessStyle(r.badge.level)
         return (

@@ -30,3 +30,7 @@
   white-space: nowrap;
   flex: none;
 }
+
+.nm-stale-mark-compact {
+  padding: 2px 4px;
+}

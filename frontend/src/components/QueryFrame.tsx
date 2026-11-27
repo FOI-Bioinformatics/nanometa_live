@@ -2,7 +2,7 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 
 import { useConnection } from '../api/connection'
-import { StateFrame } from './StateFrame'
+import { StateFrame, type StaleMarkSize } from './StateFrame'
 
 export interface QueryFrameProps<T> {
   query: UseQueryResult<T>
@@ -14,6 +14,8 @@ export interface QueryFrameProps<T> {
   emptyText?: string
   isEmpty?: (data: T) => boolean
   inline?: boolean
+  /** The stale mark's form (StateFrame); prominent unless set. */
+  staleMark?: StaleMarkSize
   /** False where another frame of the same query offers the Retry. */
   retry?: boolean
   /**
@@ -62,7 +64,11 @@ export function QueryFrame<T>(props: QueryFrameProps<T>) {
   }
   const content = empty ? props.emptyText : props.children(data, stale)
   if (stale && !props.marksStale) {
-    return <StateFrame state="stale" inline={inline} staleText={props.staleText}>{content}</StateFrame>
+    return (
+      <StateFrame state="stale" inline={inline} staleText={props.staleText} staleMark={props.staleMark}>
+        {content}
+      </StateFrame>
+    )
   }
   return <StateFrame state="ready" inline={inline}>{content}</StateFrame>
 }
