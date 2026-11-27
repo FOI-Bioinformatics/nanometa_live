@@ -795,7 +795,14 @@ realtime run plus failure drills:
   render is transitional and must not freeze). The exported report has
   the same branch, reading `final_status` that
   `_apply_terminal_workflow_status` records into `.nanometa.run.json`.
-  Staleness scopes normalize with realpath (macOS /tmp symlink).
+  Staleness scopes normalize with realpath (macOS /tmp symlink). The
+  registry's log WARNING ("Serving last-good (stale) data ... check disk
+  space") waits for the same 30 s grace as the banner's clause: a report
+  read while the pipeline rewrites it heals on the next read, and warning
+  at the first miss wrote 39 such lines in a two-hour run in which every
+  report was sound (2026-11-27). `stale_entries` logs it too, so a
+  fallback that is never parsed again (a tree gone quiet) is still logged
+  when the banner asks.
 - **No background callback may take a per-tick Input.** DiskcacheManager
   spawns an OS process per invocation and leaks parent-side pipe fds
   (~5/spawn, measured 4,500+ pipes in 2 h). Per-tick work runs behind a
@@ -1734,14 +1741,15 @@ report and with a malformed one), and with other reports readable an ALL
 CLEAR said nothing about the one that was not.
 
 The parser now appends a one-line reason to its `failure` argument when a
-file that exists, is not empty and has passed the stability window fails.
+file that exists and has been left alone for the stability window fails to
+open or parse, or is too short to hold a report row.
 `_stand_in_for_failed_parse` serves the last-good frame if there is one (the
 existing "stale" case); otherwise `_note_unreadable` records the reason for
 that FILE in `_unreadable_paths`. The loops in `_parse_kraken_data_uncached`
 read it straight after the failed parse and add an `UnreadableReport` to the
-load's own `issues`, which `load_kraken_data` stores per cache key.
-`kraken_load_issues(main_dir, sample)` returns the list for the latest load
-of that key. `gather_verdict` asks it after its own "All Samples" load: with
+load's own `issues`, which `load_kraken_data` puts on the frame it answers
+with. `unreadable_reports_of(frame)` returns them. `gather_verdict` reads
+them from the frame of its own "All Samples" load: with
 no data in hand that is RESULTS UNREADABLE, naming the sample and the reason;
 with data the verdict keeps its state and `unreadable_reports_clause` adds
 "N reports could not be read - their reads are not in these counts" to the
@@ -1759,18 +1767,27 @@ all probed, and each is now a test in `tests/test_unreadable_report.py`:
   counted from its cumulative report; the same load of a GOOD batch report
   cleared the flag of a sample whose cumulative report was broken; and in the
   incremental layout whether a bad batch file was reported depended on its
-  position in sort order. `_load_issues` is written only by the parse of that
-  cache key, from the files that parse used. `load_kraken_latest_batch` never
-  writes it. `_unreadable_paths` is a hand-off between the parser and the
+  position in sort order. The list is built only by the parse of that cache
+  key, from the files that parse used. `load_kraken_latest_batch` never
+  builds one. `_unreadable_paths` is a hand-off between the parser and the
   loop that just called it; nothing else may read it as the truth.
-- **The list has the lifetime of the frame.** It is rewritten by every parse
-  of the key and is otherwise left alone, so it describes the frame the
-  key's caches hold: a deleted or replaced report changes the tree's
-  fingerprint, the next load parses again and the list follows. A canonical
-  JSON answer for one sample clears that sample's list. (Known limit: the
-  frame and the list are two reads. A parse by another thread between them
-  can pair a frame with the next parse's list for one render; the changed
-  fingerprint that caused that parse also re-renders.)
+- **The list rides on the frame.** `load_kraken_data` answers with a frame
+  that carries the list in `DataFrame.attrs` (`_with_issues`), and
+  `_cache_and_return` stores its copy with it, so a cache hit answers with
+  the list of the parse that built the frame, a deleted or replaced report
+  gives a new frame with a new list, and a canonical JSON answer has none.
+  The list used to be a second lookup by cache key (`kraken_load_issues`),
+  and a parse by another thread between the two reads could pair a frame
+  with the next parse's list for one render. Never annotate a frame in
+  place: a load that used one file answers with that file's parse, which
+  every other load of the file shares; `_with_issues` makes a new frame
+  object over the same data. A caller that needs the list must hold the
+  frame it describes: the verdict reads it from its own load and hands the
+  per-sample count on (`VerdictResult.unreadable_by_sample`), and the export
+  passes its aggregate frame to `unreadable_report_rows`. The entries sit in
+  an `_IssueList`, a tuple that copies to itself, because pandas deep-copies
+  `attrs` into every frame derived from one and with 96 unreadable reports
+  that cost more than the computations it accompanied.
 - **The accumulation cache keeps the fact with the sums.**
   `report_accumulation._build_segment` skips a stable failed report and
   returns it in the segment's third element, which is cached with the
@@ -1794,11 +1811,31 @@ Further rules:
   which recomputes when the results tree changes. The parser also re-stats
   after a failure and drops the reason when the file's mtime or size moved
   during the attempt (a writer that replaces a report in place).
-- **A missing, empty or still-changing file is not unreadable.** Those are
-  normal in real time. A report truncated below 10 bytes by a full disk is
-  therefore still silent (it never counts as stable); the disk-space clause
-  is what covers that case. A six-column file whose numeric columns are all
-  unparseable yields an empty frame and is not listed either.
+- **A missing or still-changing file is not unreadable; a settled empty one
+  is.** A file touched within the stability window may still be written to
+  (a writer creates it before it fills it) and is skipped without comment.
+  One that has been left alone for the window and holds fewer than 10 bytes
+  is listed as "is empty" or "holds only N bytes": that is a report cut off
+  by a full disk. A real run does not write an empty report (nanometanf
+  sends a sample without reads to a one-row placeholder before the
+  classifier); a stub run does, by `touch`, and opened in the GUI it now
+  reads RESULTS UNREADABLE. It used to read as "still
+  being written" for ever, because `_is_file_stable` also demands 10 bytes;
+  the loader's mid-write decisions now ask `_is_file_settled` (age only),
+  which also means such a report is a cached answer and not re-parsed on
+  every load. `_report_readable_now` keeps `_is_file_stable`, so between
+  two copies of a batch report the one that can be read still wins;
+  `_cumulative_readable_now` keeps it too, so a cumulative report cut off
+  with no last-good parse behind it still reads as "just appeared" and the
+  lower tier is used in its place, correctly but uncached for as long as it
+  stays that way (known cost limit). The three places that decide whether a
+  skipped report was mid-write read the clock BEFORE the parse and ask
+  `_was_settled_at(path, that time)`: with a second clock read after it, a
+  report that crossed the window between the parser's check and the
+  caller's was cached as absent for good (rare, about 4 microseconds wide,
+  and silent; `tests/test_settle_race.py`). A
+  six-column file whose numeric columns are all unparseable yields an empty
+  frame and is not listed.
 - **One WARNING per file per five minutes** (`_unreadable_warned`, cleared
   when that same file parses). The per-attempt message is logged at DEBUG on
   this path; an unexpected exception in the parser is still logged at ERROR
@@ -1807,8 +1844,17 @@ Further rules:
   like the stale-data clause. On ACTION REQUIRED the attribution note may
   name the same sample as "not readable this poll"; the two statements agree.
 
-`GET /api/v1/samples` still reports `has_output: true` for such a sample (a
-file is on disk). The exported report words the fact as the dashboard does;
+`GET /api/v1/samples` reports `has_output: true` for such a sample (a file
+is on disk) and `unreadable_reports`, the number of that sample's reports
+the verdict's load could not read. The hub computes the verdict before the
+sample list and builds the list from the verdict's count
+(`build_sample_views(..., unreadable_by_sample)`); the sample list must not
+load the aggregate itself, because on a tick whose result cannot be cached
+(a report still inside its window, the usual first tick after a change)
+that repeated the whole load and doubled the tick (67 to 121 ms at 8
+samples of 30 batches), and the hub spaces its ticks by their cost. The
+count is part of the sample list's key, so a recovery that moves no mtime
+still republishes the list. The exported report words the fact as the dashboard does;
 its PIPELINE ERROR banner carries no run clause, as the dashboard's does
 not, and with nothing readable it reads INSUFFICIENT READS or NOT SCREENED
 with the clause where the dashboard reads RESULTS UNREADABLE. Seen live on
@@ -1962,9 +2008,9 @@ with nanorunner and found the end of a run to be the least truthful moment:
   when `_canonical_is_current` (no older than the sample's reports); the
   no-data mapping globs `kraken2/<sample>/batch_reports/` too. nanometanf's
   `-resume` cannot cache-hit in real time (every file's meta carries a
-  wall-clock stamp), the cumulative writer restarts from zero and the
-  batch tree doubles: the modal's "skip already-completed steps" wording is
-  not true for a real-time run and is still to be fixed.
+  wall-clock stamp); the collision modal therefore describes Continue in
+  real time by what nanometanf's own ledger does (see "Continue in real
+  time is the pipeline's job" below).
 - **A watchlist the config names must exist.** `unresolved_watchlist_ids`
   (`watchlist_manager.py`) is the single question the CRITICAL readiness
   check "Watchlist Files" and the startup toast both ask. `bioshield_agents`

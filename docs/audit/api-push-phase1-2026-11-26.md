@@ -313,7 +313,8 @@ run by writing reports into its results folder by hand:
 The log carried one warning per sample, not one per poll. Not covered: a
 report truncated to zero bytes is still treated as "nothing yet", and
 `GET /api/v1/samples` reports `has_output: true` for a sample whose report is
-on disk and unreadable. The suite after this commit: 5457 passed, 120 skipped.
+on disk and unreadable (both addressed later, see "Known limits closed").
+The suite after this commit: 5457 passed, 120 skipped.
 
 **The third commit was reworked after its own review (fourth commit).** It
 kept "unreadable" per sample in a shared registry that any loader call could
@@ -543,6 +544,78 @@ the flag once a second, which bounds that figure at a little over a second.
 An independent review measured 6.2 s before the change and 1.3 s to 1.7 s
 after it for the whole exit with a stream open and no pipeline. The checks
 ran with uvloop and httptools, as every live check in this note did.
+
+## Known limits closed (2026-11-27)
+
+Four limits this note and `CLAUDE.md` recorded were removed after the soak.
+All four are covered by unit tests. The first and the third were also seen
+in a continued real-time run with a real detection on screen: an empty
+report written for an extra sample gave "1 report could not be read - its
+reads are not in these counts" on the API verdict after 2.6 s and on the
+banner after 4.3 s, with ACTION REQUIRED kept, and `/api/v1/samples` listed
+the sample with `has_output: true` and `unreadable_reports: 1`; the clause
+was gone 2.0 s (API) and 4.9 s (banner) after the file was deleted. The log
+carried one warning for the file from the app process and one from each of
+two background worker processes, which keep their own five-minute throttle.
+
+- **A report cut off to a few bytes.** A report that has been left alone
+  for the stability window and holds fewer than 10 bytes is now listed as
+  unreadable ("is empty", "holds only N bytes"), with the same consequences
+  as a malformed one: RESULTS UNREADABLE when nothing else is readable, the
+  "N reports could not be read" clause otherwise. It used to count as "still
+  being written" for ever, because the stability check also demanded 10
+  bytes; that also meant a tree holding such a file was parsed again on
+  every load. A file touched within the window is still skipped without
+  comment. With a last-good parse behind it the report is served as stale
+  data, as before, and between two copies of a batch report the readable one
+  is still used.
+- **The frame and its list of unreadable reports were two reads.** The list
+  now rides on the frame the load answers with, so the verdict, the export
+  and the sample list each read both in one step. The lookup by cache key is
+  gone.
+- **`GET /api/v1/samples`** gained `unreadable_reports` per sample (an
+  addition within v1; `has_output` keeps its meaning, a file on disk). The
+  committed schema was regenerated.
+- **The stale-data log warning** now waits for the 30 s grace period the
+  banner's clause already had, so a report read while the pipeline rewrites
+  it no longer writes "check disk space" to the log.
+
+A fifth item on the list was already done: the collision modal describes
+Continue in real time by what the pipeline's ledger does; only a sentence in
+`CLAUDE.md` still said otherwise.
+
+An independent review of these changes found no case in which a healthy run
+would show a false "could not be read", and one defect of mine: the sample
+list loaded the aggregate itself, before the verdict did, so a tick whose
+result cannot be cached ran the whole load twice (67 to 121 ms at 8 samples
+of 30 batches, 119 to 236 ms at 12 of 40). The hub now computes the verdict
+first and builds the sample list from the verdict's count. The review's
+smaller points were taken too:
+
+- A report that settles between the parser's check and the caller's was
+  cached as absent for good (an older race in the lines this change edited,
+  about 4 microseconds wide; probed at 1,508 reads kept where 1,885 were on
+  disk). The callers now read the clock once, before the parse.
+- pandas copies a frame's attributes into every frame derived from it; the
+  list is now a tuple that copies to itself.
+- The export passes its own frame instead of loading again.
+- A stale fallback on a tree gone quiet was no longer logged at all after
+  the warning was made to wait; it is now logged when the banner asks.
+
+Left as recorded limits:
+
+- A cumulative report cut off with no earlier parse behind it is still
+  treated as "just appeared": the lower tier is used in its place, with the
+  right counts, but that sample's loads and the aggregate stay uncached for
+  as long as the file stays that way.
+- A stub run opened in the GUI now reads RESULTS UNREADABLE (its reports are
+  empty files), where it read SCREENING or STANDBY.
+- The per-file warning is throttled per process, and each background worker
+  is a process of its own.
+- Seen by the review and outside this change: past about 24 batches per
+  barcode the per-file frame cache is too small for an uncached aggregate
+  load (721 files re-parsed in about 1 s at 24 samples of 30 batches, about
+  4 s at 96).
 
 ## Release gates for 0.21.0 that remain open
 
