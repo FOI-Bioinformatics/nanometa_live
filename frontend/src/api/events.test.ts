@@ -8,7 +8,7 @@ import {
   type StreamFakes,
   uninstallStreamFakes,
 } from '../test/streamFakes'
-import { EVENT_TYPES, openStream, STREAM_NAME, STREAM_URL } from './events'
+import { EVENT_TYPES, openStream, POLL_INTERVAL_MS, STREAM_NAME, STREAM_URL } from './events'
 
 describe('openStream', () => {
   let fakes: StreamFakes
@@ -124,14 +124,61 @@ describe('openStream', () => {
     expect(fakes.locks.pending(STREAM_NAME)).toBe(0)
   })
 
-  it('does not reopen the EventSource on an error and keeps the lock when it ends for good', async () => {
-    const stream = openStream(() => {})
-    await flushMicrotasks()
-    FakeEventSource.instances[0].fail(false)
-    FakeEventSource.instances[0].fail(true)
-    await flushMicrotasks()
-    expect(FakeEventSource.instances).toHaveLength(1)
-    expect(fakes.locks.isHeld(STREAM_NAME)).toBe(true)
-    stream.close()
+  describe('a source that ends for good', () => {
+    beforeEach(() => vi.useFakeTimers())
+    afterEach(() => vi.useRealTimers())
+
+    it('a CLOSED source is replaced after 10 s and at most one source is open at any time', async () => {
+      const seen: string[] = []
+      const stream = openStream((t) => seen.push(t))
+      await flushMicrotasks()
+      const first = FakeEventSource.instances[0]
+      first.fail(true)
+      expect(FakeEventSource.open()).toHaveLength(0)
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS - 1)
+      expect(FakeEventSource.instances).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(FakeEventSource.instances).toHaveLength(2)
+      expect(FakeEventSource.open()).toHaveLength(1)
+
+      // It keeps trying every 10 s until a source opens, and keeps the lock.
+      FakeEventSource.instances[1].fail(true)
+      FakeEventSource.instances[1].fail(true)        // a repeated error schedules once
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+      expect(FakeEventSource.instances).toHaveLength(3)
+      expect(FakeEventSource.open()).toHaveLength(1)
+      expect(fakes.locks.isHeld(STREAM_NAME)).toBe(true)
+      expect(fakes.locks.pending(STREAM_NAME)).toBe(1)
+
+      FakeEventSource.instances[2].emit('hello')
+      expect(seen).toEqual(['hello'])
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3)
+      expect(FakeEventSource.instances).toHaveLength(3)
+      stream.close()
+    })
+
+    it('a CONNECTING source is not replaced', async () => {
+      const stream = openStream(() => {})
+      await flushMicrotasks()
+      FakeEventSource.instances[0].emit('hello')
+      FakeEventSource.instances[0].fail(false)       // the browser is retrying
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3)
+      expect(FakeEventSource.instances).toHaveLength(1)
+      expect(FakeEventSource.instances[0].readyState).toBe(FakeEventSource.CONNECTING)
+      stream.close()
+    })
+
+    it('close() during the wait opens nothing afterwards', async () => {
+      const stream = openStream(() => {})
+      await flushMicrotasks()
+      FakeEventSource.instances[0].fail(true)
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS / 2)
+      stream.close()
+      expect(vi.getTimerCount()).toBe(0)            // the reopen is cancelled, not merely ignored
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3)
+      await flushMicrotasks()
+      expect(FakeEventSource.instances).toHaveLength(1)
+      expect(fakes.locks.isHeld(STREAM_NAME)).toBe(false)
+    })
   })
 })

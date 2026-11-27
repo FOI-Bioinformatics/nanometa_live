@@ -16,6 +16,8 @@ import { keys } from './keys'
 
 export const STREAM_NAME = 'nanometa-sse'
 export const STREAM_URL = '/api/v1/events'
+/** The polling interval, and the wait before a stream that ended for good is reopened. */
+export const POLL_INTERVAL_MS = 10_000
 export const EVENT_TYPES = ['hello', 'run.status', 'results.changed', 'samples.changed',
   'verdict.changed', 'readiness.changed', 'resync', 'heartbeat'] as const
 export type StreamEventType = (typeof EVENT_TYPES)[number]
@@ -59,16 +61,22 @@ export interface Stream {
  * next waiting tab. A request still waiting is withdrawn, and a grant that
  * arrives after close() returns at once without opening a stream.
  *
- * The EventSource reconnects by itself after a network error. When the browser
- * gives up on it (an HTTP error status or a wrong content type) it is not
- * reopened and the lock is kept, as sse_client.js does; the caller then sees
- * no further events.
+ * The EventSource reconnects by itself after a network error (readyState
+ * CONNECTING), and is then left alone. The browser gives up on it for good
+ * (readyState CLOSED) when the server answers with an HTTP error status or a
+ * wrong content type, for instance in the seconds around a restart. Here this
+ * client does more than sse_client.js, which keeps a dead stream: the holder
+ * discards the closed source and opens a new one after POLL_INTERVAL_MS, and
+ * again every POLL_INTERVAL_MS until one opens. It keeps the lock throughout,
+ * so no second stream appears. The new source's `hello` reaches the other tabs
+ * on the channel. close() cancels a pending reopen.
  */
 export function openStream(onEvent: (type: StreamEventType) => void): Stream {
   if (!streamSupported()) return { mode: 'polling', close() {} }
 
   let closed = false
   let source: EventSource | null = null
+  let reopen: ReturnType<typeof setTimeout> | undefined
   let release: (() => void) | null = null
   const abort = new AbortController()
   const channel = new BroadcastChannel(STREAM_NAME)
@@ -76,18 +84,29 @@ export function openStream(onEvent: (type: StreamEventType) => void): Stream {
     if (!closed && isStreamEventType(e.data)) onEvent(e.data)
   }
 
+  const connect = () => {
+    reopen = undefined
+    if (closed) return
+    const opened = new EventSource(STREAM_URL)
+    source = opened
+    for (const type of EVENT_TYPES) {
+      opened.addEventListener(type, () => {
+        if (closed) return
+        onEvent(type)              // a channel does not deliver to its sender
+        channel.postMessage(type)
+      })
+    }
+    opened.addEventListener('error', () => {
+      if (closed || opened !== source || opened.readyState !== EventSource.CLOSED) return
+      source = null                // already closed by the browser
+      reopen = setTimeout(connect, POLL_INTERVAL_MS)
+    })
+  }
+
   navigator.locks
     .request(STREAM_NAME, { signal: abort.signal }, () => {
       if (closed) return undefined
-      const opened = new EventSource(STREAM_URL)
-      source = opened
-      for (const type of EVENT_TYPES) {
-        opened.addEventListener(type, () => {
-          if (closed) return
-          onEvent(type)              // a channel does not deliver to its sender
-          channel.postMessage(type)
-        })
-      }
+      connect()
       return new Promise<void>((resolve) => {
         release = resolve
       })
@@ -102,6 +121,7 @@ export function openStream(onEvent: (type: StreamEventType) => void): Stream {
       if (closed) return
       closed = true
       abort.abort()
+      clearTimeout(reopen)
       source?.close()
       release?.()
       channel.close()

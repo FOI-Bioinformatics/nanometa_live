@@ -15,15 +15,18 @@
 // so the same silence rule applies to it. When the holder closes, the next tab
 // in the lock queue opens the stream and its first event is `hello`, which
 // refetches everything in every tab; a gap longer than the limit shows as
-// lost until that `hello` arrives.
+// lost until that `hello` arrives. The same holds when the holder reopens a
+// stream that ended for good (events.ts).
 
 import { useQueryClient } from '@tanstack/react-query'
 import { createContext, createElement, useContext, useEffect, useState, type ReactNode } from 'react'
 
-import { INVALIDATES, openStream, streamSupported, type StreamEventType } from './events'
+import { INVALIDATES, openStream, POLL_INTERVAL_MS, streamSupported, type StreamEventType } from './events'
 
 export const HEARTBEAT_TIMEOUT_MS = 35_000
-export const POLL_INTERVAL_MS = 10_000
+// Defined in events.ts, which reopens a closed stream after it and cannot
+// import this module (this module imports it).
+export { POLL_INTERVAL_MS }
 
 export type Connection = 'live' | 'lost' | 'polling'
 

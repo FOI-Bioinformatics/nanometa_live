@@ -239,15 +239,29 @@ describe('ConnectionProvider', () => {
     expect(second.invalidate.mock.calls).toEqual([ALL])
   })
 
-  it('opens no second stream when its stream ends for good, and reports lost', async () => {
-    const tab = mountTab()
+  it('returns to live and refetches everything once when a reopened source delivers hello', async () => {
+    const holder = mountTab()
+    const listener = mountTab()
     await advance(0)
-    const source = FakeEventSource.instances[0]
-    await emit(source, 'hello')
-    act(() => source.fail(true))
-    await advance(HEARTBEAT_TIMEOUT_MS)
-    expect(tab.state()).toBe('lost')
-    expect(FakeEventSource.instances).toHaveLength(1)
-    expect(fakes.locks.isHeld(STREAM_NAME)).toBe(true)
+    const first = FakeEventSource.instances[0]
+    await emit(first, 'hello')
+    act(() => first.fail(true))
+    await advance(HEARTBEAT_TIMEOUT_MS)               // 35 s: reopened at 10, 20 and 30 s
+    expect(holder.state()).toBe('lost')
+    expect(listener.state()).toBe('lost')
+    for (const s of FakeEventSource.instances.slice(1, -1)) act(() => s.fail(true))
+    expect(FakeEventSource.open()).toHaveLength(1)
+
+    holder.invalidate.mockClear()
+    listener.invalidate.mockClear()
+    await advance(POLL_INTERVAL_MS)
+    const reopened = FakeEventSource.open()[0]
+    expect(reopened).not.toBe(first)
+    await emit(reopened, 'hello')
+    for (const tab of [holder, listener]) {
+      expect(tab.state()).toBe('live')
+      expect(tab.invalidate.mock.calls).toEqual([ALL])
+    }
+    expect(FakeEventSource.open()).toHaveLength(1)
   })
 })
