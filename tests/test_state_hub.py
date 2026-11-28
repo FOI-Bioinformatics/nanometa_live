@@ -1040,3 +1040,63 @@ class TestConfigChanged:
                           side_effect=WatchlistManager.watchlist_signature) as sig:
             assert hub.tick() == []
         assert (fresh.call_count, parse.call_count, sig.call_count) == (1, 0, 1)
+
+
+class TestDataChangedAt:
+    """The hub records the wall time at which the freshness epoch last
+    moved (``HubSnapshot.data_changed_at``): set in the tick that observes
+    the change, never on a quiet tick, with no file access of its own."""
+
+    def _hub(self, tmp_path):
+        from nanometa_live.api.hub import StateHub
+        from nanometa_live.api.session import ActiveSession
+        from tests.organism_trees import write_results_tree
+        results = write_results_tree(tmp_path, ["barcode01"], 20, 4, 2)
+        wall = iter(1_000.0 + i for i in range(1_000))
+        backend = Backend()
+        session = ActiveSession(backend, {"main_dir": str(results)})
+        hub = StateHub(backend, session, wall_clock=lambda: next(wall))
+        return hub, results
+
+    def test_it_moves_exactly_when_the_epoch_moves(self, tmp_path):
+        hub, results = self._hub(tmp_path)
+        hub.tick()
+        first = hub.snapshot()
+        assert first.epoch == 1 and first.data_changed_at is not None
+        for _ in range(3):
+            assert hub.tick() == []
+            snap = hub.snapshot()
+            assert (snap.epoch, snap.data_changed_at) == (
+                1, first.data_changed_at)
+        report = results / "kraken2" / "barcode01.kraken2.report.txt"
+        later = time.time() - 10
+        os.utime(report, (later, later))
+        hub.tick()
+        moved = hub.snapshot()
+        assert moved.epoch == 2
+        assert moved.data_changed_at > first.data_changed_at
+        assert hub.tick() == []
+        assert hub.snapshot().data_changed_at == moved.data_changed_at
+
+    def test_a_quiet_tick_reads_no_file_for_it(self, tmp_path):
+        from nanometa_live.api import hub as hub_mod
+        from nanometa_live.viewmodels import verdict
+        hub, _ = self._hub(tmp_path)
+        hub.tick()
+        before = hub.snapshot().data_changed_at
+        with patch.object(hub_mod, "check_data_freshness",
+                          wraps=hub_mod.check_data_freshness) as fresh, \
+             patch.object(verdict, "load_kraken_data") as load:
+            assert hub.tick() == []
+        assert fresh.call_count == 1
+        load.assert_not_called()
+        assert hub.snapshot().data_changed_at == before
+
+    def test_the_default_wall_clock_is_epoch_seconds(self, tmp_path):
+        from nanometa_live.api.hub import StateHub
+        from nanometa_live.api.session import ActiveSession
+        backend = Backend()
+        hub = StateHub(backend, ActiveSession(backend, {"main_dir": str(tmp_path)}))
+        start = time.time()
+        hub.tick()
+        assert start <= hub.snapshot().data_changed_at <= time.time()

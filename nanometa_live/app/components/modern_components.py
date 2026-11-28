@@ -565,8 +565,10 @@ def QualityScoreBadge(
     """
     # The levels and words are the view model's (one definition, shared
     # with the Dashboard's Sample Quality card). Imported here, not at the
-    # top: the view model imports the dashboard helpers, which import this
-    # module.
+    # top, because a module-level import closes the cycle
+    # modern_components -> viewmodels.dashboard -> app.tabs.dashboard_helpers
+    # -> modern_components (ImportError: LastUpdatedBadge from a partially
+    # initialised module).
     from nanometa_live.viewmodels.dashboard import (
         QUALITY_LEVEL_LABELS, mean_q_level)
     level = mean_q_level(q_score)

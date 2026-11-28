@@ -26,7 +26,6 @@ from nanometa_live.app.tabs import dashboard_helpers
 from nanometa_live.app.tabs import dashboard_tab as dash_mod
 from nanometa_live.app.tabs.dashboard_tab import register_dashboard_callbacks
 from nanometa_live.app.utils.first_batch import first_batch_seen
-from nanometa_live.core.utils.loader_utils import RESULTS_WATCHED_SUBDIRS
 from nanometa_live.viewmodels import dashboard as dv
 from nanometa_live.viewmodels.samples import SampleInfo, build_sample_views
 from tests.dash_test_utils import get_callback_fn, make_callback_app
@@ -532,18 +531,51 @@ def test_waiting_cut_off_is_ten_minutes():
 # The data's age
 # --------------------------------------------------------------------------- #
 
-def test_data_changed_at_is_the_newest_watched_file(tmp_path):
-    results = write_tree(tmp_path, ["barcode01", "barcode02"], qc="seqkit")
-    newest = max(os.stat(os.path.join(d, f)).st_mtime
-                 for sub in RESULTS_WATCHED_SUBDIRS
-                 for d, _dirs, files in os.walk(results / sub) for f in files)
-    assert _view(results, "All Samples").data_changed_at == newest
-    later = time.time() - 5
-    os.utime(results / "seqkit" / "barcode02.tsv", (later, later))
-    assert _view(results, "All Samples").data_changed_at == later
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    assert _view(empty, "All Samples").data_changed_at is None
+def test_data_changed_at_is_the_callers(tmp_path):
+    """The caller dates the data (the hub's ``data_changed_at``, Dash's
+    fingerprint Store); the view carries it and reads no file for it."""
+    results = write_tree(tmp_path, ["barcode01"], qc="seqkit")
+    assert _view(results, "All Samples").data_changed_at is None
+    view = _view(results, "barcode01", data_changed_at=1_700_000_000.5)
+    assert view.data_changed_at == 1_700_000_000.5
+    # Without data there is nothing to date.
+    view = dv.gather_dashboard(config={}, sample="All Samples",
+                               main_dir=str(tmp_path / "missing"),
+                               running=False, run_started_at=None,
+                               data_changed_at=1_700_000_000.5)
+    assert view.data_changed_at is None
+
+
+def test_the_view_walks_no_watched_folder(tmp_path, monkeypatch):
+    """A watched folder the view does not load from (``taxpasta/``) is
+    never listed or stat'ed: dating the data used to walk every watched
+    folder per request (61 ms on a 96 x 60 real-time tree)."""
+    results = write_tree(tmp_path, ["barcode01"])
+    extra = results / "taxpasta"
+    extra.mkdir()
+    for i in range(20):
+        (extra / f"t{i}.tsv").write_text("x")
+    backdate(results)
+    touched = []
+    real_stat, real_scandir, real_walk = os.stat, os.scandir, os.walk
+
+    def stat(path, *a, **k):
+        touched.append(str(path))
+        return real_stat(path, *a, **k)
+
+    def scandir(path=".", *a, **k):
+        touched.append(str(path))
+        return real_scandir(path, *a, **k)
+
+    def walk(top, *a, **k):
+        touched.append(str(top))
+        return real_walk(top, *a, **k)
+    monkeypatch.setattr(os, "stat", stat)
+    monkeypatch.setattr(os, "scandir", scandir)
+    monkeypatch.setattr(os, "walk", walk)
+    view = _view(results, "All Samples", data_changed_at=5.0)
+    assert view.state == "ok"
+    assert not [p for p in touched if "taxpasta" in p]
 
 
 # --------------------------------------------------------------------------- #

@@ -98,6 +98,8 @@ class _TickResults:
     dir_exists: bool
     dir_seen: bool
     epoch: int
+    #: Wall time (epoch seconds) at which ``epoch`` last moved, or None.
+    data_changed_at: Optional[float]
 
 
 @dataclass(frozen=True)
@@ -113,6 +115,11 @@ class HubSnapshot:
     samples: List[SampleView]
     alerts: AlertPanel
     readiness: ReadinessSnapshot
+    #: Wall time (epoch seconds) of the tick that last saw the freshness
+    #: epoch move: a new fingerprint of the results or a new results
+    #: directory. None before the first tick. The Dashboard dates its data
+    #: by it; no file is read for it.
+    data_changed_at: Optional[float]
 
 
 class Subscription:
@@ -189,13 +196,15 @@ class StateHub:
     QUEUE_MAX = 256
 
     def __init__(self, backend_manager, session, *, readiness=None,
-                 clock=time.monotonic):
+                 clock=time.monotonic, wall_clock=time.time):
         self._backend = backend_manager
         self._session = session
         # The ReadinessService whose latest result the hub holds, or None
         # (readiness then reads as not checked).
         self._readiness_service = readiness
         self._clock = clock
+        # Dates the data (data_changed_at); ``clock`` paces the ticks.
+        self._wall_clock = wall_clock
 
         # Serialises tick(); snapshot() and subscribe() never wait on it
         # except for the first tick.
@@ -219,6 +228,7 @@ class StateHub:
         self._dir_exists = False
         self._dir_seen = False
         self._epoch = 0
+        self._data_changed_at: Optional[float] = None
 
         self._samples: Optional[List[SampleView]] = None
         self._samples_key: Optional[Tuple[Any, ...]] = None
@@ -293,6 +303,7 @@ class StateHub:
             self._dir_exists = results.dir_exists
             self._dir_seen = results.dir_seen
             self._epoch = results.epoch
+            self._data_changed_at = results.data_changed_at
             self._samples = samples
             self._samples_key = samples_key
             self._samples_dir = samples_dir
@@ -374,6 +385,7 @@ class StateHub:
         dir_exists = self._dir_exists
         dir_seen = self._dir_seen
         epoch = self._epoch
+        changed_at = self._data_changed_at
         try:
             new_dir = self._session.results_dir(status) or ""
             new_fp = check_data_freshness(new_dir) if new_dir else ""
@@ -384,6 +396,7 @@ class StateHub:
             dir_exists = new_exists
             if (new_dir, new_fp) != (results_dir, fingerprint):
                 epoch += 1
+                changed_at = self._wall_clock()
                 pending.append(("results.changed",
                                 {"epoch": epoch, "results_dir": new_dir}))
             results_dir, fingerprint = new_dir, new_fp
@@ -391,7 +404,7 @@ class StateHub:
             logger.exception("State hub: fingerprinting the results failed")
         return _TickResults(results_dir=results_dir, fingerprint=fingerprint,
                             dir_exists=dir_exists, dir_seen=dir_seen,
-                            epoch=epoch)
+                            epoch=epoch, data_changed_at=changed_at)
 
     def _observe_config(self, inputs: _TickInputs, results: _TickResults,
                         pending: List[Tuple[str, dict]]
@@ -669,6 +682,7 @@ class StateHub:
                 samples=list(self._samples or []),
                 alerts=self._alerts,
                 readiness=self._readiness,
+                data_changed_at=self._data_changed_at,
             )
 
     def last_tick_age(self) -> float:

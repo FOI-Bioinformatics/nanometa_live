@@ -44,7 +44,6 @@ from nanometa_live.core.taxonomy.ranks import count_organisms_found
 from nanometa_live.core.utils.classification_loaders import (
     load_kraken_data, sample_has_report_file,
 )
-from nanometa_live.core.utils.loader_utils import RESULTS_WATCHED_SUBDIRS
 from nanometa_live.core.utils.qc_loaders import get_qc_stats, load_nanoplot_stats
 from nanometa_live.viewmodels.organisms import (
     ALL_SAMPLES, NO_OUTPUT_MESSAGE, NOT_MEASURED_MESSAGE,
@@ -83,7 +82,8 @@ class QualityCard:
     """The Sample Quality card: the results folder's mean read quality.
 
     ``level`` is ``excellent``, ``good``, ``fair`` or ``poor`` when a mean Q
-    was measured; ``pending`` when none was found, ``no_reads`` when the QC
+    was measured (``mean_q`` None means not measured); ``pending`` when none
+    was found, ``no_reads`` when the QC
     statistics count no reads, ``error`` when the load raised. ``label`` is
     the word Dash shows ("--" without a level); ``mean_q_text`` is "Q17.3",
     or "" without a value.
@@ -101,10 +101,12 @@ class DashboardView:
     ``state`` is ``ok``, ``no_results`` (no results folder), ``no_output``
     (the sample produced nothing), ``not_measured`` (no report could be read
     yet) or ``error`` (the load raised), as in ``OrganismsView``. The two
-    counts are None in every state but ``ok``. ``quality``, ``waiting`` and
-    ``data_changed_at`` describe the results folder and do not depend on
-    the sample. ``data_changed_at`` is the newest modification time (epoch
-    seconds) of a file in the folders whose change Dash watches, or None.
+    counts are None in every state but ``ok``: None means not measured,
+    never zero. ``quality``, ``waiting`` and ``data_changed_at`` describe the
+    results folder and do not depend on the sample. ``data_changed_at`` is
+    the caller's time (epoch seconds) of the last change of the results
+    (the hub's ``HubSnapshot.data_changed_at``; Dash's fingerprint Store),
+    None when the caller has none or there is no results folder.
     """
     sample: str
     state: str
@@ -124,9 +126,11 @@ class SampleTableRow:
     ``status`` is ``processing``, ``no_reads``, ``complete``,
     ``needs_review``, ``issue`` or ``error``; ``grade`` (the "Sample Quality"
     column, from the unclassified share) ``pending``, ``no_reads``, ``good``,
-    ``fair``, ``poor`` or ``error``. ``reads`` and ``species`` are None when
-    the sample was not measured (status ``processing`` or ``error``);
-    ``bases``, ``n50`` and ``match_rate`` are None where the text is "--".
+    ``fair``, ``poor`` or ``error``. None means not measured, never zero:
+    ``reads`` and ``species`` are None when the sample was not measured
+    (status ``processing`` or ``error``); ``bases``, ``n50`` and
+    ``match_rate`` are None where the text is "--" (no QC figure, or no
+    classified share).
     """
     sample: str
     display_name: str
@@ -200,21 +204,6 @@ def waiting_sentence(*, running: bool, run_started_at: Optional[float],
     return WAITING_SENTENCE
 
 
-def _data_changed_at(main_dir: str) -> Optional[float]:
-    """The newest modification time of a file under the watched folders."""
-    newest = None
-    for sub in RESULTS_WATCHED_SUBDIRS:
-        for root, _dirs, files in os.walk(os.path.join(main_dir, sub)):
-            for name in files:
-                try:
-                    mtime = os.stat(os.path.join(root, name)).st_mtime
-                except OSError:
-                    continue
-                if newest is None or mtime > newest:
-                    newest = mtime
-    return newest
-
-
 def _sample_label(sample: Optional[str]) -> str:
     return ALL_SAMPLES if sample is None or sample == ALL_SAMPLES else str(sample)
 
@@ -232,14 +221,17 @@ def _state_of_empty(main_dir: str, label: str,
 def gather_dashboard(*, config: Optional[Mapping[str, Any]],
                      sample: Optional[str], main_dir: Optional[str],
                      running: bool, run_started_at: Optional[float],
-                     has_output: bool = True) -> DashboardView:
+                     has_output: bool = True,
+                     data_changed_at: Optional[float] = None) -> DashboardView:
     """Load the report of ``sample`` (None or "All Samples": the aggregate)
     and build the view. Never raises: a failed load is the ``error`` state.
 
     ``main_dir`` is the caller's resolved results folder (empty: there is
     none); only None makes this resolve one from ``config``. ``running`` and
     ``run_started_at`` (epoch seconds) describe the run, ``has_output`` the
-    sample, as the caller's lists hold them. No cache of its own.
+    sample, as the caller's lists hold them; ``data_changed_at`` is the
+    caller's time of the last change of the results, carried as it is (no
+    file is read for it). No cache of its own.
     """
     label = _sample_label(sample)
     if main_dir is None:
@@ -256,7 +248,7 @@ def gather_dashboard(*, config: Optional[Mapping[str, Any]],
             organisms_found=None, quality=_no_level("pending"),
             data_changed_at=None, **common)
     common.update(quality=gather_quality(main_dir),
-                  data_changed_at=_data_changed_at(main_dir))
+                  data_changed_at=data_changed_at)
     try:
         frame = load_kraken_data(main_dir, label)
         if frame.empty:
