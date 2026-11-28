@@ -526,8 +526,10 @@ A client follows this contract:
 The state hub behind the stream ticks every 10 s when no run is active.
 During a run it ticks every 1 s (2 s until 2026-11-28), or less often when
 its own work is expensive (20 times the duration of its last tick, at most
-10 s): 1.0 s at 2 samples, about 1.9 s at 24 and about 7 s at 96 samples on
-the machine it was measured on. It ticks immediately when a start or stop begins or ends, when
+10 s): 1.0 s at 2 samples; when one barcode's report arrives, about 1.3 s at
+24 samples and about 5.3 s at 96; when every file of the tree changes at
+once, about 1.9 s at 24 and about 7 s at 96 (measured on one machine,
+2026-11-28). It ticks immediately when a start or stop begins or ends, when
 the dashboard's configuration changes and when the readiness result
 changes.
 

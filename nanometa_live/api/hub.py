@@ -167,7 +167,16 @@ class StateHub:
 
     @classmethod
     def next_interval(cls, running: bool, last_tick_s: float) -> float:
-        """Seconds to wait before the next tick."""
+        """Seconds to wait before the next tick.
+
+        What a tick costs depends on what moved. Measured 2026-11-28 on one
+        machine: with every file of the tree re-dated (every sample read
+        again) 11, 94 and 346 ms at 2, 24 and 96 samples; when one barcode's
+        report arrives 67.2 and 263.4 ms at 24 and 96 samples (129 watched
+        hits, after 2c1bc29). With the 1 s floor of that day the intervals
+        are 1.0, 1.9 and 6.9 s for the first and 1.34 and 5.27 s for the
+        second.
+        """
         if not running:
             return cls.IDLE_TICK_S
         return min(cls.IDLE_TICK_S,

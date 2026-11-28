@@ -1037,8 +1037,10 @@ decision, without re-deciding it: C's report judged the stop rule on the
 refresh / (20 x tick); with the one-sample tick that ratio is about 12% at 24
 samples and about 11% at 96 by the arithmetic above. No per-tab bound is
 written anywhere. Whether that share is acceptable is the project owner's
-decision; the floor change is one commit (`0e0f6d4`), which can be reverted
-alone, and the Dash fixes of the three fix rounds stand without it.
+decision; the floor change is one commit (`0e0f6d4`), which reverts cleanly
+for code and tests but not for the documentation (corrected 2026-11-28: see
+"Reverting the floor" for the four steps), and the Dash fixes of the three
+fix rounds stand without it.
 
 Browser tests under the 1 s floor (follow-up C report, section 3; the three
 latency tests of Task 13, ten processes, about 09:48; 1-minute load average
@@ -1163,6 +1165,52 @@ appears. Follow-up B's brief kept the loader caches out of scope.
 Nothing at 24 or 96 samples was measured in a live run or in a browser;
 those lines are computed from hub tick costs on generated trees.
 
+### Reverting the floor
+
+Correction, 2026-11-28 (final review of the branch): this note said the
+floor commit `0e0f6d4` can be reverted alone. That holds for the code and
+the tests only. `git revert 0e0f6d4` applies without a conflict, but it also
+undoes the `hub_cadence.py` share fix that sits in the same commit and it
+leaves the documentation stating a 1 s floor; `git revert 981b811` (the
+floor's documentation commit) conflicts in CLAUDE.md, because later commits
+rewrote the same bullet. Returning to the 2 s floor takes four steps:
+
+1. `git revert --no-edit 0e0f6d4`. It restores `StateHub.ACTIVE_TICK_S =
+   2.0` and its comment, the 2 s cases of
+   `tests/test_state_hub.py::TestTickIntervalFollowsCost`, the e2e
+   docstrings, and the old `render()` of `scripts/perf/hub_cadence.py`.
+2. Keep the share fix: `git show 0e0f6d4 -- scripts/perf/hub_cadence.py |
+   git apply`, then commit. The script is then identical to the branch
+   head's (its hub column divides the quiet tick by the interval the hub
+   uses, `StateHub.next_interval`, rather than by the floor).
+3. Edit by hand, in CLAUDE.md's hub bullet ("A quiet hub tick is one
+   `check_data_freshness` call ..."): "every 1 s (`ACTIVE_TICK_S`) or 20
+   times the cost of its last tick" (to 2 s); "so the floor was lowered to
+   1 s on 2026-11-28 (...)" (add that it was returned to 2 s, when and why);
+   and drop "Returning to the 2 s floor is not one revert: see the recipe
+   ...". In `docs/api-reference.md`, the paragraph "The state hub behind the
+   stream ticks every 10 s ...": "During a run it ticks every 1 s (2 s
+   until 2026-11-28)" and its interval figures (at a 2 s floor: 2.0 s at
+   2 samples; 2.0 s at 24 and about 5.3 s at 96 when one barcode's report
+   arrives; 2.0 s at 24 and about 7 s at 96 when every file changes). The
+   other passages that name the 1 s floor are dated measurements or
+   conditionals ("With the floor at 1 s ...", "Browser latency with the
+   1 s floor", the dated docstring of `StateHub.next_interval`) and stay
+   true; this note and the decisions note are dated records.
+4. Nothing else. The Dash fixes (`615048a`, `dc7cd35`, `6f9f051`,
+   `fd03991`, `3edf450`, `f622a0b`) do not depend on the floor: they
+   remove drops that also occurred at 2 s (a second tab, a merged
+   watchlist toggle) and stay.
+
+Verified in a scratch clone (`git clone -q --no-hardlinks`, branch head
+carrying this section) with steps 1 and 2: no conflict;
+`pytest tests/test_state_hub.py tests/test_debounce_keeps_tab_news.py`
+passed and `python -m scripts.perf.hub_cadence --help` ran (the figures are
+in `followup-final-fix-report.md`). A cleaner route that makes step 2
+unnecessary would need the share fix out of `0e0f6d4`, which only a history
+rewrite gives; a later commit cannot stop the revert from reversing that
+hunk.
+
 ### What remains open after the follow-up
 
 The ledger's deferred findings of the follow-up, grouped (each is listed in
@@ -1191,7 +1239,8 @@ the companion file):
   bound would catch a return to a 2 s floor (only
   `tests/test_state_hub.py::TestTickIntervalFollowsCost::test_the_floor_is_one_second`
   guards it); the `hub_cadence.py` share fix sits in the code commit, so
-  reverting the floor reverts it too; the share script is outside the
+  reverting the floor reverts it too (step 2 of "Reverting the floor" keeps
+  it); the share script is outside the
   repository; the fence against bare `should_skip_update` calls misses
   aliased imports, `CallbackThrottler` and memos of other shapes; the tests'
   clock fixture patches `time.time` for the whole process; with two tabs on
@@ -1228,7 +1277,8 @@ Open decision for the project owner: whether the per-tab CPU share at the
 1 s floor when one barcode's report arrives (computed about 12% at 24
 samples and about 11% at 96, against the 8.7% and 8.5% first reported; see
 "Per-tab share when one barcode's report arrives" under "Measurements") is
-acceptable, or whether `0e0f6d4` is reverted.
+acceptable, or whether the floor is returned to 2 s (the steps are in
+"Reverting the floor"; `0e0f6d4` does not revert alone).
 
 Owed from the first part of this note and still owed: the first GitHub run
 of the CI jobs; the targets re-measured on a field laptop; the air-gapped

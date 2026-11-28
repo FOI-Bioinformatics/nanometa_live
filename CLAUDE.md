@@ -767,7 +767,9 @@ interface never freezes, and the operator always sees progress. The guards:
   batches, 129 watched hits, one sample changed per tick, 15 ticks over
   three processes, median): 86.5 -> 67.2 ms at 24 samples, 350.8 -> 263.4 ms
   at 96 (next tick 7.0 -> 5.3 s). A tick on which every sample's files
-  moved costs about 0.05 ms more per sample (the `equals` check). The rest
+  moved costs about 0.12 to 0.16 ms more per sample (+2.9 ms at 24 samples
+  and +15.6 ms at 96 on the all-changed step, follow-up B review; the
+  `equals` check alone measured 0.07 ms). The rest
   of the 96-sample tick is loader filesystem work (per-sample fingerprints,
   report discovery, the freshness walk). Pinned in
   `tests/test_sample_organisms_cache.py` (oracle equivalence, derivation
@@ -910,7 +912,11 @@ realtime run plus failure drills:
   copy before mutating); every module-level cache must be wired into
   BOTH `clear_all_loader_caches` and `instrument.reset_caches` --
   `tests/test_cache_inventory.py` greps for unwired cache-shaped
-  assignments and is the fence.
+  assignments and is the fence. The per-sample organism-row cache
+  (`organisms_memo._sample_lists`) is outside the frame byte budget: about
+  0.92 MB per 3,100-taxon sample, about 88 MB at 96 samples (follow-up B
+  review's probe), bounded by its entry count and by the lifetime of the
+  frames it was derived from, not by bytes.
 - **A saturated fingerprint degrades, never freezes.** Past
   `_MAX_FINGERPRINT_FILES` the stat pass stops but the TTL time-bucket
   is folded into the fingerprint, so both cache layers re-validate
@@ -1623,14 +1629,24 @@ ACTIVE after a run ended under the idle cadence). Five rules:
   serves every tab; per-tab memory is a `dcc.Store` or a component property.
 - The render memo behind `interval_tick_is_redundant` (`_render_fp`) IS one
   value per callback for the whole process, and stays so. It is safe only
-  because the gate lets an invocation through whenever the tab's own
-  `results-fingerprint` Store is among the triggers (and, for the banner and
-  the status cache, its `run-state` Store). Without that, a second tab kept
-  its previous verdict for up to the memo's 120 s when the results changed
-  and no run was active: the first tab had marked the new fingerprint, and
-  the second tab's invocation looked like a redundant tick (review of
-  2026-11-27). A new Input that carries per-tab news needs the same
-  pass-through.
+  because an invocation is an idle tick only when the interval is its only
+  trigger: both `interval_tick_is_redundant` and the per-tab Store variant
+  `interval_tick_is_redundant_store` decide with `fired_by_interval_only`
+  (exact id `update-interval`). Any other Input among the triggers (the
+  tab's `results-fingerprint` or `run-state` Store, a watchlist toggle, a
+  sample, setting or tab change) is news for that tab and renders, so a new
+  Input needs nothing extra. Deciding from `ctx.triggered_id` let only the
+  fingerprint through: a second tab kept its previous verdict for up to the
+  memo's 120 s (review of 2026-11-27), and a watchlist toggle that came with
+  an interval tick, the interval named first, left the alert panel, and the
+  banner with no run active, on the previous watchlist for 120 s (final
+  review, 2026-11-28). The callers' own `triggered_by(ctx, "run-state")`
+  checks are implied by this and kept. Pinned in
+  `tests/test_debounce_keeps_tab_news.py::TestAnIdleTickIsOneFiredByTheIntervalAlone`
+  (every caller's non-interval Input, both gates); idle ticks stay skipped
+  without a load (`TestAnIntervalTickWithNothingNewIsStillSkipped`,
+  `tests/test_banner_run_state_findings.py`, `tests/test_render_memo_ttl.py`,
+  `tests/test_validation_store_selfheal.py`).
 - The gates test `triggered_by(ctx, "run-state")` (`app/utils/debounce.py`),
   which looks at every trigger. `ctx.triggered_id` names one, and when the
   interval tick and the Store it caused fire a callback together that one can
@@ -2585,7 +2601,9 @@ the event `readiness.changed`. The API changes only by addition within v1.
   2026-11-27. With the floor at 1 s a fresh report reaches each Dash tab
   as two refreshes (settling, settled); the per-tab shares above count one
   refresh per hub change, which is the bound. Do not replace it with a
-  fixed short interval. It also ticks at once when woken: `StateHub.wake()` is called when a
+  fixed short interval. Returning to the 2 s floor is not one revert: see
+  the recipe in `docs/audit/react-shell-dashboard-phase2-2026-11-27.md`
+  ("Reverting the floor"). It also ticks at once when woken: `StateHub.wake()` is called when a
   backend start or stop begins and ends (`BackendManager.on_transition`) and
   when the session's configuration version moves (`ActiveSession.on_change`)
   or the readiness result changes (`ReadinessService.on_change`), all set by
