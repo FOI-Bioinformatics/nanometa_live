@@ -737,6 +737,7 @@ export interface components {
             header: components["schemas"]["HeaderStatusView"];
             run: components["schemas"]["RunStateView"];
             status: components["schemas"]["RunStatus"];
+            throughput: components["schemas"]["ThroughputViewModel"];
         };
         /** SampleView */
         SampleView: {
@@ -764,6 +765,33 @@ export interface components {
             samples: components["schemas"]["SampleView"][];
             /** Server Time */
             server_time: number;
+        };
+        /**
+         * ThroughputViewModel
+         * @description The header throughput tile. Rates are per minute over the buffer's
+         *     window, whatever the hub's tick spacing; each is sent as a number and
+         *     as its text.
+         */
+        ThroughputViewModel: {
+            /** Files Per Min */
+            files_per_min: number | null;
+            /** Files Text */
+            files_text: string;
+            /** Last Data Age S */
+            last_data_age_s: number | null;
+            /** Last Data Text */
+            last_data_text: string | null;
+            /** Reads Per Min */
+            reads_per_min: number | null;
+            /** Reads Text */
+            reads_text: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "idle" | "normal" | "stalled";
+            /** Text */
+            text: string;
         };
         /**
          * ValidationBadgeView

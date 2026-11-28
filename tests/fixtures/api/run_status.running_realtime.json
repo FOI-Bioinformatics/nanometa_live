@@ -22,5 +22,15 @@
     "start_time": "2026-11-27T09:00:00",
     "stop_reason": null,
     "stopped_run": false
+  },
+  "throughput": {
+    "files_per_min": null,
+    "files_text": "--- files/min",
+    "last_data_age_s": null,
+    "last_data_text": null,
+    "reads_per_min": null,
+    "reads_text": "--- reads/min",
+    "state": "idle",
+    "text": "--- reads/min --- files/min"
   }
 }

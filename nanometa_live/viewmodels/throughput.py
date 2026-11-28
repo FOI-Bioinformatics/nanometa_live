@@ -1,0 +1,116 @@
+"""Throughput tile view model.
+
+The header tile shows reads and files per minute and whether the run has
+stalled. Dash used to keep the rolling buffer in a browser Store, one per
+tab; the state hub now keeps one per process and advances it once per tick
+from values the tick already holds (the backend status and the verdict's
+count of sequences analysed). Advancing it is arithmetic: no file is read.
+
+Rates are per minute over the buffer's window, which spans the last
+``BUFFER_LIMIT`` ticks. The hub's tick spacing varies (2 to 10 s while a
+run is active, 10 s when idle), so the window is shorter or longer in
+seconds, but the same progress gives the same rate whatever the spacing.
+The stall limit is ``STALL_THRESHOLD_S`` of ``app.utils.throughput``, the
+one definition; the words are those of the Dash tile.
+"""
+from dataclasses import dataclass
+from typing import Any, Dict, Mapping, Optional
+
+from nanometa_live.app.utils.throughput import (
+    advance_throughput, compute_rates, format_age_seconds,
+    last_nonzero_delta_ts)
+
+IDLE = "idle"
+NORMAL = "normal"
+STALLED = "stalled"
+
+_IDLE_READS = "--- reads/min"
+_IDLE_FILES = "--- files/min"
+
+
+@dataclass(frozen=True)
+class ThroughputView:
+    """What the tile shows. A rate is sent as a number and as its text."""
+    state: str  # idle | normal | stalled
+    #: The whole tile's words, as Dash renders them.
+    text: str
+    reads_per_min: Optional[float]
+    reads_text: str
+    files_per_min: Optional[float]
+    #: Empty when the state shows no files rate (stalled).
+    files_text: str
+    #: Seconds since reads last advanced; set when stalled.
+    last_data_age_s: Optional[float]
+    last_data_text: Optional[str]
+
+
+IDLE_VIEW = ThroughputView(
+    state=IDLE, text=f"{_IDLE_READS} {_IDLE_FILES}", reads_per_min=None,
+    reads_text=_IDLE_READS, files_per_min=None, files_text=_IDLE_FILES,
+    last_data_age_s=None, last_data_text=None)
+
+
+def _int(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+class ThroughputBuffer:
+    """The rolling buffer of one process, keyed to a results directory."""
+
+    def __init__(self) -> None:
+        self._state: Dict[str, Any] = {}
+        self._dir: Optional[str] = None
+        self._tile_state = IDLE
+        self._now = 0.0
+
+    def advance(self, status: Mapping[str, Any], now: float,
+                results_dir: str, *, total_reads: Optional[int]) -> None:
+        """Add one tick. ``total_reads`` None (not determined) keeps the
+        last total rather than reading as a drop to zero."""
+        if self._dir is not None and results_dir != self._dir:
+            # A buffer carried across a directory switch would take its
+            # first delta between two runs' totals (audit C9).
+            self._state = {}
+        self._dir = results_dir
+        if total_reads is None:
+            ticks = self._state.get("ticks") or []
+            total_reads = ticks[-1]["reads"] if ticks else 0
+        self._state, self._tile_state = advance_throughput(
+            self._state, now, _int(total_reads),
+            _int((status or {}).get("files_processed")),
+            bool((status or {}).get("running")))
+        self._now = now
+
+    def view(self, now: Optional[float] = None) -> ThroughputView:
+        """The tile for the buffer as last advanced, aged to ``now``."""
+        now = self._now if now is None else now
+        ticks = self._state.get("ticks") or []
+        rpm, fpm = compute_rates(ticks)
+        state = self._tile_state
+        if state == IDLE:
+            return IDLE_VIEW
+        if state == STALLED:
+            last = self._state.get("last_progress")
+            if last is None:
+                last = last_nonzero_delta_ts(ticks)
+            if last is None:
+                last = self._state.get("watch_since")
+            age = (now - last) if last else (
+                now - float(ticks[0]["ts"]) if ticks else 0.0)
+            age_text = format_age_seconds(age)
+            reads_text = "0 reads/min"
+            return ThroughputView(
+                state=STALLED,
+                text=f"Throughput stalled {reads_text} last data {age_text}",
+                reads_per_min=rpm, reads_text=reads_text, files_per_min=fpm,
+                files_text="", last_data_age_s=max(0.0, float(age)),
+                last_data_text=age_text)
+        reads_text = f"{int(round(rpm or 0)):,} reads/min"
+        files_text = f"{int(round(fpm or 0))} files/min"
+        return ThroughputView(
+            state=NORMAL, text=f"{reads_text} {files_text}",
+            reads_per_min=rpm, reads_text=reads_text, files_per_min=fpm,
+            files_text=files_text, last_data_age_s=None, last_data_text=None)

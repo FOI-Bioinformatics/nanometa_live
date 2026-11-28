@@ -1095,13 +1095,17 @@
           },
           "status": {
             "$ref": "#/components/schemas/RunStatus"
+          },
+          "throughput": {
+            "$ref": "#/components/schemas/ThroughputViewModel"
           }
         },
         "required": [
           "epoch",
           "run",
           "header",
-          "status"
+          "status",
+          "throughput"
         ],
         "title": "RunStatusResponse",
         "type": "object"
@@ -1174,6 +1178,88 @@
           "server_time"
         ],
         "title": "SamplesResponse",
+        "type": "object"
+      },
+      "ThroughputViewModel": {
+        "description": "The header throughput tile. Rates are per minute over the buffer's\nwindow, whatever the hub's tick spacing; each is sent as a number and\nas its text.",
+        "properties": {
+          "files_per_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files Per Min"
+          },
+          "files_text": {
+            "title": "Files Text",
+            "type": "string"
+          },
+          "last_data_age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Data Age S"
+          },
+          "last_data_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Data Text"
+          },
+          "reads_per_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reads Per Min"
+          },
+          "reads_text": {
+            "title": "Reads Text",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "normal",
+              "stalled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "text",
+          "reads_per_min",
+          "reads_text",
+          "files_per_min",
+          "files_text",
+          "last_data_age_s",
+          "last_data_text"
+        ],
+        "title": "ThroughputViewModel",
         "type": "object"
       },
       "ValidationBadgeView": {

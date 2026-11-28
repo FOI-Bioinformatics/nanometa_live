@@ -201,3 +201,13 @@ def test_verdict_carries_its_tone(tmp_path):
     body = _client(None).get("/api/v1/verdict").json()
     assert body["verdict"]["state"] == "STANDBY"
     assert body["verdict"]["tone"] == "neutral"
+
+
+def test_throughput_in_run_status(test_datasets):
+    body = _client(test_datasets["single_species"], {"running": True}).get(
+        "/api/v1/run/status").json()
+    assert body["throughput"] == {
+        "state": "idle", "text": "--- reads/min --- files/min",
+        "reads_per_min": None, "reads_text": "--- reads/min",
+        "files_per_min": None, "files_text": "--- files/min",
+        "last_data_age_s": None, "last_data_text": None}

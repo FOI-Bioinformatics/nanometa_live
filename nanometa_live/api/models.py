@@ -28,6 +28,7 @@ from nanometa_live.core.taxonomy.ranks import rank_plain_label
 from nanometa_live.viewmodels.readiness import (
     ReadinessLevel, ReadinessSnapshot, readiness_badge)
 from nanometa_live.viewmodels.run import HeaderColor, HeaderStatus, RunStateView
+from nanometa_live.viewmodels.throughput import ThroughputView
 from nanometa_live.viewmodels.verdict import (
     ATTRIBUTION_FAILED_NOTE, VERDICT_TONE, Tone, VerdictResult, VerdictState)
 
@@ -146,11 +147,30 @@ class HeaderStatusView(BaseModel):
         return cls(color=h.color, text=h.text, details=h.details)
 
 
+class ThroughputViewModel(BaseModel):
+    """The header throughput tile. Rates are per minute over the buffer's
+    window, whatever the hub's tick spacing; each is sent as a number and
+    as its text."""
+    state: Literal["idle", "normal", "stalled"]
+    text: str
+    reads_per_min: Optional[float]
+    reads_text: str
+    files_per_min: Optional[float]
+    files_text: str
+    last_data_age_s: Optional[float]
+    last_data_text: Optional[str]
+
+    @classmethod
+    def from_view(cls, v: ThroughputView) -> "ThroughputViewModel":
+        return cls(**asdict(v))
+
+
 class RunStatusResponse(BaseModel):
     epoch: int
     run: RunStateView
     header: HeaderStatusView
     status: RunStatus
+    throughput: ThroughputViewModel
 
 
 class VerdictResponse(BaseModel):

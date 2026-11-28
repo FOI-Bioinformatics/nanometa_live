@@ -41,6 +41,8 @@ from nanometa_live.viewmodels.readiness import (
     not_checked_snapshot,
     readiness_unchanged,
 )
+from nanometa_live.viewmodels.throughput import (
+    IDLE_VIEW, ThroughputBuffer, ThroughputView)
 from nanometa_live.viewmodels.run import (
     RunStateView,
     resolve_run_state,
@@ -120,6 +122,8 @@ class HubSnapshot:
     #: directory. None before the first tick. The Dashboard dates its data
     #: by it; no file is read for it.
     data_changed_at: Optional[float]
+    #: The header throughput tile, advanced once per tick.
+    throughput: ThroughputView
 
 
 class Subscription:
@@ -230,6 +234,10 @@ class StateHub:
         self._epoch = 0
         self._data_changed_at: Optional[float] = None
 
+        # The throughput tile's rolling buffer (tick-only) and its view.
+        self._throughput_buffer = ThroughputBuffer()
+        self._throughput: ThroughputView = IDLE_VIEW
+
         self._samples: Optional[List[SampleView]] = None
         self._samples_key: Optional[Tuple[Any, ...]] = None
         self._samples_dir: Optional[str] = None
@@ -292,6 +300,7 @@ class StateHub:
             inputs, results, unreadable, pending)
         pending.extend(verdict_pending)
         readiness = self._observe_readiness(pending)
+        throughput = self._observe_throughput(inputs, results, verdict_total)
 
         with self._lock:
             self._status = inputs.status
@@ -313,6 +322,7 @@ class StateHub:
             self._verdict_total_reads = verdict_total
             self._alerts = alerts
             self._readiness = readiness
+            self._throughput = throughput
             self._config_key = config_key
             self._last_tick_at = self._clock()
             events = []
@@ -405,6 +415,24 @@ class StateHub:
         return _TickResults(results_dir=results_dir, fingerprint=fingerprint,
                             dir_exists=dir_exists, dir_seen=dir_seen,
                             epoch=epoch, data_changed_at=changed_at)
+
+    def _observe_throughput(self, inputs: _TickInputs, results: _TickResults,
+                            total_reads: Optional[int]) -> ThroughputView:
+        """Step 3b: advance the throughput buffer from what the tick holds.
+
+        Arithmetic on the status and the verdict's count of sequences
+        analysed: no file is read and nothing is parsed. A failure keeps
+        the previous view. Runs after the verdict step, whose total it
+        uses, and publishes no event of its own.
+        """
+        try:
+            self._throughput_buffer.advance(
+                inputs.status, self._wall_clock(), results.results_dir or "",
+                total_reads=total_reads)
+            return self._throughput_buffer.view()
+        except Exception:
+            logger.exception("State hub: advancing the throughput failed")
+            return self._throughput
 
     def _observe_config(self, inputs: _TickInputs, results: _TickResults,
                         pending: List[Tuple[str, dict]]
@@ -683,6 +711,7 @@ class StateHub:
                 alerts=self._alerts,
                 readiness=self._readiness,
                 data_changed_at=self._data_changed_at,
+                throughput=self._throughput,
             )
 
     def last_tick_age(self) -> float:

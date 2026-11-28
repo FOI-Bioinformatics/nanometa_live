@@ -1100,3 +1100,64 @@ class TestDataChangedAt:
         start = time.time()
         hub.tick()
         assert start <= hub.snapshot().data_changed_at <= time.time()
+
+
+def test_quiet_tick_cost_unchanged_with_throughput(test_datasets):
+    """The throughput step adds no file access and no parse to a quiet tick."""
+    import builtins
+    import pathlib
+    from nanometa_live.api import hub as hub_mod
+    from nanometa_live.viewmodels import throughput, verdict
+    hub, backend, _ = _hub(test_datasets["single_species"],
+                           {"running": True, "files_processed": 3})
+    hub.tick()
+    inside, counts = [], []
+    real = {"stat": os.stat, "scandir": os.scandir, "listdir": os.listdir,
+            "open": builtins.open, "pstat": pathlib.Path.stat}
+    original_advance = throughput.ThroughputBuffer.advance
+
+    def wrapped(self, *a, **k):
+        inside.append(1)
+        counts.append(0)
+
+        def count(fn):
+            def w(*aa, **kk):
+                counts[-1] += 1
+                return fn(*aa, **kk)
+            return w
+        with patch("os.stat", count(real["stat"])), \
+             patch("os.scandir", count(real["scandir"])), \
+             patch("os.listdir", count(real["listdir"])), \
+             patch("builtins.open", count(real["open"])), \
+             patch.object(pathlib.Path, "stat", count(real["pstat"])):
+            return original_advance(self, *a, **k)
+
+    with patch.object(hub_mod, "check_data_freshness",
+                      wraps=hub_mod.check_data_freshness) as fresh, \
+         patch.object(verdict, "load_kraken_data") as load, \
+         patch.object(throughput.ThroughputBuffer, "advance", wrapped):
+        assert hub.tick() == []
+    assert fresh.call_count == 1
+    load.assert_not_called()
+    assert inside == [1], "the throughput step ran once"
+    assert counts == [0]
+
+
+def test_hub_snapshot_carries_the_throughput_view(test_datasets):
+    from nanometa_live.api.hub import StateHub
+    from nanometa_live.api.session import ActiveSession
+    backend = Backend({"running": True, "files_processed": 0})
+    session = ActiveSession(backend, {"main_dir": str(test_datasets["single_species"])})
+    now = [1_000.0]
+    hub = StateHub(backend, session, wall_clock=lambda: now[0])
+    hub.tick()
+    assert hub.snapshot().throughput.state == "idle"
+    for files in (6, 12):
+        now[0] += 100.0
+        backend.status = {"running": True, "files_processed": files}
+        hub.tick()
+    # Running for 200 s with no read ever counted: the tile reports a stall
+    # from the hub's own clock, with no file access of its own.
+    view = hub.snapshot().throughput
+    assert view.state == "stalled"
+    assert view.last_data_text == "3m20s"

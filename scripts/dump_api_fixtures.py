@@ -434,13 +434,19 @@ def _write_run_metadata(results: Path) -> None:
 def run_status_response(status: Dict[str, Any],
                         config: Dict[str, Any]) -> Dict[str, Any]:
     from nanometa_live.api.app import _lenient_run_status
-    from nanometa_live.api.models import HeaderStatusView, RunStatusResponse
+    from nanometa_live.api.models import (
+        HeaderStatusView, RunStatusResponse, ThroughputViewModel)
     from nanometa_live.viewmodels.run import header_status, resolve_run_state
+    from nanometa_live.viewmodels.throughput import IDLE_VIEW
     return RunStatusResponse(
         epoch=EPOCH, run=resolve_run_state(config, status),
         header=HeaderStatusView.from_status(header_status(
             status, config, include_last_update=False)),
-        status=_lenient_run_status(status)).model_dump(mode="json")
+        status=_lenient_run_status(status),
+        # The fixtures hold the first tick's tile; the buffer needs a
+        # clock and a run to say more.
+        throughput=ThroughputViewModel.from_view(IDLE_VIEW),
+    ).model_dump(mode="json")
 
 
 def run_status_fixtures(root: Path) -> Dict[str, dict]:

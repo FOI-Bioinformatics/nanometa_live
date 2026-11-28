@@ -27,6 +27,7 @@ from nanometa_live.api.models import (
     ReadinessResponse,
     RunStatusResponse,
     SamplesResponse,
+    ThroughputViewModel,
     VerdictResponse,
 )
 from nanometa_live.api.session import ActiveSession
@@ -250,7 +251,8 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
             epoch=snap.epoch, run=snap.run,
             header=_lenient_header(snap.status,
                                    session.effective_config(snap.status)),
-            status=_lenient_run_status(snap.status))
+            status=_lenient_run_status(snap.status),
+            throughput=ThroughputViewModel.from_view(snap.throughput))
 
     @router.get("/run/readiness", response_model=ReadinessResponse)
     def run_readiness() -> ReadinessResponse:

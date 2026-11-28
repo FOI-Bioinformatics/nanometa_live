@@ -1,0 +1,131 @@
+"""The header throughput tile, computed on the server (Phase 3b, Task 3)."""
+import os
+import pathlib
+from unittest.mock import patch
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+RUNNING = {"running": True, "files_processed": 0}
+
+
+def _dash_text(children):
+    parts = []
+    for child in children:
+        inner = getattr(child, "children", None)
+        if isinstance(inner, str):
+            parts.append(inner)
+    return " ".join(" ".join(parts).split())
+
+
+def _dash_tile(buffer_state, state, now):
+    """What Dash's own renderer shows for a buffer state."""
+    from nanometa_live.app.tabs.dashboard_tab import _render_throughput_tile
+    from nanometa_live.app.utils.throughput import compute_rates
+    ticks = buffer_state["ticks"]
+    rpm, fpm = compute_rates(ticks)
+    children, _ = _render_throughput_tile(
+        state, rpm, fpm, ticks, now,
+        last_progress=buffer_state.get("last_progress"),
+        watch_since=buffer_state.get("watch_since"))
+    return _dash_text(children)
+
+
+def _step(buf, now, files, reads, running=True, results_dir="/r"):
+    buf.advance({"running": running, "files_processed": files}, now,
+                results_dir, total_reads=reads)
+    return buf.view(now)
+
+
+def test_the_view_equals_dash_for_a_sequence_of_statuses():
+    from nanometa_live.app.utils.throughput import STALL_THRESHOLD_S
+    from nanometa_live.viewmodels.throughput import ThroughputBuffer
+    buf = ThroughputBuffer()
+    t0 = 1_000_000.0
+    sequence = [
+        (t0, 0, 0, False),                       # idle, not running
+        (t0 + 10, 0, 0, True),                   # running, first tick
+        (t0 + 20, 2, 1500, True),                # files arriving
+        (t0 + 30, 5, 4200, True),
+        (t0 + 40, 5, 4200, True),                # no progress yet
+        (t0 + 40 + STALL_THRESHOLD_S + 5, 5, 4200, True),  # stalled
+    ]
+    seen = set()
+    for now, files, reads, running in sequence:
+        view = _step(buf, now, files, reads, running)
+        seen.add(view.state)
+        assert view.text == _dash_tile(buf._state, view.state, now)
+    assert seen == {"idle", "normal", "stalled"}
+
+
+def test_a_stalled_view_says_how_long_ago_the_last_data_came():
+    from nanometa_live.viewmodels.throughput import ThroughputBuffer
+    buf = ThroughputBuffer()
+    t0 = 5_000.0
+    for i, reads in enumerate((0, 100, 200)):
+        _step(buf, t0 + 10 * i, i, reads)
+    view = _step(buf, t0 + 20 + 192, 2, 200)
+    assert view.state == "stalled"
+    assert view.last_data_text == "3m12s"
+    assert view.last_data_age_s == pytest.approx(192.0)
+    assert view.reads_text == "0 reads/min"
+
+
+def test_a_results_directory_switch_resets_the_buffer():
+    from nanometa_live.viewmodels.throughput import ThroughputBuffer
+    buf = ThroughputBuffer()
+    _step(buf, 100.0, 1, 10_000, results_dir="/a")
+    _step(buf, 110.0, 2, 11_000, results_dir="/a")
+    # Another run's totals: without a reset the first delta would span two runs.
+    view = _step(buf, 120.0, 0, 50, results_dir="/b")
+    assert view.state == "idle"
+    assert view.reads_per_min is None
+    assert len(buf._state["ticks"]) == 1
+
+
+def test_two_tick_spacings_give_the_same_rate_for_the_same_progress():
+    from nanometa_live.viewmodels.throughput import ThroughputBuffer
+    rates = []
+    for spacing in (2.0, 10.0):
+        buf = ThroughputBuffer()
+        view = None
+        for i in range(5):
+            now = 1_000.0 + i * spacing
+            view = _step(buf, now, files=int(i * spacing / 2),
+                         reads=int(i * spacing * 50))
+        rates.append((view.reads_per_min, view.files_per_min))
+    assert rates[0] == pytest.approx(rates[1])
+    assert rates[0] == pytest.approx((3000.0, 30.0))
+
+
+def test_an_unknown_read_total_is_not_a_drop_to_zero():
+    from nanometa_live.viewmodels.throughput import ThroughputBuffer
+    buf = ThroughputBuffer()
+    _step(buf, 0.0, 1, 1000)
+    buf.advance({"running": True, "files_processed": 1}, 10.0, "/r",
+                total_reads=None)
+    view = _step(buf, 20.0, 1, 1100)
+    # 100 reads over the 20 s window: the missing total added nothing.
+    assert view.reads_per_min == pytest.approx(300.0)
+
+
+def test_the_step_does_no_file_access():
+    from nanometa_live.viewmodels.throughput import ThroughputBuffer
+    buf = ThroughputBuffer()
+    calls = []
+
+    def counting(real):
+        def wrapper(*a, **k):
+            calls.append(real.__name__)
+            return real(*a, **k)
+        return wrapper
+
+    with patch("os.stat", counting(os.stat)), \
+         patch("os.scandir", counting(os.scandir)), \
+         patch("os.listdir", counting(os.listdir)), \
+         patch("builtins.open", counting(open)), \
+         patch.object(pathlib.Path, "stat", counting(pathlib.Path.stat)):
+        for i in range(6):
+            _step(buf, 100.0 + 10 * i, i, i * 100)
+    assert calls == []
