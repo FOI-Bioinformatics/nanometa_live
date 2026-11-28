@@ -8,6 +8,11 @@ recorded as rendered, and every interval backstop tick for the next
 ``RENDER_MEMO_TTL_SECONDS`` (120 s) judged its refresh redundant. The panel
 is on the detection chain, so it stayed on the previous state for up to two
 minutes.
+
+Since 2026-11-28 the debounce discards interval ticks only
+(``interval_tick_debounced``; a direct trigger always renders, see
+``tests/test_debounce_keeps_tab_news.py``), so the case pinned here is an
+interval tick that the debounce drops.
 """
 
 from unittest.mock import patch
@@ -57,12 +62,12 @@ def _call(panel_fn, trigger, fp):
         return panel_fn({"fp": fp}, None, 1, CONFIG, {}, ["barcode01"])
 
 
-def test_debounced_direct_trigger_is_retried_by_the_next_interval_tick(panel_fn):
+def test_debounced_interval_tick_is_retried_by_the_next_interval_tick(panel_fn):
     # Render once for fp "1".
     _call(panel_fn, "results-fingerprint", "1")
-    # The fingerprint moves to "2" within the debounce window: dropped.
+    # An interval tick carrying fp "2" within the debounce window: dropped.
     with pytest.raises(PreventUpdate):
-        _call(panel_fn, "results-fingerprint", "2")
+        _call(panel_fn, "update-interval", "2")
     # The next backstop tick carries fp "2". It must render, because "2"
     # was never put on screen.
     debounce._debounce_timestamps.clear()  # the 2 s window has passed

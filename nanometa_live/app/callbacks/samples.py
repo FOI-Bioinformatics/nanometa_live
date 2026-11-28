@@ -20,8 +20,7 @@ from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.batch_progress import batch_progress
 from nanometa_live.app.utils.debounce import (
-    should_skip_update, get_trigger_type,
-    interval_render_is_redundant, mark_rendered,
+    interval_tick_is_redundant, mark_rendered,
 )
 from nanometa_live.app.app import background_callback_manager
 from nanometa_live.core.utils.sample_labels import display_sample_name
@@ -227,7 +226,11 @@ def register_samples(app, backend_manager):
         file mapping have not changed since the previous tick, so identical
         content never re-renders downstream subscribers.
         """
-        if get_trigger_type(dash.ctx) == "interval" and interval_render_is_redundant("available_samples", fingerprint):
+        # interval_tick_is_redundant lets a change of this tab's fingerprint
+        # through even when it arrives with the interval tick listed first
+        # and another tab has already rendered it (the memo is one value
+        # for the whole process).
+        if interval_tick_is_redundant(dash.ctx, "available_samples", fingerprint):
             raise PreventUpdate
         mark_rendered("available_samples", fingerprint)
 

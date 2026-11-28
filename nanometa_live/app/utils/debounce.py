@@ -73,15 +73,20 @@ def should_skip_update(
             _debounce_timestamps.move_to_end(debounce_key)
             return True
 
-        # Update timestamp for this callback. If a stale entry already
-        # exists for this key we overwrite it; OrderedDict.__setitem__
-        # places it at the end. When the dict exceeds capacity, drop
-        # the oldest entry.
-        _debounce_timestamps[debounce_key] = current_time
-        _debounce_timestamps.move_to_end(debounce_key)
-        if len(_debounce_timestamps) > _DEBOUNCE_MAX_KEYS:
-            _debounce_timestamps.popitem(last=False)
+        _stamp_locked(debounce_key, current_time)
         return False
+
+
+def _stamp_locked(debounce_key: str, current_time_ms: float) -> None:
+    """Record an execution; the caller holds ``_debounce_lock``.
+
+    An existing entry is overwritten and moved to the end; past capacity
+    the oldest entry is dropped.
+    """
+    _debounce_timestamps[debounce_key] = current_time_ms
+    _debounce_timestamps.move_to_end(debounce_key)
+    if len(_debounce_timestamps) > _DEBOUNCE_MAX_KEYS:
+        _debounce_timestamps.popitem(last=False)
 
 
 # Per-callback memo of the results-fingerprint last rendered, so an
@@ -167,6 +172,39 @@ def interval_tick_is_redundant(ctx, callback_id: str, fingerprint) -> bool:
 
 
 RESULTS_FINGERPRINT_STORE = "results-fingerprint"
+
+
+def fired_by_interval_only(ctx) -> bool:
+    """True when the interval tick, and nothing else, fired the callback.
+
+    Any other trigger (the tab's results-fingerprint or run-state Store, a
+    Store the tab wrote, a click, the initial call) carries news for this
+    tab, which the process-wide timer and memo in this module cannot see.
+    """
+    prop_ids = getattr(ctx, "triggered_prop_ids", None)
+    if isinstance(prop_ids, dict):
+        return bool(prop_ids) and all(
+            "interval" in str(cid).lower() for cid in prop_ids.values())
+    return get_trigger_type(ctx) == "interval"
+
+
+def interval_tick_debounced(ctx, callback_id: str, debounce_ms: int) -> bool:
+    """The debounce for a Dash callback: True to skip this invocation.
+
+    The timer is one value per callback for the whole process, so it may
+    discard only an invocation fired by the interval tick alone. An
+    invocation with news for its tab is never discarded, and it stamps the
+    timer, so interval ticks that follow it within ``debounce_ms`` stay
+    cheap. Before 2026-11-28 the dashboard called the bare timer, which
+    dropped the second of two results changes 1 s apart (a report seen while
+    settling and again once settled, on consecutive hub ticks), the same
+    change arriving from a second tab, and a second watchlist toggle.
+    """
+    if fired_by_interval_only(ctx):
+        return should_skip_update(callback_id, debounce_ms)
+    with _debounce_lock:
+        _stamp_locked(callback_id, time.time() * 1000)
+    return False
 
 
 def triggered_by(ctx, component_id: str) -> bool:

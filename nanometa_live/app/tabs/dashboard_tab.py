@@ -38,7 +38,7 @@ from nanometa_live.app.utils.callback_helpers import (
     log_callback_error,
 )
 from nanometa_live.app.utils.debounce import (
-    should_skip_update, interval_tick_is_redundant,
+    interval_tick_debounced, interval_tick_is_redundant,
     mark_rendered, triggered_by,
 )
 from nanometa_live.app.utils.throughput import (
@@ -329,9 +329,16 @@ def register_dashboard_callbacks(app: Dash):
         State("backend-status", "data"),
     )
     def update_quality_card(_fingerprint, config, status):
-        """Update the Sample Quality card with Q-score level and value."""
-        if should_skip_update("dashboard_quality_card", debounce_ms=2000):
-            raise PreventUpdate
+        """Update the Sample Quality card with Q-score level and value.
+
+        Its only Input is the tab's results-fingerprint, so every invocation
+        carries news for the tab and none is debounced: a 2 s process-wide
+        debounce here dropped the settled refresh that follows a settling
+        one 1 s later, and the same change in a second tab, and this card
+        has no interval backstop. The fingerprint moves at most once per
+        hub event (hub ticks at least ``StateHub.ACTIVE_TICK_S`` apart,
+        bridged at most every 250 ms) or polling tick.
+        """
 
         default_content = [
             html.I(className="bi bi-shield-check",
@@ -634,10 +641,12 @@ def register_dashboard_callbacks(app: Dash):
         # triggers (fingerprint change, watchlist toggle) always render.
         if interval_tick_is_redundant(ctx, "dashboard_pathogen_alert", _fingerprint):
             raise PreventUpdate
-        # Stamp the memo only after the debounce: a debounced trigger never
+        # Stamp the memo only after the debounce: a debounced tick never
         # reached the screen, and recording it as rendered made every
-        # backstop tick for the memo TTL (120 s) skip the refresh.
-        if should_skip_update("dashboard_pathogen_alert", debounce_ms=2000):
+        # backstop tick for the memo TTL (120 s) skip the refresh. The
+        # debounce discards interval ticks only; a change of this tab's
+        # fingerprint or watchlist state always renders.
+        if interval_tick_debounced(ctx, "dashboard_pathogen_alert", 2000):
             raise PreventUpdate
         mark_rendered("dashboard_pathogen_alert", _fingerprint)
 

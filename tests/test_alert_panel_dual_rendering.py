@@ -370,7 +370,7 @@ def test_the_dash_callback_and_the_hub_hold_the_same_panel(parity_tree):
                          input_contains="watchlist-tab-state")
     with patch.object(dashboard_tab, "interval_tick_is_redundant",
                       lambda *a, **k: False), \
-            patch.object(dashboard_tab, "should_skip_update",
+            patch.object(dashboard_tab, "interval_tick_debounced",
                          lambda *a, **k: False), \
             patch.object(dashboard_tab, "render_alert_panel", capture):
         dash_component, dash_style = fn(

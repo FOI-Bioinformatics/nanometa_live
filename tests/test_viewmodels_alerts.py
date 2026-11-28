@@ -462,7 +462,7 @@ def _dash_panel(tmp_path):
                              None, {})), \
             patch.object(dt, "interval_tick_is_redundant",
                          return_value=False), \
-            patch.object(dt, "should_skip_update", return_value=False), \
+            patch.object(dt, "interval_tick_debounced", return_value=False), \
             patch.object(dt, "ctx") as mock_ctx:
         mock_ctx.triggered_id = "results-fingerprint"
         panel_fn({"fp": "1"}, None, 1,
