@@ -7,21 +7,35 @@ and the folder that is read is the snapshot's own, so the epoch, the folder,
 the sample list and the data of one response agree.
 """
 
+import base64
 import logging
-from typing import Optional
+import re
+from typing import List, Literal, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query, Response
 
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.models import (
     OrganismFiltersView, OrganismsResponse, OrganismsViewModel)
 from nanometa_live.api.session import ActiveSession
+from nanometa_live.app.tabs.main_tab_helpers import build_organism_export
 from nanometa_live.viewmodels.organisms import (
-    OrganismsView, error_organisms_view, gather_organisms)
+    OrganismsView, error_organisms_view, gather_organisms,
+    normalise_organism_filters, select_organism_rows)
 
 logger = logging.getLogger(__name__)
 
 _logged_failures: set = set()
+#: Distinct messages remembered; the set is emptied when it grows past this.
+_LOGGED_FAILURES_MAX = 64
+
+#: Characters kept in an export file name, and its length (before the suffix).
+_UNSAFE_NAME = re.compile(r"[^A-Za-z0-9._ \-]")
+_NAME_MAX = 100
+_EXPORT_MEDIA = {"text/csv": "text/csv; charset=utf-8",
+                 "text/plain": "text/plain; charset=utf-8"}
+_XLSX_MEDIA = ("application/vnd.openxmlformats-officedocument."
+               "spreadsheetml.sheet")
 
 
 def organisms_response(*, epoch: int, results_dir: str,
@@ -37,9 +51,58 @@ def _log_failure(exc: Exception) -> None:
     """Warn once per distinct message; the traceback goes to DEBUG."""
     message = str(exc)
     if message not in _logged_failures:
+        if len(_logged_failures) >= _LOGGED_FAILURES_MAX:
+            _logged_failures.clear()
         _logged_failures.add(message)
         logger.warning("Organisms response failed: %s", message)
     logger.debug("Organisms response failure", exc_info=True)
+
+
+def safe_export_name(raw: Optional[str]) -> str:
+    """A file name base made only of letters, digits, dot, underscore, hyphen
+    and space; empty (the helper then names the file) when nothing is left.
+
+    The value comes from the URL, so everything else (separators, quotes,
+    control characters, non-ASCII) is dropped, and leading or trailing dots
+    and spaces are trimmed so a name cannot be ``..``.
+    """
+    kept = _UNSAFE_NAME.sub("", raw or "")[:_NAME_MAX]
+    return kept.strip(" .")
+
+
+def export_response(view: OrganismsView, rows: list, fmt: str,
+                    filename: Optional[str]) -> Response:
+    """The helper's download payload as a file response.
+
+    The helper decides the file name and, for ``xlsx`` without openpyxl,
+    falls back to CSV; the media type follows what it returned.
+    """
+    table = [{"name": r.name, "taxid": r.taxid, "rank": r.rank,
+              "reads": r.reads, "abundance": round(r.abundance, 2)}
+             for r in rows]
+    payload = build_organism_export(
+        table, fmt, safe_export_name(filename),
+        total_reads=view.total_reads or None, sample=view.sample)
+    if payload.get("base64"):
+        body, media = base64.b64decode(payload["content"]), _XLSX_MEDIA
+    else:
+        body = payload["content"].encode("utf-8")
+        media = _EXPORT_MEDIA.get(payload.get("type"), "text/plain; "
+                                                      "charset=utf-8")
+    return Response(content=body, media_type=media, headers={
+        "Content-Disposition": f'attachment; filename="{payload["filename"]}"'})
+
+
+def _find_sample(snap, sample: str):
+    """The sample of the hub's list named ``sample``, else HTTP 404. Every
+    route that takes a sample from the URL goes through here, before any
+    loader."""
+    entry = next((s for s in snap.samples if s.name == sample), None)
+    if entry is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f'No sample named "{sample}" in the current results.')
+    return entry
 
 
 def add_organism_routes(router: APIRouter, hub: StateHub,
@@ -75,9 +138,54 @@ def add_organism_routes(router: APIRouter, hub: StateHub,
     def sample_organisms(sample: str) -> OrganismsResponse:
         """The Organisms page for one sample of the current results."""
         snap = hub.snapshot()
-        entry = next((s for s in snap.samples if s.name == sample), None)
-        if entry is None:
-            raise HTTPException(
-                status_code=404,
-                detail=f'No sample named "{sample}" in the current results.')
+        entry = _find_sample(snap, sample)
         return respond(snap, entry.name, entry.has_output)
+
+
+
+def add_export_routes(router: APIRouter, hub: StateHub,
+                      session: ActiveSession) -> None:
+    def _export(snap, sample: Optional[str], has_output: bool, fmt: str,
+                ranks: Optional[List[str]], min_abundance: Optional[str],
+                top: Optional[str], filename: Optional[str]) -> Response:
+        try:
+            view = gather_organisms(
+                config=session.effective_config(snap.status), sample=sample,
+                main_dir=snap.results_dir, has_output=has_output)
+            if view.state != "ok":
+                raise HTTPException(status_code=409, detail=view.message)
+            chosen = select_organism_rows(
+                view.rows, *normalise_organism_filters(
+                    ranks, min_abundance, top))
+            return export_response(view, chosen, fmt, filename)
+        except HTTPException:
+            raise
+        except Exception as exc:  # no 500: the page can say it could not
+            _log_failure(exc)
+            raise HTTPException(status_code=409, detail=str(exc))
+
+    @router.get("/organisms/export", responses={
+        409: {"description": "The view holds no rows (its message)"}})
+    def organisms_export(
+            format: Literal["txt", "csv", "xlsx"],
+            ranks: Optional[List[str]] = Query(None),
+            min_abundance: Optional[str] = None, top: Optional[str] = None,
+            filename: Optional[str] = None) -> Response:
+        """The organism table of all samples as a text report, CSV or Excel
+        file. The filters are the page's and go through the same rule."""
+        return _export(hub.snapshot(), None, True, format, ranks,
+                       min_abundance, top, filename)
+
+    @router.get("/samples/{sample}/organisms/export", responses={
+        404: {"description": "No such sample in the current results"},
+        409: {"description": "The view holds no rows (its message)"}})
+    def sample_organisms_export(
+            sample: str, format: Literal["txt", "csv", "xlsx"],
+            ranks: Optional[List[str]] = Query(None),
+            min_abundance: Optional[str] = None, top: Optional[str] = None,
+            filename: Optional[str] = None) -> Response:
+        """The organism table of one sample as a file (see ``/organisms/export``)."""
+        snap = hub.snapshot()
+        entry = _find_sample(snap, sample)
+        return _export(snap, entry.name, entry.has_output, format, ranks,
+                       min_abundance, top, filename)

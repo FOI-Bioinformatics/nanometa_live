@@ -58,6 +58,9 @@ class SampleView(BaseModel):
     has_output: bool
     negative_control: bool
     unreadable_reports: int = 0
+    #: Seconds since the epoch of the sample's newest output file, or null
+    #: when it has none. Added by ``GET /samples``; the hub does not hold it.
+    last_data_at: Optional[float] = None
 
 
 class PathogenAttributionView(BaseModel):
@@ -157,6 +160,9 @@ class VerdictResponse(BaseModel):
 class SamplesResponse(BaseModel):
     epoch: int
     samples: list[SampleView]
+    #: The server's clock when the response was built, so a client can age
+    #: ``last_data_at`` without trusting its own clock.
+    server_time: float
 
 
 #: Sample rows an alert card carries inline; the rest are fetched from

@@ -44,6 +44,9 @@ EPOCH = 7
 RESULTS_DIR = "/results/demo"
 #: Seconds since the epoch written into every computed readiness state.
 READINESS_COMPUTED_AT = 1790000000.0
+#: ``SamplesResponse.server_time`` of the sample fixtures; each sample's
+#: ``last_data_at`` is this minus an age chosen to fall in each age band.
+SAMPLES_SERVER_TIME = 1790000000.0
 GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "organisms", "rules")
 
@@ -498,11 +501,21 @@ def run_status_fixtures(root: Path) -> Dict[str, dict]:
 # Samples
 # --------------------------------------------------------------------------- #
 
+#: Seconds before ``SAMPLES_SERVER_TIME`` of a sample's newest file, by
+#: position, cycling: fresh, ageing, old, over an hour, and none.
+_FRESHNESS_AGES = (5, 90, 600, 7300, None)
+
+
 def samples_response(infos) -> Dict[str, Any]:
     from nanometa_live.api.models import SamplesResponse, SampleView
+    views = []
+    for position, info in enumerate(infos):
+        age = _FRESHNESS_AGES[position % len(_FRESHNESS_AGES)]
+        views.append(SampleView(
+            **dataclasses.asdict(info),
+            last_data_at=None if age is None else SAMPLES_SERVER_TIME - age))
     return SamplesResponse(
-        epoch=EPOCH,
-        samples=[SampleView(**dataclasses.asdict(i)) for i in infos],
+        epoch=EPOCH, samples=views, server_time=SAMPLES_SERVER_TIME,
     ).model_dump(mode="json")
 
 

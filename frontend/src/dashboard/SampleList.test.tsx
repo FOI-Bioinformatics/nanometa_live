@@ -89,7 +89,7 @@ describe('DashboardSamples', () => {
   })
 
   it('says that there are no samples yet for an empty list', async () => {
-    await renderWithData(<DashboardSamples />, { seed: { samples: { epoch: 1, samples: [] } } })
+    await renderWithData(<DashboardSamples />, { seed: { samples: { epoch: 1, samples: [], server_time: 0 } } })
     expect(screen.getByText('No samples in this results folder yet')).toBeInTheDocument()
   })
 })

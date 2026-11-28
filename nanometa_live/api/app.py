@@ -3,6 +3,7 @@
 import datetime
 import logging
 import math
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -14,7 +15,7 @@ import nanometa_live
 from nanometa_live.api.events import event_stream
 from nanometa_live.api.frontend import add_frontend_routes
 from nanometa_live.api.hub import StateHub
-from nanometa_live.api.organisms import add_organism_routes
+from nanometa_live.api.organisms import add_export_routes, add_organism_routes
 from nanometa_live.api.models import (
     AlertPanelView,
     AlertSamplesResponse,
@@ -29,6 +30,7 @@ from nanometa_live.api.models import (
     VerdictResponse,
 )
 from nanometa_live.api.session import ActiveSession
+from nanometa_live.app.utils import freshness
 from nanometa_live.app.utils.start_gate import readiness_blocks_start
 from nanometa_live.viewmodels.run import header_status
 
@@ -173,8 +175,20 @@ def _add_snapshot_routes(router: APIRouter, hub: StateHub) -> None:
 
     @router.get("/samples", response_model=SamplesResponse)
     def samples() -> SamplesResponse:
+        """The sample list with each sample's newest output time.
+
+        ``last_data_at`` is merged here, not in the hub tick: the map is
+        read through the freshness memo, keyed on the snapshot's epoch, so
+        two requests in one epoch scan the folder once.
+        """
         snap = hub.snapshot()
-        return SamplesResponse(epoch=snap.epoch, samples=snap.samples)
+        names = [s.name for s in snap.samples]
+        stamps = freshness.freshness_map_for_fingerprint(
+            snap.results_dir, names, f"hub-epoch-{snap.epoch}")
+        return SamplesResponse(
+            epoch=snap.epoch, server_time=time.time(),
+            samples=[s.model_copy(update={"last_data_at": stamps.get(s.name)})
+                     for s in snap.samples])
 
 
 def _add_alert_routes(router: APIRouter, hub: StateHub) -> None:
@@ -258,6 +272,7 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
     _add_snapshot_routes(router, hub)
     _add_alert_routes(router, hub)
     add_organism_routes(router, hub, session)
+    add_export_routes(router, hub, session)
 
     @router.get("/events", response_class=EventSourceResponse)
     async def events(request: Request):

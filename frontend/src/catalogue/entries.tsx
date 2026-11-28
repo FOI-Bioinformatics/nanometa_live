@@ -212,7 +212,7 @@ const sampleSelect: DataComponent<'samples'> = {
 
 // --- States set up for the catalogue ----------------------------------------
 
-const noSamples: SamplesResponse = { epoch: fixture('samples', 'two').epoch, samples: [] }
+const noSamples: SamplesResponse = { epoch: fixture('samples', 'two').epoch, samples: [], server_time: fixture('samples', 'two').server_time }
 const NO_SAMPLES_SOURCE = 'A SamplesResponse set up for the catalogue: samples is empty.'
 
 function sampleExtras(): Entry[] {

@@ -27,7 +27,7 @@ const NAMES = ['12', '3.5', 'true', 'null', '007', '1e3', '012', '1.0', 'barcode
   'a&b=c', '50%', 'run/a', 'x'.repeat(300)]
 
 function samplesNamed(name: string): SamplesResponse {
-  return { epoch: 1, samples: [{ name, display_name: name, has_output: true, negative_control: false, unreadable_reports: 0 }] }
+  return { epoch: 1, samples: [{ name, display_name: name, has_output: true, negative_control: false, unreadable_reports: 0 }], server_time: 0 }
 }
 
 describe('router', () => {

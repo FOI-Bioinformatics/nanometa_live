@@ -72,7 +72,7 @@ describe('SampleSelect', () => {
   })
 
   it('says so when the results folder has no samples yet', async () => {
-    await renderWithData(<SampleSelect />, { seed: { samples: { epoch: 1, samples: [] } } })
+    await renderWithData(<SampleSelect />, { seed: { samples: { epoch: 1, samples: [], server_time: 0 } } })
     expect(screen.getByText('No samples in this results folder yet')).toBeInTheDocument()
   })
 

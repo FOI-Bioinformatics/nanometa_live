@@ -117,6 +117,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organisms/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Organisms Export
+         * @description The organism table of all samples as a text report, CSV or Excel
+         *     file. The filters are the page's and go through the same rule.
+         */
+        get: operations["organisms_export_api_v1_organisms_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/run/readiness": {
         parameters: {
             query?: never;
@@ -167,7 +188,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Samples */
+        /**
+         * Samples
+         * @description The sample list with each sample's newest output time.
+         *
+         *     ``last_data_at`` is merged here, not in the hub tick: the map is
+         *     read through the freshness memo, keyed on the snapshot's epoch, so
+         *     two requests in one epoch scan the folder once.
+         */
         get: operations["samples_api_v1_samples_get"];
         put?: never;
         post?: never;
@@ -189,6 +217,26 @@ export interface paths {
          * @description The Organisms page for one sample of the current results.
          */
         get: operations["sample_organisms_api_v1_samples__sample__organisms_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/samples/{sample}/organisms/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sample Organisms Export
+         * @description The organism table of one sample as a file (see ``/organisms/export``).
+         */
+        get: operations["sample_organisms_export_api_v1_samples__sample__organisms_export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -684,6 +732,8 @@ export interface components {
             display_name: string;
             /** Has Output */
             has_output: boolean;
+            /** Last Data At */
+            last_data_at?: number | null;
             /** Name */
             name: string;
             /** Negative Control */
@@ -700,6 +750,8 @@ export interface components {
             epoch: number;
             /** Samples */
             samples: components["schemas"]["SampleView"][];
+            /** Server Time */
+            server_time: number;
         };
         /**
          * ValidationBadgeView
@@ -960,6 +1012,48 @@ export interface operations {
             };
         };
     };
+    organisms_export_api_v1_organisms_export_get: {
+        parameters: {
+            query: {
+                format: "txt" | "csv" | "xlsx";
+                ranks?: string[] | null;
+                min_abundance?: string | null;
+                top?: string | null;
+                filename?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description The view holds no rows (its message) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     run_readiness_api_v1_run_readiness_get: {
         parameters: {
             query?: never;
@@ -1042,6 +1136,57 @@ export interface operations {
             };
             /** @description No such sample in the current results */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sample_organisms_export_api_v1_samples__sample__organisms_export_get: {
+        parameters: {
+            query: {
+                format: "txt" | "csv" | "xlsx";
+                ranks?: string[] | null;
+                min_abundance?: string | null;
+                top?: string | null;
+                filename?: string | null;
+            };
+            header?: never;
+            path: {
+                sample: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description No such sample in the current results */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The view holds no rows (its message) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

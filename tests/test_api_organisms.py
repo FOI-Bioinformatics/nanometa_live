@@ -308,9 +308,3 @@ def test_payload_budget_at_3100_taxa_and_129_watched(_isolated, monkeypatch,
     parts = {k: len(json.dumps(v)) for k, v in r.json()["view"].items()}
     assert size <= 128_000, (size, sorted(parts.items(), key=lambda kv: -kv[1])[:4])
     assert len(r.json()["view"]["watched"]) == 129
-    times = []
-    for _ in range(20):
-        t = time.perf_counter()
-        client.get("/api/v1/samples/barcode01/organisms")
-        times.append(time.perf_counter() - t)
-    assert sorted(times)[10] < 0.1

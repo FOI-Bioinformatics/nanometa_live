@@ -1091,6 +1091,17 @@
             "title": "Has Output",
             "type": "boolean"
           },
+          "last_data_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Data At"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -1126,11 +1137,16 @@
             },
             "title": "Samples",
             "type": "array"
+          },
+          "server_time": {
+            "title": "Server Time",
+            "type": "number"
           }
         },
         "required": [
           "epoch",
-          "samples"
+          "samples",
+          "server_time"
         ],
         "title": "SamplesResponse",
         "type": "object"
@@ -1621,6 +1637,119 @@
         "summary": "Organisms"
       }
     },
+    "/api/v1/organisms/export": {
+      "get": {
+        "description": "The organism table of all samples as a text report, CSV or Excel\nfile. The filters are the page's and go through the same rule.",
+        "operationId": "organisms_export_api_v1_organisms_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "enum": [
+                "txt",
+                "csv",
+                "xlsx"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ranks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ranks"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_abundance",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Abundance"
+            }
+          },
+          {
+            "in": "query",
+            "name": "top",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Top"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filename",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Filename"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "The view holds no rows (its message)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Organisms Export"
+      }
+    },
     "/api/v1/run/readiness": {
       "get": {
         "description": "The readiness checklist the readiness service last computed.\n\n``blocks_start``: what the Start gate would answer for it (Dash's\nStart reads its tab's copy, up to one polling interval behind; see\nReadinessResponse). Never computed: passed as no state, so the\ngate's \"not checked\" applies; the active configuration's override\nis applied as the gate would apply it.",
@@ -1660,6 +1789,7 @@
     },
     "/api/v1/samples": {
       "get": {
+        "description": "The sample list with each sample's newest output time.\n\n``last_data_at`` is merged here, not in the hub tick: the map is\nread through the freshness memo, keyed on the snapshot's epoch, so\ntwo requests in one epoch scan the folder once.",
         "operationId": "samples_api_v1_samples_get",
         "responses": {
           "200": {
@@ -1717,6 +1847,131 @@
           }
         },
         "summary": "Sample Organisms"
+      }
+    },
+    "/api/v1/samples/{sample}/organisms/export": {
+      "get": {
+        "description": "The organism table of one sample as a file (see ``/organisms/export``).",
+        "operationId": "sample_organisms_export_api_v1_samples__sample__organisms_export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "enum": [
+                "txt",
+                "csv",
+                "xlsx"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ranks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ranks"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_abundance",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Abundance"
+            }
+          },
+          {
+            "in": "query",
+            "name": "top",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Top"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filename",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Filename"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such sample in the current results"
+          },
+          "409": {
+            "description": "The view holds no rows (its message)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sample Organisms Export"
       }
     },
     "/api/v1/verdict": {
