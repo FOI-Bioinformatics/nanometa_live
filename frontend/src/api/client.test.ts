@@ -20,6 +20,25 @@ describe('api client', () => {
     expect((err as ApiError).status).toBe(503)
   })
 
+  it('carries the detail sentence of a JSON error body, and none otherwise', async () => {
+    vi.stubGlobal('fetch', answer(404, { detail: 'No sample named "x" in the current results.' }))
+    const err = (await api.organisms('x').catch((e: unknown) => e)) as ApiError
+    expect(err.detail).toBe('No sample named "x" in the current results.')
+    vi.stubGlobal('fetch', answer(422, { detail: [{ msg: 'bad' }] }))
+    expect(((await api.verdict().catch((e: unknown) => e)) as ApiError).detail).toBeNull()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>', { status: 502 })))
+    expect(((await api.verdict().catch((e: unknown) => e)) as ApiError).detail).toBeNull()
+  })
+
+  it('requests the organisms of all samples and of one sample by their paths', async () => {
+    const fetchMock = answer(200, fixture('organisms', 'all_samples'))
+    vi.stubGlobal('fetch', fetchMock)
+    await api.organisms(undefined)
+    await api.organisms('a b')
+    expect(fetchMock.mock.calls.map((c) => (c as unknown[])[0]))
+      .toEqual(['/api/v1/organisms', '/api/v1/samples/a%20b/organisms'])
+  })
+
   it('requests with cache: no-store', async () => {
     const fetchMock = answer(200, fixture('verdict', 'standby'))
     vi.stubGlobal('fetch', fetchMock)

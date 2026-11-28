@@ -4,9 +4,10 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fixture } from '../test/fixtures'
-import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
+import { FakeEventSource, installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { ConnectionProvider } from './connection'
-import { keys, useAlertSamples, useRunStatus } from './queries'
+import { ApiError } from './client'
+import { keys, useAlertSamples, useOrganisms, useRunStatus } from './queries'
 
 function mount(ui: ReactNode) {
   const client = new QueryClient()
@@ -92,5 +93,92 @@ describe('queries', () => {
 
   it('keys an alert under the alerts prefix, so an alerts invalidation reaches it', () => {
     expect(keys.alertSamples(7).slice(0, 1)).toEqual([...keys.alerts])
+  })
+
+  it('a new sample starts from loading, not from the previous sample\'s rows', async () => {
+    const first = fixture('organisms', 'one_sample')
+    fetchMock.mockImplementation(async (url: string) =>
+      url === '/api/v1/samples/a/organisms' ? Response.json(first) : new Promise(() => {}))
+    function Rows({ sample }: { sample: string | undefined }) {
+      const { data } = useOrganisms(sample)
+      return <span data-testid="rows">{data === undefined ? 'loading' : data.view.sample}</span>
+    }
+    const client = new QueryClient()
+    const tree = (sample: string | undefined) => (
+      <QueryClientProvider client={client}>
+        <ConnectionProvider><Rows sample={sample} /></ConnectionProvider>
+      </QueryClientProvider>
+    )
+    const view = render(tree('a'))
+    await settle()
+    const shown = () => document.querySelector('[data-testid="rows"]')?.textContent
+    expect(shown()).toBe(first.view.sample)
+    view.rerender(tree('b'))
+    await settle()
+    expect(shown()).toBe('loading')
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/samples/b/organisms', expect.anything())
+    view.rerender(tree(undefined))
+    await settle()
+    expect(shown()).toBe('loading')
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/organisms', expect.anything())
+  })
+
+  it('keys All Samples apart from a sample of any name, under one prefix', () => {
+    expect(keys.organisms(undefined)).not.toEqual(keys.organisms('all'))
+    expect(keys.organisms('all')).not.toEqual(keys.organisms('sample'))
+    expect(keys.organisms('x').slice(0, 1)).toEqual(keys.organisms(undefined).slice(0, 1))
+    expect(keys.organisms('x').slice(0, 1)).toEqual([...keys.organismsAll])
+  })
+
+  it('encodes a sample name in the request path', async () => {
+    function User() {
+      useOrganisms('a b/c?')
+      return null
+    }
+    mount(<User />)
+    await settle()
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/samples/a%20b%2Fc%3F/organisms', expect.anything())
+  })
+
+  it('results.changed marks every organisms query stale', async () => {
+    fetchMock.mockImplementation(async () => Response.json(fixture('organisms', 'one_sample')))
+    function Users() {
+      useOrganisms(undefined)
+      useOrganisms('a')
+      return null
+    }
+    mount(<Users />)
+    await settle()
+    const count = (url: string) => fetchMock.mock.calls.filter((c) => c[0] === url).length
+    expect(count('/api/v1/organisms')).toBe(1)
+    expect(count('/api/v1/samples/a/organisms')).toBe(1)
+    for (const type of ['results.changed', 'samples.changed']) {
+      const before = [count('/api/v1/organisms'), count('/api/v1/samples/a/organisms')]
+      await act(async () => {
+        FakeEventSource.instances[0].emit(type)
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect([count('/api/v1/organisms'), count('/api/v1/samples/a/organisms')], type)
+        .toEqual([before[0] + 1, before[1] + 1])
+    }
+  })
+
+  it('an unknown sample (404) is not retried and carries the server\'s sentence', async () => {
+    const detail = 'No sample named "x" in the current results.'
+    fetchMock.mockImplementation(async () => Response.json({ detail }, { status: 404 }))
+    let error: unknown
+    function User() {
+      error = useOrganisms('x').error
+      return null
+    }
+    mount(<User />)
+    await settle()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(404)
+    expect((error as ApiError).detail).toBe(detail)
   })
 })

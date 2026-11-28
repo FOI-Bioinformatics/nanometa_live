@@ -10,20 +10,34 @@ export type SamplesResponse = Schemas['SamplesResponse']
 export type AlertsResponse = Schemas['AlertsResponse']
 export type AlertSamplesResponse = Schemas['AlertSamplesResponse']
 export type ReadinessResponse = Schemas['ReadinessResponse']
+export type OrganismsResponse = Schemas['OrganismsResponse']
 export type Health = Schemas['Health']
 
 /** The server answered, with a status outside 200-299. */
 export class ApiError extends Error {
   readonly status: number
+  /** The `detail` sentence of a JSON error body (FastAPI's), or null when there is none. */
+  readonly detail: string | null
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, detail: string | null = null) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.detail = detail
   }
 }
 
 const BASE = '/api/v1'
+
+async function errorDetail(response: Response): Promise<string | null> {
+  try {
+    const body: unknown = await response.json()
+    const detail = (body as { detail?: unknown } | null)?.detail
+    return typeof detail === 'string' ? detail : null
+  } catch {
+    return null
+  }
+}
 
 // A network failure rejects with the error fetch raised; an aborted request
 // rejects with fetch's AbortError.
@@ -34,7 +48,8 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
     signal,
   })
   if (!response.ok) {
-    throw new ApiError(response.status, `GET ${BASE}${path} answered HTTP ${response.status}`)
+    throw new ApiError(response.status, `GET ${BASE}${path} answered HTTP ${response.status}`,
+      await errorDetail(response))
   }
   return (await response.json()) as T
 }
@@ -47,4 +62,7 @@ export const api = {
   alerts: () => get<AlertsResponse>('/alerts'),
   alertSamples: (taxid: number) => get<AlertSamplesResponse>(`/alerts/${encodeURIComponent(taxid)}/samples`),
   readiness: () => get<ReadinessResponse>('/run/readiness'),
+  /** Undefined sample means All Samples. */
+  organisms: (sample: string | undefined) =>
+    get<OrganismsResponse>(sample === undefined ? '/organisms' : `/samples/${encodeURIComponent(sample)}/organisms`),
 }

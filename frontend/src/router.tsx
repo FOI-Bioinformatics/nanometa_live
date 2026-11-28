@@ -76,7 +76,16 @@ const catalogueRoute = createRoute({
   component: lazyRouteComponent(() => import('./catalogue/CataloguePage'), 'CataloguePage'),
 })
 
-const routeTree = rootRoute.addChildren([dashboardRoute, catalogueRoute])
+// The Organisms page is its own chunk: it adds nothing to the Dashboard's first
+// load. Its own filters (ranks, min, top) are read by the page from the
+// response's `filters` block, so the route keeps the raw search as it is.
+const organismsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/organisms',
+  component: lazyRouteComponent(() => import('./organisms/OrganismsPage'), 'OrganismsPage'),
+})
+
+const routeTree = rootRoute.addChildren([dashboardRoute, organismsRoute, catalogueRoute])
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, basepath: '/v2', history, ...rootSearchOptions })

@@ -53,3 +53,19 @@ export function useAlertSamples(taxid: number | null, enabled: boolean) {
     queryFn: enabled && taxid !== null ? () => api.alertSamples(taxid) : skipToken,
   })
 }
+
+/**
+ * The Organisms page of one sample, or of All Samples when `sample` is
+ * undefined. Each sample has its own key and the previous one is never shown
+ * while a new key loads. A 404 means the server holds no such sample, and
+ * asking again cannot change that, so it is not retried; the error carries
+ * the server's sentence (`ApiError.detail`).
+ */
+export function useOrganisms(sample: string | undefined) {
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    queryKey: keys.organisms(sample),
+    queryFn: () => api.organisms(sample),
+  })
+}

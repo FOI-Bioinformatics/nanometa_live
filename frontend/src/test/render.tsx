@@ -106,6 +106,7 @@ export async function renderWithData(ui: ReactElement, options: DataOptions = {}
   const root = createRootRoute({ validateSearch: validateRootSearch, component: () => ui })
   const routeTree = root.addChildren([
     createRoute({ getParentRoute: () => root, path: '/' }),
+    createRoute({ getParentRoute: () => root, path: '/organisms' }),
     createRoute({ getParentRoute: () => root, path: '/catalogue' }),
   ])
   const router = createRouter({

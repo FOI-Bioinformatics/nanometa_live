@@ -4,7 +4,7 @@ import { useId } from 'react'
 const HINT = 'in the current interface'
 
 const GROUPS: { name: string; later: string[]; dashboard?: boolean }[] = [
-  { name: 'Monitoring', dashboard: true, later: ['Organisms', 'Taxonomy', 'Quality Control', 'Validation', 'Reports'] },
+  { name: 'Monitoring', dashboard: true, later: ['Taxonomy', 'Quality Control', 'Validation', 'Reports'] },
   { name: 'Set-up', later: ['Configuration', 'Watchlist', 'Preparation', 'Deployment'] },
 ]
 
@@ -33,6 +33,11 @@ function NavGroup({ name, later, dashboard }: (typeof GROUPS)[number]) {
           activeOptions={{ exact: true, includeSearch: false }}
         >
           Dashboard
+        </Link>
+      ) : null}
+      {dashboard ? (
+        <Link to="/organisms" search={(prev) => prev} className="nm-nav-item nm-nav-link">
+          Organisms
         </Link>
       ) : null}
       {later.map((page) => <Later key={page} name={page} />)}
