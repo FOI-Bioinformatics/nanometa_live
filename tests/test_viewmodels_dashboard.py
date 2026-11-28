@@ -328,6 +328,21 @@ def test_a_sample_with_a_report_is_never_no_output(tmp_path, monkeypatch):
     assert (row.status, row.has_output, row.reads) == ("processing", True,
                                                        None)
 
+    # A report on disk that cannot be read gives the Error row, and that
+    # row has output too: the file is there.
+    def unreadable(main_dir, sample):
+        raise ValueError("malformed report")
+    monkeypatch.setattr(dashboard_helpers, "load_kraken_data", unreadable)
+    rows = dv.build_sample_table(config=config, main_dir=str(results),
+                                 samples=infos)
+    row = next(r for r in rows if r.sample == "barcode02")
+    assert (row.status, row.has_output, row.reads) == ("error", True, None)
+    # Without a report on disk, the Error row keeps the caller's word.
+    (row,) = dv.build_sample_table(
+        config=config, main_dir=str(results),
+        samples=_infos(["barcode09"], no_output=("barcode09",)))
+    assert (row.status, row.has_output) == ("error", False)
+
 
 def test_a_negative_control_is_marked_and_shown_as_dash_shows_it(
         dash_app, tmp_path):

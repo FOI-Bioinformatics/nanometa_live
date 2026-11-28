@@ -553,15 +553,10 @@ def QualityScoreBadge(
         badge_id: Optional ID for the badge
 
     Returns:
-        dbc.Badge with color based on Q-score thresholds:
-        - Q20+: Excellent (green/success)
-        - Q15-19: Good (info/blue)
-        - Q10-14: Fair (warning/amber)
-        - <Q10: Poor (danger/red)
-
-    Example:
-        >>> QualityScoreBadge(q_score=13.5)
-        # Returns amber badge with "Q13.5" text
+        dbc.Badge reading "Q<score> - <word>", coloured by its level. The
+        levels and words are ``MEAN_Q_LEVELS`` and ``QUALITY_LEVEL_LABELS``
+        in ``nanometa_live.viewmodels.dashboard`` (excellent: success, good:
+        info, fair: warning, poor: danger).
     """
     # The levels and words are the view model's (one definition, shared
     # with the Dashboard's Sample Quality card). Imported here, not at the

@@ -104,9 +104,12 @@ class DashboardView:
     counts are None in every state but ``ok``: None means not measured,
     never zero. ``quality``, ``waiting`` and ``data_changed_at`` describe the
     results folder and do not depend on the sample. ``data_changed_at`` is
-    the caller's time (epoch seconds) of the last change of the results
-    (the hub's ``HubSnapshot.data_changed_at``; Dash's fingerprint Store),
-    None when the caller has none or there is no results folder.
+    the caller's time (epoch seconds) at which it last saw the results
+    change (the hub's ``HubSnapshot.data_changed_at``; Dash's fingerprint
+    Store), None when the caller has none or there is no results folder.
+    The first value is the moment the results were first observed by this
+    server, not the age of the data: a text built on it states when the
+    data was last seen to change, never how old the data is.
     """
     sample: str
     state: str
@@ -230,8 +233,9 @@ def gather_dashboard(*, config: Optional[Mapping[str, Any]],
     none); only None makes this resolve one from ``config``. ``running`` and
     ``run_started_at`` (epoch seconds) describe the run, ``has_output`` the
     sample, as the caller's lists hold them; ``data_changed_at`` is the
-    caller's time of the last change of the results, carried as it is (no
-    file is read for it). No cache of its own.
+    caller's time at which it last saw the results change (at first, when
+    this server first observed them), carried as it is (no file is read
+    for it). No cache of its own.
     """
     label = _sample_label(sample)
     if main_dir is None:
@@ -295,17 +299,18 @@ def _row(info: SampleInfo, m: Optional[SampleMeasures],
 
 
 def _table_row(main_dir: str, info: SampleInfo) -> SampleTableRow:
+    # The caller's lists may predate a report on disk; a sample whose
+    # report is on disk, or loads, has output whatever they say, the Error
+    # row of a report that cannot be read included.
+    has_output = bool(info.has_output) \
+        or sample_has_report_file(main_dir, info.name)
     try:
         m = sample_measures(main_dir, info.name)
     except Exception as exc:
         logger.error("Dashboard: the table row of %s failed: %s",
                      info.name, exc)
-        return _row(info, None, bool(info.has_output))
-    # The caller's lists may predate a report on disk; a sample whose
-    # report loads, or is on disk, has output whatever they say.
-    has_output = bool(info.has_output) or m.measured \
-        or sample_has_report_file(main_dir, info.name)
-    return _row(info, m, has_output)
+        return _row(info, None, has_output)
+    return _row(info, m, has_output or m.measured)
 
 
 def build_sample_table(*, config: Optional[Mapping[str, Any]],
