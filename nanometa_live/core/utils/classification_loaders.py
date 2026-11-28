@@ -1482,6 +1482,26 @@ def _sample_fingerprint_paths(kraken_dir: str, sample: Optional[str]) -> List[st
     return paths
 
 
+def sample_has_report_file(main_dir: str, sample: str) -> bool:
+    """Whether a Kraken2 report of ``sample`` exists on disk, read or not.
+
+    Looks at the paths ``_sample_fingerprint_paths`` names: the flat
+    reports, the legacy batch snapshots and any ``*.kraken2.report.txt``
+    under ``kraken2/<sample>/``. No file is opened. A caller asks this only
+    after a load answered no rows, to tell a report the load left unread (one
+    inside its stability window) from no report at all.
+    """
+    kraken_dir = os.path.join(main_dir, "kraken2")
+    for path in _sample_fingerprint_paths(kraken_dir, sample):
+        if os.path.isfile(path):
+            return True
+        if os.path.isdir(path) and glob.glob(
+                os.path.join(path, "**", "*.kraken2.report.txt"),
+                recursive=True):
+            return True
+    return False
+
+
 def _aggregate_to_result_df(agg: Dict[int, List], ordered_taxids: List[int]) -> pd.DataFrame:
     """Build the result DataFrame from the per-taxid accumulation dict.
 

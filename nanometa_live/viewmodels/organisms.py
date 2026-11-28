@@ -47,7 +47,7 @@ from nanometa_live.core.config.threat_levels import threat_level_info
 from nanometa_live.core.taxonomy.ranks import count_organisms_found, rank_plain_label
 from nanometa_live.core.utils.attribution import is_negative_control
 from nanometa_live.core.utils.classification_loaders import (
-    load_kraken_data, unreadable_reports_of,
+    load_kraken_data, sample_has_report_file, unreadable_reports_of,
 )
 from nanometa_live.core.utils.loader_utils import _in_worker_process
 from nanometa_live.core.utils.read_support import (
@@ -594,7 +594,9 @@ def build_organisms_view(frame: Optional[pd.DataFrame], *, sample: str,
                          ) -> OrganismsView:
     """The view of ``frame``, the report the load answered with.
 
-    ``frame`` None means there is no results folder. ``validation`` is
+    ``frame`` None means there is no results folder. An empty frame is
+    ``no_output`` when ``has_output`` is false, else ``not_measured``; a
+    frame with rows is ``ok`` whatever ``has_output`` says. ``validation`` is
     ``load_blast_validation_data``'s answer (None when it was not loaded).
     ``watchlist`` is Dash's legacy store list (empty for the API); the
     entries come from the loaded watchlist manager, or from
@@ -607,10 +609,14 @@ def build_organisms_view(frame: Optional[pd.DataFrame], *, sample: str,
     if frame is None:
         return _state_view(label, "no_results", NO_DATA_TITLE,
                            NO_RESULTS_MESSAGE, **common)
-    if not has_output:
-        return _state_view(label, "no_output", NO_DATA_TITLE,
-                           NO_OUTPUT_MESSAGE, frame=frame, **common)
+    # The frame decides; has_output only words an empty one. has_output
+    # trusts the manifest's failed_samples, which predicts output and after
+    # a Continue describes the previous run, so a sample with rows is shown
+    # whatever it says (marked rather than hidden).
     if frame.empty:
+        if not has_output:
+            return _state_view(label, "no_output", NO_DATA_TITLE,
+                               NO_OUTPUT_MESSAGE, frame=frame, **common)
         return _state_view(label, "not_measured", NO_DATA_TITLE,
                            NOT_MEASURED_MESSAGE, frame=frame, **common)
     return _ok_view(frame, label, validation=validation,
@@ -748,16 +754,18 @@ def _gather_loaded(config, main_dir, label, watchlist, entries_snapshot,
         main_dir = resolve_outdir_for_fingerprint(config)
     if not main_dir or not os.path.isdir(main_dir):
         return build_organisms_view(None, **common)
-    if not has_output:
-        return build_organisms_view(pd.DataFrame(), has_output=False, **common)
     try:
         frame = load_kraken_data(main_dir, label)
         validation = None
         entries = _validation_watchlist(watchlist, entries_snapshot)
         if config.get("blast_validation", False) and entries and not frame.empty:
             validation = load_blast_validation_data(main_dir, entries, label)
+        if frame.empty and not has_output:
+            # The caller's lists may predate a report that is on disk but
+            # was left unread this load: that is not "no output".
+            has_output = sample_has_report_file(main_dir, label)
         return build_organisms_view(
-            frame, validation=validation,
+            frame, validation=validation, has_output=has_output,
             aggregate_total_reads=aggregate_total_reads, **common)
     except Exception as exc:
         logger.error("Organisms: loading %s failed: %s", label, exc,

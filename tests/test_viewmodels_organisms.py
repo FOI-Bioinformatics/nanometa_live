@@ -25,6 +25,7 @@ from tests.organism_trees import (
     build_watchlist_manager,
     report_frame,
     report_rows,
+    report_text,
     watchlist_entries,
     write_results_tree,
 )
@@ -1135,3 +1136,54 @@ def test_the_page_loads_the_watchlist_its_configuration_names(monkeypatch,
         (watched[0].name, True, 100)]
     assert {r.taxid: r.watched for r in view.rows}[4005020] is True
     assert not view.watchlist_failed
+
+
+# --------------------------------------------------------------------------- #
+# Final fix wave: the frame decides, not has_output
+# --------------------------------------------------------------------------- #
+
+def test_a_sample_with_rows_is_ok_whatever_has_output_says(monkeypatch,
+                                                            tmp_path):
+    """``has_output`` comes from ``_dataless_samples``, which trusts the
+    manifest's ``failed_samples``; the manifest predicts output and survives
+    a Continue. A sample whose report loads is shown: ``no_output`` only
+    when the load answered no rows AND ``has_output`` is false."""
+    watched = (WatchedTaxon(4000101, "Watched alpha", 40),
+               WatchedTaxon(4000102, "Watched beta", 25),
+               WatchedTaxon(4000103, "Watched gamma", 12))
+    _install(monkeypatch, watched)
+    frame = report_frame(report_rows(40, 6, 3, seed=3, watched=watched))
+    view = _view(frame, has_output=False)
+    assert view.state == "ok"
+    assert (view.watched_detected, view.watched_total) == (3, 3)
+    assert view.rows
+
+    results = write_results_tree(tmp_path, ["barcode02"], 40, 6, 3,
+                                 watched=watched)
+    config = {"main_dir": str(results)}
+    view = om.gather_organisms(config=config, sample="barcode02",
+                               has_output=False)
+    assert view.state == "ok" and view.rows
+    assert (view.watched_detected, view.watched_total) == (3, 3)
+    assert view.message == "" and om.NO_OUTPUT_MESSAGE not in view.notes
+
+    # The converse: no report, and no output by the caller's lists.
+    view = om.gather_organisms(config=config, sample="barcode03",
+                               has_output=False)
+    assert (view.state, view.message) == ("no_output", om.NO_OUTPUT_MESSAGE)
+    assert view.watched_total == 3
+    # No report, but output by the caller's lists: not yet measured.
+    view = om.gather_organisms(config=config, sample="barcode03",
+                               has_output=True)
+    assert view.state == "not_measured"
+    # A report on disk that the load left unread (inside its stability
+    # window, under batch_reports/) is not yet measured, whatever the
+    # caller's lists say: they may predate the file.
+    batch = results / "kraken2" / "barcode04" / "batch_reports"
+    batch.mkdir(parents=True)
+    (batch / "batch_0.kraken2.report.txt").write_text(
+        report_text(report_rows(40, 6, 3, seed=4)))
+    view = om.gather_organisms(config=config, sample="barcode04",
+                               has_output=False)
+    assert view.state == "not_measured"
+

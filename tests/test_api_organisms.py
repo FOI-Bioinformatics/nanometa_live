@@ -338,3 +338,33 @@ def test_the_all_samples_total_is_the_dashboards_figure(tree_client):
     dash = gather_organisms(config={"main_dir": str(results)}, sample=None,
                             aggregate_total_reads=status["total_reads"])
     assert dash.total_reads == view["total_reads"]
+
+
+def test_a_manifest_failed_sample_with_a_report_is_shown(_isolated,
+                                                         monkeypatch,
+                                                         tmp_path):
+    """The final review's probe: barcode02 has a report with 3 watched
+    organisms, and a leftover manifest (a Continue into a populated folder)
+    lists it as failed. The sample list still marks it (``has_output``
+    false: the selector's rule, not changed here); the page shows its
+    rows, because the files decide and the manifest only predicts."""
+    from tests.organism_trees import backdate
+    watched = scale_watchlist(3)
+    results = write_results_tree(tmp_path / "m", ["barcode01", "barcode02"],
+                                 200, 20, 5, watched=watched)
+    canonical = results / "canonical"
+    canonical.mkdir()
+    (canonical / "_manifest.json").write_text(json.dumps({
+        "samples": ["barcode01", "barcode02"],
+        "failed_samples": ["barcode02"]}))
+    backdate(results)
+    _install_watchlist(monkeypatch, _isolated, watched)
+    client, _hub = _build(results)
+    samples = {s["name"]: s
+               for s in client.get("/api/v1/samples").json()["samples"]}
+    assert samples["barcode02"]["has_output"] is False
+    v = client.get("/api/v1/samples/barcode02/organisms").json()["view"]
+    assert v["state"] == "ok" and v["message"] == ""
+    assert v["rows"] and v["total_reads"] > 0
+    assert (v["watched_detected"], v["watched_total"]) == (3, 3)
+    assert all(w["detected"] for w in v["watched"])

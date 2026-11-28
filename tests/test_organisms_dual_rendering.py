@@ -734,3 +734,67 @@ def test_a_failing_view_shows_the_error_alert(app, tree, monkeypatch):
         assert om.ERROR_TITLE in text
         assert "the view could not be computed" in text
     assert out[2] == [] and out[6] == {"display": "none"}
+
+
+# --------------------------------------------------------------------------- #
+# Final fix wave: a sample with a report is shown whatever the manifest says
+# --------------------------------------------------------------------------- #
+
+def _manifest_failed(results, failed):
+    canonical = results / "canonical"
+    canonical.mkdir(exist_ok=True)
+    (canonical / "_manifest.json").write_text(__import__("json").dumps({
+        "samples": ["barcode01", "barcode02"], "failed_samples": failed}))
+    backdate(results)
+
+
+def test_a_manifest_failed_sample_with_a_report_shows_its_rows(app, tree):
+    """barcode02 has a report and the manifest lists it as failed (it
+    describes the previous run after a Continue). The tab shows its rows
+    and watched cards, not "This sample has produced no output."."""
+    results, config, manager = tree
+    _manifest_failed(results, ["barcode02"])
+    available, mapping = _sample_stores(results)
+    out = _dash(app, config, "barcode02", None, None, None,
+                store=_store(manager), available=available, mapping=mapping)
+    view = _api(config, "barcode02")
+    assert view["state"] == "ok"
+    summary = _all_text(out[0])
+    assert om.NO_OUTPUT_MESSAGE not in summary
+    assert out[3] != "0" and out[2]
+    assert out[6] != {"display": "none"}
+    assert f"Detected ({view['watched_detected']})" in _all_text(out[7])
+    assert out[8] == f"{view['watched_detected']}/{view['watched_total']}"
+    assert view["watched_detected"] == 24
+
+
+def test_a_sample_only_under_batch_reports_is_never_no_output(app, tree):
+    """A barcode whose first data is ``kraken2/<sample>/batch_reports/``
+    while the mapping Store still lacks it (the mapping cache keys on
+    top-level folder times): the tab reads its report or says it is not yet
+    measured, never that it produced no output."""
+    from tests.organism_trees import kraken_report
+    results, config, manager = tree
+    available, mapping = _sample_stores(results)
+    assert "barcode03" not in mapping and mapping
+    batch = results / "kraken2" / "barcode03" / "batch_reports"
+    batch.mkdir(parents=True)
+    (batch / "batch_0.kraken2.report.txt").write_text(
+        kraken_report(60, 8, 4, seed=5, watched=WATCHED[:3]))
+    backdate(results)
+    out = _dash(app, config, "barcode03", None, None, None,
+                store=_store(manager), available=available, mapping=mapping)
+    summary = _all_text(out[0])
+    assert om.NO_OUTPUT_MESSAGE not in summary
+    assert out[3] != "0"
+    # The same, written a moment ago: the loader leaves a report inside its
+    # stability window unread, so the frame is empty, but a report is on
+    # disk: not yet measured, not "no output".
+    batch = results / "kraken2" / "barcode04" / "batch_reports"
+    batch.mkdir(parents=True)
+    (batch / "batch_0.kraken2.report.txt").write_text(
+        kraken_report(60, 8, 4, seed=6, watched=WATCHED[:3]))
+    out = _dash(app, config, "barcode04", None, None, None,
+                store=_store(manager), available=available, mapping=mapping)
+    summary = _all_text(out[0])
+    assert om.NOT_MEASURED_MESSAGE in summary, summary
