@@ -9,6 +9,7 @@ a mean identity) and is not built on these.
 
 from __future__ import annotations
 
+from numbers import Real
 from typing import Optional
 
 #: A rate at or above this many percent of reads validated is "validated".
@@ -23,12 +24,15 @@ def validation_level(rate: Optional[float], has_data: bool) -> str:
 
     ``has_data`` is False when nothing was validated and no result file
     exists; the rate is then not a measurement. A rate that is None, not a
-    number (a string included: no caller passes one) or NaN is also
-    ``no_data``: an unknown rate is not a failed validation.
+    real number (a string included: no caller passes one), a ``bool`` or NaN
+    is also ``no_data``: an unknown rate is not a failed validation. Any
+    ``numbers.Real`` counts, numpy scalars included (numpy registers its
+    integer and floating types, so a rate read from a frame classifies).
+    A negative rate is ``failed`` and a rate above 100 is ``validated``.
     """
     if not has_data:
         return "no_data"
-    if isinstance(rate, bool) or not isinstance(rate, (int, float)) or rate != rate:
+    if isinstance(rate, bool) or not isinstance(rate, Real) or rate != rate:
         return "no_data"
     if rate >= VALIDATED_RATE:
         return "validated"

@@ -4,6 +4,7 @@ import os
 import time
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from nanometa_live.app.components import organism_components
@@ -125,3 +126,20 @@ def test_on_demand_button_colour_follows_the_level(rate, expected):
     text = repr(card)
     idx = text.index("on-demand-validate")
     assert f"color='{expected}'" in text[idx:]
+
+
+@pytest.mark.parametrize("rate,level", [
+    (np.int64(100), "validated"), (np.int32(50), "partial"),
+    (np.float32(79.99), "partial"), (np.float64(80.0), "validated"),
+    (np.float64(49.99), "failed"), (np.int64(0), "failed"),
+])
+def test_a_numpy_number_is_a_rate(rate, level):
+    assert validation_level(rate, True) == level
+
+
+@pytest.mark.parametrize("rate,level", [
+    (True, "no_data"), (False, "no_data"), (np.bool_(True), "no_data"),
+    (-5.0, "failed"), (250.0, "validated"),
+])
+def test_bool_negative_and_above_100(rate, level):
+    assert validation_level(rate, True) == level
