@@ -46,6 +46,25 @@ def _sample_suffix(sample_names: List[str], max_named: int = 3) -> str:
 # Maximum number of alerts to keep in history to prevent memory leaks
 MAX_HISTORY_SIZE = 100
 
+#: How an alert's time is written (``Alert.to_dict``'s ``timestamp``).
+TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+#: The sources of an estimated pass rate. A caller that hands the engine an
+#: estimate rather than a measured share names its source with
+#: ``pass_rate_source`` (on a sample, or in ``qc_stats``), and the quality
+#: message then says the figure is estimated and from what. Without a source
+#: the rate is stated as measured (the exported report passes the QC pass
+#: share of its reads).
+PASS_RATE_FROM_GRADE = "the sample's classification grade"
+PASS_RATE_FROM_QUALITY_SCORE = "the seqkit Q20 share or the NanoPlot mean quality"
+
+
+def _rate_text(rate: float, source: Optional[str]) -> str:
+    """"25.0%", or "estimated 25.0% from <source>" for an estimate."""
+    if source:
+        return f"estimated {rate:.1f}% from {source}"
+    return f"{rate:.1f}%"
+
 
 class AlertSeverity(Enum):
     """Alert severity levels with priority ordering."""
@@ -99,7 +118,7 @@ class Alert:
             "message": self.message,
             "recommendation": self.recommendation,
             "technical_details": self.technical_details,
-            "timestamp": self.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
+            "timestamp": self.timestamp.strftime(TIMESTAMP_FORMAT),
             "priority": self.severity.value,
             "samples": self.samples,
         }
@@ -273,14 +292,17 @@ class AlertEngine:
 
             # Pass rate check
             if pass_rate < self.alert_rules["quality"]["critical_pass_rate"]:
-                low_quality_samples.append((sample_name, pass_rate))
+                low_quality_samples.append(
+                    (sample_name, pass_rate, sample.get("pass_rate_source")))
 
             # Read yield check
             if reads < self.alert_rules["data"]["min_reads_per_sample"]:
                 low_yield_samples.append((sample_name, reads))
 
         if low_quality_samples:
-            sample_list = ", ".join([f"{name} ({rate:.1f}%)" for name, rate in low_quality_samples[:3]])
+            sample_list = ", ".join(
+                f"{name} ({_rate_text(rate, source)})"
+                for name, rate, source in low_quality_samples[:3])
             alerts.append(Alert(
                 severity=AlertSeverity.CRITICAL,
                 category=AlertCategory.QUALITY,
@@ -475,10 +497,17 @@ class AlertEngine:
         if pass_rate < self.alert_rules["quality"]["warning_pass_rate"]:
             severity = (AlertSeverity.CRITICAL if pass_rate < self.alert_rules["quality"]["critical_pass_rate"]
                        else AlertSeverity.WARNING)
+            target = f"target: >{self.alert_rules['quality']['warning_pass_rate']}%"
+            source = qc_stats.get("pass_rate_source")
+            if source:
+                message = (f"Overall quality is estimated at {pass_rate:.1f}% "
+                           f"(from {source}; {target})")
+            else:
+                message = f"Overall quality is {pass_rate:.1f}% ({target})"
             alerts.append(Alert(
                 severity=severity,
                 category=AlertCategory.QUALITY,
-                message=f"Overall quality is {pass_rate:.1f}% (target: >{self.alert_rules['quality']['warning_pass_rate']}%)",
+                message=message,
                 recommendation="Review sequencing conditions and flowcell health",
                 technical_details=f"Pass rate: {pass_rate:.1f}%, Total reads: {total_reads}"
             ))

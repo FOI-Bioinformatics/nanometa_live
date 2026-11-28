@@ -369,6 +369,12 @@ def clear_all_loader_caches():
     from nanometa_live.app.utils.organisms_memo import clear_sample_organisms
 
     clear_sample_organisms()
+    # The general alerts are computed once per (results folder, epoch); the
+    # list belongs to the run whose tree it was computed from, and the alert
+    # history it advanced is cleared above.
+    from nanometa_live.viewmodels.notices import clear_notices_memo
+
+    clear_notices_memo()
     # The parsed on-demand validation results belong to the run whose
     # on_demand_validation/ folder they were read from.
     from nanometa_live.app.utils.on_demand_results import (

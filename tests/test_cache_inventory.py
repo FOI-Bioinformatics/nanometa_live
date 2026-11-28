@@ -44,6 +44,7 @@ WATCHED_MODULES = [
     # Not a loader module, but it held the on-demand cache until 2026-11-28
     # and is where the next one would be added.
     "app/tabs/main_tab.py",
+    "viewmodels/notices.py",
 ]
 
 # Names covered by clear_all_loader_caches and/or instrument.reset_caches,
@@ -76,6 +77,7 @@ COVERED_OR_EXEMPT = {
     "_progress_memo",    # batch_progress (clear_batch_progress_memo, both paths)
     "_freshness_memo",   # freshness (clear_freshness_memo, both paths)
     "_od_results_cache",  # on_demand_results (clear_on_demand_results_cache, both paths)
+    "_notices_memo",     # viewmodels/notices (clear_notices_memo, both paths)
     # exempt: not caches
     "_saturation_warned",   # once-per-path warning dedup, tiny, harmless
     "_fallback_served_paths",  # classification_loaders: transience marker, cleared with the frame cache

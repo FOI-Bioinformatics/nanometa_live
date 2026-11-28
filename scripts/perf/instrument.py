@@ -202,8 +202,11 @@ def reset_caches() -> None:
         clear_on_demand_results_cache,
     )
 
+    from nanometa_live.viewmodels.notices import clear_notices_memo
+
     bvp.reset_validation_parsers()
     clear_on_demand_results_cache()
+    clear_notices_memo()
     clear_batch_progress_memo()
     clear_freshness_memo()
     staleness.clear()

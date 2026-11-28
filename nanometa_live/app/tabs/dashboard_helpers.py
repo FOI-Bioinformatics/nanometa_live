@@ -30,7 +30,9 @@ from nanometa_live.core.utils.qc_loaders import (
     load_seqkit_stats,
     summarize_seqkit_rows,
 )
-from nanometa_live.core.utils.alert_engine import get_alert_engine
+from nanometa_live.core.utils.alert_engine import (
+    PASS_RATE_FROM_GRADE, PASS_RATE_FROM_QUALITY_SCORE, get_alert_engine,
+)
 from nanometa_live.core.taxonomy.ranks import species_rank_mask, count_organisms_found
 from nanometa_live.core.utils.attribution import (  # noqa: F401  (re-exported)
     ATTRIBUTION_LABEL,
@@ -1902,7 +1904,8 @@ def _generate_alerts(
         reads_str = sample.get("reads", "0")
         reads = int(reads_str.replace(",", "")) if isinstance(reads_str, str) else reads_str
 
-        # Estimate pass rate from quality label (e.g. "Good", "Fair")
+        # Estimate pass rate from quality label (e.g. "Good", "Fair"); the
+        # engine words the figure as an estimate from PASS_RATE_FROM_GRADE.
         quality = sample.get("quality", "--")
         if "Excellent" in quality:
             pass_rate = 95
@@ -1919,6 +1922,7 @@ def _generate_alerts(
             "name": sample.get("sample", "Unknown"),
             "reads": reads,
             "pass_rate": pass_rate,
+            "pass_rate_source": PASS_RATE_FROM_GRADE,
             "status": sample.get("status", "unknown")
         })
 
@@ -1948,6 +1952,7 @@ def _generate_alerts(
     qc_stats = {
         "total_reads": overall_status.get("total_reads", 0),
         "pass_rate": _estimate_pass_rate_from_quality(overall_status.get("quality_score")),
+        "pass_rate_source": PASS_RATE_FROM_QUALITY_SCORE,
         "classified_rate": actual_classified_rate
     }
 
