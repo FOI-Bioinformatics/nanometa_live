@@ -1871,6 +1871,12 @@ def _generate_alerts(
     """
     Generate alerts using the AlertEngine.
 
+    Each sample is passed with its table grade mapped to a pass rate
+    (Excellent 95, Good 80, Fair 65, Poor 40, unknown 100); the engine's
+    per-sample quality alert fires only below 40, so it never fires from
+    this mapping (a rule carried over unchanged; the open quality question
+    is the project owner's).
+
     Args:
         overall_status: Overall system status
         main_dir: Main data directory

@@ -317,7 +317,7 @@ def test_notices_equal_todays_list_otherwise(tree):
     # run-wide quality estimate, the error, the completion.
     kinds = [n.kind for n in view.notices]
     assert kinds.count("pathogen") == 3
-    assert "quality" in kinds and "pipeline" in kinds
+    assert {"quality", "system", "completion"} <= set(kinds)
     # Most severe first, as the engine orders them.
     order = ["critical", "warning", "info", "success"]
     assert [order.index(n.level) for n in view.notices] == sorted(
@@ -334,14 +334,58 @@ def test_notices_equal_todays_list_otherwise(tree):
         assert re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", dash_time)
 
 
-def test_the_kinds_follow_the_engine_categories(tree):
+def test_the_kinds_are_the_engine_categories(tree):
     view = _gather(tree)
     by_message = {n.message: n.kind for n in view.notices}
-    assert by_message["1 error(s) detected during processing"] == "pipeline"
+    assert by_message["1 error(s) detected during processing"] == "system"
     assert [k for m, k in by_message.items()
-            if m.startswith("Analysis completed")] == ["pipeline"]
+            if m.startswith("Analysis completed")] == ["completion"]
     assert [k for m, k in by_message.items()
             if m.startswith("CRITICAL PATHOGEN")] == ["pathogen"]
+    assert [k for m, k in by_message.items()
+            if m.startswith("Overall quality")] == ["quality"]
+
+
+def test_the_groups_are_dashs_headings_in_dashs_order(tree):
+    """Five categories: pathogen and quality first, then system, data and
+    completion in their order of appearance, under Dash's own headings.
+
+    barcode99 is listed but has no report, so its row reads 0 reads and the
+    engine raises the data category's low-yield notice.
+    """
+    available = AVAILABLE + ["barcode99"]
+    app = make_callback_app(register_dashboard_callbacks)
+    config = _config(tree)
+    fake = MagicMock(triggered_id="results-fingerprint",
+                     triggered=[{"prop_id": "results-fingerprint.data"}])
+    with patch.object(dash_mod, "ctx", fake):
+        cache = get_callback_fn(app, "dashboard-overall-status-cache")(
+            f"fp-{uuid.uuid4()}", 0, None, config, STATUS, available)
+    panel, _count, _colour = get_callback_fn(app, "dashboard-alerts-panel")(
+        cache, config, available)
+    dash_items = [(h, icon, msg) for h, icon, msg, _t in _dash_items(panel)]
+
+    view = _gather(tree, available=available)
+    ours = [(g.heading, n.icon, n.message)
+            for g in view.groups for n in g.notices]
+    assert ours == dash_items
+    assert [g.heading for g in view.groups] == [
+        "Pathogen Alerts", "Quality Alerts", "System Alerts", "Data Alerts",
+        "Completion Alerts"]
+    assert [g.kind for g in view.groups] == [
+        "pathogen", "quality", "system", "data", "completion"]
+    for group in view.groups:
+        assert all(n.kind == group.kind for n in group.notices)
+    assert sorted(id(n) for g in view.groups for n in g.notices) == sorted(
+        id(n) for n in view.notices)
+
+
+def test_no_notice_is_resolved(tree):
+    """The engine never marks an alert resolved; the flag Dash's list reads
+    is carried and is always false."""
+    view = _gather(tree)
+    assert view.notices
+    assert not any(n.resolved for n in view.notices)
 
 
 # --------------------------------------------------------------------------- #
@@ -363,8 +407,13 @@ def test_a_failed_computation_is_a_notice_and_is_not_kept(tree, monkeypatch):
 
     monkeypatch.setattr(dh, "_calculate_overall_status", broken)
     view = _gather(tree)
-    assert [(n.kind, n.level, n.message, n.at_text) for n in view.notices] == [
+    assert [(n.kind, n.level, n.message) for n in view.notices] == [
         ("pipeline", "critical",
-         "Error loading dashboard data: disk went away", "Just now")]
+         "The alerts could not be computed: disk went away")]
+    notice = view.notices[0]
+    assert notice.at_text == time.strftime("%Y-%m-%d %H:%M:%S",
+                                           time.localtime(notice.at))
+    assert [(g.kind, g.heading) for g in view.groups] == [
+        ("pipeline", "Pipeline Alerts")]
     assert view.counts["critical"] == 1
     assert not nv._notices_memo

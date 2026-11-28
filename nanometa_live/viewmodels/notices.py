@@ -1,11 +1,12 @@
 """General alerts view model: one computation per results folder and epoch.
 
-The Dashboard's general alerts (pathogen, quality and pipeline notices) come
-from the alert engine (``core/utils/alert_engine.py``), one object per
-process with a history. Computed once per reader, the history would advance
-once per Dash tab, hub tick and API request, and two readers could hold
-different lists. ``gather_notices`` therefore computes the list once per key
-and hands every later reader with that key the same ``NoticeList``.
+The Dashboard's general alerts (pathogen, quality, system, data, analysis
+and completion notices) come from the alert engine
+(``core/utils/alert_engine.py``), one object per process with a history.
+Computed once per reader, the history would advance once per Dash tab, hub
+tick and API request, and two readers could hold different lists.
+``gather_notices`` therefore computes the list once per key and hands every
+later reader with that key the same ``NoticeList``.
 
 The key is the results folder (realpath), the loader's freshness epoch
 (``check_data_freshness`` moves it when the results tree changes, settling
@@ -18,8 +19,18 @@ callers bypass the memo, as the loaders' own epoch check does.
 
 One lock serialises every computation: the engine's history is a plain list
 and the hub thread, Dash's request threads and API request threads may all
-ask at once. A failed computation is returned as one critical notice with
-Dash's words and is not kept, so the next reader tries again.
+ask at once. A failed computation is returned as one critical notice that
+says the alerts could not be computed and why, and is not kept, so the next
+reader tries again. (Dash shows "No Active Alerts / System is operating
+normally" when its status computation fails; that claims a state nobody
+checked, and is corrected here.)
+
+The groups are Dash's (``create_alerts_list``): the alerts in Dash's
+severity order, grouped by the engine's category; "Pathogen Alerts",
+"Quality Alerts" and "Pipeline Alerts" first, in that order, then every
+other category in its order of appearance under "<Category> Alerts". The
+engine has no "pipeline" category; only the failed computation's notice
+carries it, as Dash's error alert (which has no category) does.
 
 The memo lives in the main process. Every reader today is synchronous
 (``update_dashboard_alerts`` is not a background callback); a background
@@ -53,19 +64,29 @@ LEVEL_ICONS: Mapping[str, str] = {
     "success": "bi-check-circle-fill",
 }
 
-#: The kind of notice each engine category is listed under.
-KIND_OF_CATEGORY: Mapping[str, str] = {
-    "pathogen": "pathogen",
-    "quality": "quality",
-    "analysis": "quality",
-    "system": "pipeline",
-    "data": "pipeline",
-    "completion": "pipeline",
-}
+#: The order the list sorts levels in (unknown levels sort as info).
+#: dash: create_alerts_list severity_order
+LEVEL_ORDER: Mapping[str, int] = {
+    "critical": 0, "warning": 1, "info": 2, "success": 3}
 
-#: The failed computation's words. dash: _get_error_alerts
-ERROR_MESSAGE = "Error loading dashboard data: {error}"
-ERROR_TIME_TEXT = "Just now"
+#: The groups listed first, in this order, and their headings.
+#: dash: create_alerts_list category_map
+FIRST_GROUPS: Tuple[Tuple[str, str], ...] = (
+    ("pathogen", "Pathogen Alerts"),
+    ("quality", "Quality Alerts"),
+    ("pipeline", "Pipeline Alerts"),
+)
+
+#: The heading of any other group. dash: create_alerts_list
+#: cat_key.title() + " Alerts"
+OTHER_GROUP_HEADING = "{title} Alerts"
+
+#: The kind of a notice whose alert names no category. dash:
+#: create_alerts_list alert.get("category", "pipeline")
+DEFAULT_KIND = "pipeline"
+
+#: The failed computation's words (a correction of Dash's idle words).
+ERROR_MESSAGE = "The alerts could not be computed: {error}"
 
 _MEMO_MAX = 4
 
@@ -75,21 +96,39 @@ _lock = threading.Lock()
 
 @dataclass(frozen=True)
 class Notice:
-    kind: str  # pathogen | quality | pipeline
+    #: The engine's category verbatim: pathogen, quality, system, data,
+    #: analysis, completion; pipeline only for the failed computation.
+    kind: str
     level: str  # critical | warning | info | success
     icon: str
     message: str
-    #: When the engine raised the alert (epoch seconds): the time of the
-    #: computation for this key, the same for every reader.
+    #: When this list was computed (epoch seconds), the same for every
+    #: reader of it. The engine stamps each alert when it builds it and
+    #: keeps no record of when an alert was first raised.
     at: float
+    #: ``at`` as Dash writes an alert's time (``TIMESTAMP_FORMAT``).
     at_text: str
+    #: Dash's list draws a resolved alert differently; the engine never
+    #: marks one resolved, so this is always False.
+    resolved: bool = False
+
+
+@dataclass(frozen=True)
+class NoticeGroup:
+    kind: str
+    heading: str
+    #: In Dash's order within the group (most severe first).
+    notices: Tuple[Notice, ...]
 
 
 @dataclass(frozen=True)
 class NoticeList:
+    #: In the engine's order (most severe first).
     notices: Tuple[Notice, ...]
     #: ``total`` and the number of notices at each of ``LEVELS``.
     counts: Mapping[str, int]
+    #: The same notices as Dash's list groups them, in Dash's order.
+    groups: Tuple[NoticeGroup, ...] = ()
 
 
 def _counts(notices: Sequence[Notice]) -> Dict[str, int]:
@@ -99,7 +138,28 @@ def _counts(notices: Sequence[Notice]) -> Dict[str, int]:
     return counts
 
 
-EMPTY_NOTICES = NoticeList(notices=(), counts=_counts(()))
+def _groups(notices: Sequence[Notice]) -> Tuple[NoticeGroup, ...]:
+    ordered = sorted(notices, key=lambda n: LEVEL_ORDER.get(n.level, 2))
+    by_kind: Dict[str, list] = {}
+    for notice in ordered:
+        by_kind.setdefault(notice.kind, []).append(notice)
+    groups = []
+    for kind, heading in FIRST_GROUPS:
+        if kind in by_kind:
+            groups.append(NoticeGroup(kind, heading, tuple(by_kind.pop(kind))))
+    for kind, members in by_kind.items():
+        groups.append(NoticeGroup(
+            kind, OTHER_GROUP_HEADING.format(title=kind.title()),
+            tuple(members)))
+    return tuple(groups)
+
+
+def _notice_list(notices: Tuple[Notice, ...]) -> NoticeList:
+    return NoticeList(notices=notices, counts=_counts(notices),
+                      groups=_groups(notices))
+
+
+EMPTY_NOTICES = _notice_list(())
 
 
 def _notice(alert: Mapping[str, Any]) -> Notice:
@@ -112,17 +172,19 @@ def _notice(alert: Mapping[str, Any]) -> Notice:
     except (TypeError, ValueError):
         at = time.time()
     return Notice(
-        kind=KIND_OF_CATEGORY.get(alert.get("category", ""), "pipeline"),
+        kind=alert.get("category") or DEFAULT_KIND,
         level=level, icon=LEVEL_ICONS[level],
-        message=alert.get("message", ""), at=at, at_text=at_text)
+        message=alert.get("message", ""), at=at, at_text=at_text,
+        resolved=bool(alert.get("resolved", False)))
 
 
 def _error_notices(exc: BaseException) -> NoticeList:
+    at = time.time()
     notice = Notice(
-        kind="pipeline", level="critical", icon=LEVEL_ICONS["critical"],
+        kind=DEFAULT_KIND, level="critical", icon=LEVEL_ICONS["critical"],
         message=ERROR_MESSAGE.format(error=str(exc) or type(exc).__name__),
-        at=time.time(), at_text=ERROR_TIME_TEXT)
-    return NoticeList(notices=(notice,), counts=_counts((notice,)))
+        at=at, at_text=datetime.fromtimestamp(at).strftime(TIMESTAMP_FORMAT))
+    return _notice_list((notice,))
 
 
 def _has_list(config: Optional[Mapping[str, Any]], main_dir: Optional[str],
@@ -171,8 +233,7 @@ def _compute(config: Mapping[str, Any], main_dir: str,
     overall.update(run_status_for_alerts(dict(status)))
     alerts = _generate_alerts(overall, main_dir, config,
                               _collect_samples_data(main_dir, samples))
-    notices = tuple(_notice(a) for a in alerts)
-    return NoticeList(notices=notices, counts=_counts(notices))
+    return _notice_list(tuple(_notice(a) for a in alerts))
 
 
 def gather_notices(*, config: Optional[Mapping[str, Any]],
