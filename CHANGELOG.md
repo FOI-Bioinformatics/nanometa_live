@@ -95,6 +95,14 @@ interface at `/v2`.
   `/run/status` and the verdict's tone and attribution wording on
   `/verdict`; the event `readiness.changed`. The schema is at
   `/api/v1/openapi.json` (`docs/api-reference.md`).
+- **The event `config.changed`.** The state hub publishes it when the
+  configuration or the active watchlist changed, so that an open `/v2`
+  page refreshes what depends on them (the verdict, the alert panel, the
+  sample list's negative-control marks, readiness and the organisms
+  lists) when the verdict itself is unchanged: for example a watchlist
+  entry that is not detected, enabled or disabled under BELOW ALERT
+  THRESHOLD, or a declared negative control. Dash tabs relay it to other
+  tabs of the browser and do not refresh for it.
 - The typed HTTP API, the state hub and the event stream of the previous
   phase (decision records 0011 and 0012 in `docs/decisions/`) are also
   unreleased and ship with this release.

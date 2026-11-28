@@ -2535,7 +2535,15 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
 `/verdict`, `/samples`, `/alerts`, `/alerts/{taxid}/samples`, `/events`.
 Phase 2 added the three routes, the fields `RunStatusResponse.header`,
 `VerdictView.tone`, `attribution_label` and `attribution_failed_note`, and
-the event `readiness.changed`. The API changes only by addition within v1.
+the event `readiness.changed`. Phase 3a added `config.changed` (data
+`{epoch}`): published when the session's configuration version or the
+active watchlist's signature moved, from the values the tick already reads
+for the verdict's key, after `results.changed` and before `samples.changed`
+and `verdict.changed`; a failed signature read is not a change. The Dash
+page script relays it to other tabs and does not bump `sse-tick` for it,
+because the fingerprint walk must not follow a watchlist toggle
+(`tests/test_sse_dash_bridge.py::test_config_changed_is_forwarded_but_is_not_a_refresh`).
+The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
   (`viewmodels/verdict.py`). The Dash banner callback and the hub (through

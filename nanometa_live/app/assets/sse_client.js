@@ -28,12 +28,16 @@
 
     var NAME = 'nanometa-sse';
     var URL_PATH = '/api/v1/events';
-    var TYPES = ['hello', 'run.status', 'results.changed', 'samples.changed',
-                 'verdict.changed', 'readiness.changed', 'resync', 'heartbeat'];
+    var TYPES = ['hello', 'run.status', 'results.changed', 'config.changed',
+                 'samples.changed', 'verdict.changed', 'readiness.changed',
+                 'resync', 'heartbeat'];
     // Event types that cause a refresh. A heartbeat only keeps the stream
     // alive. readiness.changed is forwarded on the channel for other clients
     // of the stream and causes no refresh here: the Dash readiness Stores
     // follow the readiness service through their own polling callbacks.
+    // config.changed is forwarded and causes no refresh either: a Dash tab
+    // has the configuration and watchlist in its own Stores, and a write to
+    // sse-tick would walk the results tree on every watchlist toggle.
     var REFRESH = {
         'hello': true, 'run.status': true, 'results.changed': true,
         'samples.changed': true, 'verdict.changed': true, 'resync': true

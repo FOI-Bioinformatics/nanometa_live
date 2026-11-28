@@ -32,7 +32,8 @@ def _types(events):
 def test_first_tick_publishes_everything(test_datasets):
     hub, _, _ = _hub(test_datasets["single_species"])
     assert set(_types(hub.tick())) == {
-        "run.status", "results.changed", "samples.changed", "verdict.changed"}
+        "run.status", "results.changed", "config.changed", "samples.changed",
+        "verdict.changed"}
     assert hub.snapshot().epoch == 1
 
 
@@ -582,6 +583,85 @@ class TestEventsArriveInOrder:
                 t.join()
         assert len(tick_calls) == 1
 
+    def test_config_changed_is_delivered_in_tick_order(self, watched_tree,
+                                                       test_datasets):
+        # A new configuration with another results folder: the folder's
+        # change, then the configuration's, then the views derived from
+        # both (samples, verdict), as one tick made them. The new folder
+        # holds no watched organism, so the verdict moves too.
+        async def scenario():
+            hub, _, session = _hub(watched_tree)
+            hub.tick()
+            assert hub.snapshot().verdict.state == "ACTION_REQUIRED"
+            sub = hub.subscribe(asyncio.get_running_loop())
+            session.set_config(
+                {"main_dir": str(test_datasets["single_species"])})
+            made = await asyncio.to_thread(hub.tick)
+            delivered = []
+            for _ in made:
+                delivered.append(await sub.get(timeout=1))
+            hub.unsubscribe(sub)
+            return made, delivered
+
+        made, delivered = asyncio.run(scenario())
+        assert [e.id for e in delivered] == [e.id for e in made]
+        assert [e.id for e in made] == sorted(e.id for e in made)
+        assert _types(made) == ["results.changed", "config.changed",
+                                "samples.changed", "verdict.changed"]
+
+
+_WATCHED_REPORT = (
+    " 10.00\t100\t100\tU\t0\tunclassified\n"
+    " 90.00\t900\t10\tR\t1\troot\n"
+    " 50.00\t500\t500\tS\t263\t    Francisella tularensis\n"
+    " 39.00\t390\t390\tS\t562\t    Escherichia coli\n"
+)
+
+
+@pytest.fixture
+def watched_tree(tmp_path, monkeypatch):
+    """Two samples carrying F. tularensis, which is the one watched entry."""
+    from nanometa_live.app.tabs import dashboard_helpers
+    from nanometa_live.app.utils import organisms_memo
+    from nanometa_live.core.utils import loader_utils
+    from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+    from nanometa_live.core.utils.sample_detector import invalidate_sample_cache
+    from nanometa_live.core.watchlist.watchlist_manager import (
+        WatchlistManager, get_watchlist_manager, reset_watchlist_manager)
+
+    def clear():
+        clear_all_loader_caches()
+        invalidate_sample_cache()
+        organisms_memo._memo.clear()
+        dashboard_helpers._pathogen_check_memo.clear()
+        reset_watchlist_manager()
+
+    monkeypatch.setenv("NANOMETA_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(loader_utils, "_freshness_epoch", 0)
+    monkeypatch.setattr(
+        "nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
+        lambda: None)
+    clear()
+    kraken = tmp_path / "results" / "kraken2"
+    kraken.mkdir(parents=True)
+    for name in ("barcode01", "barcode02"):
+        (kraken / f"{name}.kraken2.report.txt").write_text(_WATCHED_REPORT)
+    old = time.time() - 30
+    for path in list(kraken.iterdir()) + [kraken]:
+        os.utime(path, (old, old))
+    with patch.object(WatchlistManager, "_save_toggle_state",
+                      lambda self: None):
+        manager = get_watchlist_manager()
+        manager._entries.clear()
+        manager._name_index.clear()
+        manager.add_custom_entry({
+            "taxid": 263, "name": "Francisella tularensis",
+            "threat_level": "critical", "enabled": True,
+            "alert_threshold": 10})
+        manager._loaded = True
+        yield tmp_path / "results"
+    clear()
+
 
 class TestTheAlertPanelFollowsTheVerdict:
     """The hub holds the alert panel beside the verdict and builds it from
@@ -590,55 +670,11 @@ class TestTheAlertPanelFollowsTheVerdict:
     aggregate once, as it did before the panel existed, and a quiet tick
     builds nothing."""
 
-    REPORT = (
-        " 10.00\t100\t100\tU\t0\tunclassified\n"
-        " 90.00\t900\t10\tR\t1\troot\n"
-        " 50.00\t500\t500\tS\t263\t    Francisella tularensis\n"
-        " 39.00\t390\t390\tS\t562\t    Escherichia coli\n"
-    )
+    REPORT = _WATCHED_REPORT
 
     @pytest.fixture
-    def tree(self, tmp_path, monkeypatch):
-        from nanometa_live.app.tabs import dashboard_helpers
-        from nanometa_live.app.utils import organisms_memo
-        from nanometa_live.core.utils import loader_utils
-        from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
-        from nanometa_live.core.utils.sample_detector import invalidate_sample_cache
-        from nanometa_live.core.watchlist.watchlist_manager import (
-            WatchlistManager, get_watchlist_manager, reset_watchlist_manager)
-
-        def clear():
-            clear_all_loader_caches()
-            invalidate_sample_cache()
-            organisms_memo._memo.clear()
-            dashboard_helpers._pathogen_check_memo.clear()
-            reset_watchlist_manager()
-
-        monkeypatch.setenv("NANOMETA_DATA_DIR", str(tmp_path / "data"))
-        monkeypatch.setattr(loader_utils, "_freshness_epoch", 0)
-        monkeypatch.setattr(
-            "nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
-            lambda: None)
-        clear()
-        kraken = tmp_path / "results" / "kraken2"
-        kraken.mkdir(parents=True)
-        for name in ("barcode01", "barcode02"):
-            (kraken / f"{name}.kraken2.report.txt").write_text(self.REPORT)
-        old = time.time() - 30
-        for path in list(kraken.iterdir()) + [kraken]:
-            os.utime(path, (old, old))
-        with patch.object(WatchlistManager, "_save_toggle_state",
-                          lambda self: None):
-            manager = get_watchlist_manager()
-            manager._entries.clear()
-            manager._name_index.clear()
-            manager.add_custom_entry({
-                "taxid": 263, "name": "Francisella tularensis",
-                "threat_level": "critical", "enabled": True,
-                "alert_threshold": 10})
-            manager._loaded = True
-            yield tmp_path / "results"
-        clear()
+    def tree(self, watched_tree):
+        return watched_tree
 
     def test_the_snapshot_holds_the_panel(self, tree):
         hub, _, _ = _hub(tree)
@@ -893,3 +929,114 @@ def test_an_event_of_an_unknown_type_is_refused():
 def test_every_listed_type_makes_an_event():
     from nanometa_live.api.hub import HUB_EVENT_TYPES, Event
     assert {Event(id=1, type=t, data={}).type for t in HUB_EVENT_TYPES} == HUB_EVENT_TYPES
+
+
+class TestConfigChanged:
+    """config.changed tells open pages that the configuration or the
+    watchlist moved, which can change what a page shows (the not-detected
+    list, a negative-control mark) without changing the verdict or a file.
+    The hub compares the session version and the watchlist signature it
+    already reads each tick; it reads nothing more for this."""
+
+    NOT_DETECTED = {"taxid": 1392, "name": "Bacillus anthracis",
+                    "threat_level": "critical", "enabled": True,
+                    "alert_threshold": 10}
+
+    def test_config_changed_when_the_session_version_moves(self, test_datasets):
+        main_dir = str(test_datasets["single_species"])
+        hub, _, session = _hub(main_dir)
+        hub.tick()
+        session.set_config({"main_dir": main_dir,
+                            "negative_control_samples": ["x"]})
+        events = [e for e in hub.tick() if e.type == "config.changed"]
+        assert len(events) == 1
+        assert events[0].data == {"epoch": hub.snapshot().epoch}
+
+    def test_config_changed_when_the_watchlist_signature_moves(self, watched_tree):
+        # Under BELOW ALERT THRESHOLD the verdict names what it found and
+        # does not count the watched entries, so enabling or disabling an
+        # entry that is not detected leaves its view as it was. (ACTION
+        # REQUIRED, ALL CLEAR and INSUFFICIENT READS count them: "1 of 2
+        # watched pathogens", so there the toggle also moves the verdict.)
+        from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+        manager = get_watchlist_manager()
+        manager.add_custom_entry(dict(self.NOT_DETECTED))
+        manager.get_entry_by_taxid(263).alert_threshold = 100_000
+        hub, _, _ = _hub(watched_tree)
+        hub.tick()
+        before = hub.snapshot()
+        assert before.verdict.state == "MONITORING"
+        assert manager.toggle_entry(1392, False)
+        types = _types(hub.tick())
+        assert types.count("config.changed") == 1
+        assert "verdict.changed" not in types
+        assert hub.snapshot().verdict == before.verdict
+
+    def test_a_toggle_that_changes_the_verdict_publishes_both(self, watched_tree):
+        from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+        hub, _, _ = _hub(watched_tree)
+        hub.tick()
+        assert hub.snapshot().verdict.state == "ACTION_REQUIRED"
+        assert get_watchlist_manager().toggle_entry(263, False)
+        types = _types(hub.tick())
+        assert hub.snapshot().verdict.state != "ACTION_REQUIRED"
+        assert types == ["config.changed", "verdict.changed"]
+
+    def test_no_config_changed_on_a_quiet_tick(self, test_datasets):
+        hub, _, _ = _hub(test_datasets["single_species"])
+        # Like the other change events, it is published on the first tick.
+        assert "config.changed" in _types(hub.tick())
+        assert hub.tick() == []
+
+    def test_no_config_changed_when_only_results_change(self, watched_tree):
+        hub, _, _ = _hub(watched_tree)
+        assert "config.changed" in _types(hub.tick())
+        report = watched_tree / "kraken2" / "barcode01.kraken2.report.txt"
+        newer = time.time() - 20
+        os.utime(report, (newer, newer))
+        types = _types(hub.tick())
+        assert "results.changed" in types
+        assert "config.changed" not in types
+
+    def test_a_failing_watchlist_read_does_not_publish_config_changed(
+            self, watched_tree):
+        # _read_inputs logs a failed read and the verdict's key takes an
+        # empty signature, as before. For config.changed a failed read
+        # means "unknown", not "changed": the held signature stands, so a
+        # read that fails on every second tick publishes nothing.
+        from nanometa_live.api import hub as hub_mod
+        real = hub_mod.get_watchlist_manager
+        hub, _, _ = _hub(watched_tree)
+        assert "config.changed" in _types(hub.tick())
+
+        def failing():
+            raise RuntimeError("watchlist unavailable")
+
+        published = []
+        for i in range(4):
+            if i % 2 == 0:
+                with patch.object(hub_mod, "get_watchlist_manager", failing):
+                    published += _types(hub.tick())
+            else:
+                published += _types(hub.tick())
+        assert real is hub_mod.get_watchlist_manager
+        assert "config.changed" not in published
+
+    def test_a_quiet_tick_costs_what_it_did(self, watched_tree):
+        # Before config.changed: one check_data_freshness call, no report
+        # parse and one watchlist_signature call (the verdict's key). The
+        # event must reuse that read, not add one.
+        from nanometa_live.api import hub as hub_mod
+        from nanometa_live.core.utils import classification_loaders as cl
+        from nanometa_live.core.watchlist.watchlist_manager import WatchlistManager
+        hub, _, _ = _hub(watched_tree)
+        hub.tick()
+        with patch.object(hub_mod, "check_data_freshness",
+                          wraps=hub_mod.check_data_freshness) as fresh, \
+             patch.object(cl, "_parse_kraken2_report_uncached",
+                          wraps=cl._parse_kraken2_report_uncached) as parse, \
+             patch.object(WatchlistManager, "watchlist_signature",
+                          autospec=True,
+                          side_effect=WatchlistManager.watchlist_signature) as sig:
+            assert hub.tick() == []
+        assert (fresh.call_count, parse.call_count, sig.call_count) == (1, 0, 1)

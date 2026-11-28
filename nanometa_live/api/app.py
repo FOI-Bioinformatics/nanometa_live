@@ -278,8 +278,10 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
     async def events(request: Request):
         """Server-sent events: hello, changes, heartbeat.
 
-        The change events are run.status, results.changed, samples.changed,
-        verdict.changed and readiness.changed.
+        The change events are run.status, results.changed, config.changed,
+        samples.changed, verdict.changed and readiness.changed. config.changed
+        is published when the configuration or the active watchlist changed,
+        which can change what a page shows without changing the verdict.
 
         Events published by a hub tick arrive in the order they were made;
         ``hello``, ``heartbeat`` and ``resync`` are made by a stream for its

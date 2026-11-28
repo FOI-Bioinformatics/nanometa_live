@@ -138,3 +138,62 @@ def test_readiness_changed_is_forwarded_but_is_not_a_refresh():
     assert "readiness.changed" in _js_list("TYPES")
     assert "readiness.changed" not in _js_list("REFRESH")
     assert "verdict.changed" in _js_list("REFRESH")
+
+
+def test_config_changed_is_forwarded_but_is_not_a_refresh():
+    # A React tab of the same browser may not hold the stream, so the Dash
+    # tab that holds it must listen for config.changed and relay it. It must
+    # not bump sse-tick: that would run compute_results_fingerprint, which
+    # walks the results tree, on every watchlist toggle ("the fingerprint
+    # keys on results-dir-path, not app-config"); the Dash tabs follow a
+    # configuration or watchlist change through their own Stores.
+    assert "config.changed" in _js_list("TYPES")
+    assert "config.changed" not in _js_list("REFRESH")
+
+
+_NODE_RELAY_HARNESS = r'''
+const fs = require("fs"), vm = require("vm");
+const src = fs.readFileSync(process.argv[2], "utf8");
+const type = process.argv[3];
+const listeners = {}, posted = [];
+let ticks = 0;
+const ctx = {
+    setTimeout: setTimeout, Date: Date,
+    EventSource: function () {
+        this.addEventListener = function (t, fn) { listeners[t] = fn; };
+    },
+    navigator: {locks: {request: function (name, cb) { cb(); }}},
+    BroadcastChannel: function () {
+        this.postMessage = function (m) { posted.push(m); };
+    },
+    dash_clientside: {set_props: function () { ticks++; }},
+};
+ctx.window = ctx;
+vm.createContext(ctx);
+vm.runInContext(src, ctx);
+listeners[type]();
+setTimeout(function () {
+    console.log(JSON.stringify({posted: posted, ticks: ticks}));
+}, 600);
+'''
+
+
+@pytest.mark.parametrize("event_type,ticks", [
+    ("config.changed", 0), ("verdict.changed", 1)])
+def test_the_holder_relays_an_event_and_bumps_only_for_a_refresh(
+        tmp_path, event_type, ticks):
+    # The tab holding the stream posts every listed type on the channel;
+    # only a REFRESH type writes sse-tick. verdict.changed is the control
+    # that shows the harness sees a write.
+    import json
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    harness = tmp_path / "relay.js"
+    harness.write_text(_NODE_RELAY_HARNESS)
+    out = subprocess.run([node, str(harness), str(ASSET), event_type],
+                         capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == {"posted": [event_type], "ticks": ticks}

@@ -18,8 +18,8 @@ export const STREAM_NAME = 'nanometa-sse'
 export const STREAM_URL = '/api/v1/events'
 /** The polling interval, and the wait before a stream that ended for good is reopened. */
 export const POLL_INTERVAL_MS = 10_000
-export const EVENT_TYPES = ['hello', 'run.status', 'results.changed', 'samples.changed',
-  'verdict.changed', 'readiness.changed', 'resync', 'heartbeat'] as const
+export const EVENT_TYPES = ['hello', 'run.status', 'results.changed', 'config.changed',
+  'samples.changed', 'verdict.changed', 'readiness.changed', 'resync', 'heartbeat'] as const
 export type StreamEventType = (typeof EVENT_TYPES)[number]
 
 /** The query keys each event type makes stale; 'all' means every query. */
@@ -28,6 +28,10 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   'resync': 'all',
   'run.status': [keys.runStatus],
   'results.changed': [keys.verdict, keys.alerts, keys.samples, keys.organismsAll],
+  // Every query whose answer depends on the configuration or the watchlist.
+  // Run status is left out: when the configuration changes the run view, the
+  // hub publishes run.status for it.
+  'config.changed': [keys.verdict, keys.alerts, keys.samples, keys.readiness, keys.organismsAll],
   'samples.changed': [keys.samples, keys.organismsAll],
   'verdict.changed': [keys.verdict, keys.alerts, keys.organismsAll],
   'readiness.changed': [keys.readiness],

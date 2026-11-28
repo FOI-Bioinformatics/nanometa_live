@@ -60,8 +60,9 @@ logger = logging.getLogger(__name__)
 #: ``frontend/src/api/events.ts``) list the same types and drop any other;
 #: ``tests/test_frontend_contract.py`` compares the three lists.
 HUB_EVENT_TYPES = frozenset({
-    "hello", "run.status", "results.changed", "samples.changed",
-    "verdict.changed", "readiness.changed", "resync", "heartbeat",
+    "hello", "run.status", "results.changed", "config.changed",
+    "samples.changed", "verdict.changed", "readiness.changed", "resync",
+    "heartbeat",
 })
 
 
@@ -85,6 +86,8 @@ class _TickInputs:
     version: int
     config: Dict[str, Any]
     inputs_read: bool
+    # The active watchlist's content signature; None when the read failed.
+    watchlist_sig: Optional[str]
 
 
 @dataclass(frozen=True)
@@ -232,6 +235,9 @@ class StateHub:
         self._logged_panel_error: Optional[str] = None
         # The readiness service's result as the last tick read it.
         self._readiness: ReadinessSnapshot = not_checked_snapshot()
+        # (session version, watchlist signature) as config.changed last
+        # compared them (tick-only); None before the first tick.
+        self._config_key: Optional[Tuple[int, Optional[str]]] = None
 
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
@@ -260,6 +266,7 @@ class StateHub:
         inputs = self._read_inputs()
         run, run_key = self._observe_run(inputs, pending)
         results = self._observe_results(inputs.status, pending)
+        config_key = self._observe_config(inputs, results, pending)
         # The verdict is computed first, because the sample list takes the
         # per-sample count of unreadable reports from the verdict's own
         # load; its event is still published after the sample list's.
@@ -289,6 +296,7 @@ class StateHub:
             self._unreadable_by_sample = unreadable
             self._alerts = alerts
             self._readiness = readiness
+            self._config_key = config_key
             self._last_tick_at = self._clock()
             events = []
             for event_type, data in pending:
@@ -297,11 +305,13 @@ class StateHub:
         return events
 
     def _read_inputs(self) -> _TickInputs:
-        """Step 1a: the backend status, the session version and the config.
+        """Step 1a: the backend status, the session version, the config and
+        the watchlist signature.
 
         A failed read keeps the previous status (or uses an empty
         configuration) and clears ``inputs_read``, so step 4 does not record
-        a verdict computed from it and the next tick recomputes.
+        a verdict computed from it and the next tick recomputes. A failed
+        signature read is logged and gives ``watchlist_sig`` None.
         """
         status = dict(self._status)
         sig = self._status_sig
@@ -321,8 +331,14 @@ class StateHub:
             logger.exception("State hub: reading the configuration failed")
             config = {}
             inputs_read = False
+        try:
+            watchlist_sig = get_watchlist_manager().watchlist_signature()
+        except Exception:
+            logger.exception("State hub: reading the watchlist signature failed")
+            watchlist_sig = None
         return _TickInputs(status=status, sig=sig, version=version,
-                           config=config, inputs_read=inputs_read)
+                           config=config, inputs_read=inputs_read,
+                           watchlist_sig=watchlist_sig)
 
     def _observe_run(self, inputs: _TickInputs,
                      pending: List[Tuple[str, dict]]):
@@ -370,6 +386,28 @@ class StateHub:
         return _TickResults(results_dir=results_dir, fingerprint=fingerprint,
                             dir_exists=dir_exists, dir_seen=dir_seen,
                             epoch=epoch)
+
+    def _observe_config(self, inputs: _TickInputs, results: _TickResults,
+                        pending: List[Tuple[str, dict]]
+                        ) -> Tuple[int, Optional[str]]:
+        """Step 2b: config.changed when the configuration or watchlist moved.
+
+        Compares the session version and the watchlist signature that step
+        1a read; it reads nothing itself. Published on the first tick, as
+        the other change events are, and after results.changed, so that a
+        tick publishes the change of an input before the views derived from
+        it (samples.changed, verdict.changed). A failed signature read is
+        not a change: the held signature stands, so a read that fails on
+        some ticks does not publish the event on each of them.
+        """
+        held = self._config_key
+        watchlist_sig = inputs.watchlist_sig
+        if watchlist_sig is None and held is not None:
+            watchlist_sig = held[1]
+        key = (inputs.version, watchlist_sig)
+        if key != held:
+            pending.append(("config.changed", {"epoch": results.epoch}))
+        return key
 
     def _observe_samples(self, inputs: _TickInputs, results: _TickResults,
                          unreadable: Dict[str, int],
@@ -424,11 +462,8 @@ class StateHub:
         verdict_key = self._verdict_key
         unreadable = self._unreadable_by_sample
         alerts = self._alerts
-        try:
-            watchlist_sig = get_watchlist_manager().watchlist_signature()
-        except Exception:
-            logger.exception("State hub: reading the watchlist signature failed")
-            watchlist_sig = ""
+        # An unread signature keys as "" (no real signature is empty).
+        watchlist_sig = inputs.watchlist_sig or ""
         key = (results.results_dir, results.fingerprint, results.dir_exists,
                results.dir_seen, inputs.sig, watchlist_sig, inputs.version)
         if key == verdict_key:

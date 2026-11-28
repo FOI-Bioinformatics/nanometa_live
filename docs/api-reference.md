@@ -494,6 +494,7 @@ change events, and a `heartbeat` when nothing else was sent for 15 s:
 | `hello` | `{epoch, api: "v1"}` | Connected; refetch what is shown |
 | `run.status` | `{status, run}` | The backend status or run state changed; the header is in `/run/status` |
 | `results.changed` | `{epoch, results_dir}` | The results tree or the results directory changed |
+| `config.changed` | `{epoch}` | The configuration or the active watchlist changed; refetch every route that depends on them (`/verdict`, `/alerts`, `/samples`, `/run/readiness`, the organisms routes). Also sent on the hub's first tick, as the other change events are |
 | `samples.changed` | `{epoch, samples}` | The sample list changed; also sent on every switch of results directory |
 | `verdict.changed` | `{epoch, verdict}` | The verdict or the alert panel changed |
 | `readiness.changed` | `{}` | The readiness result changed (apart from `computed_at`) |

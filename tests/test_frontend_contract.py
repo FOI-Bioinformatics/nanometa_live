@@ -140,6 +140,7 @@ def test_event_type_lists_agree():
     js = _js_string_array(ASSETS / "sse_client.js", "TYPES")
     assert len(ts) == len(set(ts)) and len(js) == len(set(js))
     assert set(ts) == set(js) == set(HUB_EVENT_TYPES)
+    assert "config.changed" in ts
 
 
 def test_stream_name_and_url_agree():

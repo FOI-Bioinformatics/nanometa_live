@@ -54,6 +54,30 @@ def test_a_change_reaches_the_stream(test_datasets):
     assert asyncio.run(scenario()).type == "run.status"
 
 
+def test_a_configuration_change_reaches_the_stream_as_config_changed(test_datasets):
+    from nanometa_live.api.events import event_stream
+    from nanometa_live.api.hub import StateHub
+    from nanometa_live.api.session import ActiveSession
+    main_dir = str(test_datasets["single_species"])
+
+    async def scenario():
+        backend = Backend()
+        session = ActiveSession(backend, {"main_dir": main_dir})
+        hub = StateHub(backend, session)
+        stream = event_stream(hub, _never)
+        await stream.__anext__()
+        session.set_config({"main_dir": main_dir,
+                            "negative_control_samples": ["x"]})
+        await asyncio.to_thread(hub.tick)
+        event = await asyncio.wait_for(stream.__anext__(), timeout=2)
+        await stream.aclose()
+        return event, hub.snapshot().epoch
+
+    event, epoch = asyncio.run(scenario())
+    assert event.type == "config.changed"
+    assert event.data == {"epoch": epoch}
+
+
 def test_heartbeat_reports_hub_age(test_datasets):
     from nanometa_live.api.events import event_stream
 

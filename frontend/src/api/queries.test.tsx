@@ -7,7 +7,16 @@ import { fixture } from '../test/fixtures'
 import { FakeEventSource, installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { ConnectionProvider } from './connection'
 import { ApiError } from './client'
-import { keys, useAlertSamples, useOrganisms, useRunStatus } from './queries'
+import {
+  keys,
+  useAlertSamples,
+  useAlerts,
+  useOrganisms,
+  useReadiness,
+  useRunStatus,
+  useSamples,
+  useVerdict,
+} from './queries'
 
 function mount(ui: ReactNode) {
   const client = new QueryClient()
@@ -163,6 +172,49 @@ describe('queries', () => {
   it('results.changed marks every organisms query stale', () => eventRefetchesOrganisms('results.changed'))
   it('samples.changed marks every organisms query stale', () => eventRefetchesOrganisms('samples.changed'))
   it('verdict.changed marks every organisms query stale', () => eventRefetchesOrganisms('verdict.changed'))
+
+  async function countsAfterConfigChanged() {
+    fetchMock.mockImplementation(async () => Response.json(fixture('run_status', 'standby')))
+    function Users() {
+      useRunStatus()
+      useVerdict()
+      useAlerts()
+      useAlertSamples(1392, true)
+      useSamples()
+      useReadiness()
+      useOrganisms(undefined)
+      useOrganisms('a')
+      return null
+    }
+    mount(<Users />)
+    await settle()
+    const count = (url: string) => fetchMock.mock.calls.filter((c) => c[0] === url).length
+    const urls = ['/api/v1/run/status', '/api/v1/verdict', '/api/v1/alerts', '/api/v1/alerts/1392/samples',
+      '/api/v1/samples', '/api/v1/run/readiness', '/api/v1/organisms', '/api/v1/samples/a/organisms']
+    for (const url of urls) expect(count(url), url).toBe(1)
+    await act(async () => {
+      FakeEventSource.instances[0].emit('config.changed')
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    return Object.fromEntries(urls.map((url) => [url, count(url)]))
+  }
+
+  it('config.changed marks verdict, alerts, samples, readiness and every organisms query stale', async () => {
+    const after = await countsAfterConfigChanged()
+    expect(after['/api/v1/verdict']).toBe(2)
+    expect(after['/api/v1/alerts']).toBe(2)
+    expect(after['/api/v1/alerts/1392/samples']).toBe(2)
+    expect(after['/api/v1/samples']).toBe(2)
+    expect(after['/api/v1/run/readiness']).toBe(2)
+    expect(after['/api/v1/organisms']).toBe(2)
+    expect(after['/api/v1/samples/a/organisms']).toBe(2)
+  })
+
+  it('config.changed does not mark run status stale', async () => {
+    const after = await countsAfterConfigChanged()
+    expect(after['/api/v1/verdict']).toBe(2)   // the event did arrive
+    expect(after['/api/v1/run/status']).toBe(1)
+  })
 
   it('an unknown sample (404) is not retried', async () => {
     const detail = 'No sample named "x" in the current results.'

@@ -1578,7 +1578,7 @@
     },
     "/api/v1/events": {
       "get": {
-        "description": "Server-sent events: hello, changes, heartbeat.\n\nThe change events are run.status, results.changed, samples.changed,\nverdict.changed and readiness.changed.\n\nEvents published by a hub tick arrive in the order they were made;\n``hello``, ``heartbeat`` and ``resync`` are made by a stream for its\nown client and their ids interleave with the hub's, so ids serve for\nde-duplication and logging only. Missed events are not replayed: a\nclient that reconnects receives ``hello`` and should refetch what it\nshows.",
+        "description": "Server-sent events: hello, changes, heartbeat.\n\nThe change events are run.status, results.changed, config.changed,\nsamples.changed, verdict.changed and readiness.changed. config.changed\nis published when the configuration or the active watchlist changed,\nwhich can change what a page shows without changing the verdict.\n\nEvents published by a hub tick arrive in the order they were made;\n``hello``, ``heartbeat`` and ``resync`` are made by a stream for its\nown client and their ids interleave with the hub's, so ids serve for\nde-duplication and logging only. Missed events are not replayed: a\nclient that reconnects receives ``hello`` and should refetch what it\nshows.",
         "operationId": "events_api_v1_events_get",
         "responses": {
           "200": {
