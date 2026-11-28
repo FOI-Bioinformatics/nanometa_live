@@ -52,7 +52,7 @@ ML = `app/layouts/main_layout.py`, OC = `app/components/organism_components.py`.
 | ORG-38 | A non-watched species with enough reads has a Validate button that opens the on-demand dialog. | OC OrganismCard, MT open_validation_modal | left out: Phase 4 | It opens a dialog that can launch a pipeline run, which Phase 4 provides. |
 | ORG-39 | Watched cards have an amber border and background; undetected cards are grey and dimmed. | OC OrganismCard | ported with correction | frontend/src/organisms/OrganismCard.test.tsx > "a detected watched card carries the watched (red) edge and an undetected one does not" |
 | ORG-40 | Sequences analysed is root plus unclassified reads, not the sum of the per-rank read column. | callback_helpers get_classification_stats | ported | tests/test_viewmodels_organisms.py::test_reads_are_cumulative_and_total_is_root_plus_unclassified; frontend/src/organisms/OrganismSummary.test.tsx > "shows organisms found, sequences analysed, the identified share as the API's text, and the most abundant selected row" |
-| ORG-41 | In the all-samples view the total comes from the same figure the Dashboard shows. | MT update_main_results | ported | tests/test_api_organisms.py::test_the_all_samples_total_is_the_dashboards_figure; tests/test_viewmodels_organisms.py::test_aggregate_total_comes_from_the_caller |
+| ORG-41 | In the all-samples view the total comes from the same figure the Dashboard shows. | MT update_main_results | ported | tests/test_api_organisms.py::test_the_all_samples_total_is_the_dashboards_figure; tests/test_api_organisms.py::test_the_all_samples_total_follows_the_hubs_verdict; tests/test_viewmodels_organisms.py::test_aggregate_total_comes_from_the_caller |
 | ORG-42 | A subspecies (S1 to S3) counts as species when matching watched organisms, and the S1 rank filter is off by default. | core/taxonomy/ranks.py, MH filter_detected_species | ported | tests/test_viewmodels_organisms.py::test_a_watched_subspecies_is_matched_as_a_species; tests/test_api_organisms.py::test_filters_block_states_the_python_defaults_and_limits; frontend/src/organisms/OrganismFilters.test.tsx > "Reset returns to the API's defaults and clears the parameters" |
 | ORG-43 | A species is not summed with its subspecies; the export notes that a rank's reads include those of ranks below it. | MH build_organism_export | ported | tests/test_api_organisms_export.py::test_a_species_is_not_summed_with_its_subspecies; tests/test_viewmodels_organisms.py::test_reads_are_cumulative_and_total_is_root_plus_unclassified |
 | ORG-44 | Per-taxon reads are cumulative reads (the taxon and its descendants), on cards, table and export. | MT update_main_results, MH get_all_watchlist_with_detection | ported | tests/test_viewmodels_organisms.py::test_reads_are_cumulative_and_total_is_root_plus_unclassified; tests/test_viewmodels_organisms.py::test_watched_reads_are_cumulative_reads; tests/test_api_organisms_export.py::test_export_equals_what_dash_downloads |
@@ -87,7 +87,7 @@ ML = `app/layouts/main_layout.py`, OC = `app/components/organism_components.py`.
 | ORG-73 | The table has the columns name, classification level, DNA sequences and abundance, sorts on each, and shows 25 rows per page. | ML _main_detailed_table | ported | frontend/src/organisms/OrganismTable.test.tsx > "sorts by reads and by abundance as numbers"; frontend/src/organisms/OrganismTable.test.tsx > "pages by 25" |
 | ORG-74 | The page shows the selected sample, or all samples together when "All Samples" is selected. | MT update_main_results | ported | frontend/src/organisms/OrganismsPage.test.tsx > "an unknown sample shows the server's sentence and a link to All Samples"; frontend/src/organisms/OrganismsPage.test.tsx > "marks the view not current when a refetch fails and keeps the sample's own rows" |
 | ORG-75 | A watchlist that fails to load is announced, and the page does not then read as "no watched organisms". | MT sync_watchlist | ported | tests/test_viewmodels_organisms.py::test_a_watchlist_that_fails_to_load_is_stated_not_shown_as_empty; frontend/src/organisms/WatchedSection.test.tsx > "shows no empty-watchlist sentence when the watchlist failed to load"; frontend/src/organisms/OrganismsPage.test.tsx > "states a watchlist that failed to load and shows no empty-watchlist sentence" |
-| ORG-76 | A sample with no output is told apart from a sample with no organisms; the Dash tab did not before this plan, and states it since 8ec639a. | MT update_main_results | ported with correction | frontend/src/organisms/OrganismSummary.test.tsx > "renders each state's title and message verbatim"; tests/test_api_organisms.py::test_states_are_data_not_errors; tests/test_organisms_dual_rendering.py::test_a_sample_without_output_reads_as_the_api_states |
+| ORG-76 | A sample with no output is told apart from a sample with no organisms; the Dash tab did not before this plan, and states it since 8ec639a. A sample whose report loads is shown whatever the manifest says (fix wave after the final review). | MT update_main_results | ported with correction | frontend/src/organisms/OrganismSummary.test.tsx > "renders each state's title and message verbatim"; tests/test_api_organisms.py::test_states_are_data_not_errors; tests/test_organisms_dual_rendering.py::test_a_sample_without_output_reads_as_the_api_states; tests/test_api_organisms.py::test_a_manifest_failed_sample_with_a_report_is_shown; tests/test_organisms_dual_rendering.py::test_a_manifest_failed_sample_with_a_report_shows_its_rows; tests/test_organisms_dual_rendering.py::test_a_sample_only_under_batch_reports_is_never_no_output |
 | ORG-77 | A disabled watchlist entry is not shown as watched. | core/watchlist/snapshot.py, MH _entries_from_snapshot | ported | tests/test_viewmodels_organisms.py::test_a_disabled_entry_is_not_watched |
 
 ## Differences from the Dash tab
@@ -138,6 +138,12 @@ Each is pinned in `tests/test_organisms_dual_rendering.py` unless another test i
   `no_results` instruction; `error` reads "Organism data could not be read" with the
   exception's text where Dash read "Error loading organism data: ...". In these states the
   watched badge counts the entries ("0/3" where Dash read "0"); the section is hidden there.
+  `no_output` is decided only when the load gave no rows, the sample list says the sample has
+  no output and no report of the sample is on disk; a sample whose report loads is `ok`
+  (fix wave after the final review, below). Dash's cards area says "Organism cards will
+  appear here once analysis is complete" only for `no_results` and `not_measured`; beside
+  `no_output` and `error` it repeats the state's words
+  (`test_the_awaiting_sentence_only_where_a_result_can_come`).
 - Filter inputs follow one normalisation rule (`normalise_organism_filters`, ruling of
   Task 3, grammar of Task 7): unknown rank codes are dropped and an empty selection gives the
   default ranks; a number is read only when, after stripping space, tab, line feed, carriage
@@ -216,3 +222,20 @@ Each is pinned in `tests/test_organisms_dual_rendering.py` unless another test i
   ORG-37, ORG-38, ORG-57, ORG-63, ORG-64): Phase 4, because they change state on the server.
 - The Details action (pathogen report dialog), the help card and the operator guide
   (ORG-25, ORG-26, ORG-36): plan 3b.
+
+## Fix wave after the whole-branch review (2026-11-28)
+
+- **A sample with a report read "This sample has produced no output."** The whole-branch
+  review found it before merge (Critical 1). From `8ec639a` the Dash tab, and the API from its
+  start, decided `no_output` from `has_output` before loading the report, and `has_output`
+  follows `_dataless_samples`, which trusts the manifest's `failed_samples`. After a Continue
+  the manifest describes the previous run, so a barcode that failed then and has a report now
+  read as without output, with its watched cards hidden, on both interfaces, while the
+  Dashboard banner could name it under ACTION REQUIRED. The same followed for a barcode whose
+  first report is under `batch_reports/` before the sample Stores list it. The view now always
+  loads; the frame decides (ORG-76). The selector's "no output" mark and `/samples`
+  `has_output` still follow the manifest; that is left as a deferred finding.
+- The all-samples total of the API is the held verdict's (ORG-41); Dash already took the
+  status cache's.
+- An error with an empty message is named by its exception type.
+

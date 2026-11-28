@@ -474,15 +474,20 @@ folder.
 
 | State | Meaning | `title` / `message` |
 |-------|---------|---------------------|
-| `ok` | A report was read | empty |
+| `ok` | A report was read (whatever the sample list's `has_output` says) | empty |
 | `no_results` | No results folder | "No Organism Data" / "Select a sample or start an analysis to view organism results" |
-| `no_output` | The hub's list says the sample has no output file | "No Organism Data" / "This sample has produced no output." |
-| `not_measured` | Output exists but no report could be read yet | "No Organism Data" / "No report could be read for this sample yet." |
+| `no_output` | No report was read, the hub's list says the sample has no output, and no report of the sample is on disk | "No Organism Data" / "This sample has produced no output." |
+| `not_measured` | No report could be read yet, but the sample has output or a report is on disk | "No Organism Data" / "No report could be read for this sample yet." |
 | `error` | The load or the view raised | "Organism data could not be read" / the exception's text |
 
-None of these is an HTTP error. In every state but `ok`, `rows` and
-`watched` are empty, `total_reads` is null and `watched_total` still counts
-the active watchlist entries.
+None of these is an HTTP error. The report decides: `has_output` follows
+the manifest's `failed_samples`, which predicts output and after a Continue
+describes the previous run, so a sample with a report is `ok` even when the
+sample list marks it. Every state carries `sample` (the sample's name, "All
+Samples" for the aggregate) and `validation_enabled` (BLAST validation is on
+in the configuration). In every state but `ok`, `rows` and `watched` are
+empty, `total_reads` is null and `watched_total` still counts the active
+watchlist entries.
 
 In `ok`, `rows` holds, for each rank offered (`S`, `S1`, `G`, `F`), the
 rows a filter with Show Top at most 100 can select (the 100 with the most
@@ -493,14 +498,19 @@ descendants), `abundance` (the report's percentage, a number) and
 `abundance_text` (the same with one decimal, as text), `read_support`
 (`high`, `moderate`, `low`, `none`) and `watched`. `watched` lists every
 active watchlist entry once (keyed by NCBI taxid and database taxid),
-detected ones first, with `status_label`, `reads`, `abundance` and its
+detected ones first, with `taxid` (the taxid the entry is matched by in
+the report), `ncbi_taxid` (its NCBI taxid, the same number when it has no
+other), `name`, `detected` (the entry has reads in this report; the
+badge counts these), `status_label`, `reads`, `abundance` and its
 text, `read_support`, `rank_label`, `threat_level`, `threat_label`,
 `threat_meaning`, `annotation` and `validation` (badges `{method, level,
 label, detail}`, empty when BLAST validation is off). `watched_detected`
 and `watched_total` are the badge's two numbers; `watched_banner`
 (`headline`, `names`, `more`, `footnote`) is null when no watched species
 has reads. `total_reads` is root plus unclassified reads
-(`get_classification_stats`), `organisms_found` follows
+(`get_classification_stats`); for all samples it is the figure the held
+verdict was computed on (the Dashboard's), so the two pages state one
+number and the depth caveat follows it. `organisms_found` follows
 `count_organisms_found`, and `classification_rate` comes with its text.
 `not_detected_caveat` is set when reads are below `min_reads_for_validation`
 (the verdict's floor) and some entries are not detected. `notes` holds

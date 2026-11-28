@@ -2730,9 +2730,12 @@ The API changes only by addition within v1.
   (`validation_badge_text`), read support (`read_support_label`,
   `READ_SUPPORT_TOOLTIP`), "Triggered by:" (`ATTRIBUTION_LABEL`), the
   failed-attribution sentence (`ATTRIBUTION_FAILED_NOTE`) and sample names
-  (`display_sample_name`); the browser composes only words for booleans
-  (sample marks). `VERDICT_TONE` (only ALL_CLEAR is `ok`) is API and React
-  only: the Dash banner colours itself in `_verdict_banner_style`, so a
+  (`display_sample_name`). The browser adds only two kinds of words: words
+  for booleans (sample marks), and a page's fixed vocabulary reproduced
+  verbatim from Dash in `frontend/src/<page>/words.ts`, held to the Dash
+  source by its fence (below). Every count, state and sentence that depends
+  on the data is decided in Python and sent. `VERDICT_TONE` (only ALL_CLEAR
+  is `ok`) is API and React only: the Dash banner colours itself in `_verdict_banner_style`, so a
   change to one does not reach the other. Fence:
   `test_no_state_literal_in_component_code` refuses a verdict- or run-state
   literal in `frontend/src/` outside `test/`, `catalogue/`, `*.test.ts(x)`
@@ -2816,7 +2819,29 @@ The API changes only by addition within v1.
   does not carry live in `frontend/src/<page>/words.ts`, each under a
   `// dash: <file>` line; `tests/test_frontend_words_match_dash.py` fails
   when the text is not in that file, and refuses Dash text in `OWN_WORDS`.
-  A sentence about the data is never there: it comes from Python.
+  A sentence about the data is never there: it comes from Python. The
+  fence blanks comments and docstrings before it searches, so a word that
+  Dash only mentions in a comment does not count as Dash text.
+- **The report decides the Organisms state; `has_output` only words an
+  empty one** (final review of plan 3a, 2026-11-28). `gather_organisms`
+  always loads: a frame with rows is `ok` whatever `has_output` says, and
+  an empty frame is `no_output` only when `has_output` is false and no
+  report of the sample is on disk (`sample_has_report_file`, which opens no
+  file), else `not_measured`. `has_output` comes from `_dataless_samples`,
+  which trusts the manifest's `failed_samples`; the manifest predicts output
+  and after a Continue describes the previous run, and with the check first
+  a barcode with a report and watched detections read "This sample has
+  produced no output." with its watched cards hidden, in Dash and React,
+  while the Dashboard could name it under ACTION REQUIRED
+  (`tests/test_api_organisms.py::test_a_manifest_failed_sample_with_a_report_is_shown`).
+  The selector's own "no output" mark and `/samples` `has_output` still
+  follow the manifest (a deferred finding).
+- **The all-samples page states the Dashboard's sequences analysed.**
+  Dash passes the status cache's total; the API passes the held verdict's
+  (`VerdictResult.total_reads`, `HubSnapshot.verdict_total_reads`; no load
+  and no tick work added), so the figure and the depth caveat near the
+  floor agree with the Dashboard
+  (`tests/test_api_organisms.py::test_the_all_samples_total_follows_the_hubs_verdict`).
 
 Known limits of Phase 1:
 
@@ -2891,8 +2916,9 @@ Known limits of Phase 3a (2026-11-28, the Organisms page):
   in title attributes only, as in Dash (Phase 2 limit M12).
 - Export is a plain link: a 409 answered after the page's last update (the
   view changed in between) is saved by the browser as the error body.
-- On the Dash tab a barcode selected before the sample stores list it reads
-  "This sample has produced no output." for one tick.
+- The sample selector and `/samples` still mark a barcode "no output" when
+  the manifest lists it as failed, also after a Continue gave it reports;
+  the page itself shows the reports.
 - Not on the page: Watch, Validate and the on-demand dialog (Phase 4);
   Details, the help card and the operator guide (plan 3b). Nothing was
   measured in a browser at 24 or 96 barcodes for this page.

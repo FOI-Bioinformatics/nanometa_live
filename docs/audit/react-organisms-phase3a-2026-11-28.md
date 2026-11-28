@@ -90,7 +90,7 @@ plan.
 
 Conditions:
 
-- Machine: MacBook, Apple M3 Pro, 11 CPUs, 18 GB, macOS 26.2, on mains.
+- Machine: MacBook, Apple M3 Pro, 11 CPUs, 18 GB, macOS 26.2.
 - `nf-core` environment, Python 3.13.0, fastapi 0.165.0, pydantic 2.14.4,
   Playwright 1.58.0 with headless Chromium; Node v25.7.0.
 - The machine was not quiet: other sessions ran on it throughout the work.
@@ -110,7 +110,7 @@ latency test uses a small tree of 3 samples with a run active.
 | Budget | Bound | Measured | How measured | Date, load average | Repetitions |
 |---|---|---|---|---|---|
 | `GET /samples/{sample}/organisms` body | at most 128 kB | 104,679 to 106,315 bytes over the 4 samples, no compression (Task 11 report); 104,678 to 106,314 (Task 11 review); 104,677 to 106,313 (this task). On another tree (3,100 species, 400 genera, 60 families, all 129 watched present, one sample): 94,549 bytes (Task 4 report; `tests/test_api_organisms.py::test_payload_budget_at_3100_taxa_and_129_watched` keeps the bound in the suite) | browser test `test_payload_budget` (`urlopen`, body as sent); Task 4: the test client | 2026-11-28; load 2 to 5 (Task 11), 3.4 (review), 2.00 (this task), 2.55 (Task 4) | one request per sample in each run |
-| DOM elements, lists closed | at most 3,500 | 858 (3,251 with the 104-card not-detected list open) | `test_dom_budget_with_lists_closed`, `querySelectorAll('*')` after load | load 2 to 6 (Task 11), 3.4 (review), 2.3 (re-review), 2.00 (this task) | the same count in every run |
+| DOM elements, lists closed | at most 3,500 | 858 (3,251 with the 104-card not-detected list open) | `test_dom_budget_with_lists_closed`, `querySelectorAll('*')` after load | load 2 to 5 (Task 11), 3.4 (review), 2.3 (re-review), 2.00 (this task) | the same count in every run |
 | Filter change redraw | within 100 ms, no request | Clock stopped after the paint (`01318f8`): medians 12.6, 9.9 and 13.1 ms, max 16.2 ms (Task 11 fix round); median 11.3, max 15.4 ms (re-review); min 7.8, median 12.1, max 16.4 ms (this task). No `/api/` request in any run | `test_filter_change_is_local_and_fast`: ten changes, clock from just before the input event to a timeout queued in the next animation frame | load 3.4 to 3.5 (fix round), 2.3 (re-review), 2.00 (this task) | 3 runs of 10, 1 of 10, 1 of 10 |
 | Report change to the page | within 3 s on the small tree | 0.857 and 0.856 s, 0.85 to 0.96 s in 8 single runs (Task 11 report); 0.840 s (review); 0.868 s (this task) | `test_a_report_change_reaches_the_page_within_3_s`: an atomic replace of a report back-dated 2 s, run active; the time the name appears, from a MutationObserver | load 2 to 3 (Task 11), 3.4 (review), 2.17 (this task) | 10 runs in the report, 1 in the review, 1 here |
 | Request cost (no bound; the plan's limit for adding a cache was 100 ms) | | median 13.7 ms over 20 warm requests, 3,100 species and 129 watched, one sample | test client (Task 4 report) | load 2.55 3.24 3.47 | 20 |
@@ -197,6 +197,64 @@ correction through the view model it renders from.
    ..." (`d418a85`, `8ec639a`);
    `tests/test_organisms_dual_rendering.py::test_dash_and_api_agree_on_every_non_ok_state`,
    `tests/test_organisms_dual_rendering.py::test_a_sample_without_output_reads_as_the_api_states`.
+8. **States without rows did not count the watched entries.** Beside a
+   sample that was not measured, without output or whose load failed, the
+   watched badge read "0", which an operator can take for "nothing watched".
+   It now reads "0/N", the active entries counted as in every other state
+   (`d418a85`; the parity checklist's "0/3 where Dash read 0");
+   `tests/test_organisms_dual_rendering.py::test_dash_and_api_agree_on_every_non_ok_state`.
+
+## Fix wave after the whole-branch review
+
+The whole-branch review of 2026-11-28 found one critical defect before the
+branch was merged; it and the review's smaller findings were fixed in one
+wave (the four commits after `5d72c9e`).
+
+- **A sample with a report read "This sample has produced no output."**
+  The view model decided `no_output` from `has_output` before it loaded the
+  report, and did not load it when `has_output` was false. `has_output`
+  comes from `_dataless_samples`, which treats the manifest's
+  `failed_samples` as authoritative; the manifest is written at session end
+  and after a Continue into a populated folder describes the previous run.
+  A barcode that failed in the earlier run therefore read as without output
+  for the whole continued run, with its rows and watched cards hidden, in
+  React and, from `8ec639a`, in the Dash tab, while the Dashboard banner,
+  which loads the reports, could name the same barcode under ACTION
+  REQUIRED. The review's probe: a report of 231 rows with 3 watched
+  organisms detected answered `no_output` with no rows. A barcode whose first
+  report is under `kraken2/<sample>/batch_reports/` before the sample Stores
+  list it took the same path. The view now always loads: rows give `ok`;
+  an empty load is `no_output` only when `has_output` is false and no report
+  of the sample is on disk, else `not_measured`
+  (`tests/test_api_organisms.py::test_a_manifest_failed_sample_with_a_report_is_shown`,
+  `tests/test_organisms_dual_rendering.py::test_a_manifest_failed_sample_with_a_report_shows_its_rows`,
+  `tests/test_organisms_dual_rendering.py::test_a_sample_only_under_batch_reports_is_never_no_output`).
+  The selector's "no output" mark and `/samples` `has_output` follow the
+  manifest in the same way; they are not changed here and are left as a
+  deferred finding.
+- **Correction to the controller's Task 10 ruling.** The ruling in Task 10's
+  first fix round had the Dash tab pass `has_output` on the assumption that
+  it only changed the wording of an empty view. The view model used it to
+  skip the load, so the ruling made the Dash tab hide a sample's report
+  whenever the manifest listed the sample as failed. The ruling was wrong;
+  the fix above replaces it.
+- The all-samples page of the API states the held verdict's sequences
+  analysed, as Dash states the status cache's, so the figure and the depth
+  caveat agree with the Dashboard; the ORG-41 test now compares the Dash
+  tab's rendered figure with the API's.
+- Dash's cards area no longer promises cards beside `no_output` and
+  `error`; an error without a message is named by its exception type; the
+  words fence ignores comments and docstrings; `main_tab` no longer
+  re-exports `MAX_VISIBLE_CARDS`; the on-demand results card takes its
+  badge words from `BLAST_LEVEL_LABELS`.
+
+Gates of the wave, 2026-11-28 20:00 to 20:30, this machine: full suite
+6401 passed, 151 skipped, 2 xfailed; code-size and per-poll cost gates OK;
+`dump_api_fixtures.py --check` unchanged; frontend typecheck, lint, build,
+size (166.9 kB and 39.2 kB gzip) and check:api pass, the frontend tests
+416 passed in four runs (one earlier run exited 1 with its output not
+kept; no frontend file changed in the wave); `NANOMETA_E2E=1` browser suite
+29 passed (113 s; load 11.23 before, 4.79 after).
 
 Found during the work, outside the Dash tab or not visible to an operator:
 
@@ -405,6 +463,8 @@ section "Gate B decision, 2026-11-28").
   temporary folder and has not been looked at by an operator.
 - A real-time run with the Organisms page open; the latency figure is from
   a browser test.
+- The air-gapped rig (an install without Node, `/v2` served, fonts
+  resolved), still owed from Phase 2.
 
 ## Gates
 
