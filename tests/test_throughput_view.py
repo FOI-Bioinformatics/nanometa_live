@@ -84,19 +84,30 @@ def test_a_results_directory_switch_resets_the_buffer():
     assert len(buf._state["ticks"]) == 1
 
 
-def test_two_tick_spacings_give_the_same_rate_for_the_same_progress():
+def test_tick_spacings_of_1_2_and_10_seconds_give_the_same_rate():
+    """Batches of 500 reads and 5 files every 10 s: 3000 reads/min, 30 files/min."""
     from nanometa_live.viewmodels.throughput import ThroughputBuffer
-    rates = []
-    for spacing in (2.0, 10.0):
+    rates = {}
+    for spacing in (1.0, 2.0, 10.0):
         buf = ThroughputBuffer()
         view = None
-        for i in range(5):
-            now = 1_000.0 + i * spacing
-            view = _step(buf, now, files=int(i * spacing / 2),
-                         reads=int(i * spacing * 50))
-        rates.append((view.reads_per_min, view.files_per_min))
-    assert rates[0] == pytest.approx(rates[1])
-    assert rates[0] == pytest.approx((3000.0, 30.0))
+        for i in range(int(120 / spacing) + 1):
+            t = i * spacing
+            view = _step(buf, 1_000.0 + t, files=int(t // 10) * 5,
+                         reads=int(t // 10) * 500)
+        rates[spacing] = (view.reads_per_min, view.files_per_min)
+    for spacing, (reads, files) in rates.items():
+        # Read at a batch boundary; within 5 percent of the true rate.
+        assert reads == pytest.approx(3000.0, rel=0.05), spacing
+        assert files == pytest.approx(30.0, rel=0.05), spacing
+
+
+def test_the_rate_window_is_five_polls_at_the_active_interval():
+    from nanometa_live.core.config.config_loader import default_config
+    from nanometa_live.app.utils.throughput import BUFFER_LIMIT
+    from nanometa_live.viewmodels.throughput import RATE_WINDOW_S
+    assert RATE_WINDOW_S == BUFFER_LIMIT * default_config()[
+        "update_interval_seconds"] == 50
 
 
 def test_an_unknown_read_total_is_not_a_drop_to_zero():

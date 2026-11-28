@@ -6,19 +6,25 @@ tab; the state hub now keeps one per process and advances it once per tick
 from values the tick already holds (the backend status and the verdict's
 count of sequences analysed). Advancing it is arithmetic: no file is read.
 
-Rates are per minute over the buffer's window, which spans the last
-``BUFFER_LIMIT`` ticks. The hub's tick spacing varies (2 to 10 s while a
-run is active, 10 s when idle), so the window is shorter or longer in
-seconds, but the same progress gives the same rate whatever the spacing.
-The stall limit is ``STALL_THRESHOLD_S`` of ``app.utils.throughput``, the
+Rates are per minute over a fixed time window, ``RATE_WINDOW_S``: five
+polls at the default active interval (``BUFFER_LIMIT`` x 10 s = 50 s),
+which is the window Dash's tile averages over. The hub's tick spacing
+varies (1 to 10 s), so the window is held in seconds, not in ticks, and the
+same progress gives the same rate in both interfaces whatever the spacing.
+Stall detection keeps the count-based buffer of ``advance_throughput``
+and is unchanged. The stall limit is ``STALL_THRESHOLD_S`` of ``app.utils.throughput``, the
 one definition; the words are those of the Dash tile.
 """
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional
 
 from nanometa_live.app.utils.throughput import (
-    advance_throughput, compute_rates, format_age_seconds,
+    BUFFER_LIMIT, advance_throughput, compute_rates, format_age_seconds,
     last_nonzero_delta_ts)
+from nanometa_live.core.config.config_loader import default_config
+
+#: Seconds the rate is averaged over (50 with the default 10 s interval).
+RATE_WINDOW_S = BUFFER_LIMIT * default_config()["update_interval_seconds"]
 
 IDLE = "idle"
 NORMAL = "normal"
@@ -62,6 +68,8 @@ class ThroughputBuffer:
 
     def __init__(self) -> None:
         self._state: Dict[str, Any] = {}
+        # (ts, reads, files) samples of the last RATE_WINDOW_S seconds.
+        self._window: list = []
         self._dir: Optional[str] = None
         self._tile_state = IDLE
         self._now = 0.0
@@ -74,6 +82,7 @@ class ThroughputBuffer:
             # A buffer carried across a directory switch would take its
             # first delta between two runs' totals (audit C9).
             self._state = {}
+            self._window = []
         self._dir = results_dir
         if total_reads is None:
             ticks = self._state.get("ticks") or []
@@ -83,12 +92,16 @@ class ThroughputBuffer:
             _int((status or {}).get("files_processed")),
             bool((status or {}).get("running")))
         self._now = now
+        last = self._state["ticks"][-1]
+        self._window.append(last)
+        self._window = [t for t in self._window
+                        if t["ts"] >= now - RATE_WINDOW_S]
 
     def view(self, now: Optional[float] = None) -> ThroughputView:
         """The tile for the buffer as last advanced, aged to ``now``."""
         now = self._now if now is None else now
         ticks = self._state.get("ticks") or []
-        rpm, fpm = compute_rates(ticks)
+        rpm, fpm = compute_rates(self._window)
         state = self._tile_state
         if state == IDLE:
             return IDLE_VIEW
