@@ -170,6 +170,8 @@ def test_filters_block_states_the_python_defaults_and_limits(tree_client):
     assert f["min_abundance_max"] == 100.0
     assert (f["default_top"], f["top_min"], f["top_max"], f["card_cap"]) == (
         vm.DEFAULT_TOP, vm.TOP_MIN, vm.TOP_MAX, vm.MAX_VISIBLE_CARDS)
+    assert f["no_matches_title"] == vm.NO_MATCHES_TITLE
+    assert f["no_matches_message"] == vm.NO_MATCHES_MESSAGE
 
 
 def test_one_load_per_request_and_no_parse_when_warm(tree_client):

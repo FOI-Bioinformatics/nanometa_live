@@ -20,6 +20,7 @@ from nanometa_live.viewmodels.alerts import (
     AlertCard, AlertPanel, AlertSample, Tier, validation_badge_text)
 from nanometa_live.viewmodels.organisms import (
     DEFAULT_MIN_ABUNDANCE, DEFAULT_RANKS, DEFAULT_TOP, MAX_VISIBLE_CARDS,
+    NO_MATCHES_MESSAGE, NO_MATCHES_TITLE,
     ORGANISM_RANKS_OFFERED, TOP_MAX, TOP_MIN, OrganismRow, OrganismsView,
     ValidationBadge, WatchedBanner, WatchedRow)
 from nanometa_live.core.taxonomy.ranks import rank_plain_label
@@ -528,6 +529,8 @@ class OrganismFiltersView(BaseModel):
     top_min: int
     top_max: int
     card_cap: int
+    no_matches_title: str
+    no_matches_message: str
 
     @classmethod
     def current(cls) -> "OrganismFiltersView":
@@ -537,7 +540,8 @@ class OrganismFiltersView(BaseModel):
             default_ranks=list(DEFAULT_RANKS),
             default_min_abundance=DEFAULT_MIN_ABUNDANCE,
             default_top=DEFAULT_TOP, top_min=TOP_MIN, top_max=TOP_MAX,
-            card_cap=MAX_VISIBLE_CARDS)
+            card_cap=MAX_VISIBLE_CARDS, no_matches_title=NO_MATCHES_TITLE,
+            no_matches_message=NO_MATCHES_MESSAGE)
 
 
 class OrganismsResponse(BaseModel):

@@ -76,7 +76,8 @@ from nanometa_live.app.utils.on_demand_results import on_demand_results
 
 # Cards shown before the "Show N more" overflow collapse takes over; one
 # cap for every card list on this tab, defined by the view model.
-from nanometa_live.viewmodels.organisms import MAX_VISIBLE_CARDS  # noqa: E402
+from nanometa_live.viewmodels.organisms import (  # noqa: E402
+    MAX_VISIBLE_CARDS, NO_MATCHES_MESSAGE, NO_MATCHES_TITLE)
 
 
 def wrap_cards_with_overflow(cards, collapse_id, button_id, noun="organisms",
@@ -698,9 +699,8 @@ def register_main_callbacks(app: Dash):
                 )
             else:
                 cards_container = EmptyStateMessage(
-                    title="No Matches",
-                    message="No additional organisms found matching the current filters. "
-                            "Try adjusting the minimum abundance or taxonomic rank filters.",
+                    title=NO_MATCHES_TITLE,
+                    message=NO_MATCHES_MESSAGE,
                     icon="bi-funnel"
                 )
 

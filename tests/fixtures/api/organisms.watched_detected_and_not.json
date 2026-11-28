@@ -9,6 +9,8 @@
     ],
     "default_top": 10,
     "min_abundance_max": 100.0,
+    "no_matches_message": "No additional organisms found matching the current filters. Try adjusting the minimum abundance or taxonomic rank filters.",
+    "no_matches_title": "No Matches",
     "ranks_offered": [
       {
         "code": "S",

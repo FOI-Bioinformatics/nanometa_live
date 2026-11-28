@@ -21,7 +21,7 @@ from nanometa_live.api.session import ActiveSession
 from nanometa_live.app.tabs.main_tab_helpers import build_organism_export
 from nanometa_live.viewmodels.organisms import (
     OrganismsView, error_organisms_view, gather_organisms,
-    normalise_organism_filters, select_organism_rows)
+    NO_ROWS_TO_EXPORT, normalise_organism_filters, select_organism_rows)
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ def organisms_response(*, epoch: int, results_dir: str,
 
 def _log_failure(exc: Exception) -> None:
     """Warn once per distinct message; the traceback goes to DEBUG."""
-    message = str(exc)
+    message = str(exc) or type(exc).__name__
     if message not in _logged_failures:
         if len(_logged_failures) >= _LOGGED_FAILURES_MAX:
             _logged_failures.clear()
@@ -142,6 +142,21 @@ def add_organism_routes(router: APIRouter, hub: StateHub,
         return respond(snap, entry.name, entry.has_output)
 
 
+def _export_responses(with_404: bool = False) -> dict:
+    """The documented responses of an export route."""
+    out = {
+        200: {"description": "The organism table as a file",
+              "content": {"text/plain": {}, "text/csv": {},
+                          _XLSX_MEDIA: {}}},
+        409: {"description": "Nothing to export: the view holds no rows, no "
+                             "row passes the filters, or the read failed; "
+                             "`detail` is the sentence"},
+        422: {"description": "A parameter is invalid (format)"},
+    }
+    if with_404:
+        out[404] = {"description": "No such sample in the current results"}
+    return out
+
 
 def add_export_routes(router: APIRouter, hub: StateHub,
                       session: ActiveSession) -> None:
@@ -157,15 +172,17 @@ def add_export_routes(router: APIRouter, hub: StateHub,
             chosen = select_organism_rows(
                 view.rows, *normalise_organism_filters(
                     ranks, min_abundance, top))
+            if not chosen:  # not a failure: nothing to put in a file
+                raise HTTPException(status_code=409, detail=NO_ROWS_TO_EXPORT)
             return export_response(view, chosen, fmt, filename)
         except HTTPException:
             raise
         except Exception as exc:  # no 500: the page can say it could not
             _log_failure(exc)
-            raise HTTPException(status_code=409, detail=str(exc))
+            raise HTTPException(status_code=409, detail=str(exc) or type(exc).__name__)
 
-    @router.get("/organisms/export", responses={
-        409: {"description": "The view holds no rows (its message)"}})
+    @router.get("/organisms/export", response_class=Response,
+                responses=_export_responses())
     def organisms_export(
             format: Literal["txt", "csv", "xlsx"],
             ranks: Optional[List[str]] = Query(None),
@@ -176,9 +193,8 @@ def add_export_routes(router: APIRouter, hub: StateHub,
         return _export(hub.snapshot(), None, True, format, ranks,
                        min_abundance, top, filename)
 
-    @router.get("/samples/{sample}/organisms/export", responses={
-        404: {"description": "No such sample in the current results"},
-        409: {"description": "The view holds no rows (its message)"}})
+    @router.get("/samples/{sample}/organisms/export",
+                response_class=Response, responses=_export_responses(True))
     def sample_organisms_export(
             sample: str, format: Literal["txt", "csv", "xlsx"],
             ranks: Optional[List[str]] = Query(None),

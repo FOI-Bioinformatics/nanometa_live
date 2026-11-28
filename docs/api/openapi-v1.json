@@ -428,6 +428,14 @@
             "title": "Min Abundance Max",
             "type": "number"
           },
+          "no_matches_message": {
+            "title": "No Matches Message",
+            "type": "string"
+          },
+          "no_matches_title": {
+            "title": "No Matches Title",
+            "type": "string"
+          },
           "ranks_offered": {
             "items": {
               "$ref": "#/components/schemas/RankOption"
@@ -451,7 +459,9 @@
           "default_top",
           "top_min",
           "top_max",
-          "card_cap"
+          "card_cap",
+          "no_matches_title",
+          "no_matches_message"
         ],
         "title": "OrganismFiltersView",
         "type": "object"
@@ -1727,24 +1737,17 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
-              }
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {},
+              "text/csv": {},
+              "text/plain": {}
             },
-            "description": "Successful Response"
+            "description": "The organism table as a file"
           },
           "409": {
-            "description": "The view holds no rows (its message)"
+            "description": "Nothing to export: the view holds no rows, no row passes the filters, or the read failed; `detail` is the sentence"
           },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "A parameter is invalid (format)"
           }
         },
         "summary": "Organisms Export"
@@ -1948,27 +1951,20 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
-              }
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {},
+              "text/csv": {},
+              "text/plain": {}
             },
-            "description": "Successful Response"
+            "description": "The organism table as a file"
           },
           "404": {
             "description": "No such sample in the current results"
           },
           "409": {
-            "description": "The view holds no rows (its message)"
+            "description": "Nothing to export: the view holds no rows, no row passes the filters, or the read failed; `detail` is the sentence"
           },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "A parameter is invalid (format)"
           }
         },
         "summary": "Sample Organisms Export"

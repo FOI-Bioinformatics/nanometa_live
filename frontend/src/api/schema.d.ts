@@ -453,6 +453,10 @@ export interface components {
              * @default 100
              */
             min_abundance_max: number;
+            /** No Matches Message */
+            no_matches_message: string;
+            /** No Matches Title */
+            no_matches_title: string;
             /** Ranks Offered */
             ranks_offered: components["schemas"]["RankOption"][];
             /** Top Max */
@@ -1027,30 +1031,30 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The organism table as a file */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                    "text/csv": unknown;
+                    "text/plain": unknown;
                 };
             };
-            /** @description The view holds no rows (its message) */
+            /** @description Nothing to export: the view holds no rows, no row passes the filters, or the read failed; `detail` is the sentence */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description A parameter is invalid (format) */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
+                content?: never;
             };
         };
     };
@@ -1169,13 +1173,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The organism table as a file */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                    "text/csv": unknown;
+                    "text/plain": unknown;
                 };
             };
             /** @description No such sample in the current results */
@@ -1185,21 +1191,19 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The view holds no rows (its message) */
+            /** @description Nothing to export: the view holds no rows, no row passes the filters, or the read failed; `detail` is the sentence */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description A parameter is invalid (format) */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
+                content?: never;
             };
         };
     };

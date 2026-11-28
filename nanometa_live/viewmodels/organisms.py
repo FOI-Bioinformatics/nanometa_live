@@ -80,6 +80,12 @@ NO_RESULTS_MESSAGE = ("Select a sample or start an analysis to view organism "
                       "results")
 NO_OUTPUT_MESSAGE = "This sample has produced no output."
 NOT_MEASURED_MESSAGE = "No report could be read for this sample yet."
+NO_MATCHES_TITLE = "No Matches"
+NO_MATCHES_MESSAGE = (
+    "No additional organisms found matching the current filters. "
+    "Try adjusting the minimum abundance or taxonomic rank filters.")
+NO_ROWS_TO_EXPORT = ("No organisms match the current filters, so there is "
+                     "nothing to export.")
 ERROR_TITLE = "Organism data could not be read"
 NEGATIVE_CONTROL_NOTE = "This sample is declared a negative control."
 

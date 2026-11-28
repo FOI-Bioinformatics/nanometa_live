@@ -19,33 +19,38 @@ XLSX = ("application/vnd.openxmlformats-officedocument."
         "spreadsheetml.sheet")
 
 
-def _dash_rows(rows):
-    """The rows Dash's table hands the helper."""
-    return [{"name": r.name, "taxid": r.taxid, "rank": r.rank,
-             "reads": r.reads, "abundance": round(r.abundance, 2)}
-            for r in rows]
+def _dash_table(frame, ranks, min_abundance, top):
+    """The rows Dash's callback hands the export: the filter chain of
+    ``update_main_results`` (main_tab.py, "Filter to selected taxonomic
+    ranks" to ``.head(top_count)``) and its table construction ("Create
+    table data"), copied here as the oracle."""
+    filtered_df = frame[frame['rank'].isin(ranks)]
+    filtered_df = filtered_df[filtered_df['%'] >= min_abundance]
+    filtered_df = filtered_df[filtered_df['taxid'] > 1]
+    filtered_df = filtered_df.sort_values(
+        'cumul_reads', ascending=False).head(top)
+    table_df = pd.DataFrame({
+        'name': filtered_df['name'].str.strip(),
+        'taxid': filtered_df['taxid'].astype(int),
+        'rank': filtered_df['rank'],
+        'reads': filtered_df['cumul_reads'].astype(int),
+        'abundance': filtered_df['%'].astype(float).round(2)
+    })
+    return table_df.to_dict('records')
 
 
-def _expected(client, sample, fmt, query, filename=""):
+def _expected(client, sample, fmt, query):
     from nanometa_live.app.tabs.main_tab_helpers import build_organism_export
-    from nanometa_live.viewmodels.organisms import (
-        normalise_organism_filters, select_organism_rows)
-    path = "/api/v1/organisms" if sample is None else \
-        f"/api/v1/samples/{sample}/organisms"
-    view = client.get(path).json()["view"]
-    from nanometa_live.viewmodels import organisms as vm
-    hub_snap = client.app.state.hub.snapshot()
-    entry = next((s for s in hub_snap.samples if s.name == sample), None)
-    real = vm.gather_organisms(
-        config=client.app.state.session.effective_config(hub_snap.status),
-        sample=sample, main_dir=hub_snap.results_dir,
-        has_output=True if entry is None else entry.has_output)
+    from nanometa_live.app.utils.callback_helpers import get_classification_stats
+    from nanometa_live.core.utils.classification_loaders import load_kraken_data
+    from nanometa_live.viewmodels.organisms import normalise_organism_filters
+    snap = client.app.state.hub.snapshot()
+    frame = load_kraken_data(snap.results_dir, sample or "All Samples")
     ranks, minab, top = normalise_organism_filters(
         query.get("ranks"), query.get("min_abundance"), query.get("top"))
-    rows = select_organism_rows(real.rows, ranks, minab, top)
-    assert view["total_reads"] == real.total_reads
+    c, u, _ = get_classification_stats(frame)
     return build_organism_export(
-        _dash_rows(rows), fmt, filename, total_reads=real.total_reads or None,
+        _dash_table(frame, ranks, minab, top), fmt, "", total_reads=c + u or None,
         sample=sample)
 
 
@@ -57,8 +62,8 @@ def _strip_clock(text):
 def test_export_equals_what_dash_downloads(tree_client, sample):
     client, _hub, _ = tree_client
     url = BASE if sample is None else ONE
-    query = {"ranks": ["S", "G"], "min_abundance": "0.2", "top": "15"}
-    for fmt in ("csv", "txt", "xlsx"):
+    queries = ({}, {"ranks": ["S", "G"], "min_abundance": "0.2", "top": "14"})
+    for query, fmt in [(q, f) for q in queries for f in ("csv", "txt", "xlsx")]:
         r = client.get(url, params={**query, "format": fmt})
         assert r.status_code == 200, r.text
         want = _expected(client, sample, fmt, query)
@@ -73,9 +78,21 @@ def test_export_equals_what_dash_downloads(tree_client, sample):
         else:
             assert r.headers["content-type"] == XLSX
             got = pd.read_excel(io.BytesIO(r.content))
-            ref = pd.read_excel(io.BytesIO(
-                base64.b64decode(want["content"])))
+            ref = pd.read_excel(io.BytesIO(base64.b64decode(want["content"])))
             pd.testing.assert_frame_equal(got, ref)
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "Where reads tie at the top-N boundary the page's rule keeps report "
+    "order (stable sort), and Dash's sort_values default (quicksort) picks "
+    "another of the tied rows; found against the oracle in round 1 of Task 6"))
+def test_export_differs_from_dash_only_in_which_tied_row_ends_the_list(
+        tree_client):
+    client, _hub, _ = tree_client
+    query = {"ranks": ["S", "G"], "min_abundance": "0.2", "top": "15"}
+    r = client.get(ONE, params={**query, "format": "csv"})
+    assert r.content == _expected(client, "barcode01", "csv", query
+                                  )["content"].encode("utf-8")
 
 
 def test_the_text_report_names_the_sample_and_the_depth(tree_client):
@@ -193,9 +210,58 @@ def test_an_unexpected_failure_is_409_and_logged_once(tree_client, caplog):
                 if "export boom" in x.getMessage()]) == 1
 
 
-def test_the_failure_log_set_is_bounded():
+@pytest.fixture
+def _clean_failure_log():
     from nanometa_live.api import organisms
     organisms._logged_failures.clear()
+    yield organisms
+    organisms._logged_failures.clear()
+
+
+def test_the_failure_log_set_is_bounded(_clean_failure_log):
+    organisms = _clean_failure_log
     for i in range(500):
         organisms._log_failure(RuntimeError(f"distinct {i}"))
     assert len(organisms._logged_failures) <= 65
+
+
+def test_an_exception_without_text_is_named_by_its_type(tree_client):
+    client, _hub, _ = tree_client
+    with patch("nanometa_live.api.organisms.gather_organisms",
+               side_effect=KeyError()):
+        r = client.get(BASE, params={"format": "csv"})
+    assert r.status_code == 409 and r.json()["detail"] == "KeyError"
+
+
+@pytest.mark.parametrize("url", [BASE, ONE])
+@pytest.mark.parametrize("fmt", ["csv", "txt", "xlsx"])
+def test_an_empty_selection_is_409_and_the_helper_is_not_called(
+        tree_client, caplog, url, fmt):
+    client, _hub, _ = tree_client
+    from nanometa_live.viewmodels.organisms import NO_ROWS_TO_EXPORT
+    with patch("nanometa_live.api.organisms.build_organism_export") as helper, \
+            caplog.at_level("WARNING"):
+        r = client.get(url, params={"format": fmt, "min_abundance": "100"})
+    assert r.status_code == 409
+    assert r.json()["detail"] == NO_ROWS_TO_EXPORT
+    assert helper.call_count == 0
+    assert not [x for x in caplog.records if x.levelname == "WARNING"]
+
+
+def test_the_no_matches_words_have_one_definition():
+    from nanometa_live.viewmodels import organisms as vm
+    src = open("nanometa_live/app/tabs/main_tab.py").read()
+    assert "No additional organisms found" not in src
+    assert vm.NO_MATCHES_TITLE == "No Matches"
+    assert vm.NO_MATCHES_MESSAGE.startswith("No additional organisms found")
+
+
+def test_the_export_routes_declare_their_file_types(tree_client):
+    schema = tree_client[0].get("/api/v1/openapi.json").json()
+    for path in ("/api/v1/organisms/export",
+                 "/api/v1/samples/{sample}/organisms/export"):
+        responses = schema["paths"][path]["get"]["responses"]
+        assert set(responses["200"]["content"]) == {
+            "text/plain", "text/csv", XLSX}
+        for code in ("404" if "{sample}" in path else "409", "409", "422"):
+            assert responses[code]["description"]
