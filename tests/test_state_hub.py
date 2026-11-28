@@ -1156,8 +1156,46 @@ def test_hub_snapshot_carries_the_throughput_view(test_datasets):
         now[0] += 100.0
         backend.status = {"running": True, "files_processed": files}
         hub.tick()
-    # Running for 200 s with no read ever counted: the tile reports a stall
-    # from the hub's own clock, with no file access of its own.
+    # Running for 200 s with a constant read total: no progress was ever
+    # seen (last_progress is None), so the stall comes from watch_since and
+    # the hub's own clock, with no file access of its own.
     view = hub.snapshot().throughput
     assert view.state == "stalled"
     assert view.last_data_text == "3m20s"
+
+
+def _stall_hub(test_datasets):
+    from nanometa_live.api.hub import StateHub
+    from nanometa_live.api.session import ActiveSession
+    backend = Backend({"running": True, "files_processed": 0})
+    session = ActiveSession(
+        backend, {"main_dir": str(test_datasets["single_species"])})
+    now = [1_000.0]
+    return StateHub(backend, session, wall_clock=lambda: now[0]), backend, now
+
+
+def test_a_stall_that_appears_by_time_alone_is_announced_once(test_datasets):
+    """Status and results constant; only the clock moves past the stall limit."""
+    from nanometa_live.app.utils.throughput import STALL_THRESHOLD_S
+    hub, _, now = _stall_hub(test_datasets)
+    hub.tick()
+    types_by_tick = []
+    for _ in range(int((STALL_THRESHOLD_S + 60) / 20) + 2):
+        now[0] += 20.0
+        types_by_tick.append(_types(hub.tick()))
+    announced = [i for i, t in enumerate(types_by_tick) if "run.status" in t]
+    assert hub.snapshot().throughput.state == "stalled"
+    assert len(announced) == 1, types_by_tick
+    # and none on the quiet ticks after it
+    assert all(t == [] for t in types_by_tick[announced[0] + 1:])
+
+
+def test_a_failing_throughput_step_does_not_stop_the_tick(test_datasets):
+    from nanometa_live.viewmodels import throughput
+    hub, backend, _ = _stall_hub(test_datasets)
+    with patch.object(throughput.ThroughputBuffer, "advance",
+                      side_effect=RuntimeError("boom")):
+        events = hub.tick()
+    assert {"results.changed", "verdict.changed", "samples.changed"} <= set(
+        _types(events))
+    assert hub.snapshot().throughput.state == "idle"

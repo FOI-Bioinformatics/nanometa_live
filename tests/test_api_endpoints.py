@@ -211,3 +211,39 @@ def test_throughput_in_run_status(test_datasets):
         "reads_per_min": None, "reads_text": "--- reads/min",
         "files_per_min": None, "files_text": "--- files/min",
         "last_data_age_s": None, "last_data_text": None}
+
+
+def _endpoint_with_view(test_datasets, steps):
+    """/run/status after the hub's buffer was advanced through ``steps``."""
+    from nanometa_live.api.app import create_api
+    from nanometa_live.api.hub import StateHub
+    from nanometa_live.api.session import ActiveSession
+    backend = Backend({"running": True})
+    session = ActiveSession(
+        backend, {"main_dir": str(test_datasets["single_species"])})
+    hub = StateHub(backend, session)
+    hub.tick()
+    for now, files, reads in steps:
+        hub._throughput_buffer.advance(
+            {"running": True, "files_processed": files}, now, "/r",
+            total_reads=reads)
+    hub._throughput = hub._throughput_buffer.view()
+    client = TestClient(create_api(backend, session, hub))
+    return client.get("/api/v1/run/status").json()["throughput"]
+
+
+def test_throughput_in_run_status_normal(test_datasets):
+    body = _endpoint_with_view(test_datasets, [
+        (0.0, 0, 0), (10.0, 2, 1000), (20.0, 4, 2000)])
+    assert body["state"] == "normal"
+    assert body["reads_per_min"] == 6000.0 and body["reads_text"] == "6,000 reads/min"
+    assert body["files_per_min"] == 12.0 and body["files_text"] == "12 files/min"
+    assert body["text"] == "6,000 reads/min 12 files/min"
+
+
+def test_throughput_in_run_status_stalled(test_datasets):
+    body = _endpoint_with_view(test_datasets, [
+        (0.0, 0, 0), (10.0, 1, 100), (20.0, 1, 100), (212.0, 1, 100)])
+    assert body["state"] == "stalled"
+    assert body["last_data_text"] == "3m22s"
+    assert body["text"] == "Throughput stalled 0 reads/min last data 3m22s"

@@ -102,14 +102,6 @@ def test_tick_spacings_of_1_2_and_10_seconds_give_the_same_rate():
         assert files == pytest.approx(30.0, rel=0.05), spacing
 
 
-def test_the_rate_window_is_five_polls_at_the_active_interval():
-    from nanometa_live.core.config.config_loader import default_config
-    from nanometa_live.app.utils.throughput import BUFFER_LIMIT
-    from nanometa_live.viewmodels.throughput import RATE_WINDOW_S
-    assert RATE_WINDOW_S == BUFFER_LIMIT * default_config()[
-        "update_interval_seconds"] == 50
-
-
 def test_an_unknown_read_total_is_not_a_drop_to_zero():
     from nanometa_live.viewmodels.throughput import ThroughputBuffer
     buf = ThroughputBuffer()
@@ -140,3 +132,35 @@ def test_the_step_does_no_file_access():
         for i in range(6):
             _step(buf, 100.0 + 10 * i, i, i * 100)
     assert calls == []
+
+
+def test_the_first_sample_cannot_inflate_the_rate():
+    """3000 reads/min with 1 s ticks: the span is floored at one poll."""
+    from nanometa_live.viewmodels.throughput import ThroughputBuffer
+    buf = ThroughputBuffer()
+    _step(buf, 1_000.0, 0, 0)
+    view = _step(buf, 1_001.0, 0, 50)
+    # 50 reads over a span floored to 10 s, not 1 s (30,000/min).
+    assert view.state == "idle" or view.reads_per_min <= 3000.0 * 1.05
+    from nanometa_live.viewmodels.throughput import _rates
+    assert _rates([{"ts": 0.0, "reads": 0, "files": 0},
+                   {"ts": 1.0, "reads": 50, "files": 1}]) == (300.0, 6.0)
+
+
+def test_the_rate_window_is_dashs_averaging_span():
+    from nanometa_live.core.config.config_loader import default_config
+    from nanometa_live.app.utils.throughput import BUFFER_LIMIT
+    from nanometa_live.viewmodels.throughput import RATE_WINDOW_S
+    interval = default_config()["update_interval_seconds"]
+    assert RATE_WINDOW_S == (BUFFER_LIMIT - 1) * interval == 40
+
+
+def test_every_number_in_a_stalled_view_has_its_text():
+    from nanometa_live.viewmodels.throughput import ThroughputBuffer
+    buf = ThroughputBuffer()
+    for i, reads in enumerate((0, 100, 200)):
+        _step(buf, 5_000.0 + 10 * i, i, reads)
+    view = _step(buf, 5_212.0, 2, 200)
+    assert view.state == "stalled"
+    assert view.reads_per_min == 0.0 and view.reads_text == "0 reads/min"
+    assert view.files_per_min is None and view.files_text == ""

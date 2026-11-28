@@ -239,6 +239,8 @@ class StateHub:
         # The throughput tile's rolling buffer (tick-only) and its view.
         self._throughput_buffer = ThroughputBuffer()
         self._throughput: ThroughputView = IDLE_VIEW
+        # (state, reads text, files text) last published with a run.status event (tick-only).
+        self._throughput_key: Optional[Tuple[str, str, str]] = None
 
         self._samples: Optional[List[SampleView]] = None
         self._samples_key: Optional[Tuple[Any, ...]] = None
@@ -302,7 +304,8 @@ class StateHub:
             inputs, results, unreadable, pending)
         pending.extend(verdict_pending)
         readiness = self._observe_readiness(pending)
-        throughput = self._observe_throughput(inputs, results, verdict_total)
+        throughput, throughput_key = self._observe_throughput(
+            inputs, results, verdict_total, run, pending)
 
         with self._lock:
             self._status = inputs.status
@@ -325,6 +328,7 @@ class StateHub:
             self._alerts = alerts
             self._readiness = readiness
             self._throughput = throughput
+            self._throughput_key = throughput_key
             self._config_key = config_key
             self._last_tick_at = self._clock()
             events = []
@@ -419,22 +423,35 @@ class StateHub:
                             epoch=epoch, data_changed_at=changed_at)
 
     def _observe_throughput(self, inputs: _TickInputs, results: _TickResults,
-                            total_reads: Optional[int]) -> ThroughputView:
-        """Step 3b: advance the throughput buffer from what the tick holds.
+                            total_reads: Optional[int], run: RunStateView,
+                            pending: List[Tuple[str, dict]]):
+        """Step 3b: advance the throughput buffer; (view, published key).
 
         Arithmetic on the status and the verdict's count of sequences
         analysed: no file is read and nothing is parsed. A failure keeps
         the previous view. Runs after the verdict step, whose total it
-        uses, and publishes no event of its own.
+        uses. A change of the tile's state or rate texts (not the growing
+        age of a stall) publishes run.status
+        (no event type of its own), so a client that refetches on events
+        learns of a stall that appears by time alone, with the status
+        unchanged; a run.status already pending covers it.
         """
         try:
             self._throughput_buffer.advance(
                 inputs.status, self._wall_clock(), results.results_dir or "",
                 total_reads=total_reads)
-            return self._throughput_buffer.view()
+            view = self._throughput_buffer.view()
         except Exception:
             logger.exception("State hub: advancing the throughput failed")
-            return self._throughput
+            return self._throughput, self._throughput_key
+        # The stalled text carries a growing age; the age alone is not news.
+        key = (view.state, view.reads_text, view.files_text)
+        if (self._throughput_key is not None and key != self._throughput_key
+                and not any(t == "run.status" for t, _ in pending)):
+            pending.append(("run.status", {
+                "status": inputs.status,
+                "run": asdict(run)}))
+        return view, key
 
     def _observe_config(self, inputs: _TickInputs, results: _TickResults,
                         pending: List[Tuple[str, dict]]
