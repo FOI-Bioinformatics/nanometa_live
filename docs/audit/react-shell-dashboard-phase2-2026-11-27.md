@@ -363,10 +363,10 @@ Differences chosen on purpose:
   any contact), and each part of the page that is not current carries
   "Not current, received HH:MM:SS" with the time its own data was received
   (final fix wave, `2f65d9a`). Dash has neither. The live run of 2026-11-27
-  23:09 was made before this change and did not exercise the lost state. In
-  the re-captured catalogue the prominent mark is drawn with a gap before
-  the comma ("Not current , received"); its text and accessible name have no
-  such space.
+  23:09 was made before this change and did not exercise the lost state. A
+  first capture of the catalogue on 2026-11-28 showed the prominent mark
+  with a gap before the comma ("Not current , received"), fixed in `bb9ec71`;
+  the capture in `/tmp/nm-catalogue-2026-11-28/` was retaken afterwards.
 - The sample selector marks a negative control and unreadable reports, for
   which Task 10 found no mark in Dash's selector, and says when the selected
   sample is not in the results folder (Dash keeps no selection in the URL)
