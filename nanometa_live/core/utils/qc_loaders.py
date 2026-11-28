@@ -430,11 +430,13 @@ def load_nanoplot_stats(main_dir: str, sample: Optional[str] = None) -> Dict[str
             ]:
                 nanostats_files.extend(glob.glob(pattern))
         else:
-            # Look for sample-specific NanoStats
+            # Look for sample-specific NanoStats. Each path is listed once:
+            # "<sample>/NanoStats.txt" used to be listed a second time with a
+            # slash, which summed the one file twice (doubled reads and
+            # bases) and dropped its N50 as that of a pool.
             sample_patterns = [
                 os.path.join(nanoplot_dir, sample, "NanoStats.txt"),
                 os.path.join(nanoplot_dir, f"{sample}_NanoStats.txt"),
-                os.path.join(nanoplot_dir, f"{sample}/NanoStats.txt")
             ]
             for pattern in sample_patterns:
                 if os.path.exists(pattern):

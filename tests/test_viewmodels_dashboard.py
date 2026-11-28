@@ -248,6 +248,10 @@ def test_the_view_shows_what_dash_shows(dash_app, tmp_path, qc):
     rows = dv.build_sample_table(config=dash.config, main_dir=str(results),
                                  samples=_infos(listed))
     _assert_table_agrees(rows, *dash.table())
+    if qc is not None:
+        # Each sample's QC file is read once (tests/test_nanoplot_read_once.py).
+        assert (rows[0].bases, rows[0].bases_text) == (1_517, "1.5 kb")
+        assert (rows[1].n50, rows[1].n50_text) == (640, "640")
     words = {(r.status_label, r.grade_label) for r in rows}
     assert {("Complete", "Good"), ("Needs Review", "Fair"),
             ("Issue Detected", "Poor"), ("No reads", "No reads"),
