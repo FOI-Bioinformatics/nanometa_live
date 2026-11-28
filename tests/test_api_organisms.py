@@ -1,6 +1,9 @@
 """GET /api/v1/organisms and GET /api/v1/samples/{sample}/organisms."""
 
+import dataclasses
 import json
+import subprocess
+import sys
 import time
 from unittest.mock import patch
 
@@ -96,7 +99,7 @@ def test_unknown_sample_is_404_and_calls_no_loader(tree_client, tmp_path):
     assert other.exists()
     # ".." never reaches the route: the HTTP client resolves it to
     # /api/v1/organisms before sending.
-    names = ["nope", "%2e%2e", "%2e%2e%2f", "a%2Fb", "All%20Samples", "elsewhere",
+    names = ["nope", "%2e%2e", "%2e%2e%2f", "a%2Fb", "All%20Samples", "elsewhere", "BARCODE01",
              "barcode01%2F..%2Fbarcode02"]
     with patch("nanometa_live.viewmodels.organisms.load_kraken_data"
                ) as loader:
@@ -108,6 +111,21 @@ def test_unknown_sample_is_404_and_calls_no_loader(tree_client, tmp_path):
     assert r.json()["detail"] == 'No sample named "nope" in the current results.'
 
 
+def _with_failed_sample(root):
+    """Two samples with reports and barcode03, which the pipeline's manifest
+    (canonical/_manifest.json) records as failed: the hub lists it with
+    has_output false."""
+    results = write_results_tree(root, ["barcode01", "barcode02"], 50, 5, 3)
+    canonical = results / "canonical"
+    canonical.mkdir()
+    (canonical / "_manifest.json").write_text(json.dumps({
+        "samples": ["barcode01", "barcode02", "barcode03"],
+        "failed_samples": ["barcode03"]}))
+    from tests.organism_trees import backdate
+    backdate(results)
+    return results
+
+
 def test_states_are_data_not_errors(_isolated, monkeypatch, tmp_path):
     client, _hub = _build(None)
     r = client.get("/api/v1/organisms")
@@ -115,14 +133,14 @@ def test_states_are_data_not_errors(_isolated, monkeypatch, tmp_path):
     v = r.json()["view"]
     assert v["state"] == "no_results" and v["title"] and v["message"]
 
-    results = write_results_tree(tmp_path / "c", ["barcode01"], 50, 5, 3)
-    (results / "kraken2" / "barcode09").mkdir()  # a sample without output
-    client, _hub = _build(results)
-    samples = {s["name"]: s for s in client.get("/api/v1/samples").json()["samples"]}
-    empty = [n for n, s in samples.items() if not s["has_output"]]
-    if empty:
-        v = client.get(f"/api/v1/samples/{empty[0]}/organisms").json()["view"]
-        assert v["state"] == "no_output" and v["message"]
+    client, _hub = _build(_with_failed_sample(tmp_path / "c"))
+    samples = {s["name"]: s
+               for s in client.get("/api/v1/samples").json()["samples"]}
+    assert samples["barcode03"]["has_output"] is False
+    r = client.get("/api/v1/samples/barcode03/organisms")
+    assert r.status_code == 200
+    v = r.json()["view"]
+    assert v["state"] == "no_output" and v["title"] and v["message"]
 
     with patch("nanometa_live.viewmodels.organisms.load_kraken_data",
                side_effect=RuntimeError("disk gone")):
@@ -170,15 +188,111 @@ def test_one_load_per_request_and_no_parse_when_warm(tree_client):
 
 
 def test_the_hub_tick_is_not_touched(tree_client):
+    """A real tick over a tree with data calls neither the gatherer nor the
+    view builder. A recording mock is used: the hub catches Exception, so a
+    patch that raises could not fail this test."""
     _client, hub, _ = tree_client
-    with patch("nanometa_live.viewmodels.organisms.gather_organisms",
-               side_effect=AssertionError("called from a tick")), \
-            patch("nanometa_live.api.organisms.gather_organisms",
-                  side_effect=AssertionError("called from a tick")):
+    with patch("nanometa_live.viewmodels.organisms.gather_organisms") as g, \
+            patch("nanometa_live.api.organisms.gather_organisms") as g2, \
+            patch("nanometa_live.viewmodels.organisms.build_organisms_view"
+                  ) as b:
         hub.tick()
-    import nanometa_live.api.hub as hub_mod
-    source = open(hub_mod.__file__).read()
-    assert "api.organisms" not in source and "viewmodels.organisms" not in source
+        assert hub.snapshot().samples
+    assert (g.call_count, g2.call_count, b.call_count) == (0, 0, 0)
+
+
+def test_the_hub_module_does_not_import_the_organisms_route():
+    """Import graph of ``api.hub`` in a fresh interpreter. The view model
+    itself is imported indirectly (``app/tabs/main_tab.py`` takes a constant
+    from it), so only the route module can be required absent; the
+    call-count test above is the check on the view model."""
+    code = ("import sys, nanometa_live.api.hub; "
+            "print('nanometa_live.api.organisms' in sys.modules)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                         text=True, check=True).stdout.split()
+    assert out == ["False"]
+
+
+def test_a_response_is_one_snapshot_when_the_session_moves(
+        _isolated, monkeypatch, tmp_path):
+    """Snapshot on folder A, the session switched to folder B, no tick: both
+    routes answer with A's folder and A's rows, and a sample that exists only
+    in B is 404."""
+    watched = scale_watchlist(3)
+    a = write_results_tree(tmp_path / "a", ["barcode01", "barcode02"], 200,
+                           20, 5, watched=watched)
+    b = write_results_tree(tmp_path / "b", ["barcode01", "onlyb"], 60, 6, 3,
+                           seed=99)
+    _install_watchlist(monkeypatch, _isolated, watched)
+    client, hub = _build(a)
+    session = client.app.state.session
+    before_all = client.get("/api/v1/organisms").json()
+    before_one = client.get("/api/v1/samples/barcode01/organisms").json()
+    assert before_all["results_dir"] == str(a)
+    session.set_config({"main_dir": str(b)})
+    after_all = client.get("/api/v1/organisms").json()
+    after_one = client.get("/api/v1/samples/barcode01/organisms").json()
+    assert after_all["results_dir"] == str(a)
+    assert after_all["view"]["total_reads"] == before_all["view"]["total_reads"]
+    assert after_all["view"]["rows"] == before_all["view"]["rows"]
+    assert after_one["view"] == before_one["view"]
+    assert client.get("/api/v1/samples/onlyb/organisms").status_code == 404
+
+
+def test_an_unexpected_failure_is_the_error_state(tree_client, caplog):
+    client, _hub, _ = tree_client
+    with patch("nanometa_live.api.organisms.gather_organisms",
+               side_effect=RuntimeError("boom")):
+        r = client.get("/api/v1/organisms")
+        r2 = client.get("/api/v1/samples/barcode01/organisms")
+    for resp, sample in ((r, "All Samples"), (r2, "barcode01")):
+        assert resp.status_code == 200
+        v = resp.json()["view"]
+        assert (v["state"], v["message"], v["sample"]) == (
+            "error", "boom", sample)
+        assert v["title"] == "Organism data could not be read"
+    from nanometa_live.api.models import OrganismsViewModel
+    real = OrganismsViewModel.from_view
+    calls = []
+
+    def fail_once(view):  # the conversion of the real view fails, not the error's
+        calls.append(view.state)
+        if len(calls) == 1:
+            raise ValueError("bad conversion")
+        return real(view)
+
+    with patch("nanometa_live.api.organisms.OrganismsViewModel.from_view",
+               side_effect=fail_once):
+        r = client.get("/api/v1/organisms")
+    assert r.status_code == 200
+    assert r.json()["view"]["state"] == "error"
+    assert r.json()["view"]["message"] == "bad conversion"
+    # an unknown sample stays a 404 even then
+    with patch("nanometa_live.api.organisms.gather_organisms",
+               side_effect=RuntimeError("boom")):
+        assert client.get("/api/v1/samples/nope/organisms").status_code == 404
+
+
+def test_the_same_failure_is_logged_once(tree_client, caplog):
+    client, _hub, _ = tree_client
+    with patch("nanometa_live.api.organisms.gather_organisms",
+               side_effect=RuntimeError("same")), \
+            caplog.at_level("WARNING", logger="nanometa_live.api.organisms"):
+        for _ in range(3):
+            client.get("/api/v1/organisms")
+    assert len([x for x in caplog.records if "same" in x.getMessage()]) == 1
+
+
+@pytest.mark.parametrize("dc_name, model_name", [
+    ("OrganismRow", "OrganismRowView"), ("WatchedRow", "WatchedRowView"),
+    ("ValidationBadge", "ValidationBadgeView"),
+    ("WatchedBanner", "WatchedBannerView"),
+    ("OrganismsView", "OrganismsViewModel")])
+def test_models_carry_exactly_the_dataclass_fields(dc_name, model_name):
+    from nanometa_live.api import models
+    from nanometa_live.viewmodels import organisms as vm
+    dc_fields = {f.name for f in dataclasses.fields(getattr(vm, dc_name))}
+    assert dc_fields == set(getattr(models, model_name).model_fields)
 
 
 def test_payload_budget_at_3100_taxa_and_129_watched(_isolated, monkeypatch,
@@ -199,4 +313,4 @@ def test_payload_budget_at_3100_taxa_and_129_watched(_isolated, monkeypatch,
         t = time.perf_counter()
         client.get("/api/v1/samples/barcode01/organisms")
         times.append(time.perf_counter() - t)
-    print("payload", size, "median_ms", sorted(times)[10] * 1000, parts)
+    assert sorted(times)[10] < 0.1

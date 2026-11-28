@@ -641,7 +641,18 @@ def _ensure_watchlist_loaded(config: Mapping[str, Any], entries_snapshot) -> Non
         logger.warning("Organisms: the watchlist could not be loaded: %s", exc)
 
 
+def error_organisms_view(sample: Optional[str], message: str, *,
+                         config: Optional[Mapping[str, Any]] = None,
+                         watched_total: int = 0) -> OrganismsView:
+    """The ``error`` state without a frame: for a caller that caught a
+    failure of its own (the API route) and still owes the page its words."""
+    return _base_view(_sample_label(sample), "error", ERROR_TITLE, message,
+                      config=config or {}, frame=None,
+                      watched_total=watched_total)
+
+
 def gather_organisms(*, config: Mapping[str, Any], sample: Optional[str],
+                     main_dir: Optional[str] = None,
                      watchlist: Sequence[Mapping[str, Any]] = (),
                      entries_snapshot=None, has_output: bool = True,
                      aggregate_total_reads: Optional[int] = None,
@@ -650,6 +661,9 @@ def gather_organisms(*, config: Mapping[str, Any], sample: Optional[str],
     and its validation results, and build the view. Never raises: a failed
     load is the ``error`` state with the exception's text.
 
+    ``main_dir``, when given, is the results folder (empty: there is none);
+    otherwise it is resolved from ``config``. The API passes its snapshot's
+    folder so that one response names and reads one folder.
     ``has_output`` and ``aggregate_total_reads`` come from the caller (the
     hub's sample list; Dash's status cache). Runs in the caller's thread
     and adds no cache of its own: the loaders' caches serve a repeat.
@@ -659,7 +673,8 @@ def gather_organisms(*, config: Mapping[str, Any], sample: Optional[str],
     common = dict(sample=label, config=config, watchlist=watchlist,
                   entries_snapshot=entries_snapshot)
     _ensure_watchlist_loaded(config, entries_snapshot)
-    main_dir = resolve_outdir_for_fingerprint(config)
+    if main_dir is None:
+        main_dir = resolve_outdir_for_fingerprint(config)
     if not main_dir or not os.path.isdir(main_dir):
         return build_organisms_view(None, **common)
     if not has_output:
