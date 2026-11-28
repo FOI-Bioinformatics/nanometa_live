@@ -5,9 +5,10 @@ Usage::
     python -m scripts.perf.hub_cadence
     python -m scripts.perf.hub_cadence --n 2,24,96 --batches 60 --tabs 3
 
-The hub checks the results tree for change every ``ACTIVE_TICK_S`` seconds
-during a run, and every stream event makes each open tab check it once more
-(the results-fingerprint callback). Each check is one bounded walk of the
+The hub checks the results tree for change during a run every
+``StateHub.next_interval`` seconds (the floor ``ACTIVE_TICK_S``, or 20 times
+the cost of its last tick when that is longer), and every stream event makes
+each open tab check it once more (the results-fingerprint callback). Each check is one bounded walk of the
 tree (``check_data_freshness``). Before the hub there was one walk per tab
 per polling interval. This script measures the walk and the hub's tick on
 generated real-time trees and prints the share of one CPU core each cadence
@@ -105,8 +106,9 @@ def measure(n_samples: int, batches: int, taxa: int, base: Path,
     }
 
 
-def render(rows: Sequence[dict], tabs: int, active_tick_s: float,
+def render(rows: Sequence[dict], tabs: int, next_interval,
            interval_s: float, events_per_min: float) -> str:
+    """``next_interval(cost_s)`` is the hub's spacing after a tick of that cost."""
     out = []
     out.append("| samples | files | tree walk | first-batch scan | quiet hub tick "
                "| hub tick after a change | first tick |")
@@ -121,12 +123,12 @@ def render(rows: Sequence[dict], tabs: int, active_tick_s: float,
                f"{events_per_min:g} stream events per minute:")
     out.append("")
     out.append("| samples | before: tabs x walk per "
-               f"{interval_s:g} s | hub: quiet tick per {active_tick_s:g} s "
+               f"{interval_s:g} s | hub: quiet tick per its interval "
                "| tabs: walk and scan per event | after, total |")
     out.append("|---|---|---|---|---|")
     for r in rows:
         before = tabs * (r["walk_ms"] + r["first_batch_ms"]) / (interval_s * 1000.0)
-        hub = r["quiet_tick_ms"] / (active_tick_s * 1000.0)
+        hub = r["quiet_tick_ms"] / (next_interval(r["quiet_tick_ms"] / 1000.0) * 1000.0)
         per_event = tabs * (r["walk_ms"] + r["first_batch_ms"]) * events_per_min / 60000.0
         after = hub + per_event + before     # the interval still ticks
         out.append(f"| {r['n']} | {before * 100:.2f}% | {hub * 100:.2f}% "
@@ -155,8 +157,8 @@ def main(argv=None) -> int:
     base.mkdir(parents=True, exist_ok=True)
     rows = [measure(int(n), args.batches, args.taxa, base, args.repeat)
             for n in args.n.split(",")]
-    print(render(rows, args.tabs, StateHub.ACTIVE_TICK_S, args.interval,
-                 args.events_per_min))
+    print(render(rows, args.tabs, lambda cost: StateHub.next_interval(True, cost),
+                 args.interval, args.events_per_min))
     return 0
 
 

@@ -370,21 +370,29 @@ class TestTickIntervalFollowsCost:
     after a change at 0.36 s, so a fixed 2 s tick during a busy run asked
     each tab for a third of a CPU core, where the 10 s polling interval
     before the hub asked for a fifteenth. The hub spaces its ticks so that
-    its own work stays near 5% of the time; small runs keep 2 s."""
+    its own work stays near 5% of the time. The floor of 1 s (2 s until
+    2026-11-28) sets the pace only where 20 times a tick's cost is less."""
 
     def _interval(self, running, cost):
         from nanometa_live.api.hub import StateHub
         return StateHub.next_interval(running, cost)
 
+    def test_the_floor_is_one_second(self):
+        from nanometa_live.api.hub import StateHub
+        assert StateHub.ACTIVE_TICK_S == 1.0
+
     def test_a_cheap_tick_keeps_the_active_interval(self):
-        assert self._interval(True, 0.015) == 2.0      # 2 samples
-        assert self._interval(True, 0.0) == 2.0
+        from nanometa_live.api.hub import StateHub
+        assert self._interval(True, 0.0) == StateHub.ACTIVE_TICK_S
+        assert self._interval(True, 0.015) == 1.0      # 2 samples
 
     def test_an_expensive_tick_is_spaced_out(self):
-        assert self._interval(True, 0.115) == pytest.approx(2.3)   # 24 samples
+        assert self._interval(True, 0.067) == pytest.approx(1.34)  # 24 samples
+        assert self._interval(True, 0.150) == pytest.approx(3.0)
         assert self._interval(True, 0.36) == pytest.approx(7.2)    # 96 samples
 
     def test_it_never_exceeds_the_old_polling_interval(self):
+        assert self._interval(True, 0.600) == 10.0
         assert self._interval(True, 5.0) == 10.0
 
     def test_an_idle_hub_keeps_the_idle_interval(self):

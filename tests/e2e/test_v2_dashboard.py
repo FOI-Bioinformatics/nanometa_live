@@ -149,8 +149,9 @@ def test_a_changed_report_reaches_the_screen_within_3_s(live_server, page,
 
     What it measures: the path from a report that is already past the
     loaders' 1 s stability window (its mtime is set 2 s in the past) to the
-    banner, which the hub's 2 s tick during a run bounds. A report read
-    while it is still inside the window takes longer; see
+    banner, which the hub's tick during a run bounds (1 s on this small
+    tree, ``StateHub.ACTIVE_TICK_S``). A report read while it is still
+    inside the window takes longer; see
     test_a_freshly_written_report_reaches_the_screen.
     """
     server = live_server(dataset_clear, running=True)
@@ -166,10 +167,12 @@ def test_a_freshly_written_report_reaches_the_screen(live_server, page,
     """A report written now reaches the screen within 5 s during a run.
 
     Its mtime is the moment of writing. The test does not control where the
-    write lands relative to the hub's 2 s tick; its fixed sequence after the
-    server starts puts the write more than 1 s before the next tick, the fast
-    phase, so the first tick reads it. The slow phase is pinned by
-    test_a_report_written_just_before_a_tick_is_read_by_the_next.
+    write lands relative to the hub's tick. With the tick no longer than the
+    loaders' 1 s stability window (``StateHub.ACTIVE_TICK_S`` on this small
+    tree), the first tick after the write finds the report inside the window
+    whatever the phase and the next tick reads it, so the latency is between
+    about 1 s and 2 s plus the work. That sequence is pinned, with its phase
+    controlled, by test_a_report_written_just_before_a_tick_is_read_by_the_next.
     """
     server = live_server(dataset_clear, running=True)
     elapsed = _latency_of_new_detection(page, server, dataset_clear,
@@ -185,8 +188,9 @@ def _tick_end(hub) -> float:
 
 
 # _tick_end reads two clocks a few microseconds apart, so one tick's end can
-# read as slightly later on a second call; ticks are 2 s apart, so a tick
-# that ended more than this after ``after`` is a new one.
+# read as slightly later on a second call; ticks are at least
+# ``StateHub.ACTIVE_TICK_S`` (1 s) apart, so a tick that ended more than this
+# after ``after`` is a new one.
 TICK_JITTER_S = 0.1
 
 

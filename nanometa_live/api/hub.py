@@ -150,15 +150,19 @@ def _error_detail(exc: BaseException) -> str:
 
 
 class StateHub:
-    ACTIVE_TICK_S = 2.0
+    #: The shortest interval during a run (2.0 until 2026-11-28). It sets
+    #: the pace only where 20 times a tick's cost is less than 1 s; the
+    #: duty factor below is what bounds the CPU share.
+    ACTIVE_TICK_S = 1.0
     IDLE_TICK_S = 10.0
     #: During a run the next tick waits at least this many times what the
     #: last tick cost, so the hub's own work stays near 1/20 of the time.
     #: A change of results makes every open tab refresh, and that refresh
     #: costs more than the hub's tick (0.65 s against 0.36 s at 96 samples
     #: and 60 batches, 2026-11-27), so at a fixed 2 s a busy run at that
-    #: size asked each tab for a third of a CPU core. Small runs are not
-    #: affected: 15 ms at 2 samples and 115 ms at 24 give 2.0 s and 2.3 s.
+    #: size asked each tab for a third of a CPU core. Measured 2026-11-28:
+    #: a change tick of 11 ms at 2 samples, 94 ms at 24 and 346 ms at 96
+    #: gives 1.0 s, 1.9 s and 6.9 s.
     TICK_DUTY_FACTOR = 20.0
 
     @classmethod
@@ -517,7 +521,7 @@ class StateHub:
         """Log RESULTS UNREADABLE once per message, and the recovery once.
 
         The verdict is recomputed every tick while it is unreadable, so a
-        log per computation repeated the same error every 2 s during a run.
+        log per computation repeated the same error on every tick of a run.
         A raised failure is logged with its traceback; one returned by
         gather_verdict carries its message in the subtitle (the traceback
         is at DEBUG in the viewmodel's logger).
