@@ -2483,16 +2483,32 @@ the event `readiness.changed`. The API changes only by addition within v1.
 - **A quiet hub tick is one `check_data_freshness` call and no report parse.**
   The hub (`StateHub`) runs in one daemon thread started and stopped by the
   server's lifespan; it ticks every 10 s when idle and, during a run, every
-  2 s or 20 times the cost of its last tick, whichever is longer, up to 10 s
-  (`StateHub.next_interval`). The spacing exists because a change of results
-  makes every open tab refresh: measured on 2026-11-27 with
-  `python -m scripts.perf.hub_cadence` and the scaling benchmark, one refresh
-  costs 15 ms of loader work at 2 samples, 152 ms at 24 and 650 ms at 96 (60
-  batches each), and a hub tick after a change 15, 115 and 361 ms. At a fixed
-  2 s a busy run at 96 samples asked each tab for about a third of a CPU
-  core, where the 10 s interval before the hub asked for a fifteenth; with
-  the spacing it is 2.0 s, 2.3 s and 7.2 s. Do not replace it with a fixed
-  short interval. It also ticks at once when woken: `StateHub.wake()` is called when a
+  1 s (`ACTIVE_TICK_S`) or 20 times the cost of its last tick, whichever is
+  longer, up to 10 s (`StateHub.next_interval`). The spacing exists because
+  a change of results makes every open tab refresh: measured on 2026-11-27
+  with `python -m scripts.perf.hub_cadence` and the scaling benchmark, one
+  refresh costs 15 ms of loader work at 2 samples, 152 ms at 24 and 650 ms
+  at 96 (60 batches each), and a hub tick after a change 15, 115 and 361 ms.
+  At a fixed 2 s a busy run at 96 samples asked each tab for about a third
+  of a CPU core, where the 10 s interval before the hub asked for a
+  fifteenth; with the spacing and the floor of 2 s of that day it was 2.0 s,
+  2.3 s and 7.2 s. The factor of 20, not the floor, is what bounds the CPU
+  share, so the floor was lowered to 1 s on 2026-11-28 (it sets the pace
+  only where 20 times a tick's cost is under 1 s, i.e. on small runs, where
+  the report-to-screen latency is 1 s window + floor + work). Measured that
+  day on this machine (macOS arm64, 11 CPUs; three processes, median;
+  a scratch script on `hub_cadence.measure` and `scaling_bench.measure`,
+  incremental scenario with figures as the refresh): a change tick of 11, 94
+  and 346 ms gives 1.0 s, 1.9 s and 6.9 s; the hub's share of one core is
+  1.1%, 5.0% and 5.0% during a continuously changing run (0.5%, 4.7% and
+  5.0% at the 2 s floor), on a quiet tree 0.1%, 1.7% and 5.0% (a 66 ms
+  quiet tick at 96 samples is already spaced to 1.3 s by the factor); one
+  tab's refresh share is 3.9%, 8.7% and 8.5% (2.0%, 8.1% and 8.5% at 2 s).
+  Browser latency with the 1 s floor, ten runs (min / median / max):
+  settled report 0.88 / 0.92 / 0.95 s, fresh report 1.84 / 1.94 / 2.02 s,
+  written 0.3 s before a tick 1.33 / 1.33 / 1.38 s; computed worst case on
+  a small tree about 2.05 s. Do not replace it with a fixed short
+  interval. It also ticks at once when woken: `StateHub.wake()` is called when a
   backend start or stop begins and ends (`BackendManager.on_transition`) and
   when the session's configuration version moves (`ActiveSession.on_change`)
   or the readiness result changes (`ReadinessService.on_change`), all set by

@@ -524,10 +524,10 @@ A client follows this contract:
   `nanometa-sse`, whose message is the event type as a string.
 
 The state hub behind the stream ticks every 10 s when no run is active.
-During a run it ticks every 2 s, or less often when its own work is
-expensive (20 times the duration of its last tick, at most 10 s): about 2 s
-up to some 20 samples and about 7 s at 96 samples on the machine it was
-measured on. It ticks immediately when a start or stop begins or ends, when
+During a run it ticks every 1 s (2 s until 2026-11-28), or less often when
+its own work is expensive (20 times the duration of its last tick, at most
+10 s): 1.0 s at 2 samples, about 1.9 s at 24 and about 7 s at 96 samples on
+the machine it was measured on. It ticks immediately when a start or stop begins or ends, when
 the dashboard's configuration changes and when the readiness result
 changes.
 
