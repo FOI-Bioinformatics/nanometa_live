@@ -82,17 +82,26 @@ def test_export_equals_what_dash_downloads(tree_client, sample):
             pd.testing.assert_frame_equal(got, ref)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Where reads tie at the top-N boundary the page's rule keeps report "
-    "order (stable sort), and Dash's sort_values default (quicksort) picks "
-    "another of the tied rows; found against the oracle in round 1 of Task 6"))
-def test_export_differs_from_dash_only_in_which_tied_row_ends_the_list(
-        tree_client):
+def test_the_export_breaks_a_tie_at_the_cut_by_report_order(tree_client):
+    """Rows with equal reads are listed in report order. Today's Dash sort
+    (``sort_values`` default quicksort) is unstable, so its choice among
+    tied rows is undefined; the view's report-order tie-break is the rule
+    both interfaces follow once Dash renders from the view (Task 10).
+    Barcode01 with ranks S and G, min_abundance 0.2 and top 15 ends on a
+    tie at 40 reads."""
     client, _hub, _ = tree_client
-    query = {"ranks": ["S", "G"], "min_abundance": "0.2", "top": "15"}
-    r = client.get(ONE, params={**query, "format": "csv"})
-    assert r.content == _expected(client, "barcode01", "csv", query
-                                  )["content"].encode("utf-8")
+    from nanometa_live.core.utils.classification_loaders import load_kraken_data
+    r = client.get(ONE, params={"format": "csv", "ranks": ["S", "G"],
+                                "min_abundance": "0.2", "top": "15"})
+    exported = pd.read_csv(io.StringIO(r.text))
+    assert len(exported) == 15
+    last = exported.iloc[-1]
+    frame = load_kraken_data(client.app.state.hub.snapshot().results_dir,
+                             "barcode01")
+    tied = frame[frame["rank"].isin(["S", "G"]) & (frame["%"] >= 0.2)
+                 & (frame["taxid"] > 1) & (frame["cumul_reads"] == last["reads"])]
+    assert len(tied) > 1  # the cut really falls inside a tie
+    assert last["taxid"] == tied.iloc[0]["taxid"]
 
 
 def test_the_text_report_names_the_sample_and_the_depth(tree_client):
