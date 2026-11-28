@@ -184,9 +184,11 @@ nothing is running (`idle_update_interval_seconds`). The adaptive
 switch lives in `app/callbacks/interval_offline.py:update_interval`,
 keyed on `backend-status`. Heavy I/O (kraken2/fastp/seqkit/
 blast scans) is gated on the `results-fingerprint` store rather than
-on raw interval ticks; ~13 callbacks share a uniform 2 s
-`should_skip_update()` debounce so an interval tick that finds
-nothing new is a microsecond-cost short-circuit. Session-state
+on raw interval ticks; an interval tick that finds nothing new is a
+microsecond-cost short-circuit through the render memo
+(`interval_tick_is_redundant`), and the one remaining time debounce
+(`interval_tick_debounced`, the alert panel) discards interval ticks
+only. Session-state
 writes to `~/.nanometa/configs/last-session.yaml` happen only on
 Apply Settings (`config_tab.py:876`) and watchlist edits
 (`watchlist_tab.py:38`); pipeline Start, Stop, and finish do NOT
@@ -1581,9 +1583,9 @@ in `dashboard_tab.py` (verdict banner + status cache),
 `results-fingerprint`. Without the backstop, a tab visited after the
 first fingerprint tick on a quiet outdir leaves the operator looking
 at the empty initial layout because the fingerprint never advances
-again. The 2-second `should_skip_update("...")` debouncer or the
-`get_trigger_type(ctx) == "interval"` guard keeps the new Input from
-multiplying work — the backstop fires at most once per tick.
+again. The render memo (`interval_tick_is_redundant`, or the Store-backed
+`interval_tick_is_redundant_store` for background callbacks) keeps the
+new Input from multiplying work — the backstop fires at most once per tick.
 
 **The Alerts status cache bypasses its redundant-interval gate on a run-state
 change.** `compute_overall_status_cache` (`dashboard_tab.py`) takes
@@ -1613,7 +1615,7 @@ status: at once after a Start or a Continue (the click writes the status),
 and with the status poll that reports a Stop, a failure or a completion.
 Before it, the banner waited for the next interval tick (12.8 s of "STOPPED
 ... counts are partial" beside a RUNNING header after Continue, and 61 s of
-ACTIVE after a run ended under the idle cadence). Four rules:
+ACTIVE after a run ended under the idle cadence). Five rules:
 
 - Never keep "what was last rendered" in a module variable. A Dash process
   serves every tab; per-tab memory is a `dcc.Store` or a component property.
@@ -1631,6 +1633,24 @@ ACTIVE after a run ended under the idle cadence). Four rules:
   which looks at every trigger. `ctx.triggered_id` names one, and when the
   interval tick and the Store it caused fire a callback together that one can
   be the interval.
+- A process-wide time debounce may discard only an invocation fired by the
+  interval tick alone (`interval_tick_debounced`, `fired_by_interval_only`,
+  2026-11-28). Any other trigger, the tab's fingerprint or run-state Store, a
+  Store the tab wrote, the initial call, is news for that tab, and the timer
+  cannot tell one tab from another. With the hub's floor at 1 s one fresh
+  report gives two fingerprint changes 1.01 s apart (settling, then
+  settled), and the bare 2 s `should_skip_update` on the alert panel and
+  the Sample Quality card dropped the settled one every time (the panel
+  waited for the next interval tick, the card for the next change); it
+  also dropped the same change in a second tab and a second watchlist toggle
+  within 2 s, both stale on the panel until the memo's 120 s. What bounds
+  the refreshes instead is the fingerprint: it moves at most once per hub
+  event (hub ticks at least `ACTIVE_TICK_S` apart, events bridged at most
+  every 250 ms) or polling tick. `update_available_samples` had the
+  memo's form of the same fault (a `triggered_id`-only check) and uses
+  `interval_tick_is_redundant` now. No callback under `app/` calls
+  `should_skip_update` directly. Pinned in
+  `tests/test_debounce_keeps_tab_news.py`, which also fences that.
 - The banner does not read the dashboard's status cache. "The run is
   starting" (the run is active and the verdict's own read counted nothing)
   is decided inside `gather_verdict`, for the banner and the API alike. The
@@ -2504,11 +2524,24 @@ the event `readiness.changed`. The API changes only by addition within v1.
   5.0% at the 2 s floor), on a quiet tree 0.1%, 1.7% and 5.0% (a 66 ms
   quiet tick at 96 samples is already spaced to 1.3 s by the factor); one
   tab's refresh share is 3.9%, 8.7% and 8.5% (2.0%, 8.1% and 8.5% at 2 s).
-  Browser latency with the 1 s floor, ten runs (min / median / max):
-  settled report 0.88 / 0.92 / 0.95 s, fresh report 1.84 / 1.94 / 2.02 s,
-  written 0.3 s before a tick 1.33 / 1.33 / 1.38 s; computed worst case on
-  a small tree about 2.05 s. Do not replace it with a fixed short
-  interval. It also ticks at once when woken: `StateHub.wake()` is called when a
+  The machine was not idle: the 1-minute load average was 3.7 to 4.4
+  during the share measurements and 4.9 to 12.7 during the latency loop
+  (another project's minimap2 jobs). Browser latency with the 1 s floor,
+  ten runs (min / median / max): settled report 0.88 / 0.92 / 0.95 s,
+  fresh report 1.84 / 1.94 / 2.02 s, written 0.3 s before a tick 1.33 /
+  1.33 / 1.38 s. Computed worst case (1 s window + interval + tick + about
+  30 ms to the screen): about 2.05 s on a small tree; about 3.0 s at 24
+  samples (interval 1.87 s), marginal against the 3 s target; about 8.3 s
+  at 96 samples (interval 6.9 s), not met. A live real-time run on
+  2026-11-28 (controller's measurement, head 981b811, one Dash and one
+  `/v2` tab, one file every 5 s, load average about 4.5; evidence in
+  `~/nanometa-latency-run-2026-11-28/`) gave for the React page 37
+  arrivals at 0.82 / 1.52 / 2.23 s, none above 3.0 s, against 1.35 /
+  2.05 / 3.46 s and four of twenty above 3.0 s at the 2 s floor on
+  2026-11-27. With the floor at 1 s a fresh report reaches each Dash tab
+  as two refreshes (settling, settled); the per-tab shares above count one
+  refresh per hub change, which is the bound. Do not replace it with a
+  fixed short interval. It also ticks at once when woken: `StateHub.wake()` is called when a
   backend start or stop begins and ends (`BackendManager.on_transition`) and
   when the session's configuration version moves (`ActiveSession.on_change`)
   or the readiness result changes (`ReadinessService.on_change`), all set by
