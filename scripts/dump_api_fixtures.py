@@ -26,6 +26,7 @@ tests/test_api_fixtures.py fails while the two disagree.
 
 import contextlib
 import dataclasses
+import itertools
 import json
 import logging
 import os
@@ -620,14 +621,13 @@ ORGANISMS_CONFIG: Dict[str, Any] = {"min_reads_for_validation": 10,
                                     "blast_validation": True}
 
 
-def organisms_response(view) -> Dict[str, Any]:
-    """The route's own construction of a response from a view."""
-    from nanometa_live.api.models import (
-        OrganismFiltersView, OrganismsResponse, OrganismsViewModel)
-    return OrganismsResponse(
+def organisms_body(view) -> Dict[str, Any]:
+    """The body of the route's response for ``view``, built by the route's
+    own function."""
+    from nanometa_live.api.organisms import organisms_response
+    return organisms_response(
         epoch=EPOCH, results_dir=RESULTS_DIR,
-        filters=OrganismFiltersView.current(),
-        view=OrganismsViewModel.from_view(view)).model_dump(mode="json")
+        view=view).model_dump(mode="json")
 
 
 @contextlib.contextmanager
@@ -786,7 +786,7 @@ def organism_fixtures(root: Path) -> Dict[str, dict]:
             _generated_frame(subspecies, seed=4, species=60, subspecies=30),
             "All Samples")
     views["many"] = _many_views()
-    return {f"organisms.{name}": organisms_response(view)
+    return {f"organisms.{name}": organisms_body(view)
             for name, view in views.items()}
 
 
@@ -845,6 +845,14 @@ def _selection_cases(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             for top in (5, 6, 10, 100):
                 chosen = select_organism_rows(typed, ranks, low, top)
                 cases.append({"ranks": ranks, "min_abundance": low,
+                              "top": top,
+                              "taxids": [r.taxid for r in chosen]})
+    # Every subset of three ranks: a top that cuts and one that does not.
+    for ranks in itertools.combinations(("S", "S1", "G", "F"), 3):
+        for low in (0, 1.0):
+            for top in (5, 100):
+                chosen = select_organism_rows(typed, list(ranks), low, top)
+                cases.append({"ranks": list(ranks), "min_abundance": low,
                               "top": top,
                               "taxids": [r.taxid for r in chosen]})
     return cases

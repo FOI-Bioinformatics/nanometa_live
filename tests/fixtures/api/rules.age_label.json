@@ -87,12 +87,12 @@
     },
     {
       "age_s": -0.5,
-      "band": "fresh",
+      "band": "unknown",
       "label": "--"
     },
     {
       "age_s": -1,
-      "band": "fresh",
+      "band": "unknown",
       "label": "--"
     }
   ]

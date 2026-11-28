@@ -243,6 +243,16 @@ def test_organisms_fixtures_hold_what_the_brief_names():
         "validated", "partial", "failed", "no_data"}
     assert any({b["method"] for b in w["validation"]} == {"BLAST", "minimap2"}
                for w in mixed["watched"])
+    for rank in ("S", "S1", "G", "F"):
+        assert sum(r["rank"] == rank for r in many["rows"]) == 100, rank
+    from nanometa_live.core.taxonomy.ranks import rank_plain_label
+    labels = bodies["organisms.subspecies"]["view"]["rank_labels"]
+    assert labels["S1"] == rank_plain_label("S1") == "Subspecies"
+    from nanometa_live.app.tabs.main_tab_helpers import not_detected_caveat
+    shallow = bodies["organisms.shallow_with_caveat"]["view"]
+    assert shallow["not_detected_caveat"] == not_detected_caveat(
+        shallow["total_reads"], shallow["watched_total"]
+        - shallow["watched_detected"], 10)
     sub = bodies["organisms.subspecies"]["view"]["rows"]
     assert {r["watched"] for r in sub if r["rank"] == "S1"} == {True, False}
     assert bodies["organisms.shallow_with_caveat"]["view"][
@@ -285,6 +295,95 @@ def test_rule_case_files_are_what_python_computes_now():
         assert case["band"] == bands[_band_for_age(case["age_s"])[0]], case
 
 
+def _is_text(v):
+    return isinstance(v, str)
+
+
+def _number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _reads_as_number(v):
+    try:
+        float(v)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+#: Input classes of the normalisation, each a predicate on the raw value.
+RANK_CLASSES = {
+    "null": lambda v: v is None,
+    "empty": lambda v: v == [] or v == "",
+    "unknown": lambda v: isinstance(v, list) and any(
+        isinstance(c, str) and c.strip() not in ("S", "S1", "G", "F")
+        for c in v),
+    "repeated": lambda v: isinstance(v, list) and len(v) != len(set(
+        map(str, v))),
+    "padded": lambda v: isinstance(v, list) and any(
+        isinstance(c, str) and c != c.strip() for c in v),
+}
+MIN_CLASSES = {
+    "null": lambda v: v is None,
+    "empty text": lambda v: v == "",
+    "zero": lambda v: v == 0 and not isinstance(v, bool),
+    "negative": lambda v: (_number(v) and v < 0) or (
+        _is_text(v) and _reads_as_number(v) and float(v) < 0
+        and float(v) != float("-inf")),
+    "non-numeric": lambda v: _is_text(v) and not _reads_as_number(v),
+    "above 100": lambda v: (_number(v) and v > 100) or (
+        _is_text(v) and _reads_as_number(v) and 100 < float(v)
+        < float("inf")),
+}
+TOP_CLASSES = {
+    "null": lambda v: v is None,
+    "empty text": lambda v: v == "",
+    "zero": lambda v: v == 0 and not isinstance(v, bool),
+    "below lower limit": lambda v: _number(v) and 0 < v < 5 or (
+        _number(v) and v < 0),
+    "above upper limit": lambda v: _number(v) and v > 100,
+    "decimal text reading as integer": lambda v: _is_text(v) and v.strip(
+        ) in ("10.0", "1e3"),
+    "decimal text not an integer": lambda v: _is_text(v) and v.strip(
+        ) == "10.5",
+    "bool": lambda v: isinstance(v, bool),
+}
+
+
+def missing_input_classes(filt):
+    """Names of the input classes no case of ``filt`` has."""
+    missing = set()
+    norm = filt["normalise"]
+    for field, classes in (("ranks", RANK_CLASSES), ("min", MIN_CLASSES),
+                           ("top", TOP_CLASSES)):
+        for name, test in classes.items():
+            if not any(test(c[field]) for c in norm):
+                missing.add(f"{field}: {name}")
+    rows = _rows_of(filt)
+    cases = filt["cases"]
+    sizes = {len(c["ranks"]) for c in cases}
+    missing |= {f"subset of size {n}" for n in (1, 2, 3, 4)
+                if n not in sizes}
+    if not any(_cut_inside_tie(rows, c) for c in cases):
+        missing.add("cut inside a tie")
+    tops = {c["top"] for c in cases}
+    missing |= {f"top {t}" for t in (5, 100) if t not in tops}
+    return missing
+
+
+def _chosen(rows, case):
+    chosen = [r for r in rows if r.rank in case["ranks"]
+              and r.abundance >= case["min_abundance"]]
+    chosen.sort(key=lambda r: -r.reads)
+    return chosen
+
+
+def _cut_inside_tie(rows, case):
+    chosen = _chosen(rows, case)
+    return len(chosen) > case["top"] and \
+        chosen[case["top"] - 1].reads == chosen[case["top"]].reads
+
+
 def test_filter_cases_cover_ties_and_limits():
     filt = _rules("organism_filter")
     rows = _rows_of(filt)
@@ -298,19 +397,41 @@ def test_filter_cases_cover_ties_and_limits():
     pcts = [r.abundance for r in rows]
     assert len(set(pcts)) < len(pcts)                      # ties in abundance
     assert any(c["min_abundance"] == 0 for c in cases)
-    assert {5, 100} <= {c["top"] for c in cases}
     assert any(c["ranks"] == [] and c["taxids"] == [] for c in cases)
-    # A case whose cut falls inside a group of equal reads.
-    def cut_in_tie(case):
-        chosen = [r for r in rows if r.rank in case["ranks"]
-                  and r.abundance >= case["min_abundance"]]
-        chosen.sort(key=lambda r: -r.reads)
-        if len(chosen) <= case["top"]:
-            return False
-        return chosen[case["top"] - 1].reads == chosen[case["top"]].reads
-    assert any(cut_in_tie(c) for c in cases)
-    raw_tops = {str(c["top"]) for c in filt["normalise"]}
-    assert {"0", "4", "5", "100", "101", "None"} <= raw_tops
+    assert missing_input_classes(filt) == set()
+
+
+def test_every_input_class_is_needed_by_the_cover_test():
+    """Removing the cases of any one class makes the cover test fail."""
+    filt = _rules("organism_filter")
+    rows = _rows_of(filt)
+    for field, classes in (("ranks", RANK_CLASSES), ("min", MIN_CLASSES),
+                           ("top", TOP_CLASSES)):
+        for name, test in classes.items():
+            cut = {**filt, "normalise": [c for c in filt["normalise"]
+                                         if not test(c[field])]}
+            assert f"{field}: {name}" in missing_input_classes(cut)
+    for n in (1, 2, 3, 4):
+        cut = {**filt, "cases": [c for c in filt["cases"]
+                                 if len(c["ranks"]) != n]}
+        assert f"subset of size {n}" in missing_input_classes(cut)
+    cut = {**filt, "cases": [c for c in filt["cases"]
+                             if not _cut_inside_tie(rows, c)]}
+    assert "cut inside a tie" in missing_input_classes(cut)
+    for top in (5, 100):
+        cut = {**filt, "cases": [c for c in filt["cases"]
+                                 if c["top"] != top]}
+        assert f"top {top}" in missing_input_classes(cut)
+
+
+def test_three_rank_subsets_have_a_cutting_and_a_whole_case():
+    import itertools
+    filt = _rules("organism_filter")
+    rows = _rows_of(filt)
+    for subset in itertools.combinations(("S", "S1", "G", "F"), 3):
+        mine = [c for c in filt["cases"] if c["ranks"] == list(subset)]
+        assert any(len(_chosen(rows, c)) > c["top"] for c in mine), subset
+        assert any(len(_chosen(rows, c)) <= c["top"] for c in mine), subset
 
 
 def test_age_cases_cover_both_sides_of_every_boundary():
