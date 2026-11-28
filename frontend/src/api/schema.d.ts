@@ -94,6 +94,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organisms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Organisms
+         * @description The Organisms page for all samples together.
+         *
+         *     A missing results folder, a sample without output and a failed load
+         *     are states of ``view``, not HTTP errors.
+         */
+        get: operations["organisms_api_v1_organisms_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/run/readiness": {
         parameters: {
             query?: never;
@@ -146,6 +169,26 @@ export interface paths {
         };
         /** Samples */
         get: operations["samples_api_v1_samples_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/samples/{sample}/organisms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sample Organisms
+         * @description The Organisms page for one sample of the current results.
+         */
+        get: operations["sample_organisms_api_v1_samples__sample__organisms_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -345,6 +388,120 @@ export interface components {
             version: string;
         };
         /**
+         * OrganismFiltersView
+         * @description The page's filter defaults and limits, as Python holds them.
+         */
+        OrganismFiltersView: {
+            /** Card Cap */
+            card_cap: number;
+            /** Default Min Abundance */
+            default_min_abundance: number;
+            /** Default Ranks */
+            default_ranks: string[];
+            /** Default Top */
+            default_top: number;
+            /**
+             * Min Abundance Max
+             * @default 100
+             */
+            min_abundance_max: number;
+            /** Ranks Offered */
+            ranks_offered: components["schemas"]["RankOption"][];
+            /** Top Max */
+            top_max: number;
+            /** Top Min */
+            top_min: number;
+        };
+        /**
+         * OrganismRowView
+         * @description One report row. ``abundance`` is a number for sorting and bars,
+         *     ``abundance_text`` the page's wording of it.
+         */
+        OrganismRowView: {
+            /** Abundance */
+            abundance: number;
+            /** Abundance Text */
+            abundance_text: string;
+            /** Name */
+            name: string;
+            /** Rank */
+            rank: string;
+            /**
+             * Read Support
+             * @enum {string}
+             */
+            read_support: "high" | "moderate" | "low" | "none";
+            /** Reads */
+            reads: number;
+            /** Taxid */
+            taxid: number;
+            /** Watched */
+            watched: boolean;
+        };
+        /** OrganismsResponse */
+        OrganismsResponse: {
+            /** Epoch */
+            epoch: number;
+            filters: components["schemas"]["OrganismFiltersView"];
+            /** Results Dir */
+            results_dir: string;
+            view: components["schemas"]["OrganismsViewModel"];
+        };
+        /**
+         * OrganismsViewModel
+         * @description The Organisms page of one sample or of all samples together.
+         *
+         *     ``state`` is "ok" or the reason there are no rows; in every other state
+         *     ``title`` and ``message`` say why. ``rows`` holds what the filters can
+         *     choose from, not what is shown (the page applies the filters).
+         */
+        OrganismsViewModel: {
+            /** Classification Rate */
+            classification_rate: number | null;
+            /** Classification Rate Text */
+            classification_rate_text: string;
+            /** Message */
+            message: string;
+            /** Not Detected Caveat */
+            not_detected_caveat: string | null;
+            /** Notes */
+            notes: string[];
+            /** Organisms Found */
+            organisms_found: number;
+            /** Rank Labels */
+            rank_labels: {
+                [key: string]: string;
+            };
+            /** Read Support Labels */
+            read_support_labels: {
+                [key: string]: string;
+            };
+            /** Read Support Tooltip */
+            read_support_tooltip: string;
+            /** Rows */
+            rows: components["schemas"]["OrganismRowView"][];
+            /** Sample */
+            sample: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "no_results" | "no_output" | "not_measured" | "error";
+            /** Title */
+            title: string;
+            /** Total Reads */
+            total_reads: number | null;
+            /** Validation Enabled */
+            validation_enabled: boolean;
+            /** Watched */
+            watched: components["schemas"]["WatchedRowView"][];
+            watched_banner: components["schemas"]["WatchedBannerView"] | null;
+            /** Watched Detected */
+            watched_detected: number;
+            /** Watched Total */
+            watched_total: number;
+        };
+        /**
          * PathogenAttributionView
          * @description One detection and the samples that carry it, with Python's sentence.
          */
@@ -367,6 +524,13 @@ export interface components {
             samples: string[];
             /** Top Reads */
             top_reads: number;
+        };
+        /** RankOption */
+        RankOption: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
         };
         /**
          * ReadinessBadgeView
@@ -537,6 +701,23 @@ export interface components {
             /** Samples */
             samples: components["schemas"]["SampleView"][];
         };
+        /**
+         * ValidationBadgeView
+         * @description One validation method's badge. ``method`` is "BLAST" or "minimap2".
+         */
+        ValidationBadgeView: {
+            /** Detail */
+            detail: string;
+            /** Label */
+            label: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "validated" | "partial" | "failed" | "no_data";
+            /** Method */
+            method: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -600,6 +781,57 @@ export interface components {
             total_sample_count: number | null;
             /** Triggering Pathogens */
             triggering_pathogens: string[];
+        };
+        /** WatchedBannerView */
+        WatchedBannerView: {
+            /** Footnote */
+            footnote: string;
+            /** Headline */
+            headline: string;
+            /** More */
+            more: string | null;
+            /** Names */
+            names: string[];
+        };
+        /**
+         * WatchedRowView
+         * @description One watchlist entry. ``threat_level`` stays a plain string: the
+         *     watchlist carries operator-defined levels beside the built-in ones.
+         */
+        WatchedRowView: {
+            /** Abundance */
+            abundance: number;
+            /** Abundance Text */
+            abundance_text: string;
+            /** Annotation */
+            annotation: string;
+            /** Detected */
+            detected: boolean;
+            /** Name */
+            name: string;
+            /** Ncbi Taxid */
+            ncbi_taxid: number;
+            /** Rank Label */
+            rank_label: string;
+            /**
+             * Read Support
+             * @enum {string}
+             */
+            read_support: "high" | "moderate" | "low" | "none";
+            /** Reads */
+            reads: number;
+            /** Status Label */
+            status_label: string;
+            /** Taxid */
+            taxid: number;
+            /** Threat Label */
+            threat_label: string;
+            /** Threat Level */
+            threat_level: string;
+            /** Threat Meaning */
+            threat_meaning: string;
+            /** Validation */
+            validation: components["schemas"]["ValidationBadgeView"][];
         };
     };
     responses: never;
@@ -708,6 +940,26 @@ export interface operations {
             };
         };
     };
+    organisms_api_v1_organisms_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganismsResponse"];
+                };
+            };
+        };
+    };
     run_readiness_api_v1_run_readiness_get: {
         parameters: {
             query?: never;
@@ -764,6 +1016,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SamplesResponse"];
+                };
+            };
+        };
+    };
+    sample_organisms_api_v1_samples__sample__organisms_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sample: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganismsResponse"];
+                };
+            };
+            /** @description No such sample in the current results */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

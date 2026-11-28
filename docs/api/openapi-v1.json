@@ -401,6 +401,295 @@
         "title": "Health",
         "type": "object"
       },
+      "OrganismFiltersView": {
+        "description": "The page's filter defaults and limits, as Python holds them.",
+        "properties": {
+          "card_cap": {
+            "title": "Card Cap",
+            "type": "integer"
+          },
+          "default_min_abundance": {
+            "title": "Default Min Abundance",
+            "type": "number"
+          },
+          "default_ranks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Default Ranks",
+            "type": "array"
+          },
+          "default_top": {
+            "title": "Default Top",
+            "type": "integer"
+          },
+          "min_abundance_max": {
+            "default": 100.0,
+            "title": "Min Abundance Max",
+            "type": "number"
+          },
+          "ranks_offered": {
+            "items": {
+              "$ref": "#/components/schemas/RankOption"
+            },
+            "title": "Ranks Offered",
+            "type": "array"
+          },
+          "top_max": {
+            "title": "Top Max",
+            "type": "integer"
+          },
+          "top_min": {
+            "title": "Top Min",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ranks_offered",
+          "default_ranks",
+          "default_min_abundance",
+          "default_top",
+          "top_min",
+          "top_max",
+          "card_cap"
+        ],
+        "title": "OrganismFiltersView",
+        "type": "object"
+      },
+      "OrganismRowView": {
+        "description": "One report row. ``abundance`` is a number for sorting and bars,\n``abundance_text`` the page's wording of it.",
+        "properties": {
+          "abundance": {
+            "title": "Abundance",
+            "type": "number"
+          },
+          "abundance_text": {
+            "title": "Abundance Text",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "string"
+          },
+          "read_support": {
+            "enum": [
+              "high",
+              "moderate",
+              "low",
+              "none"
+            ],
+            "title": "Read Support",
+            "type": "string"
+          },
+          "reads": {
+            "title": "Reads",
+            "type": "integer"
+          },
+          "taxid": {
+            "title": "Taxid",
+            "type": "integer"
+          },
+          "watched": {
+            "title": "Watched",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "taxid",
+          "name",
+          "rank",
+          "reads",
+          "abundance",
+          "abundance_text",
+          "read_support",
+          "watched"
+        ],
+        "title": "OrganismRowView",
+        "type": "object"
+      },
+      "OrganismsResponse": {
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/OrganismFiltersView"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          },
+          "view": {
+            "$ref": "#/components/schemas/OrganismsViewModel"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "filters",
+          "view"
+        ],
+        "title": "OrganismsResponse",
+        "type": "object"
+      },
+      "OrganismsViewModel": {
+        "description": "The Organisms page of one sample or of all samples together.\n\n``state`` is \"ok\" or the reason there are no rows; in every other state\n``title`` and ``message`` say why. ``rows`` holds what the filters can\nchoose from, not what is shown (the page applies the filters).",
+        "properties": {
+          "classification_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classification Rate"
+          },
+          "classification_rate_text": {
+            "title": "Classification Rate Text",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "not_detected_caveat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Detected Caveat"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "organisms_found": {
+            "title": "Organisms Found",
+            "type": "integer"
+          },
+          "rank_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Rank Labels",
+            "type": "object"
+          },
+          "read_support_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Read Support Labels",
+            "type": "object"
+          },
+          "read_support_tooltip": {
+            "title": "Read Support Tooltip",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/OrganismRowView"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "no_results",
+              "no_output",
+              "not_measured",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total_reads": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Reads"
+          },
+          "validation_enabled": {
+            "title": "Validation Enabled",
+            "type": "boolean"
+          },
+          "watched": {
+            "items": {
+              "$ref": "#/components/schemas/WatchedRowView"
+            },
+            "title": "Watched",
+            "type": "array"
+          },
+          "watched_banner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WatchedBannerView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "watched_detected": {
+            "title": "Watched Detected",
+            "type": "integer"
+          },
+          "watched_total": {
+            "title": "Watched Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sample",
+          "state",
+          "title",
+          "message",
+          "total_reads",
+          "classification_rate",
+          "classification_rate_text",
+          "organisms_found",
+          "rows",
+          "watched",
+          "watched_detected",
+          "watched_total",
+          "watched_banner",
+          "not_detected_caveat",
+          "notes",
+          "rank_labels",
+          "read_support_labels",
+          "read_support_tooltip",
+          "validation_enabled"
+        ],
+        "title": "OrganismsViewModel",
+        "type": "object"
+      },
       "PathogenAttributionView": {
         "description": "One detection and the samples that carry it, with Python's sentence.",
         "properties": {
@@ -476,6 +765,24 @@
           "phrase"
         ],
         "title": "PathogenAttributionView",
+        "type": "object"
+      },
+      "RankOption": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ],
+        "title": "RankOption",
         "type": "object"
       },
       "ReadinessBadgeView": {
@@ -828,6 +1135,41 @@
         "title": "SamplesResponse",
         "type": "object"
       },
+      "ValidationBadgeView": {
+        "description": "One validation method's badge. ``method`` is \"BLAST\" or \"minimap2\".",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "validated",
+              "partial",
+              "failed",
+              "no_data"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "level",
+          "label",
+          "detail"
+        ],
+        "title": "ValidationBadgeView",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -1006,6 +1348,137 @@
         ],
         "title": "VerdictView",
         "type": "object"
+      },
+      "WatchedBannerView": {
+        "properties": {
+          "footnote": {
+            "title": "Footnote",
+            "type": "string"
+          },
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "more": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "More"
+          },
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "headline",
+          "names",
+          "more",
+          "footnote"
+        ],
+        "title": "WatchedBannerView",
+        "type": "object"
+      },
+      "WatchedRowView": {
+        "description": "One watchlist entry. ``threat_level`` stays a plain string: the\nwatchlist carries operator-defined levels beside the built-in ones.",
+        "properties": {
+          "abundance": {
+            "title": "Abundance",
+            "type": "number"
+          },
+          "abundance_text": {
+            "title": "Abundance Text",
+            "type": "string"
+          },
+          "annotation": {
+            "title": "Annotation",
+            "type": "string"
+          },
+          "detected": {
+            "title": "Detected",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ncbi_taxid": {
+            "title": "Ncbi Taxid",
+            "type": "integer"
+          },
+          "rank_label": {
+            "title": "Rank Label",
+            "type": "string"
+          },
+          "read_support": {
+            "enum": [
+              "high",
+              "moderate",
+              "low",
+              "none"
+            ],
+            "title": "Read Support",
+            "type": "string"
+          },
+          "reads": {
+            "title": "Reads",
+            "type": "integer"
+          },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          },
+          "taxid": {
+            "title": "Taxid",
+            "type": "integer"
+          },
+          "threat_label": {
+            "title": "Threat Label",
+            "type": "string"
+          },
+          "threat_level": {
+            "title": "Threat Level",
+            "type": "string"
+          },
+          "threat_meaning": {
+            "title": "Threat Meaning",
+            "type": "string"
+          },
+          "validation": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationBadgeView"
+            },
+            "title": "Validation",
+            "type": "array"
+          }
+        },
+        "required": [
+          "taxid",
+          "ncbi_taxid",
+          "name",
+          "detected",
+          "status_label",
+          "reads",
+          "abundance",
+          "abundance_text",
+          "read_support",
+          "rank_label",
+          "threat_level",
+          "threat_label",
+          "threat_meaning",
+          "annotation",
+          "validation"
+        ],
+        "title": "WatchedRowView",
+        "type": "object"
       }
     }
   },
@@ -1129,6 +1602,25 @@
         "summary": "Health"
       }
     },
+    "/api/v1/organisms": {
+      "get": {
+        "description": "The Organisms page for all samples together.\n\nA missing results folder, a sample without output and a failed load\nare states of ``view``, not HTTP errors.",
+        "operationId": "organisms_api_v1_organisms_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganismsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Organisms"
+      }
+    },
     "/api/v1/run/readiness": {
       "get": {
         "description": "The readiness checklist the readiness service last computed.\n\n``blocks_start``: what the Start gate would answer for it (Dash's\nStart reads its tab's copy, up to one polling interval behind; see\nReadinessResponse). Never computed: passed as no state, so the\ngate's \"not checked\" applies; the active configuration's override\nis applied as the gate would apply it.",
@@ -1182,6 +1674,49 @@
           }
         },
         "summary": "Samples"
+      }
+    },
+    "/api/v1/samples/{sample}/organisms": {
+      "get": {
+        "description": "The Organisms page for one sample of the current results.",
+        "operationId": "sample_organisms_api_v1_samples__sample__organisms_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganismsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such sample in the current results"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sample Organisms"
       }
     },
     "/api/v1/verdict": {

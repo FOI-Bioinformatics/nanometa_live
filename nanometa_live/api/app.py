@@ -14,6 +14,7 @@ import nanometa_live
 from nanometa_live.api.events import event_stream
 from nanometa_live.api.frontend import add_frontend_routes
 from nanometa_live.api.hub import StateHub
+from nanometa_live.api.organisms import add_organism_routes
 from nanometa_live.api.models import (
     AlertPanelView,
     AlertSamplesResponse,
@@ -160,6 +161,22 @@ def _lenient_header(status, config) -> HeaderStatusView:
             None, config, include_last_update=False))
 
 
+def _add_snapshot_routes(router: APIRouter, hub: StateHub) -> None:
+    """GET /verdict and GET /samples, read from the hub's snapshot."""
+
+    @router.get("/verdict", response_model=VerdictResponse)
+    def verdict() -> VerdictResponse:
+        snap = hub.snapshot()
+        return VerdictResponse(
+            epoch=snap.epoch, results_dir=snap.results_dir,
+            verdict=snap.verdict)
+
+    @router.get("/samples", response_model=SamplesResponse)
+    def samples() -> SamplesResponse:
+        snap = hub.snapshot()
+        return SamplesResponse(epoch=snap.epoch, samples=snap.samples)
+
+
 def _add_alert_routes(router: APIRouter, hub: StateHub) -> None:
     """GET /alerts and GET /alerts/{taxid}/samples."""
 
@@ -238,19 +255,9 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
             session.effective_config(snap.status))
         return ReadinessResponse.from_snapshot(snap.epoch, readiness, blocks)
 
-    @router.get("/verdict", response_model=VerdictResponse)
-    def verdict() -> VerdictResponse:
-        snap = hub.snapshot()
-        return VerdictResponse(
-            epoch=snap.epoch, results_dir=snap.results_dir,
-            verdict=snap.verdict)
-
-    @router.get("/samples", response_model=SamplesResponse)
-    def samples() -> SamplesResponse:
-        snap = hub.snapshot()
-        return SamplesResponse(epoch=snap.epoch, samples=snap.samples)
-
+    _add_snapshot_routes(router, hub)
     _add_alert_routes(router, hub)
+    add_organism_routes(router, hub, session)
 
     @router.get("/events", response_class=EventSourceResponse)
     async def events(request: Request):
