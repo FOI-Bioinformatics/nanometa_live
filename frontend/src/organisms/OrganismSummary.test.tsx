@@ -50,6 +50,17 @@ describe('OrganismSummary', () => {
     for (const note of view.notes) expect(screen.getByText(note)).toBeInTheDocument()
   })
 
+  it('shows the notes of a state with no rows too, and still no figures', () => {
+    for (const name of ['no_output', 'not_measured']) {
+      const view = { ...fixture('organisms', name).view, notes: ['1 report could not be read - its reads are not in these counts', 'This sample is declared a negative control.'] }
+      const { unmount } = renderWithProviders(<OrganismSummary view={view} mostAbundant={null} />)
+      for (const note of view.notes) expect(screen.getByText(note)).toBeInTheDocument()
+      expect(screen.getByText(view.title)).toBeInTheDocument()
+      expect(document.querySelector('.nm-count')).toBeNull()
+      unmount()
+    }
+  })
+
   it('has no accessibility violations in its ok and an error state', async () => {
     const ok = renderWithProviders(<OrganismSummary view={all} mostAbundant={all.rows[0]} />)
     expect(await axeViolations(ok.container)).toEqual([])

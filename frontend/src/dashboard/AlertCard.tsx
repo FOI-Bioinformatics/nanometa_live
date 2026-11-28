@@ -1,14 +1,13 @@
-import { VisuallyHidden } from '@mantine/core'
 import { useId } from 'react'
 
 import type { AlertsResponse } from '../api/client'
 import { Count } from '../components/Count'
-import { alertTierStyle, validationStyle } from '../theme/tone'
+import { ValidationBadge } from '../components/ValidationBadge'
+import { alertTierStyle } from '../theme/tone'
 import { SampleAttribution } from './SampleAttribution'
 import { percentText, WORDS } from './words'
 
 type Card = AlertsResponse['panel']['cards'][number]
-type Validation = NonNullable<Card['validation']>
 
 /**
  * One watched organism above its alert threshold, as the API sent it: the
@@ -36,7 +35,9 @@ export function AlertCard({ card, headingLevel = 4 }: { card: Card; headingLevel
           <tier.Icon size={16} aria-hidden="true" />
           {WORDS.tier[card.tier]}
         </span>
-        {card.validation ? <ValidationBadge validation={card.validation} /> : null}
+        {card.validation ? (
+          <ValidationBadge status={card.validation.status} label={card.validation.label} detail={card.validation.detail} />
+        ) : null}
       </div>
       <div className="nm-card-name">
         <Heading id={nameId} className="nm-card-organism">{name}</Heading>
@@ -56,26 +57,5 @@ export function AlertCard({ card, headingLevel = 4 }: { card: Card; headingLevel
       ) : null}
       <SampleAttribution card={card} />
     </li>
-  )
-}
-
-/** The badge Python words (label, detail); its colour and icon follow the status. */
-function ValidationBadge({ validation }: { validation: Validation }) {
-  const s = validationStyle(validation.status)
-  const detailId = useId()
-  return (
-    <>
-      <span
-        className="nm-validation"
-        data-validation={validation.status}
-        title={validation.detail}
-        aria-describedby={detailId}
-        style={{ background: s.bg, color: s.fg, borderColor: s.border }}
-      >
-        <s.Icon size={14} aria-hidden="true" />
-        {validation.label}
-      </span>
-      <VisuallyHidden id={detailId}>{validation.detail}</VisuallyHidden>
-    </>
   )
 }

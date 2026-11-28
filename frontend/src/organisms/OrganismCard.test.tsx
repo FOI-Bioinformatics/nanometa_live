@@ -58,8 +58,11 @@ describe('OrganismCard', () => {
         expect(badge).not.toBeNull()
         expect(badge).toHaveTextContent(b.method)
         expect(badge).toHaveTextContent(b.label)
-        expect(badge).toHaveAttribute('title', b.detail)
-        expect(within(card()).getAllByText(b.detail).length).toBeGreaterThan(0)
+        // The detail is printed beside the badge, once, and is not the hidden copy.
+        const detail = within(card()).getByText(b.detail)
+        expect(detail.closest('.mantine-VisuallyHidden-root')).toBeNull()
+        expect(detail).toBeVisible()
+        expect(badge.parentElement).toContainElement(detail)
         // The word and an icon, and a tone that is neither green nor red.
         expect(badge.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
         expect(badge).toHaveAttribute('data-tone', expected[b.level])
@@ -95,6 +98,16 @@ describe('OrganismCard', () => {
     renderCard(undetected)
     expect(card()).toHaveAttribute('data-tone', 'neutral')
     expect(card()).toHaveAttribute('data-undetected')
+  })
+
+  it('shows a filled star for a detected watched row and an empty one for an undetected row', () => {
+    const { unmount } = renderCard(tularensis)
+    expect(card().querySelector('[data-star="filled"]')).not.toBeNull()
+    expect(card().querySelector('[data-star="empty"]')).toBeNull()
+    unmount()
+    renderCard(undetected)
+    expect(card().querySelector('[data-star="empty"]')).not.toBeNull()
+    expect(card().querySelector('[data-star="filled"]')).toBeNull()
   })
 
   it('a subspecies row reads Subspecies', () => {

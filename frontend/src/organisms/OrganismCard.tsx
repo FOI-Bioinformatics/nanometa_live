@@ -1,17 +1,16 @@
-import { VisuallyHidden } from '@mantine/core'
 import { IconStar, IconStarFilled } from '@tabler/icons-react'
 import { useId } from 'react'
 
 import type { components } from '../api/schema'
 import { Count } from '../components/Count'
-import { readSupportStyle, toneStyle, validationStyle } from '../theme/tone'
+import { ValidationBadge } from '../components/ValidationBadge'
+import { readSupportStyle, toneStyle } from '../theme/tone'
 import { WORDS } from './words'
 import './organisms.css'
 
 type View = components['schemas']['OrganismsViewModel']
 type Watched = components['schemas']['WatchedRowView']
 type Organism = components['schemas']['OrganismRowView']
-type Badge = Watched['validation'][number]
 
 export type CardView = Pick<View, 'read_support_labels' | 'read_support_tooltip' | 'rank_labels'>
 
@@ -49,7 +48,9 @@ export function OrganismCard({ row, view }: { row: Watched | Organism; view: Car
       <div className="nm-org-card-head">
         {watched ? (
           <>
-            {detected ? <IconStarFilled size={16} aria-hidden="true" /> : <IconStar size={16} aria-hidden="true" />}
+            {detected
+              ? <span data-star="filled"><IconStarFilled size={16} aria-hidden="true" /></span>
+              : <span data-star="empty"><IconStar size={16} aria-hidden="true" /></span>}
             <StatusBadge text={row.status_label} tone={detected ? 'danger' : 'neutral'} />
             <span className="nm-org-badge" data-tone="neutral" title={row.threat_meaning}
               style={{ background: neutral.bg, color: neutral.fg, borderColor: neutral.border }}>
@@ -84,7 +85,9 @@ export function OrganismCard({ row, view }: { row: Watched | Organism; view: Car
       </div>
       {watched && row.validation.length > 0 ? (
         <div className="nm-org-validation">
-          {row.validation.map((b) => <ValidationBadge key={b.method} badge={b} />)}
+          {row.validation.map((b) => (
+            <ValidationBadge key={b.method} status={b.level} method={b.method} label={b.label} detail={b.detail} detailVisible />
+          ))}
         </div>
       ) : null}
     </li>
@@ -97,28 +100,5 @@ function StatusBadge({ text, tone }: { text: string; tone: 'danger' | 'neutral' 
     <span className="nm-org-badge" data-tone={tone} style={{ background: s.bg, color: s.fg, borderColor: s.border }}>
       {text}
     </span>
-  )
-}
-
-/** The method, the label and the detail Python words; the detail is the title and the description. */
-function ValidationBadge({ badge }: { badge: Badge }) {
-  const s = validationStyle(badge.level)
-  const detailId = useId()
-  return (
-    <>
-      <span
-        className="nm-org-badge"
-        data-validation={badge.level}
-        data-method={badge.method}
-        data-tone={s.tone}
-        title={badge.detail}
-        aria-describedby={detailId}
-        style={{ background: s.bg, color: s.fg, borderColor: s.border }}
-      >
-        <s.Icon size={14} aria-hidden="true" />
-        {badge.method}: {badge.label}
-      </span>
-      <VisuallyHidden id={detailId}>{badge.detail}</VisuallyHidden>
-    </>
   )
 }

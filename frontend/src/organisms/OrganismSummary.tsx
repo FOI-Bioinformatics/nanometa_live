@@ -43,11 +43,11 @@ export function OrganismSummary({ view, mostAbundant, stale = null }:
               )}
             </Tile>
           </dl>
-          {view.notes.length > 0 ? (
-            <ul className="nm-org-notes">{view.notes.map((n) => <li key={n}>{n}</li>)}</ul>
-          ) : null}
         </>
       )}
+      {view.notes.length > 0 ? (
+        <ul className="nm-org-notes">{view.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+      ) : null}
     </section>
   )
 }

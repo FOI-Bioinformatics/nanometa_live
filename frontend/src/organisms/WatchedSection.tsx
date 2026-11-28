@@ -48,14 +48,14 @@ export function WatchedSection({ view, filters, stale = null }:
         <>
           {detected.length > 0 ? (
             <>
-              <h3 className="nm-org-subheading">{WORDS.detectedHeading(detected.length)}</h3>
+              <h3 className="nm-org-subheading">{WORDS.detectedHeading(view.watched_detected)}</h3>
               <ul className="nm-org-cards">
                 {shown.map((w) => <OrganismCard key={keyOf(w)} row={w} view={view} />)}
               </ul>
               {hidden > 0 ? (
                 <div>
                   <button type="button" className="nm-org-toggle" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
-                    {showAll ? WORDS.showFewer(WORDS.watchedNoun) : WORDS.showMore(hidden, WORDS.watchedNoun)}
+                    {showAll ? WORDS.showFewerWatched : WORDS.showMore(hidden, WORDS.watchedNoun)}
                   </button>
                 </div>
               ) : null}
@@ -76,7 +76,7 @@ export function WatchedSection({ view, filters, stale = null }:
               <h3 className="nm-org-subheading">
                 <button type="button" className="nm-org-toggle" aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>
                   {listOpen ? <IconChevronDown size={16} aria-hidden="true" /> : <IconChevronRight size={16} aria-hidden="true" />}
-                  {WORDS.notDetectedToggle(undetected.length)}
+                  {WORDS.notDetectedToggle(view.watched_total - view.watched_detected)}
                 </button>
               </h3>
               {listOpen ? (

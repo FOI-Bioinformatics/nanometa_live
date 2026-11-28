@@ -16,6 +16,14 @@ const render = (body: typeof mixed, stale: { receivedAt: number } | null = null)
 const names = () => screen.queryAllByRole('heading', { level: 4 }).map((h) => h.textContent)
 
 describe('WatchedSection', () => {
+  it("takes the Detected and Not Detected counts and the badge from the API's fields", () => {
+    const view = { ...mixed.view, watched_detected: 5, watched_total: 12 }
+    renderWithProviders(<WatchedSection view={view} filters={mixed.filters} stale={null} />)
+    expect(screen.getByText('5/12')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Detected (5)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Not Detected (7)' })).toBeInTheDocument()
+  })
+
   it('shows the count as detected/total from the API', () => {
     render(mixed)
     expect(screen.getByRole('heading', { name: 'Watched Organisms' })).toBeInTheDocument()
@@ -41,6 +49,7 @@ describe('WatchedSection', () => {
 
   it('shows no Show N more control at or under the cap', () => {
     render(mixed)
+    expect(screen.getAllByRole('listitem')).toHaveLength(3)
     expect(screen.queryByRole('button', { name: /^Show / })).toBeNull()
   })
 
@@ -52,6 +61,9 @@ describe('WatchedSection', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     // The caveat comes first in the document, and no not-detected card is mounted.
     expect(text.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Visible: not hidden, not in a list or a closed region.
+    expect(text).toBeVisible()
+    expect(text.closest('.mantine-VisuallyHidden-root, [hidden], [aria-hidden="true"], ul')).toBeNull()
     expect(screen.queryAllByRole('listitem')).toEqual([])
     for (const w of shallow.view.watched) expect(screen.queryByText(w.name)).toBeNull()
   })
@@ -75,6 +87,9 @@ describe('WatchedSection', () => {
     expect(screen.getByText(body.view.title)).toBeInTheDocument()
     expect(screen.getByText(body.view.message)).toBeInTheDocument()
     expect(screen.queryByText(/0\/\d/)).toBeNull()
+    // Neither a zero count nor an empty-watchlist sentence.
+    expect(screen.queryByText(/^0$/)).toBeNull()
+    expect(document.body.textContent).not.toMatch(/No watched organisms|empty|watchlist|\b0 /i)
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.queryAllByRole('listitem')).toEqual([])
     expect(screen.queryByText(/Detected \(/)).toBeNull()
@@ -103,7 +118,8 @@ describe('WatchedSection', () => {
 
   it('mounts roughly the visible set for a 129-entry watchlist', () => {
     const { container } = render(many)
-    expect(container.querySelectorAll('li').length).toBeLessThanOrEqual(20)
+    expect(container.querySelectorAll('li').length).toBe(many.filters.card_cap)
+    expect(many.view.watched.length).toBe(129)
   })
 
   it('has no accessibility violations in its ok, opened and not-measured states', async () => {

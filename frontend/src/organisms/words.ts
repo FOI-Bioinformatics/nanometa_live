@@ -57,7 +57,7 @@ export const WORDS = {
   // dash: nanometa_live/app/tabs/main_tab.py
   showMore: (n: number, noun: string) => `Show ${n} more ${noun}`,
   // dash: nanometa_live/app/tabs/main_tab.py
-  showFewer: (noun: string) => `Show fewer ${noun}`,
+  showFewerWatched: 'Show fewer watched organisms',
   // dash: nanometa_live/app/tabs/main_tab.py
   watchedNoun: 'watched organisms',
   // dash: nanometa_live/app/tabs/main_tab.py

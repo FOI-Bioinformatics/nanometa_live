@@ -183,8 +183,7 @@
   gap: 8px;
 }
 
-.nm-card-tier,
-.nm-validation {
+.nm-card-tier {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -194,10 +193,6 @@
   font-size: 12px;
   font-weight: 700;
   line-height: 20px;
-}
-
-.nm-validation {
-  font-weight: 600;
 }
 
 .nm-card-name {
