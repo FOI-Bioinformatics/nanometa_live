@@ -8,10 +8,13 @@ lists every such decision with what it costs if it is wrong, and every
 finding a reviewer graded as minor and that was not acted on. The lines are
 taken from the execution ledger
 (`.superpowers/sdd/2026-11-27-react-migration-phase2-shell-and-dashboard/progress.md`)
-as written, in order, up to line 287 of the ledger, its end when this file
-was last updated (after the final review's fix wave and its re-review).
-**Nothing here has been reviewed by the project owner.** Rulings and findings made after that
-line are in the ledger and are not listed here.
+as written, in order, up to line 294 of the ledger, its end when this file
+was last updated (after the follow-up to the final review's fix wave and the
+last re-review).
+**Nothing here has been reviewed by the project owner.** Rulings and
+findings made after that line are in the ledger and are not listed here.
+The last deferred finding (the notes stop at the fix wave) is answered by
+the closing lines of the audit note.
 
 The lists can be reproduced from the ledger: rulings are the lines matching
 `grep -E "Ruling( \(|:)"` (some are written "Ruling:" and some "Ruling
@@ -32,7 +35,7 @@ report) and were checked in the code at `5a95035`; the lines below keep the
 ledger's wording from before the fix. One Task 14 finding appears twice
 in the ledger and is kept twice.
 
-## Decisions (58)
+## Decisions (59)
 
 - Setup: Ruling: no worktree; the branch lives in the existing checkout — the worktree tool is reserved for an explicit request (standing instruction) — cost if wrong: the checkout sits on the feature branch while Phase 2 runs.
 - Setup: Ruling: implementers use the nf-core environment by path (it has fastapi, httpx, pytest-xdist, pytest-cov, playwright 1.58.0, build) and install nothing into a conda environment; npm installs go only into frontend/node_modules — cost if wrong: none expected.
@@ -92,8 +95,9 @@ in the ledger and is kept twice.
 - Final: Ruling: parked — the frontend seat's M12 (read-support and validation explanations are hover-only) — it is the same in Dash, the explanation's text is not needed to read the card, and making 150 elements focusable is a presentation decision for the operator review — cost if wrong: a keyboard-only user cannot read two explanations.
 - Final: Ruling: parked — N1 (with two tabs, a tab that boots with no configuration and then applies one can show "Not configured", Start blocked, for up to 60 s, because its no-config stamp makes the publisher refuse the service's older result) — real, bounded, and it fails closed — cost if wrong: an operator waits up to a minute or presses Check Everything.
 - Final: Ruling: parked — N2 (on a malformed status whose fields are all dropped the API header reads "Unable to determine backend status" while Dash reads the idle text, and in visualization mode STANDBY against VIEWING) — the backend does not write such statuses, and the API's answer is the more truthful one — cost if wrong: two screens disagree on a status that cannot be read.
+- Final: Ruling: one follow-up to the fix wave is allowed although the process names a single wave: the wave introduced a visible gap before the comma in the prominent stale mark ("Not current , received ..."), found in the capture meant for the operator; it is a one-element change with a test, its implementer is resumed for exactly that, the capture is retaken, and one last re-review covers it together with the notes — an artefact sent to an outside reviewer should not carry a defect that is already known and takes minutes to remove — cost if wrong: the process's "no second wave" rule is bent once.
 
-## Deferred findings (54)
+## Deferred findings (55)
 
 - Task 1: minor (deferred): snapshot() repeats tick()'s lock / _tick_serialised / _publish sequence; a shared helper would keep the rule in one place.
 - Task 1: minor (deferred): the in-order test's drain loop catches bare Exception.
@@ -149,6 +153,7 @@ in the ledger and is kept twice.
 - **[fix before merge]** Task 15: minor (deferred; controller's view: fix before merge): the CLAUDE.md trim dropped two things that are rules, not descriptions, and neither is in docs/developer-guide.md now: a verdict that is not current must be marked "Not current" (it keeps its tone behind the mark), and every catalogue example must be marked as example data. Restore each as one line with its reason.
 - Task 15: minor (deferred): "HTTP 200" for a failed panel build was dropped from the CLAUDE.md bullet (still in docs/api-reference.md); a few edited lines exceed 72 characters.
 - Final: minor (deferred): N3 tests/test_pathogen_alert_rendering.py:446 is now identical to the empty-list test while its message claims another case; N4 no test shows two marks with different times.
+- Final: minor (deferred): the notes stop at the fix wave: they give 312 frontend tests (315 after the follow-up), do not mention the follow-up ruling or bb9ec71 in "Final review", and the re-based estimate's "two commits and one review round so far" for the note itself is out of date.
 
 ## Out of scope, cannot-verify and left open (7)
 

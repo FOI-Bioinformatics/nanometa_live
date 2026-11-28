@@ -51,11 +51,13 @@ server side gained three read-only routes (`GET /api/v1/alerts`,
 header status and the verdict tone as data, the alert panel as a view model
 that Dash renders from and the API serialises, and one server-held readiness
 service that Dash and the API both read. 41 response fixtures written by
-Python feed the component tests and the catalogue. Before this update the
-branch held 51 commits (`git log b67c3e3..5a95035`), from 16:37 on
-2026-11-27 to 00:32 on 2026-11-28: 44 for Tasks 1 to 15, two for the first
-versions of this note (`4101e3d`, `b313488`) and five for the final review's
-fix wave (`0049888` to `5a95035`). The head before this update is `5a95035`.
+Python feed the component tests and the catalogue. Before these closing
+lines the branch held 54 commits (`git log b67c3e3..c97c42d`), from 16:37 on
+2026-11-27 to 01:00 on 2026-11-28: 44 for Tasks 1 to 15, five for the final
+review's fix wave (`0049888` to `5a95035`), one follow-up to it (`bb9ec71`)
+and four for this note (`4101e3d`, `b313488`, `2c74adc`, and `c97c42d`, a
+sentence written by the follow-up's implementer). The head before these
+closing lines is `c97c42d`.
 
 ## Conditions
 
@@ -76,9 +78,10 @@ fix wave (`0049888` to `5a95035`). The head before this update is `5a95035`.
   documentation; the gates were not re-run on it except the full suite at the
   end of this task (section "Gates").
 - After the final review: the fix wave's implementer ran the gates on
-  `5a95035` (section "Gates"). The controller's own gate run is the one on
-  `326d9bc`. The catalogue was captured again on `5a95035` (section
-  "Operator review package").
+  `5a95035`, and the controller ran them on `c97c42d`, the last code state
+  (2026-11-28 01:01 to 01:04; section "Gates"). The controller's first gate
+  run was on `326d9bc`. The catalogue was captured again after `bb9ec71`
+  (section "Operator review package").
 
 Every number below is a reading on that machine on 2026-11-27. None is a
 guarantee. Raw output was under `/tmp/nm-phase2-task16/`,
@@ -133,8 +136,29 @@ repeated by the controller):
 | `NANOMETA_E2E=1 pytest tests/e2e` | 20 passed (103 s) |
 | `NANOMETA_REQUIRE_FRONTEND=1`, wheel module | 17 passed, after a stale `build/` directory was removed (see "Known limits") |
 
-The full suite was run on the head with this update in place (section
-"Checks of this note").
+Run by the controller on `c97c42d`, the branch's last code state,
+2026-11-28 01:01 to 01:04, this machine (raw output was in
+`/tmp/nm-phase2-task16/gates-final.txt`):
+
+| Gate | Result |
+|---|---|
+| Full suite | 5900 passed, 142 skipped (60 s) |
+| `scripts/check_code_size.py` | OK |
+| Per-poll cost gate, CI arguments | OK |
+| Frontend typecheck, lint, test, build, check:api | pass; 315 tests in 28 files |
+| `npm run size` | initial JavaScript 166.3 kB gzip, CSS 39.2 kB |
+| `NANOMETA_E2E=1 pytest tests/e2e` | 20 passed (102 s) |
+| `NANOMETA_REQUIRE_FRONTEND=1`, wheel module | first 1 failed, 16 passed; after `build/` was removed, 17 passed |
+
+The wheel failure was `TestWheelHoldsExactlyTheCurrentBuild`: the wheel held
+two extra files, `assets/CataloguePage-DRn9Kkjj.js` and
+`assets/index-RyIIBLWz.js`, from the previous frontend build. The
+git-ignored `build/lib` left by an earlier wheel build still held them, and
+the gate run had just rebuilt the frontend, so setuptools copied the old
+files into the new wheel beside the new ones. It is not a code defect: the
+exact-set check did what it exists for. Removing `build/` (ignored, no
+tracked files) made the module pass. This is the third record of the same
+trap (see "Known limits after the final review").
 
 ## Latency
 
@@ -412,11 +436,13 @@ alert-samples, connection-notice, header, readiness-badge, sample-list,
 sample-select, verdict-banner, verdict-strip), two full-page images
 (`catalogue-light.png`, `catalogue-dark.png`) and one PDF of the print layout
 (`catalogue-print.pdf`). Every entry carries an "Example" tag and the page an
-"Examples only" notice. It was captured at 00:51 on 2026-11-28 from the
-build of `5a95035`, after the fix wave changed the stale marks, the lost
-notice and the catalogue's entry titles (`2f65d9a`, C4 of the fix report);
-the first capture (`/tmp/nm-catalogue-2026-11-27/`, 22:35 on 2026-11-27)
-shows the earlier wording and should not be sent. `/tmp` is not durable: the
+"Examples only" notice. It was taken last at 00:59 on 2026-11-28, after
+`bb9ec71`, which followed the fix wave's changes to the stale marks, the
+lost notice and the catalogue's entry titles (`2f65d9a`, C4 of the fix
+report). Two earlier captures should not be sent: the one in
+`/tmp/nm-catalogue-2026-11-27/` (22:35 on 2026-11-27) shows the earlier
+wording, and the first capture of 2026-11-28 (00:51, overwritten) showed the
+gap before the comma. `/tmp` is not durable: the
 folder should be copied elsewhere before it is sent.
 
 Questions for the reviewer:
@@ -505,10 +531,11 @@ Tasks 13, 14 and 15 overlapped. Tasks that needed more than one round:
   restated; the review found that the 3 s result held only for a back-dated
   report; the re-review found that the slow tick phase was not exercised.
 
-After Task 15, the phase also took: this note (two commits and one review
-round so far), a final review of the whole branch in two seats (no
-Critical, three Important, 21 Minor), one fix wave of five commits (00:20
-to 00:32 on 2026-11-28) and one re-review of it. These are not in the table
+After Task 15, the phase also took: this note (four commits of its author
+and one sentence by another implementer, with two review rounds), a final
+review of the whole branch in two seats (no Critical, three Important, 21
+Minor), one fix wave of five commits (00:20 to 00:32 on 2026-11-28), one
+re-review of it, one follow-up commit (`bb9ec71`) and a last re-review. These are not in the table
 or in the ratios below.
 
 What these figures are and are not. Elapsed hours of agents working in
@@ -615,13 +642,12 @@ Checks that were a reduced form of what the plan asked:
   not a pipeline; the live latency sample is 20 arrivals on one barcode.
 - The first-load request budget was restated rather than met, and only for
   the requests before the banner shows (above).
-- The controller's gates ran on `326d9bc`; on `d9732db` only the full suite
-  was run, and on `5a95035` the fix wave's implementer ran the gates.
+- The controller's gates ran on `326d9bc` and on `c97c42d`; on `d9732db`
+  only the full suite was run, and on `5a95035` the fix wave's implementer
+  ran the gates.
 - The frontend gates ran on Node 25.7.0, which vitest declares unsupported;
   CI uses `.nvmrc` (26).
 - The Dash and React banners were compared at one reading in the live run.
-- The fix wave's gates were run by its implementer; the controller did not
-  repeat them.
 
 ## Known limits after the final review
 
@@ -642,10 +668,17 @@ Recorded in CLAUDE.md or the ledger; none is a Gate B criterion.
 - The fixture loader is still under `frontend/src/test/` although the
   catalogue imports it (19 importers and the fence's excluded-directory
   list would change).
-- A locally built wheel takes stale files from a leftover, git-ignored
-  `build/` directory: recorded in Task 8 and again in the final fix wave,
-  where the exact-set wheel check failed until `build/` was removed. CI
-  builds from a clean checkout.
+- A wheel built in a checkout that already holds a git-ignored `build/`
+  directory from an earlier wheel build takes that directory's files with
+  it, including hashed frontend assets of a build that no longer exists.
+  Recorded three times: in Task 8 (two old assets in the first wheel), in
+  the final fix wave, and in the controller's gate run on `c97c42d`; each
+  time the exact-set wheel check failed until `build/` was removed. A
+  release built by hand from a used checkout would therefore ship stale
+  assets (and stale Python modules) unless `build/` is deleted first or the
+  wheel is built from the sdist; CI builds from a clean checkout and is not
+  affected. The test's own wheel build has the same dependence on a leftover
+  `build/`.
 - Parked with rulings in the final review: the header details line has no
   stale mark of its own when only the run-status refetch fails (M4); with
   two tabs, a tab that boots without a configuration can show "Not
@@ -688,6 +721,19 @@ silence check and a fence keeping `FixedConnectionProvider` in the
 catalogue). Its re-review found all 15 points addressed and no new Critical
 or Important finding.
 
+One follow-up came after the wave, by a ruling that allows it although the
+process names a single wave: a first capture of the catalogue on 2026-11-28
+showed the prominent stale mark with a gap before the comma ("Not current ,
+received ..."), in the artefact meant for the operator. `bb9ec71` draws the
+mark's phrase as one flex item, with a test that fails on the old structure
+(two items where one is expected); the frontend suite has 315 tests in 28
+files after it, and the capture was retaken. The last re-review, which
+covered the follow-up and these notes together, was clean: the notes
+accurate up to the fix wave, the Gate B verdicts unchanged and qualified,
+and the follow-up a one-element change with a test. Its one deferred
+finding was that the notes stopped at the fix wave; these closing lines
+answer it.
+
 Left open or parked, each with its ruling in the companion file: hub
 liveness (known limit), M4, M12 (hover-only explanations), N1 and N2
 (above); the fixture loader's move; two minor test findings of the
@@ -710,4 +756,5 @@ place: 5857 passed, 142 skipped. The figures of the final review and its
 fix wave are taken from their reports and the ledger, not re-measured,
 except the catalogue capture, which was made again. The Gate B table was
 re-checked against the final review: no verdict changed. The full suite on
-`5a95035` with this update in place: 5900 passed, 142 skipped.
+`5a95035` with the earlier update in place: 5900 passed, 142 skipped; on
+`c97c42d` with these closing lines in place: 5900 passed, 142 skipped.
