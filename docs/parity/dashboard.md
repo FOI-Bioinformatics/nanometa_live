@@ -17,7 +17,7 @@ status `open` until the page is built. The status of every row is settled in the
 | ID | What the operator sees or relies on | Dash source | Status | Evidence |
 |---|---|---|---|---|
 | DASH-01 | A Sequences Analyzed tile shows the total number of reads for the selected sample, or for all samples together. | DT update_dashboard_metrics, DL create_dashboard_layout | open |  |
-| DASH-02 | A Sample Quality card shows a level word (Excellent, Good, Fair or Poor) with the mean read quality as "Q" and one decimal. | DT update_quality_card | open |  |
+| DASH-02 | A Sample Quality card shows a level word (Excellent, Good, Fair or Poor) with the mean read quality as "Q" and one decimal, taken from the NanoPlot mean read quality of the results folder, or from the QC statistics when NanoPlot has none. | DT update_quality_card | open |  |
 | DASH-03 | The Sample Quality levels begin at mean Q 20 (Excellent), 15 (Good) and 10 (Fair), and a lower value reads Poor. | DT update_quality_card | open |  |
 | DASH-04 | An Organisms Found tile counts the species with reads plus the genera identified without a species beneath. | DT update_dashboard_metrics, core/taxonomy/ranks.py count_organisms_found | open |  |
 | DASH-05 | A Time Elapsed figure and a run-state badge describe the current run. | DT update_verdict_banner | open |  |
@@ -53,11 +53,11 @@ status `open` until the page is built. The status of every row is settled in the
 | DASH-35 | A refresh button asks for the data to be read again at once. | DT dashboard-refresh-btn | left out: Phase 4 | It acts on the server's polling and belongs with the write endpoints of Phase 4. |
 | DASH-36 | An Export Results button opens a dialog that writes the report folder and shows its progress. | DT generate_export, DL dashboard-export-btn | left out: Phase 4 | Writing the report folder changes server state and belongs to Phase 4. |
 | DASH-37 | The Sequences Analyzed figure is the root plus the unclassified cumulative reads, never the sum of the per-rank read column. | callback_helpers get_classification_stats | open |  |
-| DASH-38 | The Dashboard shows three different quality measures: the Sample Quality card's mean Q level (computed from the mean read quality of the sample), the sample table's grade (computed from the share of unclassified reads) and the alerts' pass-rate estimate (mapped from that grade). | DT update_quality_card, DH _collect_samples_data, _generate_alerts | open |  |
-| DASH-39 | The Sample Quality card's level and its Q value come from the sample's own read statistics (the seqkit Q20 share or the NanoPlot mean Q, with bonuses for read length and unclassified share in the score). | DH _estimate_quality_score, DT update_quality_card | open |  |
+| DASH-38 | The Dashboard shows three different quality measures, each computed from a different source: the Sample Quality card from the mean read quality (Q), the sample table from the share of unclassified reads, and the general alerts from a 0 to 100 score (seqkit Q20 share, or a scaled NanoPlot mean Q) for the run and from the table grade for each sample. | DT update_quality_card, DH _collect_samples_data, _estimate_quality_score, _generate_alerts | open |  |
+| DASH-39 | The Sample Quality card does not use the alerts score: its level and its Q value both come from the one mean read quality, for the whole results folder and not for the selected sample. | DT update_quality_card | open |  |
 | DASH-40 | The sample table's Sample Quality grade is Good below 30 percent unclassified, Fair below 50 percent and Poor otherwise, and its Status follows the same cut; it is not a read-quality measure. | DH _collect_samples_data | open |  |
-| DASH-41 | The alerts' quality estimate maps the grade to a pass rate (Excellent 95, Good 80, Fair 65, Poor 40, unknown 100) and the message compares it with a target. | DH _generate_alerts, AE _estimate_pass_rate_from_quality | open |  |
-| DASH-42 | The Dashboard shows three different quality measures; carried over unchanged; open question for the project owner. | DH _collect_samples_data, _generate_alerts, DT update_quality_card | open |  |
+| DASH-41 | The alerts use two estimates: the run-wide quality score (seqkit Q20 percent, else NanoPlot mean Q scaled so that Q10 is 70, Q15 is 85 and Q20 is 100, adjusted for read length and unclassified share) is the pass rate in "Overall quality is X% (target: >N%)", and each sample's table grade maps to a pass rate (Excellent 95, Good 80, Fair 65, Poor 40, unknown 100). | DH _estimate_quality_score, _estimate_pass_rate_from_quality, _generate_alerts, AE | open |  |
+| DASH-42 | The project owner has not decided whether the three quality measures stay as they are or become one; the port carries them over unchanged and the decision is open. | DH _collect_samples_data, _generate_alerts, DT update_quality_card | open |  |
 | DASH-43 | A tile or table for a sample with no output is told apart from one that was measured and holds nothing. | DH _collect_samples_data | open |  |
 | DASH-44 | The tiles, the table and the general alerts are computed from one status per tick, so they agree with each other. | DT compute_overall_status_cache, DH _calculate_overall_status | open |  |
 | DASH-45 | The attribution of a detection to samples counts cumulative reads and resolves a detection by its report taxid, as the alert panel does. | core/utils/attribution.py samples_for_detection | open |  |
@@ -67,12 +67,16 @@ status `open` until the page is built. The status of every row is settled in the
 | DASH-49 | The detection chain (status, banner, alerts) is never held back because its tab is hidden. | DT compute_overall_status_cache | open |  |
 | DASH-50 | A run-state change reaches the tiles and the general alerts at once and is not dropped as a redundant tick. | DT compute_overall_status_cache, app/callbacks/status.py derive_run_state | open |  |
 | DASH-51 | The Sample Quality card refreshes when the results settle and is not held back by a debounce. | DT update_quality_card | open |  |
-| DASH-52 | The words of the fixed labels (read support, attribution label, header status) are decided once in Python and sent as data. | CLAUDE.md, API and state hub | open |  |
+| DASH-52 | The same label words (read support, the "Triggered by" label, the header status) read identically on the Dash page and the React page. | CLAUDE.md, API and state hub | open |  |
 | DASH-53 | The waiting-for-first-batch rule is its own rule, apart from the verdict's "starting" state, which is decided in the verdict. | DT toggle_waiting_banner, viewmodels/verdict.py gather_verdict | open |  |
 | DASH-54 | A tile that cannot be read shows an error message and not a zero. | DT update_dashboard_metrics | open |  |
 | DASH-55 | Every part of the page shows a loading, an empty, a not-current and an error state in words. | plan 3b, global constraints | open |  |
 | DASH-56 | The sample table with 96 samples keeps the page at 3,000 elements or fewer with the report dialog closed. | plan 3b, global constraints | open |  |
 | DASH-57 | A change of the reports on disk reaches the Dashboard's tiles within 3 seconds on a small tree. | plan 3b, global constraints | open |  |
+| DASH-58 | The report dialog shows the entry's annotation when the watchlist entry has one. | APP pathogen-modal-annotation, DH _pathogen_payload | open |   |
+| DASH-59 | The report dialog shows an action alert that states what the operator should do, in the words of the verdict logic. | APP pathogen-modal-action-alert, DH _pathogen_payload | open |   |
+| DASH-60 | The general alerts list is the same in the Dash page and the React page, because the alert history and the resolved state are held once per process and shared. | AE get_alert_engine, alert_history | open |   |
+| DASH-61 | The status the tiles, table and alerts read stays small enough to ship to the browser at 96 samples. | DT dashboard-overall-status-cache, tests/test_payload_budgets.py | open |   |
 
 ## Differences from the Dash tab
 

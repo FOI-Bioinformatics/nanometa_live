@@ -18,7 +18,7 @@ the status of each is settled in the later tasks of plan 3b.
 | REP-03 | In a batch run the Live Performance card is absent. | RH build_realtime_performance_panel | open |  |
 | REP-04 | The reads figures of the Live Performance card are labelled as estimates and carry the estimate note. | RH ESTIMATE_NOTE, build_realtime_performance_panel | open |  |
 | REP-05 | A line chart shows the number of reads of each batch across the run. | RH build_realtime_performance_panel | open |  |
-| REP-06 | The Live Performance card lists at most 25 alerts, each with a badge for its level. | RH build_realtime_performance_panel, _level_color | open |  |
+| REP-06 | The Live Performance card lists at most 25 alerts, each with a badge for its level. | RH build_realtime_performance_panel (level to badge colour map) | open |  |
 | REP-07 | A standardized abundance table lists the top 25 taxa as rows and the samples as columns. | RH build_taxpasta_panel, RT _name_by_taxid | open |  |
 | REP-08 | The standardized abundance table names the taxa as the Kraken2 report names them. | RT _name_by_taxid | open |  |
 | REP-09 | An assembly card is always shown, in one of four states: not enabled, failed, declined, produced. | RH build_assembly_panel | open |  |
@@ -46,3 +46,4 @@ the status of each is settled in the later tasks of plan 3b.
 | REP-31 | The page covers the whole run and does not follow the selected sample. | RT render_reports_content | open |  |
 | REP-32 | Every part of the page shows a loading, an empty, a not-current and an error state in words. | plan 3b, global constraints | open |  |
 | REP-33 | A taxpasta table of 96 samples is readable without the page growing beyond its element budget. | RH build_taxpasta_panel | open |  |
+| REP-34 | Miniasm is not offered as an assembler, and the page shows the assemblies the pipeline wrote whichever assembler a configuration file named. | RH build_assembly_panel, CLAUDE.md Assembly Stage 1 | open |   |
