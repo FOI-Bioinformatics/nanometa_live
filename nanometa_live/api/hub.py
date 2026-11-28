@@ -119,8 +119,10 @@ class HubSnapshot:
     readiness: ReadinessSnapshot
     #: Wall time (epoch seconds) of the tick that last saw the freshness
     #: epoch move: a new fingerprint of the results or a new results
-    #: directory. None before the first tick. The Dashboard dates its data
-    #: by it; no file is read for it.
+    #: directory. None before the first tick. It is when THIS SERVER FIRST
+    #: OBSERVED the data change, not the data's age: after a restart on old
+    #: data it is the restart time. A badge built on it must not claim the
+    #: age of the data. No file is read for it.
     data_changed_at: Optional[float]
     #: The header throughput tile, advanced once per tick.
     throughput: ThroughputView
