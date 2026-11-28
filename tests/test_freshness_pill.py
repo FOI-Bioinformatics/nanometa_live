@@ -26,6 +26,20 @@ def test_band_for_age_unknown_is_secondary():
     assert color == "secondary"
 
 
+@pytest.mark.parametrize("age", [-0.5, -1, -86400.0])
+def test_band_for_age_negative_is_unknown_like_none(age):
+    # A file dated in the future reads "--" (_format_age_label, and the
+    # selector's _freshness_bucket); its band must say unknown as well.
+    assert _band_for_age(age) == _band_for_age(None)
+
+
+@pytest.mark.parametrize("age,color", [
+    (0, "success"), (59.9, "success"), (60, "warning"), (299.9, "warning"),
+    (300, "danger"), (3600, "danger")])
+def test_band_for_age_boundaries_are_unchanged(age, color):
+    assert _band_for_age(age)[0] == color
+
+
 def test_band_for_age_under_60s_is_green():
     color, _ = _band_for_age(0.0)
     assert color == "success"

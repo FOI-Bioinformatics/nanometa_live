@@ -24,10 +24,12 @@ def _band_for_age(age_seconds: Optional[float]) -> Tuple[str, str]:
     """
     Return (Bootstrap colour, text utility class) for a given age.
 
-    Unknown ages fall through to the muted secondary band so a barcode
+    Unknown (and negative) ages fall through to the muted secondary band so a barcode
     waiting on its first batch gets a neutral marker rather than green.
     """
-    if age_seconds is None:
+    if age_seconds is None or age_seconds < 0:
+        # A negative age (a file dated in the future) is unknown, as the
+        # label "--" and the selector's freshness bucket already say.
         return "secondary", "text-white"
     if age_seconds < GREEN_MAX_S:
         return "success", "text-white"
