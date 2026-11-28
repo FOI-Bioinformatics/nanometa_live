@@ -187,6 +187,7 @@ def reset_caches() -> None:
     kh._TAXONOMY_CACHE.clear()
     pcp._breadth_cache.clear()
     om._memo.clear()
+    om.clear_sample_organisms()
     dh._pathogen_check_memo.clear()
     pdb._dangerous_check_memo.clear()
     from nanometa_live.core.utils import seqkit_batch_cache as sbc

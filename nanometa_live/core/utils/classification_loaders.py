@@ -24,6 +24,7 @@ from nanometa_live.core.utils.sample_detector import (
 from nanometa_live.core.utils.loader_utils import (
     FILE_STABILITY_MIN_SIZE_BYTES,
     _cache_lock,
+    _file_mtimes,
     _kraken_cache,
     _in_worker_process,
     _is_file_settled,
@@ -1121,6 +1122,25 @@ def load_kraken_data(main_dir: str, sample: Optional[str] = None) -> pd.DataFram
                 main_dir, sample, cache_key, kraken_dir, mtime_key,
                 fingerprint_paths, fingerprint, issues),
             issues)
+
+
+def cached_kraken_frame(main_dir: str,
+                        sample: Optional[str] = None) -> Optional[pd.DataFrame]:
+    """The frame ``load_kraken_data``'s mtime cache holds for this key, or None.
+
+    Read only and not validated: it names the object the loader stored, not
+    a statement that it is current. For callers that cache data derived from
+    a loader frame against the frame's identity
+    (``organisms_memo.sample_organism_rows``): an answer that is neither this
+    object nor equal to it was not stored (a transient result) and must not
+    be cached. The key is built as ``load_kraken_data`` builds it; if the two
+    ever differ this returns None and such callers only lose their cache
+    (``tests/test_sample_organisms_cache.py`` counts the derivations).
+    """
+    main_dir = resolve_analysis_directory(main_dir)
+    with _cache_lock:
+        entry = _file_mtimes.get(f"kraken:{_get_cache_key(main_dir, sample)}")
+    return entry[2] if entry is not None else None
 
 
 def _accumulate_kraken_df(

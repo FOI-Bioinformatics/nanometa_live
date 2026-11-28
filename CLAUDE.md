@@ -748,6 +748,26 @@ interface never freezes, and the operator always sees progress. The guards:
   organisms build across three call sites, zero parser constructions on a
   warm tick, zero globs for the processed count) and
   `tests/test_cache_capacity_scaling.py`.
+- **A sample's organism rows live as long as the frame they came from.**
+  The memo rebuilds on every epoch, and the epoch moves when any report
+  changes, so each rebuild derived every sample's rows again.
+  `sample_organism_rows` (`organisms_memo.py`) reuses one sample's rows
+  exactly when `load_kraken_data` answers with the frame object its mtime
+  cache stored for that sample (`cached_kraken_frame`) and the rows were
+  derived from it or from a frame of equal values. A transient answer
+  (stand-in, report inside its window, canonical JSON) is never that
+  object and is derived every time; `None` (unmeasured) is never cached;
+  rows are read-only mappings and the negative-control flag is applied
+  per build. Entries hold weak references and are wired into both reset
+  paths. Measured 2026-11-28 on this machine (hub, real-time tree of 60
+  batches, 129 watched hits, one sample changed per tick, 15 ticks over
+  three processes, median): 86.5 -> 67.2 ms at 24 samples, 350.8 -> 263.4 ms
+  at 96 (next tick 7.0 -> 5.3 s). A tick on which every sample's files
+  moved costs about 0.05 ms more per sample (the `equals` check). The rest
+  of the 96-sample tick is loader filesystem work (per-sample fingerprints,
+  report discovery, the freshness walk). Pinned in
+  `tests/test_sample_organisms_cache.py` (oracle equivalence, derivation
+  counts).
 - **The fingerprint keys on `results-dir-path`, not app-config.**
   `derive_results_dir` (callbacks/status.py) emits only when the resolved
   dir actually changes; `compute_results_fingerprint` takes that Store as

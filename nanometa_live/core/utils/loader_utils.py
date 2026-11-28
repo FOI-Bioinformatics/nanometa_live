@@ -363,6 +363,12 @@ def clear_all_loader_caches():
     from nanometa_live.app.utils.freshness import clear_freshness_memo
 
     clear_freshness_memo()
+    # Per-sample organism rows are keyed on frame identity and would not be
+    # served for a new run's frames, but they belong to the run that wrote
+    # them and are dropped here with the frames themselves.
+    from nanometa_live.app.utils.organisms_memo import clear_sample_organisms
+
+    clear_sample_organisms()
     # Parser singletons carry per-run result caches; a run switch must not
     # let the previous run's validation answer the new one's first tick.
     reset_validation_parsers()

@@ -66,6 +66,7 @@ COVERED_OR_EXEMPT = {
     "_length_cache",     # read_length_probe (capped + superseded in place)
     "_parser_singletons",  # blast_validation_parser (reset_validation_parsers)
     "_memo",             # organisms_memo (harness reset + epoch eviction)
+    "_sample_lists",     # organisms_memo (clear_sample_organisms, both paths)
     "_TAXONOMY_CACHE",   # kraken2_helpers (harness reset + single-DB evict)
     "_batch_ids_memo",   # validation_tab_helpers (dir-mtime keyed, bounded)
     "_progress_memo",    # batch_progress (clear_batch_progress_memo, both paths)

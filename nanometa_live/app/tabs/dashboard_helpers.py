@@ -15,7 +15,7 @@ from collections import OrderedDict
 
 import pandas as pd
 from dataclasses import dataclass
-from typing import Dict, Any, List, Tuple, Optional
+from typing import Dict, Any, List, Mapping, Tuple, Optional, Sequence
 from datetime import datetime
 import logging
 
@@ -44,6 +44,10 @@ from nanometa_live.core.utils.attribution import (  # noqa: F401  (re-exported)
 )
 from nanometa_live.core.utils.pathogen_database import check_for_dangerous_pathogens
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+from nanometa_live.app.utils.organisms_memo import (
+    retain_sample_organisms,
+    sample_organism_rows,
+)
 from nanometa_live.app.utils.callback_helpers import (
     safe_load_kraken_data,
     get_classification_stats,
@@ -2353,32 +2357,41 @@ def _load_per_sample_organisms(
         taxid_to_samples[taxid].sort(key=lambda x: x["reads"], reverse=True)
 
     _record_unmeasured(main_dir, real_samples, unreadable)
+    retain_sample_organisms(main_dir, real_samples)
     return taxid_to_samples
+
+
+def _organisms_above_floor(kraken_df: pd.DataFrame) -> List[Dict[str, Any]]:
+    """Organism dicts for the species rows of one frame above the floor."""
+    # Gate on the same column the organisms are reported with, or the
+    # floor and the displayed count disagree: a real negative control
+    # had 4 direct reads against 6 cumulative and was dropped by a
+    # floor of 5, so its contamination never reached the display.
+    species_df = _species_discovery_df(kraken_df)
+    if species_df.empty:
+        return []
+    return _species_df_to_organisms(species_df)
 
 
 def _sample_organisms_above_floor(
     main_dir: str, sample: str
-) -> Optional[List[Dict[str, Any]]]:
-    """Species rows for one sample above the discovery floor.
+) -> Optional[Sequence[Mapping[str, Any]]]:
+    """Species rows for one sample above the discovery floor (read-only).
 
     Returns ``None`` when the sample could NOT be measured -- no report on
     disk yet, a report mid-rewrite when this poll landed, or a load error --
-    and an empty list when it was measured and carries nothing above the
+    and an empty sequence when it was measured and carries nothing above the
     floor. Collapsing those two into one value is what made an unscreened
-    barcode look like a clean one (audit 2026-09-01).
+    barcode look like a clean one (audit 2026-09-01). ``None`` is never
+    cached; the rows of a measured sample are reused while the loader
+    answers with the frame they came from (``sample_organism_rows``).
     """
     try:
         kraken_df = load_kraken_data(main_dir, sample)
         if kraken_df.empty:
             return None
-        # Gate on the same column the organisms are reported with, or the
-        # floor and the displayed count disagree: a real negative control
-        # had 4 direct reads against 6 cumulative and was dropped by a
-        # floor of 5, so its contamination never reached the display.
-        species_df = _species_discovery_df(kraken_df)
-        if species_df.empty:
-            return []
-        return _species_df_to_organisms(species_df)
+        return sample_organism_rows(
+            main_dir, sample, kraken_df, _organisms_above_floor)
     except Exception as exc:
         logger.debug(f"Per-sample organism load failed for {sample}: {exc}")
         return None
