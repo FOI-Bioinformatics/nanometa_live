@@ -769,7 +769,8 @@ def test_a_manifest_failed_sample_with_a_report_shows_its_rows(app, tree):
     assert view["watched_detected"] == 24
 
 
-def test_a_sample_only_under_batch_reports_is_never_no_output(app, tree):
+def test_a_sample_only_under_batch_reports_is_never_no_output(app, tree,
+                                                              monkeypatch):
     """A barcode whose first data is ``kraken2/<sample>/batch_reports/``
     while the mapping Store still lacks it (the mapping cache keys on
     top-level folder times): the tab reads its report or says it is not yet
@@ -788,13 +789,17 @@ def test_a_sample_only_under_batch_reports_is_never_no_output(app, tree):
     summary = _all_text(out[0])
     assert om.NO_OUTPUT_MESSAGE not in summary
     assert out[3] != "0"
-    # The same, written a moment ago: the loader leaves a report inside its
-    # stability window unread, so the frame is empty, but a report is on
-    # disk: not yet measured, not "no output".
+    # The same, but left unread by the load (as a report inside its
+    # stability window is; the load is replaced so the test does not depend
+    # on the clock): the frame is empty, a report is on disk, so the sample
+    # is not yet measured, not "no output".
     batch = results / "kraken2" / "barcode04" / "batch_reports"
     batch.mkdir(parents=True)
     (batch / "batch_0.kraken2.report.txt").write_text(
         kraken_report(60, 8, 4, seed=6, watched=WATCHED[:3]))
+    import pandas as pd
+    monkeypatch.setattr(om, "load_kraken_data",
+                        lambda main_dir, sample: pd.DataFrame())
     out = _dash(app, config, "barcode04", None, None, None,
                 store=_store(manager), available=available, mapping=mapping)
     summary = _all_text(out[0])

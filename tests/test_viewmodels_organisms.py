@@ -1176,13 +1176,16 @@ def test_a_sample_with_rows_is_ok_whatever_has_output_says(monkeypatch,
     view = om.gather_organisms(config=config, sample="barcode03",
                                has_output=True)
     assert view.state == "not_measured"
-    # A report on disk that the load left unread (inside its stability
-    # window, under batch_reports/) is not yet measured, whatever the
-    # caller's lists say: they may predate the file.
+    # A report on disk that the load left unread (as one inside its
+    # stability window is; the load is replaced so the test does not depend
+    # on the clock) is not yet measured, whatever the caller's lists say:
+    # they may predate the file.
     batch = results / "kraken2" / "barcode04" / "batch_reports"
     batch.mkdir(parents=True)
     (batch / "batch_0.kraken2.report.txt").write_text(
         report_text(report_rows(40, 6, 3, seed=4)))
+    monkeypatch.setattr(om, "load_kraken_data",
+                        lambda main_dir, sample: pd.DataFrame())
     view = om.gather_organisms(config=config, sample="barcode04",
                                has_output=False)
     assert view.state == "not_measured"
