@@ -2547,7 +2547,8 @@ the event `readiness.changed`. The API changes only by addition within v1.
   the report-to-screen latency is 1 s window + floor + work). Measured that
   day on this machine (macOS arm64, 11 CPUs; three processes, median;
   a scratch script on `hub_cadence.measure` and `scaling_bench.measure`,
-  incremental scenario with figures as the refresh): a change tick of 11, 94
+  incremental scenario with figures as the refresh): a change tick (every
+  file re-dated, so every sample read again) of 11, 94
   and 346 ms gives 1.0 s, 1.9 s and 6.9 s; the hub's share of one core is
   1.1%, 5.0% and 5.0% during a continuously changing run (0.5%, 4.7% and
   5.0% at the 2 s floor), on a quiet tree 0.1%, 1.7% and 5.0% (a 66 ms
@@ -2559,9 +2560,16 @@ the event `readiness.changed`. The API changes only by addition within v1.
   ten runs (min / median / max): settled report 0.88 / 0.92 / 0.95 s,
   fresh report 1.84 / 1.94 / 2.02 s, written 0.3 s before a tick 1.33 /
   1.33 / 1.38 s. Computed worst case (1 s window + interval + tick + about
-  30 ms to the screen): about 2.05 s on a small tree; about 3.0 s at 24
-  samples (interval 1.87 s), marginal against the 3 s target; about 8.3 s
-  at 96 samples (interval 6.9 s), not met. A live real-time run on
+  30 ms to the screen): about 2.05 s on a small tree. At 24 and 96 samples
+  it depends on what moved: `hub_cadence.measure` re-dates every file after
+  touching one sample, so its ticks give the every-file-moved case, about
+  3.0 s at 24 samples (interval 1.87 s) and 8.3 s at 96 (6.9 s); one
+  barcode's report arriving, from the ticks measured after one sample
+  changed (67.2 and 263.4 ms, 129 watched hits, `2c1bc29`) in the same
+  formula, is about 2.4 s at 24 (interval 1.34 s) and 6.6 s at 96 (5.27 s).
+  Computed on generated trees, not measured in a run: below the target for
+  the usual event and at it when every file moves at 24 samples, not met at
+  96 in either case. A live real-time run on
   2026-11-28 (controller's measurement, head 981b811, one Dash and one
   `/v2` tab, one file every 5 s, load average about 4.5; evidence in
   `~/nanometa-latency-run-2026-11-28/`) gave for the React page 37

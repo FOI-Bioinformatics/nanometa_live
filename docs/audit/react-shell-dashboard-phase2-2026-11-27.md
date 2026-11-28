@@ -100,7 +100,7 @@ kept.
 
 | Criterion | Target | Measured | Source | Verdict |
 |---|---|---|---|---|
-| Latency, report on disk to screen | 3 s or less, localhost (programme) | Browser tests: fast phase 1.886 to 1.935 s, slow phase 2.323 to 2.361 s, computed worst phase about 3.03 s. Live run, 20 arrivals: 1.35 / 2.05 / 3.46 s (min / median / max), 4 of 20 above 3.0 s<br>2026-11-28, after the follow-up (1 s floor): browser tests, ten runs each, 0.881 to 2.022 s over the three cases; live run, 37 arrivals: 0.82 / 1.52 / 2.23 s, none above 3.0 s; computed worst case about 2.05 s on a small tree, about 3.0 s at 24 samples, about 8.3 s at 96 | Task 13 report; Task 16 step 2<br>2026-11-28: section "Follow-up, 2026-11-28" | not met (2026-11-27)<br>2026-11-28: met for small runs on this machine in one live run and the browser tests; marginal at 24 samples (computed); not met at 96 samples (computed) |
+| Latency, report on disk to screen | 3 s or less, localhost (programme) | Browser tests: fast phase 1.886 to 1.935 s, slow phase 2.323 to 2.361 s, computed worst phase about 3.03 s. Live run, 20 arrivals: 1.35 / 2.05 / 3.46 s (min / median / max), 4 of 20 above 3.0 s<br>2026-11-28, after the follow-up (1 s floor): browser tests, ten runs each, 0.881 to 2.022 s over the three cases; live run, 37 arrivals: 0.82 / 1.52 / 2.23 s, none above 3.0 s; computed worst case about 2.05 s on a small tree; at 24 samples about 2.4 s when one barcode's report arrives (arithmetic on follow-up B's tick) and about 3.0 s when every file moves at once; at 96 samples about 6.6 s and about 8.3 s respectively (labels added 2026-11-28, fix round 1 of this update) | Task 13 report; Task 16 step 2<br>2026-11-28: section "Follow-up, 2026-11-28" | not met (2026-11-27)<br>2026-11-28: met for small runs on this machine (not a quiet machine: load average 4.55 at the live run's Start, 4.94 to 12.74 during the browser runs) in one live run and the browser tests; 24 samples: computed below the target for one barcode's report and at the target when every file moves, not measured; 96 samples: not met in either case (computed) |
 | Bundle size | initial JS at most 250 kB gzip, CSS at most 60 kB gzip (working budget set by this plan) | 166.2 kB and 39.2 kB on `326d9bc`; 166.3 kB and 39.2 kB on `5a95035` | `npm run size` | met |
 | 96-barcode drill: payload | `GET /alerts` at most 64 kB, `GET /samples` at most 16 kB at 96 barcodes with 129 hits | 32,651 B and 10,967 B (real tree, real watchlist, no validation summaries); `/alerts` 41,234 B with a validation summary on every card (inputs installed through seams); 15,780 B for the 96-sample fixture with marks and longer names | Task 13 report; `tests/test_api_alerts.py::test_alerts_payload_budget` (fix wave); Task 6 report | met on generated trees of 129 or 300 taxa per report; not shown at about 3,100 taxa |
 | 96-barcode drill: DOM | at most 3,000 elements on the Dashboard | 1,929 | `tests/e2e/test_v2_scale.py::test_dashboard_dom_budget_at_scale`, Task 13 report | met on generated trees of 129 or 300 taxa per report; not shown at about 3,100 taxa |
@@ -955,7 +955,17 @@ one tab's refresh (incremental scenario, figures built) median of 5 per
 process; three processes, 09:30 to 09:31, 1-minute load average 3.74, 4.38
 and 3.88 before each; median over the processes; interval
 `min(10, max(floor, 20 x cost))`; a share is a cost divided by its interval;
-the "changing" columns are for a run whose results change on every tick):
+the "changing" columns are for a run whose results change on every tick).
+The "Change tick" column, and the change intervals and hub shares derived
+from it, are the every-file-moved case: `hub_cadence.measure` calls
+`touch_sample` for one sample and then `backdate(root)`, which re-dates
+every file of the tree, so every sample is read again on that tick (the
+step the correction in "Scale" describes). The "One tab's refresh" column
+is the one-sample case: the scratch script calls
+`scaling_bench.measure(spec, "incremental", ...)`, whose preparation
+(`_prepare` in `scripts/perf/scaling_bench.py`) runs one warm poll and then
+`touch_sample` for one sample only, which re-dates that one report (labels
+added 2026-11-28, fix round 1 of this update, from the two scripts):
 
 | Samples | Change tick (ms) | One tab's refresh (ms) | Floor | Change interval (s) | Hub share, changing (%) | Per-tab share, changing (%) | Hub share, quiet (%) |
 |---|---|---|---|---|---|---|---|
@@ -969,7 +979,13 @@ the "changing" columns are for a run whose results change on every tick):
 The hub's own share stays at or below 5.0%, the 1/20 the factor of 20 was
 written to keep. No per-tab bound is written anywhere (follow-up C review);
 8.7% at 24 samples is what the factor of 20 gives, against 9.0% at 96
-samples by the figures of 2026-11-27. At 96 samples a quiet tick costs 66 to
+samples by the figures of 2026-11-27. The per-tab share divides a
+one-sample refresh by an interval derived from the every-file-moved tick.
+A one-sample tick is cheaper, so its interval is shorter where the factor
+binds, and the same refresh is then a larger share of a core than the table
+states; that share was not computed, because the one-sample tick (follow-up
+B) and the refresh (follow-up C) were measured on different trees (with and
+without a watchlist). At 96 samples a quiet tick costs 66 to
 67 ms, so the factor already spaces quiet ticks to 1.31 to 1.34 s there.
 With the floor at 1 s a fresh report reaches each Dash tab as two refreshes
 (settling, settled); the table counts one refresh per hub change.
@@ -1044,27 +1060,58 @@ changing:
 
 - Small runs: met on this machine, in one live run (37 arrivals, maximum
   2.23 s) and in the browser tests (maximum 2.022 s over the 30 timings of ten
-  runs). Computed
+  runs); the machine was not quiet (load average 4.55 at the live run's
+  Start, 4.94 to 12.74 at the start of the browser runs). Computed
   worst case about 2.05 s: 2 x (1 s + 11 ms work) + 30 ms for the event,
   refetch and render (follow-up C report).
-- 24 samples: computed about 3.0 s (1 s window + 1.87 s interval + 94 ms
-  tick + 30 ms; follow-up C report and review): marginal, at the target
-  with no margin. Not shown by a run.
-- 96 samples: computed about 8.3 s (1 s window + 6.92 s interval + 0.35 s
-  tick; follow-up C review): not met. That figure uses follow-up C's change
-  tick of 346 ms on a tree without a watchlist; with follow-up B's tick of
-  263.4 ms after one sample changed and 129 watched hits, the hub's next
-  tick is 5.27 s (follow-up B report), still above 3 s on its own. What
-  remains of the 96-sample tick is loader filesystem work (cProfile of one
-  tick after one sample changed, 413 ms under the profiler, follow-up B
-  report): per-sample fingerprints in a new epoch 180 ms (99 calls of
-  `_get_path_fingerprint`, 54,147 `os.stat` calls in the tick taking
-  131 ms), the freshness walk (`check_data_freshness`) 93 ms, and aggregate
-  report discovery (`_discover_all_sample_reports`) 66 ms; row derivation no
-  longer appears. Follow-up B's brief kept the loader caches out of scope.
+- 24 samples: computed below the target when one barcode's report
+  arrives (about 2.4 s) and at the target when every file moves at once
+  (about 3.0 s); neither was measured in a run or a browser.
+- 96 samples: computed about 6.6 s when one barcode's report arrives and
+  about 8.3 s when every file moves at once: not met in either case, and
+  not measured in a run or a browser.
+
+How the two cases are computed. Follow-up C's formula, for an interval
+above the 1 s floor, is: worst case = 1 s window + interval + tick + 0.03 s
+for the event, refetch and render, with interval = min(10 s, max(1 s,
+20 x tick)) (follow-up C report, section 3). The every-file-moved case uses
+follow-up C's change ticks, 93.6 ms at 24 samples and 346 ms at 96, from
+`hub_cadence.measure`, which touches one sample and then re-dates every
+file of the tree: 1 + 1.87 + 0.094 + 0.03 = about 3.0 s, and 1 + 6.92 +
+0.346 + 0.03 = about 8.3 s (follow-up C review, which gives the 96-sample
+sum without the 0.03 s as 8.27 s). The one-sample case is arithmetic added
+in fix round 1 of this update, not a figure from a report: it puts
+follow-up B's measured ticks after one sample changed (67.2 ms at 24
+samples and 263.4 ms at 96, on `2c1bc29`; real-time tree of 60 batches and
+300 taxa per report, 129-entry watchlist with 129 hits, median of 15 ticks
+over three processes) into the same formula. At 24 samples the interval is
+max(1 s, 20 x 0.0672 s) = 1.344 s, and 1 + 1.344 + 0.0672 + 0.03 = 2.44 s,
+about 2.4 s. At 96 samples it is 20 x 0.2634 s = 5.268 s, and 1 + 5.268 +
+0.2634 + 0.03 = 6.56 s, about 6.6 s. Caveats: the two trees have the same
+layout, batch count and taxa (real-time cumulative, 60 batches, 300 taxa per
+report), but
+follow-up B's carries the 129-entry watchlist, which adds verdict and
+attribution work, and follow-up C's hub has none, so the one-sample figures
+include work the every-file-moved figures do not. Follow-up B measured with
+the 2 s floor in the code. The tick's cost does not depend on the floor:
+`ACTIVE_TICK_S` is read only by `StateHub.next_interval` (`api/hub.py`),
+both scripts time direct calls of `hub.tick()` and apply `next_interval` to
+the cost afterwards (follow-up B report, "Next tick is
+`StateHub.next_interval(True, median)`"; `scripts/perf/hub_cadence.py`),
+and the floor change touched only that constant (follow-up C review). The
+tick cost on the later commits was not re-measured. The per-tab refresh for the one-sample case on B's tree was
+not measured.
+
+What remains of the 96-sample tick is loader filesystem work (cProfile of
+one tick after one sample changed, 413 ms under the profiler, follow-up B
+report): per-sample fingerprints in a new epoch 180 ms (99 calls of
+`_get_path_fingerprint`, 54,147 `os.stat` calls in the tick taking 131 ms),
+the freshness walk (`check_data_freshness`) 93 ms, and aggregate report
+discovery (`_discover_all_sample_reports`) 66 ms; row derivation no longer
+appears. Follow-up B's brief kept the loader caches out of scope.
 
 Nothing at 24 or 96 samples was measured in a live run or in a browser;
-those two lines are computed from hub tick costs on generated trees.
+those lines are computed from hub tick costs on generated trees.
 
 ### What remains open after the follow-up
 
@@ -1086,7 +1133,11 @@ the companion file):
   session ends, every sample is derived on every build; no concurrency test
   is committed.
 - Hub and debounce (C): the C report's "about 2.4 s at the 67 ms tick" was
-  wrong and is corrected in the report (not in CLAUDE.md); no browser-test
+  withdrawn in the report because it mixed two trees and explained the
+  difference the wrong way round (not in CLAUDE.md); the 67 ms is follow-up
+  B's one-sample tick with 129 watched hits, and the one-sample arithmetic
+  in "The latency criterion after the follow-up" uses it with its tree
+  stated; no browser-test
   bound would catch a return to a 2 s floor (only
   `tests/test_state_hub.py::TestTickIntervalFollowsCost::test_the_floor_is_one_second`
   guards it); the `hub_cadence.py` share fix sits in the code commit, so
@@ -1174,3 +1225,14 @@ read so that this section agrees with them. A `grep` for "144", "584",
 text of 2026-11-27 with a dated correction beside it or in a pointer to
 the correction. `tests/test_decision_records.py` was run with both notes in
 place; no repository test reads `docs/audit/`.
+
+Fix round 1 of this update (2026-11-28, after review): the 24- and
+96-sample worst cases are labelled by what moved. The every-file-moved
+basis of follow-up C's change ticks was read in `scripts/perf/hub_cadence.py`
+(touch one sample, then `backdate(root)`), and the one-sample basis of the
+per-tab refresh in `/tmp/nm-fu-c/shares.py` and
+`scripts/perf/scaling_bench.py` (`_prepare`, incremental scenario). The
+one-sample worst cases are arithmetic on follow-up B's measured ticks and
+are shown with their inputs. A `grep` for "3.0 s", "8.3 s", "1.87", "6.92",
+"94 ms" and "346 ms" in both notes and CLAUDE.md finds every 24- or
+96-sample occurrence labelled or directly under a labelled paragraph.
