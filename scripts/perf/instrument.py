@@ -198,7 +198,12 @@ def reset_caches() -> None:
 
     from nanometa_live.app.utils.freshness import clear_freshness_memo
 
+    from nanometa_live.app.utils.on_demand_results import (
+        clear_on_demand_results_cache,
+    )
+
     bvp.reset_validation_parsers()
+    clear_on_demand_results_cache()
     clear_batch_progress_memo()
     clear_freshness_memo()
     staleness.clear()

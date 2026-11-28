@@ -369,6 +369,13 @@ def clear_all_loader_caches():
     from nanometa_live.app.utils.organisms_memo import clear_sample_organisms
 
     clear_sample_organisms()
+    # The parsed on-demand validation results belong to the run whose
+    # on_demand_validation/ folder they were read from.
+    from nanometa_live.app.utils.on_demand_results import (
+        clear_on_demand_results_cache,
+    )
+
+    clear_on_demand_results_cache()
     # Parser singletons carry per-run result caches; a run switch must not
     # let the previous run's validation answer the new one's first tick.
     reset_validation_parsers()

@@ -9,13 +9,15 @@ every other tab's invocation for the same change is skipped. The sweep of
 
 - ``main_tab._od_results_fp``: the on-demand validation results of a
   second tab stayed empty while the directory was unchanged. It is now a
-  cache of the parsed results; each tab compares with its own Store.
+  cache of the parsed results (``app/utils/on_demand_results.py``, cleared
+  by both reset paths); each tab compares with its own Store.
 - ``progress._last_analyze_error``: the "Analysis error" toast appeared in
   the first tab only. The text toasted now sits in the tab's own Store.
 - ``startup._taxid_mapping_db_path``: the taxid-mapping Stores of a second
-  tab are never filled (the Watchlist and Preparation tabs' database
-  status). Detection is not affected (it reads the process singleton).
-  Left as a known limit; pinned below as a strict xfail.
+  tab are never filled (the watchlist edit modal's Kraken2 fields and the
+  Preparation tab's database cards). Detection and the Watchlist pathogens
+  table are not affected (they read the process singleton). Left as a known
+  limit; pinned below as a strict xfail.
 
 Each test calls the callback the way a second, fresh tab does and fails by
 its own assertion on the commit before the fix.
@@ -48,8 +50,8 @@ class TestOnDemandResultsReachEveryTab:
     @pytest.fixture
     def reload_fn(self):
         from nanometa_live.app.tabs import main_tab
-        for name in ("_od_results_cache", "_od_results_fp"):
-            getattr(main_tab, name, {}).clear()
+        from nanometa_live.app.utils import on_demand_results
+        on_demand_results.clear_on_demand_results_cache()
         app = make_callback_app(main_tab.register_main_callbacks)
         return get_callback_fn(app, "on-demand-validation-results")
 
@@ -72,6 +74,57 @@ class TestOnDemandResultsReachEveryTab:
     def test_a_tab_that_holds_them_is_not_rewritten(self, reload_fn, config):
         first = _call(reload_fn, 1, config, None)
         assert _call(reload_fn, 2, config, first[0]) is None
+
+    def test_an_in_place_rewrite_within_one_mtime_is_read(self, reload_fn,
+                                                          config, tmp_path):
+        # A filesystem with a coarse mtime (HFS+, exFAT on a USB disk) can
+        # give a rewritten result file the mtime it had; its size differs.
+        path = tmp_path / "on_demand_validation" / "666_validation.json"
+        before = path.stat()
+        first = _call(reload_fn, 1, config, None)
+        path.write_text('{"taxid": 666, "validation_status": "confirmed"}')
+        import os
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        second = _call(reload_fn, 2, config, first[0])
+        assert second is not None, (
+            "a result rewritten within one mtime tick was served from the cache")
+        assert second[0]["666"].get("validation_status") == "confirmed"
+
+    def test_a_nan_does_not_rewrite_the_store_on_every_tick(self, reload_fn,
+                                                           tmp_path):
+        import json
+        from plotly.io.json import to_json_plotly
+        od = tmp_path / "on_demand_validation"
+        od.mkdir()
+        (od / "666_validation.json").write_text(
+            '{"taxid": 666, "validation_rate": NaN}')
+        config = {"results_dir_override": str(tmp_path)}
+        first = _call(reload_fn, 1, config, None)
+        assert first is not None
+        # What the tab's Store holds after Dash's serialisation (NaN -> null).
+        held = json.loads(to_json_plotly(first[0]))
+        assert _call(reload_fn, 2, config, held) is None, (
+            "a NaN in a result made the tab's Store unequal on every tick")
+
+    def test_both_reset_paths_drop_the_parsed_results(self, reload_fn, config):
+        import json
+        from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+        from scripts.perf import instrument
+
+        real_load = json.load
+        for reset in (clear_all_loader_caches, instrument.reset_caches):
+            _call(reload_fn, 1, config, None)
+            reset()
+            calls = {"n": 0}
+
+            def counting(fh, **kw):
+                calls["n"] += 1
+                return real_load(fh, **kw)
+
+            with patch("json.load", counting):
+                _call(reload_fn, 2, config, None)
+            assert calls["n"] == 1, (
+                f"{reset.__name__} left the parsed on-demand results cached")
 
 
 # --------------------------------------------------------------------------- #
@@ -129,10 +182,14 @@ class TestTheErrorToastReachesEveryTab:
 
 @pytest.mark.xfail(strict=True, reason=(
     "startup._taxid_mapping_db_path is one value for the process: a second "
-    "tab's taxmap-collection / taxmap-database-info Stores are never filled. "
-    "Detection reads the process singleton and is not affected. Left for a "
-    "change that gives those Stores a per-tab source (follow-up C, fix "
-    "round 2)."))
+    "tab's taxmap-collection / taxmap-database-info / taxmap-rescan-complete "
+    "Stores are never filled. Affected in that tab: the Kraken2 fields of the "
+    "watchlist edit modal (State taxmap-collection) and the Preparation tab's "
+    "database cards (taxmap-database-info, taxmap-rescan-complete). Not "
+    "affected: detection (the process singleton) and the Watchlist pathogens "
+    "table, which falls back to that singleton when the Store is empty "
+    "(watchlist_tab.py). Left for a change that gives those Stores a per-tab "
+    "source (follow-up C, fix rounds 2 and 3)."))
 def test_a_second_tab_gets_the_taxid_mapping_stores(tmp_path):
     from nanometa_live.app.callbacks import startup
     from nanometa_live.core.taxonomy import taxid_mapping
