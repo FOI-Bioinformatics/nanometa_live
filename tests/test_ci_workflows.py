@@ -171,6 +171,17 @@ def test_release_starts_from_a_clean_build_directory():
             "publish.yml, job 'build': a cache could restore a stale build/ directory")
 
 
+def test_release_builds_the_wheel_from_the_sdist():
+    """`python -m build` with no flag builds the wheel from the sdist, so the
+    source tree's build/ is never consulted; --wheel would reuse it."""
+    for step in _steps("publish.yml", "build"):
+        for line in _run_text(step).splitlines():
+            if "python -m build" in line:
+                assert "--wheel" not in line and "--sdist" not in line and " -w" not in line, (
+                    f"publish.yml, job 'build': {line.strip()!r} must not select one "
+                    f"distribution; a wheel built from the source tree reuses build/lib")
+
+
 def test_release_requires_the_frontend_in_the_wheel():
     build = _index("publish.yml", "build", "python -m build")
     check = _index(

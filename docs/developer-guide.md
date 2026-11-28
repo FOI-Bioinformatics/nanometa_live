@@ -399,6 +399,20 @@ Playwright or build is an error naming the remedy (`tests/e2e_gate.py`), as
 is a missing Chromium or axe-core (`tests/e2e/conftest.py`), and the CI job
 `e2e` fails when any test was skipped.
 
+### Building a wheel by hand
+
+Run the frontend build first, then `python -m build` with no flag (it writes
+`dist/`). Without `--wheel` or `--sdist` the tool builds the sdist and then
+builds the wheel from that sdist in a temporary directory. Do not use
+`python -m build --wheel` or `pip wheel .` for a file you intend to ship:
+setuptools reuses the git-ignored `build/lib` of the source tree, so after a
+frontend rebuild (new content-hashed names under `assets/`) a wheel built
+straight from a used checkout can carry the files of an earlier build as well.
+`tests/test_wheel_ships_assets.py` builds with the recipe above (also with a
+planted stale `build/lib`), and with `NANOMETA_REQUIRE_FRONTEND=1` asserts that
+the wheel's `web/dist` equals the current build. The release workflow uses the
+same command after `rm -rf build dist`.
+
 ### For Python-only contributors
 
 Nothing in the Python workflow needs Node. Without a build the default

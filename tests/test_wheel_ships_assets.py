@@ -72,20 +72,36 @@ def _unavailable(reason: str):
     pytest.skip(reason)
 
 
+_BUILT: dict = {}
+
+
+def _build_in(outdir: pathlib.Path) -> subprocess.CompletedProcess:
+    """The documented recipe for a wheel by hand: ``python -m build``, no flag.
+
+    Without ``--wheel`` the build makes the sdist first and then the wheel
+    from that sdist, in a temporary directory. A wheel built straight from
+    the source tree (``--wheel``) reuses the git-ignored ``build/lib`` that an
+    earlier build left, and carries the hashed frontend files of that build.
+    """
+    return subprocess.run(
+        [sys.executable, "-m", "build", "-o", str(outdir)],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+    )
+
+
 def _build(kind: str, tmp_path_factory) -> pathlib.Path:
-    """Build a wheel or sdist into a temporary directory and return its path."""
+    """The wheel or sdist of one build (made once per test run)."""
     try:
         import build  # noqa: F401
     except ImportError:
         _unavailable("the 'build' package is required to inspect a real distribution")
-    outdir = tmp_path_factory.mktemp(kind)
-    result = subprocess.run(
-        [sys.executable, "-m", "build", f"--{kind}", "-o", str(outdir)],
-        cwd=REPO_ROOT, capture_output=True, text=True,
-    )
-    if result.returncode != 0:
-        _unavailable(f"{kind} build failed:\n{result.stderr[-2000:]}")
-    found = list(outdir.glob("*.whl" if kind == "wheel" else "*.tar.gz"))
+    if "outdir" not in _BUILT:
+        outdir = tmp_path_factory.mktemp("dist")
+        result = _build_in(outdir)
+        if result.returncode != 0:
+            _unavailable(f"build failed:\n{result.stderr[-2000:]}")
+        _BUILT["outdir"] = outdir
+    found = list(_BUILT["outdir"].glob("*.whl" if kind == "wheel" else "*.tar.gz"))
     assert found, f"the build produced no {kind}"
     return found[0]
 
@@ -230,6 +246,37 @@ class TestWheelHoldsExactlyTheCurrentBuild:
                     if "/nanometa_live/" in n}
         assert "web/dist/index.html" in in_sdist, "the sdist lacks web/dist/index.html"
         assert not (built - in_sdist), f"the sdist lacks {sorted(built - in_sdist)}"
+
+
+class TestLeftoverBuildDirectoryIsIgnored:
+    """A stale build/lib in the checkout must not reach a hand-built wheel."""
+
+    def test_a_stale_file_in_build_lib_is_not_in_the_wheel(self, tmp_path):
+        try:
+            import build  # noqa: F401
+        except ImportError:
+            _unavailable("the 'build' package is required")
+        import shutil
+        build_dir = REPO_ROOT / "build"
+        aside = tmp_path / "build-aside"
+        had_build = build_dir.exists()
+        if had_build:
+            shutil.move(str(build_dir), str(aside))
+        stale_dir = build_dir / "lib" / "nanometa_live" / "web" / "dist" / "assets"
+        try:
+            stale_dir.mkdir(parents=True)
+            (stale_dir / "Stale-AAAAAAAA.js").write_text("x")
+            out = tmp_path / "out"
+            result = _build_in(out)
+            assert result.returncode == 0, result.stderr[-2000:]
+            with zipfile.ZipFile(next(out.glob("*.whl"))) as zf:
+                names = zf.namelist()
+            assert not [n for n in names if "Stale-AAAAAAAA" in n], (
+                "the wheel carries a file that only the leftover build/lib held")
+        finally:
+            shutil.rmtree(build_dir, ignore_errors=True)
+            if had_build:
+                shutil.move(str(aside), str(build_dir))
 
 
 class TestRequiredModeNeverSkips:

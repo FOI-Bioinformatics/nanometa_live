@@ -2653,6 +2653,14 @@ Known limits of Phase 1:
   polling interval is 60 s there). These are measurements on that machine,
   not guarantees.
 
+Building a wheel by hand: `python -m build` with no flag (wheel built from
+the sdist in a temporary directory). `--wheel` from a used checkout reuses the
+git-ignored `build/lib` and can carry an earlier frontend build's hashed files
+(seen three times, 2026-11-26 to 28). Pinned by
+`tests/test_wheel_ships_assets.py::TestLeftoverBuildDirectoryIsIgnored` and the
+exact-set check under `NANOMETA_REQUIRE_FRONTEND=1`; the release workflow keeps
+the flag-less command (`tests/test_ci_workflows.py`).
+
 Known limits of Phase 2 (2026-11-27):
 
 - React covers the shell and the Dashboard's verdict banner, alert panel and
