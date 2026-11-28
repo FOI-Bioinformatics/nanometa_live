@@ -15,6 +15,10 @@ last re-review).
 findings made after that line are in the ledger and are not listed here.
 The last deferred finding (the notes stop at the fix wave) is answered by
 the closing lines of the audit note.
+Added 2026-11-28: a section "Follow-up, 2026-11-28" at the end of this file
+lists the rulings, corrections and deferred findings of the follow-up on
+the branch `feat/react-latency` (ledger lines 297 to 349); nothing in it
+has been reviewed by the project owner either.
 
 The lists can be reproduced from the ledger: rulings are the lines matching
 `grep -E "Ruling( \(|:)"` (some are written "Ruling:" and some "Ruling
@@ -170,3 +174,50 @@ summary line is listed here because it records the closure.
 - Final review, server seat (opus): ready to merge with fixes; no Critical, 1 Important, 7 Minor. The verdict's decisions are unchanged; the hub's locking, quiet tick and retry rules hold; the hub thread cannot die on an exception. Verified by script: the Dash alert panel at base and head differ only by the high card's read support, and the head Dash panel and the hub's panel are byte-identical on a synthetic tree (4 barcodes, a negative control, 36 hits, a spread-thin second-look hit, three validation states), which closes Task 4's cannot-verify item; header status identical over 26 statuses; readiness badge identical over 11 states; OpenAPI against b67c3e3 additions only; /v2 containment and CSP hold. Full report: final-review-server.md.
 - Final: left open by the fix wave: the frontend seat's M12 (the read-support and validation explanations are hover-only; making them keyboard reachable needs a presentation decision and adds about 150 tab stops); the fixture loader's move out of src/test/ (19 importers plus the fence's excluded-directory list); Minor items the seats did not mark must or should.
 - Final: out-of-scope observations kept for the user: while the page reads "lost", a query that has just been refetched is still marked "Not current" (errs toward caution, predates the wave).
+
+## Follow-up, 2026-11-28 (6 decisions, 2 corrections, 7 deferred findings)
+
+Added on 2026-11-28. The lines below are taken from the ledger as written,
+from line 295 to its end (line 349) when this section was written: the
+work done on the local branch `feat/react-latency` after the merge at
+`2549455`, reported in the audit note's section "Follow-up, 2026-11-28
+(branch feat/react-latency)". They were found with the same `grep`
+patterns as above, applied to those lines. The 59 decisions and 55
+deferred findings above are unchanged and keep their numbering. **Nothing
+in this section has been reviewed by the project owner.**
+
+### Decisions (6)
+
+The first line is the closing ruling of Phase 2 (ledger line 297), written
+after line 294 and before the follow-up began; the other five are the
+follow-up's own rulings.
+
+- Finish: Ruling: the plan workspace is kept, not deleted — Gate B is the project owner's decision and several items are owed to machines and people this work could not reach; the ledger is their recovery map, and the reports and reviews are evidence the notes point to — cost: a git-ignored folder stays in the checkout.
+- Follow-up: Ruling: "as recommended" is read as the items the closing report flagged that need no decision from the user: (A) remove the stale build/ trap; (B) cut the hub's change-tick cost at scale, where 92% is per-sample attribution, the cause of the latency miss at 24 and 96 barcodes; (C) lower the hub's active floor from 2 s to 1 s while keeping the 20x cost rule, so the small-scale worst case (1 s stability window plus one floor) falls under 3 s; (D) re-measure and update the Gate B note. Gate B itself, the latency target and sending the catalogue stay the user's. Work on a new local branch feat/react-latency from feat/react-migration-phase1 (2549455); C is its own commit so it can be dropped alone — cost if wrong: work the user did not mean to ask for, on a branch that can be discarded.
+- Follow-up C: Ruling: the reviewer's Minor 1 and 2 (CLAUDE.md does not state the machine's load during the measurement, nor the computed worst case at 24 and 96 samples) are folded into the fix round's documentation, because CLAUDE.md is read as authoritative and both are omissions of fact, not polish — cost if wrong: two sentences.
+- Follow-up C: Ruling: the selector memo goes into fix round 2 although it predates the branch and the re-review is scoped to the fix diff, because the fix message asked for every site of this fault class and the selector's no-output mark is a truthfulness surface (a barcode that produced nothing must be marked in every tab); two one-line Minors in the lines being touched ride along (match the interval's id exactly in fired_by_interval_only; the docstring example and the "ticks at least ACTIVE_TICK_S apart" wording, which ignores wake()) — cost if wrong: one more small fix round.
+- Follow-up C: Ruling: the freshness-band change is reverted in round 3, restoring the signature's behaviour as on dev (the band column effectively constant), and the mis-bucketing is recorded as a known defect (strict xfail plus a CLAUDE.md line) for separate work that measures the rebuild rate in a browser first — why: the change was not asked for, it sits on a latency branch, and its failure mode is a known incident that starved the selected-sample Store and the metric tiles for whole runs; a stale freshness band in a label is the smaller harm — cost if wrong: the selector's "now/recent" label keeps lagging until another change rebuilds it, as it does on dev today.
+- Follow-up C: Ruling: the re-review's Minor on `_od_results_cache` (a module-level cache of parsed data wired into neither reset path) is raised to a round-3 fix, because CLAUDE.md states that rule as an invariant ("every module-level cache must be wired into BOTH clear_all_loader_caches and instrument.reset_caches") and a results-folder switch or run boundary must not serve another run's validation results — cost if wrong: a few lines.
+
+### Corrections to earlier statements (2)
+
+- Scale figures (ledger line 310, as written): CORRECTION to Task 16's scale figures: its "change tick" step re-dated every file (fx.backdate(root)), so every tick re-parsed every sample; 144 ms at 24 and 584 ms at 96 are the cost of ALL samples changing at once, not of one barcode's report arriving. For a one-barcode change the cost before this work was 86.5 ms at 24 and 350.8 ms at 96, so the note's computed worst cases (4.2 s and 12.2 s) describe the all-changed case. The Gate B note must be corrected (follow-up D). REPORT TO USER. Corrected in the audit note on 2026-11-28 in section "Scale" (with the one-sample figures before and after `2c1bc29`) and by dated pointers in "Outcome", the Gate B table and "Latency".
+- The taxid-mapping xfail reason was first written too broadly. In fix round 2 of follow-up C the strict xfail in `tests/test_process_memos_per_tab.py` and its module docstring said that the Watchlist and Preparation tabs of a second tab "show no database status". The second re-review (`followup-c-rereview2.md`, Minor 3) found that the Watchlist pathogens table falls back to the process singleton when the Store is empty and is correct in a second tab; what is affected is the watchlist edit modal's Kraken2 fields and the Preparation tab's database cards. Fix round 3 corrected the reason, and CLAUDE.md states the corrected limit (`followup-c-report.md`, fix round 3, "Other items").
+
+### Deferred findings (7)
+
+Two items inside these lines were addressed afterwards: the missing test
+of the initial call of `interval_tick_debounced` (line 334) was added in
+fix round 2, and the callback-level no-rewrite test with an empty freshness
+map only (line 341) was joined in fix round 3 by
+`test_ages_advancing_across_a_band_boundary_rewrite_nothing`, which uses a
+non-empty one (`followup-c-report.md`, `followup-c-rereview3.md`). The
+lines keep the ledger's wording.
+
+- Follow-up A: minor (deferred): the new test moves a pre-existing build/ aside with shutil.move into a pytest temp path (possibly another filesystem) and removes its own build/ before restoring, so an interrupted run can lose the original build/ (a regenerable artefact); a same-filesystem rename would be safer. Concurrent builds under pytest-xdist share the source tree's egg-info (the risk predates this change). docs/developer-guide.md does not say dist/ is not cleaned by the recipe.
+- Follow-up B: minor (deferred): the cache's cap comes from the calling build, so two results directories of unequal size evict each other's entries (performance only); the CLAUDE.md bullet's "about 0.05 ms more per sample" understates the measured 0.12 to 0.16 ms; cached rows are about 0.92 MB per 3,100-taxon sample (about 88 MB at 96 samples), outside the frame byte budget and not stated anywhere; once canonical JSON is current after a session ends every sample derives on every build; no concurrency test is committed (the reviewer's probe could serve). REPORT TO USER: the memory figure.
+- Follow-up C: minor (deferred): the report's "about 2.4 s at the 67 ms tick" borrows a figure from another tree and gives its reason the wrong way round (not in CLAUDE.md); no e2e bound would catch a return to a 2 s floor (only test_the_floor_is_one_second guards it); the hub_cadence.py share fix sits in the code commit, so reverting the floor reverts it too (harmless); the share script is outside the repository (/tmp/nm-fu-c/shares.py).
+- Follow-up C: minor (deferred): the fence against bare should_skip_update calls misses aliased imports, CallbackThrottler and memos of other shapes; the tests' clock fixture patches time.time for the whole process; no test covers the initial-call path of interval_tick_debounced; with two tabs on different results directories whose interval phases fall within 2 s, the later tab's interval backstop is debounced on every tick (its own changes still render; predates the fix, narrowed by it); unused debounce imports remain in nine modules.
+- Follow-up C: minor (deferred): the callback-level no-rewrite test uses empty freshness only; interval_tick_is_redundant still classifies triggers by substring (debounce.py:416) while fired_by_interval_only uses the exact id; the on-demand results Store has no Input consumer (State only), so the round-2 defect there was an empty merge base, not a screen.
+- Follow-up C: minor (deferred; found by the implementer's package-wide run of the fence's pattern): three caches outside the fence's watched list are not in both reset paths: dashboard_helpers._unmeasured (in neither), dashboard_helpers._pathogen_check_memo and pathogen_database._dangerous_check_memo (perf reset only); all content-keyed; predate this branch. A same-size in-place rewrite of an on-demand result within one mtime tick is still not seen by the cache key.
+- Follow-up C: minor (deferred): the on-demand cache evicts first-in-first-out, not least recently used (one re-parse after 8 newer directories); if every on-demand result file is malformed, only the first tab toasts the skipped files (predates the fix).

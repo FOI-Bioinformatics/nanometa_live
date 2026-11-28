@@ -24,7 +24,9 @@ than 3.0 s (3.01, 3.12, 3.33 and 3.46 s). At 24 and 96 generated samples with
 129 watched organisms above threshold, the hub's tick after a change costs
 enough that it spaces its next tick at about 2.9 s and 10 s respectively,
 so the 3 s target cannot hold at that scale; this is computed from tick
-costs, not measured in a browser. The first-load request budget of 6 was
+costs, not measured in a browser. (Corrected 2026-11-28: those tick costs
+are the cost of every sample changing at once, not of one barcode's report
+arriving; see the correction in section "Scale".) The first-load request budget of 6 was
 not met as written; it was restated during Task 13 for the requests made
 before the banner shows, and the whole first load is not bounded. The
 operator review has not taken place, and the estimates are re-based only in
@@ -38,6 +40,11 @@ Gate B verdict changed with it.
 While porting the alert panel, a false statement in the current Dash
 interface was found and corrected (section "A correction to the current
 interface").
+
+Added 2026-11-28: follow-up work on the local branch `feat/react-latency`
+lowered the hub's active tick floor, cached the per-sample attribution and
+re-measured the latency; it is reported in section "Follow-up, 2026-11-28
+(branch feat/react-latency)". Gate B is still undecided.
 
 ## What was built
 
@@ -93,13 +100,13 @@ kept.
 
 | Criterion | Target | Measured | Source | Verdict |
 |---|---|---|---|---|
-| Latency, report on disk to screen | 3 s or less, localhost (programme) | Browser tests: fast phase 1.886 to 1.935 s, slow phase 2.323 to 2.361 s, computed worst phase about 3.03 s. Live run, 20 arrivals: 1.35 / 2.05 / 3.46 s (min / median / max), 4 of 20 above 3.0 s | Task 13 report; Task 16 step 2 | not met |
+| Latency, report on disk to screen | 3 s or less, localhost (programme) | Browser tests: fast phase 1.886 to 1.935 s, slow phase 2.323 to 2.361 s, computed worst phase about 3.03 s. Live run, 20 arrivals: 1.35 / 2.05 / 3.46 s (min / median / max), 4 of 20 above 3.0 s<br>2026-11-28, after the follow-up (1 s floor): browser tests, ten runs each, 0.881 to 2.022 s over the three cases; live run, 37 arrivals: 0.82 / 1.52 / 2.23 s, none above 3.0 s; computed worst case about 2.05 s on a small tree, about 3.0 s at 24 samples, about 8.3 s at 96 | Task 13 report; Task 16 step 2<br>2026-11-28: section "Follow-up, 2026-11-28" | not met (2026-11-27)<br>2026-11-28: met for small runs on this machine in one live run and the browser tests; marginal at 24 samples (computed); not met at 96 samples (computed) |
 | Bundle size | initial JS at most 250 kB gzip, CSS at most 60 kB gzip (working budget set by this plan) | 166.2 kB and 39.2 kB on `326d9bc`; 166.3 kB and 39.2 kB on `5a95035` | `npm run size` | met |
 | 96-barcode drill: payload | `GET /alerts` at most 64 kB, `GET /samples` at most 16 kB at 96 barcodes with 129 hits | 32,651 B and 10,967 B (real tree, real watchlist, no validation summaries); `/alerts` 41,234 B with a validation summary on every card (inputs installed through seams); 15,780 B for the 96-sample fixture with marks and longer names | Task 13 report; `tests/test_api_alerts.py::test_alerts_payload_budget` (fix wave); Task 6 report | met on generated trees of 129 or 300 taxa per report; not shown at about 3,100 taxa |
 | 96-barcode drill: DOM | at most 3,000 elements on the Dashboard | 1,929 | `tests/e2e/test_v2_scale.py::test_dashboard_dom_budget_at_scale`, Task 13 report | met on generated trees of 129 or 300 taxa per report; not shown at about 3,100 taxa |
 | 96-barcode drill: first-load requests | at most 6 API requests for a first load (plan); restated in Task 13 for the requests before the banner shows: at most 2 reads per route, at most 6 routes, no per-card request | Ten natural loads (Task 13, before the restatement): 5 to 10 requests before the banner, 7 to 11 in the whole first load (10 or 11 in nine of them, so one route was read three times in some loads). Ten runs of the restated test: 5 requests before the banner in nine, 10 in one; at most 2 per route, 5 routes, 0 per-card | `test_first_load_requests_at_scale`, Task 13 report | not met as first written; met for the pre-banner phase as restated; the whole load is not bounded |
 | 96-barcode drill: local interaction | under 100 ms for sample, level or filter changes on loaded data (programme) | 8.9 to 10.3 ms from option click to new URL | `test_sample_select_stays_responsive_at_96`, Task 13 report | met for a sample selection updating the URL; no page in this phase re-renders loaded data on selection, so the target is not exercised |
-| 96-barcode drill: hub cost | no numeric target; the 3 s latency target applies at this scale | Hub tick after a change, 129 hits: 144 ms median at 24 samples, 584 ms at 96 (real-time tree); next tick spaced at about 2.9 s and 10 s | this note, "Scale" | not met for latency at 24 and 96 samples (computed, not measured in a browser) |
+| 96-barcode drill: hub cost | no numeric target; the 3 s latency target applies at this scale | Hub tick after a change, 129 hits: 144 ms median at 24 samples, 584 ms at 96 (real-time tree); next tick spaced at about 2.9 s and 10 s<br>Corrected 2026-11-28: these are the cost of every sample changing at once; for one sample changed, see the correction in "Scale" | this note, "Scale" | not met for latency at 24 and 96 samples (computed, not measured in a browser) |
 | Every verdict state renders from fixtures | every verdict state, failure clause and tone rendered from Python's data, no decision in components | 10 verdict states in 17 verdict fixtures (41 fixtures in all); catalogue of 95 entries rendered in both themes | `tests/test_api_fixtures.py::test_every_verdict_state_has_a_fixture`, `tests/test_api_fixtures.py::test_committed_fixtures_equal_what_python_builds_now`; fence `tests/test_frontend_contract.py::test_no_state_literal_in_component_code`; `frontend/src/catalogue/catalogue.test.tsx` "has a banner and a strip entry for every verdict fixture" and "shows each verdict fixture verbatim in its banner entry"; capture of 192 images | met |
 | Operator review | the look reviewed by an operator from the Barcelona exercise team | package prepared, not sent | section "Operator review package" | not shown |
 | Estimates re-based | estimates re-based on this phase | re-based in tasks and review rounds per unit of surface only; not in person-weeks | section "Re-based estimate" | not shown |
@@ -180,7 +187,9 @@ and the screen changes about 30 ms after that, about 3.03 s in all. What
 would change the figure are the two intervals (the 1 s window and the 2 s
 tick, and with it the factor of 20 on the tick's cost). This note does not
 recommend changing either; whether to keep the 3 s target as stated is the
-project owner's decision.
+project owner's decision. (Added 2026-11-28: the follow-up lowered the 2 s
+floor to 1 s and kept the factor of 20 and the 1 s window; see section
+"Follow-up, 2026-11-28".)
 
 Browser tests (Task 13; headless Chromium, the real server in-process with a
 mock backend reporting a running pipeline):
@@ -213,6 +222,12 @@ there is the window, the skipping tick, the spacing, the reading tick and the
 refetch: about 1 + 0.14 + 2.9 + 0.14 + 0.03 = 4.2 s at 24 samples and about
 1 + 0.58 + 10 + 0.58 + 0.03 = 12.2 s at 96 (computed from the median change
 tick, not measured in a browser).
+
+Correction, 2026-11-28: the change ticks this paragraph uses (144 ms at 24
+samples, 584 ms at 96) re-read every sample, so the worst cases of about
+4.2 s and 12.2 s describe the case in which every sample changes at once,
+not one barcode's report arriving (see the correction in section "Scale").
+The worst cases after the follow-up are in section "Follow-up, 2026-11-28".
 
 ## Live real-time run
 
@@ -260,7 +275,9 @@ watchlist (threat levels cycling critical, high, moderate; alert threshold
 10; each entry names a report taxid as `db_taxid`) and times, per change
 tick, the whole tick and, inside it, `server_verdict` and
 `gather_alert_panel`. A change tick rewrites one sample's newest report and
-back-dates the tree past the stability window. Each configuration was run in
+back-dates the tree past the stability window. [Superseded in part
+2026-11-28: the back-dating gives every file a new modification time; see
+the correction below the table.] Each configuration was run in
 three separate processes of five change ticks and five quiet ticks; the
 figures are minimum / median / maximum over the fifteen change ticks (and
 over fifteen quiet ticks and fifteen `/alerts` bodies).
@@ -287,6 +304,40 @@ error; without it the verdict was NOT SCREENED. No quiet tick built a panel.
 | Real-time, no watchlist | 24 | 4,345 | 86.6 / 89.0 / 90.5 | 69.9 / 71.9 / 73.2 | not built | 16.2 / 16.6 / 17.0 | 2.0 s |
 | Real-time, no watchlist | 96 | 17,377 | 336.0 / 341.9 / 357.3 | 268.1 / 274.5 / 284.5 | not built | 64.8 / 65.9 / 73.7 | 6.82 to 6.93 s |
 
+**Correction, 2026-11-28 (found in follow-up B; `followup-b-report.md`,
+and the ledger line "Follow-up B: CORRECTION").** The change step of this
+measurement was `touch_sample` followed by `fx.backdate(root)`, and
+`backdate` sets every file of the tree to a new modification time. Every
+"change tick" in the table above therefore moved every sample's
+fingerprint and parsed every report again. The figures of 144 ms (144.2 ms
+median, 24 samples) and 584 ms (583.5 ms median, 96 samples) on the
+real-time tree, the per-run medians in the next paragraph, the "next tick"
+column and the worst cases computed from them in section "Latency" (about
+4.2 s and 12.2 s) are the cost of all samples changing at once. They are
+not the cost of one barcode's report arriving, which is the usual event in
+a real-time run. The method is stated once for every row, so the other rows
+were measured with the same step. Follow-up B measured both steps on this
+machine on 2026-11-28 (real-time tree of 60 batches and 300 taxa per
+report, 129-entry watchlist, ACTION REQUIRED with 129 panel hits, three
+processes of five change ticks, median of the 15; the load average was not
+recorded, and the report states that nothing else heavy was running), on
+`f0e1d36` (before its change) and `2c1bc29` (after it):
+
+| Change step | Samples | Hub tick on `f0e1d36` (ms) | Hub tick on `2c1bc29` (ms) | Next tick, `f0e1d36` -> `2c1bc29` (2 s floor) |
+|---|---|---|---|---|
+| one sample changed | 24 | 82.8 / 86.5 / 93.5 | 61.0 / 67.2 / 70.3 | 2.0 s -> 2.0 s |
+| one sample changed | 96 | 343.5 / 350.8 / 410.0 | 254.3 / 263.4 / 296.6 | 7.02 s -> 5.27 s |
+| all files moved (this section's step) | 24 | 132.2 / 133.7 / 136.5 | 134.6 / 136.6 / 139.5 | 2.67 s -> 2.73 s |
+| all files moved (this section's step) | 96 | 535.3 / 543.0 / 611.7 | 548.0 / 558.6 / 596.6 | 10.0 s -> 10.0 s |
+
+Figures are min / median / max. The same step on the same machine gave
+144.2 and 583.5 ms here (2026-11-27, `d9732db`) and 133.7 and 543.0 ms in
+follow-up B (2026-11-28, `f0e1d36`); follow-up B's is the later
+measurement. Before the follow-up, one barcode's report arriving therefore
+cost 86.5 ms at 24 samples and 350.8 ms at 96, and the hub spaced its next
+tick at 2.0 s and 7.02 s. The figures after the follow-up are in section
+"Follow-up, 2026-11-28".
+
 The per-run medians of the change tick were 142.7, 144.3 and 144.1 ms at 24
 samples and 591.3, 577.4 and 584.5 ms at 96 (real-time tree). The `/alerts`
 body built from the hub's snapshot (model and JSON) took 0.26 to 0.44 ms in
@@ -306,10 +357,12 @@ profiler) is the per-sample attribution, `_load_per_sample_organisms`, most
 of it `_species_df_to_organisms` (141 ms). That code predates this branch;
 the Dash banner and the Dash panel use it too.
 Task 4 measured the change tick at 140.2 ms (24) and 563.4 ms (96) with 30
-hits on the same fixture; with 129 hits it is 144.2 ms and 583.5 ms. The
+hits on the same fixture; with 129 hits it is 144.2 ms and 583.5 ms
+[all samples changing at once; see the correction of 2026-11-28 above]. The
 "next tick" column is `StateHub.next_interval` applied to the median change
 tick; during a run in which every tick sees a change, that is the spacing of
-the ticks.
+the ticks. [Superseded in part 2026-11-28: that spacing holds for a run in
+which every sample changes on every tick; see the correction above.]
 
 DOM, payload and request numbers at 96 barcodes and 129 hits, from Task 13's
 report (not re-measured): 1,929 DOM elements on the Dashboard; `/alerts`
@@ -678,7 +731,11 @@ Recorded in CLAUDE.md or the ledger; none is a Gate B criterion.
   assets (and stale Python modules) unless `build/` is deleted first or the
   wheel is built from the sdist; CI builds from a clean checkout and is not
   affected. The test's own wheel build has the same dependence on a leftover
-  `build/`.
+  `build/`. Resolved 2026-11-28 by `f0e1d36` (follow-up A): the documented
+  recipe (`docs/developer-guide.md`, CLAUDE.md) and the test's wheel build
+  use `python -m build` with no flag, which builds the wheel from the sdist
+  in a temporary directory, so `build/lib` is never read; see section
+  "Follow-up, 2026-11-28".
 - Parked with rulings in the final review: the header details line has no
   stale mark of its own when only the run-status refetch fails (M4); with
   two tabs, a tab that boots without a configuration can show "Not
@@ -741,6 +798,346 @@ re-review (N3, N4); and the out-of-scope observation that while the page
 reads "lost", a query just refetched is still marked "Not current" (errs
 toward caution, predates the wave).
 
+## Follow-up, 2026-11-28 (branch feat/react-latency)
+
+Added on 2026-11-28. This section reports work done after the rest of this
+note was written; the sections above keep their text of 2026-11-27, with
+dated corrections and pointers where they repeat a figure that changed.
+
+At 01:14 on 2026-11-28 the project owner answered "continue as
+recommended". The controller read that as the items of the closing report
+that need no decision from the owner: (A) remove the stale `build/` trap;
+(B) reduce the hub's change-tick cost at scale; (C) lower the hub's active
+tick floor from 2 s to 1 s, keeping the factor of 20; (D) re-measure and
+update this note. Gate B, the latency target and sending the catalogue stay
+the owner's (ruling in the companion file). The work was done on a new
+local branch, `feat/react-latency`, from `2549455`
+(`feat/react-migration-phase1`), which holds this note's last code state
+`c97c42d`. Before this section was written the branch held 12 commits
+(`git log --oneline 2549455..a6886ce`). It has not been pushed, so no CI
+run exists for it. Each item was implemented by one agent and reviewed by
+another; C needed three fix rounds. Sources: the ledger's lines beginning
+"Follow-up" and the reports and reviews `followup-a-report.md`,
+`followup-b-report.md`, `followup-b-review.md`, `followup-c-report.md`,
+`followup-c-review.md`, `followup-c-rereview.md`, `followup-c-rereview2.md`
+and `followup-c-rereview3.md`, all in the plan workspace
+`.superpowers/sdd/2026-11-27-react-migration-phase2-shell-and-dashboard/`
+(git-ignored), and the live run's evidence in
+`~/nanometa-latency-run-2026-11-28/`.
+
+### What was done
+
+**A, packaging (`f0e1d36`).** The wheel is built from the sdist
+(`python -m build` with no flag, which builds it in a temporary directory),
+so a leftover `build/lib` is never read. The recipe is written in
+`docs/developer-guide.md` ("Building a wheel by hand") and CLAUDE.md; the
+release workflow already used it and is now pinned by
+`tests/test_ci_workflows.py::test_release_builds_the_wheel_from_the_sdist`.
+The new test `tests/test_wheel_ships_assets.py::TestLeftoverBuildDirectoryIsIgnored`
+failed with the old `--wheel` recipe and a planted stale `build/lib` (the
+wheel held `nanometa_live/web/dist/assets/Stale-AAAAAAAA.js`) and passes
+with the flag-less build. Full suite 5902 passed, 142 skipped. The review
+found no Critical or Important finding.
+
+**B, per-sample attribution (`2c1bc29`).** Each sample's organism rows are
+cached on the frame that the loader's own mtime cache holds for that sample
+(new read-only accessor `cached_kraken_frame` in `classification_loaders.py`;
+the cache in `app/utils/organisms_memo.py`). Rows are reused only when the
+frame the loader answers with on the current call is the object the rows
+were registered against; a changed, transient or canonical answer is
+derived again. Seven new tests in `tests/test_sample_organisms_cache.py`,
+each failing on `f0e1d36` by its own assertion; full suite 5909 passed, 142
+skipped. The review found no Critical or Important finding; its probe with
+one writer and eight readers made 986 consistency checks and found 0
+inconsistent, and it measured the equality check at 0.07 ms per
+3,100-taxon sample against 5 to 12 ms for a derivation. While measuring, B
+found that the "change tick" of section "Scale" was the all-changed case
+(correction in that section).
+
+**C, hub floor (`0e0f6d4`, documentation `981b811`).** `ACTIVE_TICK_S` was
+lowered from 2.0 to 1.0 s; the factor of 20 and the 10 s ceiling are
+unchanged. `scripts/perf/hub_cadence.py` divided its share column by the
+floor and now divides by `StateHub.next_interval` (in the code commit).
+Full suite 5910 passed, 142 skipped; browser tests 20 of 20, twice.
+
+The lower floor exposed faults in the Dash interface, and three fix rounds
+followed:
+
+- Fix round 1 (`615048a`, documentation `cbb3f9e`). The alert panel and the
+  Sample Quality card skipped a refresh within 2 s of the last through a
+  process-wide timer (`should_skip_update`, `app/utils/debounce.py`). At the
+  1 s floor every fresh report moves a tab's fingerprint twice, 1.010 to
+  1.015 s apart (settling, then settled; 4 of 4 writes measured in-process),
+  so the second of the two changes was dropped every time: the alert panel
+  waited for the next interval tick (up to 10 s during a run) and the
+  quality card for the next change. At the 2 s floor a second change came
+  for 1 of 4 writes, 2.016 s after the first, and passed. This drop is a
+  consequence of the floor change. Found in the same round and older than
+  the follow-up (the ledger: "PRE-EXISTING"): with two Dash tabs the same
+  change was dropped for the second tab (the alert panel stale until the
+  render memo's 120 s, the quality card with no backstop), as was a second
+  watchlist toggle within 2 s; and the sample list
+  (`update_available_samples`) could go stale for a second tab when the
+  interval tick was listed first among the triggers. Fix: a process-wide
+  time debounce applies only to an invocation fired by the interval tick
+  alone (`interval_tick_debounced`); every other invocation renders; the
+  sample list uses `interval_tick_is_redundant`; the quality card has no
+  debounce. New `tests/test_debounce_keeps_tab_news.py`: 8 failed and 3
+  passed on `981b811`, 11 passed after. Full suite 5921 passed, 142 skipped.
+- Fix round 2 (`dc7cd35`, `6f9f051`, documentation `3ef1a3f`). Three Dash
+  callbacks held what was last shown in the process rather than in the
+  tab; all three are older than the follow-up. The sample selector's
+  signature (`_last_selector_signature`, from `47a4291`): a second tab kept
+  its old options, no-output marks and batch badges until the signature
+  changed again, and after the last change of a run for good. The
+  on-demand validation results (`main_tab._od_results_fp`): a second tab's
+  Store stayed empty; that Store has no Input consumer, so the defect was an
+  empty merge base for the next on-demand run, not a screen (second
+  re-review). The analysis-error toast (`progress._last_analyze_error`):
+  shown in the first tab only. Each now compares with the tab's own Store
+  (`sample-selector-signature`, the tab's on-demand results Store,
+  `analyze-error-toasted`). `6f9f051` makes only the id `update-interval`
+  count as the interval tick. A fourth such value,
+  `startup._taxid_mapping_db_path`, was left as a strict xfail (see "What
+  remains open"). Full suite 5932 passed, 142 skipped, 1 xfailed.
+- Fix round 3 (`fd03991`, `3edf450`, documentation `a6886ce`). Round 2 had
+  also found that the selector's signature buckets the freshness map's
+  timestamps as if they were ages, so its freshness column read "stale" for
+  every sample with data and a change of band never rebuilt the options,
+  and had changed it to use ages. The second re-review simulated that change
+  with the real bucket function: the options would be rebuilt on 100% of
+  10 s ticks at 24 barcodes with one file every 90 to 180 s per barcode, on
+  85% at one file every 400 s, and on about 100% at 96 barcodes. That is the
+  "rewritten on every poll" condition of the incident of 2026-08-19, which
+  starved the selected-sample Store and the metric tiles for whole runs.
+  The effect in a browser was not measured. The change was reverted
+  (`fd03991`): the signature's freshness column is as at `cbb3f9e`
+  (effectively constant) and the per-tab Store is kept, because the change
+  was not asked for, sits on a latency branch, and its failure mode is a
+  known incident, while a lagging band in a label is the smaller harm. The
+  mis-bucketing is recorded as a known defect (strict xfail
+  `test_a_freshness_band_change_rebuilds_the_options` and a CLAUDE.md line),
+  and `test_ages_advancing_across_a_band_boundary_rewrite_nothing` pins that
+  ages crossing a band boundary rewrite nothing. `3edf450` moved round 2's
+  on-demand results cache to `app/utils/on_demand_results.py`, wired it into
+  both reset paths as CLAUDE.md's cache rule requires, bounded it to 8
+  directories and keyed it per folder on name, `st_mtime_ns`, size and inode
+  of each result file. Two faults in that cache were found and fixed with
+  failing tests: a rewrite within one mtime tick was served from the cache
+  (the key at `3ef1a3f` was name and mtime only), and a NaN in a result
+  made every tick rewrite the Store (Dash serialises NaN as null). The
+  cache-inventory fence now watches `main_tab.py` and the new module. Full
+  suite 5935 passed, 142 skipped, 2 xfailed; browser tests 20 passed. The
+  third re-review approved the round.
+
+### Measurements
+
+All on the machine of section "Conditions" (MacBook, Apple M3 Pro, 11 CPUs,
+18 GB, macOS 26.2), 2026-11-28. None is a guarantee.
+
+Hub tick after one sample changed, before and after B (follow-up B report;
+real-time tree of 60 batches and 300 taxa per report, 129-entry watchlist,
+ACTION REQUIRED with 129 panel hits; three processes of five change ticks,
+min / median / max over the 15; load average not recorded, the report
+states that nothing else heavy was running; next tick by the 2 s floor then
+in force):
+
+| Samples | Hub tick on `f0e1d36` (ms) | Hub tick on `2c1bc29` (ms) | of which verdict, `f0e1d36` -> `2c1bc29` (ms, median) | Next tick, `f0e1d36` -> `2c1bc29` |
+|---|---|---|---|---|
+| 24 | 82.8 / 86.5 / 93.5 | 61.0 / 67.2 / 70.3 | 67.8 -> 49.0 | 2.0 s -> 2.0 s |
+| 96 | 343.5 / 350.8 / 410.0 | 254.3 / 263.4 / 296.6 | 281.0 -> 193.3 | 7.02 s -> 5.27 s |
+
+CPU shares at the 2 s and 1 s floors (follow-up C report, section 1;
+scratch script `/tmp/nm-fu-c/shares.py` on `hub_cadence.measure` and
+`scaling_bench.measure`, real-time tree of 60 batches and 300 taxa per
+report, hub without a watchlist; quiet tick median of 15, change tick and
+one tab's refresh (incremental scenario, figures built) median of 5 per
+process; three processes, 09:30 to 09:31, 1-minute load average 3.74, 4.38
+and 3.88 before each; median over the processes; interval
+`min(10, max(floor, 20 x cost))`; a share is a cost divided by its interval;
+the "changing" columns are for a run whose results change on every tick):
+
+| Samples | Change tick (ms) | One tab's refresh (ms) | Floor | Change interval (s) | Hub share, changing (%) | Per-tab share, changing (%) | Hub share, quiet (%) |
+|---|---|---|---|---|---|---|---|
+| 2 | 10.8 | 39 | 2 s | 2.00 | 0.5 | 2.0 | 0.1 |
+| 2 | 10.8 | 39 | 1 s | 1.00 | 1.1 | 3.9 | 0.1 |
+| 24 | 93.6 | 162 | 2 s | 2.00 | 4.7 | 8.1 | 0.8 |
+| 24 | 93.6 | 162 | 1 s | 1.87 | 5.0 | 8.7 (max 9.2) | 1.7 |
+| 96 | 346 | 592 | 2 s | 6.92 | 5.0 | 8.5 | 3.3 |
+| 96 | 346 | 592 | 1 s | 6.92 | 5.0 | 8.5 | 5.0 |
+
+The hub's own share stays at or below 5.0%, the 1/20 the factor of 20 was
+written to keep. No per-tab bound is written anywhere (follow-up C review);
+8.7% at 24 samples is what the factor of 20 gives, against 9.0% at 96
+samples by the figures of 2026-11-27. At 96 samples a quiet tick costs 66 to
+67 ms, so the factor already spaces quiet ticks to 1.31 to 1.34 s there.
+With the floor at 1 s a fresh report reaches each Dash tab as two refreshes
+(settling, settled); the table counts one refresh per hub change.
+
+Browser tests under the 1 s floor (follow-up C report, section 3; the three
+latency tests of Task 13, ten processes, about 09:48; 1-minute load average
+at the start of the runs 6.09, 5.37, 5.22, 5.20, 4.94, 7.17, 6.38, 7.77, 9.47
+and 12.74, another project's minimap2 jobs running), beside the 2 s floor of
+2026-11-27 (section "Latency"):
+
+| Case | 1 s floor, min / median / max (s) | 2 s floor, 2026-11-27 (s) |
+|---|---|---|
+| Report already settled | 0.881 / 0.921 / 0.945 | 1.911 to 1.935 |
+| Fresh report | 1.837 / 1.939 / 2.022 | 1.886 / 1.895 / 1.906 |
+| Fresh report written 0.3 s before a tick | 1.325 / 1.333 / 1.380 | 2.323 / 2.337 / 2.361 |
+
+All 30 passed. A first loop at 09:37, at a 1-minute load of 9.1 to 14.7,
+gave 0.840 / 0.911 / 0.921, 1.785 / 1.917 / 2.130 and 1.317 / 1.327 /
+1.374 s and is kept as a loaded-machine reference. One run of the browser
+suite after each fix round gave 0.936 / 1.949 / 1.367 s (round 1, load
+9.44), 0.938 / 1.947 / 1.355 s (round 2, load 7.02) and 0.942 / 1.960 /
+1.356 s (round 3, load 6.03) for the settled, fresh and 0.3 s cases.
+
+Live real-time run (controller, ledger "Follow-up D step 1" and
+`~/nanometa-latency-run-2026-11-28/latency.txt`), beside the run of
+2026-11-27 (section "Live real-time run"):
+
+| Reading | 2026-11-27 | 2026-11-28 |
+|---|---|---|
+| Time; head | 23:09 to 23:13; `326d9bc` (2 s floor) | 09:55 to 09:59; `981b811` (attribution cache, 1 s floor) |
+| Load average | not recorded | 4.55 (1 min), 8.80 (5 min), 8.78 (15 min) at Start; 4.4 at the end; another project's job running |
+| Input | nanorunner, one file every 5 s, folder `P2Gate` | nanorunner, one file every 5 s, folder `P2Latency` |
+| Files processed; barcodes | 30; `barcode05` only | 43; `barcode05` fully, `barcode06` partly; 0 failed tasks |
+| Report on disk to React alert panel, arrivals | 20 | 37 |
+| Min / median / max (s) | 1.35 / 2.05 / 3.46 | 0.82 / 1.52 / 2.23 |
+| Arrivals above 3.0 s | 4 (3.01, 3.12, 3.33, 3.46) | 0 (none above 2.5 s) |
+| First 20 arrivals, min / median / max (s) | as above | 1.27 / 1.54 / 2.23 |
+| Start to SCREENING IN PROGRESS: React / API / Dash banner (s) | 0.06 / 0.2 / 3.38 | 0.07 / 0.2 / 3.5 |
+| First cumulative report after Start (s) | 28.9 | 28.5 |
+| ACTION REQUIRED: API / React / Dash banner (s after Start) | 30.2 / 30.37 / 33.2 | 29.8 / 30.05 / 29.98 |
+| At the end | 3 open pipes, 25 threads | 3 open pipes, 23 threads; no traceback or `CancelledError` |
+| Ctrl-C with both tabs attached to process end (s) | 3.0 | 2.15; run recorded `stopped` / `operator`; no lock file, no Nextflow process |
+
+Both runs had one Dash tab and one `/v2` tab, the Bioshield database, the
+`nanometa-spike` environment and Chromium through the Playwright plugin;
+both had one holder of the `nanometa-sse` lock and one pending, and no
+connection notice. On 2026-11-28 the measure took, for each change of the
+React page, the first cumulative report written since the previous change
+(`latency.py`); the measure from the last report written before the change
+gave the same count, minimum, median and maximum (37 arrivals,
+0.82 / 1.52 / 2.23 s). The ledger's caveat: "The 0.82 s arrival is below
+the 1 s stability window; it falls where barcode06's first files arrived (33
+files of barcode05, then barcode06), so that page change probably followed
+another report of the two-barcode tree and not the cumulative report it is
+paired with. Not investigated."
+
+The run's head, `981b811`, is before the Dash fixes of the three fix
+rounds. Those commits changed files under `nanometa_live/app/` (Dash
+callbacks and utilities), one reset path in `core/utils/loader_utils.py`
+(it now also clears the on-demand results cache) and
+`scripts/perf/instrument.py`, and nothing under `nanometa_live/api/`,
+`nanometa_live/viewmodels/` or `frontend/` (`git diff --stat
+981b811..a6886ce`). The React figures were not re-measured after them. They
+are expected not to change, because the React page reads the API, which
+those commits did not touch; this is an expectation, not a result. The Dash
+banner's figures in this run are from before those fixes.
+
+### The latency criterion after the follow-up
+
+Against the target of 3 s or less from a report on disk to the screen
+changing:
+
+- Small runs: met on this machine, in one live run (37 arrivals, maximum
+  2.23 s) and in the browser tests (maximum 2.022 s over the 30 timings of ten
+  runs). Computed
+  worst case about 2.05 s: 2 x (1 s + 11 ms work) + 30 ms for the event,
+  refetch and render (follow-up C report).
+- 24 samples: computed about 3.0 s (1 s window + 1.87 s interval + 94 ms
+  tick + 30 ms; follow-up C report and review): marginal, at the target
+  with no margin. Not shown by a run.
+- 96 samples: computed about 8.3 s (1 s window + 6.92 s interval + 0.35 s
+  tick; follow-up C review): not met. That figure uses follow-up C's change
+  tick of 346 ms on a tree without a watchlist; with follow-up B's tick of
+  263.4 ms after one sample changed and 129 watched hits, the hub's next
+  tick is 5.27 s (follow-up B report), still above 3 s on its own. What
+  remains of the 96-sample tick is loader filesystem work (cProfile of one
+  tick after one sample changed, 413 ms under the profiler, follow-up B
+  report): per-sample fingerprints in a new epoch 180 ms (99 calls of
+  `_get_path_fingerprint`, 54,147 `os.stat` calls in the tick taking
+  131 ms), the freshness walk (`check_data_freshness`) 93 ms, and aggregate
+  report discovery (`_discover_all_sample_reports`) 66 ms; row derivation no
+  longer appears. Follow-up B's brief kept the loader caches out of scope.
+
+Nothing at 24 or 96 samples was measured in a live run or in a browser;
+those two lines are computed from hub tick costs on generated trees.
+
+### What remains open after the follow-up
+
+The ledger's deferred findings of the follow-up, grouped (each is listed in
+the companion file):
+
+- Packaging test (A): the new test moves a pre-existing `build/` aside with
+  `shutil.move` into a pytest temporary path, possibly on another
+  filesystem, so an interrupted run can lose the original `build/` (a
+  regenerable artefact); concurrent builds under pytest-xdist share the
+  source tree's egg-info (predates A); `docs/developer-guide.md` does not
+  say that the recipe does not clean `dist/`.
+- Attribution cache (B): its cap comes from the calling build, so two
+  results directories of unequal size evict each other's entries
+  (performance only); the CLAUDE.md bullet's "about 0.05 ms more per sample"
+  understates the measured 0.12 to 0.16 ms; cached rows are about 0.92 MB
+  per 3,100-taxon sample, about 88 MB at 96 samples, outside the frame byte
+  budget and stated nowhere else; once canonical JSON is current after a
+  session ends, every sample is derived on every build; no concurrency test
+  is committed.
+- Hub and debounce (C): the C report's "about 2.4 s at the 67 ms tick" was
+  wrong and is corrected in the report (not in CLAUDE.md); no browser-test
+  bound would catch a return to a 2 s floor (only
+  `tests/test_state_hub.py::TestTickIntervalFollowsCost::test_the_floor_is_one_second`
+  guards it); the `hub_cadence.py` share fix sits in the code commit, so
+  reverting the floor reverts it too; the share script is outside the
+  repository; the fence against bare `should_skip_update` calls misses
+  aliased imports, `CallbackThrottler` and memos of other shapes; the tests'
+  clock fixture patches `time.time` for the whole process; with two tabs on
+  different results directories whose interval phases fall within 2 s, the
+  later tab's interval backstop is debounced on every tick (its own changes
+  still render; predates the fix, narrowed by it); unused debounce imports
+  remain in nine modules; `interval_tick_is_redundant` classifies triggers
+  by substring while `fired_by_interval_only` uses the exact id. Two
+  deferred items were later addressed in the fix rounds: a test of the
+  initial call of `interval_tick_debounced` (round 2) and a callback-level
+  no-rewrite test with a non-empty freshness map (round 3).
+- The selector's freshness labels: a label's band ("now", "recent") lags
+  until another change rebuilds the options, as on `dev`; strict xfail
+  `test_a_freshness_band_change_rebuilds_the_options`. Changing it needs a
+  browser measurement of the rebuild rate at 24 and 96 barcodes.
+- A second tab's taxid-mapping Stores (`startup._taxid_mapping_db_path`;
+  strict xfail in `tests/test_process_memos_per_tab.py`): they are filled in
+  the first tab only, so in other tabs the watchlist edit modal's Kraken2
+  fields and the Preparation tab's database cards are empty, and Scan
+  Database in another tab has the same gap. Detection and the Watchlist
+  pathogens table are not affected: they read the process singleton.
+- Three caches outside the cache-inventory fence's watched modules and not
+  in both reset paths: `dashboard_helpers._unmeasured` (in neither),
+  `dashboard_helpers._pathogen_check_memo` and
+  `pathogen_database._dangerous_check_memo` (perf reset only); all
+  content-keyed; older than this branch.
+- The on-demand results cache: a same-size in-place rewrite of a result
+  within one mtime tick is still not seen by its key; it evicts first in,
+  first out, not least recently used (one re-parse after 8 newer
+  directories); when every result file is malformed only the first tab
+  shows the skipped-files toast (older than the fix).
+
+Owed from the first part of this note and still owed: the first GitHub run
+of the CI jobs; the targets re-measured on a field laptop; the air-gapped
+rig; Linux and Python 3.11 and 3.12; Firefox and Safari; the operator
+review (the package was copied to `~/nanometa-catalogue-2026-11-28/`, 193
+files, 18 MB, so that it survives a reboot; not sent). The cause of the
+three arrivals of 2026-11-27 above 3.03 s was not investigated in the
+follow-up.
+
+### What this does not change
+
+Gate B is still undecided and is the project owner's decision. The Gate B
+table's other rows are as they were on 2026-11-27; only the latency row and
+the hub-cost row carry a dated addition. The follow-up was reviewed by
+subagents, as the rest of the phase was, and not by the project owner.
+
 ## Checks of this note
 
 The commit hashes, file paths and test names in this note were checked by
@@ -758,3 +1155,22 @@ except the catalogue capture, which was made again. The Gate B table was
 re-checked against the final review: no verdict changed. The full suite on
 `5a95035` with the earlier update in place: 5900 passed, 142 skipped; on
 `c97c42d` with these closing lines in place: 5900 passed, 142 skipped.
+
+Added 2026-11-28, for the follow-up section and the dated corrections:
+nothing in them was measured by the author of this update. Every number
+was copied from the ledger's "Follow-up" lines, the follow-up reports and
+reviews, or `~/nanometa-latency-run-2026-11-28/latency.txt` and
+`load-at-start.txt`, and a table of each number against its source is in
+the plan workspace (`followup-d-report.md`). Where two sources differ, both
+are given and the later named (the all-changed tick: 144.2 and 583.5 ms on
+2026-11-27, 133.7 and 543.0 ms on 2026-11-28). The commit hashes were
+checked against `git log --oneline 2549455..a6886ce`; the test, function
+and file names against the tree at `a6886ce` (`grep`); the statement that
+the fix rounds did not touch `nanometa_live/api/`,
+`nanometa_live/viewmodels/` or `frontend/` against `git diff --stat
+981b811..a6886ce`; the hub bullet and the per-tab rule in CLAUDE.md were
+read so that this section agrees with them. A `grep` for "144", "584",
+"4.2 s" and "12.2 s" in both notes finds each occurrence either in the
+text of 2026-11-27 with a dated correction beside it or in a pointer to
+the correction. `tests/test_decision_records.py` was run with both notes in
+place; no repository test reads `docs/audit/`.
