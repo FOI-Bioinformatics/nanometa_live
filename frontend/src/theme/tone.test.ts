@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { tokens } from './tokens'
-import { alertTierStyle, headerColor, readinessStyle, runColor, toneStyle, validationStyle, type Tone } from './tone'
+import { alertTierStyle, headerColor, readinessStyle, runColor, readSupportStyle, toneStyle, validationStyle, type Tone } from './tone'
 
 const TONES: Tone[] = ['danger', 'caution', 'ok', 'info', 'neutral']
 
@@ -225,6 +225,18 @@ describe('tone', () => {
         expect(contrast(p.textMuted, p.tone[tone].bg), `${theme} muted text on ${tone}`).toBeGreaterThanOrEqual(4.5)
         expect(contrast(p.tone[tone].fg, p.surface), `${theme} ${tone} text on surface`).toBeGreaterThanOrEqual(4.5)
       }
+    }
+  })
+})
+
+describe('read support and validation levels of the Organisms page', () => {
+  it('never use the danger or ok tone, and tell the levels apart by icon', () => {
+    const levels = ['high', 'moderate', 'low', 'none'] as const
+    for (const l of levels) expect(['neutral', 'caution', 'info']).toContain(readSupportStyle(l).tone)
+    expect(readSupportStyle('low').tone).toBe('caution')
+    expect(new Set(levels.map((l) => readSupportStyle(l).Icon)).size).toBe(4)
+    for (const l of ['validated', 'partial', 'failed', 'no_data']) {
+      expect(['neutral', 'caution', 'info']).toContain(validationStyle(l).tone)
     }
   })
 })

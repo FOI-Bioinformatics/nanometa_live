@@ -3,6 +3,7 @@ import {
   IconAlertTriangle,
   IconCircleCheck,
   IconCircleDashed,
+  IconCircleMinus,
   IconEye,
   IconHelpCircle,
   IconHourglass,
@@ -107,11 +108,14 @@ const VALIDATION: Record<string, { tone: ValidationTone; Icon: Icon }> = {
   low: { tone: 'caution', Icon: IconShieldX },
   failed: { tone: 'caution', Icon: IconShieldOff },
   pending: { tone: 'neutral', Icon: IconHourglass },
+  // The Organisms page's badge levels (ValidationBadgeView.level): the page
+  // words them, the colour is the same as the status of the same meaning.
+  no_data: { tone: 'neutral', Icon: IconShieldQuestion },
 }
 
-export function validationStyle(status: string): { bg: string; border: string; fg: string; Icon: Icon } {
+export function validationStyle(status: string): { tone: ValidationTone; bg: string; border: string; fg: string; Icon: Icon } {
   const { tone, Icon } = VALIDATION[status] ?? { tone: 'neutral', Icon: IconShieldQuestion }
-  return { bg: v(tone, 'bg'), border: v(tone, 'border'), fg: v(tone, 'fg'), Icon }
+  return { tone, bg: v(tone, 'bg'), border: v(tone, 'border'), fg: v(tone, 'fg'), Icon }
 }
 
 type AlertTier = components['schemas']['AlertCardView']['tier']
@@ -131,4 +135,23 @@ export function alertTierStyle(tier: AlertTier):
   { tone: 'danger' | 'caution'; bg: string; border: string; fg: string; Icon: Icon; filled: boolean } {
   const { tone, Icon, filled } = TIERS[tier]
   return { tone, bg: v(tone, 'bg'), border: v(tone, 'border'), fg: v(tone, 'fg'), Icon, filled }
+}
+
+type ReadSupport = components['schemas']['OrganismRowView']['read_support']
+
+// A read-support level's colour and icon. The level counts reads only and
+// does not confirm an identification, so none of the four is green or red:
+// high and moderate and none are neutral, low is a caution; the word beside
+// the icon (read_support_labels, as sent) and the icon tell them apart.
+const READ_SUPPORT: Record<ReadSupport, { tone: 'neutral' | 'caution'; Icon: Icon }> = {
+  high: { tone: 'neutral', Icon: IconCircleCheck },
+  moderate: { tone: 'neutral', Icon: IconCircleMinus },
+  low: { tone: 'caution', Icon: IconAlertTriangle },
+  none: { tone: 'neutral', Icon: IconCircleDashed },
+}
+
+export function readSupportStyle(level: ReadSupport):
+  { tone: 'neutral' | 'caution'; bg: string; border: string; fg: string; Icon: Icon } {
+  const { tone, Icon } = READ_SUPPORT[level]
+  return { tone, bg: v(tone, 'bg'), border: v(tone, 'border'), fg: v(tone, 'fg'), Icon }
 }

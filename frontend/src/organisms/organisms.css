@@ -1,0 +1,188 @@
+/* The Organisms page's components. Sizes follow the 8 px grid and the three
+   text sizes (12, 14, 18 px); nothing animates. */
+
+.nm-org-summary,
+.nm-org-watched {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-org-heading {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.nm-org-heading-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-org-count-badge {
+  padding: 0 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-org-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 16px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.nm-org-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
+  gap: 16px;
+  margin: 0;
+}
+
+.nm-org-tile {
+  display: flex;
+  /* The term comes first in the document, the figure first on screen. */
+  flex-direction: column-reverse;
+  gap: 4px;
+}
+
+.nm-org-tile dd {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-org-tile dt {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nm-text-muted);
+}
+
+.nm-org-notes {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 14px;
+  font-style: italic;
+}
+
+.nm-org-subheading {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-org-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-org-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 16px;
+  border: 1px solid var(--nm-border);
+  border-left: 6px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.nm-org-card[data-undetected] {
+  opacity: 0.75;
+}
+
+.nm-org-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-org-card-name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.nm-org-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.nm-org-annotation {
+  margin: 0;
+  font-size: 12px;
+  font-style: italic;
+}
+
+.nm-org-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--nm-border);
+  overflow: hidden;
+}
+
+.nm-org-bar-fill {
+  height: 100%;
+  background: var(--nm-text-muted);
+}
+
+.nm-org-bar-fill[data-watched] {
+  background: var(--nm-tone-danger-border);
+}
+
+.nm-org-line {
+  margin: 0;
+}
+
+.nm-org-support {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.nm-org-validation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.nm-org-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  font-weight: 600;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  cursor: pointer;
+}
