@@ -10,20 +10,32 @@ cannot state different things about one organism. Every word is decided
 here; integers are sent as numbers only.
 
 The rules are those of ``handle_view_report`` (``app/tabs/dashboard_tab.py``)
-and its builders in ``dashboard_helpers``: the record is resolved by
-``_resolve_report_pathogen``; reads are ``cumul_reads`` of the first
-candidate taxid in the selected sample's report; the samples are the
-aggregate per-sample attribution, found through ``samples_for_detection``;
-references follow ``build_reference_links`` (NCBI only for a real NCBI
-taxid or a resolved link, GTDB only when resolved, the Federal Select Agent
-Program always). Where the current alert panel has a card for the organism
-the samples and the validation are the card's own, so the dialog and the
-card cannot disagree.
+and its builders in ``dashboard_helpers``, with the corrections below.
+What was opened (the watched entry, its card, the report taxid of its
+reads) is decided in ``pathogen_report_opening`` from the taxid and the
+control that opened the report. Reads are ``cumul_reads`` of that report
+taxid in the selected sample's report; the samples are the aggregate
+per-sample attribution, found through ``samples_for_detection``; references
+follow ``build_reference_links`` (NCBI only for a real NCBI taxid or a
+resolved link, GTDB only when resolved, the Federal Select Agent Program
+always). Where the current alert panel has a card for the organism, and
+the reads are read from the report taxid the card counts, the samples and
+the validation are the card's own, so the dialog and the card cannot
+disagree.
 
-Three differences from the Dash dialog are intended:
+Differences from the Dash dialog, each intended:
 
 - The time is the moment the report was generated (``generated_at``). Dash
   labels the same moment "Reported", which reads as a detection time.
+- The report knows which control opened it. An Organisms card hands over a
+  report row's taxid, a database taxid: on a database whose taxids are not
+  NCBI's, row 1392 is not *Bacillus anthracis*, and Dash opened its report
+  with the row's reads beside the card's samples. Such a row is its own
+  unwatched report now; it is a watched entry's only as that entry's
+  database taxid, or as its NCBI taxid when the profile says NCBI.
+- The reads of an alert card's report are those the card counts (its
+  report taxid); Dash tried the NCBI taxid first, so beside a colliding
+  row the card said 640 reads and the dialog 40.
 - Opened by a watched entry's database taxid (the Organisms page's watched
   cards carry it), the report is that entry's, as from its alert card. Dash
   kept the database taxid as the NCBI taxid when no taxid mapping was
@@ -31,6 +43,12 @@ Three differences from the Dash dialog are intended:
   record 4005020 for *B. anthracis* on a flextaxd database. On a node two
   entries share, the report is that of the entry the alert card names;
   Dash opened the first entry with that database taxid.
+- A watched entry decides its threat level, biosafety level, category,
+  recommended action and notes, as its alert card does; the built-in
+  pathogen record fills only what the entry does not state. Dash took them
+  from the built-in record, so the dialog said CRITICAL beside a HIGH card
+  for *B. anthracis* and HIGH beside a CRITICAL card for five shipped
+  watchlist entries.
 - An organism on no watchlist links NCBI Taxonomy only when the loaded
   database's profile says its taxids are NCBI's. Dash linked every report
   taxid, so on a GTDB database the button opened an unrelated record. A
@@ -39,16 +57,15 @@ Three differences from the Dash dialog are intended:
   node from a backbone one.
 """
 import logging
+import math
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from nanometa_live.app.tabs.dashboard_helpers import (
     SELECT_AGENTS_URL,
     _load_validation_lookup,
-    _report_taxid_candidates,
-    _resolve_report_pathogen,
     augment_attribution_for_unresolved,
     compute_detection_confidence,
 )
@@ -60,7 +77,6 @@ from nanometa_live.core.utils.attribution import samples_for_detection
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 from nanometa_live.core.utils.read_support import read_support_level
 from nanometa_live.core.utils.sample_labels import display_sample_name
-from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.viewmodels.alerts import (
     EMPTY_ALERT_PANEL,
     AlertCard,
@@ -72,6 +88,14 @@ from nanometa_live.viewmodels.alerts import (
 from nanometa_live.viewmodels.organisms import (
     _ensure_watchlist_loaded,
     gather_organisms,
+)
+from nanometa_live.viewmodels.pathogen_report_opening import (
+    OPENED_FROM,
+    OpenedFrom,
+    Opening,
+    open_from_alert,
+    open_from_organism,
+    taxids_are_ncbi,
 )
 
 logger = logging.getLogger(__name__)
@@ -194,64 +218,11 @@ def reference_links(ncbi_taxid: Optional[int] = None,
     return tuple(links)
 
 
-def _taxids_are_ncbi() -> bool:
-    """Whether the loaded database's taxids are NCBI's
-    (``DatabaseProfile.taxids_are_ncbi`` of the mapping collection, as the
-    alert path reads it); False when that cannot be established."""
-    return pathogen_database._database_taxids_are_ncbi()
-
-
-# --------------------------------------------------------------------------- #
-# Which taxids have a report
-# --------------------------------------------------------------------------- #
-
 def _int(value: Any) -> Optional[int]:
     try:
         return int(value)
     except (TypeError, ValueError):
         return None
-
-
-def _watched_taxids() -> Set[int]:
-    """Every taxid a watched entry answers to: its key, its NCBI taxid and
-    its database taxid."""
-    out: Set[int] = set()
-    for key, entry in get_watchlist_manager().get_active_entries().items():
-        for value in (key, getattr(entry, "taxid", None),
-                      getattr(entry, "db_taxid", None)):
-            value = _int(value)
-            if value and value > 0:
-                out.add(value)
-    return out
-
-
-def _card_taxids(panel: AlertPanel) -> Set[int]:
-    return {t for card in panel.cards
-            for t in (card.taxid, card.attribution_taxid) if t}
-
-
-def _organisms_page_taxids(config: Mapping[str, Any], main_dir: str,
-                           sample: Optional[str]) -> Set[int]:
-    """The taxids the Organisms page of ``sample`` opens the dialog with:
-    every row any of its filters can show and every watched card."""
-    view = gather_organisms(config=config, sample=sample, main_dir=main_dir)
-    return ({row.taxid for row in view.rows}
-            | {row.taxid for row in view.watched if row.taxid})
-
-
-def _is_offered(taxid: int, config: Mapping[str, Any], main_dir: str,
-                sample: Optional[str], panel: AlertPanel) -> bool:
-    """True when a Dash control opens the dialog for ``taxid``: a card of
-    the panel, a watched entry, or a card of the sample's Organisms page.
-    The page is read last, as only an unwatched organism needs it."""
-    if taxid <= 0:
-        return False
-    if taxid in _card_taxids(panel):
-        return True
-    _ensure_watchlist_loaded(config, None)
-    if taxid in _watched_taxids():
-        return True
-    return taxid in _organisms_page_taxids(config, main_dir, sample)
 
 
 # --------------------------------------------------------------------------- #
@@ -273,9 +244,11 @@ def _report_row(main_dir: str, sample: Optional[str],
             if match.empty:
                 continue
             row = match.iloc[0]
+            abundance = float(row.get("%", 0) or 0.0)
             return {
                 "reads": int(row.get("cumul_reads", row.get("reads", 0)) or 0),
-                "abundance": float(row.get("%", 0) or 0.0),
+                # A percentage that is not a finite number is not stated.
+                "abundance": abundance if math.isfinite(abundance) else None,
                 "name": str(row.get("name", "")).strip(),
                 "rank": str(row.get("rank", "")),
             }
@@ -314,23 +287,6 @@ def _card_rows(card: AlertCard) -> List[Dict[str, Any]]:
     return [{"sample": s.sample, "reads": s.reads,
              "is_negative_control": s.is_negative_control}
             for s in card.samples]
-
-
-def _card_for(panel: AlertPanel, taxid: int) -> Optional[AlertCard]:
-    """The panel's card for ``taxid``: by the card's taxid (the entry's),
-    else by the report taxid its samples were found under.
-
-    The second is how the Organisms page's watched card, which carries the
-    database taxid, finds its alert card; on a node two entries share it is
-    the entry the matcher chose (the other is the card's ``ambiguous_with``),
-    where the first entry with that database taxid would be arbitrary."""
-    for card in panel.cards:
-        if card.taxid == taxid:
-            return card
-    for card in panel.cards:
-        if card.attribution_taxid == taxid:
-            return card
-    return None
 
 
 def _report_samples(rows: Sequence[Mapping[str, Any]]
@@ -378,20 +334,6 @@ def _validation_badges(card: Optional[AlertCard],
 # The record
 # --------------------------------------------------------------------------- #
 
-def _resolve(taxid: int):
-    """``_resolve_report_pathogen`` for ``taxid``, and the taxid the reads
-    are looked up by first.
-
-    A watched entry's database taxid is resolved as the entry's own taxid,
-    so the report is the one its alert card opens."""
-    pathogen, ncbi_taxid, entry = _resolve_report_pathogen(taxid)
-    entry_taxid = _int(getattr(entry, "taxid", None))
-    if (entry is not None and entry_taxid and entry_taxid != ncbi_taxid
-            and _int(getattr(entry, "db_taxid", None)) == taxid):
-        return (*_resolve_report_pathogen(entry_taxid), entry_taxid)
-    return pathogen, ncbi_taxid, entry, taxid
-
-
 def _enum_value(value: Any) -> Any:
     return value.value if hasattr(value, "value") else value
 
@@ -405,25 +347,25 @@ def _name_check(entry: Any) -> Optional[str]:
     return NAME_NOT_LOOKED_UP
 
 
-def _pathogen_fields(pathogen: Any, ncbi_taxid: int,
-                     entry: Any) -> Dict[str, Any]:
-    level = _enum_value(pathogen.threat_level)
+def _record_fields(*, ncbi_taxid: int, entry: Any, name: str,
+                   common_name: Optional[str], annotation: str,
+                   category: Optional[str], bsl: Any, level: Any,
+                   action: Optional[str], notes: str) -> Dict[str, Any]:
+    """The words of a pathogen record (a watched entry or a built-in one)."""
+    level = _enum_value(level)
     info = threat_level_info(level)
-    bsl = _enum_value(pathogen.bsl)
+    bsl = _enum_value(bsl)
     lineage = getattr(entry, "lineage", None)
     return dict(
         state="pathogen", ncbi_taxid=ncbi_taxid, shown_taxid=ncbi_taxid,
-        name=pathogen.name,
-        common_name=pathogen.common_name or "No common name",
-        annotation=(getattr(entry, "annotation", "")
-                    or getattr(pathogen, "annotation", "") or ""),
-        category=pathogen.category or "Uncategorized",
+        name=name, common_name=common_name or "No common name",
+        annotation=annotation or "", category=category or "Uncategorized",
         bsl=f"BSL-{bsl}" if bsl else "BSL Unknown",
         threat_level=level, threat_label=f"{info['alias']} THREAT LEVEL",
         threat_meaning=info["meaning"],
         taxid_validation_label=_name_check(entry),
-        action=pathogen.action_required, action_level=info["bootstrap"],
-        notes=(pathogen.notes or NO_NOTES,),
+        action=action, action_level=info["bootstrap"],
+        notes=(notes or NO_NOTES,),
         references=reference_links(
             ncbi_taxid, ncbi_link=getattr(entry, "ncbi_link", None),
             gtdb_link=getattr(entry, "gtdb_link", None)),
@@ -433,12 +375,66 @@ def _pathogen_fields(pathogen: Any, ncbi_taxid: int,
     )
 
 
+def _builtin_record(ncbi_taxid: Any) -> Any:
+    """The built-in pathogen record of an NCBI taxid, or None."""
+    if not is_real_ncbi_taxid(ncbi_taxid):
+        return None
+    return pathogen_database.get_pathogen_by_taxid(int(ncbi_taxid))
+
+
+def _watched_fields(entry: Any, ncbi_taxid: int) -> Dict[str, Any]:
+    """A watched entry's record. The entry decides the threat level, the
+    biosafety level, the category, the recommended action and the notes,
+    as its alert card does; the built-in record of its NCBI taxid fills
+    only what the entry does not state, and names the organism as Dash
+    does."""
+    builtin = _builtin_record(ncbi_taxid)
+    return _record_fields(
+        ncbi_taxid=ncbi_taxid, entry=entry,
+        name=builtin.name if builtin else entry.name,
+        common_name=(builtin.common_name if builtin
+                     else entry.common_name),
+        annotation=(getattr(entry, "annotation", "")
+                    or getattr(builtin, "annotation", "") or ""),
+        category=(entry.category or getattr(builtin, "category", None)
+                  or "Watchlist"),
+        bsl=entry.bsl_level or getattr(builtin, "bsl", None),
+        level=entry.threat_level,
+        action=(entry.action_required
+                or getattr(builtin, "action_required", None)
+                or "Follow laboratory protocols"),
+        notes=entry.notes or getattr(builtin, "notes", "") or "")
+
+
+def _builtin_fields(builtin: Any, taxid: int) -> Dict[str, Any]:
+    """An unwatched report row that is a built-in pathogen's NCBI taxid."""
+    return _record_fields(
+        ncbi_taxid=taxid, entry=None, name=builtin.name,
+        common_name=builtin.common_name,
+        annotation=getattr(builtin, "annotation", "") or "",
+        category=builtin.category, bsl=builtin.bsl,
+        level=builtin.threat_level, action=builtin.action_required,
+        notes=builtin.notes or "")
+
+
+def _record(opening: Opening, row: Mapping[str, Any]) -> Dict[str, Any]:
+    """The record of the opened organism: its watched entry's; else, on a
+    database whose taxids are NCBI's, a built-in pathogen record of the
+    row's taxid; else the row's own."""
+    if opening.entry is not None:
+        return _watched_fields(opening.entry, opening.ncbi_taxid)
+    builtin = _builtin_record(opening.taxid) if taxids_are_ncbi() else None
+    if builtin is not None:
+        return _builtin_fields(builtin, opening.taxid)
+    return _not_watched_fields(opening.taxid, opening.taxid, row)
+
+
 def _not_watched_fields(taxid: int, ncbi_taxid: int,
                         row: Mapping[str, Any]) -> Dict[str, Any]:
     """The record of an organism on no watchlist and in no built-in record.
 
     Its NCBI Taxonomy link is shown only when the loaded database's profile
-    says its taxids are NCBI's (``_taxids_are_ncbi``). Recorded limit: a
+    says its taxids are NCBI's (``taxids_are_ncbi``). Recorded limit: a
     grafted node of a flextaxd database (an NCBI backbone, so the profile
     reads NCBI) is still linked to whatever NCBI record carries its number,
     because nothing the database index records tells a grafted node from a
@@ -455,7 +451,7 @@ def _not_watched_fields(taxid: int, ncbi_taxid: int,
         # A report taxid names an NCBI record only on a database whose
         # taxids are NCBI's; elsewhere it would open an unrelated organism.
         references=reference_links(
-            ncbi_taxid if _taxids_are_ncbi() else None),
+            ncbi_taxid if taxids_are_ncbi() else None),
         lineage_text=None, gtdb_lineage_text=None,
     )
 
@@ -471,28 +467,22 @@ def _measured_fields(row: Mapping[str, Any]) -> Dict[str, Any]:
     )
 
 
-def _build_report(config: Mapping[str, Any], main_dir: str, taxid: int,
-                  sample: Optional[str], panel: AlertPanel,
+def _build_report(config: Mapping[str, Any], main_dir: str,
+                  opening: Opening, sample: Optional[str],
                   generated_at: float) -> PathogenReport:
-    """The report of ``taxid`` (may raise)."""
-    card = _card_for(panel, taxid)
-    pathogen, ncbi_taxid, entry, lookup_taxid = _resolve(
-        card.taxid if card is not None and card.taxid else taxid)
-    candidates = _report_taxid_candidates(lookup_taxid, entry)
-    row = _report_row(main_dir, sample, candidates)
-    if card is None:
-        card = _card_for(panel, ncbi_taxid)
+    """The report of ``opening`` (may raise)."""
+    row = _report_row(main_dir, sample, opening.reads_taxids)
+    card = opening.card if opening.card_samples else None
     rows = (_card_rows(card) if card is not None
-            else _breakdown_rows(main_dir, config, candidates))
+            else _breakdown_rows(main_dir, config, opening.reads_taxids))
     samples = _report_samples(rows)
     detected_in, across, total = _sample_texts(samples)
-    record = (_pathogen_fields(pathogen, ncbi_taxid, entry) if pathogen
-              else _not_watched_fields(taxid, ncbi_taxid, row))
     return PathogenReport(
-        taxid=taxid, **record, **_measured_fields(row),
+        taxid=opening.taxid, **_record(opening, row), **_measured_fields(row),
         samples=samples, samples_total_reads=total,
         detected_in_text=detected_in, across_samples_text=across,
-        validation=_validation_badges(card, rows, ncbi_taxid, main_dir),
+        validation=_validation_badges(card, rows, opening.ncbi_taxid,
+                                      main_dir),
         generated_at=generated_at,
         generated_at_text=datetime.fromtimestamp(generated_at).strftime(
             GENERATED_AT_FORMAT))
@@ -518,32 +508,55 @@ def _error_report(taxid: int, reason: str,
             GENERATED_AT_FORMAT))
 
 
+def _opening(config: Dict[str, Any], main_dir: str, taxid: int,
+             sample: Optional[str], panel: AlertPanel,
+             opened_from: OpenedFrom) -> Optional[Opening]:
+    _ensure_watchlist_loaded(config, None)
+    if opened_from == "alert":
+        return open_from_alert(taxid, panel)
+    view = gather_organisms(config=config, sample=sample, main_dir=main_dir)
+    return open_from_organism(taxid, panel, view)
+
+
 def gather_pathogen_report(*, config: Optional[Mapping[str, Any]],
                            main_dir: Optional[str], taxid: Any,
                            sample: Optional[str],
-                           snapshot_alerts: Optional[AlertPanel]
+                           snapshot_alerts: Optional[AlertPanel],
+                           opened_from: OpenedFrom
                            ) -> Optional[PathogenReport]:
     """The report of ``taxid`` in ``sample`` (None or "All Samples": the
     aggregate), read from ``main_dir`` as given.
 
-    Returns None when no control of the dashboard opens the dialog for
-    ``taxid``: it is neither a card of ``snapshot_alerts`` (the hub's
-    current panel), nor a watched entry's taxid, nor a card of the
-    sample's Organisms page. Otherwise never raises: a build that fails is
-    the ``error`` state with the reason in its notes. Holds no cache of its
-    own; the loaders' caches serve a repeat.
+    ``opened_from`` says which control opened it, because the two hand
+    over different taxids (``pathogen_report_opening``). From ``"alert"``
+    (an alert card's View Report) the taxid is a card of
+    ``snapshot_alerts`` (the hub's current panel) or a watched entry's,
+    and the gate reads only the panel and the watchlist manager, no
+    loader. From ``"organism"`` (a card of the Organisms page) the taxid is
+    a report row's or a watched card's of the sample's Organisms view,
+    which the gate reads from the loaders' caches.
+
+    Returns None when that control shows no card with ``taxid``. Raises
+    ValueError for an ``opened_from`` that is neither. Otherwise never
+    raises: a gate or a build that fails is the ``error`` state with the
+    reason in its notes. Holds no cache of its own.
     """
+    if opened_from not in OPENED_FROM:
+        raise ValueError(f"opened_from must be one of {OPENED_FROM}")
     config = dict(config or {})
     main_dir = main_dir or ""
     panel = (snapshot_alerts if snapshot_alerts is not None
              else EMPTY_ALERT_PANEL)
     taxid = _int(taxid)
-    if taxid is None or not _is_offered(taxid, config, main_dir, sample,
-                                        panel):
+    if taxid is None or taxid <= 0:
         return None
     generated_at = time.time()
     try:
-        return _build_report(config, main_dir, taxid, sample, panel,
+        opening = _opening(config, main_dir, taxid, sample, panel,
+                           opened_from)
+        if opening is None:
+            return None
+        return _build_report(config, main_dir, opening, sample,
                              generated_at)
     except Exception as exc:
         logger.exception("Pathogen report for taxid %s failed", taxid)

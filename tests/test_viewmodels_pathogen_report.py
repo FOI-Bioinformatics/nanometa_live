@@ -45,26 +45,38 @@ ENTRIES = [
     {"taxid": 13373, "name": "Burkholderia mallei", "threat_level": "critical",
      "alert_threshold": 5, "db_taxid": 4006000},
     {"taxid": 28450, "name": "Burkholderia pseudomallei",
-     "threat_level": "high", "alert_threshold": 5, "db_taxid": 4006000},
+     "threat_level": "critical", "alert_threshold": 5, "db_taxid": 4006000},
     {"taxid": 632, "name": "Yersinia pestis", "threat_level": "critical",
      "alert_threshold": 10},
     {"taxid": 900001, "name": "Testus rarus", "threat_level": "moderate",
      "alert_threshold": 1000},
     {"taxid": 900002, "name": "Testus graftus", "threat_level": "moderate",
      "alert_threshold": 1000, "db_taxid": 4007000},
+    # Entries whose shipped watchlist tier differs from the built-in record
+    # of their NCBI taxid; the second states its own BSL, category, notes
+    # and action.
+    {"taxid": 29459, "name": "Brucella melitensis", "threat_level": "critical",
+     "alert_threshold": 10},
+    {"taxid": 83334, "name": "Escherichia coli O157:H7",
+     "threat_level": "critical", "alert_threshold": 5, "bsl_level": 3,
+     "category": "Foodborne", "notes": "The entry's own note.",
+     "action_required": "The entry's own action."},
+    {"taxid": 28901, "name": "Salmonella enterica", "threat_level": "high",
+     "alert_threshold": 10},
 ]
 
 NAMES = {263: "Francisella tularensis", 4005020: "Bacillus_A anthracis",
          4006000: "Burkholderia pseudomallei", 632: "Yersinia pestis",
-         1280: "Testus collisus",
+         1280: "Testus collisus", 29459: "Brucella melitensis",
+         83334: "Escherichia coli O157:H7", 28901: "Salmonella enterica",
          900001: "Testus rarus", 4007000: "Testus_B graftus",
          1234567: "Testus commensalis"}
 
 READS = {
     "barcode01": {263: 900, 4005020: 40, 4006000: 30, 900001: 20,
-                  4007000: 30, 1234567: 300},
-    "barcode02": {263: 60, 4005020: 600, 1234567: 20, 1280: 15},
-    "barcode03": {4006000: 25, 632: 50},
+                  4007000: 30, 1234567: 300, 29459: 25},
+    "barcode02": {263: 60, 4005020: 600, 1234567: 20, 1280: 15, 83334: 30},
+    "barcode03": {4006000: 25, 632: 50, 28901: 60},
     "barcode04": {263: 6},
 }
 
@@ -190,14 +202,20 @@ def _panel(tree):
     return gather_alert_panel(result, config, samples)
 
 
-def _report(tree, taxid, sample=None, panel=None):
+def _report(tree, taxid, sample=None, panel=None, opened_from="alert"):
+    """The report as an alert card opens it (by default)."""
     from nanometa_live.viewmodels import pathogen_report
     if panel is None:
         panel = _panel(tree)
     with patch.object(pathogen_report.time, "time", lambda: FIXED_NOW):
         return pathogen_report.gather_pathogen_report(
             config=_config(tree), main_dir=str(tree), taxid=taxid,
-            sample=sample, snapshot_alerts=panel)
+            sample=sample, snapshot_alerts=panel, opened_from=opened_from)
+
+
+def _row_report(tree, taxid, sample=None, panel=None):
+    """The report as a card of the Organisms page opens it."""
+    return _report(tree, taxid, sample, panel, opened_from="organism")
 
 
 # --------------------------------------------------------------------------- #
@@ -296,39 +314,60 @@ def _view_texts(report):
     }
 
 
+#: case -> (taxid, sample, the Dash control that opens it, watched). Dash's
+#: two controls are the alert card's View Report ("pathogen-view-report",
+#: opened_from "alert") and the Organisms card's Details
+#: ("organism-view-report", opened_from "organism").
 ORACLE_CASES = {
     # A watched detection on an NCBI node, aggregate and one barcode.
-    "watched_aggregate": (263, None, "pathogen-view-report"),
-    "watched_all_samples": (263, "All Samples", "pathogen-view-report"),
-    "watched_one_barcode": (263, "barcode02", "pathogen-view-report"),
-    "watched_with_subspecies": (263, "barcode01", "pathogen-view-report"),
+    "watched_aggregate": (263, None, "pathogen-view-report", True),
+    "watched_all_samples": (263, "All Samples", "pathogen-view-report", True),
+    "watched_one_barcode": (263, "barcode02", "pathogen-view-report", True),
+    "watched_with_subspecies": (263, "barcode01", "pathogen-view-report",
+                                True),
     # The subspecies itself, a row of the Organisms page (rank S1).
-    "subspecies_row": (119857, "barcode01", "organism-view-report"),
+    "subspecies_row": (119857, "barcode01", "organism-view-report", False),
     # A grafted organism opened from its alert card (NCBI taxid).
-    "grafted_from_card": (1392, None, "pathogen-view-report"),
+    "grafted_from_card": (1392, None, "pathogen-view-report", True),
     # Two entries on one database node: the card's entry (B. pseudomallei,
     # ambiguous with B. mallei) and the other entry, which has no card.
-    "shared_node_card": (28450, None, "pathogen-view-report"),
-    "shared_node_other_entry": (13373, None, "pathogen-view-report"),
+    "shared_node_card": (28450, None, "pathogen-view-report", True),
+    "shared_node_other_entry": (13373, None, "pathogen-view-report", True),
     # A watched entry below its threshold (no card).
-    "below_threshold": (900001, "barcode01", "organism-view-report"),
+    "below_threshold": (900001, "barcode01", "organism-view-report", True),
     # An organism on no watchlist, from the Organisms page.
-    "unwatched": (1234567, "barcode01", "organism-view-report"),
-    "unwatched_aggregate": (1234567, None, "organism-view-report"),
+    "unwatched": (1234567, "barcode01", "organism-view-report", False),
+    "unwatched_aggregate": (1234567, None, "organism-view-report", False),
     # An organism on no watchlist at a taxid the built-in list carries
     # (1280, Staphylococcus aureus) on an NCBI database: the built-in record.
     "unwatched_on_a_builtin_taxid": (1280, "barcode02",
-                                     "organism-view-report"),
+                                     "organism-view-report", False),
 }
+
+_OPENED_FROM = {"pathogen-view-report": "alert",
+                "organism-view-report": "organism"}
+
+#: The fields a watched entry decides (``test_the_watched_entry_decides_its_
+#: record``); Dash took them from the built-in record, a recorded difference.
+RECORD_FIELDS = ("category", "bsl", "action", "action_level", "notes",
+                 "banner", "banner_class")
+
+
+def _without(texts, keys):
+    return {k: v for k, v in texts.items() if k not in keys}
 
 
 @pytest.mark.parametrize("case", sorted(ORACLE_CASES))
 def test_the_report_states_what_the_dash_dialog_states(tree, case):
-    taxid, sample, source = ORACLE_CASES[case]
+    taxid, sample, source, watched = ORACLE_CASES[case]
     dash = _dash_texts(_dash_outputs(tree, taxid, sample, source))
-    report = _report(tree, taxid, sample)
+    report = _report(tree, taxid, sample, opened_from=_OPENED_FROM[source])
     assert report is not None
-    assert _view_texts(report) == dash
+    view = _view_texts(report)
+    if watched:
+        view, dash = _without(view, RECORD_FIELDS), _without(dash,
+                                                             RECORD_FIELDS)
+    assert view == dash
 
 
 def test_the_negative_control_is_in_the_breakdown_and_marked(tree):
@@ -383,6 +422,11 @@ def _watched_row_taxids(tree, sample=None):
     return {row.ncbi_taxid: row.taxid for row in view.watched}
 
 
+def _tier(detection):
+    from nanometa_live.viewmodels.alerts import _tier as card_tier
+    return card_tier(detection)
+
+
 def _card_facts(card):
     from nanometa_live.viewmodels.alerts import validation_badge_text
     badge = validation_badge_text(card.validation)
@@ -392,6 +436,7 @@ def _card_facts(card):
                     for s in card.samples],
         "read_support": card.confidence,
         "validation": (badge,) if badge else (),
+        "tier": card.tier,
     }
 
 
@@ -403,6 +448,7 @@ def _report_facts(report, tier):
         "read_support": (report.read_support_label.upper()
                          if tier in ("critical", "high") else None),
         "validation": report.validation,
+        "tier": _tier({"threat_level": report.threat_level}),
     }
 
 
@@ -426,8 +472,8 @@ def test_report_and_alert_card_agree(tree):
         assert _report_facts(from_card, card.tier) == expected, card.name
         # Opened from the Organisms page's watched card, which carries the
         # database taxid.
-        from_organisms = _report(tree, organisms_taxids[card.taxid], None,
-                                 panel)
+        from_organisms = _row_report(tree, organisms_taxids[card.taxid],
+                                     None, panel)
         assert _report_facts(from_organisms, card.tier) == expected, \
             card.name
         assert from_organisms.name == from_card.name
@@ -450,7 +496,7 @@ def test_the_organisms_opening_of_a_grafted_organism_is_the_entrys_report(
                                      "organism-view-report"))
     assert dash["taxid"] == str(node)
     assert any(f"id={node}" in url for _label, url in dash["references"])
-    report = _report(tree, node)
+    report = _row_report(tree, node)
     assert (report.taxid, report.ncbi_taxid, report.shown_taxid) == (
         node, ncbi, ncbi)
     assert _view_texts(report) == _view_texts(_report(tree, ncbi))
@@ -465,7 +511,7 @@ def test_the_organisms_opening_of_a_shared_node_is_the_cards_entry(tree):
     dash = _dash_texts(_dash_outputs(tree, 4006000, None,
                                      "organism-view-report"))
     assert dash["taxid"] == "4006000"
-    report = _report(tree, 4006000)
+    report = _row_report(tree, 4006000)
     assert (report.ncbi_taxid, report.shown_taxid) == (28450, 28450)
     assert _view_texts(report) == _view_texts(_report(tree, 28450))
 
@@ -502,16 +548,18 @@ def test_references_never_link_a_wrong_record(tree):
     # On the tree: the grafted organism links its entry's NCBI record and the
     # GTDB link the entry resolved, from either opening; an unwatched GTDB
     # name is never turned into a GTDB link.
-    for taxid in (1392, 4005020):
-        assert urls(_report(tree, taxid).references) == {
+    for report in (_report(tree, 1392), _row_report(tree, 4005020)):
+        assert urls(report.references) == {
             "NCBI Taxonomy": ncbi.format(1392),
             "GTDB": ENTRIES[1]["gtdb_link"],
             "Select Agents (FSAP)": SELECT_AGENTS_URL}
-    unwatched = urls(_report(tree, 1234567, "barcode01").references)
+    unwatched = urls(_row_report(tree, 1234567, "barcode01").references)
     assert "GTDB" not in unwatched
-    for taxid, sample in ((263, None), (1392, None), (1234567, "barcode01"),
-                          (900001, "barcode01")):
-        for link in _report(tree, taxid, sample).references:
+    for taxid, sample, opened in ((263, None, "alert"), (1392, None, "alert"),
+                                  (1234567, "barcode01", "organism"),
+                                  (900001, "barcode01", "alert")):
+        for link in _report(tree, taxid, sample,
+                            opened_from=opened).references:
             assert "cdc.gov" not in link.url and "niosh" not in link.url
 
 
@@ -527,7 +575,7 @@ def test_generated_at_is_labelled_as_such(tree):
                       lambda: FIXED_NOW + 3600):
         later = pathogen_report.gather_pathogen_report(
             config=_config(tree), main_dir=str(tree), taxid=263,
-            sample=None, snapshot_alerts=_panel(tree))
+            sample=None, snapshot_alerts=_panel(tree), opened_from="alert")
     assert later.generated_at == FIXED_NOW + 3600
     names = {f.name for f in fields(first)}
     assert not names & {"detected_at", "reported_at", "reported"}
@@ -541,7 +589,8 @@ def test_taxid_validation_is_labelled_taxonomy_id(tree):
     assert validated.taxid_validation_label == \
         "Name found in NCBI/GTDB (2026-08-19)"
     assert _report(tree, 632).taxid_validation_label == "Not looked up"
-    assert _report(tree, 1234567, "barcode01").taxid_validation_label is None
+    assert _row_report(tree, 1234567,
+                       "barcode01").taxid_validation_label is None
     for report in (validated, _report(tree, 632)):
         label = report.taxid_validation_label.lower()
         for word in ("validated", "confirmed", "blast", "minimap2"):
@@ -551,19 +600,24 @@ def test_taxid_validation_is_labelled_taxonomy_id(tree):
 
 def test_unknown_taxid_is_none(tree):
     panel = _panel(tree)
-    for taxid in (999999, 0, 1, -5):
-        assert _report(tree, taxid, None, panel) is None, taxid
-    # An organism on no watchlist is accepted only for a sample whose
-    # Organisms page shows it.
-    assert _report(tree, 1234567, "barcode01", panel) is not None
-    assert _report(tree, 1234567, "barcode03", panel) is None
-    # A watched entry is accepted whatever the sample shows.
+    for opened in ("alert", "organism"):
+        for taxid in (999999, 0, 1, -5):
+            assert _report(tree, taxid, None, panel, opened) is None, taxid
+    # An organism on no watchlist is opened only from a sample's Organisms
+    # page that shows it, never from an alert card.
+    assert _row_report(tree, 1234567, "barcode01", panel) is not None
+    assert _row_report(tree, 1234567, "barcode03", panel) is None
+    assert _report(tree, 1234567, "barcode01", panel) is None
+    # A watched entry: from an alert card whatever the sample shows; from
+    # the Organisms page through its watched card, shown in every sample.
     assert _report(tree, 900001, "barcode03", panel) is not None
+    assert _row_report(tree, 900001, "barcode03", panel) is not None
 
 
 def test_the_report_is_json_safe(tree):
-    for taxid, sample in ((263, None), (1234567, "barcode01")):
-        data = asdict(_report(tree, taxid, sample))
+    for taxid, sample, opened in ((263, None, "alert"),
+                                  (1234567, "barcode01", "organism")):
+        data = asdict(_report(tree, taxid, sample, opened_from=opened))
         json.dumps(data, allow_nan=False)   # raises on anything not JSON
 
 
@@ -592,13 +646,13 @@ def test_an_unwatched_organism_on_a_gtdb_database_has_no_ncbi_link(
     numbered there); the button would open an unrelated organism."""
     _gtdb_database(monkeypatch)
     for sample in ("barcode01", None):
-        links = _labels(_report(tree, 1234567, sample))
+        links = _labels(_row_report(tree, 1234567, sample))
         assert "NCBI Taxonomy" not in links, sample
         assert links["Select Agents (FSAP)"]
 
 
 def test_an_unwatched_organism_on_an_ncbi_database_keeps_its_ncbi_link(tree):
-    links = _labels(_report(tree, 1234567, "barcode01"))
+    links = _labels(_row_report(tree, 1234567, "barcode01"))
     assert links["NCBI Taxonomy"] == NCBI_URL.format(1234567)
 
 
@@ -607,8 +661,8 @@ def test_a_watched_entry_keeps_its_resolved_links_on_a_gtdb_database(
     """A watched entry's NCBI taxid is the entry's own, not a report
     taxid, so its links stand whatever the database's numbering."""
     _gtdb_database(monkeypatch)
-    for taxid in (1392, 4005020):
-        assert _labels(_report(tree, taxid)) == {
+    for report in (_report(tree, 1392), _row_report(tree, 4005020)):
+        assert _labels(report) == {
             "NCBI Taxonomy": NCBI_URL.format(1392),
             "GTDB": ENTRIES[1]["gtdb_link"],
             "Select Agents (FSAP)": "https://www.selectagents.gov/sat/list.htm"}
@@ -622,19 +676,19 @@ def test_a_watched_entry_keeps_its_resolved_links_on_a_gtdb_database(
 ])
 def test_the_profile_is_read_from_the_loaded_database(monkeypatch, profile,
                                                       expected):
-    """``_taxids_are_ncbi`` reads ``DatabaseProfile.taxids_are_ncbi`` of the
+    """``taxids_are_ncbi`` reads ``DatabaseProfile.taxids_are_ncbi`` of the
     loaded mapping collection; with no collection loaded it cannot be
     established, which reads as not NCBI."""
     from types import SimpleNamespace
     from nanometa_live.core.taxonomy.database_profile import DatabaseProfile
-    from nanometa_live.viewmodels import pathogen_report
+    from nanometa_live.viewmodels import pathogen_report_opening
     collection = (None if profile is None else
                   SimpleNamespace(mappings={},
                                   profile=DatabaseProfile(**profile)))
     monkeypatch.setattr(
         "nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
         lambda: collection)
-    assert pathogen_report._taxids_are_ncbi() is expected
+    assert pathogen_report_opening.taxids_are_ncbi() is expected
 
 
 # --------------------------------------------------------------------------- #
@@ -648,7 +702,7 @@ def test_on_a_gtdb_database_a_report_taxid_opens_no_builtin_record(
     "Staphylococcus aureus", HIGH THREAT LEVEL, with its action."""
     _gtdb_database(monkeypatch)
     for sample in ("barcode02", None):
-        report = _report(tree, 1280, sample)
+        report = _row_report(tree, 1280, sample)
         assert report.state == "not_watched", sample
         assert report.name == "Testus collisus"
         assert report.threat_level is None
@@ -664,7 +718,7 @@ def test_on_a_gtdb_database_a_report_taxid_opens_no_builtin_record(
 
 
 def test_on_an_ncbi_database_a_report_taxid_opens_its_builtin_record(tree):
-    report = _report(tree, 1280, "barcode02")
+    report = _row_report(tree, 1280, "barcode02")
     assert (report.state, report.name, report.threat_level) == (
         "pathogen", "Staphylococcus aureus", "high")
 
@@ -673,11 +727,163 @@ def test_on_an_ncbi_database_a_report_taxid_opens_its_builtin_record(tree):
 def test_a_watched_entry_keeps_its_builtin_record_on_any_database(
         tree, monkeypatch, ncbi):
     """A watched entry's taxid is the entry's own NCBI taxid, whatever the
-    database's numbering: 263 opens the built-in F. tularensis record from
-    its card (263) and from the Organisms page."""
+    database's numbering: 263 and 1392 take the built-in record's name and
+    biosafety level from their cards and from the Organisms page (the
+    entry, which states neither, decides the rest)."""
     if not ncbi:
         _gtdb_database(monkeypatch)
-    for taxid in (263, 1392, 4005020):
-        report = _report(tree, taxid)
-        assert report.state == "pathogen"
-        assert report.category == "CDC-A", (ncbi, taxid)
+    for report, name in ((_report(tree, 263), "Francisella tularensis"),
+                         (_report(tree, 1392), "Bacillus anthracis"),
+                         (_row_report(tree, 4005020), "Bacillus anthracis")):
+        assert (report.state, report.name, report.bsl) == (
+            "pathogen", name, "BSL-3"), (ncbi, report.taxid)
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 1: where the report was opened from; the entry decides its tier
+# --------------------------------------------------------------------------- #
+
+@pytest.fixture
+def collision_tree(monkeypatch, request):
+    """The tree on a GTDB database whose row 1392 is an unrelated organism
+    ("Gtdbus otherus", 40 reads in barcode03): GTDB numbers its taxa from
+    1, so small NCBI taxids collide with its own."""
+    reads = {sample: dict(counts) for sample, counts in READS.items()}
+    reads["barcode03"][1392] = 40
+    monkeypatch.setitem(globals(), "READS", reads)
+    monkeypatch.setitem(globals(), "NAMES", {**NAMES, 1392: "Gtdbus otherus"})
+    tree = request.getfixturevalue("tree")
+    _gtdb_database(monkeypatch)     # after the tree, which sets NCBI
+    return tree
+
+
+def test_on_a_gtdb_database_a_row_at_a_watched_ncbi_taxid_is_its_own(
+        collision_tree):
+    """Dash's dialog and the first view opened row 1392 as Bacillus
+    anthracis (CRITICAL, B. anthracis's samples, NCBI record 1392) with the
+    row's 40 reads. A row's taxid is a database taxid."""
+    dash = _dash_texts(_dash_outputs(collision_tree, 1392, "barcode03",
+                                     "organism-view-report"))
+    assert dash["name"] == "Bacillus anthracis"
+    report = _row_report(collision_tree, 1392, "barcode03")
+    assert (report.state, report.name, report.reads, report.threat_level) \
+        == ("not_watched", "Gtdbus otherus", 40, None)
+    assert [(s.name, s.reads) for s in report.samples] == [("barcode03", 40)]
+    assert "NCBI Taxonomy" not in _labels(report)
+
+
+def test_on_an_ncbi_database_a_row_at_a_watched_ncbi_taxid_is_the_entry(
+        collision_tree, monkeypatch):
+    """Where the profile says taxids are NCBI's, row 1392 is B. anthracis:
+    the entry's record with the row's own reads."""
+    monkeypatch.setattr(
+        "nanometa_live.core.utils.pathogen_database._database_taxids_are_ncbi",
+        lambda: True)
+    report = _row_report(collision_tree, 1392, "barcode03")
+    assert (report.state, report.name, report.reads) == (
+        "pathogen", "Bacillus anthracis", 40)
+
+
+def test_the_card_and_its_dialog_agree_beside_a_colliding_row(collision_tree):
+    """The first view read the reads by the NCBI taxid before the database
+    taxid: the card said 640 reads and its dialog 40, the colliding row's,
+    beside the card's samples."""
+    panel = _panel(collision_tree)
+    card = next(c for c in panel.cards if c.taxid == 1392)
+    assert (card.reads, card.attribution_taxid) == (640, 4005020)
+    for report in (_report(collision_tree, 1392, None, panel),
+                   _row_report(collision_tree, 4005020, None, panel)):
+        assert _report_facts(report, card.tier) == _card_facts(card)
+        assert report.abundance_text != "0.7%"
+
+
+#: NCBI taxid -> the shipped watchlist's tier and the built-in record's
+#: (before this round the dialog showed the built-in one).
+TIER_CASES = {
+    28450: ("critical", "high"),     # Burkholderia pseudomallei
+    83334: ("critical", "high"),     # Escherichia coli O157:H7
+    29459: ("critical", "high"),     # Brucella melitensis
+    28901: ("high", "moderate"),     # Salmonella enterica
+    13373: ("critical", "high"),     # Burkholderia mallei (no card)
+    1392: ("high", "critical"),      # Bacillus anthracis
+}
+
+
+@pytest.mark.parametrize("ncbi", sorted(TIER_CASES))
+def test_the_watched_entry_decides_its_record(tree, ncbi):
+    from nanometa_live.core.config.threat_levels import threat_level_info
+    from nanometa_live.core.utils.pathogen_database import (
+        get_pathogen_by_taxid)
+    from nanometa_live.core.watchlist.watchlist_manager import (
+        get_watchlist_manager)
+    entry_level, builtin_level = TIER_CASES[ncbi]
+    builtin = get_pathogen_by_taxid(ncbi)
+    assert builtin.threat_level.value == builtin_level
+    entry = next(e for e in get_watchlist_manager().get_active_entries()
+                 .values() if e.taxid == ncbi)
+    report = _report(tree, ncbi)
+    info = threat_level_info(entry_level)
+    assert (report.threat_level, report.threat_label, report.action_level) \
+        == (entry_level, f"{info['alias']} THREAT LEVEL", info["bootstrap"])
+    assert report.action == entry.action_required
+    stated_bsl = entry.bsl_level.value if entry.bsl_level else None
+    assert report.bsl == f"BSL-{stated_bsl or builtin.bsl.value}"
+    assert report.category == (entry.category or builtin.category)
+    assert report.notes == ((entry.notes or builtin.notes),)
+    card = next((c for c in _panel(tree).cards if c.taxid == ncbi), None)
+    if card is not None:
+        assert card.tier == _tier({"threat_level": entry_level})
+
+
+def test_an_entry_that_states_its_record_overrides_the_builtin(tree):
+    report = _report(tree, 83334)
+    assert (report.bsl, report.category, report.notes, report.action) == (
+        "BSL-3", "Foodborne", ("The entry's own note.",),
+        "The entry's own action.")
+    assert report.name == "Escherichia coli O157:H7"
+
+
+def test_the_alert_gate_reads_no_loader(tree):
+    from unittest.mock import Mock
+    from nanometa_live.viewmodels import pathogen_report
+    panel = _panel(tree)
+    refuse = Mock(side_effect=AssertionError("a loader was called"))
+    with patch.object(pathogen_report, "gather_organisms", refuse), \
+            patch.object(pathogen_report, "load_kraken_data", refuse):
+        assert _report(tree, 999999, None, panel) is None
+        assert _report(tree, 1234567, "barcode01", panel) is None
+    refuse.assert_not_called()
+
+
+def test_a_gate_that_raises_is_the_error_state(tree):
+    from nanometa_live.viewmodels import pathogen_report
+    with patch.object(pathogen_report, "gather_organisms",
+                      side_effect=RuntimeError("boom")):
+        report = _row_report(tree, 1234567, "barcode01")
+    assert report.state == "error"
+    assert report.notes == (
+        "The full pathogen report could not be built: boom",)
+
+
+def test_a_percentage_that_is_not_a_number_is_not_stated(tree):
+    import pandas as pd
+    from nanometa_live.viewmodels import pathogen_report
+    frame = pd.DataFrame({"taxid": [263], "cumul_reads": [966],
+                          "reads": [866], "%": [float("nan")],
+                          "name": ["Francisella tularensis"], "rank": ["S"]})
+    with patch.object(pathogen_report, "load_kraken_data",
+                      return_value=frame):
+        report = _report(tree, 263)
+    assert (report.reads, report.abundance, report.abundance_text) == (
+        966, None, "N/A")
+    json.dumps(asdict(report), allow_nan=False)
+
+
+def test_opened_from_is_required_and_checked(tree):
+    from nanometa_live.viewmodels import pathogen_report
+    common = dict(config=_config(tree), main_dir=str(tree), taxid=263,
+                  sample=None, snapshot_alerts=_panel(tree))
+    with pytest.raises(TypeError):
+        pathogen_report.gather_pathogen_report(**common)
+    with pytest.raises(ValueError):
+        pathogen_report.gather_pathogen_report(**common, opened_from="card")
