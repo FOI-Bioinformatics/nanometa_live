@@ -6,6 +6,10 @@ report-to-screen time) are measured on a generated tree of 4 samples with
 about 3,100 species per report and a 129-entry watchlist, 25 of which are
 present (``dataset_3100_taxa``); every timing is printed with ``uptime``,
 because this machine is often loaded by other work.
+
+The DOM budget is for the page with its lists closed: each open not-detected
+card costs about 23 elements, so the open list would pass 3,500 elements at
+about 134 not-detected entries (a known limit, recorded by Task 12).
 """
 
 import csv
@@ -13,7 +17,6 @@ import io
 import json
 import statistics
 import subprocess
-import time
 from urllib.request import urlopen
 
 import pytest
@@ -140,7 +143,7 @@ SIGNATURE = """window.__nmSignature = () => {
     ])
 }"""
 
-# One change of one control, in the page, from the event to the next frame
+# One change of one control, in the page, from the event to the task after the frame that paints it
 # after the DOM shows a different result.
 CHANGE = """async ({kind, label, value}) => {
     const signature = window.__nmSignature
@@ -157,7 +160,9 @@ CHANGE = """async ({kind, label, value}) => {
         control = [...document.querySelectorAll('.nm-org-filters button')]
             .find((b) => b.textContent.trim() === label)
     }
-    const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()))
+    // The clock stops after the frame that paints the change: a frame callback
+    // runs before layout and paint, and a task queued inside it runs after them.
+    const painted = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
     const changed = new Promise((resolve) => {
         const check = () => { if (signature() !== before) { observer.disconnect(); resolve(true) } }
         const observer = new MutationObserver(check)
@@ -173,7 +178,7 @@ CHANGE = """async ({kind, label, value}) => {
         control.click()
     }
     if (!(await changed)) return null
-    await frame()
+    await painted()
     return performance.now() - started
 }"""
 
@@ -189,7 +194,7 @@ CHANGES = [
 def test_filter_change_is_local_and_fast(live_server, page, dataset_3100_taxa):
     server = live_server(dataset_3100_taxa)
     _open_organisms(page, server, "?sample=barcode01&min=0&top=10")
-    time.sleep(1.5)               # the first events' refetches are over (the event stream never idles)
+    page.wait_for_timeout(1500)   # the first events' refetches are over (the event stream never idles)
     page.evaluate(SIGNATURE)
     requests = []
     page.on("request", lambda r: requests.append(r.url) if "/api/" in r.url else None)
@@ -200,8 +205,8 @@ def test_filter_change_is_local_and_fast(live_server, page, dataset_3100_taxa):
             failed.append((kind, label, value))
         else:
             samples_ms.append(ms)
-        time.sleep(0.2)
-    print(f"\nten filter changes, input event to the next frame after the redraw (ms): "
+        page.wait_for_timeout(200)
+    print(f"\nten filter changes, input event to the end of the frame that paints the redraw (ms): "
           f"{[round(m, 1) for m in samples_ms]}; min {min(samples_ms):.1f}, "
           f"median {statistics.median(samples_ms):.1f}, max {max(samples_ms):.1f}; {_uptime()}")
     assert failed == [], f"no redraw within 3 s for {failed}"
@@ -217,7 +222,7 @@ def test_dom_budget_with_lists_closed(live_server, page, dataset_3100_taxa):
     toggle = page.get_by_role("button", name="Not Detected (104)")
     expect(toggle).to_be_visible()
     expect(toggle).to_have_attribute("aria-expanded", "false")
-    time.sleep(1.5)
+    page.wait_for_timeout(1500)
     count = page.evaluate("document.querySelectorAll('*').length")
     print(f"\nDOM elements on /v2/organisms, 3,100 taxa, lists closed: {count}; {_uptime()}")
     assert count <= DOM_BUDGET
@@ -236,7 +241,10 @@ def test_payload_budget(live_server, dataset_3100_taxa):
             body = response.read()
             encoding = response.headers.get("Content-Encoding")
         sizes[sample] = len(body)
-        assert json.loads(body)["view"]["state"] == "ok"
+        view = json.loads(body)["view"]
+        assert view["state"] == "ok"
+        assert len(view["watched"]) == 129 and view["watched_total"] == 129, len(view["watched"])
+        assert view["watched_detected"] == 25 and sum(w["detected"] for w in view["watched"]) == 25
     print(f"\nGET /samples/<sample>/organisms body bytes as sent: {sizes}; "
           f"Content-Encoding: {encoding}; {_uptime()}")
     assert max(sizes.values()) <= PAYLOAD_BUDGET_BYTES, sizes
