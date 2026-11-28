@@ -672,16 +672,36 @@ def _lookup_sample_breakdown(taxids: Any,
         return []
 
 
+def _is_watched_ncbi_taxid(taxid: Any) -> bool:
+    """True when ``taxid`` is the NCBI taxid of an active watchlist entry."""
+    try:
+        return any(getattr(e, "taxid", None) == taxid for e in
+                   get_watchlist_manager().get_active_entries().values())
+    except Exception as e:  # noqa: BLE001 - the lookup is best-effort
+        logger.debug("Watchlist taxid lookup failed: %s", e)
+        return False
+
+
 def _resolve_report_pathogen(taxid: Any):
     """Resolve ``taxid`` to a pathogen record, NCBI taxid, and watchlist entry.
 
     Returns ``(pathogen, ncbi_taxid, wl_entry)``; ``pathogen`` may be a built-in
     record, a watchlist-derived pseudo-record, or None.
+
+    ``taxid`` is looked up in the built-in list directly only when it is an
+    NCBI taxid: a watched entry's own taxid, or any taxid on a database
+    whose profile says its taxids are NCBI's (the guard the alert path
+    applies, G3). On a GTDB database a report taxid of 1280 is not
+    *Staphylococcus aureus*, and the dialog named it so.
     """
+    from nanometa_live.core.utils import pathogen_database
     from nanometa_live.core.utils.pathogen_database import get_pathogen_by_taxid
     from nanometa_live.core.taxonomy.taxid_mapping import get_mapping_collection
 
-    pathogen = get_pathogen_by_taxid(taxid) if taxid else None
+    pathogen = (get_pathogen_by_taxid(taxid)
+                if taxid and (_is_watched_ncbi_taxid(taxid)
+                              or pathogen_database._database_taxids_are_ncbi())
+                else None)
     ncbi_taxid = taxid
 
     if not pathogen and taxid:

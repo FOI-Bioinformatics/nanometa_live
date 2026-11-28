@@ -56,13 +56,14 @@ ENTRIES = [
 
 NAMES = {263: "Francisella tularensis", 4005020: "Bacillus_A anthracis",
          4006000: "Burkholderia pseudomallei", 632: "Yersinia pestis",
+         1280: "Testus collisus",
          900001: "Testus rarus", 4007000: "Testus_B graftus",
          1234567: "Testus commensalis"}
 
 READS = {
     "barcode01": {263: 900, 4005020: 40, 4006000: 30, 900001: 20,
                   4007000: 30, 1234567: 300},
-    "barcode02": {263: 60, 4005020: 600, 1234567: 20},
+    "barcode02": {263: 60, 4005020: 600, 1234567: 20, 1280: 15},
     "barcode03": {4006000: 25, 632: 50},
     "barcode04": {263: 6},
 }
@@ -151,10 +152,10 @@ def tree(monkeypatch, tmp_path):
         lambda: None)
     monkeypatch.setattr(WatchlistManager, "_save_toggle_state",
                         lambda self: None)
-    # The report's own reading of the database profile: an NCBI database,
-    # as Dash's dialog assumes for every taxid (see the GTDB tests below).
+    # The loaded database's profile as the alert path reads it: an NCBI
+    # database (the GTDB tests below set it to False).
     monkeypatch.setattr(
-        "nanometa_live.viewmodels.pathogen_report._taxids_are_ncbi",
+        "nanometa_live.core.utils.pathogen_database._database_taxids_are_ncbi",
         lambda: True)
     _clear()
     manager = get_watchlist_manager()
@@ -314,6 +315,10 @@ ORACLE_CASES = {
     # An organism on no watchlist, from the Organisms page.
     "unwatched": (1234567, "barcode01", "organism-view-report"),
     "unwatched_aggregate": (1234567, None, "organism-view-report"),
+    # An organism on no watchlist at a taxid the built-in list carries
+    # (1280, Staphylococcus aureus) on an NCBI database: the built-in record.
+    "unwatched_on_a_builtin_taxid": (1280, "barcode02",
+                                     "organism-view-report"),
 }
 
 
@@ -569,6 +574,13 @@ def test_the_report_is_json_safe(tree):
 NCBI_URL = "https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id={}"
 
 
+def _gtdb_database(monkeypatch):
+    """The loaded database's profile says its taxids are not NCBI's."""
+    monkeypatch.setattr(
+        "nanometa_live.core.utils.pathogen_database._database_taxids_are_ncbi",
+        lambda: False)
+
+
 def _labels(report):
     return {link.label: link.url for link in report.references}
 
@@ -578,8 +590,7 @@ def test_an_unwatched_organism_on_a_gtdb_database_has_no_ncbi_link(
     """On a database whose taxids are not NCBI's, a report taxid names no
     NCBI record (on the GTDB test database 1234567 is whatever GTDB was
     numbered there); the button would open an unrelated organism."""
-    from nanometa_live.viewmodels import pathogen_report
-    monkeypatch.setattr(pathogen_report, "_taxids_are_ncbi", lambda: False)
+    _gtdb_database(monkeypatch)
     for sample in ("barcode01", None):
         links = _labels(_report(tree, 1234567, sample))
         assert "NCBI Taxonomy" not in links, sample
@@ -595,8 +606,7 @@ def test_a_watched_entry_keeps_its_resolved_links_on_a_gtdb_database(
         tree, monkeypatch):
     """A watched entry's NCBI taxid is the entry's own, not a report
     taxid, so its links stand whatever the database's numbering."""
-    from nanometa_live.viewmodels import pathogen_report
-    monkeypatch.setattr(pathogen_report, "_taxids_are_ncbi", lambda: False)
+    _gtdb_database(monkeypatch)
     for taxid in (1392, 4005020):
         assert _labels(_report(tree, taxid)) == {
             "NCBI Taxonomy": NCBI_URL.format(1392),
@@ -625,3 +635,49 @@ def test_the_profile_is_read_from_the_loaded_database(monkeypatch, profile,
         "nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
         lambda: collection)
     assert pathogen_report._taxids_are_ncbi() is expected
+
+
+# --------------------------------------------------------------------------- #
+# The built-in record only for an NCBI taxid
+# --------------------------------------------------------------------------- #
+
+def test_on_a_gtdb_database_a_report_taxid_opens_no_builtin_record(
+        tree, monkeypatch):
+    """Report row 1280 on a GTDB database is whatever GTDB numbered 1280
+    (here "Testus collisus"), not Staphylococcus aureus; the dialog said
+    "Staphylococcus aureus", HIGH THREAT LEVEL, with its action."""
+    _gtdb_database(monkeypatch)
+    for sample in ("barcode02", None):
+        report = _report(tree, 1280, sample)
+        assert report.state == "not_watched", sample
+        assert report.name == "Testus collisus"
+        assert report.threat_level is None
+        dash = _dash_texts(_dash_outputs(tree, 1280, sample,
+                                         "organism-view-report"))
+        # Dash's dialog takes the same record now; its NCBI link to 1280 is
+        # the one the view no longer shows on this database (see above).
+        assert dash["name"] == "Testus collisus"
+        assert "NCBI Taxonomy" not in _labels(report)
+        view = _view_texts(report)
+        assert {k: v for k, v in view.items() if k != "references"} == {
+            k: v for k, v in dash.items() if k != "references"}
+
+
+def test_on_an_ncbi_database_a_report_taxid_opens_its_builtin_record(tree):
+    report = _report(tree, 1280, "barcode02")
+    assert (report.state, report.name, report.threat_level) == (
+        "pathogen", "Staphylococcus aureus", "high")
+
+
+@pytest.mark.parametrize("ncbi", [True, False])
+def test_a_watched_entry_keeps_its_builtin_record_on_any_database(
+        tree, monkeypatch, ncbi):
+    """A watched entry's taxid is the entry's own NCBI taxid, whatever the
+    database's numbering: 263 opens the built-in F. tularensis record from
+    its card (263) and from the Organisms page."""
+    if not ncbi:
+        _gtdb_database(monkeypatch)
+    for taxid in (263, 1392, 4005020):
+        report = _report(tree, taxid)
+        assert report.state == "pathogen"
+        assert report.category == "CDC-A", (ncbi, taxid)

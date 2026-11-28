@@ -435,6 +435,15 @@ def _pathogen_fields(pathogen: Any, ncbi_taxid: int,
 
 def _not_watched_fields(taxid: int, ncbi_taxid: int,
                         row: Mapping[str, Any]) -> Dict[str, Any]:
+    """The record of an organism on no watchlist and in no built-in record.
+
+    Its NCBI Taxonomy link is shown only when the loaded database's profile
+    says its taxids are NCBI's (``_taxids_are_ncbi``). Recorded limit: a
+    grafted node of a flextaxd database (an NCBI backbone, so the profile
+    reads NCBI) is still linked to whatever NCBI record carries its number,
+    because nothing the database index records tells a grafted node from a
+    backbone one.
+    """
     return dict(
         state="not_watched", ncbi_taxid=ncbi_taxid, shown_taxid=taxid,
         name=row.get("name") or f"TaxID: {taxid}",
