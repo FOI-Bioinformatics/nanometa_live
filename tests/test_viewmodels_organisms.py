@@ -644,3 +644,25 @@ def test_species_hits_find_a_grafted_entry_through_the_snapshot():
                  "threat_level": "critical"}]
     (hit,) = filter_detected_species(frame, [], entries_snapshot=snapshot)
     assert (hit["taxid"], hit["ncbi_taxid"], hit["reads"]) == (4005020, 1392, 100)
+
+
+def test_a_forked_entry_under_another_report_name_reaches_the_banner(
+        monkeypatch):
+    """A correction (Task 3): with the loaded manager, a forked entry (one of
+    several sharing NCBI taxid 562, keyed by its database node) whose report
+    row carries a different name was absent from the banner, because the
+    node was mapped to the identity key 4000558 and compared with NCBI
+    taxids. It is now mapped to the entry's taxid 562."""
+    _install(monkeypatch, (
+        WatchedTaxon(4000549, "Escherichia coli", 0, ncbi_taxid=562),
+        WatchedTaxon(4000558, "Escherichia coli_E", 0, ncbi_taxid=562),
+    ))
+    assert 4000558 in wm_module._watchlist_manager.get_active_entries()
+    frame = _frame([(0.0, 0, 0, "U", 0, "unclassified"),
+                    (100.0, 40, 0, "R", 1, "root"),
+                    (100.0, 40, 40, "S", 4000558, "  Escherichia coli_E sp1")])
+    view = _view(frame)
+    assert view.watched_banner.names == ("Escherichia coli_E sp1",)
+    from nanometa_live.app.tabs.main_tab_helpers import filter_detected_species
+    (hit,) = filter_detected_species(frame, [])
+    assert (hit["taxid"], hit["ncbi_taxid"]) == (4000558, 562)

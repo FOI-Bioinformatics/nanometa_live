@@ -58,12 +58,19 @@ def _watched_taxa(kraken_df):
         detected = filter_detected_species(kraken_df, [])
         if not detected:
             return {}
-        by_ncbi = {}
+        # Entry identity is (NCBI taxid, db_taxid): entries that share an
+        # NCBI taxid (E. coli / E. coli_E; B. mallei / subsp. mallei) are
+        # told apart by their database node, so the node is asked first.
+        by_db, by_ncbi = {}, {}
         for entry in get_watchlist_manager().get_active_entries().values():
+            if entry.db_taxid:
+                by_db.setdefault(int(entry.db_taxid), entry)
             by_ncbi.setdefault(entry.taxid, entry)
         out = {}
         for row in detected:
-            entry = by_ncbi.get(row.get("ncbi_taxid")) or by_ncbi.get(row.get("taxid"))
+            entry = (by_db.get(row.get("taxid"))
+                     or by_ncbi.get(row.get("ncbi_taxid"))
+                     or by_ncbi.get(row.get("taxid")))
             level = getattr(getattr(entry, "threat_level", None), "value", None)
             name = getattr(entry, "name", None) or str(row.get("name", "")).strip()
             out[int(row["taxid"])] = f"{name} ({level})" if level else name
