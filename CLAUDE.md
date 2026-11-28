@@ -162,6 +162,8 @@ Full walkthrough: [`docs/developer-guide.md`](docs/developer-guide.md).
 | `taxmap-collection` | Kraken2 taxid mapping data |
 | `watchlist-tab-state` | Watchlist UI state trigger |
 | `watchlist-entries-snapshot` | Watchlist entries hydrated from main process for background workers |
+| `sample-selector-signature` | The sample-selector signature this tab last rendered; the selector rebuilds its options only when it differs |
+| `analyze-error-toasted` | The analysis error text this tab last toasted; cleared when the run leaves the error state |
 
 **Background callback isolation:** Dash `DiskcacheManager` runs background callbacks
 in a separate OS process, so Python singletons (e.g. `WatchlistManager`) are empty there.
@@ -1657,13 +1659,27 @@ ACTIVE after a run ended under the idle cadence). Five rules:
   rendered" in a closure, so a second tab kept its old options, marks and
   badges until the signature changed again; it is now the tab's own
   `sample-selector-signature` Store (`tests/test_sample_selector_per_tab.py`,
-  which also pins that unchanged options are not rewritten). The on-demand
-  validation reload and the analysis error toast had process-wide "already
-  read" / "already toasted" values; the first is now a cache of parsed
-  results compared with the tab's Store, the second the tab's
-  `analyze-error-toasted` Store. `startup._taxid_mapping_db_path` still
-  fills the taxid-mapping Stores of the first tab only (display, not
-  detection): a strict xfail in `tests/test_process_memos_per_tab.py`.
+  which also pins that unchanged options are not rewritten). The
+  signature's freshness column is constant by an old defect: it buckets the
+  freshness map's epoch timestamps as ages, so a change of band alone never
+  rebuilds the options and a label's band lags until another change. Do not
+  "fix" it without measuring the rebuild rate in a browser at 24 and 96
+  barcodes: following the bands rebuilt the options on about every tick in
+  a review simulation (2026-11-28), the 2026-08-19 starvation condition.
+  Pinned by `test_ages_advancing_across_a_band_boundary_rewrite_nothing`
+  and the strict xfail `test_a_freshness_band_change_rebuilds_the_options`.
+  The on-demand validation reload and the analysis error toast had
+  process-wide "already read" / "already toasted" values; the first is now
+  a cache of parsed results (`app/utils/on_demand_results.py`, keyed on each
+  result file's name, mtime, size and inode, held as the Store holds them
+  after Dash's serialisation so a NaN does not rewrite the Store every
+  tick, cleared by both reset paths) compared with the tab's Store, the
+  second the tab's `analyze-error-toasted` Store.
+  `startup._taxid_mapping_db_path` still fills the taxid-mapping Stores of
+  the first tab only: in other tabs the watchlist edit modal's Kraken2
+  fields and the Preparation tab's database cards are empty (detection and
+  the Watchlist pathogens table read the process singleton); a strict xfail
+  in `tests/test_process_memos_per_tab.py`.
 - The banner does not read the dashboard's status cache. "The run is
   starting" (the run is active and the verdict's own read counted nothing)
   is decided inside `gather_verdict`, for the banner and the API alike. The
