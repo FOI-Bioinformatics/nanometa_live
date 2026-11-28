@@ -10,9 +10,17 @@ import { TopOrganisms } from './TopOrganisms'
 const all = fixture('organisms', 'all_samples')
 const many = fixture('organisms', 'many')
 const defaults = { ranks: all.filters.default_ranks, min: all.filters.default_min_abundance, top: all.filters.default_top }
-const names = () => screen.queryAllByRole('heading', { level: 4 }).map((h) => h.textContent)
+const names = () => screen.queryAllByRole('heading', { level: 3 }).map((h) => h.textContent)
 
 describe('TopOrganisms', () => {
+  it("names each card with a heading one level below the section's heading", () => {
+    const selected = selectRows(all.view.rows, defaults)
+    renderWithProviders(<TopOrganisms view={all.view} filters={all.filters} selected={selected} />)
+    expect(screen.getByRole('heading', { name: 'Top Organisms Found' }).tagName).toBe('H2')
+    expect(screen.queryAllByRole('heading', { level: 4 })).toHaveLength(0)
+    expect(names().length).toBeGreaterThan(0)
+  })
+
   it('cards are the selected rows that are not watched', () => {
     const selected = selectRows(all.view.rows, defaults)
     expect(selected.some((r) => r.watched)).toBe(true)

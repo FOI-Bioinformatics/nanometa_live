@@ -45,7 +45,7 @@ export function OrganismsPage() {
   )
 }
 
-function UnknownSample({ detail }: { detail: string | null }) {
+export function UnknownSample({ detail }: { detail: string | null }) {
   return (
     <div className="nm-org-unknown">
       <p>{detail ?? OWN_WORDS.unknownSample}</p>
@@ -54,7 +54,7 @@ function UnknownSample({ detail }: { detail: string | null }) {
   )
 }
 
-function OrganismsLoaded({ data, sample, stale }: { data: OrganismsResponse; sample: string | null; stale: Stale }) {
+export function OrganismsLoaded({ data, sample, stale }: { data: OrganismsResponse; sample: string | null; stale: Stale }) {
   const { view, filters } = data
   const { values } = useOrganismFilters(filters)
   const samples = useSamples()

@@ -40,7 +40,7 @@ export function TopOrganisms({ view, filters, selected }:
       ) : (
         <>
           <ul className="nm-org-cards">
-            {shown.map((r) => <OrganismCard key={r.taxid} row={r} view={view} />)}
+            {shown.map((r) => <OrganismCard key={r.taxid} row={r} view={view} level={3} />)}
           </ul>
           {hidden > 0 ? (
             <div>

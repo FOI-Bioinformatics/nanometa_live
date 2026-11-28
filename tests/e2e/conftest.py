@@ -205,6 +205,50 @@ def dataset_96x129(tmp_path) -> Dataset:
     return scale_dataset(tmp_path)
 
 
+TAXA_SAMPLES = ["barcode01", "barcode02", "barcode03", "barcode04"]
+TAXA_SPECIES = 3_100
+TAXA_GENERA = 600
+TAXA_FAMILIES = 150
+TAXA_WATCHED = 129
+TAXA_WATCHED_PRESENT = 25
+
+
+def taxa_dataset(root: Path) -> Dataset:
+    """4 barcodes of about 3,100 species each and a 129-entry watchlist, 25 present.
+
+    The reports come from ``tests.organism_trees`` (families, genera, species
+    and a few subspecies, heavy-tailed read counts, reports back-dated past
+    the loaders' stability window). The watchlist names every entry by the
+    database taxid of its report row; the 104 entries that are not present
+    have no row in any report, so each barcode shows 25 detected and 104 not
+    detected watched organisms.
+    """
+    from tests.organism_trees import (
+        WatchedTaxon, watchlist_entries, write_results_tree)
+
+    levels = ("critical", "high", "moderate", "low")
+    watched = [WatchedTaxon(4_000_000 + i, f"Watched organism {i:03d}",
+                            reads=(60 + (i * 37) % 900 if i < TAXA_WATCHED_PRESENT else 0),
+                            threat_level=levels[i % 4], alert_threshold=10,
+                            use_db_taxid=True)
+               for i in range(TAXA_WATCHED)]
+    results = write_results_tree(root, TAXA_SAMPLES, TAXA_SPECIES, TAXA_GENERA,
+                                 TAXA_FAMILIES, seed=20261128, subspecies=40,
+                                 watched=watched)
+    entries = [{"name": e["name"], "db_taxid": e["db_taxid"],
+                "common_name": f"Watched agent {i:03d}",
+                "threat_level": e["threat_level"], "alert_threshold": 10,
+                "action_required": "Notify the biosafety officer."}
+               for i, e in enumerate(watchlist_entries(watched))]
+    watchlist = write_watchlist(root / "watchlist.yaml", entries)
+    return Dataset(results, watchlist, list(TAXA_SAMPLES))
+
+
+@pytest.fixture
+def dataset_3100_taxa(tmp_path) -> Dataset:
+    return taxa_dataset(tmp_path)
+
+
 # --------------------------------------------------------------------------- #
 # The live server
 # --------------------------------------------------------------------------- #

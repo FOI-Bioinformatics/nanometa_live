@@ -26,9 +26,10 @@ function isWatched(row: Watched | Organism): row is Watched {
  * word and the validation badges (method, label, detail). A detected watched
  * card carries the red edge; read support and validation levels are never
  * green or red, they are told apart by word and icon. A list item named by
- * the organism, whose heading is an h4.
+ * the organism, whose heading is an h4 under a subheading (`level` 4) or an h3 directly under a section's h2 (`level` 3).
  */
-export function OrganismCard({ row, view }: { row: Watched | Organism; view: CardView }) {
+export function OrganismCard({ row, view, level = 4 }: { row: Watched | Organism; view: CardView; level?: 3 | 4 }) {
+  const Heading = level === 3 ? 'h3' : 'h4'
   const nameId = useId()
   const watched = isWatched(row)
   const detected = watched ? row.detected : row.reads > 0
@@ -59,7 +60,7 @@ export function OrganismCard({ row, view }: { row: Watched | Organism; view: Car
           </>
         ) : null}
       </div>
-      <h4 id={nameId} className="nm-org-card-name">{row.name}</h4>
+      <Heading id={nameId} className="nm-org-card-name">{row.name}</Heading>
       {watched && row.annotation !== '' ? <p className="nm-org-annotation">{row.annotation}</p> : null}
       <div className="nm-org-bar" aria-hidden="true">
         <div className="nm-org-bar-fill" data-bar-fill data-watched={watched && detected ? '' : undefined} style={{ width: `${width}%` }} />

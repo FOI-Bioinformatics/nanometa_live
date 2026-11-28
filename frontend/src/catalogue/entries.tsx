@@ -21,6 +21,14 @@ import { SampleSelect } from '../shell/SampleSelect'
 import { VerdictStrip } from '../shell/VerdictStrip'
 import { fixture, index, type BodyOf } from '../test/fixtures'
 import { Fixed, OpenOnMount, type Setup } from './fixed'
+import { ExportMenu } from '../organisms/ExportMenu'
+import { OrganismFilters } from '../organisms/OrganismFilters'
+import { OrganismSummary } from '../organisms/OrganismSummary'
+import { OrganismTable } from '../organisms/OrganismTable'
+import { TopOrganisms } from '../organisms/TopOrganisms'
+import { WatchedBanner } from '../organisms/WatchedBanner'
+import { WatchedSection } from '../organisms/WatchedSection'
+import { FreshnessPart, OrganismPart, OrganismsPageBody, type Wiring } from './OrganismParts'
 
 /**
  * content: at the Dashboard's content width, on the page background.
@@ -48,6 +56,18 @@ export interface Group {
   description: string
 }
 
+/** The page's components: group id, title, description. Each has the four states of the page's query. */
+const ORGANISM_PARTS: [string, string, string][] = [
+  ['organisms-summary', 'Organism summary', 'The summary tiles above the results; a view with no rows says why instead of showing figures.'],
+  ['organisms-watched-banner', 'Watched banner', 'The line above the page that counts watched species with reads. Nothing is drawn without a banner.'],
+  ['organisms-freshness', 'Age of the last data', 'The age of the last data of each sample, shown when there are two or more samples.'],
+  ['organisms-export', 'Export menu', 'The export of the selected rows; disabled, with its reason, while the view has no rows or is not current.'],
+  ['organisms-watched', 'Watched organisms', 'The watched organisms with reads, as cards, and the closed list of those not detected.'],
+  ['organisms-top', 'Top organisms', 'The cards of the most abundant organisms among the rows the filters select.'],
+  ['organisms-filters', 'Advanced filters', 'The rank, minimum reads and card count controls; they change the rows drawn and send no request.'],
+  ['organisms-table', 'Detailed data table', 'Every selected row, 25 to a page.'],
+]
+
 export const groups: Group[] = [
   { id: 'verdict-banner', title: 'Verdict banner',
     description: 'The verdict for all samples, in full, at the top of the Dashboard.' },
@@ -67,6 +87,9 @@ export const groups: Group[] = [
     description: 'The readiness badge in the top bar, and the panel it opens.' },
   { id: 'sample-select', title: 'Sample selector',
     description: 'The selected sample, in the top bar; the choice is kept in the URL.' },
+  { id: 'organisms-page', title: 'Organisms page',
+    description: 'The Organisms page of All Samples: its sections in order, for each response fixture. The empty entry is a response of a view with no rows; the unknown-sample entry is the server\'s answer HTTP 404.' },
+  ...ORGANISM_PARTS.map(([id, title, description]) => ({ id, title, description })),
 ]
 
 type FixtureGroup = keyof typeof index
@@ -316,6 +339,58 @@ function alertSampleEntries(): Entry[] {
   ]
 }
 
+// --- Organisms ------------------------------------------------------------
+
+const organismsPage: DataComponent<'organisms'> = {
+  id: 'organisms-page', title: 'Organisms page', fixtures: 'organisms', queryKey: keys.organisms(undefined),
+  width: 'content', staleFixture: 'all_samples', view: () => <OrganismsPageBody />,
+}
+
+/** The drawings of the page's components, by catalogue group id. */
+const PARTS: Record<string, (w: Wiring) => ReactNode> = {
+  'organisms-summary': ({ data, selected, stale }) => (
+    <OrganismSummary view={data.view} mostAbundant={selected[0] ?? null} stale={stale} />
+  ),
+  'organisms-watched-banner': ({ data }) => <WatchedBanner banner={data.view.watched_banner} />,
+  'organisms-export': ({ data, selected, values, stale }) => (
+    <ExportMenu view={data.view} filters={data.filters} values={values} sample={null} selectedCount={selected.length}
+      stale={stale} />
+  ),
+  'organisms-watched': ({ data, stale }) => <WatchedSection view={data.view} filters={data.filters} stale={stale} />,
+  'organisms-top': ({ data, selected }) => <TopOrganisms view={data.view} filters={data.filters} selected={selected} />,
+  'organisms-filters': ({ data }) => (data.view.state === 'ok' ? <OrganismFilters filters={data.filters} /> : null),
+  'organisms-table': ({ data, selected }) => (data.view.state === 'ok' ? <OrganismTable rows={selected} view={data.view} /> : null),
+}
+
+const EMPTY_SOURCE = `Fixture organisms.no_results. State: empty. The view holds no rows.`
+
+function organismEntries(): Entry[] {
+  const key = keys.organisms(undefined)
+  const all = fixture('organisms', 'all_samples')
+  const none = fixture('organisms', 'no_results')
+  const samples = fixture('samples', 'two')
+  const unknown = new ApiError(404, 'GET /samples/nope/organisms answered HTTP 404 (catalogue)',
+    'No sample named "nope" in the current results.')
+  const out: Entry[] = [
+    entry(organismsPage, 'empty', 'no results (empty)', EMPTY_SOURCE, { answers: [[key, none]] }, organismsPage.view(none)),
+    entry(organismsPage, 'unknown-sample', 'unknown sample', 'State set up for the catalogue: the request was answered HTTP 404.',
+      { failed: [[key, unknown]] }, organismsPage.view(undefined)),
+  ]
+  for (const [id, title] of ORGANISM_PARTS) {
+    const c = { id, title, width: 'content' as const }
+    const view = id === 'organisms-freshness' ? <FreshnessPart /> : <OrganismPart draw={PARTS[id]} />
+    const both: [QueryKey, unknown][] = [[keys.samples, samples]]
+    const held = (body: unknown): Setup => ({ answers: [[key, body], ...both] })
+    out.push(
+      entry(c, 'loading', TITLE.loading, `${LOADING_SOURCE} (the organisms response)`, { pending: true }, view),
+      entry(c, 'empty', 'no results (empty)', EMPTY_SOURCE, held(none), view),
+      entry(c, 'stale', TITLE.stale, staleSource('organisms', 'all_samples'), { ...held(all), connection: 'lost' }, view),
+      entry(c, 'error', TITLE.error, ERROR_SOURCE, { failed: [[key, serverError(key)]] }, view),
+    )
+  }
+  return out
+}
+
 const byGroup = (list: Entry[]) => groups.flatMap((g) => list.filter((e) => e.group === g.id))
 
 export const entries: Entry[] = byGroup([
@@ -329,4 +404,6 @@ export const entries: Entry[] = byGroup([
   ...dataEntries(readiness),
   ...dataEntries(sampleSelect),
   ...sampleExtras(),
+  ...dataEntries(organismsPage),
+  ...organismEntries(),
 ])

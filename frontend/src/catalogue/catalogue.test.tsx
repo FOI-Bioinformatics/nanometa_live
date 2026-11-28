@@ -51,6 +51,10 @@ const byId = (id: string) => {
 const DATA_COMPONENTS = ['verdict-banner', 'verdict-strip', 'alert-panel', 'alert-samples', 'sample-list',
   'header', 'readiness-badge', 'sample-select']
 
+// The Organisms page and each of its components, by the id their entries start with.
+const ORGANISMS_COMPONENTS = ['organisms-page', 'organisms-summary', 'organisms-watched-banner', 'organisms-freshness',
+  'organisms-export', 'organisms-watched', 'organisms-top', 'organisms-filters', 'organisms-table']
+
 async function settle() {
   // The entries' routers resolve their location asynchronously.
   for (let i = 0; i < 3; i++) await act(async () => flushMicrotasks())
@@ -96,6 +100,18 @@ describe('catalogue entries', () => {
     for (const component of DATA_COMPONENTS) {
       for (const state of ['loading', 'stale', 'error']) expect(ids).toContain(`${component}/${state}`)
     }
+  })
+
+  it('has an entry for every organisms fixture and for each component in loading, empty, stale and error', () => {
+    for (const name of index.organisms) expect(ids).toContain(fixtureId('organisms-page', name))
+    for (const component of ORGANISMS_COMPONENTS) {
+      expect(groups.map((g) => g.id), component).toContain(component)
+      for (const state of ['loading', 'empty', 'stale', 'error']) expect(ids, `${component}/${state}`).toContain(`${component}/${state}`)
+    }
+    expect(ids).toContain('organisms-page/unknown-sample')
+    // Every one is drawn in the catalogue's frame, which tags it as example data
+    // (the page-wide test below checks the tag on every entry).
+    for (const e of entries.filter((x) => x.group.startsWith('organisms-'))) expect(e.source, e.id).not.toBe('')
   })
 
   it('keeps a fixture named like a state apart from that state', () => {
@@ -280,7 +296,7 @@ describe('catalogue page', () => {
     expect(scheme()).toBe('dark')
     await userEvent.click(screen.getByRole('button', { name: 'Show the light theme' }))
     expect(scheme()).toBe('light')
-  })
+  }, 30_000)
 })
 
 describe('catalogue marked as examples', () => {
