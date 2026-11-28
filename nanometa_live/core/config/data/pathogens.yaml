@@ -113,8 +113,8 @@ pathogens:
       alert_threshold: 1
       action_required: "STOP WORK IMMEDIATELY. Contact BSL-4 facility."
 
-    - taxid: 11292
-      name: "Variola virus"
+    - taxid: 3431487
+      name: "Orthopoxvirus variola"
       common_name: "Smallpox"
       threat_level: "critical"
       bsl_level: 4

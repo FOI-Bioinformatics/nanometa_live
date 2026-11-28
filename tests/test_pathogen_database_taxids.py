@@ -31,7 +31,6 @@ WATCHLISTS = os.path.join(DATA, "watchlists")
 #: Built-in entries named in no shipped watchlist, so not cross-checked:
 #: their taxids rest on pathogens.yaml alone.
 NOT_CROSS_CHECKED = {
-    "Variola virus",
     "Human immunodeficiency virus 1",
     "Severe acute respiratory syndrome-related coronavirus",
     "Middle East respiratory syndrome-related coronavirus",
@@ -47,28 +46,46 @@ def _builtin_entries():
     return [e for group in data["pathogens"].values() for e in group]
 
 
-def _watchlist_taxids():
-    """Normalised name -> {(taxid_ncbi, watchlist file)} over every shipped
-    watchlist, examples included; names_alt count as names."""
-    out = {}
+def _watchlist_index():
+    """Two maps over every shipped watchlist, examples included: normalised
+    name (``names_alt`` count as names) and normalised ``common_name``, each
+    to {(taxid_ncbi, watchlist file)}."""
+    by_name, by_common = {}, {}
     pattern = os.path.join(WATCHLISTS, "**", "*.yaml")
     for path in sorted(glob.glob(pattern, recursive=True)):
         data = yaml.safe_load(open(path)) or {}
         for entry in data.get("pathogens") or []:
-            names = [entry.get("name"), *(entry.get("names_alt") or [])]
-            for name in names:
+            record = (entry.get("taxid_ncbi"),
+                      os.path.relpath(path, WATCHLISTS))
+            for name in [entry.get("name"), *(entry.get("names_alt") or [])]:
                 if name:
-                    out.setdefault(_norm(name), set()).add(
-                        (entry.get("taxid_ncbi"),
-                         os.path.relpath(path, WATCHLISTS)))
-    return out
+                    by_name.setdefault(_norm(name), set()).add(record)
+            if entry.get("common_name"):
+                by_common.setdefault(_norm(entry["common_name"]),
+                                     set()).add(record)
+    return by_name, by_common
+
+
+def _paired(entry, index):
+    """The watchlist entries a built-in entry is paired with: by its name
+    (a watchlist name or names_alt), else by an equal common name.
+
+    The name decides first because a common name can be shared by two
+    species (both Brucella entries are "Brucellosis"); the common name
+    pairs an entry whose scientific name differs from the watchlist's
+    (the built-in "Variola virus" and the watchlist's "Orthopoxvirus
+    variola" are both "Smallpox")."""
+    by_name, by_common = index
+    return (by_name.get(_norm(entry["name"]))
+            or by_common.get(_norm(entry.get("common_name") or ""))
+            or set())
 
 
 def _cross_check_cases():
-    watchlists = _watchlist_taxids()
+    index = _watchlist_index()
     cases = []
     for entry in _builtin_entries():
-        found = watchlists.get(_norm(entry["name"]))
+        found = _paired(entry, index)
         if not found:
             continue
         cases.append(pytest.param(entry["name"], entry["taxid"],
@@ -89,9 +106,9 @@ def test_the_cross_check_checks_something():
 
 
 def test_the_entries_no_watchlist_names_are_known():
-    watchlists = _watchlist_taxids()
+    index = _watchlist_index()
     unmatched = {e["name"] for e in _builtin_entries()
-                 if _norm(e["name"]) not in watchlists}
+                 if not _paired(e, index)}
     assert unmatched == NOT_CROSS_CHECKED
 
 
@@ -107,6 +124,7 @@ CORRECTED = [
     ("Mammarenavirus lassaense", 3052310),
     ("Orthoebolavirus zairense", 3052462),
     ("Orthomarburgvirus marburgense", 3052505),
+    ("Orthopoxvirus variola", 3431487),
 ]
 
 
@@ -117,7 +135,7 @@ def test_the_corrected_entries(name, taxid):
 
 
 @pytest.mark.parametrize("taxid", [615, 562, 782, 780, 590, 12637, 11266,
-                                   11269])
+                                   11269, 11292])
 def test_no_builtin_record_on_an_old_taxid(taxid):
     assert pdb.get_pathogen_by_taxid(taxid) is None
 
@@ -161,6 +179,7 @@ OLD_TAXID_ROWS = [
     (12637, "Dengue virus",
      {"Lassa mammarenavirus", "Mammarenavirus lassaense"}),
     (11266, "Filoviridae", {"Ebolavirus", "Orthoebolavirus zairense"}),
+    (11292, "Lyssavirus rabies", {"Variola virus", "Orthopoxvirus variola"}),
 ]
 
 
@@ -190,3 +209,10 @@ def test_a_row_at_the_corrected_taxid_is_named_for_it(ncbi_database, name,
                                                      taxid):
     alerts = _alerts(taxid, name)
     assert [(a["taxid"], a["name"]) for a in alerts] == [(taxid, name)]
+
+
+def test_a_rabies_row_raises_no_smallpox_alert(ncbi_database):
+    alerts = _alerts(11292, "Lyssavirus rabies")
+    assert not [a for a in alerts
+                if a.get("common_name") == "Smallpox"
+                or "ariola" in a["name"]], alerts
