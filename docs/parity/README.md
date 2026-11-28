@@ -4,8 +4,7 @@ One checklist per page of the React interface. A checklist states, for everythin
 operator sees or relies on in the corresponding Dash tab, whether and where the React
 page has it. `tests/test_parity_checklists.py` checks the format and the evidence.
 
-Files: `docs/parity/<page>.md` is a checklist. `docs/parity/inventory-*.md` are the
-research notes the rows come from and are not checked.
+`docs/parity/<page>.md` is a checklist; `inventory-*.md` are research notes and are not checked.
 
 Each checklist starts with a front matter block (`page`, `dash_tab`, `state`) and holds
 one table with these columns:
@@ -31,8 +30,11 @@ state: in progress
 - `ported`, `ported with correction`, `added in React`: the evidence names a test.
 - `left out: plan 3b`, `left out: Phase 4`: evidence is a sentence saying why.
 - `not ported: <reason>`: evidence is a sentence.
-- `open`: not yet decided or built.
+- `open`: not yet decided or built; the evidence cell is empty.
 
-Evidence for the first three statuses is `path::test_name` or `path::TestClass::test_name`
+The table is one block of consecutive lines: no blank line inside it and no second table.
+A `left out` or `not ported` sentence has at least four words. Evidence for the first three statuses is `path::test_name` or `path::TestClass::test_name`
 for Python, and `path > "test title"` for the frontend (the title must appear in a
-`test(` or `it(` call in that file). Several tests are separated by `;`.
+`test(` or `it(` call in that file, exactly as the whole first argument, not skipped or
+commented out; a Python test is a `test_` function, in the named class when one is given, not
+marked skip or xfail). Several tests are separated by `;`.
