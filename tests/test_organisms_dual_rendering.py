@@ -152,10 +152,23 @@ def _store(manager):
 
 
 def _dash(app, config, sample, ranks, min_ab, top, *, store=(),
-          snapshot=None, cache=None):
+          snapshot=None, cache=None, available=None, mapping=None):
     fn = get_callback_fn(app, "organism-cards-container")
-    return fn({"n": 1}, "fp", 1, sample, list(store), top, min_ab, ranks,
-              config, {"running": False}, cache, None, snapshot)
+    args = [{"n": 1}, "fp", 1, sample, list(store), top, min_ab, ranks,
+            config, {"running": False}, cache, None, snapshot]
+    if available is not None or mapping is not None:
+        args += [available, mapping]
+    return fn(*args)
+
+
+def _sample_stores(results):
+    """``available-samples`` and ``sample-file-mapping`` as the selector
+    callback writes them (the mapping in its slim, presence-only form)."""
+    from nanometa_live.app.callbacks.samples import slim_file_mapping
+    from nanometa_live.core.utils.sample_detector import (
+        get_available_samples, get_sample_file_mapping)
+    return (get_available_samples(str(results)),
+            slim_file_mapping(get_sample_file_mapping(str(results))))
 
 
 def _find(component, ident):
@@ -228,7 +241,15 @@ def _card_fields(card):
         if isinstance(n, html.Div) and (getattr(n, "className", None) or "").startswith(
                 "d-flex align-items-center mt-"):
             badges.extend(_strings(n))
-    return (name, status, reads, abundance, support, rank, badges)
+    threat = next(((n.children, n.title) for n in nodes
+                   if isinstance(n, dbc.Badge) and getattr(n, "title", None)),
+                  None)
+    buttons = tuple(n.id for n in nodes if isinstance(n, dbc.Button)
+                    and isinstance(getattr(n, "id", None), dict)
+                    and n.id.get("type") in ("organism-view-report",
+                                             "toggle-watch"))
+    return (name, status, reads, abundance, support, rank, badges, threat,
+            buttons)
 
 
 def _api_fields(row, view, watched):
@@ -249,7 +270,12 @@ def _api_fields(row, view, watched):
     abundance = (f"{row['abundance_text']} of all DNA sequences" if detected
                  else "Not detected")
     support = view["read_support_labels"][row["read_support"]]
-    return (row["name"], status, reads, abundance, support, rank, flat)
+    threat = ((row["threat_label"], row["threat_meaning"]) if watched
+              else None)
+    buttons = ({"type": "organism-view-report", "taxid": row["taxid"]},
+               {"type": "toggle-watch", "taxid": row["taxid"]})
+    return (row["name"], status, reads, abundance, support, rank, flat,
+            threat, buttons)
 
 
 def _selected(view, ranks, min_ab, top):
@@ -516,8 +542,10 @@ def test_the_results_folder_is_the_one_the_verdict_reads(app, wm, tmp_path):
 
 
 def test_a_fractional_show_top_reads_as_the_default(app, tree):
-    """The Show Top box sets no step, so 10.5 can be sent; ``.head(10.5)``
-    raised TypeError and the tab showed its error."""
+    """A browser does not send 10.5: dbc's Input sends null for any value
+    that fails ``checkValidity`` (step, min or max). This pins that a direct
+    call with such a value does not raise; ``.head(10.5)`` raised TypeError
+    and the tab showed its error."""
     _results, config, manager = tree
     out = _dash(app, config, "barcode01", ["S"], 0, 10.5,
                 store=_store(manager))
@@ -657,3 +685,52 @@ def test_the_no_output_state_renders_its_own_words(wm):
     assert view.title in summary and om.NO_OUTPUT_MESSAGE in summary
     assert "Awaiting Results" in _all_text(out[1])
     assert out[2] == [] and out[3] == out[4] == "0" and out[5] is None
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 1
+# --------------------------------------------------------------------------- #
+
+def test_a_sample_without_output_reads_as_the_api_states(app, wm, tmp_path):
+    """barcode03 is listed by the manifest as failed: the API states
+    ``no_output``; Dash read "No report could be read for this sample
+    yet." because it passed no ``has_output``. Both now decide it with
+    ``_dataless_samples`` from the same lists."""
+    from tests.test_api_organisms import _with_failed_sample
+    results = _with_failed_sample(tmp_path / "c")
+    config = {"main_dir": str(results)}
+    available, mapping = _sample_stores(results)
+    for sample, state in (("barcode03", "no_output"), ("barcode01", "ok")):
+        view = _api(config, sample)
+        assert view["state"] == state
+        out = _dash(app, config, sample, None, None, None,
+                    available=available, mapping=mapping)
+        summary = _all_text(out[0])
+        if state == "no_output":
+            assert view["message"] == om.NO_OUTPUT_MESSAGE
+            assert view["title"] in summary and view["message"] in summary
+        else:
+            assert out[3] != "0" and om.NO_OUTPUT_MESSAGE not in summary
+    # The aggregate is never a sample without output.
+    out = _dash(app, config, None, None, None, None, available=available,
+                mapping=mapping)
+    assert out[3] != "0"
+
+
+def test_a_failing_view_shows_the_error_alert(app, tree, monkeypatch):
+    """Should the view computation itself raise, the tab shows the danger
+    Alert with the exception's text instead of keeping stale outputs."""
+    _results, config, manager = tree
+
+    def fail(**_kwargs):
+        raise RuntimeError("the view could not be computed")
+    monkeypatch.setattr(main_tab, "gather_organisms", fail)
+    out = _dash(app, config, "barcode01", None, None, None,
+                store=_store(manager))
+    assert len(out) == 10
+    for area in (out[0], out[1]):
+        assert isinstance(area, dbc.Alert) and area.color == "danger"
+        text = _all_text(area)
+        assert om.ERROR_TITLE in text
+        assert "the view could not be computed" in text
+    assert out[2] == [] and out[6] == {"display": "none"}

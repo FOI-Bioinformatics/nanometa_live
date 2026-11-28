@@ -58,6 +58,7 @@ from nanometa_live.app.tabs.main_tab_helpers import (  # noqa: E402
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.on_demand_results import on_demand_results
+from nanometa_live.app.callbacks.samples import _dataless_samples
 
 
 # The tab renders from the Organisms view, the object the HTTP API
@@ -69,6 +70,19 @@ from nanometa_live.viewmodels.organisms import (  # noqa: E402
     error_organisms_view, gather_organisms)
 from nanometa_live.app.tabs.organisms_render import (  # noqa: E402
     card_cols, not_detected_card_cols, render_organisms)
+
+
+def _has_output(sample, available_samples, file_mapping, config) -> bool:
+    """Whether ``sample`` produced output, by the rule the API's sample list
+    uses (``_dataless_samples``: no files on disk, or failed in the
+    manifest). The aggregate always has output; the selected sample is
+    judged even when the selector's list does not hold it yet."""
+    if sample is None or sample == "All Samples":
+        return True
+    samples = list(available_samples or ())
+    if sample not in samples:
+        samples.append(sample)
+    return sample not in _dataless_samples(samples, file_mapping, config)
 
 
 def _validation_unavailable_while_running():
@@ -203,6 +217,11 @@ def register_main_callbacks(app: Dash):
             # levels and database taxids for the watched cards come from
             # the main process through this Store.
             State("watchlist-entries-snapshot", "data"),
+            # Whether the selected sample produced output: the selector's
+            # lists (the mapping in its slim form, about 3 kB at 96
+            # samples), read by the rule the API uses (_dataless_samples).
+            State("available-samples", "data"),
+            State("sample-file-mapping", "data"),
         ],
         prevent_initial_call=True,
         # Audit item #3 (docs/audit/threading-2026-05-10.md): heavy kraken
@@ -219,6 +238,7 @@ def register_main_callbacks(app: Dash):
         _due, _fingerprint, apply_clicks, selected_sample, watchlist_store,
         top_count, min_abundance, tax_ranks, config, status,
         overall_status_cache, rendered_fp, entries_snapshot=None,
+        available_samples=None, file_mapping=None,
     ):
         """Gather the Organisms view of the selected sample and render it.
 
@@ -245,27 +265,30 @@ def register_main_callbacks(app: Dash):
             for e in (watchlist_store or [])
             if e.get("taxid") is not None and e.get("name")
         ]
-        # F1 cross-tab agreement: the aggregated view takes the total the
-        # Dashboard's compute_overall_status_cache produced, so both tabs
-        # show one number on the same fingerprint tick.
-        view = gather_organisms(
-            config=config, sample=selected_sample, watchlist=watchlist,
-            entries_snapshot=entries_snapshot,
-            aggregate_total_reads=(overall_status_cache or {}).get(
-                "total_reads"))
         render = dict(
             ranks=tax_ranks, min_abundance=min_abundance, top=top_count,
             blast_validation_enabled=bool(config.get("blast_validation", False)),
             # Minimum reads for the Validate button (avoids noise).
             min_reads_for_validation=config.get("min_reads_for_validation", 50))
+        view = None
         try:
+            # F1 cross-tab agreement: the aggregated view takes the total
+            # the Dashboard's compute_overall_status_cache produced, so
+            # both tabs show one number on the same fingerprint tick.
+            view = gather_organisms(
+                config=config, sample=selected_sample, watchlist=watchlist,
+                entries_snapshot=entries_snapshot,
+                has_output=_has_output(selected_sample, available_samples,
+                                       file_mapping, config),
+                aggregate_total_reads=(overall_status_cache or {}).get(
+                    "total_reads"))
             outputs = render_organisms(view, **render)
         except Exception as e:
-            logging.error("Error rendering organism results: %s", e,
+            logging.error("Error updating organism results: %s", e,
                           exc_info=True)
             outputs = render_organisms(error_organisms_view(
                 selected_sample, str(e), config=config,
-                watched_total=view.watched_total), **render)
+                watched_total=view.watched_total if view else 0), **render)
         return outputs + (rendered,)
 
     # Sync watchlist from config to main tab store
