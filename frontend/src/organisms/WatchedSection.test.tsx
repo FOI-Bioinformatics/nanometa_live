@@ -81,6 +81,23 @@ describe('WatchedSection', () => {
     for (const w of undetected) expect(screen.queryByText(w.name)).toBeNull()
   })
 
+  it("says the watchlist is empty in Dash's words when it has no entries", () => {
+    const view = { ...mixed.view, watched: [], watched_detected: 0, watched_total: 0 }
+    renderWithProviders(<WatchedSection view={view} filters={mixed.filters} stale={null} />)
+    expect(screen.getByRole('heading', { name: 'Watched Organisms' })).toBeInTheDocument()
+    expect(screen.getByText('No Watched Organisms')).toBeInTheDocument()
+    expect(screen.getByText('Add species to your watchlist in the Watchlist & Preparation tab to monitor specific organisms.')).toBeInTheDocument()
+    expect(screen.queryByText('0/0')).toBeNull()
+  })
+
+  it("carries the API's BLAST legend in the information tooltip", () => {
+    render(mixed)
+    const info = screen.getByRole('img', { name: 'BLAST validation information' })
+    expect(info).toHaveAttribute('title',
+      `When BLAST validation is enabled, watched species are verified against reference genomes. ${mixed.filters.validation_legend}`)
+    expect(info).toHaveAttribute('tabindex', '0')
+  })
+
   it('says the sample is not measured and lists nothing', () => {
     const body = fixture('organisms', 'not_measured')
     render(body)

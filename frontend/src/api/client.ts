@@ -27,7 +27,7 @@ export class ApiError extends Error {
   }
 }
 
-const BASE = '/api/v1'
+export const API_BASE = '/api/v1'
 
 async function errorDetail(response: Response): Promise<string | null> {
   try {
@@ -42,13 +42,13 @@ async function errorDetail(response: Response): Promise<string | null> {
 // A network failure rejects with the error fetch raised; an aborted request
 // rejects with fetch's AbortError.
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`${BASE}${path}`, {
+  const response = await fetch(`${API_BASE}${path}`, {
     cache: 'no-store',
     headers: { Accept: 'application/json' },
     signal,
   })
   if (!response.ok) {
-    throw new ApiError(response.status, `GET ${BASE}${path} answered HTTP ${response.status}`,
+    throw new ApiError(response.status, `GET ${API_BASE}${path} answered HTTP ${response.status}`,
       await errorDetail(response))
   }
   return (await response.json()) as T

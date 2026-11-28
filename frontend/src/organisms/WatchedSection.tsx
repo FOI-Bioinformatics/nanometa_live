@@ -1,4 +1,4 @@
-import { IconAlertTriangle, IconChevronDown, IconChevronRight } from '@tabler/icons-react'
+import { IconAlertTriangle, IconChevronDown, IconChevronRight, IconInfoCircle } from '@tabler/icons-react'
 import { useId, useState } from 'react'
 
 import type { components } from '../api/schema'
@@ -21,7 +21,7 @@ const keyOf = (w: Watched) => `${w.taxid}:${w.ncbi_taxid}`
  * the API sends one, above a closed "Not Detected (N)" list whose cards are
  * mounted only while it is open. A view with no rows says why in the API's
  * words and shows neither a count nor an empty list. A watchlist with no
- * entries is not drawn. Stale data keeps its tone and carries the "Not
+ * entries says so in Dash's words. Stale data keeps its tone and carries the "Not
  * current" mark.
  */
 export function WatchedSection({ view, filters, stale = null }:
@@ -29,7 +29,7 @@ export function WatchedSection({ view, filters, stale = null }:
   const headingId = useId()
   const [showAll, setShowAll] = useState(false)
   const [listOpen, setListOpen] = useState(false)
-  if (view.state === 'ok' && view.watched.length === 0) return null
+  const empty = view.state === 'ok' && view.watched.length === 0
   const detected = view.watched.filter((w) => w.detected)
   const undetected = view.watched.filter((w) => !w.detected)
   const shown = showAll ? detected : detected.slice(0, filters.card_cap)
@@ -39,12 +39,28 @@ export function WatchedSection({ view, filters, stale = null }:
     <section aria-labelledby={headingId} className="nm-org-watched">
       <div className="nm-org-heading-row">
         <h2 id={headingId} className="nm-org-heading">{WORDS.watchedHeading}</h2>
-        {view.state === 'ok' ? (
+        {view.state === 'ok' && !empty ? (
           <span className="nm-org-count-badge">{WORDS.watchedCount(view.watched_detected, view.watched_total)}</span>
+        ) : null}
+        {view.state === 'ok' ? (
+          <span
+            role="img"
+            tabIndex={0}
+            aria-label={WORDS.blastInfoLabel}
+            title={`${WORDS.blastInfoPrefix} ${filters.validation_legend}`}
+            className="nm-org-info"
+          >
+            <IconInfoCircle size={16} aria-hidden="true" />
+          </span>
         ) : null}
       </div>
       {stale !== null ? <div><StaleMark receivedAt={stale.receivedAt} /></div> : null}
-      {view.state !== 'ok' ? <ViewStateNotice view={view} /> : (
+      {view.state !== 'ok' ? <ViewStateNotice view={view} /> : empty ? (
+        <div className="nm-org-empty">
+          <p className="nm-org-line"><strong>{WORDS.noWatchedTitle}</strong></p>
+          <p className="nm-org-line nm-org-muted">{WORDS.noWatchedMessage}</p>
+        </div>
+      ) : (
         <>
           {detected.length > 0 ? (
             <>

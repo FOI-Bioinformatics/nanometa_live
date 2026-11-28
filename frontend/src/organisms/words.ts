@@ -62,4 +62,83 @@ export const WORDS = {
   watchedNoun: 'watched organisms',
   // dash: nanometa_live/app/tabs/main_tab.py
   organismsNoun: 'organisms',
+
+  /** The watched section's information tooltip and its empty watchlist. */
+  // dash: nanometa_live/app/layouts/main_layout.py
+  blastInfoLabel: 'BLAST validation information',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  blastInfoPrefix: 'When BLAST validation is enabled, watched species are verified against reference genomes.',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  noWatchedTitle: 'No Watched Organisms',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  noWatchedMessage: 'Add species to your watchlist in the Watchlist & Preparation tab to monitor specific organisms.',
+
+  /** The export menu. */
+  // dash: nanometa_live/app/layouts/main_layout.py
+  exportMenu: 'Export',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  exportTxt: 'Export Report (TXT)',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  exportCsv: 'Export Data (CSV)',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  exportXlsx: 'Export Excel (XLSX)',
+
+  /** The top organisms section. */
+  // dash: nanometa_live/app/layouts/main_layout.py
+  topHint: 'See Taxonomy tab for charts',
+  // dash: nanometa_live/app/tabs/main_tab.py
+  showFewerOrganisms: 'Show fewer organisms',
+
+  /** The filters. */
+  // dash: nanometa_live/app/layouts/main_layout.py
+  filtersHeading: 'Advanced Filters (Optional)',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  showTop: 'Show Top:',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  showTopHelp: 'Display top N organisms by abundance',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  minAbundance: 'Minimum Abundance (%):',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  minAbundanceHelp: 'Hide organisms below this abundance (%); 0 shows all',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  taxRank: 'Taxonomic Rank:',
+
+  /** The table. */
+  // dash: nanometa_live/app/layouts/main_layout.py
+  tableHeading: 'Detailed Data Table (Advanced)',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  tableIntro: 'This table shows all technical details from the analysis. Most operators can use the visual cards above for easier interpretation.',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  columnName: 'Organism Name',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  columnRank: 'Classification Level',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  columnReads: 'DNA Sequences',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  columnAbundance: 'Abundance (%)',
+
+  /** The freshness row's per-sample title. */
+  // dash: nanometa_live/app/components/freshness_pill.py
+  sinceLastData: (sample: string, label: string) => `${sample}: ${label} since last data`,
+}
+
+// Words that the current (Dash) interface does not write. They name controls
+// that exist only in this page, so no citation can exist; each carries its
+// reason. They sit outside WORDS so that the fence, which holds every entry of
+// WORDS to a Dash file, does not apply to them.
+export const OWN_WORDS = {
+  // Dash applies filters with "Apply Filters"; this page applies them at once,
+  // so the control that remains is the return to the defaults.
+  reset: 'Reset',
+  // Dash has the freshness pills in an unlabelled status region; a group
+  // needs a name for assistive technology.
+  freshnessGroup: 'Age of the last data of each sample',
+  // The grid library of Dash pages itself; this table has its own controls.
+  previousPage: 'Previous page',
+  nextPage: 'Next page',
+  pageOf: (page: number, pages: number) => `Page ${page} of ${pages}`,
+  // Shown when the server sends no sentence with its 404.
+  unknownSample: 'No such sample in the current results.',
+  // The server answers 404 for a sample it does not hold; the way back.
+  showAllSamples: 'Show All Samples',
 }

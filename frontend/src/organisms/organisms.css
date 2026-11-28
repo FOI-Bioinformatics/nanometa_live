@@ -186,3 +186,224 @@
   color: var(--nm-text);
   cursor: pointer;
 }
+
+.nm-org-page,
+.nm-org-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.nm-org-results {
+  position: relative;
+}
+
+.nm-org-results .nm-org-heading-row {
+  flex-wrap: wrap;
+}
+
+.nm-org-top,
+.nm-org-filters,
+.nm-org-table-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-org-muted {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-org-info {
+  display: inline-flex;
+  color: var(--nm-text-muted);
+  cursor: help;
+}
+
+.nm-org-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nm-org-unknown {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* The export menu is a disclosure; its list opens below the button. */
+.nm-org-export {
+  position: relative;
+  margin-left: auto;
+}
+
+.nm-org-export-list {
+  position: absolute;
+  right: 0;
+  z-index: 10;
+  min-width: 224px;
+  margin: 4px 0 0;
+  padding: 4px 0;
+  list-style: none;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  font-size: 14px;
+}
+
+.nm-org-export-list a,
+.nm-org-export-list span {
+  display: block;
+  padding: 8px 16px;
+  color: var(--nm-text);
+  text-decoration: none;
+}
+
+.nm-org-export-list a:hover,
+.nm-org-export-list a:focus-visible {
+  background: var(--nm-border);
+}
+
+.nm-org-export-list span[aria-disabled] {
+  color: var(--nm-text-muted);
+  cursor: not-allowed;
+}
+
+/* Freshness row: one entry per sample. */
+.nm-org-freshness {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nm-org-fresh-sample {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.nm-org-fresh-name {
+  font-weight: 500;
+}
+
+.nm-org-badge[data-band] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Filters. */
+.nm-org-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.nm-org-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 14px;
+}
+
+.nm-org-field legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.nm-org-field label {
+  font-weight: 600;
+}
+
+.nm-org-ranks label {
+  font-weight: 400;
+  margin-right: 8px;
+}
+
+.nm-org-ranks {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.nm-org-ranks legend {
+  float: left;
+  margin-right: 8px;
+}
+
+.nm-org-field input[type='number'] {
+  width: 128px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-org-field small {
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+/* Table. */
+.nm-org-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.nm-org-table th,
+.nm-org-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--nm-border);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.nm-org-table [data-numeric] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-org-table [data-numeric] .nm-org-sort {
+  margin-left: auto;
+}
+
+.nm-org-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nm-org-pager {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 14px;
+}
+
+.nm-org-toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

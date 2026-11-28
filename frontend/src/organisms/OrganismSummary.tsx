@@ -14,11 +14,11 @@ type Row = components['schemas']['OrganismRowView']
  * The summary of the sample shown: organisms found, sequences analysed, the
  * share identified (the API's text) and the most abundant organism among the
  * rows the filters select (`mostAbundant`, chosen by the page; null reads
- * "N/A"), then every note as sent. A view with no rows says why in the API's
+ * "N/A"), then every note as sent (unless the page shows them itself). A view with no rows says why in the API's
  * words and shows no figures, so it is never read as counts of zero.
  */
-export function OrganismSummary({ view, mostAbundant, stale = null }:
-  { view: View; mostAbundant: Row | null; stale?: Stale }) {
+export function OrganismSummary({ view, mostAbundant, stale = null, withNotes = true }:
+  { view: View; mostAbundant: Row | null; stale?: Stale; withNotes?: boolean }) {
   const id = useId()
   return (
     <section aria-labelledby={id} className="nm-org-summary">
@@ -45,11 +45,18 @@ export function OrganismSummary({ view, mostAbundant, stale = null }:
           </dl>
         </>
       )}
-      {view.notes.length > 0 ? (
-        <ul className="nm-org-notes">{view.notes.map((n) => <li key={n}>{n}</li>)}</ul>
-      ) : null}
+      {withNotes ? <OrganismNotes notes={view.notes} /> : null}
     </section>
   )
+}
+
+/**
+ * Every note of the view as sent, in a list; nothing without notes. The page
+ * puts it above everything else and asks the summary to leave it out.
+ */
+export function OrganismNotes({ notes }: { notes: readonly string[] }) {
+  if (notes.length === 0) return null
+  return <ul className="nm-org-notes">{notes.map((n) => <li key={n}>{n}</li>)}</ul>
 }
 
 function Tile({ label, title, children }: { label: string; title?: string; children: React.ReactNode }) {
