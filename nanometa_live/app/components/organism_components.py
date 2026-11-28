@@ -10,6 +10,12 @@ from dash import html, dcc
 import dash_bootstrap_components as dbc
 from nanometa_live.core.utils.read_support import READ_SUPPORT_TOOLTIP, read_support_label
 import plotly.graph_objects as go
+from nanometa_live.core.taxonomy.ranks import rank_plain_label
+from nanometa_live.core.utils.validation_levels import (
+    PARTIAL_RATE,
+    VALIDATED_RATE,
+    validation_level,
+)
 
 
 def BlastValidationBadge(
@@ -19,9 +25,9 @@ def BlastValidationBadge(
     Create a BLAST validation badge showing verification status.
 
     Color coding:
-    - Green (success): >= 80% validated
-    - Amber (warning): 50-80% validated
-    - Red (danger): < 50% validated
+    - Green (success): at or above VALIDATED_RATE (80%) validated
+    - Amber (warning): from PARTIAL_RATE (50%) up to VALIDATED_RATE
+    - Red (danger): below PARTIAL_RATE
     - Gray: No validation data
 
     Args:
@@ -486,7 +492,7 @@ def OrganismCard(
                     "Validate" if not on_demand_validation else f"{on_demand_validation.get('validation_rate', 0):.0f}%"
                 ],
                     id={"type": "on-demand-validate", "taxid": taxid, "name": name} if taxid else None,
-                    color="success" if on_demand_validation and on_demand_validation.get('validation_rate', 0) >= 80 else "info",
+                    color="success" if on_demand_validation and validation_level(on_demand_validation.get('validation_rate', 0), True) == "validated" else "info",
                     outline=not on_demand_validation,
                     size="sm",
                     title="Run BLAST validation for this organism"
@@ -567,18 +573,7 @@ def OrganismSummaryCard(
 
 def _rank_to_plain_language(rank: str) -> str:
     """Convert taxonomic rank code to plain language."""
-    rank_map = {
-        "D": "Domain",
-        "K": "Kingdom",
-        "P": "Phylum",
-        "C": "Class",
-        "O": "Order",
-        "F": "Family",
-        "G": "Genus",
-        "S": "Species",
-        "U": "Unclassified"
-    }
-    return rank_map.get(rank, rank)
+    return rank_plain_label(rank)
 
 
 def BaseQualityCard(

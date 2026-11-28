@@ -15,6 +15,7 @@ import pandas as pd
 
 from nanometa_live.core.taxonomy.ranks import is_species_rank, count_organisms_found  # noqa: F401  (re-exported)
 from dash import html
+from nanometa_live.core.utils.validation_levels import validation_level
 import dash_bootstrap_components as dbc
 
 from nanometa_live.app.tabs.dashboard_helpers import DEFAULT_LOW_READ_FLOOR
@@ -33,16 +34,17 @@ def render_validation_results_card(result):
     avg_identity, extracted_reads, total_classified_reads).
     """
     rate = result.validation_rate
-    badge_label = (
-        "BLAST Verified" if rate >= 80
-        else "Partial Match" if rate >= 50
-        else "Low Match"
-    )
-    badge_color = (
-        "success" if rate >= 80
-        else "warning" if rate >= 50
-        else "danger"
-    )
+    level = validation_level(rate, True)
+    badge_label = {
+        "validated": "BLAST Verified",
+        "partial": "Partial Match",
+        "failed": "Low Match",
+    }[level]
+    badge_color = {
+        "validated": "success",
+        "partial": "warning",
+        "failed": "danger",
+    }[level]
     return dbc.Card([
         dbc.CardHeader([
             html.I(className="bi bi-check-circle-fill text-success me-2"),

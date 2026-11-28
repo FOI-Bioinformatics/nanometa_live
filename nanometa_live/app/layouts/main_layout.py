@@ -22,6 +22,17 @@ from nanometa_live.app.components.organism_components import (
     OrganismSummaryCard,
 )
 from nanometa_live.app.components.modern_components import EmptyStateMessage
+from nanometa_live.core.taxonomy.ranks import RANK_WORD_CODES, rank_plain_label
+from nanometa_live.core.utils.validation_levels import validation_legend
+
+
+#: The rank column's value formatter (JavaScript), generated from
+#: ``rank_plain_label`` so the table and the cards use the same words.
+RANK_COLUMN_FORMATTER = (
+    "function(params) {  var m = {"
+    + ",".join(f'"{code}": "{rank_plain_label(code)}"' for code in RANK_WORD_CODES)
+    + "};  return m[params.value] || params.value;}"
+)
 
 
 def _main_export_actions():
@@ -83,7 +94,7 @@ def _main_watched_species_section():
                         ),
                         dbc.Tooltip(
                             "When BLAST validation is enabled, watched species are verified "
-                            "against reference genomes. Green = 80%+ verified, Amber = 50-80%, Red = <50%",
+                            "against reference genomes. " + validation_legend(),
                             target="blast-info-icon",
                             placement="right"
                         )
@@ -235,13 +246,7 @@ def _main_detailed_table():
                             "headerName": "Classification Level",
                             "field": "rank",
                             "valueFormatter": {
-                                "function": (
-                                    "function(params) {"
-                                    "  var m = {D:'Domain',K:'Kingdom',P:'Phylum',C:'Class',"
-                                    "           O:'Order',F:'Family',G:'Genus',S:'Species',U:'Unclassified'};"
-                                    "  return m[params.value] || params.value;"
-                                    "}"
-                                )
+                                "function": RANK_COLUMN_FORMATTER
                             },
                         },
                         {
@@ -327,7 +332,7 @@ def _main_help_card():
                 html.Li([
                     html.Strong("BLAST Validation: "),
                     "When enabled, verifies watched species against reference genomes. ",
-                    "Green = 80%+ verified, amber = 50-80%, red = <50%"
+                    validation_legend(capitalised=False)
                 ])
             ], className="mb-3"),
             dbc.Button(

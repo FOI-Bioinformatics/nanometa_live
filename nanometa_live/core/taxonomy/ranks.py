@@ -88,3 +88,37 @@ def count_organisms_found(kraken_df) -> int:
                 node, hops = parent.get(node), hops + 1
         genera -= covered
     return len(species) + len(genera)
+
+
+#: Plain-language word for each rank code. ``S1`` to ``S3`` are the
+#: subspecies / strain levels Kraken2 emits beneath ``S``.
+_RANK_WORDS = {
+    "D": "Domain",
+    "K": "Kingdom",
+    "P": "Phylum",
+    "C": "Class",
+    "O": "Order",
+    "F": "Family",
+    "G": "Genus",
+    "S": "Species",
+    "S1": "Subspecies",
+    "S2": "Subspecies",
+    "S3": "Subspecies",
+    "U": "Unclassified",
+}
+
+#: Codes the detailed table's rank column translates, in display order.
+RANK_WORD_CODES = tuple(_RANK_WORDS)
+
+
+def rank_plain_label(rank: Any) -> str:
+    """Put a Kraken2 rank code into words.
+
+    The one definition shared by the organism card's "Identified at ... level"
+    line and the detailed table's rank column. A code with no word (for
+    example ``R2``) is returned as it is, stripped; an empty value gives "".
+    """
+    if rank is None:
+        return ""
+    code = str(rank).strip()
+    return _RANK_WORDS.get(code, code)

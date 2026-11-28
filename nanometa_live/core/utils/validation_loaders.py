@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 
 from nanometa_live.core.utils.canonical_loaders import load_canonical_validation
 from nanometa_live.core.utils.sample_detector import resolve_analysis_directory
+from nanometa_live.core.utils.validation_levels import validation_level
 
 # Upstream validation status -> dashboard status vocabulary.
 _VALIDATION_STATUS_MAP = {"confirmed": "validated", "uncertain": "partial", "rejected": "failed"}
@@ -410,14 +411,9 @@ def _load_blast_validation_data_uncached(
             validation_rate = 0.0
 
         # Determine validation status
-        if validated_count == 0 and not blast_files:
-            status = 'no_data'
-        elif validation_rate >= 80:
-            status = 'validated'
-        elif validation_rate >= 50:
-            status = 'partial'
-        else:
-            status = 'failed'
+        status = validation_level(
+            validation_rate, not (validated_count == 0 and not blast_files)
+        )
 
         result_entry = {
             'taxid': candidates[0],
