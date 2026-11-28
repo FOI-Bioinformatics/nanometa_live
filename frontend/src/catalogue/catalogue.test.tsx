@@ -226,6 +226,7 @@ describe('catalogue page', () => {
   beforeEach(() => installStreamFakes())
   afterEach(() => uninstallStreamFakes())
 
+  // Renders every entry of the catalogue (143): measured 3.4 to 3.8 s on this machine at load 6 to 8; the default 5 s is too close.
   it('opens no event stream, takes no lock and makes no request, also when Retry is pressed', async () => {
     const request = vi.spyOn(navigator.locks, 'request')
     const fetchMock = vi.fn()
@@ -238,8 +239,9 @@ describe('catalogue page', () => {
     expect(FakeBroadcastChannel.instances).toHaveLength(0)
     expect(request).not.toHaveBeenCalled()
     expect(fetchMock).not.toHaveBeenCalled()
-  })
+  }, 30_000)
 
+  // Renders every entry of the catalogue (143): measured 3.7 s on this machine at load 6 to 8; the default 5 s is too close.
   it('lists every group in its contents and gives every entry its id as an anchor and as text', async () => {
     render(inMantine(<CataloguePage />))
     await settle()
@@ -257,8 +259,7 @@ describe('catalogue page', () => {
       // component's own headings follow the group's h2 without a skipped level.
       expect(screen.getByRole('article', { name: e.title })).toBe(article)
       expect(within(article).queryByRole('heading', { name: e.title })).toBeNull()
-    }
-  })
+    }  }, 30_000)
 
   it('keeps the heading outline: no skipped level, and no framed heading above the heading its entry sits under', async () => {
     render(inMantine(<CataloguePage />))
@@ -282,6 +283,7 @@ describe('catalogue page', () => {
     expect(above).toEqual([])
   })
 
+  // Renders every entry of the catalogue (143): measured 6.9 to 8.4 s (every entry is re-rendered on the toggle) on this machine at load 6 to 8; the default 5 s is too close.
   it('switches the whole page between the light and the dark theme', async () => {
     render(
       <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver} colorSchemeManager={colorSchemeManager}
