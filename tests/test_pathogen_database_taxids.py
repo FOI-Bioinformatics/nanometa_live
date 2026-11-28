@@ -28,15 +28,13 @@ DATA = os.path.join(os.path.dirname(pdb.__file__), os.pardir, "config", "data")
 PATHOGENS_YAML = os.path.join(DATA, "pathogens.yaml")
 WATCHLISTS = os.path.join(DATA, "watchlists")
 
-#: Further disagreements the cross-check found, left unchanged pending a
-#: ruling: built-in name, built-in taxid, the shipped watchlists' taxid.
-PENDING_RULING = {
-    "Ebolavirus": (11266, 3052462),
-    "Marburgvirus": (11269, 3052505),
-    "Lassa mammarenavirus": (12637, 3052310),
-    "Brucella melitensis": (782, 29459),
-    "Brucella abortus": (780, 235),
-    "Salmonella enterica": (590, 28901),
+#: Built-in entries named in no shipped watchlist, so not cross-checked:
+#: their taxids rest on pathogens.yaml alone.
+NOT_CROSS_CHECKED = {
+    "Variola virus",
+    "Human immunodeficiency virus 1",
+    "Severe acute respiratory syndrome-related coronavirus",
+    "Middle East respiratory syndrome-related coronavirus",
 }
 
 
@@ -73,16 +71,8 @@ def _cross_check_cases():
         found = watchlists.get(_norm(entry["name"]))
         if not found:
             continue
-        marks = ()
-        if entry["name"] in PENDING_RULING:
-            marks = pytest.mark.xfail(
-                strict=True,
-                reason=(f"{entry['name']}: built-in taxid "
-                        f"{PENDING_RULING[entry['name']][0]}, the watchlists "
-                        f"{PENDING_RULING[entry['name']][1]}; pending a ruling"))
         cases.append(pytest.param(entry["name"], entry["taxid"],
-                                  sorted(found), marks=marks,
-                                  id=entry["name"]))
+                                  sorted(found), id=entry["name"]))
     return cases
 
 
@@ -98,18 +88,37 @@ def test_the_cross_check_checks_something():
     assert len(_cross_check_cases()) >= 20
 
 
-@pytest.mark.parametrize("name,taxid", [
+def test_the_entries_no_watchlist_names_are_known():
+    watchlists = _watchlist_taxids()
+    unmatched = {e["name"] for e in _builtin_entries()
+                 if _norm(e["name"]) not in watchlists}
+    assert unmatched == NOT_CROSS_CHECKED
+
+
+#: The corrected entries: (name, NCBI taxid). The three viruses carry the
+#: watchlists' (current ICTV) species names, as the database does.
+CORRECTED = [
     ("Burkholderia mallei", 13373),
     ("Burkholderia pseudomallei", 28450),
     ("Escherichia coli O157:H7", 83334),
-])
-def test_the_three_corrected_entries(name, taxid):
+    ("Brucella melitensis", 29459),
+    ("Brucella abortus", 235),
+    ("Salmonella enterica", 28901),
+    ("Mammarenavirus lassaense", 3052310),
+    ("Orthoebolavirus zairense", 3052462),
+    ("Orthomarburgvirus marburgense", 3052505),
+]
+
+
+@pytest.mark.parametrize("name,taxid", CORRECTED)
+def test_the_corrected_entries(name, taxid):
     entry = pdb.get_pathogen_by_taxid(taxid)
     assert entry is not None and entry.name == name
 
 
-@pytest.mark.parametrize("taxid", [615, 562])
-def test_no_builtin_record_on_serratia_or_the_e_coli_species(taxid):
+@pytest.mark.parametrize("taxid", [615, 562, 782, 780, 590, 12637, 11266,
+                                   11269])
+def test_no_builtin_record_on_an_old_taxid(taxid):
     assert pdb.get_pathogen_by_taxid(taxid) is None
 
 
@@ -141,3 +150,43 @@ def test_a_row_at_13373_is_named_burkholderia_mallei(ncbi_database):
 def test_an_e_coli_species_row_is_not_reported_as_stec(ncbi_database):
     names = [a["name"] for a in _alerts(562, "Escherichia coli")]
     assert "Escherichia coli O157:H7" not in names, names
+
+
+#: A report row at a taxid the list used to carry: (taxid, the row's name,
+#: the names the built-in entry had before and has now).
+OLD_TAXID_ROWS = [
+    (782, "Rickettsia prowazekii", {"Brucella melitensis"}),
+    (780, "Rickettsia", {"Brucella abortus"}),
+    (590, "Salmonella", {"Salmonella enterica"}),
+    (12637, "Dengue virus",
+     {"Lassa mammarenavirus", "Mammarenavirus lassaense"}),
+    (11266, "Filoviridae", {"Ebolavirus", "Orthoebolavirus zairense"}),
+]
+
+
+@pytest.mark.parametrize("taxid,row_name,wrong", OLD_TAXID_ROWS,
+                         ids=[r[1] for r in OLD_TAXID_ROWS])
+def test_a_row_at_an_old_taxid_is_not_reported_as_the_pathogen(
+        ncbi_database, taxid, row_name, wrong):
+    names = {a["name"] for a in _alerts(taxid, row_name)}
+    assert not names & wrong, names
+
+
+def test_a_dengue_row_raises_no_lassa_alert(ncbi_database):
+    names = [a["name"] for a in _alerts(12637, "Dengue virus")]
+    assert not any("Lassa" in n or "lassaense" in n for n in names), names
+
+
+def test_a_marburg_row_is_marburg_and_raises_no_ebola_alert(ncbi_database):
+    alerts = _alerts(3052505, "Orthomarburgvirus marburgense")
+    assert [(a["taxid"], a["name"]) for a in alerts] == [
+        (3052505, "Orthomarburgvirus marburgense")]
+    names = [a["name"] for a in _alerts(11266, "Filoviridae")]
+    assert not any("bola" in n for n in names), names
+
+
+@pytest.mark.parametrize("name,taxid", CORRECTED[3:])
+def test_a_row_at_the_corrected_taxid_is_named_for_it(ncbi_database, name,
+                                                     taxid):
+    alerts = _alerts(taxid, name)
+    assert [(a["taxid"], a["name"]) for a in alerts] == [(taxid, name)]
