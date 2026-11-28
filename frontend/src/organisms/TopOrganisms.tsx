@@ -3,7 +3,7 @@ import { useId, useState } from 'react'
 import type { components } from '../api/schema'
 import { OrganismCard } from './OrganismCard'
 import type { OrganismFilters } from './filter'
-import { ViewStateNotice } from './ViewStateNotice'
+import { Notice } from './Notice'
 import { WORDS } from './words'
 import './organisms.css'
 
@@ -15,8 +15,9 @@ type Row = components['schemas']['OrganismRowView']
  * selected row; the cards are the selected rows that are not on the watchlist
  * (a watched organism has its card in the watched section), so fewer cards
  * than the count can show. The first `card_cap` are mounted; the rest are
- * mounted on "Show N more organisms". When the filters select nothing the
- * section says so in the API's words. A view with no rows says why in the
+ * mounted on "Show N more organisms". When there is no card to draw (the
+ * filters select nothing, or only watched rows) the section says so in the
+ * API's words, as Dash does. A view with no rows says why in the
  * summary and has nothing to list here.
  */
 export function TopOrganisms({ view, filters, selected }:
@@ -34,15 +35,13 @@ export function TopOrganisms({ view, filters, selected }:
         <span className="nm-org-count-badge">{selected.length}</span>
         <small className="nm-org-muted">{WORDS.topHint}</small>
       </div>
-      {selected.length === 0 ? (
-        <ViewStateNotice view={{ state: 'no_results', title: filters.no_matches_title, message: filters.no_matches_message }} />
+      {cards.length === 0 ? (
+        <Notice title={filters.no_matches_title} message={filters.no_matches_message} tone="neutral" />
       ) : (
         <>
-          {shown.length > 0 ? (
-            <ul className="nm-org-cards">
-              {shown.map((r) => <OrganismCard key={r.taxid} row={r} view={view} />)}
-            </ul>
-          ) : null}
+          <ul className="nm-org-cards">
+            {shown.map((r) => <OrganismCard key={r.taxid} row={r} view={view} />)}
+          </ul>
           {hidden > 0 ? (
             <div>
               <button type="button" className="nm-org-toggle" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>

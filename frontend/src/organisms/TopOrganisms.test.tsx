@@ -38,6 +38,15 @@ describe('TopOrganisms', () => {
     expect(screen.queryAllByRole('listitem')).toEqual([])
   })
 
+  it('shows the No Matches sentence when every selected row is watched', () => {
+    const selected = selectRows(all.view.rows, defaults).filter((r) => r.watched)
+    expect(selected.length).toBeGreaterThan(0)
+    renderWithProviders(<TopOrganisms view={all.view} filters={all.filters} selected={selected} />)
+    expect(screen.getByText(all.filters.no_matches_title)).toBeInTheDocument()
+    expect(screen.getByText(all.filters.no_matches_message)).toBeInTheDocument()
+    expect(screen.queryAllByRole('listitem')).toEqual([])
+  })
+
   it('Show N more mounts the cards past the cap', async () => {
     const selected = selectRows(many.view.rows, { ranks: ['S', 'S1', 'G', 'F'], min: 0, top: 100 })
     const cards = selected.filter((r) => !r.watched)

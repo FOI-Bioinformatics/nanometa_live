@@ -51,19 +51,35 @@ describe('ExportMenu', () => {
     await open()
     expect(screen.queryAllByRole('link')).toEqual([])
     for (const [name] of items) {
-      const item = screen.getByText(name).closest('[aria-disabled]') as HTMLElement
+      const item = screen.getByRole('button', { name })
       expect(item).toHaveAttribute('aria-disabled', 'true')
       expect(item).toHaveAttribute('title', view.message)
+      expect(item).toHaveAccessibleDescription(view.message)
     }
+    // The disabled items take focus, so the reason can be reached by keyboard.
+    screen.getByRole('button', { name: 'Export Data (CSV)' }).focus()
+    expect(screen.getByRole('button', { name: 'Export Data (CSV)' })).toHaveFocus()
   })
 
-  it('is disabled, with the No Matches sentence as its title, when the filters select nothing', async () => {
+  it('is disabled, with the sentence the server would answer as its title, when the filters select nothing', async () => {
     renderWithProviders(
       <ExportMenu view={all.view} filters={all.filters} values={values} sample={null} selectedCount={0} />,
     )
     await open()
     expect(screen.queryAllByRole('link')).toEqual([])
-    expect(screen.getByText('Export Data (CSV)').closest('[aria-disabled]')).toHaveAttribute('title', all.filters.no_matches_message)
+    const item = screen.getByRole('button', { name: 'Export Data (CSV)' })
+    expect(item).toHaveAttribute('title', all.filters.no_rows_to_export)
+    expect(item).toHaveAccessibleDescription(all.filters.no_rows_to_export)
+  })
+
+  it('is disabled, with the Not current sentence as its title, while the view is not current', async () => {
+    renderWithProviders(
+      <ExportMenu view={all.view} filters={all.filters} values={values} sample={null} selectedCount={4}
+        stale={{ receivedAt: new Date(2026, 10, 28, 9, 30, 5).getTime() }} />,
+    )
+    await open()
+    expect(screen.queryAllByRole('link')).toEqual([])
+    expect(screen.getByRole('button', { name: 'Export Data (CSV)' })).toHaveAttribute('title', 'Not current, received 09:30:05')
   })
 
   it('closes on Escape', async () => {

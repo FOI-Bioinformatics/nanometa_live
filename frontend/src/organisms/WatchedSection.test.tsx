@@ -86,7 +86,23 @@ describe('WatchedSection', () => {
     renderWithProviders(<WatchedSection view={view} filters={mixed.filters} stale={null} />)
     expect(screen.getByRole('heading', { name: 'Watched Organisms' })).toBeInTheDocument()
     expect(screen.getByText('No Watched Organisms')).toBeInTheDocument()
-    expect(screen.getByText('Add species to your watchlist in the Watchlist & Preparation tab to monitor specific organisms.')).toBeInTheDocument()
+    expect(screen.getByText('Add species to the watchlist in the Watchlist tab of the current interface.')).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/Preparation/)
+    expect(screen.queryByText('0/0')).toBeNull()
+  })
+
+  it('does not call a sample with entries but no detections an empty watchlist', () => {
+    const view = { ...mixed.view, watched: mixed.view.watched.map((w) => ({ ...w, detected: false })), watched_detected: 0 }
+    renderWithProviders(<WatchedSection view={view} filters={mixed.filters} stale={null} />)
+    expect(screen.queryByText('No Watched Organisms')).toBeNull()
+    expect(screen.getByRole('button', { name: `Not Detected (${view.watched_total})` })).toBeInTheDocument()
+  })
+
+  it('shows no empty-watchlist sentence when the watchlist failed to load', () => {
+    const view = { ...mixed.view, watched: [], watched_detected: 0, watched_total: 0, watchlist_failed: true }
+    renderWithProviders(<WatchedSection view={view} filters={mixed.filters} stale={null} />)
+    expect(screen.queryByText('No Watched Organisms')).toBeNull()
+    expect(screen.queryByText(/Add species/)).toBeNull()
     expect(screen.queryByText('0/0')).toBeNull()
   })
 
@@ -96,6 +112,8 @@ describe('WatchedSection', () => {
     expect(info).toHaveAttribute('title',
       `When BLAST validation is enabled, watched species are verified against reference genomes. ${mixed.filters.validation_legend}`)
     expect(info).toHaveAttribute('tabindex', '0')
+    // Worded by badge label: no colour is named, because the badges use none.
+    expect(mixed.filters.validation_legend).toBe('BLAST Verified = 80%+ of reads verified, Partial Match = 50-80%, Low Match = below 50%')
   })
 
   it('says the sample is not measured and lists nothing', () => {

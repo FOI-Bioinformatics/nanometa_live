@@ -2,7 +2,7 @@ import { Button, Group, Skeleton, Stack, Text } from '@mantine/core'
 import type { ReactNode } from 'react'
 
 import { toneStyle } from '../theme/tone'
-import { clock } from './format'
+import { receivedWords, STALE_WORD, staleWords } from './format'
 
 // The wording of each non-ready state is the caller's: "no data yet" and
 // "measured, nothing found" are different statements, and a failed request or
@@ -23,20 +23,12 @@ export type StateFrameProps = { inline?: boolean } & (
  */
 export type StaleMarkSize = 'prominent' | 'compact'
 
-/** The word that leads every stale mark. */
-export const STALE_WORD = 'Not current'
-
 /**
  * What is shown of a query that is not current: null when it is current,
  * otherwise when the data shown was received (ms since the epoch, the
  * query's dataUpdatedAt).
  */
 export type Stale = { receivedAt: number } | null
-
-/** ", received HH:MM:SS" for a known time, else nothing. */
-function receivedWords(receivedAt: number): string {
-  return receivedAt > 0 ? `, received ${clock(receivedAt)}` : ''
-}
 
 /**
  * Data shown from an earlier answer must not look current: a caution with its
@@ -50,7 +42,7 @@ export function StaleMark({ receivedAt, size = 'md', mark = 'prominent' }:
   { receivedAt: number; size?: 'md' | 'lg'; mark?: StaleMarkSize }) {
   const { Icon, bg, border, fg } = toneStyle('caution')
   const received = receivedWords(receivedAt)
-  const words = `${STALE_WORD}${received}`
+  const words = staleWords(receivedAt)
   if (mark === 'compact') {
     return (
       <span

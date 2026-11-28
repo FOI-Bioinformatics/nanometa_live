@@ -118,6 +118,43 @@ describe('OrganismsPage', () => {
     expect(within(table).getByText(watched.name)).toBeInTheDocument()
   })
 
+  it('states a watchlist that failed to load and shows no empty-watchlist sentence', async () => {
+    const note = 'The watchlist could not be loaded: watchlists/x.yaml is unreadable'
+    const body = {
+      ...all,
+      view: { ...all.view, watched: [], watched_detected: 0, watched_total: 0, watched_banner: null, notes: [note], watchlist_failed: true },
+    }
+    await renderApp({ url: '/organisms', answers: answers({ '/organisms': () => Response.json(body) }) })
+    expect(await screen.findByText(note)).toBeInTheDocument()
+    expect(screen.queryByText('No Watched Organisms')).toBeNull()
+    expect(screen.queryByText(/Add species/)).toBeNull()
+  })
+
+  it('shows the Results heading over the sections it introduces', async () => {
+    await renderApp({ url: '/organisms', answers: answers({ '/organisms': () => Response.json(all) }) })
+    const results = await screen.findByRole('region', { name: 'Organism Results' })
+    expect(within(results).getByRole('button', { name: 'Export' })).toBeInTheDocument()
+    expect(within(results).getByRole('heading', { name: 'Watched Organisms' })).toBeInTheDocument()
+    expect(within(results).getByRole('heading', { name: 'Top Organisms Found' })).toBeInTheDocument()
+  })
+
+  it('disables the export while the view is not current', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(2026, 10, 28, 9, 30, 0))
+    let healthy = true
+    const { client } = await renderApp({
+      url: '/organisms',
+      answers: answers({ '/organisms': () => (healthy ? Response.json(all) : new Response('no', { status: 500 })) }),
+    })
+    await screen.findByRole('heading', { name: 'Organism Analysis Summary' })
+    healthy = false
+    await act(async () => { void client.invalidateQueries() })
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    await userEvent.click(screen.getByRole('button', { name: 'Export' }))
+    expect(screen.queryAllByRole('link', { name: /Export/ })).toEqual([])
+    expect(screen.getByRole('button', { name: 'Export Data (CSV)' }).getAttribute('title')).toMatch(/^Not current, received 09:30:\d\d$/)
+  })
+
   it('shows the loading skeleton for a sample not yet loaded', async () => {
     await renderApp({
       url: '/organisms?sample=barcode02',

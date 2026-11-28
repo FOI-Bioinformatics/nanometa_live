@@ -1,8 +1,7 @@
 import { IconCircleDashed, IconHourglass } from '@tabler/icons-react'
 
 import type { components } from '../api/schema'
-import { toneStyle } from '../theme/tone'
-import './organisms.css'
+import { Notice } from './Notice'
 
 type View = components['schemas']['OrganismsViewModel']
 
@@ -15,18 +14,14 @@ type View = components['schemas']['OrganismsViewModel']
  */
 export function ViewStateNotice({ view }: { view: Pick<View, 'state' | 'title' | 'message'> }) {
   const caution = view.state === 'error' || view.state === 'not_measured'
-  const s = toneStyle(caution ? 'caution' : 'neutral')
-  const Icon = view.state === 'not_measured' ? IconHourglass : view.state === 'error' ? s.Icon : IconCircleDashed
   return (
-    <p
-      className="nm-org-notice"
-      data-tone={caution ? 'caution' : 'neutral'}
-      data-view-state={view.state}
-      role={view.state === 'error' ? 'alert' : undefined}
-      style={{ background: s.bg, color: s.fg, borderColor: s.border }}
-    >
-      <Icon size={18} aria-hidden="true" style={{ flex: 'none' }} />
-      <span><strong>{view.title}</strong> {view.message}</span>
-    </p>
+    <Notice
+      title={view.title}
+      message={view.message}
+      tone={caution ? 'caution' : 'neutral'}
+      icon={view.state === 'not_measured' ? IconHourglass : view.state === 'error' ? undefined : IconCircleDashed}
+      viewState={view.state}
+      alert={view.state === 'error'}
+    />
   )
 }

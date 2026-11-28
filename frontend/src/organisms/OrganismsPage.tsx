@@ -1,10 +1,11 @@
 import { VisuallyHidden } from '@mantine/core'
 import { Link } from '@tanstack/react-router'
-import { useMemo } from 'react'
+import { useId, useMemo } from 'react'
 
 import { ApiError, type OrganismsResponse } from '../api/client'
 import { useOrganisms, useSamples } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
+import type { Stale } from '../components/StateFrame'
 import { useSelectedSample } from '../shell/useSelectedSample'
 import { ExportMenu } from './ExportMenu'
 import { selectRows } from './filter'
@@ -37,7 +38,7 @@ export function OrganismsPage() {
         <UnknownSample detail={error.detail} />
       ) : (
         <QueryFrame query={query} errorText="The organisms could not be loaded.">
-          {(data) => <OrganismsLoaded data={data} sample={sample} />}
+          {(data, stale) => <OrganismsLoaded data={data} sample={sample} stale={stale} />}
         </QueryFrame>
       )}
     </div>
@@ -53,12 +54,13 @@ function UnknownSample({ detail }: { detail: string | null }) {
   )
 }
 
-function OrganismsLoaded({ data, sample }: { data: OrganismsResponse; sample: string | null }) {
+function OrganismsLoaded({ data, sample, stale }: { data: OrganismsResponse; sample: string | null; stale: Stale }) {
   const { view, filters } = data
   const { values } = useOrganismFilters(filters)
   const samples = useSamples()
   const selected = useMemo(() => selectRows(view.rows, values), [view.rows, values])
   const ok = view.state === 'ok'
+  const resultsId = useId()
   return (
     <div className="nm-org-sections">
       <OrganismNotes notes={view.notes} />
@@ -67,15 +69,15 @@ function OrganismsLoaded({ data, sample }: { data: OrganismsResponse; sample: st
         <FreshnessRow samples={samples.data.samples} serverTime={samples.data.server_time} receivedAt={samples.dataUpdatedAt} />
       ) : null}
       <OrganismSummary view={view} mostAbundant={selected[0] ?? null} withNotes={false} />
-      <div className="nm-org-results">
+      <section aria-labelledby={resultsId} className="nm-org-results">
         <div className="nm-org-heading-row">
-          <h2 className="nm-org-heading">{WORDS.organismResults}</h2>
+          <h2 id={resultsId} className="nm-org-heading">{WORDS.organismResults}</h2>
           {ok ? <span className="nm-org-count-badge">{selected.length}</span> : null}
-          <ExportMenu view={view} filters={filters} values={values} sample={sample} selectedCount={selected.length} />
+          <ExportMenu view={view} filters={filters} values={values} sample={sample} selectedCount={selected.length} stale={stale} />
         </div>
-      </div>
-      <WatchedSection view={view} filters={filters} />
-      <TopOrganisms view={view} filters={filters} selected={selected} />
+        <WatchedSection view={view} filters={filters} />
+        <TopOrganisms view={view} filters={filters} selected={selected} />
+      </section>
       {ok ? <OrganismFilters filters={filters} /> : null}
       {ok ? <OrganismTable rows={selected} view={view} /> : null}
     </div>

@@ -70,8 +70,6 @@ export const WORDS = {
   blastInfoPrefix: 'When BLAST validation is enabled, watched species are verified against reference genomes.',
   // dash: nanometa_live/app/layouts/main_layout.py
   noWatchedTitle: 'No Watched Organisms',
-  // dash: nanometa_live/app/layouts/main_layout.py
-  noWatchedMessage: 'Add species to your watchlist in the Watchlist & Preparation tab to monitor specific organisms.',
 
   /** The export menu. */
   // dash: nanometa_live/app/layouts/main_layout.py
@@ -133,6 +131,16 @@ export const OWN_WORDS = {
   // Dash has the freshness pills in an unlabelled status region; a group
   // needs a name for assistive technology.
   freshnessGroup: 'Age of the last data of each sample',
+  // Dash's sentence points to its "Watchlist & Preparation" tab, which this
+  // interface does not have; the entry that exists here is the disabled
+  // "Watchlist" item of the navigation, marked as in the current interface.
+  noWatchedMessage: 'Add species to the watchlist in the Watchlist tab of the current interface.',
+  // The three bands of the freshness row have no word in Dash (its colours
+  // carry them); a screen reader needs one for each.
+  bandFresh: 'recent',
+  bandAgeing: 'ageing',
+  bandOld: 'old',
+  bandUnknown: 'age unknown',
   // The grid library of Dash pages itself; this table has its own controls.
   previousPage: 'Previous page',
   nextPage: 'Next page',

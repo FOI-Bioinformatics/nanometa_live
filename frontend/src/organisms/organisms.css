@@ -407,3 +407,21 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+.nm-org-export-list .nm-org-export-off {
+  display: block;
+  width: 100%;
+  padding: 8px 16px;
+  border: 0;
+  background: none;
+  color: var(--nm-text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: not-allowed;
+}
+
+.nm-org-results {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}

@@ -29,8 +29,8 @@ describe('FreshnessRow', () => {
   it("labels each sample's age from last_data_at and server_time with the shared rule", () => {
     show()
     // barcode01: 5 s old; barcode02: 90 s old.
-    expect(screen.getByText('barcode01: 5s since last data')).toBeInTheDocument()
-    expect(screen.getByText('barcode02: 1m since last data')).toBeInTheDocument()
+    expect(screen.getByText('barcode01: 5s since last data, recent')).toBeInTheDocument()
+    expect(screen.getByText('barcode02: 1m since last data, ageing')).toBeInTheDocument()
     expect(screen.getByText('5s')).toHaveAttribute('data-band', 'fresh')
     expect(screen.getByText('1m')).toHaveAttribute('data-band', 'ageing')
   })
@@ -39,14 +39,16 @@ describe('FreshnessRow', () => {
     const samples = [{ ...two.samples[0], last_data_at: null }, two.samples[1]]
     show(samples)
     expect(screen.getByText('--')).toHaveAttribute('data-band', 'unknown')
-    expect(screen.getByText('barcode01: -- since last data')).toBeInTheDocument()
+    expect(screen.getByText('barcode01: -- since last data, age unknown')).toBeInTheDocument()
   })
 
   it('an old age is told by its band and a word, not by colour alone', () => {
     show([{ ...two.samples[0], last_data_at: two.server_time - 400 }, two.samples[1]])
     const pill = screen.getByText('6m')
     expect(pill).toHaveAttribute('data-band', 'old')
-    expect(screen.getByText('barcode01: 6m since last data')).toBeInTheDocument()
+    // The band is in the text a screen reader reads, not only in an attribute.
+    expect(screen.getByText('barcode01: 6m since last data, old')).toBeInTheDocument()
+    expect(screen.getByText('barcode02: 1m since last data, ageing')).toBeInTheDocument()
   })
 
   it('ages advance with the clock without a request', () => {

@@ -163,3 +163,85 @@ def test_an_entry_the_parser_cannot_read_is_an_error(tmp_path):
     assert missing_parts(odd, tmp_path) != []
     stray = _src("  // dash: x.py", "  one: 'One two',", "  garbage here")
     assert missing_parts(stray, tmp_path) != []
+
+
+# ---- OWN_WORDS: the page's own words are not Dash text left uncited --------------
+
+DASH_ORGANISM_FILES = (
+    "nanometa_live/app/tabs/main_tab.py",
+    "nanometa_live/app/tabs/main_tab_helpers.py",
+    "nanometa_live/app/components/organism_components.py",
+    "nanometa_live/app/layouts/main_layout.py",
+)
+
+
+def own_entries(source: str) -> list[tuple[str, bool, str | None]]:
+    """(name, has a reason comment, text) of each entry of OWN_WORDS.
+
+    A reason is a `//` comment line directly above the entry (the lines of a
+    comment block above it count as one reason). Text is None for a line the
+    parser cannot read.
+    """
+    entries = []
+    inside = False
+    has_reason = False
+    for number, line in enumerate(source.splitlines(), start=1):
+        if line.startswith("export const OWN_WORDS"):
+            inside = True
+            continue
+        if not inside:
+            continue
+        if line.startswith("}"):
+            break
+        stripped = line.strip()
+        if stripped.startswith("//"):
+            has_reason = True
+            continue
+        if not stripped:
+            has_reason = False
+            continue
+        m = _STRING.match(line) or _TEMPLATE.match(line)
+        if m:
+            entries.append((m.group(1), has_reason, _unescape(m.group(m.lastindex))))
+        else:
+            entries.append((f"<line {number}>", False, None))
+    return entries
+
+
+#: Texts at least this long are searched as substrings of the Dash files.
+OWN_SUBSTRING_MIN = 12
+
+
+def own_problems(source: str, root: Path = ROOT, files=DASH_ORGANISM_FILES) -> list[str]:
+    texts = [_python_text(root / f) for f in files if (root / f).is_file()]
+    problems = []
+    for name, reason, text in own_entries(source):
+        if text is None:
+            problems.append(f"{name}: cannot be read")
+            continue
+        if not reason:
+            problems.append(f"{name}: no reason comment above it")
+        # A template's fixed parts joined by a field, as in the WORDS fence.
+        pattern = _DASH_FIELD.join(re.escape(p) for p in _HOLE.split(text))
+        # A short word ("old") occurs inside any prose, so it counts only as a
+        # whole string literal; a sentence counts wherever it appears.
+        if len(text) < OWN_SUBSTRING_MIN:
+            pattern = "[\"']" + pattern + "[\"']"
+        if any(re.search(pattern, t) for t in texts):
+            problems.append(f"{name}: {text!r} is Dash text; move it to WORDS with its citation")
+    return problems
+
+
+def test_own_words_carry_a_reason_and_are_not_dash_text():
+    assert len(own_entries(WORDS.read_text(encoding="utf-8"))) >= 5
+    assert own_problems(WORDS.read_text(encoding="utf-8")) == []
+
+
+def test_the_own_words_fence_detects_a_planted_entry(tmp_path):
+    (tmp_path / "d.py").write_text('title = "No Watched Organisms"\n')
+    good = "export const OWN_WORDS = {\n  // reason\n  reset: 'Reset',\n}\n"
+    assert own_problems(good, tmp_path, ("d.py",)) == []
+    planted = good.replace("}\n", "  // reason\n  title: 'No Watched Organisms',\n}\n", 1)
+    assert [p.split(":")[0] for p in own_problems(planted, tmp_path, ("d.py",))] == ["title"]
+    uncommented = "export const OWN_WORDS = {\n  reset: 'Reset',\n}\n"
+    assert own_problems(uncommented, tmp_path, ("d.py",)) == ["reset: no reason comment above it"]

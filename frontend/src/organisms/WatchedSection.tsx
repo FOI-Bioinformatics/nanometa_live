@@ -6,7 +6,7 @@ import { StaleMark, type Stale } from '../components/StateFrame'
 import { toneStyle } from '../theme/tone'
 import { OrganismCard } from './OrganismCard'
 import { ViewStateNotice } from './ViewStateNotice'
-import { WORDS } from './words'
+import { OWN_WORDS, WORDS } from './words'
 import './organisms.css'
 
 type View = components['schemas']['OrganismsViewModel']
@@ -29,6 +29,9 @@ export function WatchedSection({ view, filters, stale = null }:
   const headingId = useId()
   const [showAll, setShowAll] = useState(false)
   const [listOpen, setListOpen] = useState(false)
+  // A watchlist that failed to load is stated in the view's notes; an empty
+  // list is not a statement about it.
+  if (view.watchlist_failed && view.watched.length === 0) return null
   const empty = view.state === 'ok' && view.watched.length === 0
   const detected = view.watched.filter((w) => w.detected)
   const undetected = view.watched.filter((w) => !w.detected)
@@ -58,7 +61,7 @@ export function WatchedSection({ view, filters, stale = null }:
       {view.state !== 'ok' ? <ViewStateNotice view={view} /> : empty ? (
         <div className="nm-org-empty">
           <p className="nm-org-line"><strong>{WORDS.noWatchedTitle}</strong></p>
-          <p className="nm-org-line nm-org-muted">{WORDS.noWatchedMessage}</p>
+          <p className="nm-org-line nm-org-muted">{OWN_WORDS.noWatchedMessage}</p>
         </div>
       ) : (
         <>

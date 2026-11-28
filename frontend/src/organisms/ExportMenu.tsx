@@ -1,8 +1,11 @@
+import { VisuallyHidden } from '@mantine/core'
 import { IconChevronDown, IconDownload } from '@tabler/icons-react'
 import { useEffect, useId, useRef, useState } from 'react'
 
 import { API_BASE } from '../api/client'
 import type { components } from '../api/schema'
+import { staleWords } from '../components/format'
+import type { Stale } from '../components/StateFrame'
 import type { FilterValues, OrganismFilters } from './filter'
 import { writeOrganismSearch } from './search'
 import { WORDS } from './words'
@@ -43,19 +46,30 @@ function exportHref(
  * Excel. They are plain links, so the browser makes the request. Where the
  * server would answer that there is nothing to export (a view without rows, or
  * filters that select nothing) the items are disabled and carry that sentence
- * as their title.
+ * as their title, and they stay focusable (`aria-disabled`, the sentence as
+ * their description). So do the items while the data shown is not current: a
+ * link would download what the server holds now, which is not what the page
+ * shows. A 409 that arrives after the page's last update (the view changed
+ * between the two) is saved by the browser as the error body; that is a
+ * recorded limit of a plain link.
  */
-export function ExportMenu({ view, filters, values, sample, selectedCount }: {
+export function ExportMenu({ view, filters, values, sample, selectedCount, stale = null }: {
   view: Pick<View, 'state' | 'message'>
   filters: OrganismFilters
   values: FilterValues
   sample: string | null
   selectedCount: number
+  stale?: Stale
 }) {
   const [open, setOpen] = useState(false)
   const listId = useId()
+  const reasonId = useId()
   const root = useRef<HTMLDivElement>(null)
-  const disabledTitle = view.state !== 'ok' ? view.message : selectedCount === 0 ? filters.no_matches_message : null
+  const disabledTitle = view.state !== 'ok'
+    ? view.message
+    : stale !== null
+      ? staleWords(stale.receivedAt)
+      : selectedCount === 0 ? filters.no_rows_to_export : null
 
   useEffect(() => {
     if (!open) return undefined
@@ -91,12 +105,15 @@ export function ExportMenu({ view, filters, values, sample, selectedCount }: {
               {disabledTitle === null ? (
                 <a href={exportHref(format, sample, values, filters)} download onClick={() => setOpen(false)}>{label}</a>
               ) : (
-                <span aria-disabled="true" title={disabledTitle}>{label}</span>
+                <button type="button" className="nm-org-export-off" aria-disabled="true" aria-describedby={reasonId} title={disabledTitle}>
+                  {label}
+                </button>
               )}
             </li>
           ))}
         </ul>
       ) : null}
+      {open && disabledTitle !== null ? <VisuallyHidden id={reasonId}>{disabledTitle}</VisuallyHidden> : null}
     </div>
   )
 }

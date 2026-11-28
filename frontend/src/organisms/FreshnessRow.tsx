@@ -11,6 +11,13 @@ type Sample = SamplesResponse['samples'][number]
 
 // No green: a fresh sample is plain, an ageing or old one is a caution (its
 // word and the band tell them apart), an unknown age is plain and muted.
+const BAND_WORD: Record<AgeBand, string> = {
+  fresh: OWN_WORDS.bandFresh,
+  ageing: OWN_WORDS.bandAgeing,
+  old: OWN_WORDS.bandOld,
+  unknown: OWN_WORDS.bandUnknown,
+}
+
 const BAND_TONE: Record<AgeBand, 'neutral' | 'caution'> = {
   fresh: 'neutral',
   ageing: 'caution',
@@ -32,8 +39,9 @@ function useNow(): number {
  * the server's (`server_time - last_data_at`, both from one response) plus the
  * time that has passed here since the response arrived, recomputed every
  * second with no request. Label and band follow the shared rule (age.ts).
- * Each entry also carries Dash's per-sample sentence as text for assistive
- * technology, because the short label alone does not say what it counts.
+ * Each entry also carries Dash's per-sample sentence and the band's word as
+ * text for assistive technology: the short label alone says neither what it
+ * counts nor whether it is old.
  */
 export function FreshnessRow({ samples, serverTime, receivedAt }:
   { samples: Sample[]; serverTime: number; receivedAt: number }) {
@@ -60,7 +68,7 @@ export function FreshnessRow({ samples, serverTime, receivedAt }:
               {band === 'ageing' || band === 'old' ? <tone.Icon size={14} aria-hidden="true" /> : null}
               {label}
             </span>
-            <VisuallyHidden>{WORDS.sinceLastData(s.display_name, label)}</VisuallyHidden>
+            <VisuallyHidden>{`${WORDS.sinceLastData(s.display_name, label)}, ${BAND_WORD[band]}`}</VisuallyHidden>
           </span>
         )
       })}
