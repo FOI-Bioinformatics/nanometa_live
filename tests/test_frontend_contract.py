@@ -201,17 +201,28 @@ def test_the_fixed_connection_fence_sees_a_new_user(tmp_path, monkeypatch):
         test_only_the_catalogue_uses_the_fixed_connection_state()
 
 
+def _without_comments(text: str) -> str:
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"(?m)^\s*//.*$|(?<=\s)//.*$", "", text)
+
+
 def _rules_without_a_case_test(rules_dir: Path, src: Path) -> list[str]:
     """Shared-rule case files that no `*.test.ts(x)` file under `src` loads.
 
-    The frontend tests import a case file through the `@fixtures` alias
-    (`@fixtures/rules.<name>.json`), so a file counts when a test file names
-    it in an import or a `fixture` helper call.
+    The frontend tests load a case file by importing it through the
+    `@fixtures` alias (`import cases from '@fixtures/rules.<name>.json'`; the
+    case files are not in the index that `fixture()` reads). A file counts
+    when a test file imports it by that name outside a comment.
     """
-    tests = [p.read_text() for p in src.rglob("*.test.ts*") if p.is_file()]
-    return sorted(
-        rule.name for rule in rules_dir.glob("rules.*.json")
-        if not any(rule.name in text for text in tests))
+    tests = [_without_comments(p.read_text())
+             for p in src.rglob("*.test.ts*") if p.is_file()]
+
+    def loaded(name: str) -> bool:
+        pattern = re.compile(r"""\bfrom\s+['"][^'"]*/""" + re.escape(name) + r"""['"]""")
+        return any(pattern.search(text) for text in tests)
+
+    return sorted(r.name for r in rules_dir.glob("rules.*.json")
+                  if not loaded(r.name))
 
 
 def test_the_case_test_check_names_a_rule_no_test_loads(tmp_path):
@@ -224,6 +235,19 @@ def test_the_case_test_check_names_a_rule_no_test_loads(tmp_path):
     (src / "a.test.ts").write_text("import c from '@fixtures/rules.a.json'")
     (src / "b.ts").write_text("import c from '@fixtures/rules.b.json'")   # not a test file
     assert _rules_without_a_case_test(rules, src) == ["rules.b.json"]
+
+
+def test_the_case_test_check_ignores_a_name_in_a_comment(tmp_path):
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    for name in ("rules.a.json", "rules.b.json", "rules.c.json"):
+        (rules / name).write_text("{}")
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "a.test.ts").write_text(
+        "// uses rules.a.json\n/* import c from '@fixtures/rules.b.json' */\n"
+        "import c from '@fixtures/rules.c.json'\n")
+    assert _rules_without_a_case_test(rules, src) == ["rules.a.json", "rules.b.json"]
 
 
 def test_shared_rules_have_a_case_test():

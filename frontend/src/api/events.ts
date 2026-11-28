@@ -29,7 +29,7 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   'run.status': [keys.runStatus],
   'results.changed': [keys.verdict, keys.alerts, keys.samples, keys.organismsAll],
   'samples.changed': [keys.samples, keys.organismsAll],
-  'verdict.changed': [keys.verdict, keys.alerts],
+  'verdict.changed': [keys.verdict, keys.alerts, keys.organismsAll],
   'readiness.changed': [keys.readiness],
   'heartbeat': [],
 }

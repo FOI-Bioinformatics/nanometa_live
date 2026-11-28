@@ -15,17 +15,28 @@ export interface FilterValues {
   top: number
 }
 
-// The text forms Python's float() reads, less the ones JavaScript's Number()
-// adds ("0x10", "0b1") and the ones it reads as zero ("", " ").
-const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/
-const SPECIAL = /^[+-]?(inf|infinity|nan)$/i
+// The grammar is stated in the docstring of normalise_organism_filters
+// (nanometa_live/viewmodels/organisms.py). Only six ASCII characters are
+// stripped; String.prototype.trim would also strip U+00A0, U+FEFF, U+3000,
+// U+2028 and others, which Python's rule keeps.
+const STRIPPED = ' \t\n\r\f\v'
+
+export function stripAscii(text: string): string {
+  let start = 0
+  let end = text.length
+  while (start < end && STRIPPED.includes(text[start])) start += 1
+  while (end > start && STRIPPED.includes(text[end - 1])) end -= 1
+  return text.slice(start, end)
+}
+
+const NUMBER = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/
 
 /** A finite number, or null when `value` does not read as one (a bool never does). */
 function readNumber(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null
   if (typeof value !== 'string') return null
-  const text = value.trim()
-  if (SPECIAL.test(text) || !DECIMAL.test(text)) return null
+  const text = stripAscii(value)
+  if (!NUMBER.test(text)) return null
   const number = Number(text)
   return Number.isFinite(number) ? number : null
 }
@@ -33,18 +44,17 @@ function readNumber(value: unknown): number | null {
 function normaliseRanks(raw: unknown, filters: OrganismFilters): string[] {
   // A string is one code and is not split; a list holds codes.
   const items: unknown[] = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : []
-  const chosen = new Set(items.filter((c): c is string => typeof c === 'string').map((c) => c.trim()))
+  const chosen = new Set(items.filter((c): c is string => typeof c === 'string').map(stripAscii))
   const ranks = filters.ranks_offered.map((o) => o.code).filter((code) => chosen.has(code))
   return ranks.length > 0 ? ranks : [...filters.default_ranks]
 }
 
 function normaliseMin(raw: unknown, filters: OrganismFilters): number {
   const fallback = filters.default_min_abundance
-  if (raw === null || raw === undefined) return fallback
-  if (typeof raw === 'string' && raw.trim() === '') return fallback
   const number = readNumber(raw)
   if (number === null) return fallback
-  return Math.min(Math.max(number, 0), filters.min_abundance_max)
+  // + 0 turns -0 into 0.
+  return Math.min(Math.max(number, 0), filters.min_abundance_max) + 0
 }
 
 function normaliseTop(raw: unknown, filters: OrganismFilters): number {

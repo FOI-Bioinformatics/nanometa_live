@@ -95,7 +95,7 @@ describe('queries', () => {
     expect(keys.alertSamples(7).slice(0, 1)).toEqual([...keys.alerts])
   })
 
-  it('a new sample starts from loading, not from the previous sample\'s rows', async () => {
+  it("a new sample starts from loading, not from the previous sample's rows", async () => {
     const first = fixture('organisms', 'one_sample')
     fetchMock.mockImplementation(async (url: string) =>
       url === '/api/v1/samples/a/organisms' ? Response.json(first) : new Promise(() => {}))
@@ -140,7 +140,7 @@ describe('queries', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/samples/a%20b%2Fc%3F/organisms', expect.anything())
   })
 
-  it('results.changed marks every organisms query stale', async () => {
+  async function eventRefetchesOrganisms(type: string) {
     fetchMock.mockImplementation(async () => Response.json(fixture('organisms', 'one_sample')))
     function Users() {
       useOrganisms(undefined)
@@ -152,18 +152,19 @@ describe('queries', () => {
     const count = (url: string) => fetchMock.mock.calls.filter((c) => c[0] === url).length
     expect(count('/api/v1/organisms')).toBe(1)
     expect(count('/api/v1/samples/a/organisms')).toBe(1)
-    for (const type of ['results.changed', 'samples.changed']) {
-      const before = [count('/api/v1/organisms'), count('/api/v1/samples/a/organisms')]
-      await act(async () => {
-        FakeEventSource.instances[0].emit(type)
-        await vi.advanceTimersByTimeAsync(0)
-      })
-      expect([count('/api/v1/organisms'), count('/api/v1/samples/a/organisms')], type)
-        .toEqual([before[0] + 1, before[1] + 1])
-    }
-  })
+    await act(async () => {
+      FakeEventSource.instances[0].emit(type)
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(count('/api/v1/organisms'), type).toBe(2)
+    expect(count('/api/v1/samples/a/organisms'), type).toBe(2)
+  }
 
-  it('an unknown sample (404) is not retried and carries the server\'s sentence', async () => {
+  it('results.changed marks every organisms query stale', () => eventRefetchesOrganisms('results.changed'))
+  it('samples.changed marks every organisms query stale', () => eventRefetchesOrganisms('samples.changed'))
+  it('verdict.changed marks every organisms query stale', () => eventRefetchesOrganisms('verdict.changed'))
+
+  it('an unknown sample (404) is not retried', async () => {
     const detail = 'No sample named "x" in the current results.'
     fetchMock.mockImplementation(async () => Response.json({ detail }, { status: 404 }))
     let error: unknown

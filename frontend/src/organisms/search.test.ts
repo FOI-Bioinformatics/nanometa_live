@@ -2,10 +2,21 @@ import { describe, expect, it } from 'vitest'
 
 import cases from '@fixtures/rules.organism_filter.json'
 import { fixture } from '../test/fixtures'
-import { normaliseFilters } from './filter'
+import { normaliseFilters, stripAscii } from './filter'
 import { readOrganismSearch, writeOrganismSearch } from './search'
 
 const filters = fixture('organisms', 'all_samples').filters
+
+describe('stripAscii', () => {
+  it('strips the six ASCII space characters and nothing else', () => {
+    for (const c of [' ', '\t', '\n', '\r', '\f', '\v']) expect(stripAscii(`${c}x${c}`), JSON.stringify(c)).toBe('x')
+    expect(stripAscii(' \t\n x \r\f\v')).toBe('x')
+    expect(stripAscii('   ')).toBe('')
+    for (const c of ['\u00a0', '\ufeff', '\u3000', '\u001c', '\u0085', '\u2028']) {
+      expect(stripAscii(`${c}x${c}`), JSON.stringify(c)).toBe(`${c}x${c}`)
+    }
+  })
+})
 
 describe('organism search', () => {
   it('normalises URL values by the shared rule', () => {
@@ -31,6 +42,14 @@ describe('organism search', () => {
     expect(min('0x10')).toBe(filters.default_min_abundance)
     expect(min([])).toBe(filters.default_min_abundance)
     expect(min('.5')).toBe(0.5)
+    expect(top('2_0')).toBe(filters.default_top)
+    expect(top('\uff15')).toBe(filters.default_top)
+    expect(top('\u0662\u0660')).toBe(filters.default_top)
+    expect(top('\ufeff5')).toBe(filters.default_top)
+    expect(top('1e400')).toBe(filters.default_top)
+    expect(min('1e400')).toBe(filters.default_min_abundance)
+    expect(Object.is(min('-0'), 0)).toBe(true)
+    expect(normaliseFilters({ ranks: ['\u00a0S'], min: 1, top: 5 }, filters).ranks).toEqual(filters.default_ranks)
   })
 
   it('reads the router search: a repeated ranks key is an array, one is a text', () => {
