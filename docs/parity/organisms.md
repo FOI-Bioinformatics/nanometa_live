@@ -113,7 +113,7 @@ Each is pinned in `tests/test_organisms_dual_rendering.py` unless another test i
 - Tied rows (ORG-65): rows with equal reads are listed in report order, so the rows shown
   at the top-N cut are defined. Dash's sort was not stable (Task 10,
   `test_tied_rows_at_the_cut_are_in_report_order`).
-- The watched badge's numerator (ORG-13, ORG-51) is the number of detected watched cards.
+- The watched badge's numerator (ORG-51) is the number of detected watched cards.
   For a watched genus with reads Dash read "0/1" beside "Detected (1)" (Task 10).
 - Grafted organisms (ORG-48): the BLAST badge of a watched organism grafted into the
   database under another taxid resolves. Dash's validation lookup never carried the
@@ -180,7 +180,8 @@ Each is pinned in `tests/test_organisms_dual_rendering.py` unless another test i
 - The detailed table (ORG-24, ORG-69) shows the rank word and the abundance text the API
   sends (one decimal). Dash's table shows the rank code and two decimals.
 - Export (ORG-10) has no dialog and no file-name field: each format is a link that
-  downloads at once, named by the server (`organism_results` with the date, Dash's default).
+  downloads at once, named by the server `organism_results.csv`, `.xlsx` or
+  `organism_results_report.txt`, the names Dash gives when its file-name field is left empty.
   The items are disabled while the page is not current, with the "Not current, received
   HH:MM:SS" sentence as their title.
 - Notes (ORG-71, ORG-75): the page states unreadable reports ("N reports could not be read

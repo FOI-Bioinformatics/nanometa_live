@@ -1126,8 +1126,13 @@ badge read `no_data`/0% for exactly the grafted select agents even when
 confirmatory BLAST ran. `_candidate_taxids(entry)` returns `[db_taxid, taxid]`
 and the loader tries both across the canonical, aggregate and on-disk tiers,
 storing the result under every candidate id so the consumer's db-taxid lookup
-resolves; `main_tab` forwards `db_taxid` from the watchlist store. On an NCBI
-database `db_taxid` is unset and behaviour is unchanged. This is the same
+resolves. The entries come from the loaded watchlist manager, or from the
+entries snapshot in a background worker (`_validation_watchlist`,
+`viewmodels/organisms.py`): the Dash store `main-watchlist-store` holds only
+name and taxid, so until plan 3a (2026-11-28) the lookup never carried
+`db_taxid` and a grafted organism's badge did not resolve on the Organisms tab
+(`tests/test_organisms_dual_rendering.py::test_a_grafted_watched_organism_shows_its_blast_result`).
+On an NCBI database `db_taxid` is unset and behaviour is unchanged. This is the same
 NCBI-vs-db-taxid hazard `attribution.samples_for_detection` already guards.
 Regression-covered in
 `tests/test_validation_loaders.py::TestFlextaxdDbTaxidMatch`.
@@ -2524,18 +2529,22 @@ Reference: `docs/api-reference.md` ("HTTP API (v1)"), schema
 `docs/api/openapi-v1.json`; frontend: `docs/developer-guide.md`.
 
 Layout: `nanometa_live/viewmodels/` (`run.py`, `verdict.py`, `samples.py`,
-`alerts.py`, `readiness.py`), `nanometa_live/api/` (`session.py`, `hub.py`,
-`events.py`, `app.py`, `models.py`, `frontend.py`, `server.py`,
-`server_choice.py`), `nanometa_live/web/` (stdlib only: Dash imports it),
+`alerts.py`, `readiness.py`, `organisms.py`), `nanometa_live/api/` (`session.py`,
+`hub.py`, `events.py`, `app.py`, `models.py`, `organisms.py`, `frontend.py`,
+`server.py`, `server_choice.py`), `nanometa_live/web/` (stdlib only: Dash imports it),
 `frontend/` and `nanometa_live/app/assets/sse_client.js`. The pydantic response models live
 in `api/models.py`, which only `api/` imports; `viewmodels/` holds plain
 functions and dataclasses, because the Dash app imports it and must still
 start on the old server where pydantic is absent.
 Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
-`/verdict`, `/samples`, `/alerts`, `/alerts/{taxid}/samples`, `/events`.
+`/verdict`, `/samples`, `/alerts`, `/alerts/{taxid}/samples`, `/organisms`,
+`/samples/{sample}/organisms`, `/organisms/export`,
+`/samples/{sample}/organisms/export`, `/events`.
 Phase 2 added the three routes, the fields `RunStatusResponse.header`,
 `VerdictView.tone`, `attribution_label` and `attribution_failed_note`, and
-the event `readiness.changed`. Phase 3a added `config.changed` (data
+the event `readiness.changed`. Phase 3a (2026-11-28, the Organisms page) added
+the four organisms routes, `SampleView.last_data_at`,
+`SamplesResponse.server_time` and `config.changed` (data
 `{epoch}`): published when the session's configuration version or the
 active watchlist's signature moved, from the values the tick already reads
 for the verdict's key, after `results.changed` and before `samples.changed`
@@ -2543,6 +2552,10 @@ and `verdict.changed`; a failed signature read is not a change. The Dash
 page script relays it to other tabs and does not bump `sse-tick` for it,
 because the fingerprint walk must not follow a watchlist toggle
 (`tests/test_sse_dash_bridge.py::test_config_changed_is_forwarded_but_is_not_a_refresh`).
+It exists because a change that leaves the verdict unchanged (an undetected
+entry toggled under BELOW ALERT THRESHOLD, a declared negative control) sent
+no event, and an open Organisms page kept its watched list until the results
+next changed (`tests/test_state_hub.py::TestConfigChanged`).
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -2767,6 +2780,43 @@ The API changes only by addition within v1.
   browser tests skip unless `NANOMETA_E2E=1`, which makes anything missing an
   error; `NANOMETA_REQUIRE_FRONTEND=1` does the same for the wheel and sdist
   checks. The new CI jobs have not run on GitHub yet: their first run is owed.
+- **Page data is computed in the request thread, never in a hub tick**
+  (plan 3a). `GET /organisms` calls `gather_organisms` from the loader
+  caches when asked; the hub spaces its ticks at 20 times their cost, so a
+  millisecond in a tick delays every screen by 20
+  (`tests/test_api_organisms.py::test_the_hub_tick_is_not_touched`, recording
+  mocks over a real tick). Measured 2026-11-28 at 3,100 species and 129
+  watched: 13.7 ms per warm request, `gather_organisms` 11 ms of it.
+- **A sample name from a URL is looked up in the hub's list before any
+  loader** (`_find_sample`, `api/organisms.py`): an unknown name, `%2e%2e`,
+  an encoded slash or "All Samples" is 404 and no loader sees it
+  (`tests/test_api_organisms.py::test_unknown_sample_is_404_and_calls_no_loader`).
+- **A response describes the snapshot's results folder.** The route passes
+  `snap.results_dir` to the view (`gather_organisms(main_dir=...)`), so the
+  epoch, the folder, the sample list and the rows of one response agree
+  while the session switches folders
+  (`tests/test_api_organisms.py::test_a_response_is_one_snapshot_when_the_session_moves`).
+- **What the browser computes has one definition in Python, a stated
+  grammar and a case file.** The organism filter (`normalise_organism_filters`,
+  `select_organism_rows`) and the age label (`freshness_pill`) are reproduced
+  by `frontend/src/organisms/filter.ts` and `age.ts` against
+  `tests/fixtures/api/rules.organism_filter.json` and `rules.age_label.json`.
+  A number is a text that, stripped of the six ASCII whitespace characters,
+  is an optional sign, ASCII digits with an optional point and an optional
+  exponent, and finite
+  (`tests/test_viewmodels_organisms.py::test_numbers_are_read_by_the_stated_grammar`);
+  `str.strip()` and `trim()` disagree on other characters, which is why
+  the grammar is stated. Fence:
+  `tests/test_frontend_contract.py::test_shared_rules_have_a_case_test`.
+- **A decimal quantity travels as a number and as its text**
+  (`abundance` 12.3456 and `abundance_text` "12.3%"); integers as numbers
+  only, so the browser sorts and draws bars without formatting
+  (`tests/test_viewmodels_organisms.py::test_reads_are_cumulative_and_total_is_root_plus_unclassified`).
+- **A page's fixed words reproduce Dash and cite it.** Words the response
+  does not carry live in `frontend/src/<page>/words.ts`, each under a
+  `// dash: <file>` line; `tests/test_frontend_words_match_dash.py` fails
+  when the text is not in that file, and refuses Dash text in `OWN_WORDS`.
+  A sentence about the data is never there: it comes from Python.
 
 Known limits of Phase 1:
 
@@ -2828,6 +2878,24 @@ Known limits of Phase 2 (2026-11-27):
   follows the service on the tab's polling tick (10 s in a run, 60 s idle,
   paused while hidden), so they can disagree for one interval. Phase 4 makes
   the Start gate read the service.
+
+Known limits of Phase 3a (2026-11-28, the Organisms page):
+
+- The DOM budget (3,500 elements) is for the lists closed: 858 measured.
+  An open not-detected card costs about 23 elements, so the open list passes
+  3,500 at about 134 not-detected entries (computed from the browser test).
+- When two tabs overwrite each other's configuration (the Phase 1 limit),
+  the session version moves every tick and `config.changed` fires on every
+  tick; React refetches five query groups per tick.
+- The read-support, threat-level and sequences-identified explanations are
+  in title attributes only, as in Dash (Phase 2 limit M12).
+- Export is a plain link: a 409 answered after the page's last update (the
+  view changed in between) is saved by the browser as the error body.
+- On the Dash tab a barcode selected before the sample stores list it reads
+  "This sample has produced no output." for one tick.
+- Not on the page: Watch, Validate and the on-demand dialog (Phase 4);
+  Details, the help card and the operator guide (plan 3b). Nothing was
+  measured in a browser at 24 or 96 barcodes for this page.
 
 ## Testing
 

@@ -244,9 +244,10 @@ A second interface is being built in React beside the Dash app
 (decision records 0011 to 0013 in `docs/decisions/`). It is served at `/v2`
 by the same server, reads the HTTP API under `/api/v1` (see
 `docs/api-reference.md`, "HTTP API (v1)") and is read-only. As of
-2026-11-27 it covers the application shell (run state, verdict strip,
-readiness, sample selector) and part of the Dashboard tab (verdict banner,
-alert panel, sample list), plus a component catalogue at `/v2/catalogue`.
+2026-11-28 it covers the application shell (run state, verdict strip,
+readiness, sample selector), part of the Dashboard tab (verdict banner,
+alert panel, sample list) and the Organisms page (`/v2/organisms`, plan 3a),
+plus a component catalogue at `/v2/catalogue`.
 The Dash interface at `/` remains the one to operate from.
 
 ### Layout
@@ -262,6 +263,7 @@ frontend/
     |   `-- schema.d.ts   # generated from docs/api/openapi-v1.json; never edited by hand
     |-- shell/        # top bar: run state, header status, verdict strip, readiness, sample selector
     |-- dashboard/    # Dashboard page: verdict banner, alert panel and cards, sample list
+    |-- organisms/    # Organisms page: summary, watched section, cards, filters, table, export; words.ts
     |-- components/   # StateFrame / QueryFrame (loading, empty, stale, error), Count, marks
     |-- theme/        # design tokens (one file for both themes), tone -> colour and icon
     |-- catalogue/    # /v2/catalogue: every component in every state, from fixtures
@@ -377,14 +379,68 @@ exits 1 while the committed files differ. Name a fixture that a frontend
 test or the catalogue depends on in `test_the_required_fixture_names_exist`
 (`tests/test_api_fixtures.py`).
 
+### Adding a data page
+
+The Organisms page (plan 3a) set the pattern for the pages of Phase 3. A page
+has five parts, each with a fence.
+
+1. **A view model** in `nanometa_live/viewmodels/<page>.py`: plain
+   dataclasses and a `gather_<page>(config=..., sample=..., main_dir=...)`
+   that loads through the existing loaders and decides every state, count
+   and word once. The Dash tab renders from it (`app/tabs/organisms_render.py`
+   is the example), so the two interfaces cannot state different things.
+   It never raises: a missing folder, a sample without output, a sample not
+   measured and a failed load are states with words. A test copies today's
+   Dash decision as an oracle (`tests/test_viewmodels_organisms.py`) and a
+   dual-rendering test compares Dash's components with the API's JSON
+   (`tests/test_organisms_dual_rendering.py`).
+2. **A route computed in the request thread** (`api/organisms.py`). It reads
+   `hub.snapshot()` once, passes the snapshot's `results_dir` to the view
+   model, and looks a sample name up in `snap.samples` before any loader
+   (`_find_sample`; an unknown name is 404). Nothing is added to a hub tick:
+   `tests/test_api_organisms.py::test_the_hub_tick_is_not_touched` fails when
+   a tick calls the view model. An unexpected exception is the view's
+   `error` state, logged once per message, never HTTP 500. Response models
+   go in `api/models.py` with a test that they carry exactly the
+   dataclasses' fields (`test_models_carry_exactly_the_dataclass_fields`).
+3. **Fixtures and rule case files.** Add the page's responses to
+   `scripts/dump_api_fixtures.py` (see "Adding a fixture"). Whatever the
+   browser computes itself (for this page: which loaded rows pass the
+   filters, and how old a timestamp is) has one definition in Python and a
+   generated case file (`tests/fixtures/api/rules.<name>.json`); a vitest
+   test must import the file and reproduce every case
+   (`tests/test_frontend_contract.py::test_shared_rules_have_a_case_test`).
+   State the rule's grammar in the docstring: the case file checks the
+   browser only on the inputs it holds.
+4. **A words file** (`frontend/src/<page>/words.ts`) for the fixed words
+   the response does not carry (headings, labels, column names). Each word
+   Dash writes is reproduced exactly under a `// dash: <file>` line;
+   `tests/test_frontend_words_match_dash.py` fails when the text is not in
+   the cited file. Words Dash does not write go in `OWN_WORDS` with a reason
+   (the same test refuses Dash text there). Anything that is a decision
+   (which count, which state, a sentence about the data) comes from Python.
+5. **A parity checklist** (`docs/parity/<page>.md`, format in
+   `docs/parity/README.md`): one row per thing the operator sees or relies
+   on in the Dash tab, with a status and the test that shows it.
+   `tests/test_parity_checklists.py` checks that each cited test exists and
+   runs, and refuses an `open` row once the front matter says
+   `state: complete`. List every difference from the Dash tab in its
+   "Differences" section.
+
+The page's view state (sample and filters) is in the URL; its query key
+includes the sample, and events only invalidate (`INVALIDATES`). Decimal
+quantities travel as a number and as text (`abundance`, `abundance_text`).
+
 ### Browser tests
 
 `tests/e2e/` drives `/v2` in headless Chromium against a real server
 (`build_asgi_app` under uvicorn on a free port, a mock backend, a generated
 results tree): verdict, latency from disk to screen, shared stream, lost
 connection, deep links, no external request, no content-security-policy
-violation, bundled fonts, axe accessibility checks, keyboard reach, and the
-DOM, payload and request budgets at 96 barcodes. They need the build, the
+violation, bundled fonts, axe accessibility checks, keyboard reach, the
+DOM, payload and request budgets at 96 barcodes, and the Organisms page's
+payload, DOM, filter-redraw and latency budgets on a tree of about 3,100
+species per report (`tests/e2e/test_v2_organisms.py`). They need the build, the
 `e2e` extra, Chromium and `frontend/node_modules/axe-core`:
 
 ```bash

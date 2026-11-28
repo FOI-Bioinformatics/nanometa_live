@@ -2,9 +2,10 @@
 
 A React interface served at `/v2` beside the Dash app, by the same server.
 It reads the read-only HTTP API under `/api/v1` and holds no authoritative
-state. As of 2026-11-27 it covers the application shell and part of the
-Dashboard (verdict banner, alert panel, sample list), plus a component
-catalogue at `/v2/catalogue`. The Dash interface at `/` remains the one to
+state. As of 2026-11-28 it covers the application shell, part of the
+Dashboard (verdict banner, alert panel, sample list) and the Organisms page
+at `/v2/organisms` (`src/organisms/`), plus a component catalogue at
+`/v2/catalogue`. The Dash interface at `/` remains the one to
 operate from.
 
 ## Commands
@@ -47,6 +48,17 @@ the build command and the Dash interface is unaffected.
   earned ALL CLEAR; every data component has loading, empty, stale and
   error states.
 - No request leaves the origin: fonts and icons are bundled.
+- The browser computes only what a page cannot ask the server for on every
+  keystroke. On the Organisms page that is two rules, each defined once in
+  Python: which loaded rows pass the filters (`src/organisms/filter.ts`) and
+  how old a timestamp is (`src/organisms/age.ts`). Their tests reproduce
+  every case of `tests/fixtures/api/rules.organism_filter.json` and
+  `rules.age_label.json`, which `scripts/dump_api_fixtures.py` writes.
+- Fixed words a page needs that the API does not send live in its
+  `words.ts`; each word Dash writes cites the Dash file, and
+  `tests/test_frontend_words_match_dash.py` checks it is there.
+- The Organisms page keeps its filters in the URL (`ranks`, `min`, `top`)
+  and filters the rows already loaded, without a request.
 
 openapi-typescript needs the TypeScript 5/6 compiler API, which TypeScript 7
 lacks: `package.json` overrides its peer to the installed TypeScript, and

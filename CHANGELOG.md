@@ -72,6 +72,24 @@ interface at `/v2`.
   high read support". High-risk cards now take the level from their reads
   as critical cards do: 12 reads read "low read support", 50 "moderate",
   500 "high". Found while the card was ported to the new interface.
+- **Organisms tab, grafted watched organisms.** On a database with grafted
+  nodes (flextaxd builds such as Bioshield), a watched organism whose node
+  differs from its NCBI taxid (B. anthracis at 4005020) was missing from the
+  Organisms banner and from the watched badge's count when the tab's
+  callback ran in a background worker, and its BLAST badge never resolved,
+  because the validation lookup did not carry the database taxid. Both
+  resolve now, and a forked entry (one of several sharing an NCBI taxid)
+  whose report row carries another name reaches the banner.
+- **Organisms tab, counts and states.** The watched badge's first number
+  is the number of detected watched cards (a watched genus with reads read
+  "0/1" beside "Detected (1)"). Rows tied in reads at the Show Top cut are
+  listed in report order; the order was undefined. The tab reads the
+  results folder the verdict reads. A sample without output reads "This
+  sample has produced no output.", a sample whose report cannot be read yet
+  "No report could be read for this sample yet." (both read "Select a
+  sample or start an analysis..."), and a failed load "Organism data could
+  not be read" with the reason. A subspecies card reads "Identified at
+  Subspecies level", not "Identified at S1 level".
 
 ### Added
 
@@ -103,6 +121,21 @@ interface at `/v2`.
   entry that is not detected, enabled or disabled under BELOW ALERT
   THRESHOLD, or a declared negative control. Dash tabs relay it to other
   tabs of the browser and do not refresh for it.
+- **An Organisms page in the `/v2` preview** (`/v2/organisms`, read-only):
+  the summary, the watched organisms with their detected and not-detected
+  cards, the top organisms, filters, a sortable table, export and each
+  sample's age since its last data. It reads one sample's view and filters
+  the loaded rows in the browser by a rule defined once in Python, with the
+  filters in the URL. The Watch and Validate buttons, the on-demand
+  validation dialog, the Details action, the help card and the operator
+  guide are not on it yet. Its parity with the Dash tab is recorded in
+  `docs/parity/organisms.md`.
+- **HTTP API additions for that page:** `GET /organisms` and
+  `GET /samples/{sample}/organisms` (the view the Dash tab now renders
+  from; a sample name not in the current sample list is 404), and
+  `GET /organisms/export` and `GET /samples/{sample}/organisms/export` (the
+  file Dash's export writes for the same rows); `last_data_at` on each
+  sample and `server_time` on `GET /samples`.
 - The typed HTTP API, the state hub and the event stream of the previous
   phase (decision records 0011 and 0012 in `docs/decisions/`) are also
   unreleased and ship with this release.
@@ -116,6 +149,11 @@ interface at `/v2`.
 
 ### Changed
 
+- **The BLAST badge thresholds (80 and 50 percent) have one definition**
+  (`core/utils/validation_levels.py`), which the Organisms tooltip, its
+  help line, the validation results card and the badges read. No wording
+  changed. The Organisms tab renders from the same view model as the API
+  (`viewmodels/organisms.py`).
 - **The readiness checklist is computed by one service in the app
   process**, which the dashboard and the API both read; the state hub never
   runs a check. Under the default server its probes start with the server,

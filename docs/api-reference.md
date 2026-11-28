@@ -345,6 +345,10 @@ The API is served only by the default server. With `--debug` or
 | `GET /api/v1/alerts` | `{epoch, results_dir, panel}` | `verdict.changed`, `results.changed` |
 | `GET /api/v1/alerts/{taxid}/samples` | `{epoch, taxid, samples}`; HTTP 404 when no shown card has that `attribution_taxid`, 422 when `taxid` is not an integer | `verdict.changed`, `results.changed` |
 | `GET /api/v1/run/readiness` | `{epoch, checked, ready, summary, checks, computed_at, error, blocks_start, badge}` | `readiness.changed` |
+| `GET /api/v1/organisms` | `{epoch, results_dir, filters, view}` for all samples together (below) | `results.changed`, `config.changed`, `samples.changed`, `verdict.changed` |
+| `GET /api/v1/samples/{sample}/organisms` | The same for one sample; HTTP 404 when `sample` is not in the hub's current sample list | as `/organisms` |
+| `GET /api/v1/organisms/export` | The organism table as a file (below); HTTP 409 when there is nothing to export, 422 for an invalid `format` | (downloaded on request) |
+| `GET /api/v1/samples/{sample}/organisms/export` | The same for one sample; HTTP 404 as above | (downloaded on request) |
 | `GET /api/v1/events` | Server-sent events (below) | |
 
 Every route is also refetched on `hello` and `resync`. `epoch` counts the
@@ -399,8 +403,14 @@ verbatim.
 `samples` lists the detected samples: `name` (the folder name, a key),
 `display_name` (as the dashboard names it: MinKNOW's `unclassified` folder
 is "unclassified (no barcode)"), `has_output` (a result file is on disk),
-`negative_control`, and `unreadable_reports` (how many of its reports the
-verdict's load could not open or parse).
+`negative_control`, `unreadable_reports` (how many of its reports the
+verdict's load could not open or parse), and `last_data_at`, the time of
+the sample's newest output file in seconds since the epoch (null when it
+has none). The response's `server_time` is the server's clock when it was
+built, so a client computes an age as `server_time - last_data_at` plus the
+time since the response arrived, without trusting its own clock against
+the server's. `last_data_at` is added by the route from the loader's file
+mapping, not held by the hub, so `samples.changed` does not follow it.
 
 ### Alerts
 
@@ -446,6 +456,80 @@ under `NOT_SCREENED`, `INSUFFICIENT_READS`, `PIPELINE_ERROR`,
 `RESULTS_UNAVAILABLE`, `STANDBY` and `SCREENING`, where nothing was
 measured. A client takes the reason from the verdict and makes no "nothing
 above threshold" statement from the panel alone.
+
+### Organisms
+
+The Organisms page's data for all samples (`/organisms`) or one sample
+(`/samples/{sample}/organisms`), built by `gather_organisms`
+(`viewmodels/organisms.py`), the function the Dash tab renders from. It is
+computed in the request thread from the loader caches; the hub never
+computes it. A sample name is used only after it is found in the hub's
+current sample list (`hub.snapshot().samples`): any other name is HTTP 404
+with `detail` "No sample named "<name>" in the current results." and no
+loader is called. `results_dir` and `epoch` are the snapshot's, and the
+folder read is the snapshot's folder, so one response describes one
+folder.
+
+`view.state` is one of:
+
+| State | Meaning | `title` / `message` |
+|-------|---------|---------------------|
+| `ok` | A report was read | empty |
+| `no_results` | No results folder | "No Organism Data" / "Select a sample or start an analysis to view organism results" |
+| `no_output` | The hub's list says the sample has no output file | "No Organism Data" / "This sample has produced no output." |
+| `not_measured` | Output exists but no report could be read yet | "No Organism Data" / "No report could be read for this sample yet." |
+| `error` | The load or the view raised | "Organism data could not be read" / the exception's text |
+
+None of these is an HTTP error. In every state but `ok`, `rows` and
+`watched` are empty, `total_reads` is null and `watched_total` still counts
+the active watchlist entries.
+
+In `ok`, `rows` holds, for each rank offered (`S`, `S1`, `G`, `F`), the
+rows a filter with Show Top at most 100 can select (the 100 with the most
+reads on every report the loaders produce), sorted by reads with report
+order breaking ties, without root and unclassified. A row has `taxid`,
+`name`, `rank` (the code), `reads` (cumulative reads: the taxon and its
+descendants), `abundance` (the report's percentage, a number) and
+`abundance_text` (the same with one decimal, as text), `read_support`
+(`high`, `moderate`, `low`, `none`) and `watched`. `watched` lists every
+active watchlist entry once (keyed by NCBI taxid and database taxid),
+detected ones first, with `status_label`, `reads`, `abundance` and its
+text, `read_support`, `rank_label`, `threat_level`, `threat_label`,
+`threat_meaning`, `annotation` and `validation` (badges `{method, level,
+label, detail}`, empty when BLAST validation is off). `watched_detected`
+and `watched_total` are the badge's two numbers; `watched_banner`
+(`headline`, `names`, `more`, `footnote`) is null when no watched species
+has reads. `total_reads` is root plus unclassified reads
+(`get_classification_stats`), `organisms_found` follows
+`count_organisms_found`, and `classification_rate` comes with its text.
+`not_detected_caveat` is set when reads are below `min_reads_for_validation`
+(the verdict's floor) and some entries are not detected. `notes` holds
+sentences for unreadable reports, a declared negative control and a
+watchlist that could not be loaded (then `watchlist_failed` is true).
+`rank_labels`, `read_support_labels` and `read_support_tooltip` are the
+words for those fields.
+
+`filters` states the page's filter defaults and limits as Python holds
+them: `ranks_offered` (`{code, label}`), `default_ranks` (`S`, `G`),
+`default_min_abundance`, `min_abundance_max` (100), `default_top`,
+`top_min`, `top_max`, `card_cap` (20), `no_matches_title`,
+`no_matches_message`, `validation_legend` (worded by badge label) and
+`no_rows_to_export`. A client selects rows with the shared rule
+(`normalise_organism_filters`, then `select_organism_rows`) and must give
+the results recorded in `tests/fixtures/api/rules.organism_filter.json`;
+ages are labelled by the rule recorded in `rules.age_label.json`.
+
+The export routes take `format` (`txt`, `csv` or `xlsx`), `ranks`
+(repeated), `min_abundance`, `top` (both read by the same rule as the page,
+so an out-of-range value is brought to the nearest limit and an unreadable
+one gives the default) and `filename` (letters, digits, `.`, `_`, `-` and
+space are kept, at most 100 characters; empty gives Dash's default,
+`organism_results`, with `_report` before `.txt`). The body is the file
+Dash's export writes for the same rows: a text report with a header, the total sequences and a note
+that a rank's reads include those of the ranks below it; CSV; or an Excel
+workbook, which falls back to CSV when openpyxl is absent. HTTP 409 with
+`detail` as the sentence when the view is not `ok` (its message), when no
+row passes the filters (`no_rows_to_export`), or when the export failed.
 
 ### Readiness
 
