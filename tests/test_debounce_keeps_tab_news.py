@@ -236,3 +236,28 @@ def test_no_callback_calls_the_bare_debounce_timer():
             if re.search(r"\bshould_skip_update\(", line):
                 offenders.append(f"{path.relative_to(root)}:{n}")
     assert offenders == []
+
+
+class TestWhatCountsAsTheIntervalTick:
+    """Only ``update-interval`` is the interval tick (re-review, 2026-11-28)."""
+
+    def test_another_id_containing_interval_is_news(self, clock):
+        ctx = MagicMock(triggered_id="idle-interval-setting",
+                        triggered_prop_ids={
+                            "idle-interval-setting.value": "idle-interval-setting"})
+        assert not debounce.fired_by_interval_only(ctx)
+        assert not debounce.interval_tick_debounced(ctx, "k", 2000)
+        clock["t"] += 0.1
+        assert not debounce.interval_tick_debounced(ctx, "k", 2000)
+
+    def test_the_initial_call_is_news(self, clock):
+        ctx = MagicMock(triggered_id=None, triggered_prop_ids={})
+        assert not debounce.interval_tick_debounced(ctx, "k", 2000)
+        clock["t"] += 0.1
+        assert not debounce.interval_tick_debounced(ctx, "k", 2000)
+
+    def test_the_interval_tick_alone_is_debounced(self, clock):
+        ctx = _ctx(INTERVAL)
+        assert not debounce.interval_tick_debounced(ctx, "k", 2000)
+        clock["t"] += 0.1
+        assert debounce.interval_tick_debounced(ctx, "k", 2000)

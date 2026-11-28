@@ -33,10 +33,13 @@ def should_skip_update(
     force_update: bool = False
 ) -> bool:
     """
-    Check if a callback should skip execution due to debounce.
+    The process-wide timer: True if ``callback_id`` ran within ``debounce_ms``.
 
-    Use this at the start of callbacks to prevent rapid-fire execution.
-    Returns True if the callback was executed recently and should be skipped.
+    The timer is one value per callback for the whole process, so it cannot
+    tell one browser tab from another. Dash callbacks do not call it
+    directly: they call :func:`interval_tick_debounced`, which applies it to
+    an invocation fired by the interval tick alone
+    (``tests/test_debounce_keeps_tab_news.py`` fences this).
 
     Args:
         callback_id: Unique identifier for this callback
@@ -46,12 +49,9 @@ def should_skip_update(
     Returns:
         True if callback should be skipped, False if it should execute
 
-    Example:
-        @app.callback(...)
-        def update_plot(n_intervals, ...):
-            if should_skip_update("update_plot", debounce_ms=1000):
-                raise PreventUpdate
-            # ... actual callback logic
+    Example (inside a callback, through the tab-aware wrapper):
+        if interval_tick_debounced(ctx, "update_plot", 1000):
+            raise PreventUpdate
     """
     if force_update:
         return False
@@ -174,18 +174,22 @@ def interval_tick_is_redundant(ctx, callback_id: str, fingerprint) -> bool:
 RESULTS_FINGERPRINT_STORE = "results-fingerprint"
 
 
+UPDATE_INTERVAL = "update-interval"
+
+
 def fired_by_interval_only(ctx) -> bool:
-    """True when the interval tick, and nothing else, fired the callback.
+    """True when the ``update-interval`` tick, and nothing else, fired the callback.
 
     Any other trigger (the tab's results-fingerprint or run-state Store, a
-    Store the tab wrote, a click, the initial call) carries news for this
-    tab, which the process-wide timer and memo in this module cannot see.
+    Store the tab wrote, a click, the initial call, any other component
+    whose id happens to contain "interval") carries news for this tab,
+    which the process-wide timer and memo in this module cannot see.
     """
     prop_ids = getattr(ctx, "triggered_prop_ids", None)
     if isinstance(prop_ids, dict):
         return bool(prop_ids) and all(
-            "interval" in str(cid).lower() for cid in prop_ids.values())
-    return get_trigger_type(ctx) == "interval"
+            cid == UPDATE_INTERVAL for cid in prop_ids.values())
+    return getattr(ctx, "triggered_id", None) == UPDATE_INTERVAL
 
 
 def interval_tick_debounced(ctx, callback_id: str, debounce_ms: int) -> bool:

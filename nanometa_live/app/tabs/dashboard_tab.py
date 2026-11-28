@@ -335,9 +335,12 @@ def register_dashboard_callbacks(app: Dash):
         carries news for the tab and none is debounced: a 2 s process-wide
         debounce here dropped the settled refresh that follows a settling
         one 1 s later, and the same change in a second tab, and this card
-        has no interval backstop. The fingerprint moves at most once per
-        hub event (hub ticks at least ``StateHub.ACTIVE_TICK_S`` apart,
-        bridged at most every 250 ms) or polling tick.
+        has no interval backstop. The tab's fingerprint can move at most
+        once per write of ``sse-tick`` (the bridge writes it at most every
+        250 ms) or polling tick; hub events usually come one hub interval
+        apart (at least ``StateHub.ACTIVE_TICK_S``), and sooner only after
+        a ``StateHub.wake()`` (a start, a stop, a configuration or readiness
+        change).
         """
 
         default_content = [
