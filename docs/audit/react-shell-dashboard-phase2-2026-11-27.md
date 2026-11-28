@@ -983,12 +983,62 @@ samples by the figures of 2026-11-27. The per-tab share divides a
 one-sample refresh by an interval derived from the every-file-moved tick.
 A one-sample tick is cheaper, so its interval is shorter where the factor
 binds, and the same refresh is then a larger share of a core than the table
-states; that share was not computed, because the one-sample tick (follow-up
-B) and the refresh (follow-up C) were measured on different trees (with and
-without a watchlist). At 96 samples a quiet tick costs 66 to
+states (computed in the next paragraph). At 96 samples a quiet tick costs 66 to
 67 ms, so the factor already spaces quiet ticks to 1.31 to 1.34 s there.
 With the floor at 1 s a fresh report reaches each Dash tab as two refreshes
 (settling, settled); the table counts one refresh per hub change.
+
+**Per-tab share when one barcode's report arrives (arithmetic, added
+2026-11-28 in fix round 2 of this update; computed, not measured).** A share
+here means a run whose results change on every hub tick; a run of one file
+every 5 s on a few barcodes does not reach that, and for it the figure that
+applies is that each tab spends one refresh of the stated milliseconds (39,
+162 or 592 ms) each time a report arrives. The share is refresh / interval.
+Two ways to bound it:
+
+- From follow-up C's figures alone. The interval cannot be shorter than the
+  floor, so the share is at most refresh / floor. At the 1 s floor that is
+  39 / 1000 = 3.9% at 2 samples and 162 / 1000 = 16.2% at 24. At 96 samples
+  592 / 1000 is not a useful bound: there the interval is set by the factor
+  of 20 (20 x tick), for any tick above 50 ms, and the estimate below is
+  used. At the 2 s floor the bound is refresh / 2.0 s, and at 24 samples it
+  is reached whichever step is used: 20 x 67.2 ms = 1.344 s and 20 x 86.5 ms
+  = 1.73 s (follow-up B's one-sample ticks after and before its change), and
+  20 x 93.6 ms = 1.872 s (every file moved) are all under 2 s, so the floor
+  sets the interval and the share is 162 / 2000 = 8.1%, the table's own
+  figure.
+- With follow-up B's one-sample ticks. Those ticks were taken with 129
+  watched hits; C's refresh figures come from a hub and tree without a
+  watchlist, so the two come from different conditions. A one-sample tick
+  without a watchlist would be cheaper, which shortens the interval further,
+  down to the floor.
+
+| Samples | Tick, one sample changed (follow-up B) | Interval at the 1 s floor, min(10, max(1, 20 x tick)) | One tab's refresh (follow-up C) | Per-tab share |
+|---|---|---|---|---|
+| 24 | 67.2 ms (`2c1bc29`) | 1.344 s | 162 ms | 162 / 1344 = 12.1% |
+| 96 | 263.4 ms (`2c1bc29`) | 5.268 s | 592 ms | 592 / 5268 = 11.2% |
+| 96 | 350.8 ms (`f0e1d36`, before follow-up B) | 7.016 s | 592 ms | 592 / 7016 = 8.4% |
+
+The last row shows a consequence of the factor of 20: making the hub's tick
+cheaper shortens the interval, so each tab refreshes more often and its
+share rises (8.4% before follow-up B, 11.2% after it, at 96 samples).
+
+- 2 samples: 3.9%, as the table states; the floor sets the interval (C's
+  change tick is 10.8 ms), and 3.9% is also the bound refresh / floor.
+- 24 samples: computed between 8.7% (every file moved) and about 16%
+  (interval at the floor), about 12% with the 129-hit one-sample tick,
+  against 8.1% at the 2 s floor.
+- 96 samples: about 11% with follow-up B's tick, against the table's 8.5%;
+  the floor makes no difference there.
+
+None of these was measured in a browser. What this does to follow-up C's go
+decision, without re-deciding it: C's report judged the stop rule on the
+8.7% at 24 samples and on the ratio the rule gives wherever the factor binds,
+refresh / (20 x tick); with the one-sample tick that ratio is about 12% at 24
+samples and about 11% at 96 by the arithmetic above. No per-tab bound is
+written anywhere. Whether that share is acceptable is the project owner's
+decision; the floor change is one commit (`0e0f6d4`), which can be reverted
+alone, and the Dash fixes of the three fix rounds stand without it.
 
 Browser tests under the 1 s floor (follow-up C report, section 3; the three
 latency tests of Task 13, ten processes, about 09:48; 1-minute load average
@@ -1173,6 +1223,12 @@ the companion file):
   first out, not least recently used (one re-parse after 8 newer
   directories); when every result file is malformed only the first tab
   shows the skipped-files toast (older than the fix).
+
+Open decision for the project owner: whether the per-tab CPU share at the
+1 s floor when one barcode's report arrives (computed about 12% at 24
+samples and about 11% at 96, against the 8.7% and 8.5% first reported; see
+"Per-tab share when one barcode's report arrives" under "Measurements") is
+acceptable, or whether `0e0f6d4` is reverted.
 
 Owed from the first part of this note and still owed: the first GitHub run
 of the CI jobs; the targets re-measured on a field laptop; the air-gapped

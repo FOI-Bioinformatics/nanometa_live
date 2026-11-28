@@ -2554,6 +2554,13 @@ the event `readiness.changed`. The API changes only by addition within v1.
   5.0% at the 2 s floor), on a quiet tree 0.1%, 1.7% and 5.0% (a 66 ms
   quiet tick at 96 samples is already spaced to 1.3 s by the factor); one
   tab's refresh share is 3.9%, 8.7% and 8.5% (2.0%, 8.1% and 8.5% at 2 s).
+  Those per-tab shares divide a refresh measured after one sample changed
+  by the interval of the every-file-moved tick. When one barcode's report
+  arrives the interval follows the cheaper one-sample tick: with the ticks
+  of 67.2 and 263.4 ms (129 watched hits) the share is computed at about
+  12% at 24 samples (at most 16.2%, refresh over the 1 s floor) and about
+  11% at 96, not measured, and whether that is acceptable is open
+  (`docs/audit/react-shell-dashboard-phase2-2026-11-27.md`).
   The machine was not idle: the 1-minute load average was 3.7 to 4.4
   during the share measurements and 4.9 to 12.7 during the latency loop
   (another project's minimap2 jobs). Browser latency with the 1 s floor,
