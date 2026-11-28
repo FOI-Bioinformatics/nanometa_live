@@ -214,7 +214,7 @@ class TestOnDemandReloadGate:
         (od / "666_validation.json").write_text('{"taxid": 666}')
         from dash.exceptions import PreventUpdate
         from nanometa_live.app.tabs import main_tab
-        main_tab._od_results_fp.clear()
+        main_tab._od_results_cache.clear()
         fn = self._fn()
         config = {"results_dir_override": str(tmp_path)}
         results, _notif = fn(1, config, None)
@@ -237,7 +237,7 @@ class TestOnDemandReloadGate:
         od.mkdir()
         (od / "666_validation.json").write_text('{"taxid": 666}')
         from nanometa_live.app.tabs import main_tab
-        main_tab._od_results_fp.clear()
+        main_tab._od_results_cache.clear()
         fn = self._fn()
         config = {"results_dir_override": str(tmp_path)}
         results, _ = fn(1, config, None)

@@ -130,7 +130,7 @@ class TestSelectorNamesProgress:
         app = make_callback_app(lambda a: register_samples(a, MagicMock()))
         fn = get_callback_fn(app, "sample-selector", input_contains="available-samples")
 
-        options, _value = fn(
+        options, _value, _signature = fn(
             ["All Samples", "barcode01", "barcode02"],
             {},
             "All Samples",
@@ -163,7 +163,7 @@ class TestSelectorNamesProgress:
         freshness: dict = {}
         current_value = "All Samples"
 
-        options, _value = fn(samples, freshness, current_value, mapping, config)
+        options, _value, _signature = fn(samples, freshness, current_value, mapping, config)
         assert "preliminary 2 of 4" in str(options)
 
         # A third batch lands for barcode01 (now 3 of 4 chunks); nothing else
@@ -174,7 +174,8 @@ class TestSelectorNamesProgress:
         (d / "barcode01_batch2.kraken2.report.txt").write_text(
             "100.00\t1\t1\tU\t0\tunclassified\n")
 
-        options2, _value2 = fn(samples, freshness, current_value, mapping, config)
+        options2, _value2, _signature2 = fn(
+            samples, freshness, current_value, mapping, config, _signature)
         assert "preliminary 3 of 4" in str(options2)
 
 
@@ -433,7 +434,7 @@ class TestRunTerminalState:
         _run_json(root, "stopped")
         app = make_callback_app(lambda a: register_samples(a, MagicMock()))
         fn = get_callback_fn(app, "sample-selector", input_contains="available-samples")
-        options, _ = fn(["All Samples", "barcode01"], {}, "All Samples",
+        options, _, _signature = fn(["All Samples", "barcode01"], {}, "All Samples",
                         {"barcode01": {"kraken2": ["x"]}},
                         {"results_output_directory": root})
         rendered = str(options)

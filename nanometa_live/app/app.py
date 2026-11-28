@@ -392,6 +392,9 @@ def create_app(
         # data is computed in update_sample_freshness; consumers map it to
         # the green/amber/red pill via freshness_pill().
         dcc.Store(id='sample-freshness', data={}),
+        # The selector signature this tab last rendered (callbacks/samples.py);
+        # per tab, because the callback serves every tab of the process.
+        dcc.Store(id='sample-selector-signature', data=None),
         dcc.Store(id='notification-trigger', data={}),
         dcc.Store(id='last-update-time', data=None),
         dcc.Store(id='toast-message', data=None),
@@ -406,6 +409,8 @@ def create_app(
         dcc.Store(id='watchlist-validation-results', data=None),
         dcc.Store(id='theme-preference', data='auto'),  # auto, light, dark
         dcc.Store(id='previous-running-state', data=False),  # For detecting analysis completion
+        # The analysis error text this tab last toasted (callbacks/progress.py).
+        dcc.Store(id='analyze-error-toasted', data=None),
         # Raised by handle_stop_confirmation on a successful operator stop and
         # consumed by auto_navigate_on_completion, which otherwise cannot tell
         # an abort from a natural finish (both are a running -> not-running

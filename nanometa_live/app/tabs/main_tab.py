@@ -74,31 +74,65 @@ from nanometa_live.app.tabs.dashboard_helpers import (  # noqa: E402
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 
 
-# reload_on_demand_results' per-directory fingerprint: (name, mtime_ns) of
-# every *_validation.json, so an unchanged tick skips the per-file parses.
-_od_results_fp: dict = {}
+# reload_on_demand_results' parsed results per directory, keyed by the
+# directory fingerprint ((name, mtime_ns) of every *_validation.json), so an
+# unchanged tick costs one scandir and no parse. A data cache, not a memo of
+# what was rendered: each tab compares the results with its own Store. It
+# used to record only "this fingerprint was read", one value for the whole
+# process, and a second tab's Store stayed empty while the directory was
+# unchanged (2026-11-28).
+_od_results_cache: dict = {}
 
 
-def _od_dir_unchanged(od_dir: str) -> bool:
-    """One scandir decides whether the on-demand results changed.
-
-    Keyed on the directory path, so an Archive / Open Results switch to a
-    different run always re-parses (finding C4 stays fixed). A scan error
-    reports "changed" so the parse loop stays authoritative.
-    """
+def _od_dir_fingerprint(od_dir: str):
+    """(name, mtime_ns) of every result file, or None when the scan fails."""
     try:
         with os.scandir(od_dir) as it:
             entries = [
                 (e.name, e.stat().st_mtime_ns) for e in it
                 if e.name.endswith("_validation.json")
             ]
-        dir_fp = tuple(sorted(entries))
     except OSError:
-        return False
-    if _od_results_fp.get(od_dir) == dir_fp:
-        return True
-    _od_results_fp[od_dir] = dir_fp
-    return False
+        return None
+    return tuple(sorted(entries))
+
+
+def _parse_od_results(od_dir: str):
+    """Parse every *_validation.json; (results by taxid, skipped file names)."""
+    results = {}
+    skipped_files: list = []
+    for f in os.listdir(od_dir):
+        if f.endswith("_validation.json"):
+            try:
+                with open(os.path.join(od_dir, f)) as fh:
+                    data = json.load(fh)
+                taxid = str(data.get("taxid", ""))
+                if taxid:
+                    results[taxid] = data
+            except Exception:
+                logging.warning(
+                    f"reload_on_demand_results: skipped malformed file {f}",
+                    exc_info=True,
+                )
+                skipped_files.append(f)
+    return results, skipped_files
+
+
+def _od_results(od_dir: str):
+    """(results, skipped files, parsed now), reused while the fingerprint holds.
+
+    Keyed on the directory path, so an Archive / Open Results switch to a
+    different run always re-parses (finding C4 stays fixed). A failed scan
+    parses without caching, so the parse loop stays authoritative.
+    """
+    fp = _od_dir_fingerprint(od_dir)
+    cached = _od_results_cache.get(od_dir)
+    if fp is not None and cached is not None and cached[0] == fp:
+        return cached[1], cached[2], False
+    results, skipped = _parse_od_results(od_dir)
+    if fp is not None:
+        _od_results_cache[od_dir] = (fp, results, skipped)
+    return results, skipped, True
 
 # Cards shown before the "Show N more" overflow collapse takes over. One
 # cap for every card list on this tab: the browser cost is per mounted
@@ -1133,28 +1167,12 @@ def register_main_callbacks(app: Dash):
                 return {}, no_update
             raise PreventUpdate
 
-        # Cheap directory fingerprint so an unchanged tick costs one scandir
-        # instead of a json.load per result file, forever (round-2 audit).
-        if _od_dir_unchanged(od_dir):
+        # One scandir on an unchanged tick; the parse is cached per directory
+        # and the comparison is with this tab's own Store.
+        results, skipped_files, parsed_now = _od_results(od_dir)
+        unchanged = results == (existing_results or {})
+        if unchanged and not parsed_now:
             raise PreventUpdate
-
-        results = {}
-        skipped_files: list[str] = []
-        for f in os.listdir(od_dir):
-            if f.endswith("_validation.json"):
-                try:
-                    with open(os.path.join(od_dir, f)) as fh:
-                        data = json.load(fh)
-                    taxid = str(data.get("taxid", ""))
-                    if taxid:
-                        results[taxid] = data
-                except Exception:
-                    logging.warning(
-                        f"reload_on_demand_results: skipped malformed file {f}",
-                        exc_info=True,
-                    )
-                    skipped_files.append(f)
-                    continue
 
         if skipped_files:
             sample = ", ".join(skipped_files[:5])
@@ -1175,10 +1193,11 @@ def register_main_callbacks(app: Dash):
         else:
             notification = no_update
 
-        if results != (existing_results or {}):
+        if not unchanged:
             return results, notification
-        # Nothing changed on disk this tick; still surface the warning if
-        # any files were skipped.
+        # The directory changed without changing this tab's results (for
+        # example a file that could not be parsed was added): surface the
+        # warning only.
         return no_update, notification
 
     @app.callback(

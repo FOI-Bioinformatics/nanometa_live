@@ -76,7 +76,7 @@ def test_selector_label_changes_and_value_does_not():
 
     app = make_callback_app(lambda a: register_samples(a, MagicMock()))
     fn = get_callback_fn(app, "sample-selector", input_contains="available-samples")
-    options, _value = fn(["All Samples", "unclassified", "barcode01"], {},
+    options, _value, _signature = fn(["All Samples", "unclassified", "barcode01"], {},
                          "All Samples", {"unclassified": [], "barcode01": []})
     by_value = {o["value"]: " ".join(_texts(o["label"])) for o in options}
     assert "unclassified" in by_value

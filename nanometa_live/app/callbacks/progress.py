@@ -101,18 +101,19 @@ def register_progress(app, backend_manager):
     # Auto-Navigation on Analysis Completion
     # ========================================================================
 
-    # Track the last error string we surfaced to avoid re-toasting
-    # the same message on every status poll. Status writes are
-    # serialised in BackendManager so this dict-of-one is sufficient.
-    _last_analyze_error = {"text": None}
-
     @app.callback(
         Output("toast-message", "data", allow_duplicate=True),
+        # The error text this tab last toasted, so it is not toasted again
+        # on every status poll. A closure value did this for the whole
+        # process, and only the first tab to see an error showed it
+        # (2026-11-28).
+        Output("analyze-error-toasted", "data"),
         Input("backend-status", "data"),
         State("app-config", "data"),
+        State("analyze-error-toasted", "data"),
         prevent_initial_call=True,
     )
-    def emit_analyze_error_toast(status, config):
+    def emit_analyze_error_toast(status, config, toasted=None):
         """Surface pipeline errors as a toast that names the path the
         Kraken2 loader scanned and the glob patterns it tried.
 
@@ -124,14 +125,15 @@ def register_progress(app, backend_manager):
         the operator can verify with ``ls``.
         """
         if not status or status.get("pipeline_status") != "error":
-            return no_update
+            # Out of the error state: the same error in a later run is
+            # news again.
+            return no_update, (None if toasted is not None else no_update)
         errors = status.get("errors") or []
         if not errors:
-            return no_update
+            return no_update, no_update
         error_text = "; ".join(errors)
-        if error_text == _last_analyze_error["text"]:
-            return no_update
-        _last_analyze_error["text"] = error_text
+        if error_text == toasted:
+            return no_update, no_update
 
         main_dir = ""
         if config:
@@ -164,7 +166,7 @@ def register_progress(app, backend_manager):
             "type": "error",
             "title": "Analysis error",
             "message": message,
-        }
+        }, error_text
 
     @app.callback(
         [

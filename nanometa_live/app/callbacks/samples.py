@@ -192,11 +192,6 @@ def _selector_signature(available_samples, freshness, dataless, progress=None):
 
 
 def register_samples(app, backend_manager):
-    # Per-registration memo of the last rendered selector signature. A closure
-    # rather than module state, so a re-registered app -- every test -- starts
-    # clean.
-    _last_selector_signature: dict = {}
-
     @app.callback(
         [
             Output("available-samples", "data"),
@@ -265,6 +260,7 @@ def register_samples(app, backend_manager):
         [
             Output("sample-selector", "options"),
             Output("sample-selector", "value"),
+            Output("sample-selector-signature", "data"),
         ],
         Input("available-samples", "data"),
         Input("sample-freshness", "data"),
@@ -274,9 +270,11 @@ def register_samples(app, backend_manager):
         # manifest's failed_samples can be read. It must not re-trigger the
         # selector on every config write.
         State("app-config", "data"),
+        State("sample-selector-signature", "data"),
     )
     def update_sample_selector_options(available_samples, freshness, current_value,
-                                       file_mapping, config=None):
+                                       file_mapping, config=None,
+                                       rendered_signature=None):
         """
         Update sample selector dropdown options.
 
@@ -313,18 +311,25 @@ def register_samples(app, backend_manager):
         # -- and Dash defers every callback keyed on a pending component, so
         # the selected-sample store and the dashboard metric tiles were
         # starved for whole runs (2026-08-19).
-        signature = _selector_signature(available_samples, freshness, dataless, progress)
-        if signature == _last_selector_signature.get("v"):
+        #
+        # "What this tab shows" is the tab's own sample-selector-signature
+        # Store. It was a closure value, one for the whole process, so after
+        # one tab rendered a new signature every other tab kept its old
+        # options until the signature changed again (2026-11-28). The
+        # signature is built from ages, as the labels are: built from the
+        # freshness map's timestamps it read every sample as "stale".
+        ages = {s: age_seconds_for(freshness.get(s), now) for s in available_samples}
+        signature = [list(row) for row in _selector_signature(
+            available_samples, ages, dataless, progress)]
+        if signature == rendered_signature:
             raise PreventUpdate
-        _last_selector_signature["v"] = signature
 
         options = []
         for sample in available_samples:
             if sample == "All Samples":
                 options.append({"label": "All Samples (Aggregated)", "value": sample})
                 continue
-            last_ts = freshness.get(sample)
-            age = age_seconds_for(last_ts, now)
+            age = ages.get(sample)
             # Band, not seconds: the exact age is shown by the per-sample
             # freshness pills elsewhere; here it only has to stay stable.
             parts = [html.Span(display_sample_name(sample), className="text-truncate"),
@@ -338,9 +343,9 @@ def register_samples(app, backend_manager):
 
         # Reset to 'All Samples' if current selection is no longer valid
         if current_value and current_value not in available_samples:
-            return options, "All Samples"
+            return options, "All Samples", signature
 
-        return options, no_update
+        return options, no_update, signature
 
     @app.callback(
         Output("sample-freshness", "data"),

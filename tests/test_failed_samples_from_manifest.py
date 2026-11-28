@@ -110,7 +110,7 @@ class TestTheSelectorMarksManifestFailures:
         })
         fn = self._selector_fn()
 
-        options, _value = fn(
+        options, _value, _signature = fn(
             ["All Samples", "barcode01", "barcode02"], {}, "All Samples",
             {},  # file mapping still empty: inference cannot fire
             {"results_output_directory": main_dir},
@@ -135,7 +135,7 @@ class TestTheSelectorMarksManifestFailures:
         })
         fn = self._selector_fn()
 
-        options, _ = fn(
+        options, _, _signature = fn(
             ["All Samples", "barcode01", "barcode02"], {}, "All Samples",
             {}, {"results_output_directory": main_dir},
         )
@@ -146,6 +146,6 @@ class TestTheSelectorMarksManifestFailures:
         """The selector must render with no config at all."""
         fn = self._selector_fn()
 
-        options, _ = fn(["All Samples", "barcode01"], {}, "All Samples", {}, None)
+        options, _, _signature = fn(["All Samples", "barcode01"], {}, "All Samples", {}, None)
 
         assert len(options) == 2
