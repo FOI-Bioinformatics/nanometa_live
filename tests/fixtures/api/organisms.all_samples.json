@@ -1,0 +1,1631 @@
+{
+  "epoch": 7,
+  "filters": {
+    "card_cap": 20,
+    "default_min_abundance": 0.1,
+    "default_ranks": [
+      "S",
+      "G"
+    ],
+    "default_top": 10,
+    "min_abundance_max": 100.0,
+    "ranks_offered": [
+      {
+        "code": "S",
+        "label": "Species"
+      },
+      {
+        "code": "S1",
+        "label": "Subspecies"
+      },
+      {
+        "code": "G",
+        "label": "Genus"
+      },
+      {
+        "code": "F",
+        "label": "Family"
+      }
+    ],
+    "top_max": 100,
+    "top_min": 5
+  },
+  "results_dir": "/results/demo",
+  "view": {
+    "classification_rate": 90.88110811850711,
+    "classification_rate_text": "90.9%",
+    "message": "",
+    "not_detected_caveat": null,
+    "notes": [],
+    "organisms_found": 125,
+    "rank_labels": {
+      "F": "Family",
+      "G": "Genus",
+      "S": "Species",
+      "S1": "Subspecies",
+      "S2": "Subspecies",
+      "S3": "Subspecies"
+    },
+    "read_support_labels": {
+      "high": "High read support",
+      "low": "Low read support",
+      "moderate": "Moderate read support",
+      "none": "Not Detected"
+    },
+    "read_support_tooltip": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+    "rows": [
+      {
+        "abundance": 38.63,
+        "abundance_text": "38.6%",
+        "name": "Family0000aceae",
+        "rank": "F",
+        "read_support": "high",
+        "reads": 1004,
+        "taxid": 100000,
+        "watched": false
+      },
+      {
+        "abundance": 35.82,
+        "abundance_text": "35.8%",
+        "name": "Genus0000",
+        "rank": "G",
+        "read_support": "high",
+        "reads": 931,
+        "taxid": 200000,
+        "watched": false
+      },
+      {
+        "abundance": 34.63,
+        "abundance_text": "34.6%",
+        "name": "Francisella tularensis",
+        "rank": "S",
+        "read_support": "high",
+        "reads": 900,
+        "taxid": 4004711,
+        "watched": true
+      },
+      {
+        "abundance": 15.85,
+        "abundance_text": "15.8%",
+        "name": "Family0007aceae",
+        "rank": "F",
+        "read_support": "high",
+        "reads": 412,
+        "taxid": 100007,
+        "watched": false
+      },
+      {
+        "abundance": 14.31,
+        "abundance_text": "14.3%",
+        "name": "Genus0009",
+        "rank": "G",
+        "read_support": "high",
+        "reads": 372,
+        "taxid": 200009,
+        "watched": false
+      },
+      {
+        "abundance": 12.5,
+        "abundance_text": "12.5%",
+        "name": "Family0001aceae",
+        "rank": "F",
+        "read_support": "high",
+        "reads": 325,
+        "taxid": 100001,
+        "watched": false
+      },
+      {
+        "abundance": 11.74,
+        "abundance_text": "11.7%",
+        "name": "Genus0009 sp00049",
+        "rank": "S",
+        "read_support": "high",
+        "reads": 305,
+        "taxid": 1000049,
+        "watched": false
+      },
+      {
+        "abundance": 10.66,
+        "abundance_text": "10.7%",
+        "name": "Genus0001",
+        "rank": "G",
+        "read_support": "high",
+        "reads": 277,
+        "taxid": 200001,
+        "watched": false
+      },
+      {
+        "abundance": 7.27,
+        "abundance_text": "7.3%",
+        "name": "Family0002aceae",
+        "rank": "F",
+        "read_support": "high",
+        "reads": 189,
+        "taxid": 100002,
+        "watched": false
+      },
+      {
+        "abundance": 6.93,
+        "abundance_text": "6.9%",
+        "name": "Bacillus anthracis",
+        "rank": "S",
+        "read_support": "high",
+        "reads": 180,
+        "taxid": 4005020,
+        "watched": true
+      },
+      {
+        "abundance": 5.46,
+        "abundance_text": "5.5%",
+        "name": "Family0005aceae",
+        "rank": "F",
+        "read_support": "high",
+        "reads": 142,
+        "taxid": 100005,
+        "watched": false
+      },
+      {
+        "abundance": 4.5,
+        "abundance_text": "4.5%",
+        "name": "Family0003aceae",
+        "rank": "F",
+        "read_support": "high",
+        "reads": 117,
+        "taxid": 100003,
+        "watched": false
+      },
+      {
+        "abundance": 4.16,
+        "abundance_text": "4.2%",
+        "name": "Genus0002",
+        "rank": "G",
+        "read_support": "high",
+        "reads": 108,
+        "taxid": 200002,
+        "watched": false
+      },
+      {
+        "abundance": 3.73,
+        "abundance_text": "3.7%",
+        "name": "Family0006aceae",
+        "rank": "F",
+        "read_support": "moderate",
+        "reads": 97,
+        "taxid": 100006,
+        "watched": false
+      },
+      {
+        "abundance": 3.04,
+        "abundance_text": "3.0%",
+        "name": "Genus0012",
+        "rank": "G",
+        "read_support": "moderate",
+        "reads": 79,
+        "taxid": 200012,
+        "watched": false
+      },
+      {
+        "abundance": 2.89,
+        "abundance_text": "2.9%",
+        "name": "Genus0002 sp00051",
+        "rank": "S",
+        "read_support": "moderate",
+        "reads": 75,
+        "taxid": 1000051,
+        "watched": false
+      },
+      {
+        "abundance": 2.85,
+        "abundance_text": "2.9%",
+        "name": "Genus0014",
+        "rank": "G",
+        "read_support": "moderate",
+        "reads": 74,
+        "taxid": 200014,
+        "watched": false
+      },
+      {
+        "abundance": 2.81,
+        "abundance_text": "2.8%",
+        "name": "Genus0001 sp00106",
+        "rank": "S",
+        "read_support": "moderate",
+        "reads": 73,
+        "taxid": 1000106,
+        "watched": false
+      },
+      {
+        "abundance": 2.58,
+        "abundance_text": "2.6%",
+        "name": "Genus0016",
+        "rank": "G",
+        "read_support": "moderate",
+        "reads": 67,
+        "taxid": 200016,
+        "watched": false
+      },
+      {
+        "abundance": 2.54,
+        "abundance_text": "2.5%",
+        "name": "Genus0005",
+        "rank": "G",
+        "read_support": "moderate",
+        "reads": 66,
+        "taxid": 200005,
+        "watched": false
+      },
+      {
+        "abundance": 2.5,
+        "abundance_text": "2.5%",
+        "name": "Family0004aceae",
+        "rank": "F",
+        "read_support": "moderate",
+        "reads": 65,
+        "taxid": 100004,
+        "watched": false
+      },
+      {
+        "abundance": 2.42,
+        "abundance_text": "2.4%",
+        "name": "Genus0004",
+        "rank": "G",
+        "read_support": "moderate",
+        "reads": 63,
+        "taxid": 200004,
+        "watched": false
+      },
+      {
+        "abundance": 2.15,
+        "abundance_text": "2.1%",
+        "name": "Genus0012 sp00012",
+        "rank": "S",
+        "read_support": "moderate",
+        "reads": 56,
+        "taxid": 1000012,
+        "watched": false
+      },
+      {
+        "abundance": 2.15,
+        "abundance_text": "2.1%",
+        "name": "Genus0017",
+        "rank": "G",
+        "read_support": "moderate",
+        "reads": 56,
+        "taxid": 200017,
+        "watched": false
+      },
+      {
+        "abundance": 2.04,
+        "abundance_text": "2.0%",
+        "name": "Genus0004 sp00059",
+        "rank": "S",
+        "read_support": "moderate",
+        "reads": 53,
+        "taxid": 1000059,
+        "watched": false
+      },
+      {
+        "abundance": 1.92,
+        "abundance_text": "1.9%",
+        "name": "Genus0016 sp00093",
+        "rank": "S",
+        "read_support": "moderate",
+        "reads": 50,
+        "taxid": 1000093,
+        "watched": false
+      },
+      {
+        "abundance": 1.77,
+        "abundance_text": "1.8%",
+        "name": "Genus0011",
+        "rank": "G",
+        "read_support": "moderate",
+        "reads": 46,
+        "taxid": 200011,
+        "watched": false
+      },
+      {
+        "abundance": 1.58,
+        "abundance_text": "1.6%",
+        "name": "Genus0014 sp00091",
+        "rank": "S",
+        "read_support": "moderate",
+        "reads": 41,
+        "taxid": 1000091,
+        "watched": false
+      },
+      {
+        "abundance": 1.58,
+        "abundance_text": "1.6%",
+        "name": "Genus0005 sp00065",
+        "rank": "S",
+        "read_support": "moderate",
+        "reads": 41,
+        "taxid": 1000065,
+        "watched": false
+      },
+      {
+        "abundance": 1.5,
+        "abundance_text": "1.5%",
+        "name": "Genus0006",
+        "rank": "G",
+        "read_support": "moderate",
+        "reads": 39,
+        "taxid": 200006,
+        "watched": false
+      },
+      {
+        "abundance": 1.39,
+        "abundance_text": "1.4%",
+        "name": "Genus0009 sp00009",
+        "rank": "S",
+        "read_support": "moderate",
+        "reads": 36,
+        "taxid": 1000009,
+        "watched": false
+      },
+      {
+        "abundance": 1.19,
+        "abundance_text": "1.2%",
+        "name": "Genus0018",
+        "rank": "G",
+        "read_support": "moderate",
+        "reads": 31,
+        "taxid": 200018,
+        "watched": false
+      },
+      {
+        "abundance": 1.12,
+        "abundance_text": "1.1%",
+        "name": "Genus0006 sp00018",
+        "rank": "S",
+        "read_support": "moderate",
+        "reads": 29,
+        "taxid": 1000018,
+        "watched": false
+      },
+      {
+        "abundance": 1.08,
+        "abundance_text": "1.1%",
+        "name": "Genus0012 sp00012 subsp. a",
+        "rank": "S1",
+        "read_support": "moderate",
+        "reads": 28,
+        "taxid": 3000024,
+        "watched": false
+      },
+      {
+        "abundance": 0.96,
+        "abundance_text": "1.0%",
+        "name": "Genus0008",
+        "rank": "G",
+        "read_support": "moderate",
+        "reads": 25,
+        "taxid": 200008,
+        "watched": false
+      },
+      {
+        "abundance": 0.96,
+        "abundance_text": "1.0%",
+        "name": "Genus0014 sp00066",
+        "rank": "S",
+        "read_support": "moderate",
+        "reads": 25,
+        "taxid": 1000066,
+        "watched": false
+      },
+      {
+        "abundance": 0.92,
+        "abundance_text": "0.9%",
+        "name": "Genus0017 sp00070",
+        "rank": "S",
+        "read_support": "moderate",
+        "reads": 24,
+        "taxid": 1000070,
+        "watched": false
+      },
+      {
+        "abundance": 0.88,
+        "abundance_text": "0.9%",
+        "name": "Genus0009 sp00081",
+        "rank": "S",
+        "read_support": "moderate",
+        "reads": 23,
+        "taxid": 1000081,
+        "watched": false
+      },
+      {
+        "abundance": 0.85,
+        "abundance_text": "0.8%",
+        "name": "Genus0007",
+        "rank": "G",
+        "read_support": "moderate",
+        "reads": 22,
+        "taxid": 200007,
+        "watched": false
+      },
+      {
+        "abundance": 0.85,
+        "abundance_text": "0.8%",
+        "name": "Escherichia coli",
+        "rank": "S",
+        "read_support": "moderate",
+        "reads": 22,
+        "taxid": 4000549,
+        "watched": true
+      },
+      {
+        "abundance": 0.77,
+        "abundance_text": "0.8%",
+        "name": "Genus0012 sp00115",
+        "rank": "S",
+        "read_support": "moderate",
+        "reads": 20,
+        "taxid": 1000115,
+        "watched": false
+      },
+      {
+        "abundance": 0.73,
+        "abundance_text": "0.7%",
+        "name": "Genus0000 sp00029",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 19,
+        "taxid": 1000029,
+        "watched": false
+      },
+      {
+        "abundance": 0.73,
+        "abundance_text": "0.7%",
+        "name": "Genus0010",
+        "rank": "G",
+        "read_support": "low",
+        "reads": 19,
+        "taxid": 200010,
+        "watched": false
+      },
+      {
+        "abundance": 0.65,
+        "abundance_text": "0.7%",
+        "name": "Genus0003",
+        "rank": "G",
+        "read_support": "low",
+        "reads": 17,
+        "taxid": 200003,
+        "watched": false
+      },
+      {
+        "abundance": 0.62,
+        "abundance_text": "0.6%",
+        "name": "Genus0015",
+        "rank": "G",
+        "read_support": "low",
+        "reads": 16,
+        "taxid": 200015,
+        "watched": false
+      },
+      {
+        "abundance": 0.62,
+        "abundance_text": "0.6%",
+        "name": "Genus0013",
+        "rank": "G",
+        "read_support": "low",
+        "reads": 16,
+        "taxid": 200013,
+        "watched": false
+      },
+      {
+        "abundance": 0.54,
+        "abundance_text": "0.5%",
+        "name": "Genus0007 sp00036",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 14,
+        "taxid": 1000036,
+        "watched": false
+      },
+      {
+        "abundance": 0.5,
+        "abundance_text": "0.5%",
+        "name": "Genus0019",
+        "rank": "G",
+        "read_support": "low",
+        "reads": 13,
+        "taxid": 200019,
+        "watched": false
+      },
+      {
+        "abundance": 0.5,
+        "abundance_text": "0.5%",
+        "name": "Genus0017 sp00052",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 13,
+        "taxid": 1000052,
+        "watched": false
+      },
+      {
+        "abundance": 0.42,
+        "abundance_text": "0.4%",
+        "name": "Genus0003 sp00003",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 11,
+        "taxid": 1000003,
+        "watched": false
+      },
+      {
+        "abundance": 0.35,
+        "abundance_text": "0.3%",
+        "name": "Genus0011 sp00038",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 9,
+        "taxid": 1000038,
+        "watched": false
+      },
+      {
+        "abundance": 0.31,
+        "abundance_text": "0.3%",
+        "name": "Genus0016 sp00016",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 8,
+        "taxid": 1000016,
+        "watched": false
+      },
+      {
+        "abundance": 0.27,
+        "abundance_text": "0.3%",
+        "name": "Genus0011 sp00041",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 7,
+        "taxid": 1000041,
+        "watched": false
+      },
+      {
+        "abundance": 0.27,
+        "abundance_text": "0.3%",
+        "name": "Genus0015 sp00071",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 7,
+        "taxid": 1000071,
+        "watched": false
+      },
+      {
+        "abundance": 0.27,
+        "abundance_text": "0.3%",
+        "name": "Genus0013 sp00116",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 7,
+        "taxid": 1000116,
+        "watched": false
+      },
+      {
+        "abundance": 0.27,
+        "abundance_text": "0.3%",
+        "name": "Genus0005 sp00090",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 7,
+        "taxid": 1000090,
+        "watched": false
+      },
+      {
+        "abundance": 0.27,
+        "abundance_text": "0.3%",
+        "name": "Genus0017 sp00074",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 7,
+        "taxid": 1000074,
+        "watched": false
+      },
+      {
+        "abundance": 0.27,
+        "abundance_text": "0.3%",
+        "name": "Genus0006 sp00018 subsp. a",
+        "rank": "S1",
+        "read_support": "low",
+        "reads": 7,
+        "taxid": 3000036,
+        "watched": false
+      },
+      {
+        "abundance": 0.23,
+        "abundance_text": "0.2%",
+        "name": "Genus0011 sp00030",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 6,
+        "taxid": 1000030,
+        "watched": false
+      },
+      {
+        "abundance": 0.23,
+        "abundance_text": "0.2%",
+        "name": "Genus0008 sp00079",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 6,
+        "taxid": 1000079,
+        "watched": false
+      },
+      {
+        "abundance": 0.23,
+        "abundance_text": "0.2%",
+        "name": "Genus0001 sp00063",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 6,
+        "taxid": 1000063,
+        "watched": false
+      },
+      {
+        "abundance": 0.23,
+        "abundance_text": "0.2%",
+        "name": "Genus0010 sp00058",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 6,
+        "taxid": 1000058,
+        "watched": false
+      },
+      {
+        "abundance": 0.23,
+        "abundance_text": "0.2%",
+        "name": "Genus0006 sp00094",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 6,
+        "taxid": 1000094,
+        "watched": false
+      },
+      {
+        "abundance": 0.19,
+        "abundance_text": "0.2%",
+        "name": "Genus0011 sp00025",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 5,
+        "taxid": 1000025,
+        "watched": false
+      },
+      {
+        "abundance": 0.19,
+        "abundance_text": "0.2%",
+        "name": "Genus0011 sp00054",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 5,
+        "taxid": 1000054,
+        "watched": false
+      },
+      {
+        "abundance": 0.19,
+        "abundance_text": "0.2%",
+        "name": "Genus0001 sp00057",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 5,
+        "taxid": 1000057,
+        "watched": false
+      },
+      {
+        "abundance": 0.15,
+        "abundance_text": "0.1%",
+        "name": "Genus0008 sp00039",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 4,
+        "taxid": 1000039,
+        "watched": false
+      },
+      {
+        "abundance": 0.15,
+        "abundance_text": "0.1%",
+        "name": "Genus0008 sp00080",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 4,
+        "taxid": 1000080,
+        "watched": false
+      },
+      {
+        "abundance": 0.15,
+        "abundance_text": "0.1%",
+        "name": "Genus0001 sp00077",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 4,
+        "taxid": 1000077,
+        "watched": false
+      },
+      {
+        "abundance": 0.15,
+        "abundance_text": "0.1%",
+        "name": "Genus0005 sp00005",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 4,
+        "taxid": 1000005,
+        "watched": false
+      },
+      {
+        "abundance": 0.15,
+        "abundance_text": "0.1%",
+        "name": "Genus0003 sp00003 subsp. a",
+        "rank": "S1",
+        "read_support": "low",
+        "reads": 4,
+        "taxid": 3000006,
+        "watched": false
+      },
+      {
+        "abundance": 0.15,
+        "abundance_text": "0.1%",
+        "name": "Genus0017 sp00100",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 4,
+        "taxid": 1000100,
+        "watched": false
+      },
+      {
+        "abundance": 0.12,
+        "abundance_text": "0.1%",
+        "name": "Genus0011 sp00076",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 3,
+        "taxid": 1000076,
+        "watched": false
+      },
+      {
+        "abundance": 0.12,
+        "abundance_text": "0.1%",
+        "name": "Genus0011 sp00088",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 3,
+        "taxid": 1000088,
+        "watched": false
+      },
+      {
+        "abundance": 0.12,
+        "abundance_text": "0.1%",
+        "name": "Genus0008 sp00101",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 3,
+        "taxid": 1000101,
+        "watched": false
+      },
+      {
+        "abundance": 0.12,
+        "abundance_text": "0.1%",
+        "name": "Genus0007 sp00113",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 3,
+        "taxid": 1000113,
+        "watched": false
+      },
+      {
+        "abundance": 0.12,
+        "abundance_text": "0.1%",
+        "name": "Genus0015 sp00026",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 3,
+        "taxid": 1000026,
+        "watched": false
+      },
+      {
+        "abundance": 0.12,
+        "abundance_text": "0.1%",
+        "name": "Genus0002 sp00096",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 3,
+        "taxid": 1000096,
+        "watched": false
+      },
+      {
+        "abundance": 0.12,
+        "abundance_text": "0.1%",
+        "name": "Genus0005 sp00050",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 3,
+        "taxid": 1000050,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0000 sp00023",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000023,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0000 sp00031",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000031,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0011 sp00078",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000078,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0008 sp00073",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000073,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0001 sp00118",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000118,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0002 sp00048",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000048,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0002 sp00112",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000112,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0014 sp00055",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000055,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0014 sp00103",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000103,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0005 sp00034",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000034,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0005 sp00105",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000105,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0016 sp00016 subsp. a",
+        "rank": "S1",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 3000032,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0016 sp00044",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000044,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0016 sp00086",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000086,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0016 sp00098",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000098,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0010 sp00082",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000082,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0010 sp00092",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000092,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0003 sp00040",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000040,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0006 sp00006",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000006,
+        "watched": false
+      },
+      {
+        "abundance": 0.08,
+        "abundance_text": "0.1%",
+        "name": "Genus0004 sp00060",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 2,
+        "taxid": 1000060,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0000 sp00000",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000000,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0000 sp00033",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000033,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0000 sp00083",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000083,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0000 sp00102",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000102,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0011 sp00011",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000011,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0011 sp00075",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000075,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0011 sp00087",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000087,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0011 sp00114",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000114,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0008 sp00008",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000008,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0008 sp00084",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000084,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0008 sp00085",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000085,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0009 sp00009 subsp. a",
+        "rank": "S1",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 3000018,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0009 sp00009 subsp. b",
+        "rank": "S1",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 3000019,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0009 sp00019",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000019,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0009 sp00064",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000064,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0009 sp00068",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000068,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0009 sp00119",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000119,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0007 sp00007",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000007,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0007 sp00107",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000107,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0015 sp00015",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000015,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0015 sp00095",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000095,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0001 sp00001",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000001,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0001 sp00042",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000042,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0001 sp00053",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000053,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0013 sp00013",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000013,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0013 sp00020",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000020,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0013 sp00032",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000032,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0013 sp00061",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000061,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0013 sp00062",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000062,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0013 sp00089",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000089,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0013 sp00097",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000097,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0013 sp00099",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000099,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0002 sp00002",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000002,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0002 sp00043",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000043,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0012 sp00012 subsp. b",
+        "rank": "S1",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 3000025,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0014 sp00014",
+        "rank": "S",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 1000014,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0005 sp00005 subsp. a",
+        "rank": "S1",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 3000010,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0005 sp00005 subsp. b",
+        "rank": "S1",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 3000011,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0016 sp00016 subsp. b",
+        "rank": "S1",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 3000033,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0003 sp00003 subsp. b",
+        "rank": "S1",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 3000007,
+        "watched": false
+      },
+      {
+        "abundance": 0.04,
+        "abundance_text": "0.0%",
+        "name": "Genus0006 sp00018 subsp. b",
+        "rank": "S1",
+        "read_support": "low",
+        "reads": 1,
+        "taxid": 3000037,
+        "watched": false
+      }
+    ],
+    "sample": "All Samples",
+    "state": "ok",
+    "title": "",
+    "total_reads": 2599,
+    "validation_enabled": true,
+    "watched": [
+      {
+        "abundance": 34.63,
+        "abundance_text": "34.6%",
+        "annotation": "",
+        "detected": true,
+        "name": "Francisella tularensis",
+        "ncbi_taxid": 4004711,
+        "rank_label": "Species",
+        "read_support": "high",
+        "reads": 900,
+        "status_label": "DETECTED",
+        "taxid": 4004711,
+        "threat_label": "Critical",
+        "threat_level": "critical",
+        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "validation": []
+      },
+      {
+        "abundance": 6.93,
+        "abundance_text": "6.9%",
+        "annotation": "",
+        "detected": true,
+        "name": "Bacillus anthracis",
+        "ncbi_taxid": 4005020,
+        "rank_label": "Species",
+        "read_support": "high",
+        "reads": 180,
+        "status_label": "DETECTED",
+        "taxid": 4005020,
+        "threat_label": "Critical",
+        "threat_level": "critical",
+        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "validation": []
+      },
+      {
+        "abundance": 0.85,
+        "abundance_text": "0.8%",
+        "annotation": "",
+        "detected": true,
+        "name": "Escherichia coli",
+        "ncbi_taxid": 562,
+        "rank_label": "Species",
+        "read_support": "moderate",
+        "reads": 22,
+        "status_label": "DETECTED",
+        "taxid": 4000549,
+        "threat_label": "Moderate",
+        "threat_level": "moderate",
+        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "validation": []
+      },
+      {
+        "abundance": 0.0,
+        "abundance_text": "0.0%",
+        "annotation": "",
+        "detected": false,
+        "name": "Brucella melitensis",
+        "ncbi_taxid": 4002115,
+        "rank_label": "Species",
+        "read_support": "none",
+        "reads": 0,
+        "status_label": "NOT DETECTED",
+        "taxid": 4002115,
+        "threat_label": "High risk",
+        "threat_level": "high",
+        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "validation": []
+      },
+      {
+        "abundance": 0.0,
+        "abundance_text": "0.0%",
+        "annotation": "",
+        "detected": false,
+        "name": "Burkholderia mallei",
+        "ncbi_taxid": 4001702,
+        "rank_label": "Species",
+        "read_support": "none",
+        "reads": 0,
+        "status_label": "NOT DETECTED",
+        "taxid": 4001702,
+        "threat_label": "Critical",
+        "threat_level": "critical",
+        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "validation": []
+      },
+      {
+        "abundance": 0.0,
+        "abundance_text": "0.0%",
+        "annotation": "",
+        "detected": false,
+        "name": "Clostridium botulinum",
+        "ncbi_taxid": 4008266,
+        "rank_label": "Species",
+        "read_support": "none",
+        "reads": 0,
+        "status_label": "NOT DETECTED",
+        "taxid": 4008266,
+        "threat_label": "Critical",
+        "threat_level": "critical",
+        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "validation": []
+      },
+      {
+        "abundance": 0.0,
+        "abundance_text": "0.0%",
+        "annotation": "",
+        "detected": false,
+        "name": "Coxiella burnetii",
+        "ncbi_taxid": 4006310,
+        "rank_label": "Species",
+        "read_support": "none",
+        "reads": 0,
+        "status_label": "NOT DETECTED",
+        "taxid": 4006310,
+        "threat_label": "High risk",
+        "threat_level": "high",
+        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "validation": []
+      },
+      {
+        "abundance": 0.0,
+        "abundance_text": "0.0%",
+        "annotation": "",
+        "detected": false,
+        "name": "Vibrio cholerae",
+        "ncbi_taxid": 4007741,
+        "rank_label": "Species",
+        "read_support": "none",
+        "reads": 0,
+        "status_label": "NOT DETECTED",
+        "taxid": 4007741,
+        "threat_label": "High risk",
+        "threat_level": "high",
+        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "validation": []
+      },
+      {
+        "abundance": 0.0,
+        "abundance_text": "0.0%",
+        "annotation": "",
+        "detected": false,
+        "name": "Yersinia pestis",
+        "ncbi_taxid": 4003802,
+        "rank_label": "Species",
+        "read_support": "none",
+        "reads": 0,
+        "status_label": "NOT DETECTED",
+        "taxid": 4003802,
+        "threat_label": "Critical",
+        "threat_level": "critical",
+        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "validation": []
+      }
+    ],
+    "watched_banner": {
+      "footnote": "Lists every watchlist hit at species rank. The Dashboard banner counts only pathogens above their alert threshold.",
+      "headline": "3 watched species with reads: ",
+      "more": null,
+      "names": [
+        "Francisella tularensis",
+        "Bacillus anthracis",
+        "Escherichia coli"
+      ]
+    },
+    "watched_detected": 3,
+    "watched_total": 9
+  }
+}

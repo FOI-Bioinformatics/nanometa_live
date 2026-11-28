@@ -14,6 +14,11 @@ fixed readiness timestamp, and no path of the machine that ran the script.
     python scripts/dump_api_fixtures.py           # write the files
     python scripts/dump_api_fixtures.py --check   # exit 1 when they differ
 
+The ``rules`` group is not a set of responses. Each file lists inputs of a
+rule that the browser also applies (which loaded organism rows pass the view
+filters; how an age is written) and the answers Python gives, so that the
+TypeScript implementation can be held to every case.
+
 Run it after changing a response model, a view model or a state's wording,
 review the difference and commit the files with the change;
 tests/test_api_fixtures.py fails while the two disagree.
@@ -38,7 +43,8 @@ EPOCH = 7
 RESULTS_DIR = "/results/demo"
 #: Seconds since the epoch written into every computed readiness state.
 READINESS_COMPUTED_AT = 1790000000.0
-GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness")
+GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
+          "organisms", "rules")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -606,6 +612,302 @@ def readiness_fixtures(root: Path) -> Dict[str, dict]:
 
 
 # --------------------------------------------------------------------------- #
+# Organisms
+# --------------------------------------------------------------------------- #
+
+#: Viewed with the run's own read floor and validation switched on.
+ORGANISMS_CONFIG: Dict[str, Any] = {"min_reads_for_validation": 10,
+                                    "blast_validation": True}
+
+
+def organisms_response(view) -> Dict[str, Any]:
+    """The route's own construction of a response from a view."""
+    from nanometa_live.api.models import (
+        OrganismFiltersView, OrganismsResponse, OrganismsViewModel)
+    return OrganismsResponse(
+        epoch=EPOCH, results_dir=RESULTS_DIR,
+        filters=OrganismFiltersView.current(),
+        view=OrganismsViewModel.from_view(view)).model_dump(mode="json")
+
+
+@contextlib.contextmanager
+def _installed_watchlist(watched) -> Iterator[None]:
+    """A loaded watchlist manager holding ``watched``, nothing written."""
+    from nanometa_live.core.watchlist import watchlist_manager as wm
+    from tests.organism_trees import (
+        build_watchlist_manager, watchlist_entries)
+    manager = build_watchlist_manager(watchlist_entries(watched))
+    with patch.object(wm, "_watchlist_manager", manager), patch(
+            "nanometa_live.core.taxonomy.taxid_mapping."
+            "get_mapping_collection", lambda: None):
+        yield
+
+
+def _watch_set(tularensis: int = 900, anthracis: int = 180, coli: int = 22):
+    """Nine entries: three with reads (as given) and six without."""
+    from tests.organism_trees import WatchedTaxon
+    return (
+        WatchedTaxon(4004711, "Francisella tularensis", tularensis,
+                     threat_level="critical", use_db_taxid=True),
+        WatchedTaxon(4005020, "Bacillus anthracis", anthracis,
+                     threat_level="critical", use_db_taxid=True),
+        WatchedTaxon(4000549, "Escherichia coli", coli, ncbi_taxid=562,
+                     threat_level="moderate"),
+        WatchedTaxon(4003802, "Yersinia pestis", 0, threat_level="critical",
+                     use_db_taxid=True),
+        WatchedTaxon(4002115, "Brucella melitensis", 0, threat_level="high",
+                     use_db_taxid=True),
+        WatchedTaxon(4001702, "Burkholderia mallei", 0,
+                     threat_level="critical", use_db_taxid=True),
+        WatchedTaxon(4006310, "Coxiella burnetii", 0, threat_level="high",
+                     use_db_taxid=True),
+        WatchedTaxon(4007741, "Vibrio cholerae", 0, threat_level="high",
+                     use_db_taxid=True),
+        WatchedTaxon(4008266, "Clostridium botulinum", 0,
+                     threat_level="critical", use_db_taxid=True),
+    )
+
+
+def _generated_frame(watched, *, seed: int, species: int = 120,
+                     subspecies: int = 20):
+    from tests.organism_trees import report_frame, report_rows
+    return report_frame(report_rows(species, 20, 8, seed=seed,
+                                    subspecies=subspecies, watched=watched))
+
+
+def _shallow_frame(total: int):
+    """A report of ``total`` reads with one species and no watched taxon."""
+    import pandas as pd
+    return pd.DataFrame(
+        [(0.0, 0, 0, "U", 0, "unclassified"),
+         (100.0, total, 0, "R", 1, "root"),
+         (round(100.0 * (total - 2) / total, 2), total - 2, total - 2, "S",
+          4100001, "  Genus species")],
+        columns=["%", "cumul_reads", "reads", "rank", "taxid", "name"])
+
+
+#: One result per method and level, keyed by the detected entry's taxid.
+def _validation_data() -> Dict[int, Dict[str, Any]]:
+    return {
+        4004711: {"status": "validated", "validation_rate": 92.4,
+                  "validated_reads": 832, "total_reads": 900,
+                  "minimap2_status": "no_data",
+                  "minimap2_validated_reads": 0,
+                  "minimap2_validation_rate": 0},
+        4005020: {"status": "failed", "validation_rate": 12.0,
+                  "validated_reads": 22, "total_reads": 180,
+                  "minimap2_status": "rejected",
+                  "minimap2_validated_reads": 18,
+                  "minimap2_validation_rate": 10.0,
+                  "minimap2_avg_mapq": 17},
+        4000549: {"status": "partial", "validation_rate": 64.0,
+                  "validated_reads": 14, "total_reads": 22},
+    }
+
+
+def _many_views() -> Any:
+    """400 kept rows, 129 watched entries of which 25 have reads."""
+    from tests.organism_trees import scale_watchlist
+    watched = tuple(dataclasses.replace(w, reads=w.reads if i < 25 else 0)
+                    for i, w in enumerate(scale_watchlist(129)))
+    from tests.organism_trees import report_frame, report_rows
+    frame = report_frame(report_rows(3100, 400, 150, seed=2, subspecies=700,
+                                     watched=watched))
+    with _installed_watchlist(watched):
+        return _build_view(frame, "All Samples")
+
+
+def _build_view(frame, sample: str, *, config=None, **kwargs: Any):
+    from nanometa_live.viewmodels.organisms import build_organisms_view
+    return build_organisms_view(
+        frame, sample=sample, config=config or ORGANISMS_CONFIG,
+        watchlist=(), **kwargs)
+
+
+def _state_views(root: Path) -> Dict[str, Any]:
+    """The four views that carry no rows, each from the code that decides it."""
+    import pandas as pd
+
+    from nanometa_live.viewmodels import organisms
+    gone = root / "organisms_results"
+    gone.mkdir(exist_ok=True)
+
+    def refuse(main_dir, sample):
+        raise OSError("the report of barcode03 could not be read")
+
+    with patch.object(organisms, "resolve_outdir_for_fingerprint",
+                      lambda config: str(gone)), patch.object(
+            organisms, "load_kraken_data", refuse), patch.object(
+            organisms.logger, "disabled", True):
+        failed = organisms.gather_organisms(
+            config=ORGANISMS_CONFIG, sample="barcode03")
+    return {
+        "no_results": _build_view(None, "All Samples"),
+        "no_output": _build_view(pd.DataFrame(), "barcode05",
+                                 has_output=False),
+        "not_measured": _build_view(pd.DataFrame(), "barcode05"),
+        "error": failed,
+    }
+
+
+def _control_frame():
+    from nanometa_live.core.utils.classification_loaders import (
+        UnreadableReport, _with_issues)
+    issue = UnreadableReport(
+        path=f"{RESULTS_DIR}/kraken2/barcode16.kraken2.report.txt",
+        sample="barcode16", reason=_empty_report_reason())
+    return _with_issues(_generated_frame(_watch_set(0, 0, 6), seed=9),
+                        [issue])
+
+
+def organism_fixtures(root: Path) -> Dict[str, dict]:
+    from tests.organism_trees import WatchedTaxon
+    views: Dict[str, Any] = {}
+    with _installed_watchlist(_watch_set()):
+        views["all_samples"] = _build_view(
+            _generated_frame(_watch_set(), seed=5), "All Samples")
+        views["one_sample"] = _build_view(
+            _generated_frame(_watch_set(310, 0, 7), seed=6), "barcode03")
+        views["watched_detected_and_not"] = _build_view(
+            _generated_frame(_watch_set(), seed=5), "All Samples",
+            validation=_validation_data())
+        views.update(_state_views(root))
+    with _installed_watchlist(_watch_set(0, 0, 0)):
+        views["shallow_with_caveat"] = _build_view(
+            _shallow_frame(6), "barcode05")
+        config = {**ORGANISMS_CONFIG, "negative_control_samples": ["barcode16"]}
+        views["negative_control_and_unreadable"] = _build_view(
+            _control_frame(), "barcode16", config=config)
+    subspecies = _watch_set(300, 0, 0) + (WatchedTaxon(
+        4004715, "Francisella tularensis subsp. holarctica", 40, rank="S1",
+        threat_level="critical", use_db_taxid=True),)
+    with _installed_watchlist(subspecies):
+        views["subspecies"] = _build_view(
+            _generated_frame(subspecies, seed=4, species=60, subspecies=30),
+            "All Samples")
+    views["many"] = _many_views()
+    return {f"organisms.{name}": organisms_response(view)
+            for name, view in views.items()}
+
+
+# --------------------------------------------------------------------------- #
+# Shared-rule case files
+# --------------------------------------------------------------------------- #
+
+#: Reads of the generated rows, per rank, in the order the view lists them
+#: within a rank. Equal reads and reads that round to one abundance (the
+#: abundance is two decimals of reads / 1000) are deliberate.
+_RULE_READS = {
+    "S": [5000, 3200, 1504, 1500, 1002, 1000, 1000, 640, 640, 300, 300, 300,
+          120, 120, 50, 50, 25, 12, 12, 3],
+    "S1": [1500, 900, 900, 640, 300, 120, 50, 12, 12, 3],
+    "G": [6400, 3300, 1500, 1000, 1000, 640, 640, 640, 300, 200, 120, 100,
+          50, 50, 25, 25, 12, 3],
+    "F": [9000, 6400, 3300, 1000, 640, 300, 300, 120, 25, 3, 3, 3],
+}
+_RULE_BASE_TAXID = {"S": 1_000_000, "S1": 3_000_000, "G": 200_000,
+                    "F": 100_000}
+_RULE_TOTAL_READS = 1_000_000
+#: The generated rows of these (rank, position) are watched entries.
+_RULE_WATCHED = {("S", 0), ("S", 5), ("S1", 1), ("G", 2), ("F", 4)}
+
+
+def _rule_rows() -> List[Dict[str, Any]]:
+    """Rows in the API's row shape, in the order the view lists them: most
+    reads first, equal reads in the order of S, S1, G, F."""
+    from nanometa_live.api.models import OrganismRowView
+    from nanometa_live.viewmodels.organisms import (
+        OrganismRow, _abundance_text, read_support_level)
+    rows = []
+    for rank, reads in _RULE_READS.items():
+        for i, n in enumerate(reads):
+            pct = round(100.0 * n / (_RULE_TOTAL_READS / 100), 2)
+            rows.append(OrganismRow(
+                taxid=_RULE_BASE_TAXID[rank] + i, name=f"{rank} organism {i:02d}",
+                rank=rank, reads=n, abundance=pct,
+                abundance_text=_abundance_text(pct),
+                read_support=read_support_level(n),
+                watched=(rank, i) in _RULE_WATCHED))
+    rows.sort(key=lambda r: -r.reads)
+    return [OrganismRowView.from_row(r).model_dump(mode="json")
+            for r in rows]
+
+
+def _selection_cases(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    from nanometa_live.viewmodels.organisms import (
+        OrganismRow, select_organism_rows)
+    typed = [OrganismRow(**r) for r in rows]
+    rank_sets = [[], ["S"], ["S", "G"], ["S1", "F"],
+                 ["S", "S1", "G", "F"]]
+    cases = []
+    for ranks in rank_sets:
+        for low in (0, 0.1, 1.0, 1.5, 100.0):
+            for top in (5, 6, 10, 100):
+                chosen = select_organism_rows(typed, ranks, low, top)
+                cases.append({"ranks": ranks, "min_abundance": low,
+                              "top": top,
+                              "taxids": [r.taxid for r in chosen]})
+    return cases
+
+
+#: Raw filter values: what a URL can carry and what a caller can pass. Each
+#: case changes one field of the baseline (ranks ["S"], min 1, top 20); the
+#: strings "NaN" and "Infinity" are given to Python as the same strings.
+_RAW_RANKS = [
+    None, [], "", "S", "S1", "S,G", "S,F", ["G", "S"], ["S", "S", "G"],
+    [" S1 ", "F"], [" s1 "], ["s", "G"], ["X", "Q"], ["F", "X"],
+    [None, 5, "G"], ["S2", "S3"], ["F", "G", "S1", "S"]]
+_RAW_MIN = [
+    None, "", "  ", 0, "0", 0.05, "0.05", " 2.5 ", -1, "-3", "abc", "NaN",
+    "nan", "Infinity", "-Infinity", 100, 150, "1e3", True]
+_RAW_TOP = [
+    None, "", 0, "0", 4, 5, "25", " 25 ", 100, 101, 100000, -3, 10.0, "10.0",
+    "1e3", 10.5, "10.5", True, False, "abc", "NaN", "Infinity"]
+
+
+def _normalise_cases() -> List[Dict[str, Any]]:
+    from nanometa_live.viewmodels.organisms import normalise_organism_filters
+    base = {"ranks": ["S"], "min": 1, "top": 20}
+    cases = []
+    for field, raws in (("ranks", _RAW_RANKS), ("min", _RAW_MIN),
+                        ("top", _RAW_TOP)):
+        for raw in raws:
+            args = {**base, field: raw}
+            ranks, low, top = normalise_organism_filters(
+                args["ranks"], args["min"], args["top"])
+            cases.append({**args, "result": {
+                "ranks": list(ranks), "min_abundance": low, "top": top}})
+    return cases
+
+
+def organism_filter_rules() -> Dict[str, Any]:
+    rows = _rule_rows()
+    return {"rows": rows, "cases": _selection_cases(rows),
+            "normalise": _normalise_cases()}
+
+
+#: The words for the React page, which may not use green or red for
+#: freshness: today's colour bands of the age pill, named without a colour.
+_AGE_BANDS = {"success": "fresh", "warning": "ageing", "danger": "old",
+              "secondary": "unknown"}
+_AGES = [None, 0, 0.4, 1, 12, 59, 59.9, 60, 61, 119.9, 299.9, 300, 301,
+         3599, 3599.9, 3600, 7200, -0.5, -1]
+
+
+def age_label_rules() -> Dict[str, Any]:
+    from nanometa_live.app.components.freshness_pill import (
+        _band_for_age, _format_age_label)
+    return {"cases": [
+        {"age_s": age, "label": _format_age_label(age),
+         "band": _AGE_BANDS[_band_for_age(age)[0]]} for age in _AGES]}
+
+
+def rule_fixtures() -> Dict[str, dict]:
+    return {"rules.organism_filter": organism_filter_rules(),
+            "rules.age_label": age_label_rules()}
+
+
+# --------------------------------------------------------------------------- #
 # Build
 # --------------------------------------------------------------------------- #
 
@@ -631,6 +933,8 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(run_status_fixtures(root))
         fixtures.update(sample_fixtures())
         fixtures.update(readiness_fixtures(root))
+        fixtures.update(organism_fixtures(root))
+        fixtures.update(rule_fixtures())
     return fixtures
 
 

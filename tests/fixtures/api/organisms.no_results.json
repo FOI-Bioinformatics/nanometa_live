@@ -1,0 +1,67 @@
+{
+  "epoch": 7,
+  "filters": {
+    "card_cap": 20,
+    "default_min_abundance": 0.1,
+    "default_ranks": [
+      "S",
+      "G"
+    ],
+    "default_top": 10,
+    "min_abundance_max": 100.0,
+    "ranks_offered": [
+      {
+        "code": "S",
+        "label": "Species"
+      },
+      {
+        "code": "S1",
+        "label": "Subspecies"
+      },
+      {
+        "code": "G",
+        "label": "Genus"
+      },
+      {
+        "code": "F",
+        "label": "Family"
+      }
+    ],
+    "top_max": 100,
+    "top_min": 5
+  },
+  "results_dir": "/results/demo",
+  "view": {
+    "classification_rate": null,
+    "classification_rate_text": "",
+    "message": "Select a sample or start an analysis to view organism results",
+    "not_detected_caveat": null,
+    "notes": [],
+    "organisms_found": 0,
+    "rank_labels": {
+      "F": "Family",
+      "G": "Genus",
+      "S": "Species",
+      "S1": "Subspecies",
+      "S2": "Subspecies",
+      "S3": "Subspecies"
+    },
+    "read_support_labels": {
+      "high": "High read support",
+      "low": "Low read support",
+      "moderate": "Moderate read support",
+      "none": "Not Detected"
+    },
+    "read_support_tooltip": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+    "rows": [],
+    "sample": "All Samples",
+    "state": "no_results",
+    "title": "No Organism Data",
+    "total_reads": null,
+    "validation_enabled": true,
+    "watched": [],
+    "watched_banner": null,
+    "watched_detected": 0,
+    "watched_total": 9
+  }
+}

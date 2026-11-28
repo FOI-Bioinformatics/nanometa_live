@@ -25,15 +25,15 @@ from dump_api_fixtures import (  # noqa: E402
     EPOCH, GROUPS, RESULTS_DIR, build_fixtures, expected_files)
 
 from nanometa_live.api.models import (  # noqa: E402
-    AlertsResponse, ReadinessResponse, RunStatusResponse, SamplesResponse,
-    VerdictResponse)
+    AlertsResponse, OrganismsResponse, OrganismsState, ReadinessResponse,
+    RunStatusResponse, SamplesResponse, VerdictResponse)
 from nanometa_live.viewmodels.alerts import Tier  # noqa: E402
 from nanometa_live.viewmodels.run import RunState  # noqa: E402
 from nanometa_live.viewmodels.verdict import Tone, VerdictState  # noqa: E402
 
 MODELS = {"verdict": VerdictResponse, "alerts": AlertsResponse,
           "run_status": RunStatusResponse, "samples": SamplesResponse,
-          "readiness": ReadinessResponse}
+          "readiness": ReadinessResponse, "organisms": OrganismsResponse}
 
 VERDICT_NAMES = {
     "standby", "screening", "all_clear", "all_clear_stopped_run",
@@ -119,13 +119,19 @@ def test_index_lists_exactly_the_files():
 #: Response groups whose body carries ``results_dir``. Every group carries
 #: ``epoch``; the run status, samples and readiness bodies have no
 #: ``results_dir`` field.
-_WITH_RESULTS_DIR = {"verdict", "alerts"}
+_WITH_RESULTS_DIR = {"verdict", "alerts", "organisms"}
+
+#: Case files of the shared rules: not responses, so no epoch.
+_RULE_GROUP = "rules"
 
 
 def test_bodies_carry_the_fixed_epoch_and_results_dir():
     bodies = _on_disk()
     assert {name.split(".")[0] for name in bodies} == set(GROUPS)
     for name, body in bodies.items():
+        if name.split(".")[0] == _RULE_GROUP:
+            assert "epoch" not in body, name
+            continue
         assert body["epoch"] == EPOCH, name
         if name.split(".")[0] in _WITH_RESULTS_DIR:
             assert body["results_dir"] == RESULTS_DIR, name
@@ -208,3 +214,114 @@ def test_the_unreadable_reasons_are_what_the_parser_writes(tmp_path):
     subtitle = verdicts["verdict.results_unreadable"]["verdict"]["subtitle"]
     assert subtitle.endswith(f"(the report of barcode03 {reason[0]})"), \
         subtitle
+
+
+# --------------------------------------------------------------------------- #
+# Organisms responses and the shared-rule case files
+# --------------------------------------------------------------------------- #
+
+def test_every_organisms_state_has_a_fixture():
+    states = {b["view"]["state"] for b in _on_disk("organisms").values()}
+    assert states == set(get_args(OrganismsState))
+    names = {n.split(".", 1)[1] for n in _on_disk("organisms")}
+    assert names >= {
+        "all_samples", "one_sample", "watched_detected_and_not",
+        "shallow_with_caveat", "subspecies", "many", "no_results",
+        "no_output", "not_measured", "error",
+        "negative_control_and_unreadable"}
+
+
+def test_organisms_fixtures_hold_what_the_brief_names():
+    bodies = _on_disk("organisms")
+    many = bodies["organisms.many"]["view"]
+    assert len(many["rows"]) == 400
+    assert (many["watched_total"], many["watched_detected"]) == (129, 25)
+    mixed = bodies["organisms.watched_detected_and_not"]["view"]
+    assert (mixed["watched_detected"], mixed["watched_total"]) == (3, 9)
+    badges = [b for w in mixed["watched"] for b in w["validation"]]
+    assert {b["level"] for b in badges} == {
+        "validated", "partial", "failed", "no_data"}
+    assert any({b["method"] for b in w["validation"]} == {"BLAST", "minimap2"}
+               for w in mixed["watched"])
+    sub = bodies["organisms.subspecies"]["view"]["rows"]
+    assert {r["watched"] for r in sub if r["rank"] == "S1"} == {True, False}
+    assert bodies["organisms.shallow_with_caveat"]["view"][
+        "not_detected_caveat"]
+    assert bodies["organisms.one_sample"]["view"]["sample"] != "All Samples"
+    both = bodies["organisms.negative_control_and_unreadable"]["view"]
+    assert len(both["notes"]) == 2
+
+
+def _rules(name):
+    return json.loads((FIXTURES / f"rules.{name}.json").read_text())
+
+
+def _rows_of(case_file):
+    from nanometa_live.viewmodels.organisms import OrganismRow
+    return [OrganismRow(**r) for r in case_file["rows"]]
+
+
+def test_rule_case_files_are_what_python_computes_now():
+    from nanometa_live.app.components.freshness_pill import (
+        _band_for_age, _format_age_label)
+    from nanometa_live.viewmodels.organisms import (
+        normalise_organism_filters, select_organism_rows)
+    filt = _rules("organism_filter")
+    rows = _rows_of(filt)
+    assert set(filt) == {"rows", "cases", "normalise"}
+    for case in filt["cases"]:
+        got = select_organism_rows(rows, case["ranks"],
+                                   case["min_abundance"], case["top"])
+        assert [r.taxid for r in got] == case["taxids"], case
+    for case in filt["normalise"]:
+        ranks, low, top = normalise_organism_filters(
+            case["ranks"], case["min"], case["top"])
+        assert case["result"] == {"ranks": list(ranks), "min_abundance": low,
+                                  "top": top}, case
+    bands = {"success": "fresh", "warning": "ageing", "danger": "old",
+             "secondary": "unknown"}
+    for case in _rules("age_label")["cases"]:
+        assert case["label"] == _format_age_label(case["age_s"]), case
+        assert case["band"] == bands[_band_for_age(case["age_s"])[0]], case
+
+
+def test_filter_cases_cover_ties_and_limits():
+    filt = _rules("organism_filter")
+    rows = _rows_of(filt)
+    cases = filt["cases"]
+    assert len(cases) >= 40 and len(filt["normalise"]) >= 30
+    assert len(rows) >= 50
+    assert {r.rank for r in rows} == {"S", "S1", "G", "F"}
+    assert any(r.watched for r in rows)
+    reads = [r.reads for r in rows]
+    assert len(set(reads)) < len(reads)                    # ties in reads
+    pcts = [r.abundance for r in rows]
+    assert len(set(pcts)) < len(pcts)                      # ties in abundance
+    assert any(c["min_abundance"] == 0 for c in cases)
+    assert {5, 100} <= {c["top"] for c in cases}
+    assert any(c["ranks"] == [] and c["taxids"] == [] for c in cases)
+    # A case whose cut falls inside a group of equal reads.
+    def cut_in_tie(case):
+        chosen = [r for r in rows if r.rank in case["ranks"]
+                  and r.abundance >= case["min_abundance"]]
+        chosen.sort(key=lambda r: -r.reads)
+        if len(chosen) <= case["top"]:
+            return False
+        return chosen[case["top"] - 1].reads == chosen[case["top"]].reads
+    assert any(cut_in_tie(c) for c in cases)
+    raw_tops = {str(c["top"]) for c in filt["normalise"]}
+    assert {"0", "4", "5", "100", "101", "None"} <= raw_tops
+
+
+def test_age_cases_cover_both_sides_of_every_boundary():
+    cases = _rules("age_label")["cases"]
+    ages = {c["age_s"] for c in cases}
+    assert {None, 0, 59.9, 60, 299.9, 300, 3599, 3600} <= ages
+    assert any(a is not None and a < 0 for a in ages)
+    assert any(a is not None and 0 < a < 1 for a in ages)
+    assert {c["band"] for c in cases} == {"fresh", "ageing", "old",
+                                          "unknown"}
+    by_age = {c["age_s"]: c for c in cases}
+    assert by_age[59.9]["label"] == "59s" and by_age[60]["label"] == "1m"
+    assert by_age[3600]["label"] == "1h+"
+    assert all(set(c) == {"age_s", "label", "band"} for c in cases)

@@ -9,6 +9,19 @@
     "validated",
     "validation_pending"
   ],
+  "organisms": [
+    "all_samples",
+    "error",
+    "many",
+    "negative_control_and_unreadable",
+    "no_output",
+    "no_results",
+    "not_measured",
+    "one_sample",
+    "shallow_with_caveat",
+    "subspecies",
+    "watched_detected_and_not"
+  ],
   "readiness": [
     "check_error",
     "critical_failure",
@@ -16,6 +29,10 @@
     "ready",
     "unconfigured",
     "warnings_only"
+  ],
+  "rules": [
+    "age_label",
+    "organism_filter"
   ],
   "run_status": [
     "complete_with_skipped_tasks",
