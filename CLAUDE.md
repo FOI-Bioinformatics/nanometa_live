@@ -1634,23 +1634,36 @@ ACTIVE after a run ended under the idle cadence). Five rules:
   interval tick and the Store it caused fire a callback together that one can
   be the interval.
 - A process-wide time debounce may discard only an invocation fired by the
-  interval tick alone (`interval_tick_debounced`, `fired_by_interval_only`,
-  2026-11-28). Any other trigger, the tab's fingerprint or run-state Store, a
-  Store the tab wrote, the initial call, is news for that tab, and the timer
-  cannot tell one tab from another. With the hub's floor at 1 s one fresh
+  `update-interval` tick alone (`interval_tick_debounced`,
+  `fired_by_interval_only`, which compares that id exactly; 2026-11-28). Any
+  other trigger, the tab's fingerprint or run-state Store, a Store the tab
+  wrote, the initial call, is news for that tab, and the timer cannot tell
+  one tab from another. With the hub's floor at 1 s one fresh
   report gives two fingerprint changes 1.01 s apart (settling, then
   settled), and the bare 2 s `should_skip_update` on the alert panel and
   the Sample Quality card dropped the settled one every time (the panel
   waited for the next interval tick, the card for the next change); it
   also dropped the same change in a second tab and a second watchlist toggle
   within 2 s, both stale on the panel until the memo's 120 s. What bounds
-  the refreshes instead is the fingerprint: it moves at most once per hub
-  event (hub ticks at least `ACTIVE_TICK_S` apart, events bridged at most
-  every 250 ms) or polling tick. `update_available_samples` had the
-  memo's form of the same fault (a `triggered_id`-only check) and uses
-  `interval_tick_is_redundant` now. No callback under `app/` calls
-  `should_skip_update` directly. Pinned in
-  `tests/test_debounce_keeps_tab_news.py`, which also fences that.
+  the refreshes instead is the fingerprint: a tab's can move at most once
+  per write of `sse-tick` (the bridge writes it at most every 250 ms) or
+  polling tick; hub events usually come one hub interval apart (at least
+  `ACTIVE_TICK_S`), sooner only after a `StateHub.wake()`.
+  `update_available_samples` had the memo's form of the same fault (a
+  `triggered_id`-only check) and uses `interval_tick_is_redundant` now. No
+  callback under `app/` calls `should_skip_update` directly. Pinned in
+  `tests/test_debounce_keeps_tab_news.py`, which also fences that. The
+  same fault in other shapes: the sample selector kept "the signature last
+  rendered" in a closure, so a second tab kept its old options, marks and
+  badges until the signature changed again; it is now the tab's own
+  `sample-selector-signature` Store (`tests/test_sample_selector_per_tab.py`,
+  which also pins that unchanged options are not rewritten). The on-demand
+  validation reload and the analysis error toast had process-wide "already
+  read" / "already toasted" values; the first is now a cache of parsed
+  results compared with the tab's Store, the second the tab's
+  `analyze-error-toasted` Store. `startup._taxid_mapping_db_path` still
+  fills the taxid-mapping Stores of the first tab only (display, not
+  detection): a strict xfail in `tests/test_process_memos_per_tab.py`.
 - The banner does not read the dashboard's status cache. "The run is
   starting" (the run is active and the verdict's own read counted nothing)
   is decided inside `gather_verdict`, for the banner and the API alike. The
