@@ -19,6 +19,13 @@ VALIDATED_RATE = 80.0
 PARTIAL_RATE = 50.0
 
 
+#: The words of the BLAST badge for each level, as the Organisms page shows
+#: them (``no_data`` is the badge's "Not Verified"). The view model's badges
+#: and the legend below both take them from here.
+BLAST_LEVEL_LABELS = {"validated": "BLAST Verified", "partial": "Partial Match",
+                      "failed": "Low Match", "no_data": "Not Verified"}
+
+
 def validation_level(rate: Optional[float], has_data: bool) -> str:
     """Return ``validated``, ``partial``, ``failed`` or ``no_data``.
 
@@ -55,3 +62,16 @@ def validation_legend(all_capitalised: bool = True) -> str:
     v, p = _pct(VALIDATED_RATE), _pct(PARTIAL_RATE)
     amber, red = ("Amber", "Red") if all_capitalised else ("amber", "red")
     return f"Green = {v}%+ verified, {amber} = {p}-{v}%, {red} = <{p}%"
+
+
+def validation_label_legend() -> str:
+    """The legend of the BLAST badges worded by badge label, with no colour.
+
+    The React page tells the levels apart by word and icon, so its legend
+    names the words the badges show; the numbers are the same thresholds as
+    ``validation_legend``'s.
+    """
+    v, p = _pct(VALIDATED_RATE), _pct(PARTIAL_RATE)
+    labels = BLAST_LEVEL_LABELS
+    return (f"{labels['validated']} = {v}%+ of reads verified, "
+            f"{labels['partial']} = {p}-{v}%, {labels['failed']} = below {p}%")

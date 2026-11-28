@@ -11,6 +11,7 @@
     "min_abundance_max": 100.0,
     "no_matches_message": "No additional organisms found matching the current filters. Try adjusting the minimum abundance or taxonomic rank filters.",
     "no_matches_title": "No Matches",
+    "no_rows_to_export": "No organisms match the current filters, so there is nothing to export.",
     "ranks_offered": [
       {
         "code": "S",
@@ -31,7 +32,7 @@
     ],
     "top_max": 100,
     "top_min": 5,
-    "validation_legend": "Green = 80%+ verified, Amber = 50-80%, Red = <50%"
+    "validation_legend": "BLAST Verified = 80%+ of reads verified, Partial Match = 50-80%, Low Match = below 50%"
   },
   "results_dir": "/results/demo",
   "view": {
@@ -6271,6 +6272,7 @@
       ]
     },
     "watched_detected": 25,
-    "watched_total": 129
+    "watched_total": 129,
+    "watchlist_failed": false
   }
 }

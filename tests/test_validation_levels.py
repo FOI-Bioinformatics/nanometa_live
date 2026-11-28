@@ -143,3 +143,22 @@ def test_a_numpy_number_is_a_rate(rate, level):
 ])
 def test_bool_negative_and_above_100(rate, level):
     assert validation_level(rate, True) == level
+
+
+def test_label_legend_is_worded_by_badge_label_from_the_constants(monkeypatch):
+    legend = validation_levels.validation_label_legend()
+    assert legend == ("BLAST Verified = 80%+ of reads verified, "
+                      "Partial Match = 50-80%, Low Match = below 50%")
+    # The words are the badges' own, and no colour is named.
+    assert all(label in legend for label in LABEL.values())
+    assert not any(c in legend for c in ("Green", "Amber", "Red"))
+    monkeypatch.setattr(validation_levels, "VALIDATED_RATE", 90.0)
+    monkeypatch.setattr(validation_levels, "PARTIAL_RATE", 60.0)
+    changed = validation_levels.validation_label_legend()
+    assert "90%+" in changed and "60-90%" in changed and "below 60%" in changed
+
+
+def test_the_view_model_badges_use_the_legend_labels():
+    from nanometa_live.viewmodels import organisms as om
+    assert {k: om._BLAST_LABELS[k] for k in LABEL} == LABEL
+    assert validation_levels.BLAST_LEVEL_LABELS["no_data"] == om._BLAST_LABELS["no_data"]

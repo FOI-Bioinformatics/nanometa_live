@@ -914,3 +914,35 @@ def test_a_worker_without_a_snapshot_does_not_load_the_watchlist(
     monkeypatch.setattr(om, "_in_worker_process", lambda: False)
     om.gather_organisms(config=config, sample="barcode01")
     assert len(calls) == 1
+
+
+def test_a_watchlist_that_fails_to_load_is_stated_not_shown_as_empty(monkeypatch, tmp_path):
+    results = write_results_tree(tmp_path, ["barcode01"], 30, 5, 2)
+    backdate(results)
+    manager = build_watchlist_manager([])
+    manager._loaded = False
+
+    def boom(config):
+        raise OSError("watchlists/bioshield.yaml is unreadable")
+    monkeypatch.setattr(manager, "load_config", boom)
+    monkeypatch.setattr(wm_module, "_watchlist_manager", manager)
+
+    view = om.gather_organisms(config={"main_dir": str(results)}, sample="barcode01")
+    assert view.state == "ok"
+    assert view.watched == ()
+    assert view.watchlist_failed is True
+    assert f"{om.WATCHLIST_LOAD_FAILED}: watchlists/bioshield.yaml is unreadable" in view.notes
+    assert om.WATCHLIST_LOAD_FAILED == "The watchlist could not be loaded"
+
+    # An exception without text is named by its type.
+    monkeypatch.setattr(manager, "load_config", lambda c: (_ for _ in ()).throw(ValueError()))
+    view = om.gather_organisms(config={"main_dir": str(results)}, sample="barcode01")
+    assert f"{om.WATCHLIST_LOAD_FAILED}: ValueError" in view.notes
+
+
+def test_a_watchlist_that_loaded_is_not_a_failure(tmp_path):
+    results = write_results_tree(tmp_path, ["barcode01"], 30, 5, 2)
+    backdate(results)
+    view = om.gather_organisms(config={"main_dir": str(results)}, sample="barcode01")
+    assert view.watchlist_failed is False
+    assert view.notes == ()

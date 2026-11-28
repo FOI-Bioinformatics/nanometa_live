@@ -459,6 +459,8 @@ export interface components {
             no_matches_message: string;
             /** No Matches Title */
             no_matches_title: string;
+            /** No Rows To Export */
+            no_rows_to_export: string;
             /** Ranks Offered */
             ranks_offered: components["schemas"]["RankOption"][];
             /** Top Max */
@@ -556,6 +558,8 @@ export interface components {
             watched_detected: number;
             /** Watched Total */
             watched_total: number;
+            /** Watchlist Failed */
+            watchlist_failed: boolean;
         };
         /**
          * PathogenAttributionView

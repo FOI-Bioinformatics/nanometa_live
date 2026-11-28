@@ -16,12 +16,12 @@ from nanometa_live.core.utils.attribution import (
 from nanometa_live.core.utils.read_support import (
     READ_SUPPORT_TOOLTIP, read_support_label)
 from nanometa_live.core.utils.sample_labels import display_sample_name
-from nanometa_live.core.utils.validation_levels import validation_legend
+from nanometa_live.core.utils.validation_levels import validation_label_legend
 from nanometa_live.viewmodels.alerts import (
     AlertCard, AlertPanel, AlertSample, Tier, validation_badge_text)
 from nanometa_live.viewmodels.organisms import (
     DEFAULT_MIN_ABUNDANCE, DEFAULT_RANKS, DEFAULT_TOP, MAX_VISIBLE_CARDS,
-    NO_MATCHES_MESSAGE, NO_MATCHES_TITLE,
+    NO_MATCHES_MESSAGE, NO_MATCHES_TITLE, NO_ROWS_TO_EXPORT,
     ORGANISM_RANKS_OFFERED, TOP_MAX, TOP_MIN, OrganismRow, OrganismsView,
     ValidationBadge, WatchedBanner, WatchedRow)
 from nanometa_live.core.taxonomy.ranks import rank_plain_label
@@ -493,6 +493,7 @@ class OrganismsViewModel(BaseModel):
     read_support_labels: Dict[str, str]
     read_support_tooltip: str
     validation_enabled: bool
+    watchlist_failed: bool
 
     @classmethod
     def from_view(cls, v: OrganismsView) -> "OrganismsViewModel":
@@ -512,7 +513,8 @@ class OrganismsViewModel(BaseModel):
             notes=list(v.notes), rank_labels=dict(v.rank_labels),
             read_support_labels=dict(v.read_support_labels),
             read_support_tooltip=v.read_support_tooltip,
-            validation_enabled=v.validation_enabled)
+            validation_enabled=v.validation_enabled,
+            watchlist_failed=v.watchlist_failed)
 
 
 class RankOption(BaseModel):
@@ -533,6 +535,7 @@ class OrganismFiltersView(BaseModel):
     no_matches_title: str
     no_matches_message: str
     validation_legend: str
+    no_rows_to_export: str
 
     @classmethod
     def current(cls) -> "OrganismFiltersView":
@@ -544,7 +547,8 @@ class OrganismFiltersView(BaseModel):
             default_top=DEFAULT_TOP, top_min=TOP_MIN, top_max=TOP_MAX,
             card_cap=MAX_VISIBLE_CARDS, no_matches_title=NO_MATCHES_TITLE,
             no_matches_message=NO_MATCHES_MESSAGE,
-            validation_legend=validation_legend())
+            validation_legend=validation_label_legend(),
+            no_rows_to_export=NO_ROWS_TO_EXPORT)
 
 
 class OrganismsResponse(BaseModel):

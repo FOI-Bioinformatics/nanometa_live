@@ -436,6 +436,10 @@
             "title": "No Matches Title",
             "type": "string"
           },
+          "no_rows_to_export": {
+            "title": "No Rows To Export",
+            "type": "string"
+          },
           "ranks_offered": {
             "items": {
               "$ref": "#/components/schemas/RankOption"
@@ -466,7 +470,8 @@
           "card_cap",
           "no_matches_title",
           "no_matches_message",
-          "validation_legend"
+          "validation_legend",
+          "no_rows_to_export"
         ],
         "title": "OrganismFiltersView",
         "type": "object"
@@ -679,6 +684,10 @@
           "watched_total": {
             "title": "Watched Total",
             "type": "integer"
+          },
+          "watchlist_failed": {
+            "title": "Watchlist Failed",
+            "type": "boolean"
           }
         },
         "required": [
@@ -700,7 +709,8 @@
           "rank_labels",
           "read_support_labels",
           "read_support_tooltip",
-          "validation_enabled"
+          "validation_enabled",
+          "watchlist_failed"
         ],
         "title": "OrganismsViewModel",
         "type": "object"

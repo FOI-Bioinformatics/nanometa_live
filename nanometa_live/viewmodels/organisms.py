@@ -53,6 +53,7 @@ from nanometa_live.core.utils.loader_utils import _in_worker_process
 from nanometa_live.core.utils.read_support import (
     READ_SUPPORT_LABELS, READ_SUPPORT_TOOLTIP, read_support_level,
 )
+from nanometa_live.core.utils.validation_levels import BLAST_LEVEL_LABELS
 from nanometa_live.core.utils.validation_loaders import load_blast_validation_data
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 
@@ -87,6 +88,9 @@ NO_MATCHES_MESSAGE = (
     "Try adjusting the minimum abundance or taxonomic rank filters.")
 NO_ROWS_TO_EXPORT = ("No organisms match the current filters, so there is "
                      "nothing to export.")
+#: The note that says the watchlist could not be loaded; ": {reason}" follows.
+#: A watchlist that did not load is not an empty watchlist.
+WATCHLIST_LOAD_FAILED = "The watchlist could not be loaded"
 ERROR_TITLE = "Organism data could not be read"
 NEGATIVE_CONTROL_NOTE = "This sample is declared a negative control."
 
@@ -105,8 +109,7 @@ _RANK_LABEL_CODES = ORGANISM_RANKS_OFFERED + ("S2", "S3")
 # Validation badge words, as BlastValidationBadge and ValidationBadge
 # (app/components/organism_components.py) render them.
 _BADGE_LEVELS = ("validated", "partial", "failed", "no_data")
-_BLAST_LABELS = {"validated": "BLAST Verified", "partial": "Partial Match",
-                 "failed": "Low Match", "no_data": "Not Verified"}
+_BLAST_LABELS = BLAST_LEVEL_LABELS
 _MINIMAP2_STATUS = {"confirmed": "validated", "uncertain": "partial",
                     "rejected": "failed"}
 
@@ -201,6 +204,9 @@ class OrganismsView:
     read_support_labels: Dict[str, str]
     read_support_tooltip: str
     validation_enabled: bool
+    #: True when loading the watchlist raised; ``notes`` then says why and
+    #: ``watched`` (empty) is not a statement about the watchlist.
+    watchlist_failed: bool = False
 
 
 #: The only characters stripped from the ends of a filter text: space, tab,
@@ -664,7 +670,8 @@ def _validation_watchlist(watchlist: Sequence[Mapping[str, Any]] = (),
     return out
 
 
-def _ensure_watchlist_loaded(config: Mapping[str, Any], entries_snapshot) -> None:
+def _ensure_watchlist_loaded(config: Mapping[str, Any],
+                             entries_snapshot) -> Optional[str]:
     """Load the manager from ``config`` when it was never loaded, as the
     verdict and Dash's ``sync_watchlist`` do in the app process.
 
@@ -672,15 +679,29 @@ def _ensure_watchlist_loaded(config: Mapping[str, Any], entries_snapshot) -> Non
     the snapshot Store is None until the app process has hydrated it, when
     the callback used only Dash's legacy list (it never loaded the manager
     in a worker, and a load there would read the watchlist files in every
-    spawned process)."""
+    spawned process).
+
+    Returns None, or the reason the load raised (the exception's text, else
+    its type name)."""
     if entries_snapshot is not None or not config or _in_worker_process():
-        return
+        return None
     try:
         manager = get_watchlist_manager()
         if not manager._loaded:
             manager.load_config(dict(config))
     except Exception as exc:
         logger.warning("Organisms: the watchlist could not be loaded: %s", exc)
+        return str(exc) or type(exc).__name__
+    return None
+
+
+def _with_watchlist_failure(view: OrganismsView,
+                            reason: Optional[str]) -> OrganismsView:
+    """``view`` with the failed load stated in its notes, or unchanged."""
+    if reason is None:
+        return view
+    return replace(view, watchlist_failed=True,
+                   notes=view.notes + (f"{WATCHLIST_LOAD_FAILED}: {reason}",))
 
 
 def error_organisms_view(sample: Optional[str], message: str, *,
@@ -714,7 +735,15 @@ def gather_organisms(*, config: Mapping[str, Any], sample: Optional[str],
     label = _sample_label(sample)
     common = dict(sample=label, config=config, watchlist=watchlist,
                   entries_snapshot=entries_snapshot)
-    _ensure_watchlist_loaded(config, entries_snapshot)
+    failure = _ensure_watchlist_loaded(config, entries_snapshot)
+    return _with_watchlist_failure(
+        _gather_loaded(config, main_dir, label, watchlist, entries_snapshot,
+                       has_output, aggregate_total_reads, common), failure)
+
+
+def _gather_loaded(config, main_dir, label, watchlist, entries_snapshot,
+                   has_output, aggregate_total_reads, common) -> OrganismsView:
+    """The part of ``gather_organisms`` that follows the watchlist load."""
     if main_dir is None:
         main_dir = resolve_outdir_for_fingerprint(config)
     if not main_dir or not os.path.isdir(main_dir):
