@@ -28,11 +28,11 @@ export const WORDS = {
   /** The watched section's heading and its detected/total badge. */
   // dash: nanometa_live/app/layouts/main_layout.py
   watchedHeading: 'Watched Organisms',
-  // dash: nanometa_live/app/tabs/main_tab.py
+  // dash: nanometa_live/app/tabs/organisms_render.py
   watchedCount: (detected: number, total: number) => `${detected}/${total}`,
-  // dash: nanometa_live/app/tabs/main_tab.py
+  // dash: nanometa_live/app/tabs/organisms_render.py
   detectedHeading: (n: number) => `Detected (${n})`,
-  // dash: nanometa_live/app/tabs/main_tab.py
+  // dash: nanometa_live/app/tabs/organisms_render.py
   notDetectedToggle: (n: number) => `Not Detected (${n})`,
 
   /** The headings of the other sections of the page (Task 9). */
@@ -54,13 +54,13 @@ export const WORDS = {
   notDetectedInSample: 'Not detected in this sample',
 
   /** The overflow controls and the nouns they name. */
-  // dash: nanometa_live/app/tabs/main_tab.py
+  // dash: nanometa_live/app/tabs/organisms_render.py
   showMore: (n: number, noun: string) => `Show ${n} more ${noun}`,
   // dash: nanometa_live/app/tabs/main_tab.py
   showFewerWatched: 'Show fewer watched organisms',
-  // dash: nanometa_live/app/tabs/main_tab.py
+  // dash: nanometa_live/app/tabs/organisms_render.py
   watchedNoun: 'watched organisms',
-  // dash: nanometa_live/app/tabs/main_tab.py
+  // dash: nanometa_live/app/tabs/organisms_render.py
   organismsNoun: 'organisms',
 
   /** The watched section's information tooltip and its empty watchlist. */

@@ -88,7 +88,6 @@
     "nanometa_live/app/tabs/main_tab.py",
     "nanometa_live/app/tabs/main_tab.py::register_main_callbacks",
     "nanometa_live/app/tabs/main_tab.py::register_main_callbacks.run_on_demand_validation",
-    "nanometa_live/app/tabs/main_tab.py::register_main_callbacks.update_main_results",
     "nanometa_live/app/tabs/main_tab_helpers.py::build_organism_export",
     "nanometa_live/app/tabs/main_tab_helpers.py::filter_detected_species",
     "nanometa_live/app/tabs/main_tab_helpers.py::get_all_watchlist_with_detection",

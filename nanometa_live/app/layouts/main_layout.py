@@ -163,7 +163,17 @@ def _main_all_organisms_section():
 
 
 def _main_advanced_filters():
-    """Collapsible advanced-filter controls accordion."""
+    """Collapsible advanced-filter controls accordion.
+
+    The ranks offered, the defaults and the limits are the Organisms view
+    model's, so these controls and the API's filters block cannot differ.
+    """
+    # Imported here: viewmodels.organisms imports the app package, whose
+    # import reaches this module through app.layouts.
+    from nanometa_live.viewmodels.organisms import (
+        DEFAULT_MIN_ABUNDANCE, DEFAULT_RANKS, DEFAULT_TOP,
+        ORGANISM_RANKS_OFFERED, TOP_MAX, TOP_MIN,
+    )
     return dbc.Accordion([
         dbc.AccordionItem([
             dbc.Row([
@@ -172,9 +182,9 @@ def _main_advanced_filters():
                     dbc.Input(
                         id="top-organisms-count",
                         type="number",
-                        min=5,
-                        max=100,
-                        value=10,
+                        min=TOP_MIN,
+                        max=TOP_MAX,
+                        value=DEFAULT_TOP,
                         placeholder="Number of organisms"
                     ),
                     dbc.FormText("Display top N organisms by abundance")
@@ -189,7 +199,7 @@ def _main_advanced_filters():
                         # "any": step=0.1 made 0.05 invalid in the browser,
                         # which then sent None and the filter stayed at 0.1.
                         step="any",
-                        value=0.1,
+                        value=DEFAULT_MIN_ABUNDANCE,
                         placeholder="Minimum %"
                     ),
                     dbc.FormText("Hide organisms below this abundance (%); 0 shows all")
@@ -198,20 +208,16 @@ def _main_advanced_filters():
                     dbc.Label("Taxonomic Rank:", html_for="tax-rank-filter"),
                     dbc.Checklist(
                         id="tax-rank-filter",
-                        options=[
-                            # Subspecies is offered separately, not folded into
-                            # Species: a database that resolves them carries a
-                            # distinction worth seeing (F. tularensis Type A vs
-                            # Type B). It is off by default because the species
-                            # row's cumul_reads already includes its children,
-                            # so showing both at once lists the same reads twice
-                            # to a reader.
-                            {"label": "Species", "value": "S"},
-                            {"label": "Subspecies", "value": "S1"},
-                            {"label": "Genus", "value": "G"},
-                            {"label": "Family", "value": "F"}
-                        ],
-                        value=["S", "G"],
+                        # Subspecies is offered separately, not folded into
+                        # Species: a database that resolves them carries a
+                        # distinction worth seeing (F. tularensis Type A vs
+                        # Type B). It is off by default because the species
+                        # row's cumul_reads already includes its children,
+                        # so showing both at once lists the same reads twice
+                        # to a reader.
+                        options=[{"label": rank_plain_label(code), "value": code}
+                                 for code in ORGANISM_RANKS_OFFERED],
+                        value=list(DEFAULT_RANKS),
                         inline=True
                     )
                 ], md=4),

@@ -259,7 +259,7 @@ class TestWatchedCardsOverflowCap:
         the paired store and are built on the Show-more click."""
         import dash_bootstrap_components as dbc
         from dash import html
-        from nanometa_live.app.tabs.main_tab import (
+        from nanometa_live.app.tabs.organisms_render import (
             MAX_VISIBLE_CARDS, wrap_cards_with_overflow,
         )
         cards = [dbc.Col(html.Div(f"card{i}"))
@@ -300,7 +300,7 @@ class TestWatchedCardsOverflowCap:
     def test_few_cards_get_no_overflow_machinery(self):
         import dash_bootstrap_components as dbc
         from dash import html
-        from nanometa_live.app.tabs.main_tab import wrap_cards_with_overflow
+        from nanometa_live.app.tabs.organisms_render import wrap_cards_with_overflow
         cards = [dbc.Col(html.Div(f"card{i}")) for i in range(3)]
         container = wrap_cards_with_overflow(
             cards, collapse_id="watched-cards-overflow",

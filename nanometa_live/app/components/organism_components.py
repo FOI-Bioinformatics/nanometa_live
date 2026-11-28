@@ -5,17 +5,89 @@ Visual, operator-friendly components for displaying organism information
 in Main Results and Classification tabs.
 """
 
-from typing import Optional, Dict, List
+from typing import Dict, List, Mapping, Optional, Sequence
 from dash import html, dcc
 import dash_bootstrap_components as dbc
 from nanometa_live.core.utils.read_support import READ_SUPPORT_TOOLTIP, read_support_label
 import plotly.graph_objects as go
 from nanometa_live.core.taxonomy.ranks import rank_plain_label
 from nanometa_live.core.utils.validation_levels import (
+    BLAST_LEVEL_LABELS,
     PARTIAL_RATE,
     VALIDATED_RATE,
     validation_level,
 )
+
+
+#: Colour and icon of each validation level, for both badge layouts.
+_BADGE_STYLE = {
+    'validated': {'color': 'success', 'icon': 'check-circle-fill'},
+    'partial': {'color': 'warning', 'icon': 'exclamation-circle-fill'},
+    'failed': {'color': 'danger', 'icon': 'x-circle-fill'},
+    'no_data': {'color': 'secondary', 'icon': 'question-circle'},
+}
+
+def _blast_badge_div(level: str, label: str, detail: str) -> html.Div:
+    """The BLAST-only badge: the level's word and the detail beside it."""
+    style = _BADGE_STYLE.get(level, _BADGE_STYLE['no_data'])
+    return html.Div([
+        dbc.Badge([
+            html.I(className=f"bi bi-{style['icon']} me-1"),
+            label
+        ],
+            color=style['color'],
+            className="me-2"
+        ),
+        html.Small(
+            detail,
+            className="text-muted",
+            style={"fontSize": "12px"}
+        )
+    ], className="d-flex align-items-center mt-2")
+
+
+def _method_badge_div(method: str, level: str, label: str,
+                      detail: str) -> html.Div:
+    """One method's badge beside another's: the method, its rate, the detail."""
+    style = _BADGE_STYLE.get(level, _BADGE_STYLE['no_data'])
+    return html.Div([
+        dbc.Badge([
+            html.I(className=f"bi bi-{style['icon']} me-1"),
+            method
+        ],
+            color="info" if method == "minimap2" else "warning",
+            className="me-1",
+            style={"fontSize": "0.7rem"}
+        ),
+        dbc.Badge(
+            label,
+            color=style['color'],
+            className="me-2",
+            style={"fontSize": "0.7rem"}
+        ),
+        html.Small(
+            detail,
+            className="text-muted",
+            style={"fontSize": "11px"}
+        )
+    ], className="d-flex align-items-center mt-1")
+
+
+def ValidationBadges(badges: Sequence[Mapping]) -> Optional[html.Div]:
+    """The validation badges of one organism, from the view's badge data.
+
+    ``badges`` are ``ValidationBadge`` records of the Organisms view as
+    mappings (``method``, ``level``, ``label``, ``detail``): one BLAST badge
+    alone, or one badge per method beside each other. None when empty.
+    """
+    if not badges:
+        return None
+    if len(badges) == 1:
+        b = badges[0]
+        return _blast_badge_div(b['level'], b['label'], b['detail'])
+    return html.Div([_method_badge_div(b['method'], b['level'], b['label'],
+                                       b['detail']) for b in badges],
+                    className="mt-2")
 
 
 def BlastValidationBadge(
@@ -44,53 +116,13 @@ def BlastValidationBadge(
     validation_rate = validation_data.get('validation_rate', 0)
     validated_reads = validation_data.get('validated_reads', 0)
     total_reads = validation_data.get('total_reads', 0)
+    level = status if status in _BADGE_STYLE else 'no_data'
 
-    # Status to color/icon mapping
-    status_config = {
-        'validated': {
-            'color': 'success',
-            'icon': 'check-circle-fill',
-            'label': 'BLAST Verified'
-        },
-        'partial': {
-            'color': 'warning',
-            'icon': 'exclamation-circle-fill',
-            'label': 'Partial Match'
-        },
-        'failed': {
-            'color': 'danger',
-            'icon': 'x-circle-fill',
-            'label': 'Low Match'
-        },
-        'no_data': {
-            'color': 'secondary',
-            'icon': 'question-circle',
-            'label': 'Not Verified'
-        }
-    }
-
-    config = status_config.get(status, status_config['no_data'])
-
-    # Format the display text
     if status == 'no_data':
         detail_text = "BLAST validation not available"
     else:
         detail_text = f"{validation_rate:.0f}% verified ({validated_reads:,} of {total_reads:,} reads)"
-
-    return html.Div([
-        dbc.Badge([
-            html.I(className=f"bi bi-{config['icon']} me-1"),
-            config['label']
-        ],
-            color=config['color'],
-            className="me-2"
-        ),
-        html.Small(
-            detail_text,
-            className="text-muted",
-            style={"fontSize": "12px"}
-        )
-    ], className="d-flex align-items-center mt-2")
+    return _blast_badge_div(level, BLAST_LEVEL_LABELS[level], detail_text)
 
 
 def ValidationBadge(
@@ -116,16 +148,7 @@ def ValidationBadge(
     total_reads = validation_data.get('total_reads', 0)
     avg_mapq = validation_data.get('avg_mapq', 0)
 
-    status_config = {
-        'validated': {'color': 'success', 'icon': 'check-circle-fill'},
-        'partial': {'color': 'warning', 'icon': 'exclamation-circle-fill'},
-        'failed': {'color': 'danger', 'icon': 'x-circle-fill'},
-        'no_data': {'color': 'secondary', 'icon': 'question-circle'},
-    }
-    config = status_config.get(status, status_config['no_data'])
-
     method_label = "minimap2" if method == "minimap2" else "BLAST"
-    method_badge_color = "info" if method == "minimap2" else "warning"
 
     if status == 'no_data':
         detail_text = f"{method_label} validation not available"
@@ -134,27 +157,10 @@ def ValidationBadge(
         if method == "minimap2" and avg_mapq > 0:
             detail_text += f" MapQ:{avg_mapq:.0f}"
 
-    return html.Div([
-        dbc.Badge([
-            html.I(className=f"bi bi-{config['icon']} me-1"),
-            method_label
-        ],
-            color=method_badge_color,
-            className="me-1",
-            style={"fontSize": "0.7rem"}
-        ),
-        dbc.Badge(
-            f"{validation_rate:.0f}%" if status != 'no_data' else "N/A",
-            color=config['color'],
-            className="me-2",
-            style={"fontSize": "0.7rem"}
-        ),
-        html.Small(
-            detail_text,
-            className="text-muted",
-            style={"fontSize": "11px"}
-        )
-    ], className="d-flex align-items-center mt-1")
+    return _method_badge_div(
+        method_label, status,
+        f"{validation_rate:.0f}%" if status != 'no_data' else "N/A",
+        detail_text)
 
 
 def DualValidationBadge(
@@ -235,7 +241,7 @@ def OrganismCard(
     taxid: Optional[int] = None,
     rank: str = "S",
     is_watched: bool = False,
-    blast_validation: Optional[Dict] = None,
+    validation: Sequence[Mapping] = (),
     show_validate_button: bool = False,
     on_demand_validation: Optional[Dict] = None,
     annotation: Optional[str] = None,
@@ -253,11 +259,10 @@ def OrganismCard(
         taxid: Optional taxonomy ID
         rank: Taxonomic rank (default: "S" for species)
         is_watched: Whether this organism is in the watchlist
-        blast_validation: Optional BLAST validation data dict with keys:
-            - validated_reads: Number of reads verified by BLAST
-            - total_reads: Total reads for this species
-            - validation_rate: Percentage verified (0-100)
-            - status: 'validated', 'partial', 'failed', or 'no_data'
+        validation: The organism's validation badges, as the Organisms
+            view decides them (``ValidationBadge`` records as mappings with
+            ``method``, ``level``, ``label`` and ``detail``); empty for none.
+            Rendered by ``ValidationBadges``.
         show_validate_button: Show on-demand validation button (for unexpected organisms)
         on_demand_validation: Optional on-demand validation result data
         threat_level: Watchlist threat level (critical/high/moderate/low).
@@ -276,7 +281,9 @@ def OrganismCard(
         ...     confidence="high",
         ...     common_name="E. coli",
         ...     is_watched=True,
-        ...     blast_validation={'validation_rate': 85, 'status': 'validated'}
+        ...     validation=[{'method': 'BLAST', 'level': 'validated',
+        ...                  'label': 'BLAST Verified',
+        ...                  'detail': '85% verified (85 of 100 reads)'}]
         ... )
     """
     # Read-support badge styling. Levels come from
@@ -452,10 +459,10 @@ def OrganismCard(
             ], className="mb-2"),
 
             # Validation badge(s) for watched species
-            _render_validation_badges(blast_validation) if blast_validation else None,
+            ValidationBadges(validation) if validation else None,
 
             # Spacer before action buttons
-            html.Div(className="mb-3") if not blast_validation else html.Div(className="mb-3"),
+            html.Div(className="mb-3"),
 
             # Action buttons
             dbc.ButtonGroup([
