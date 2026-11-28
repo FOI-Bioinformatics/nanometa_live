@@ -305,22 +305,24 @@ def register_samples(app, backend_manager):
         except Exception:
             progress = None
 
-        # Rebuild the options only when they would actually differ. The
-        # freshness age ticks every second, so without this the dropdown was
-        # rewritten on every poll, leaving the component permanently pending
-        # -- and Dash defers every callback keyed on a pending component, so
-        # the selected-sample store and the dashboard metric tiles were
-        # starved for whole runs (2026-08-19).
+        # Rebuild the options only when the signature differs from the one
+        # this tab last rendered (its own sample-selector-signature Store; a
+        # closure value served every tab of the process and left the others
+        # on their old options, 2026-11-28). A dropdown rewritten on every
+        # poll stays pending, and Dash defers every callback keyed on a
+        # pending component: the selected-sample store and the dashboard
+        # metric tiles were starved for whole runs (2026-08-19).
         #
-        # "What this tab shows" is the tab's own sample-selector-signature
-        # Store. It was a closure value, one for the whole process, so after
-        # one tab rendered a new signature every other tab kept its old
-        # options until the signature changed again (2026-11-28). The
-        # signature is built from ages, as the labels are: built from the
-        # freshness map's timestamps it read every sample as "stale".
-        ages = {s: age_seconds_for(freshness.get(s), now) for s in available_samples}
+        # The freshness column of the signature is constant: it is given the
+        # map's epoch timestamps, which _freshness_bucket reads as ages, so
+        # every sample with data reads "stale" there and a change of band
+        # alone does not rebuild the options (the label's band lags until
+        # another change). Kept on purpose: following the bands rebuilds the
+        # options on about every tick at 24 and 96 barcodes. Do not change it
+        # without measuring the rebuild rate in a browser; pinned by
+        # tests/test_sample_selector_per_tab.py.
         signature = [list(row) for row in _selector_signature(
-            available_samples, ages, dataless, progress)]
+            available_samples, freshness, dataless, progress)]
         if signature == rendered_signature:
             raise PreventUpdate
 
@@ -329,7 +331,8 @@ def register_samples(app, backend_manager):
             if sample == "All Samples":
                 options.append({"label": "All Samples (Aggregated)", "value": sample})
                 continue
-            age = ages.get(sample)
+            last_ts = freshness.get(sample)
+            age = age_seconds_for(last_ts, now)
             # Band, not seconds: the exact age is shown by the per-sample
             # freshness pills elsewhere; here it only has to stay stable.
             parts = [html.Span(display_sample_name(sample), className="text-truncate"),
