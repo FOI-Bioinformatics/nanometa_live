@@ -74,10 +74,9 @@ from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerp
 from nanometa_live.app.utils.on_demand_results import on_demand_results
 
 
-# Cards shown before the "Show N more" overflow collapse takes over. One
-# cap for every card list on this tab: the browser cost is per mounted
-# card, watched or not (audit 2026-08-21: 129 watched cards froze Chrome).
-MAX_VISIBLE_CARDS = 20
+# Cards shown before the "Show N more" overflow collapse takes over; one
+# cap for every card list on this tab, defined by the view model.
+from nanometa_live.viewmodels.organisms import MAX_VISIBLE_CARDS  # noqa: E402
 
 
 def wrap_cards_with_overflow(cards, collapse_id, button_id, noun="organisms",

@@ -151,9 +151,17 @@ def filter_detected_species(kraken_df, watchlist: list, entries_snapshot=None) -
     # and flextaxd databases, where the report's taxid is not the NCBI one.
     # Shared with the detection path so the two cannot drift; the helper
     # returns every entry that resolves to a node, of which this only needs
-    # one -- membership in all_ncbi_taxids is what the mask tests.
+    # one -- membership in all_ncbi_taxids is what the mask tests. A key is
+    # an entry's identity key, which is not its NCBI taxid for a forked
+    # entry (an int) or a snapshot entry (a (taxid, db_taxid) pair), so the
+    # entry's own taxid is taken. Taking the key made a grafted entry
+    # (B. anthracis at db 4005020) invisible here in a background worker.
+    def _ncbi_taxid_of(key):
+        entry = active_entries.get(key)
+        return entry.taxid if entry is not None and entry.taxid else key
+
     db_to_ncbi = {
-        node: keys[0]
+        node: _ncbi_taxid_of(keys[0])
         for node, keys in WatchlistManager._build_db_taxid_index(
             active_entries, mapping_collection
         ).items()

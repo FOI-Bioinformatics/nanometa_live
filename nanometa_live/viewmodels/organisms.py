@@ -1,0 +1,549 @@
+"""Organisms page view model.
+
+What the Organisms page states about one sample, or about all samples
+together: the organism rows the filters choose from, the watched organisms
+with their detection and validation, the banner over them, the depth caveat
+and the page's state. The Dash tab renders from an ``OrganismsView`` and the
+HTTP API serialises the same object, so the two cannot state different
+things about one sample. Every word, count and badge text is decided here.
+
+The rules are the ones ``update_main_results`` (``app/tabs/main_tab.py``)
+applied: per-taxon reads are ``cumul_reads``; sequences analysed are root
+plus unclassified (``get_classification_stats``); a watched organism is
+matched by the helpers in ``main_tab_helpers``, which count subspecies as
+species. Two corrections are made: the watched badge counts the detected
+rows it stands beside (``watched_detected``), and ties in the ranking are
+broken by report order, where the callback's sort left them undefined.
+
+The view filters nothing itself. ``rows`` holds, per offered rank, the 100
+rows with the most reads; ``select_organism_rows`` applies the page's
+filters (rank, minimum abundance, top N) to them, and with ``top`` at most
+``TOP_MAX`` its answer equals the callback's chain over the whole report.
+"""
+import logging
+import os
+from dataclasses import dataclass, replace
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import pandas as pd
+
+from nanometa_live.app.tabs.dashboard_helpers import DEFAULT_LOW_READ_FLOOR
+from nanometa_live.app.tabs.main_tab_helpers import (
+    _entries_from_snapshot,
+    filter_detected_species,
+    get_all_watchlist_with_detection,
+    not_detected_caveat,
+)
+from nanometa_live.app.tabs.verdict_states import unreadable_reports_clause
+from nanometa_live.app.utils.callback_helpers import get_classification_stats
+from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
+from nanometa_live.core.config.threat_levels import threat_level_info
+from nanometa_live.core.taxonomy.ranks import count_organisms_found, rank_plain_label
+from nanometa_live.core.utils.attribution import is_negative_control
+from nanometa_live.core.utils.classification_loaders import (
+    load_kraken_data, unreadable_reports_of,
+)
+from nanometa_live.core.utils.read_support import (
+    READ_SUPPORT_LABELS, READ_SUPPORT_TOOLTIP, read_support_level,
+)
+from nanometa_live.core.utils.validation_loaders import load_blast_validation_data
+from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+
+logger = logging.getLogger(__name__)
+
+#: Ranks the page's rank filter offers, and those it selects by default.
+ORGANISM_RANKS_OFFERED = ("S", "S1", "G", "F")
+DEFAULT_RANKS = ("S", "G")
+DEFAULT_MIN_ABUNDANCE = 0.1
+DEFAULT_TOP = 10
+TOP_MIN, TOP_MAX = 5, 100
+
+#: Cards shown before the "Show N more" overflow takes over. One cap for
+#: every card list on the page: the browser cost is per mounted card,
+#: watched or not (audit 2026-08-21: 129 watched cards froze Chrome).
+MAX_VISIBLE_CARDS = 20
+
+#: Rows kept per offered rank. ``select_organism_rows`` can therefore answer
+#: any ``top`` up to ``TOP_MAX`` exactly.
+ROWS_PER_RANK = TOP_MAX
+
+ALL_SAMPLES = "All Samples"
+
+NO_DATA_TITLE = "No Organism Data"
+NO_RESULTS_MESSAGE = ("Select a sample or start an analysis to view organism "
+                      "results")
+NO_OUTPUT_MESSAGE = "This sample has produced no output."
+NOT_MEASURED_MESSAGE = "No report could be read for this sample yet."
+ERROR_TITLE = "Organism data could not be read"
+NEGATIVE_CONTROL_NOTE = "This sample is declared a negative control."
+
+#: The watched banner's footnote: it counts any reads at species rank, where
+#: the Dashboard banner counts only entries above their alert threshold.
+WATCHED_BANNER_FOOTNOTE = (
+    "Lists every watchlist hit at species rank. The Dashboard banner counts "
+    "only pathogens above their alert threshold.")
+WATCHED_BANNER_NAMES = 5
+
+#: The read-support words of this page. An entry without reads reads "Not
+#: Detected" on its card, as ``OrganismCard`` writes it.
+_READ_SUPPORT_WORDS = {**READ_SUPPORT_LABELS, "none": "Not Detected"}
+_RANK_LABEL_CODES = ORGANISM_RANKS_OFFERED + ("S2", "S3")
+
+# Validation badge words, as BlastValidationBadge and ValidationBadge
+# (app/components/organism_components.py) render them.
+_BADGE_LEVELS = ("validated", "partial", "failed", "no_data")
+_BLAST_LABELS = {"validated": "BLAST Verified", "partial": "Partial Match",
+                 "failed": "Low Match", "no_data": "Not Verified"}
+_MINIMAP2_STATUS = {"confirmed": "validated", "uncertain": "partial",
+                    "rejected": "failed"}
+
+
+@dataclass(frozen=True)
+class OrganismRow:
+    """One report row. ``reads`` is ``cumul_reads``; ``abundance`` is
+    Kraken2's ``%`` (the clade's share of all reads, unclassified included).
+    ``watched`` is set when the taxid is a watched entry's display taxid."""
+    taxid: int
+    name: str
+    rank: str
+    reads: int
+    abundance: float
+    abundance_text: str
+    read_support: str
+    watched: bool
+
+
+@dataclass(frozen=True)
+class ValidationBadge:
+    """One method's validation badge: its level and today's texts.
+
+    For a BLAST-only result ``label`` is the badge word ("BLAST Verified");
+    beside a minimap2 result each method shows its rate as ``label`` ("64%"
+    or "N/A") and ``method`` names it.
+    """
+    method: str
+    level: str
+    label: str
+    detail: str
+
+
+@dataclass(frozen=True)
+class WatchedRow:
+    """One watchlist entry. ``taxid`` is the database taxid the row is shown
+    and looked up by; ``ncbi_taxid`` the entry's own. ``rank_label`` is what
+    the card puts after "Identified at" (always "Species", as the card has
+    always said for a watched entry)."""
+    taxid: int
+    ncbi_taxid: int
+    name: str
+    detected: bool
+    status_label: str
+    reads: int
+    abundance: float
+    abundance_text: str
+    read_support: str
+    rank_label: str
+    threat_level: str
+    threat_label: str
+    threat_meaning: str
+    annotation: str
+    validation: Tuple[ValidationBadge, ...]
+
+
+@dataclass(frozen=True)
+class WatchedBanner:
+    """The banner over the watched organisms: watchlist hits at species rank."""
+    headline: str
+    names: Tuple[str, ...]
+    more: Optional[str]
+    footnote: str
+
+
+@dataclass(frozen=True)
+class OrganismsView:
+    """The Organisms page of one sample, or of all samples together.
+
+    ``state`` is ``ok``, ``no_results`` (no results folder), ``no_output``
+    (the sample produced nothing), ``not_measured`` (it has output and no
+    report could be read yet) or ``error`` (the load raised). In every state
+    but ``ok`` the rows are empty, ``title`` and ``message`` say why, and
+    ``watched_total`` still counts the active watchlist entries.
+    """
+    sample: str
+    state: str
+    title: str
+    message: str
+    total_reads: Optional[int]
+    classification_rate: Optional[float]
+    classification_rate_text: str
+    organisms_found: int
+    rows: Tuple[OrganismRow, ...]
+    watched: Tuple[WatchedRow, ...]
+    watched_detected: int
+    watched_total: int
+    watched_banner: Optional[WatchedBanner]
+    not_detected_caveat: Optional[str]
+    notes: Tuple[str, ...]
+    rank_labels: Dict[str, str]
+    read_support_labels: Dict[str, str]
+    read_support_tooltip: str
+    validation_enabled: bool
+
+
+def select_organism_rows(rows: Sequence[OrganismRow], ranks: Sequence[str],
+                         min_abundance: float, top: int) -> List[OrganismRow]:
+    """The rows the page shows: rank in ``ranks``, ``abundance`` at least
+    ``min_abundance``, most reads first (ties in the given order), the first
+    ``top``. The table and its count use all of them; the organism cards
+    those that are not watched."""
+    wanted = set(ranks)
+    chosen = [r for r in rows
+              if r.rank in wanted and r.abundance >= min_abundance]
+    chosen.sort(key=lambda r: -r.reads)
+    return chosen[:max(0, int(top))]
+
+
+def _sample_label(sample: Optional[str]) -> str:
+    return ALL_SAMPLES if sample is None or sample == ALL_SAMPLES else str(sample)
+
+
+def _abundance_text(value: float) -> str:
+    return f"{value:.1f}%"
+
+
+def _reads_column(frame: pd.DataFrame) -> str:
+    return "cumul_reads" if "cumul_reads" in frame.columns else "reads"
+
+
+def _organism_rows(frame: pd.DataFrame,
+                   watched_taxids: frozenset) -> Tuple[OrganismRow, ...]:
+    """Per offered rank the ``ROWS_PER_RANK`` rows with the most reads, in
+    one list by reads descending; ties keep report order (stable sort)."""
+    col = _reads_column(frame)
+    taxid = pd.to_numeric(frame["taxid"], errors="coerce").fillna(0)
+    cand = frame[(taxid > 1) & frame["rank"].isin(ORGANISM_RANKS_OFFERED)]
+    if cand.empty:
+        return ()
+    cand = cand.sort_values(col, ascending=False, kind="stable")
+    cand = cand.groupby("rank", sort=False).head(ROWS_PER_RANK)
+    out = []
+    for tid, name, rank, reads, pct in zip(
+            cand["taxid"].astype(int).tolist(),
+            cand["name"].astype(str).tolist(),
+            cand["rank"].astype(str).tolist(),
+            cand[col].fillna(0).astype(int).tolist(),
+            cand["%"].fillna(0.0).astype(float).tolist()):
+        out.append(OrganismRow(
+            taxid=tid, name=name.strip(), rank=rank, reads=reads,
+            abundance=pct, abundance_text=_abundance_text(pct),
+            read_support=read_support_level(reads),
+            watched=tid in watched_taxids))
+    return tuple(out)
+
+
+def _number(value: Any) -> float:
+    """A badge figure as a number; a missing figure is 0, as the badge's
+    ``.get(..., 0)`` default makes it."""
+    try:
+        return float(value) if value is not None else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _blast_only_badge(data: Mapping[str, Any]) -> ValidationBadge:
+    status = data.get("status", "no_data")
+    level = status if status in _BADGE_LEVELS else "no_data"
+    if status == "no_data":
+        detail = "BLAST validation not available"
+    else:
+        detail = (f"{_number(data.get('validation_rate', 0)):.0f}% verified "
+                  f"({int(_number(data.get('validated_reads', 0))):,} of "
+                  f"{int(_number(data.get('total_reads', 0))):,} reads)")
+    return ValidationBadge(method="BLAST", level=level,
+                           label=_BLAST_LABELS[level], detail=detail)
+
+
+def _method_badge(method: str, status: Any, rate: Any, validated: Any,
+                  total: Any, avg_mapq: Any = 0) -> ValidationBadge:
+    """One method's badge beside another's (``ValidationBadge`` today)."""
+    level = status if status in _BADGE_LEVELS else "no_data"
+    if status == "no_data":
+        return ValidationBadge(method=method, level=level, label="N/A",
+                               detail=f"{method} validation not available")
+    rate = _number(rate)
+    detail = (f"{rate:.0f}% ({int(_number(validated)):,}/"
+              f"{int(_number(total)):,})")
+    if method == "minimap2" and _number(avg_mapq) > 0:
+        detail += f" MapQ:{_number(avg_mapq):.0f}"
+    return ValidationBadge(method=method, level=level, label=f"{rate:.0f}%",
+                           detail=detail)
+
+
+def _validation_badges(data: Optional[Mapping[str, Any]]
+                      ) -> Tuple[ValidationBadge, ...]:
+    """The badges of one watched organism's validation result.
+
+    None or an empty result gives no badge. A result with minimap2 figures
+    gives a BLAST and a minimap2 badge; otherwise one BLAST badge. The
+    texts are those of ``_render_validation_badges`` in
+    ``organism_components``.
+    """
+    if not data:
+        return ()
+    if data.get("minimap2_validated_reads") is None:
+        return (_blast_only_badge(data),)
+    mm2_status = data.get("minimap2_status", "no_data")
+    mm2_status = _MINIMAP2_STATUS.get(mm2_status, mm2_status)
+    return (
+        _method_badge("BLAST", data.get("status", "no_data"),
+                      data.get("validation_rate", 0),
+                      data.get("validated_reads", 0),
+                      data.get("total_reads", 0)),
+        _method_badge("minimap2", mm2_status,
+                      data.get("minimap2_validation_rate", 0),
+                      data.get("minimap2_validated_reads", 0),
+                      data.get("total_reads", 0),
+                      data.get("minimap2_avg_mapq", 0)),
+    )
+
+
+def _watched_row(entry: Mapping[str, Any],
+                 validation: Optional[Mapping[int, Any]]) -> WatchedRow:
+    detected = bool(entry.get("detected"))
+    reads = int(entry.get("reads") or 0)
+    abundance = float(entry.get("abundance") or 0.0)
+    taxid = int(entry["taxid"])
+    level = str(entry.get("threat_level") or "unknown")
+    info = threat_level_info(level)
+    badges = _validation_badges((validation or {}).get(taxid))
+    return WatchedRow(
+        taxid=taxid, ncbi_taxid=int(entry.get("ncbi_taxid") or taxid),
+        name=str(entry.get("name") or ""), detected=detected,
+        status_label="DETECTED" if detected else "NOT DETECTED",
+        reads=reads, abundance=abundance,
+        abundance_text=_abundance_text(abundance),
+        read_support=read_support_level(reads) if detected else "none",
+        rank_label=rank_plain_label("S"), threat_level=level,
+        threat_label=info["label"], threat_meaning=info["meaning"],
+        annotation=str(entry.get("annotation") or ""), validation=badges)
+
+
+def _watched_banner(detected: Sequence[Mapping[str, Any]]
+                    ) -> Optional[WatchedBanner]:
+    """``create_species_alert_banner``'s words, as data."""
+    if not detected:
+        return None
+    count = len(detected)
+    head = ("1 watched species with reads" if count == 1
+            else f"{count} watched species with reads")
+    names = tuple(str(s["name"]).strip()
+                  for s in detected[:WATCHED_BANNER_NAMES])
+    more = (f"(+{count - WATCHED_BANNER_NAMES} more)"
+            if count > WATCHED_BANNER_NAMES else None)
+    return WatchedBanner(headline=f"{head}: ", names=names, more=more,
+                         footnote=WATCHED_BANNER_FOOTNOTE)
+
+
+def _notes(frame: Optional[pd.DataFrame], sample: str,
+           config: Mapping[str, Any]) -> Tuple[str, ...]:
+    notes = []
+    unreadable = unreadable_reports_of(frame)
+    if unreadable:
+        notes.append(unreadable_reports_clause(len(unreadable)))
+    if sample != ALL_SAMPLES and is_negative_control(sample, dict(config)):
+        notes.append(NEGATIVE_CONTROL_NOTE)
+    return tuple(notes)
+
+
+def _low_read_floor(config: Mapping[str, Any]) -> int:
+    """The verdict's floor: ``min_reads_for_validation``, else its default."""
+    return int(config.get("min_reads_for_validation") or DEFAULT_LOW_READ_FLOOR)
+
+
+def _watched_count(watchlist, entries_snapshot) -> int:
+    """How many watchlist entries the page lists, without a report."""
+    try:
+        return len(get_all_watchlist_with_detection(
+            None, list(watchlist or ()), entries_snapshot=entries_snapshot))
+    except Exception as exc:  # the count must not hide the state's words
+        logger.warning("Organisms: could not count the watchlist: %s", exc)
+        return 0
+
+
+def _base_view(sample: str, state: str, title: str, message: str, *,
+               config: Mapping[str, Any], frame: Optional[pd.DataFrame],
+               watched_total: int) -> OrganismsView:
+    """A view without rows, with the page's words; ``ok`` fills it in."""
+    return OrganismsView(
+        sample=sample, state=state, title=title, message=message,
+        total_reads=None, classification_rate=None,
+        classification_rate_text="", organisms_found=0, rows=(), watched=(),
+        watched_detected=0, watched_total=watched_total,
+        watched_banner=None, not_detected_caveat=None,
+        notes=_notes(frame, sample, config),
+        rank_labels={c: rank_plain_label(c) for c in _RANK_LABEL_CODES},
+        read_support_labels=dict(_READ_SUPPORT_WORDS),
+        read_support_tooltip=READ_SUPPORT_TOOLTIP,
+        validation_enabled=bool(config.get("blast_validation", False)))
+
+
+def _state_view(sample: str, state: str, title: str, message: str, *,
+                config: Mapping[str, Any], watchlist, entries_snapshot,
+                frame: Optional[pd.DataFrame] = None) -> OrganismsView:
+    """A view without rows: every state but ``ok``."""
+    return _base_view(
+        sample, state, title, message, config=config, frame=frame,
+        watched_total=_watched_count(watchlist, entries_snapshot))
+
+
+def _total_reads(frame: pd.DataFrame, sample: str,
+                 aggregate_total_reads: Optional[int]) -> Tuple[int, float]:
+    """Sequences analysed and the classification rate.
+
+    The aggregate takes the caller's total when it has one (Dash passes the
+    Dashboard's status cache, so both tabs show one number).
+    """
+    classified, unclassified, rate = get_classification_stats(frame)
+    total = classified + unclassified
+    if sample == ALL_SAMPLES and aggregate_total_reads is not None:
+        total = int(aggregate_total_reads)
+    return int(total), float(rate)
+
+
+def build_organisms_view(frame: Optional[pd.DataFrame], *, sample: str,
+                         config: Mapping[str, Any],
+                         watchlist: Sequence[Mapping[str, Any]],
+                         entries_snapshot=None, validation=None,
+                         has_output: bool = True,
+                         aggregate_total_reads: Optional[int] = None,
+                         ) -> OrganismsView:
+    """The view of ``frame``, the report the load answered with.
+
+    ``frame`` None means there is no results folder. ``validation`` is
+    ``load_blast_validation_data``'s answer (None when it was not loaded).
+    ``watchlist`` is Dash's legacy store list (empty for the API); the
+    entries come from the loaded watchlist manager, or from
+    ``entries_snapshot`` in a background worker.
+    """
+    config = config or {}
+    label = _sample_label(sample)
+    common = dict(config=config, watchlist=watchlist,
+                  entries_snapshot=entries_snapshot)
+    if frame is None:
+        return _state_view(label, "no_results", NO_DATA_TITLE,
+                           NO_RESULTS_MESSAGE, **common)
+    if not has_output:
+        return _state_view(label, "no_output", NO_DATA_TITLE,
+                           NO_OUTPUT_MESSAGE, frame=frame, **common)
+    if frame.empty:
+        return _state_view(label, "not_measured", NO_DATA_TITLE,
+                           NOT_MEASURED_MESSAGE, frame=frame, **common)
+    return _ok_view(frame, label, validation=validation,
+                    aggregate_total_reads=aggregate_total_reads, **common)
+
+
+def _ok_view(frame: pd.DataFrame, sample: str, *, config: Mapping[str, Any],
+             watchlist, entries_snapshot, validation,
+             aggregate_total_reads: Optional[int]) -> OrganismsView:
+    legacy = list(watchlist or ())
+    entries = get_all_watchlist_with_detection(
+        frame, legacy, entries_snapshot=entries_snapshot)
+    validation_enabled = bool(config.get("blast_validation", False))
+    watched = tuple(_watched_row(e, validation if validation_enabled else None)
+                    for e in entries)
+    detected = sum(1 for w in watched if w.detected)
+    total, rate = _total_reads(frame, sample, aggregate_total_reads)
+    caveat = None
+    if len(watched) > detected:
+        caveat = not_detected_caveat(total, len(watched) - detected,
+                                     _low_read_floor(config))
+    base = _base_view(sample, "ok", "", "", config=config, frame=frame,
+                      watched_total=len(watched))
+    return replace(
+        base, total_reads=total, classification_rate=rate,
+        classification_rate_text=f"{rate:.1f}%",
+        organisms_found=int(count_organisms_found(frame)),
+        rows=_organism_rows(frame, frozenset(w.taxid for w in watched)),
+        watched=watched, watched_detected=detected,
+        watched_banner=_watched_banner(filter_detected_species(
+            frame, legacy, entries_snapshot=entries_snapshot)),
+        not_detected_caveat=caveat)
+
+
+def _validation_watchlist(watchlist: Sequence[Mapping[str, Any]] = (),
+                         entries_snapshot=None) -> List[Dict[str, Any]]:
+    """The entries the validation lookup matches by, with ``db_taxid``.
+
+    The active entries of the loaded watchlist manager, or of
+    ``entries_snapshot`` when the manager is empty (a background worker),
+    then any entry of Dash's legacy store list not among them; each as
+    ``{taxid, name, db_taxid}``, the shape ``main_tab`` passed.
+    """
+    active = get_watchlist_manager().get_active_entries()
+    if not active and entries_snapshot:
+        active = _entries_from_snapshot(entries_snapshot)
+    out = [{"taxid": e.taxid, "name": e.name,
+            "db_taxid": getattr(e, "db_taxid", None)}
+           for e in active.values() if e.taxid is not None and e.name]
+    seen = {e["taxid"] for e in out}
+    for e in watchlist or ():
+        if e.get("taxid") is not None and e.get("name") \
+                and e.get("taxid") not in seen:
+            seen.add(e.get("taxid"))
+            out.append({"taxid": e.get("taxid"), "name": e.get("name"),
+                        "db_taxid": e.get("db_taxid")})
+    return out
+
+
+def _ensure_watchlist_loaded(config: Mapping[str, Any], entries_snapshot) -> None:
+    """Load the manager from ``config`` when it was never loaded, as the
+    verdict and Dash's ``sync_watchlist`` do. Not in a background worker
+    (a snapshot is passed there): its entries are the snapshot's."""
+    if entries_snapshot is not None or not config:
+        return
+    try:
+        manager = get_watchlist_manager()
+        if not manager._loaded:
+            manager.load_config(dict(config))
+    except Exception as exc:
+        logger.warning("Organisms: the watchlist could not be loaded: %s", exc)
+
+
+def gather_organisms(*, config: Mapping[str, Any], sample: Optional[str],
+                     watchlist: Sequence[Mapping[str, Any]] = (),
+                     entries_snapshot=None, has_output: bool = True,
+                     aggregate_total_reads: Optional[int] = None,
+                     ) -> OrganismsView:
+    """Load the report of ``sample`` (None or "All Samples": the aggregate)
+    and its validation results, and build the view. Never raises: a failed
+    load is the ``error`` state with the exception's text.
+
+    ``has_output`` and ``aggregate_total_reads`` come from the caller (the
+    hub's sample list; Dash's status cache). Runs in the caller's thread
+    and adds no cache of its own: the loaders' caches serve a repeat.
+    """
+    config = config or {}
+    label = _sample_label(sample)
+    common = dict(sample=label, config=config, watchlist=watchlist,
+                  entries_snapshot=entries_snapshot)
+    _ensure_watchlist_loaded(config, entries_snapshot)
+    main_dir = resolve_outdir_for_fingerprint(config)
+    if not main_dir or not os.path.isdir(main_dir):
+        return build_organisms_view(None, **common)
+    if not has_output:
+        return build_organisms_view(pd.DataFrame(), has_output=False, **common)
+    try:
+        frame = load_kraken_data(main_dir, label)
+        validation = None
+        entries = _validation_watchlist(watchlist, entries_snapshot)
+        if config.get("blast_validation", False) and entries and not frame.empty:
+            validation = load_blast_validation_data(main_dir, entries, label)
+        return build_organisms_view(
+            frame, validation=validation,
+            aggregate_total_reads=aggregate_total_reads, **common)
+    except Exception as exc:
+        logger.error("Organisms: loading %s failed: %s", label, exc,
+                     exc_info=True)
+        return _state_view(label, "error", ERROR_TITLE, str(exc),
+                           config=config, watchlist=watchlist,
+                           entries_snapshot=entries_snapshot)
