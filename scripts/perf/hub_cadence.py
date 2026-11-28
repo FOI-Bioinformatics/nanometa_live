@@ -17,6 +17,11 @@ two barcodes of the live checks.
 
 It measures wall time on the machine it runs on. The numbers are for
 comparing cadences on that machine, not for a gate.
+
+The "hub tick after a change" column is the cost of every sample being read
+again, not of one sample's report arriving: the change step touches one
+sample and then re-dates every file of the tree (``fx.backdate``), so every
+sample's fingerprint moves on that tick.
 """
 
 from __future__ import annotations
@@ -92,7 +97,12 @@ def measure(n_samples: int, batches: int, taxa: int, base: Path,
         if sample is None:
             break
         fx.touch_sample(root, sample, spec.layout)
-        fx.backdate(root)                        # past the stability window
+        # backdate() re-dates EVERY file of the tree (past the stability
+        # window), so every sample is read again on the next tick: the
+        # "changed" figure is the every-file-moved case, not the cost of one
+        # sample's report arriving (touch_sample alone already restamps that
+        # one file past the window).
+        fx.backdate(root)
         t0 = time.perf_counter()
         hub.tick()
         changed.append((time.perf_counter() - t0) * 1000.0)
