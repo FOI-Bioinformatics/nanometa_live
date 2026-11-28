@@ -1,7 +1,7 @@
 ---
 page: Organisms
 dash_tab: main-tab
-state: complete
+state: in progress
 ---
 
 # Organisms page parity checklist
@@ -36,8 +36,8 @@ ML = `app/layouts/main_layout.py`, OC = `app/components/organism_components.py`.
 | ORG-22 | Show Top, Minimum Abundance and Taxonomic Rank (species, subspecies, genus, family) can be set, with species and genus on by default. | ML _main_advanced_filters | ported with correction | frontend/src/organisms/OrganismFilters.test.tsx > "offers the ranks the API offers, with its labels"; frontend/src/organisms/OrganismFilters.test.tsx > "Reset returns to the API's defaults and clears the parameters" |
 | ORG-23 | Filter changes take effect only on Apply Filters. | MT gate_main_results | ported with correction | frontend/src/organisms/OrganismFilters.test.tsx > "a change writes the URL and redraws without a request"; frontend/src/organisms/OrganismsPage.test.tsx > "applies the filters of the URL to the loaded rows without another request"; tests/e2e/test_v2_organisms.py::test_filter_change_is_local_and_fast |
 | ORG-24 | A detailed table lists name, classification level, DNA sequences and abundance, sortable and paged, with the same rows as the cards and the export. | ML _main_detailed_table | ported | frontend/src/organisms/OrganismTable.test.tsx > "lists the selected rows with name, rank word, reads and abundance text"; frontend/src/organisms/OrganismTable.test.tsx > "sorts by reads and by abundance as numbers"; frontend/src/organisms/OrganismsPage.test.tsx > "lists every selected row in the table, watched ones included, 25 to a page" |
-| ORG-25 | A help card lists how to read support, BLAST validation colours and links to the operator guide. | ML help card | left out: plan 3b | The help card and the operator guide are built in plan 3b. |
-| ORG-26 | The operator guide dialog explains status colours, workflow and tips. | ML _main_operator_guide_modal | left out: plan 3b | The operator guide dialog is built in plan 3b. |
+| ORG-25 | A help card lists how to read support, BLAST validation colours and links to the operator guide. | ML help card | open |  |
+| ORG-26 | The operator guide dialog explains status colours, workflow and tips. | ML _main_operator_guide_modal | open |  |
 | ORG-27 | The on-demand validation dialog lets the operator choose a method, start a validation run and see its progress and result. | ML _main_on_demand_validation_modal, MT run_on_demand_validation | left out: Phase 4 | Starting a validation changes server state and needs the write endpoints of Phase 4. |
 | ORG-28 | A card shows a star (filled when detected), the name, and a DETECTED or NOT DETECTED badge for watched organisms. | OC OrganismCard | ported | frontend/src/organisms/OrganismCard.test.tsx > "a detected watched row shows its status, threat label with its meaning, reads and support word"; frontend/src/organisms/OrganismCard.test.tsx > "shows a filled star for a detected watched row and an empty one for an undetected row" |
 | ORG-29 | A watched card shows a threat-level badge with its meaning on hover, and the entry annotation when there is one. | OC OrganismCard, app/utils/threat_display.py | ported | frontend/src/organisms/OrganismCard.test.tsx > "a detected watched row shows its status, threat label with its meaning, reads and support word"; frontend/src/organisms/OrganismCard.test.tsx > "shows the annotation when the row has one" |
@@ -47,7 +47,7 @@ ML = `app/layouts/main_layout.py`, OC = `app/components/organism_components.py`.
 | ORG-33 | A card states the taxonomic level at which the organism was identified. | OC _rank_to_plain_language | ported with correction | frontend/src/organisms/OrganismCard.test.tsx > "a subspecies row reads Subspecies" |
 | ORG-34 | A card shows the BLAST validation badge (verified, partial, low match, not verified) with percent and read counts when BLAST validation is on. | OC BlastValidationBadge | ported with correction | frontend/src/organisms/OrganismCard.test.tsx > "validation badges show method, label and detail for each level"; frontend/src/components/ValidationBadge.test.tsx > "prints the detail beside the badge as visible text when asked" |
 | ORG-35 | When minimap2 results exist the card shows a badge per method with rate, counts and mapping quality. | OC _render_validation_badges | ported with correction | frontend/src/organisms/OrganismCard.test.tsx > "validation badges show method, label and detail for each level" |
-| ORG-36 | A card has a Details action that opens the pathogen report. | OC OrganismCard | left out: plan 3b | The pathogen report dialog is built in plan 3b. |
+| ORG-36 | A card has a Details action that opens the pathogen report. | OC OrganismCard | open |  |
 | ORG-37 | A card has a Watch / Watching button that adds the organism to the watchlist or toggles it. | MT toggle_watch_species | left out: Phase 4 | It changes the watchlist on the server and needs the write endpoints of Phase 4. |
 | ORG-38 | A non-watched species with enough reads has a Validate button that opens the on-demand dialog. | OC OrganismCard, MT open_validation_modal | left out: Phase 4 | It opens a dialog that can launch a pipeline run, which Phase 4 provides. |
 | ORG-39 | Watched cards have an amber border and background; undetected cards are grey and dimmed. | OC OrganismCard | ported with correction | frontend/src/organisms/OrganismCard.test.tsx > "a detected watched card carries the watched (red) edge and an undetected one does not" |
