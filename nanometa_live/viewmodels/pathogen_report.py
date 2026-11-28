@@ -20,7 +20,7 @@ Program always). Where the current alert panel has a card for the organism
 the samples and the validation are the card's own, so the dialog and the
 card cannot disagree.
 
-Two differences from the Dash dialog are intended:
+Three differences from the Dash dialog are intended:
 
 - The time is the moment the report was generated (``generated_at``). Dash
   labels the same moment "Reported", which reads as a detection time.
@@ -31,6 +31,12 @@ Two differences from the Dash dialog are intended:
   record 4005020 for *B. anthracis* on a flextaxd database. On a node two
   entries share, the report is that of the entry the alert card names;
   Dash opened the first entry with that database taxid.
+- An organism on no watchlist links NCBI Taxonomy only when the loaded
+  database's profile says its taxids are NCBI's. Dash linked every report
+  taxid, so on a GTDB database the button opened an unrelated record. A
+  grafted node of a flextaxd database (an NCBI backbone, so the profile
+  says NCBI) is still linked: nothing the index records tells a grafted
+  node from a backbone one.
 """
 import logging
 import time
@@ -49,6 +55,7 @@ from nanometa_live.app.tabs.dashboard_helpers import (
 from nanometa_live.app.utils import organisms_memo
 from nanometa_live.core.config.threat_levels import threat_level_info
 from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
+from nanometa_live.core.utils import pathogen_database
 from nanometa_live.core.utils.attribution import samples_for_detection
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 from nanometa_live.core.utils.read_support import read_support_level
@@ -185,6 +192,13 @@ def reference_links(ncbi_taxid: Optional[int] = None,
         links.append(ReferenceLink(GTDB_LABEL, gtdb_link))
     links.append(ReferenceLink(SELECT_AGENTS_LABEL, SELECT_AGENTS_URL))
     return tuple(links)
+
+
+def _taxids_are_ncbi() -> bool:
+    """Whether the loaded database's taxids are NCBI's
+    (``DatabaseProfile.taxids_are_ncbi`` of the mapping collection, as the
+    alert path reads it); False when that cannot be established."""
+    return pathogen_database._database_taxids_are_ncbi()
 
 
 # --------------------------------------------------------------------------- #
@@ -429,7 +443,10 @@ def _not_watched_fields(taxid: int, ncbi_taxid: int,
         threat_level=None, threat_label=NOT_WATCHED_BANNER, threat_meaning="",
         taxid_validation_label=None, action=NOT_WATCHED_ACTION,
         action_level="secondary", notes=(NOT_WATCHED_NOTE,),
-        references=reference_links(ncbi_taxid),
+        # A report taxid names an NCBI record only on a database whose
+        # taxids are NCBI's; elsewhere it would open an unrelated organism.
+        references=reference_links(
+            ncbi_taxid if _taxids_are_ncbi() else None),
         lineage_text=None, gtdb_lineage_text=None,
     )
 

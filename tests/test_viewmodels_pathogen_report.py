@@ -151,6 +151,11 @@ def tree(monkeypatch, tmp_path):
         lambda: None)
     monkeypatch.setattr(WatchlistManager, "_save_toggle_state",
                         lambda self: None)
+    # The report's own reading of the database profile: an NCBI database,
+    # as Dash's dialog assumes for every taxid (see the GTDB tests below).
+    monkeypatch.setattr(
+        "nanometa_live.viewmodels.pathogen_report._taxids_are_ncbi",
+        lambda: True)
     _clear()
     manager = get_watchlist_manager()
     manager._entries.clear()
@@ -555,3 +560,68 @@ def test_the_report_is_json_safe(tree):
     for taxid, sample in ((263, None), (1234567, "barcode01")):
         data = asdict(_report(tree, taxid, sample))
         json.dumps(data, allow_nan=False)   # raises on anything not JSON
+
+
+# --------------------------------------------------------------------------- #
+# An NCBI link only where the taxid is an NCBI taxid
+# --------------------------------------------------------------------------- #
+
+NCBI_URL = "https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id={}"
+
+
+def _labels(report):
+    return {link.label: link.url for link in report.references}
+
+
+def test_an_unwatched_organism_on_a_gtdb_database_has_no_ncbi_link(
+        tree, monkeypatch):
+    """On a database whose taxids are not NCBI's, a report taxid names no
+    NCBI record (on the GTDB test database 1234567 is whatever GTDB was
+    numbered there); the button would open an unrelated organism."""
+    from nanometa_live.viewmodels import pathogen_report
+    monkeypatch.setattr(pathogen_report, "_taxids_are_ncbi", lambda: False)
+    for sample in ("barcode01", None):
+        links = _labels(_report(tree, 1234567, sample))
+        assert "NCBI Taxonomy" not in links, sample
+        assert links["Select Agents (FSAP)"]
+
+
+def test_an_unwatched_organism_on_an_ncbi_database_keeps_its_ncbi_link(tree):
+    links = _labels(_report(tree, 1234567, "barcode01"))
+    assert links["NCBI Taxonomy"] == NCBI_URL.format(1234567)
+
+
+def test_a_watched_entry_keeps_its_resolved_links_on_a_gtdb_database(
+        tree, monkeypatch):
+    """A watched entry's NCBI taxid is the entry's own, not a report
+    taxid, so its links stand whatever the database's numbering."""
+    from nanometa_live.viewmodels import pathogen_report
+    monkeypatch.setattr(pathogen_report, "_taxids_are_ncbi", lambda: False)
+    for taxid in (1392, 4005020):
+        assert _labels(_report(tree, taxid)) == {
+            "NCBI Taxonomy": NCBI_URL.format(1392),
+            "GTDB": ENTRIES[1]["gtdb_link"],
+            "Select Agents (FSAP)": "https://www.selectagents.gov/sat/list.htm"}
+    assert _labels(_report(tree, 263))["NCBI Taxonomy"] == NCBI_URL.format(263)
+
+
+@pytest.mark.parametrize("profile,expected", [
+    ({"taxids_are_ncbi": True}, True),
+    ({"taxids_are_ncbi": False}, False),
+    (None, False),
+])
+def test_the_profile_is_read_from_the_loaded_database(monkeypatch, profile,
+                                                      expected):
+    """``_taxids_are_ncbi`` reads ``DatabaseProfile.taxids_are_ncbi`` of the
+    loaded mapping collection; with no collection loaded it cannot be
+    established, which reads as not NCBI."""
+    from types import SimpleNamespace
+    from nanometa_live.core.taxonomy.database_profile import DatabaseProfile
+    from nanometa_live.viewmodels import pathogen_report
+    collection = (None if profile is None else
+                  SimpleNamespace(mappings={},
+                                  profile=DatabaseProfile(**profile)))
+    monkeypatch.setattr(
+        "nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
+        lambda: collection)
+    assert pathogen_report._taxids_are_ncbi() is expected
