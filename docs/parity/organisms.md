@@ -67,7 +67,7 @@ ML = `app/layouts/main_layout.py`, OC = `app/components/organism_components.py`.
 | ORG-53 | Watched organisms are matched from the watchlist snapshot, since a Dash worker process has an empty watchlist singleton. | MT update_main_results, core/watchlist/snapshot.py | not ported: dissolves with Dash (spec, Invariants) | The React page reads the server's watchlist; there is no worker process. |
 | ORG-54 | Per-tick work sits behind a synchronous gate and not behind a background callback input. | MT gate_main_results | not ported: dissolves with Dash (spec, Invariants) | The page refetches on an event; there are no per-tick callbacks. |
 | ORG-55 | The redundancy memo of the background callback lives in a Store. | MT main-results-rendered-fp | not ported: dissolves with Dash (spec, Invariants) | The query cache replaces the memo. |
-| ORG-56 | Cards past the cap and the collapsed list are not mounted. | MT wrap_cards_with_overflow | not ported: dissolves with Dash (spec, Invariants) | The Dash component-budget rule has no counterpart; the React DOM size is bounded by the Phase 3a budget. |
+| ORG-56 | The page holds roughly the visible set: cards past the cap and the not-detected list are rendered only when opened. | MT wrap_cards_with_overflow, _not_detected_card_cols | open | - |
 | ORG-57 | Lazily added pattern-matching buttons do not fire their callbacks spuriously. | MT toggle_watch_species | left out: Phase 4 | It concerns the mutation buttons, which Phase 4 provides. |
 | ORG-58 | A threat level has one definition, with its meaning on hover. | core/config/threat_levels.py | open | - |
 | ORG-59 | A typed minimum abundance of 0 means 0, and values below 0.1 can be entered. | MH resolve_min_abundance | open | - |
