@@ -44,7 +44,10 @@ interface").
 Added 2026-11-28: follow-up work on the local branch `feat/react-latency`
 lowered the hub's active tick floor, cached the per-sample attribution and
 re-measured the latency; it is reported in section "Follow-up, 2026-11-28
-(branch feat/react-latency)". Gate B is still undecided.
+(branch feat/react-latency)". Gate B was still undecided when this
+sentence was written. Added later on 2026-11-28: the project owner decided
+that Gate B passes with conditions; see section "Gate B decision,
+2026-11-28".
 
 ## What was built
 
@@ -1290,10 +1293,42 @@ follow-up.
 
 ### What this does not change
 
-Gate B is still undecided and is the project owner's decision. The Gate B
+Gate B is still undecided and is the project owner's decision. (Decided
+later the same day: see section "Gate B decision, 2026-11-28".) The Gate B
 table's other rows are as they were on 2026-11-27; only the latency row and
 the hub-cost row carry a dated addition. The follow-up was reviewed by
 subagents, as the rest of the phase was, and not by the project owner.
+
+## Gate B decision, 2026-11-28
+
+Decided by the project owner on 2026-11-28, after the follow-up above was
+merged into `feat/react-migration-phase1` (head `9fd7074`): **Gate B passes
+with conditions.** The decision was taken on the Gate B table as it stands
+in this note, including the rows marked "not met" and "not shown".
+
+The conditions are carried to Gate C. Each is an item this note records as
+not shown, not met or not measured:
+
+1. Operator review of the look by an operator from the Barcelona exercise
+   team (the package is prepared and not sent).
+2. The targets re-measured on a field laptop (programme decision 7).
+3. Latency at 96 barcodes, which is computed at about 6.6 s when one
+   barcode's report arrives and is not met; and the figures at 24 and 96
+   barcodes measured in a browser, which has not been done at either scale.
+4. The estimates re-based in person-weeks (this note re-bases them in tasks
+   and review rounds only).
+
+What the decision does not settle: whether the per-tab share of the 1 s hub
+floor is acceptable (section "Follow-up", the open decision; the recipe is
+in "Reverting the floor"), and sending the operator package. Both remain
+with the project owner. The first GitHub run of the new CI jobs, the
+air-gapped rig, Linux, Python 3.11 and 3.12, Firefox and Safari remain owed
+as listed above.
+
+By the specification, from Gate B onward no new interface work is done in
+Dash. Phase 3 (read-only data pages: Organisms, Taxonomy, Quality Control,
+Validation, Reports) is the next phase; its exit is a parity checklist per
+page.
 
 ## Checks of this note
 

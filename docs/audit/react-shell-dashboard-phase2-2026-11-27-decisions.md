@@ -225,3 +225,13 @@ lines keep the ledger's wording.
 - Follow-up C: minor (deferred): the callback-level no-rewrite test uses empty freshness only; interval_tick_is_redundant still classifies triggers by substring (debounce.py:416) while fired_by_interval_only uses the exact id; the on-demand results Store has no Input consumer (State only), so the round-2 defect there was an empty merge base, not a screen.
 - Follow-up C: minor (deferred; found by the implementer's package-wide run of the fence's pattern): three caches outside the fence's watched list are not in both reset paths: dashboard_helpers._unmeasured (in neither), dashboard_helpers._pathogen_check_memo and pathogen_database._dangerous_check_memo (perf reset only); all content-keyed; predate this branch. A same-size in-place rewrite of an on-demand result within one mtime tick is still not seen by the cache key.
 - Follow-up C: minor (deferred): the on-demand cache evicts first-in-first-out, not least recently used (one re-parse after 8 newer directories); if every on-demand result file is malformed, only the first tab toasts the skipped files (predates the fix).
+
+## Gate B decision, 2026-11-28
+
+This entry is the project owner's own decision, not a ruling made on their
+behalf: Gate B passes with conditions. The conditions carried to Gate C are
+the operator review, the field-laptop re-measurement, the latency at 96
+barcodes with a browser measurement at 24 and 96, and the estimates in
+person-weeks. The rulings and deferred findings listed in this note were
+not reviewed one by one as part of that decision; they stand as recorded.
+The full text is in the main note, section "Gate B decision, 2026-11-28".
