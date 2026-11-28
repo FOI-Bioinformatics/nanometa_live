@@ -33,6 +33,16 @@ def test_band_for_age_negative_is_unknown_like_none(age):
     assert _band_for_age(age) == _band_for_age(None)
 
 
+@pytest.mark.parametrize("age", [float("nan"), float("inf"), float("-inf")])
+def test_a_non_finite_age_is_unknown(age):
+    # The browser computes the age from a parsed time, which is NaN for a
+    # time it cannot parse; both languages call that unknown (one rule,
+    # frontend/src/organisms/age.ts). JSON cannot carry these values, so
+    # the shared case file cannot pin them; this test does.
+    assert _format_age_label(age) == "--"
+    assert _band_for_age(age) == _band_for_age(None)
+
+
 @pytest.mark.parametrize("age,color", [
     (0, "success"), (59.9, "success"), (60, "warning"), (299.9, "warning"),
     (300, "danger"), (3600, "danger")])

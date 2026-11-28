@@ -9,6 +9,7 @@ at a glance which barcode last produced data.
 
 from __future__ import annotations
 
+import math
 from typing import Optional, Tuple
 
 import dash_bootstrap_components as dbc
@@ -20,14 +21,22 @@ GREEN_MAX_S = 60.0
 AMBER_MAX_S = 300.0
 
 
+def _age_unknown(age_seconds: Optional[float]) -> bool:
+    """None, a negative age (a file dated in the future) and a non-finite
+    one (NaN, infinity: the browser's age of a time it cannot parse) are
+    unknown."""
+    return (age_seconds is None or not math.isfinite(age_seconds)
+            or age_seconds < 0)
+
+
 def _band_for_age(age_seconds: Optional[float]) -> Tuple[str, str]:
     """
     Return (Bootstrap colour, text utility class) for a given age.
 
-    Unknown (and negative) ages fall through to the muted secondary band so a barcode
-    waiting on its first batch gets a neutral marker rather than green.
+    Unknown (and negative or non-finite) ages fall through to the muted secondary band
+    so a barcode waiting on its first batch gets a neutral marker rather than green.
     """
-    if age_seconds is None or age_seconds < 0:
+    if _age_unknown(age_seconds):
         # A negative age (a file dated in the future) is unknown, as the
         # label "--" and the selector's freshness bucket already say.
         return "secondary", "text-white"
@@ -40,7 +49,7 @@ def _band_for_age(age_seconds: Optional[float]) -> Tuple[str, str]:
 
 def _format_age_label(age_seconds: Optional[float]) -> str:
     """Compact age label: '12s', '3m', '1h+', or '--' when unknown."""
-    if age_seconds is None or age_seconds < 0:
+    if _age_unknown(age_seconds):
         return "--"
     if age_seconds < 60:
         return f"{int(age_seconds)}s"
