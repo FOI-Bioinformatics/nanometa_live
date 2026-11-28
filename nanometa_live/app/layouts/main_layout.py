@@ -332,7 +332,7 @@ def _main_help_card():
                 html.Li([
                     html.Strong("BLAST Validation: "),
                     "When enabled, verifies watched species against reference genomes. ",
-                    validation_legend(capitalised=False)
+                    validation_legend(all_capitalised=False)
                 ])
             ], className="mb-3"),
             dbc.Button(

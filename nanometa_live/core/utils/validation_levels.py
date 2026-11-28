@@ -22,14 +22,17 @@ def validation_level(rate: Optional[float], has_data: bool) -> str:
     """Return ``validated``, ``partial``, ``failed`` or ``no_data``.
 
     ``has_data`` is False when nothing was validated and no result file
-    exists; the rate is then not a measurement. A missing rate counts as 0.
+    exists; the rate is then not a measurement. A rate that is None, not a
+    number (a string included: no caller passes one) or NaN is also
+    ``no_data``: an unknown rate is not a failed validation.
     """
     if not has_data:
         return "no_data"
-    value = 0.0 if rate is None else float(rate)
-    if value >= VALIDATED_RATE:
+    if isinstance(rate, bool) or not isinstance(rate, (int, float)) or rate != rate:
+        return "no_data"
+    if rate >= VALIDATED_RATE:
         return "validated"
-    if value >= PARTIAL_RATE:
+    if rate >= PARTIAL_RATE:
         return "partial"
     return "failed"
 
@@ -38,12 +41,13 @@ def _pct(value: float) -> str:
     return f"{value:g}"
 
 
-def validation_legend(capitalised: bool = True) -> str:
+def validation_legend(all_capitalised: bool = True) -> str:
     """The colour legend shown beside the BLAST badge.
 
-    ``"Green = 80%+ verified, Amber = 50-80%, Red = <50%"`` (capitalised
-    colour names) in the tooltip, lower case in the help line.
+    The tooltip capitalises every colour name ("Green = 80%+ verified,
+    Amber = 50-80%, Red = <50%"); the help line capitalises only the first
+    ("Green = 80%+ verified, amber = 50-80%, red = <50%").
     """
     v, p = _pct(VALIDATED_RATE), _pct(PARTIAL_RATE)
-    names = ("Green", "Amber", "Red") if capitalised else ("green", "amber", "red")
-    return f"{names[0]} = {v}%+ verified, {names[1]} = {p}-{v}%, {names[2]} = <{p}%"
+    amber, red = ("Amber", "Red") if all_capitalised else ("amber", "red")
+    return f"Green = {v}%+ verified, {amber} = {p}-{v}%, {red} = <{p}%"

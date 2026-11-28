@@ -42,10 +42,6 @@ def test_no_data_wins_over_any_rate():
     assert validation_level(None, False) == "no_data"
 
 
-def test_missing_rate_with_data_is_failed():
-    assert validation_level(None, True) == "failed"
-
-
 @pytest.mark.parametrize("rate,level", CASES)
 def test_results_card_follows_the_level(rate, level):
     result = SimpleNamespace(
@@ -83,23 +79,40 @@ def test_on_disk_status_follows_the_level(rate, level, tmp_path):
     loader_utils.clear_all_loader_caches()
 
 
-def test_legend_is_the_previous_sentence():
-    assert validation_levels.validation_legend() == \
-        "Green = 80%+ verified, Amber = 50-80%, Red = <50%"
-    assert validation_levels.validation_legend(capitalised=False) == \
-        "green = 80%+ verified, amber = 50-80%, red = <50%"
+# Literals copied from c547093 (before Task 2): the oracle for the wording.
+OLD_TOOLTIP = ("against reference genomes. "
+               "Green = 80%+ verified, Amber = 50-80%, Red = <50%")
+OLD_HELP_LINE = "Green = 80%+ verified, amber = 50-80%, red = <50%"
+OLD_CARD_LABELS = {"validated": "BLAST Verified", "partial": "Partial Match",
+                   "failed": "Low Match"}
+
+
+def test_tooltip_and_help_line_read_as_at_c547093():
+    text = repr(main_layout.create_main_layout())
+    assert OLD_TOOLTIP in text
+    assert OLD_HELP_LINE in text
+
+
+def test_results_card_labels_read_as_at_c547093():
+    for rate, level in [(90.0, "validated"), (60.0, "partial"), (10.0, "failed")]:
+        result = SimpleNamespace(
+            validation_rate=rate, validated_reads=1, avg_identity=95.0,
+            extracted_reads=1, total_classified_reads=2)
+        assert OLD_CARD_LABELS[level] in repr(render_validation_results_card(result))
 
 
 def test_tooltip_and_help_line_are_built_from_the_constants(monkeypatch):
-    before = repr(main_layout.create_main_layout())
-    assert "Green = 80%+ verified, Amber = 50-80%, Red = <50%" in before
-    assert "green = 80%+ verified, amber = 50-80%, red = <50%" in before
     monkeypatch.setattr(validation_levels, "VALIDATED_RATE", 75.0)
     monkeypatch.setattr(validation_levels, "PARTIAL_RATE", 40.0)
     after = repr(main_layout.create_main_layout())
     assert "Green = 75%+ verified, Amber = 40-75%, Red = <40%" in after
-    assert "green = 75%+ verified, amber = 40-75%, red = <40%" in after
+    assert "Green = 75%+ verified, amber = 40-75%, red = <40%" in after
     assert "80%+" not in after
+
+
+@pytest.mark.parametrize("rate", [None, "abc", "85", float("nan"), object()])
+def test_an_unknown_rate_is_no_data_not_failed(rate):
+    assert validation_level(rate, True) == "no_data"
 
 
 @pytest.mark.parametrize("rate,expected", [(80.0, "success"), (79.99, "info")])
