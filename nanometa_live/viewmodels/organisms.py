@@ -25,7 +25,9 @@ can send.
 """
 import logging
 import math
+import numbers
 import os
+import re
 from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -37,7 +39,6 @@ from nanometa_live.app.tabs.main_tab_helpers import (
     filter_detected_species,
     get_all_watchlist_with_detection,
     not_detected_caveat,
-    resolve_min_abundance,
 )
 from nanometa_live.app.tabs.verdict_states import unreadable_reports_clause
 from nanometa_live.app.utils.callback_helpers import get_classification_stats
@@ -202,6 +203,16 @@ class OrganismsView:
     validation_enabled: bool
 
 
+#: The only characters stripped from the ends of a filter text: space, tab,
+#: line feed, carriage return, form feed, vertical tab. Bare ``str.strip()``
+#: also strips U+001C to U+001F, U+0085, U+00A0 and other Unicode spaces.
+FILTER_STRIP_CHARS = " \t\n\r\f\v"
+
+#: A filter text that is a number, after stripping (ASCII digits only).
+_NUMBER_TEXT = re.compile(
+    r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+
+
 def _normalise_ranks(ranks: Any) -> Tuple[str, ...]:
     if ranks is None:
         items: Tuple[Any, ...] = ()
@@ -212,41 +223,48 @@ def _normalise_ranks(ranks: Any) -> Tuple[str, ...]:
             items = tuple(ranks)
         except TypeError:
             items = ()
-    chosen = {code.strip() for code in items if isinstance(code, str)}
+    chosen = {code.strip(FILTER_STRIP_CHARS) for code in items
+              if isinstance(code, str)}
     return tuple(c for c in ORGANISM_RANKS_OFFERED if c in chosen) \
         or DEFAULT_RANKS
 
 
-def _normalise_min_abundance(value: Any) -> float:
-    if isinstance(value, bool):
-        return DEFAULT_MIN_ABUNDANCE
+def _read_number(value: Any) -> Optional[float]:
+    """The number a filter value reads as, or None when it is unreadable.
+
+    A text is read only when it matches ``_NUMBER_TEXT`` after stripping
+    ``FILTER_STRIP_CHARS``; a number only when it is real, not a bool and
+    finite. A result that is not finite ("1e400") is unreadable.
+    """
     if isinstance(value, str):
-        value = value.strip()
-    try:
-        number = float(value) if value not in (None, "") else None
-    except (TypeError, ValueError):
+        text = value.strip(FILTER_STRIP_CHARS)
+        if not _NUMBER_TEXT.fullmatch(text):
+            return None
+        number = float(text)
+    elif isinstance(value, numbers.Real) and not isinstance(value, bool):
+        number = float(value)
+    else:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _normalise_min_abundance(value: Any) -> float:
+    number = _read_number(value)
+    if number is None:
         return DEFAULT_MIN_ABUNDANCE
-    if number is not None and not math.isfinite(number):
-        return DEFAULT_MIN_ABUNDANCE
-    # Today's rule for the box: empty is the default, a typed 0 stays 0,
-    # a negative value is 0.
-    return min(resolve_min_abundance(number, DEFAULT_MIN_ABUNDANCE), 100.0)
+    # A negative value is 0 (and -0 is 0: ``+ 0.0`` drops the sign).
+    return min(max(number, 0.0), 100.0) + 0.0
 
 
 def _read_integer(value: Any) -> Optional[int]:
-    """An integer, or None when ``value`` does not read as one."""
-    if value is None or isinstance(value, bool):
-        return None
-    if isinstance(value, str):
-        try:
-            value = float(value.strip())
-        except ValueError:
-            return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+    """A whole number, or None when ``value`` is unreadable or has a
+    fraction. An integer is taken as it is (no float rounding)."""
+    if isinstance(value, numbers.Integral) and not isinstance(value, bool):
         return int(value)
-    return None
+    number = _read_number(value)
+    if number is None or not number.is_integer():
+        return None
+    return int(number)
 
 
 def _normalise_top(value: Any) -> int:
@@ -259,24 +277,42 @@ def _normalise_top(value: Any) -> int:
 def normalise_organism_filters(ranks: Any, min_abundance: Any, top: Any
                                ) -> Tuple[Tuple[str, ...], float, int]:
     """The one rule that turns raw filter inputs (a form, a URL) into the
-    values ``select_organism_rows`` takes.
+    values ``select_organism_rows`` takes. The browser implements the same
+    rule (``frontend/src/organisms/filter.ts``); this text defines it.
 
-    ``ranks``: None, one code as a string, or a sequence of codes. A string
-    is one code and is not split ("S,G" is no code). Codes are stripped and
-    matched case-sensitively, as Kraken2 writes them (" S1 " is S1, "s1" is
-    no code); codes not in ``ORGANISM_RANKS_OFFERED`` and duplicates are
-    dropped; none left gives ``DEFAULT_RANKS``. The result is in the order
-    of ``ORGANISM_RANKS_OFFERED``.
+    Stripping: only six ASCII characters are stripped from both ends of a
+    text: space (U+0020), tab (U+0009), line feed (U+000A), carriage return
+    (U+000D), form feed (U+000C) and vertical tab (U+000B). Nothing else
+    (not U+001C to U+001F, U+0085, U+00A0, a byte-order mark or any other
+    Unicode space). The same set is used for numbers and for rank codes.
 
-    ``min_abundance``: None or "" gives ``DEFAULT_MIN_ABUNDANCE``; a typed 0
-    stays 0; a negative value is 0 (``resolve_min_abundance``); a value that
-    does not read as a finite number (text, NaN, infinity, a bool) gives the
-    default; above 100 is 100.
+    Reading a number. A text is a number only if, after stripping, it is
+    exactly: an optional "+" or "-"; then either one or more ASCII digits
+    0-9, optionally followed by "." and zero or more ASCII digits, or "."
+    followed by one or more ASCII digits; then optionally "e" or "E", an
+    optional "+" or "-" and one or more ASCII digits. It is read as the
+    nearest double; a result that is not finite ("1e400") is unreadable.
+    There are no underscores, no digits of other scripts, no "inf", "nan"
+    or "Infinity", no hexadecimal or binary forms and no thousands
+    separators. A value that is already a number is readable when it is a
+    real number, not a bool, and finite. Everything else is unreadable:
+    None, "", any other text, a bool, a list, a dict.
 
-    ``top``: None, "", 0, a bool, or a value that does not read as an
-    integer ("10.5", NaN) gives ``DEFAULT_TOP``; a float without a fraction
-    ("10.0", 10.0, "1e3") reads as that integer; an integer outside
-    ``TOP_MIN``..``TOP_MAX`` is brought to the nearer bound.
+    ``ranks``: None gives ``DEFAULT_RANKS``. A text is one code and is not
+    split ("S,G" is no code); a sequence gives its text elements (others
+    are dropped). Each code is stripped as above and matched
+    case-sensitively, as Kraken2 writes them, against
+    ``ORGANISM_RANKS_OFFERED`` (" S1 " is S1; "s1" is no code); unknown
+    codes and duplicates are dropped; none left gives ``DEFAULT_RANKS``.
+    The result is in the order of ``ORGANISM_RANKS_OFFERED``.
+
+    ``min_abundance``: unreadable gives ``DEFAULT_MIN_ABUNDANCE`` (0.1); a
+    negative number gives 0 (-0 gives 0, never -0); above 100 gives 100;
+    0 stays 0.
+
+    ``top``: unreadable, not a whole number (10.5, "10.5") or 0 gives
+    ``DEFAULT_TOP`` (10); a whole number ("10.0" and "1e3" are whole) is
+    brought to the nearer of ``TOP_MIN`` and ``TOP_MAX`` when outside them.
     """
     return (_normalise_ranks(ranks), _normalise_min_abundance(min_abundance),
             _normalise_top(top))

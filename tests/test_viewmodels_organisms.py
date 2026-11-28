@@ -798,6 +798,76 @@ def test_filter_inputs_have_one_normalisation_rule(field, raw, expected):
     om.select_organism_rows(rows, ranks, min_ab, top)
 
 
+# The grammar's edge inputs (Task 7 review, I1): texts on which Python's
+# float() and str.strip() read more than the stated grammar. (raw text,
+# normalised min, normalised top). Written with escapes so the source shows
+# each character.
+GRAMMAR_NUMBER_CASES = [
+    # Underscores between digits: float() reads them, the grammar does not.
+    ("2_0", 0.1, 10), ("1_00", 0.1, 10), ("2_5", 0.1, 10),
+    ("1_0", 0.1, 10), ("1_0.5", 0.1, 10), ("1e1_0", 0.1, 10),
+    # Digits of other scripts.
+    ("５", 0.1, 10), ("２０", 0.1, 10), ("９", 0.1, 10),
+    ("١٠", 0.1, 10), ("٢٠", 0.1, 10),
+    ("५", 0.1, 10), ("༠", 0.1, 10), ("\U0001d7d3", 0.1, 10),
+    # Characters str.strip() removes and the six-character set does not.
+    ("﻿10", 0.1, 10), ("10﻿", 0.1, 10), ("\x1c10", 0.1, 10),
+    ("10\x1c", 0.1, 10), ("10\x1f", 0.1, 10), (" 10", 0.1, 10),
+    ("\u008510", 0.1, 10), ("　10", 0.1, 10), ("​10", 0.1, 10),
+    # The six stripped characters.
+    ("  10\n", 10.0, 10), ("\t10\t", 10.0, 10), ("\v25\f", 25.0, 25),
+    ("\r30\r", 30.0, 30), (" 20 ", 20.0, 20),
+    # Overflow and underflow.
+    ("1e400", 0.1, 10), ("-1e400", 0.1, 10), ("1e-400", 0.0, 10),
+    # Other notations.
+    ("0x10", 0.1, 10), ("0b11", 0.1, 10), ("1,5", 0.1, 10),
+    ("10 0", 0.1, 10), ("Infinity", 0.1, 10), ("inf", 0.1, 10),
+    ("nan", 0.1, 10), ("1e", 0.1, 10), ("e1", 0.1, 10), (".", 0.1, 10),
+    ("+", 0.1, 10), ("--1", 0.1, 10), ("+-1", 0.1, 10), ("1d", 0.1, 10),
+    # Forms the grammar reads.
+    ("1.", 1.0, 5), (".5", 0.5, 10), ("+.5", 0.5, 10), ("-.5", 0.0, 10),
+    ("5.", 5.0, 5), ("+7", 7.0, 7), ("-0", 0.0, 10), ("1E1", 10.0, 10),
+    ("1e2", 100.0, 100), ("1e+1", 10.0, 10), ("2.5e1", 25.0, 25),
+    ("00020", 20.0, 20), ("20", 20.0, 20),
+]
+
+
+@pytest.mark.parametrize("raw,minimum,top", GRAMMAR_NUMBER_CASES)
+def test_numbers_are_read_by_the_stated_grammar(raw, minimum, top):
+    _, got_min, _ = om.normalise_organism_filters(["S"], raw, 20)
+    _, _, got_top = om.normalise_organism_filters(["S"], 1, raw)
+    assert (got_min, got_top) == (minimum, top)
+    assert type(got_min) is float and type(got_top) is int
+    # "-0" and "-.5" give 0, not -0.0: the case file tells them apart.
+    assert str(got_min) != "-0.0"
+
+
+def test_numbers_that_are_already_numbers():
+    import numpy as np
+    cases = [(np.int64(20), 20.0, 20), (np.float64(2.5), 2.5, 10),
+             (np.float64(30.0), 30.0, 30), (np.bool_(True), 0.1, 10),
+             (-0.0, 0.0, 10), ([], 0.1, 10), (["10"], 0.1, 10),
+             ({}, 0.1, 10), (10 ** 30, 100.0, 100)]
+    for raw, minimum, top in cases:
+        _, got_min, _ = om.normalise_organism_filters(["S"], raw, 20)
+        _, _, got_top = om.normalise_organism_filters(["S"], 1, raw)
+        assert (got_min, got_top) == (minimum, top), raw
+        assert type(got_min) is float and type(got_top) is int
+        assert str(got_min) != "-0.0"
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("S﻿", ("S", "G")), ("﻿S", ("S", "G")),
+    ("\x1cS", ("S", "G")), ("S\x1f", ("S", "G")),
+    (" S", ("S", "G")), ("S\x85", ("S", "G")),
+    (" G", ("G",)), (" S1 ", ("S1",)), ("\tF\n", ("F",)),
+    ("\vS1\f", ("S1",)), (["S", 1, None, "G"], ("S", "G")),
+])
+def test_rank_codes_are_stripped_of_the_six_characters_only(raw, expected):
+    ranks, _, _ = om.normalise_organism_filters(raw, 1, 20)
+    assert ranks == expected
+
+
 def test_inputs_today_never_sent_follow_the_new_rule():
     """Where the rule and today's chain differ on purpose. Today's controls
     cannot send these values: Show Top has min=5 and max=100 and Minimum
