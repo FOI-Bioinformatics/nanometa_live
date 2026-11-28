@@ -86,6 +86,7 @@ from nanometa_live.app.tabs.dashboard_helpers import (
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.previous_run import format_duration
 from nanometa_live.viewmodels.alerts import build_alert_panel
+from nanometa_live.viewmodels.dashboard import QUALITY_LEVEL_LABELS, mean_q_level
 from nanometa_live.viewmodels.run import resolve_run_state
 from nanometa_live.viewmodels.verdict import (
     batch_progress_verdict_clause as _batch_progress_verdict_clause,
@@ -371,19 +372,12 @@ def register_dashboard_callbacks(app: Dash):
                 mean_quality = qc_stats.get("mean_quality", 0) or qc_stats.get("q_score", 0)
 
             if mean_quality and mean_quality > 0:
-                # Q-score thresholds matching QualityScoreBadge logic
-                if mean_quality >= 20:
-                    level = "Excellent"
-                    icon_color = "#28a745"
-                elif mean_quality >= 15:
-                    level = "Good"
-                    icon_color = "#0dcaf0"
-                elif mean_quality >= 10:
-                    level = "Fair"
-                    icon_color = "#ffc107"
-                else:
-                    level = "Poor"
-                    icon_color = "#dc3545"
+                # The levels and words are the view model's (one
+                # definition, shared with QualityScoreBadge).
+                level_key = mean_q_level(mean_quality)
+                level = QUALITY_LEVEL_LABELS[level_key]
+                icon_color = {"excellent": "#28a745", "good": "#0dcaf0",
+                              "fair": "#ffc107", "poor": "#dc3545"}[level_key]
 
                 return [
                     html.I(className="bi bi-shield-check",

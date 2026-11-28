@@ -1681,6 +1681,161 @@ def _format_time_elapsed(start_time: Optional[str],
         return "00:00:00"
 
 
+#: The sample table's Status and Sample Quality words, by key. The grade is
+#: derived from the unclassified share of the sample's reads (below 30 %
+#: Good, below 50 % Fair, else Poor) and is not a read-quality measure.
+SAMPLE_STATUS_LABELS = {
+    "processing": "Processing", "no_reads": "No reads",
+    "complete": "Complete", "needs_review": "Needs Review",
+    "issue": "Issue Detected", "error": "Error",
+}
+SAMPLE_GRADE_LABELS = {
+    "pending": "Pending", "no_reads": "No reads", "good": "Good",
+    "fair": "Fair", "poor": "Poor", "error": "Error",
+}
+
+
+@dataclass(frozen=True)
+class SampleMeasures:
+    """What the sample table measured for one sample, before formatting.
+
+    ``measured`` is true when the Kraken2 load answered with rows; ``reads``
+    and ``organisms`` are 0 otherwise. ``class_rate`` is None when the
+    sample is not measured or its report holds no reads. ``total_bases``,
+    ``mean_q`` and ``n50`` are 0 when no QC figure was found.
+    """
+    measured: bool
+    reads: int
+    organisms: int
+    status: str
+    grade: str
+    class_rate: Optional[float]
+    total_bases: int
+    mean_q: float
+    n50: int
+
+
+def _grade_by_unclassified(rate: float) -> Tuple[str, str]:
+    """(status, grade) of a sample with reads, from its classified share."""
+    unclassified_pct = 100.0 - rate
+    if unclassified_pct < 30:
+        return "complete", "good"
+    if unclassified_pct < 50:
+        return "needs_review", "fair"
+    return "issue", "poor"
+
+
+def _sample_qc_figures(main_dir: str, sample: str) -> Tuple[int, float, int]:
+    """(total bases, mean Q, N50) of one sample: seqkit, else NanoPlot."""
+    total_bases, mean_q, n50 = 0, 0.0, 0
+    # Try seqkit stats FIRST (per-sample data from chopper QC)
+    seqkit_df = load_seqkit_stats(main_dir, sample)
+    if not seqkit_df.empty:
+        # seqkit provides per-sample stats: sum_len, N50, AvgQual
+        total_bases = int(seqkit_df['sum_len'].sum()) if 'sum_len' in seqkit_df.columns else 0
+        # None (unknown) for a sum of batches; rendered as "--".
+        n50 = summarize_seqkit_rows(seqkit_df)["n50"] or 0
+        mean_q = float(seqkit_df['AvgQual'].iloc[0]) if 'AvgQual' in seqkit_df.columns and len(seqkit_df) > 0 else 0.0
+        logger.debug(f"Sample {sample}: Using seqkit stats - bases={total_bases}, n50={n50}, mean_q={mean_q}")
+    else:
+        # Fall back to NanoPlot stats (may be per-sample or aggregated)
+        nanoplot_stats = load_nanoplot_stats(main_dir, sample) if sample else {}
+        if nanoplot_stats and nanoplot_stats.get("number_of_reads", 0) > 0:
+            total_bases = nanoplot_stats.get("total_bases", 0)
+            mean_q = nanoplot_stats.get("mean_read_quality", 0.0)
+            n50 = nanoplot_stats.get("read_length_n50") or 0
+            logger.debug(f"Sample {sample}: Using NanoPlot stats - bases={total_bases}, n50={n50}, mean_q={mean_q}")
+    return total_bases, mean_q, n50
+
+
+def sample_measures(main_dir: str, sample: str) -> SampleMeasures:
+    """The sample table's measures of one sample. Raises when a load does;
+    the caller shows the sample's Error row."""
+    kraken_df = load_kraken_data(main_dir, sample)
+    reads, organisms = 0, 0
+    status, grade = "processing", "pending"
+    class_rate: Optional[float] = None
+    if not kraken_df.empty:
+        # Same definition as the Dashboard tile: root + unclassified
+        # cumulative reads (never kraken_df["reads"].sum()).
+        classified_reads, unclassified_reads, rate = get_classification_stats(kraken_df)
+        reads = classified_reads + unclassified_reads
+        organisms = count_organisms_found(kraken_df)
+        if reads == 0:
+            # A report with no reads (nanometanf's placeholder for a
+            # sample that produced nothing) is not a result: it must
+            # not be graded, least of all as the best grade.
+            status, grade = "no_reads", "no_reads"
+        else:
+            class_rate = rate
+            status, grade = _grade_by_unclassified(rate)
+    total_bases, mean_q, n50 = _sample_qc_figures(main_dir, sample)
+    return SampleMeasures(
+        measured=not kraken_df.empty, reads=reads, organisms=organisms,
+        status=status, grade=grade, class_rate=class_rate,
+        total_bases=total_bases, mean_q=mean_q, n50=n50)
+
+
+def format_sample_bases(total_bases: int) -> str:
+    """The table's Data Size text; "--" when no bases were counted."""
+    if total_bases >= 1_000_000_000:
+        return f"{total_bases / 1_000_000_000:.1f} Gb"
+    if total_bases >= 1_000_000:
+        return f"{total_bases / 1_000_000:.1f} Mb"
+    if total_bases >= 1_000:
+        return f"{total_bases / 1_000:.1f} kb"
+    if total_bases > 0:
+        return f"{total_bases} bp"
+    return "--"
+
+
+def format_sample_n50(n50: int) -> str:
+    """The table's Read Length (N50) text; "--" when unknown."""
+    if n50 >= 1_000:
+        return f"{n50 / 1_000:.1f}k"
+    if n50 > 0:
+        return str(n50)
+    return "--"
+
+
+def format_match_rate(class_rate: Optional[float]) -> str:
+    """The table's Match Rate text. A measured 0.0% is shown as such; "--"
+    means not measured."""
+    return f"{class_rate:.1f}%" if class_rate is not None else "--"
+
+
+def _sample_row(sample: str, m: SampleMeasures) -> Dict[str, Any]:
+    """The row dict the Dash grid shows (all values formatted)."""
+    return {
+        "sample": sample,
+        "status": SAMPLE_STATUS_LABELS[m.status],
+        "quality": SAMPLE_GRADE_LABELS[m.grade],
+        "organisms": m.organisms,
+        "reads": f"{m.reads:,}",
+        "bases": format_sample_bases(m.total_bases),
+        "mean_q": f"{m.mean_q:.1f}" if m.mean_q > 0 else "--",
+        "n50": format_sample_n50(m.n50),
+        "class_rate": format_match_rate(m.class_rate),
+        "pass_rate": "100.0%",
+    }
+
+
+def _error_sample_row(sample: str) -> Dict[str, Any]:
+    """The row of a sample whose measures could not be read."""
+    return {
+        "sample": sample,
+        "status": SAMPLE_STATUS_LABELS["error"],
+        "quality": SAMPLE_GRADE_LABELS["error"],
+        "organisms": 0,
+        "reads": "0",
+        "bases": "--",
+        "mean_q": "--",
+        "n50": "--",
+        "class_rate": "--",
+        "pass_rate": "--",
+    }
+
+
 def _collect_samples_data(main_dir: str, available_samples: List[str]) -> List[Dict[str, Any]]:
     """
     Collect detailed sample data from analysis results.
@@ -1694,120 +1849,13 @@ def _collect_samples_data(main_dir: str, available_samples: List[str]) -> List[D
     """
     # Filter out "All Samples"
     real_samples = [s for s in available_samples if s != "All Samples"]
-
-    if not real_samples:
-        return []
-
     samples_data = []
     for sample in real_samples:
         try:
-            # Load sample-specific Kraken data
-            kraken_df = load_kraken_data(main_dir, sample)
-
-            # Initialize default values
-            reads = 0
-            organisms = 0
-            quality = "Pending"
-            status = "Processing"
-            total_bases = 0
-            mean_q = 0.0
-            n50 = 0
-            class_rate: Optional[float] = None
-            pass_rate = 100.0
-
-            if not kraken_df.empty:
-                # Same definition as the Dashboard tile: root + unclassified
-                # cumulative reads (never kraken_df["reads"].sum()).
-                classified_reads, unclassified_reads, rate = get_classification_stats(kraken_df)
-                reads = classified_reads + unclassified_reads
-                organisms = count_organisms_found(kraken_df)
-
-                if reads == 0:
-                    # A report with no reads (nanometanf's placeholder for a
-                    # sample that produced nothing) is not a result: it must
-                    # not be graded, least of all as the best grade.
-                    quality = "No reads"
-                    status = "No reads"
-                else:
-                    class_rate = rate
-                    unclassified_pct = 100.0 - rate
-                    if unclassified_pct < 30:
-                        quality = "Good"
-                        status = "Complete"
-                    elif unclassified_pct < 50:
-                        quality = "Fair"
-                        status = "Needs Review"
-                    else:
-                        quality = "Poor"
-                        status = "Issue Detected"
-
-            # Try seqkit stats FIRST (per-sample data from chopper QC)
-            seqkit_df = load_seqkit_stats(main_dir, sample)
-            if not seqkit_df.empty:
-                # seqkit provides per-sample stats: sum_len, N50, AvgQual
-                total_bases = int(seqkit_df['sum_len'].sum()) if 'sum_len' in seqkit_df.columns else 0
-                # None (unknown) for a sum of batches; rendered as "--".
-                n50 = summarize_seqkit_rows(seqkit_df)["n50"] or 0
-                mean_q = float(seqkit_df['AvgQual'].iloc[0]) if 'AvgQual' in seqkit_df.columns and len(seqkit_df) > 0 else 0.0
-                logger.debug(f"Sample {sample}: Using seqkit stats - bases={total_bases}, n50={n50}, mean_q={mean_q}")
-            else:
-                # Fall back to NanoPlot stats (may be per-sample or aggregated)
-                nanoplot_stats = load_nanoplot_stats(main_dir, sample) if sample else {}
-                if nanoplot_stats and nanoplot_stats.get("number_of_reads", 0) > 0:
-                    total_bases = nanoplot_stats.get("total_bases", 0)
-                    mean_q = nanoplot_stats.get("mean_read_quality", 0.0)
-                    n50 = nanoplot_stats.get("read_length_n50") or 0
-                    logger.debug(f"Sample {sample}: Using NanoPlot stats - bases={total_bases}, n50={n50}, mean_q={mean_q}")
-
-            # Format bases for display
-            if total_bases >= 1_000_000_000:
-                bases_str = f"{total_bases / 1_000_000_000:.1f} Gb"
-            elif total_bases >= 1_000_000:
-                bases_str = f"{total_bases / 1_000_000:.1f} Mb"
-            elif total_bases >= 1_000:
-                bases_str = f"{total_bases / 1_000:.1f} kb"
-            elif total_bases > 0:
-                bases_str = f"{total_bases} bp"
-            else:
-                bases_str = "--"
-
-            # Format N50 for display
-            if n50 >= 1_000:
-                n50_str = f"{n50 / 1_000:.1f}k"
-            elif n50 > 0:
-                n50_str = str(n50)
-            else:
-                n50_str = "--"
-
-            samples_data.append({
-                "sample": sample,
-                "status": status,
-                "quality": quality,
-                "organisms": organisms,
-                "reads": f"{reads:,}",
-                "bases": bases_str,
-                "mean_q": f"{mean_q:.1f}" if mean_q > 0 else "--",
-                "n50": n50_str,
-                # A measured 0.0% is shown as such; "--" means not measured.
-                "class_rate": f"{class_rate:.1f}%" if class_rate is not None else "--",
-                "pass_rate": f"{pass_rate:.1f}%",
-            })
-
+            samples_data.append(_sample_row(sample, sample_measures(main_dir, sample)))
         except Exception as e:
             logger.error(f"Error processing sample {sample}: {e}")
-            samples_data.append({
-                "sample": sample,
-                "status": "Error",
-                "quality": "Error",
-                "organisms": 0,
-                "reads": "0",
-                "bases": "--",
-                "mean_q": "--",
-                "n50": "--",
-                "class_rate": "--",
-                "pass_rate": "--",
-            })
-
+            samples_data.append(_error_sample_row(sample))
     return samples_data
 
 

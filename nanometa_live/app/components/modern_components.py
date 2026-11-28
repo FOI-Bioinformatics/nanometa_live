@@ -563,18 +563,16 @@ def QualityScoreBadge(
         >>> QualityScoreBadge(q_score=13.5)
         # Returns amber badge with "Q13.5" text
     """
-    if q_score >= 20:
-        color = "success"
-        label = "Excellent"
-    elif q_score >= 15:
-        color = "info"
-        label = "Good"
-    elif q_score >= 10:
-        color = "warning"
-        label = "Fair"
-    else:
-        color = "danger"
-        label = "Poor"
+    # The levels and words are the view model's (one definition, shared
+    # with the Dashboard's Sample Quality card). Imported here, not at the
+    # top: the view model imports the dashboard helpers, which import this
+    # module.
+    from nanometa_live.viewmodels.dashboard import (
+        QUALITY_LEVEL_LABELS, mean_q_level)
+    level = mean_q_level(q_score)
+    color = {"excellent": "success", "good": "info", "fair": "warning",
+             "poor": "danger"}[level]
+    label = QUALITY_LEVEL_LABELS[level]
 
     badge_props = {
         "children": f"Q{q_score:.1f} - {label}",
