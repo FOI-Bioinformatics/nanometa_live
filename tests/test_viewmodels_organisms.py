@@ -135,27 +135,70 @@ def _oracle_frames(tmp_path):
     return frames
 
 
-def test_select_rows_equals_the_frame_chain(tmp_path):
+# The filter values today's controls can send: the rank checklist (any
+# subset of its four codes, cleared included), the Show Top box (5 to 100;
+# the browser sends None for an empty or refused value) and the Minimum
+# Abundance box (0 to 100, step "any"; None when empty or refused).
+RAW_TOPS = (None, "", 5, 10, 100)
+RAW_MINS = (None, "", 0, 0.01, 0.1, 1, 5)
+
+
+def _todays_inputs(tax_ranks, min_abundance, top_count):
+    """``main_tab.py:368-370`` as of 74f8c9f: today's fallbacks."""
+    from nanometa_live.app.tabs.main_tab_helpers import resolve_min_abundance
+    top_count = top_count or 10
+    min_abundance = resolve_min_abundance(min_abundance)
+    tax_ranks = tax_ranks or ["S", "G"]
+    return tax_ranks, min_abundance, top_count
+
+
+def _check_oracle(frames):
     ranks_offered = om.ORGANISM_RANKS_OFFERED
     subsets = [list(c) for n in range(len(ranks_offered) + 1)
                for c in itertools.combinations(ranks_offered, n)]
     checked = 0
-    for label, frame in _oracle_frames(tmp_path):
+    for label, frame in frames:
         assert not frame.empty, label
         rows = _view(frame, sample="All Samples").rows
         reads_of = dict(zip(frame['taxid'].astype(int),
                             frame['cumul_reads'].astype(int)))
-        for ranks, min_ab, top in itertools.product(
-                subsets, (0, 0.01, 0.1, 1, 5), (5, 10, 100)):
+        for raw in itertools.product(subsets, RAW_MINS, RAW_TOPS):
+            ranks, min_ab, top = om.normalise_organism_filters(*raw)
             mine = [r.taxid for r in
                     om.select_organism_rows(rows, ranks, min_ab, top)]
-            case = (label, ranks, min_ab, top)
-            assert mine == _todays_chain(frame, ranks, min_ab, top,
-                                         kind="stable"), case
-            _assert_equal_up_to_ties(
-                _todays_chain(frame, ranks, min_ab, top), mine, reads_of)
+            today = _todays_inputs(*raw)
+            case = (label, raw)
+            assert mine == _todays_chain(frame, *today, kind="stable"), case
+            _assert_equal_up_to_ties(_todays_chain(frame, *today), mine,
+                                     reads_of)
             checked += 1
-    assert checked == 8 * 16 * 5 * 3
+    return checked
+
+
+def test_select_rows_equals_the_frame_chain(tmp_path):
+    checked = _check_oracle(_oracle_frames(tmp_path))
+    assert checked == 8 * 16 * len(RAW_MINS) * len(RAW_TOPS)
+
+
+def test_select_rows_equals_the_chain_when_percent_is_not_monotone(tmp_path):
+    """No loader path gives such a frame (Kraken2, the aggregate and the
+    canonical JSON all derive ``%`` from the clade count), but the rows the
+    view keeps must not depend on it: a row with few reads and a high ``%``
+    can be the first row past a minimum abundance."""
+    from tests.organism_trees import write_results_tree as tree
+    from nanometa_live.core.utils.classification_loaders import load_kraken_data
+
+    frames = []
+    for noise, (n_s, n_g, n_f) in itertools.product(
+            (0.3, 0.9), ((500, 80, 30), (3100, 400, 150))):
+        results = tree(tmp_path / f"noisy{noise}_{n_s}", ["barcode01"],
+                       n_s, n_g, n_f, seed=3, subspecies=n_s // 10,
+                       percent_noise=noise)
+        frame = load_kraken_data(str(results), "barcode01")
+        pct = frame.sort_values("cumul_reads", kind="stable")["%"]
+        assert not pct.is_monotonic_increasing    # the frame is as intended
+        frames.append((f"noise {noise} {n_s}", frame))
+    assert _check_oracle(frames) == 4 * 16 * len(RAW_MINS) * len(RAW_TOPS)
 
 
 def test_rows_are_capped_per_rank():
@@ -666,3 +709,138 @@ def test_a_forked_entry_under_another_report_name_reaches_the_banner(
     from nanometa_live.app.tabs.main_tab_helpers import filter_detected_species
     (hit,) = filter_detected_species(frame, [])
     assert (hit["taxid"], hit["ncbi_taxid"]) == (4000558, 562)
+
+
+# --------------------------------------------------------------------------- #
+# One normalisation rule for the filter inputs
+# --------------------------------------------------------------------------- #
+
+NAN, INF = float("nan"), float("inf")
+ALL_RANKS = ("S", "S1", "G", "F")
+
+# (field, raw value, normalised value). A string is one code, never a list:
+# "S,G" is not split. Codes are stripped and matched case-sensitively, as
+# Kraken2 writes them, so " S1 " is S1 and "s1" is no code.
+NORMALISATION_CASES = [
+    ("ranks", None, ("S", "G")),
+    ("ranks", [], ("S", "G")),
+    ("ranks", (), ("S", "G")),
+    ("ranks", "", ("S", "G")),
+    ("ranks", "S", ("S",)),
+    ("ranks", "S1", ("S1",)),
+    ("ranks", "S,G", ("S", "G")),
+    ("ranks", "S,F", ("S", "G")),
+    ("ranks", ["G", "S"], ("S", "G")),
+    ("ranks", ["S", "S", "G"], ("S", "G")),
+    ("ranks", [" S1 ", "F"], ("S1", "F")),
+    ("ranks", [" s1 "], ("S", "G")),
+    ("ranks", ["s", "G"], ("G",)),
+    ("ranks", ["X", "Q"], ("S", "G")),
+    ("ranks", ["F", "X"], ("F",)),
+    ("ranks", [None, 5, "G"], ("G",)),
+    ("ranks", ("S2", "S3"), ("S", "G")),
+    ("ranks", ["F", "G", "S1", "S"], ALL_RANKS),
+    ("min", None, 0.1),
+    ("min", "", 0.1),
+    ("min", "  ", 0.1),
+    ("min", 0, 0.0),
+    ("min", "0", 0.0),
+    ("min", 0.05, 0.05),
+    ("min", "0.05", 0.05),
+    ("min", " 2.5 ", 2.5),
+    ("min", -1, 0.0),
+    ("min", "-3", 0.0),
+    ("min", "abc", 0.1),
+    ("min", NAN, 0.1),
+    ("min", "nan", 0.1),
+    ("min", INF, 0.1),
+    ("min", "-inf", 0.1),
+    ("min", 100, 100.0),
+    ("min", 150, 100.0),
+    ("min", "1e3", 100.0),
+    ("min", True, 0.1),
+    ("top", None, 10),
+    ("top", "", 10),
+    ("top", 0, 10),
+    ("top", "0", 10),
+    ("top", 4, 5),
+    ("top", 5, 5),
+    ("top", "25", 25),
+    ("top", " 25 ", 25),
+    ("top", 100, 100),
+    ("top", 100000, 100),
+    ("top", -3, 5),
+    ("top", 10.0, 10),
+    ("top", "10.0", 10),
+    ("top", "1e3", 100),
+    ("top", 10.5, 10),
+    ("top", "10.5", 10),
+    ("top", True, 10),
+    ("top", False, 10),
+    ("top", "abc", 10),
+    ("top", NAN, 10),
+    ("top", INF, 10),
+]
+
+
+@pytest.mark.parametrize("field,raw,expected", NORMALISATION_CASES)
+def test_filter_inputs_have_one_normalisation_rule(field, raw, expected):
+    args = {"ranks": ["S"], "min": 1, "top": 20}
+    args[field] = raw
+    ranks, min_ab, top = om.normalise_organism_filters(
+        args["ranks"], args["min"], args["top"])
+    got = {"ranks": ranks, "min": min_ab, "top": top}[field]
+    assert got == expected and type(got) is type(expected)
+    assert isinstance(ranks, tuple) and type(min_ab) is float \
+        and type(top) is int
+    # Every normalised value is one the strict selection accepts.
+    rows = _view(report_frame(report_rows(50, 8, 4))).rows
+    om.select_organism_rows(rows, ranks, min_ab, top)
+
+
+def test_inputs_today_never_sent_follow_the_new_rule():
+    """Where the rule and today's chain differ on purpose. Today's controls
+    cannot send these values: Show Top has min=5 and max=100 and Minimum
+    Abundance max=100, and the browser sends None for a value outside them
+    (then 10 and 0.1); the API takes them from a URL."""
+    frame = _frame([
+        (0.0, 0, 0, "U", 0, "unclassified"),
+        (100.0, 300, 0, "R", 1, "root"),
+        (100.0, 300, 0, "F", 10, "  Family"),
+        (100.0, 300, 0, "G", 11, "    Genus"),
+        (100.0, 300, 300, "S", 12, "      Genus species"),
+    ])
+    big = report_frame(report_rows(3100, 400, 150, seed=2))
+    rows, big_rows = _view(frame).rows, _view(big).rows
+
+    def mine(rows, *raw):
+        return om.select_organism_rows(rows, *om.normalise_organism_filters(*raw))
+
+    # top 4: five rows, where today's chain would give four.
+    assert len(mine(big_rows, ["S"], 0, 4)) == 5
+    assert len(_todays_chain(big, ["S"], 0, 4)) == 4
+    # top 1000: the 100 kept per rank, where the chain would give 1000.
+    assert len(mine(big_rows, ["S"], 0, 1000)) == 100
+    assert len(_todays_chain(big, ["S"], 0, 1000)) == 1000
+    # A minimum above 100 reads as 100: rows at 100% are shown, none today.
+    assert [r.taxid for r in mine(rows, ["S", "G"], 150, 10)] == [11, 12]
+    assert _todays_chain(frame, ["S", "G"], 150, 10) == []
+
+
+def test_a_worker_without_a_snapshot_does_not_load_the_watchlist(
+        monkeypatch, tmp_path):
+    """In a background worker the snapshot Store can still be None (it is
+    None until the app process hydrates it); today's callback then used
+    Dash's legacy list and never loaded the manager there."""
+    results = write_results_tree(tmp_path, ["barcode01"], 20, 4, 2)
+    calls = []
+    manager = wm_module._watchlist_manager
+    manager._loaded = False
+    monkeypatch.setattr(manager, "load_config", lambda c: calls.append(c))
+    config = {"main_dir": str(results)}
+    monkeypatch.setattr(om, "_in_worker_process", lambda: True)
+    om.gather_organisms(config=config, sample="barcode01")
+    assert calls == []
+    monkeypatch.setattr(om, "_in_worker_process", lambda: False)
+    om.gather_organisms(config=config, sample="barcode01")
+    assert len(calls) == 1

@@ -125,24 +125,33 @@ def _fill_cumul(node: _Node) -> int:
     return node.cumul
 
 
-def _walk(node: _Node, depth: int, parent: int, total: int, out: list) -> None:
+def _walk(node: _Node, depth: int, parent: int, total: int, out: list,
+          noise=None) -> None:
     pct = round(100.0 * node.cumul / total, 2) if total else 0.0
+    if noise is not None:
+        pct = min(100.0, round(pct * noise(), 2))
     out.append(ReportRow(pct, node.cumul, node.direct, node.rank, node.taxid,
                          node.name, depth, parent))
     # Kraken2 lists children by clade reads; ties keep their creation order.
     for child in sorted(node.children, key=lambda c: -c.cumul):
-        _walk(child, depth + 1, node.taxid, total, out)
+        _walk(child, depth + 1, node.taxid, total, out, noise)
 
 
 def report_rows(n_species: int, n_genera: int, n_families: int, *,
                 seed: int = 0, subspecies: int = 0,
                 watched: Sequence[WatchedTaxon] = (),
-                unclassified: Optional[int] = None) -> List[ReportRow]:
+                unclassified: Optional[int] = None,
+                percent_noise: float = 0.0) -> List[ReportRow]:
     """The rows of one generated report, in report order.
 
     ``subspecies`` gives that many of the first species two ``S1`` children
     (when the species has at least 3 reads). ``unclassified`` defaults to a
-    tenth of the classified reads plus one.
+    tenth of the classified reads plus one. ``percent_noise`` above 0
+    multiplies each row's ``%`` by a factor drawn from 1 - noise to
+    1 + noise (capped at 100), so ``%`` is no longer monotone in
+    ``cumul_reads``: no loader path produces such a frame (Kraken2, the
+    loader's aggregate and the canonical JSON all derive ``%`` from the clade
+    count), but a hand-edited report could. The reads are unchanged.
     """
     rng = random.Random(seed)
     families = _build_genera(rng, n_species, max(1, n_genera),
@@ -155,7 +164,12 @@ def report_rows(n_species: int, n_genera: int, n_families: int, *,
     pct_u = round(100.0 * unclassified / total, 2) if total else 0.0
     out = [ReportRow(pct_u, unclassified, unclassified, "U", 0,
                      "unclassified", 0, 0)]
-    _walk(root, 0, 0, total, out)
+    noise = None
+    if percent_noise > 0:
+        noise_rng = random.Random(seed + 1_000_003)
+        noise = lambda: noise_rng.uniform(1 - percent_noise,  # noqa: E731
+                                          1 + percent_noise)
+    _walk(root, 0, 0, total, out, noise)
     return out
 
 
@@ -199,7 +213,8 @@ def write_results_tree(root: os.PathLike, samples: Sequence[str],
                        n_species: int, n_genera: int, n_families: int, *,
                        seed: int = 0, subspecies: int = 0,
                        watched: Sequence[WatchedTaxon] = (),
-                       settled: bool = True) -> Path:
+                       settled: bool = True,
+                       percent_noise: float = 0.0) -> Path:
     """Write ``<root>/results/kraken2/<sample>.kraken2.report.txt`` per sample.
 
     Each sample gets its own seed (``seed`` plus its index). With
@@ -212,7 +227,8 @@ def write_results_tree(root: os.PathLike, samples: Sequence[str],
     for i, sample in enumerate(samples):
         (kraken / f"{sample}.kraken2.report.txt").write_text(kraken_report(
             n_species, n_genera, n_families, seed=seed + i,
-            subspecies=subspecies, watched=watched))
+            subspecies=subspecies, watched=watched,
+            percent_noise=percent_noise))
     if settled:
         backdate(results)
     return results

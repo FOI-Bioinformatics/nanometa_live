@@ -16,11 +16,15 @@ rows it stands beside (``watched_detected``), and ties in the ranking are
 broken by report order, where the callback's sort left them undefined.
 
 The view filters nothing itself. ``rows`` holds, per offered rank, the 100
-rows with the most reads; ``select_organism_rows`` applies the page's
-filters (rank, minimum abundance, top N) to them, and with ``top`` at most
-``TOP_MAX`` its answer equals the callback's chain over the whole report.
+rows with the most reads (more only in a report whose ``%`` does not fall
+with the reads, see ``_kept_positions``). ``normalise_organism_filters``
+turns raw filter inputs into values, with today's fallbacks;
+``select_organism_rows`` applies them, and its answer equals the
+callback's chain over the whole report for every input today's controls
+can send.
 """
 import logging
+import math
 import os
 from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -33,6 +37,7 @@ from nanometa_live.app.tabs.main_tab_helpers import (
     filter_detected_species,
     get_all_watchlist_with_detection,
     not_detected_caveat,
+    resolve_min_abundance,
 )
 from nanometa_live.app.tabs.verdict_states import unreadable_reports_clause
 from nanometa_live.app.utils.callback_helpers import get_classification_stats
@@ -43,6 +48,7 @@ from nanometa_live.core.utils.attribution import is_negative_control
 from nanometa_live.core.utils.classification_loaders import (
     load_kraken_data, unreadable_reports_of,
 )
+from nanometa_live.core.utils.loader_utils import _in_worker_process
 from nanometa_live.core.utils.read_support import (
     READ_SUPPORT_LABELS, READ_SUPPORT_TOOLTIP, read_support_level,
 )
@@ -63,8 +69,8 @@ TOP_MIN, TOP_MAX = 5, 100
 #: watched or not (audit 2026-08-21: 129 watched cards froze Chrome).
 MAX_VISIBLE_CARDS = 20
 
-#: Rows kept per offered rank. ``select_organism_rows`` can therefore answer
-#: any ``top`` up to ``TOP_MAX`` exactly.
+#: Rows kept per offered rank (at least). ``select_organism_rows`` can
+#: therefore answer any ``top`` up to ``TOP_MAX`` exactly.
 ROWS_PER_RANK = TOP_MAX
 
 ALL_SAMPLES = "All Samples"
@@ -190,17 +196,101 @@ class OrganismsView:
     validation_enabled: bool
 
 
+def _normalise_ranks(ranks: Any) -> Tuple[str, ...]:
+    if ranks is None:
+        items: Tuple[Any, ...] = ()
+    elif isinstance(ranks, str):
+        items = (ranks,)
+    else:
+        try:
+            items = tuple(ranks)
+        except TypeError:
+            items = ()
+    chosen = {code.strip() for code in items if isinstance(code, str)}
+    return tuple(c for c in ORGANISM_RANKS_OFFERED if c in chosen) \
+        or DEFAULT_RANKS
+
+
+def _normalise_min_abundance(value: Any) -> float:
+    if isinstance(value, bool):
+        return DEFAULT_MIN_ABUNDANCE
+    if isinstance(value, str):
+        value = value.strip()
+    try:
+        number = float(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return DEFAULT_MIN_ABUNDANCE
+    if number is not None and not math.isfinite(number):
+        return DEFAULT_MIN_ABUNDANCE
+    # Today's rule for the box: empty is the default, a typed 0 stays 0,
+    # a negative value is 0.
+    return min(resolve_min_abundance(number, DEFAULT_MIN_ABUNDANCE), 100.0)
+
+
+def _read_integer(value: Any) -> Optional[int]:
+    """An integer, or None when ``value`` does not read as one."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        try:
+            value = float(value.strip())
+        except ValueError:
+            return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        return int(value)
+    return None
+
+
+def _normalise_top(value: Any) -> int:
+    number = _read_integer(value)
+    if not number:
+        return DEFAULT_TOP
+    return min(max(number, TOP_MIN), TOP_MAX)
+
+
+def normalise_organism_filters(ranks: Any, min_abundance: Any, top: Any
+                               ) -> Tuple[Tuple[str, ...], float, int]:
+    """The one rule that turns raw filter inputs (a form, a URL) into the
+    values ``select_organism_rows`` takes.
+
+    ``ranks``: None, one code as a string, or a sequence of codes. A string
+    is one code and is not split ("S,G" is no code). Codes are stripped and
+    matched case-sensitively, as Kraken2 writes them (" S1 " is S1, "s1" is
+    no code); codes not in ``ORGANISM_RANKS_OFFERED`` and duplicates are
+    dropped; none left gives ``DEFAULT_RANKS``. The result is in the order
+    of ``ORGANISM_RANKS_OFFERED``.
+
+    ``min_abundance``: None or "" gives ``DEFAULT_MIN_ABUNDANCE``; a typed 0
+    stays 0; a negative value is 0 (``resolve_min_abundance``); a value that
+    does not read as a finite number (text, NaN, infinity, a bool) gives the
+    default; above 100 is 100.
+
+    ``top``: None, "", 0, a bool, or a value that does not read as an
+    integer ("10.5", NaN) gives ``DEFAULT_TOP``; a float without a fraction
+    ("10.0", 10.0, "1e3") reads as that integer; an integer outside
+    ``TOP_MIN``..``TOP_MAX`` is brought to the nearer bound.
+    """
+    return (_normalise_ranks(ranks), _normalise_min_abundance(min_abundance),
+            _normalise_top(top))
+
+
 def select_organism_rows(rows: Sequence[OrganismRow], ranks: Sequence[str],
                          min_abundance: float, top: int) -> List[OrganismRow]:
     """The rows the page shows: rank in ``ranks``, ``abundance`` at least
     ``min_abundance``, most reads first (ties in the given order), the first
     ``top``. The table and its count use all of them; the organism cards
-    those that are not watched."""
+    those that are not watched.
+
+    Strict: it takes values ``normalise_organism_filters`` has produced and
+    applies no fallback of its own (no ranks select nothing).
+    """
     wanted = set(ranks)
     chosen = [r for r in rows
               if r.rank in wanted and r.abundance >= min_abundance]
     chosen.sort(key=lambda r: -r.reads)
-    return chosen[:max(0, int(top))]
+    return chosen[:top]
 
 
 def _sample_label(sample: Optional[str]) -> str:
@@ -215,17 +305,54 @@ def _reads_column(frame: pd.DataFrame) -> str:
     return "cumul_reads" if "cumul_reads" in frame.columns else "reads"
 
 
+def _kept_positions(pcts: List[float]) -> List[int]:
+    """Which rows of one rank, given in reads order, a filter can show.
+
+    A row can be among the first ``ROWS_PER_RANK`` rows of some selection
+    only when fewer than ``ROWS_PER_RANK`` rows before it have at least its
+    ``%``: those rows pass every minimum abundance it passes and precede it.
+    Every other row is never shown. Where ``%`` falls with the reads, as in
+    every report the loaders give, these are the first ``ROWS_PER_RANK``;
+    otherwise more rows are kept, counted with a Fenwick tree.
+    """
+    if all(a >= b for a, b in zip(pcts, pcts[1:])):
+        return list(range(min(len(pcts), ROWS_PER_RANK)))
+    order = {v: i + 1 for i, v in enumerate(sorted(set(pcts), reverse=True))}
+    tree = [0] * (len(order) + 1)
+    kept = []
+    for pos, pct in enumerate(pcts):
+        k = i = order[pct]
+        at_least = 0
+        while i > 0:
+            at_least += tree[i]
+            i -= i & -i
+        if at_least < ROWS_PER_RANK:
+            kept.append(pos)
+        while k < len(tree):
+            tree[k] += 1
+            k += k & -k
+    return kept
+
+
 def _organism_rows(frame: pd.DataFrame,
                    watched_taxids: frozenset) -> Tuple[OrganismRow, ...]:
-    """Per offered rank the ``ROWS_PER_RANK`` rows with the most reads, in
-    one list by reads descending; ties keep report order (stable sort)."""
+    """The rows any filter can show, in one list by reads descending; ties
+    keep report order (stable sort). Per offered rank these are the
+    ``ROWS_PER_RANK`` rows with the most reads (``_kept_positions``)."""
     col = _reads_column(frame)
     taxid = pd.to_numeric(frame["taxid"], errors="coerce").fillna(0)
     cand = frame[(taxid > 1) & frame["rank"].isin(ORGANISM_RANKS_OFFERED)]
     if cand.empty:
         return ()
     cand = cand.sort_values(col, ascending=False, kind="stable")
-    cand = cand.groupby("rank", sort=False).head(ROWS_PER_RANK)
+    ranks = cand["rank"].astype(str).tolist()
+    pcts = cand["%"].fillna(0.0).astype(float).tolist()
+    by_rank: Dict[str, List[int]] = {}
+    for pos, rank in enumerate(ranks):
+        by_rank.setdefault(rank, []).append(pos)
+    keep = sorted(positions[i] for positions in by_rank.values()
+                  for i in _kept_positions([pcts[p] for p in positions]))
+    cand = cand.iloc[keep]
     out = []
     for tid, name, rank, reads, pct in zip(
             cand["taxid"].astype(int).tolist(),
@@ -497,9 +624,14 @@ def _validation_watchlist(watchlist: Sequence[Mapping[str, Any]] = (),
 
 def _ensure_watchlist_loaded(config: Mapping[str, Any], entries_snapshot) -> None:
     """Load the manager from ``config`` when it was never loaded, as the
-    verdict and Dash's ``sync_watchlist`` do. Not in a background worker
-    (a snapshot is passed there): its entries are the snapshot's."""
-    if entries_snapshot is not None or not config:
+    verdict and Dash's ``sync_watchlist`` do in the app process.
+
+    Never in a background worker: there the entries are the snapshot's, and
+    the snapshot Store is None until the app process has hydrated it, when
+    the callback used only Dash's legacy list (it never loaded the manager
+    in a worker, and a load there would read the watchlist files in every
+    spawned process)."""
+    if entries_snapshot is not None or not config or _in_worker_process():
         return
     try:
         manager = get_watchlist_manager()
