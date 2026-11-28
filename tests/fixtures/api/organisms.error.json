@@ -30,7 +30,8 @@
       }
     ],
     "top_max": 100,
-    "top_min": 5
+    "top_min": 5,
+    "validation_legend": "Green = 80%+ verified, Amber = 50-80%, Red = <50%"
   },
   "results_dir": "/results/demo",
   "view": {

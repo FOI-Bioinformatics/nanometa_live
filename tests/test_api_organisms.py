@@ -158,6 +158,18 @@ def test_response_carries_epoch_and_results_dir_of_the_snapshot(tree_client):
     assert body["results_dir"] == snap.results_dir
 
 
+def _tooltip_texts(component) -> list:
+    """The text of every dbc.Tooltip below ``component``."""
+    found = []
+    if type(component).__name__ == "Tooltip":
+        found.append(component.children)
+    children = getattr(component, "children", None)
+    for child in children if isinstance(children, (list, tuple)) else [children]:
+        if hasattr(child, "children"):
+            found.extend(_tooltip_texts(child))
+    return found
+
+
 def test_filters_block_states_the_python_defaults_and_limits(tree_client):
     from nanometa_live.viewmodels import organisms as vm
     f = tree_client[0].get("/api/v1/organisms").json()["filters"]
@@ -172,6 +184,14 @@ def test_filters_block_states_the_python_defaults_and_limits(tree_client):
         vm.DEFAULT_TOP, vm.TOP_MIN, vm.TOP_MAX, vm.MAX_VISIBLE_CARDS)
     assert f["no_matches_title"] == vm.NO_MATCHES_TITLE
     assert f["no_matches_message"] == vm.NO_MATCHES_MESSAGE
+    # The BLAST legend is built in Python from the badge thresholds; the Dash
+    # layout's tooltip ends with the same text.
+    from nanometa_live.app.layouts.main_layout import (
+        _main_watched_species_section)
+    from nanometa_live.core.utils.validation_levels import validation_legend
+    assert f["validation_legend"] == validation_legend()
+    assert _tooltip_texts(_main_watched_species_section())[0].endswith(
+        f["validation_legend"])
 
 
 def test_one_load_per_request_and_no_parse_when_warm(tree_client):

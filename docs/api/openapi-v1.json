@@ -450,6 +450,10 @@
           "top_min": {
             "title": "Top Min",
             "type": "integer"
+          },
+          "validation_legend": {
+            "title": "Validation Legend",
+            "type": "string"
           }
         },
         "required": [
@@ -461,7 +465,8 @@
           "top_max",
           "card_cap",
           "no_matches_title",
-          "no_matches_message"
+          "no_matches_message",
+          "validation_legend"
         ],
         "title": "OrganismFiltersView",
         "type": "object"

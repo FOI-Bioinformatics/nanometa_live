@@ -465,6 +465,8 @@ export interface components {
             top_max: number;
             /** Top Min */
             top_min: number;
+            /** Validation Legend */
+            validation_legend: string;
         };
         /**
          * OrganismRowView

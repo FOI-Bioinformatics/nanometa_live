@@ -16,6 +16,7 @@ from nanometa_live.core.utils.attribution import (
 from nanometa_live.core.utils.read_support import (
     READ_SUPPORT_TOOLTIP, read_support_label)
 from nanometa_live.core.utils.sample_labels import display_sample_name
+from nanometa_live.core.utils.validation_levels import validation_legend
 from nanometa_live.viewmodels.alerts import (
     AlertCard, AlertPanel, AlertSample, Tier, validation_badge_text)
 from nanometa_live.viewmodels.organisms import (
@@ -531,6 +532,7 @@ class OrganismFiltersView(BaseModel):
     card_cap: int
     no_matches_title: str
     no_matches_message: str
+    validation_legend: str
 
     @classmethod
     def current(cls) -> "OrganismFiltersView":
@@ -541,7 +543,8 @@ class OrganismFiltersView(BaseModel):
             default_min_abundance=DEFAULT_MIN_ABUNDANCE,
             default_top=DEFAULT_TOP, top_min=TOP_MIN, top_max=TOP_MAX,
             card_cap=MAX_VISIBLE_CARDS, no_matches_title=NO_MATCHES_TITLE,
-            no_matches_message=NO_MATCHES_MESSAGE)
+            no_matches_message=NO_MATCHES_MESSAGE,
+            validation_legend=validation_legend())
 
 
 class OrganismsResponse(BaseModel):
