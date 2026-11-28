@@ -2471,6 +2471,165 @@
       "top": 20
     },
     {
+      "min": 1,
+      "ranks": "S\ufeff",
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S",
+          "G"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": 1,
+      "ranks": "\ufeffS",
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S",
+          "G"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": 1,
+      "ranks": "\u001cS",
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S",
+          "G"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": 1,
+      "ranks": "S\u001f",
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S",
+          "G"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": 1,
+      "ranks": "\u00a0S",
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S",
+          "G"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": 1,
+      "ranks": "S\u0085",
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S",
+          "G"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": 1,
+      "ranks": " G",
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "G"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": 1,
+      "ranks": " S1 ",
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S1"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": 1,
+      "ranks": "\tF\n",
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "F"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": 1,
+      "ranks": "\u000bS1\f",
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S1"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S",
+        1,
+        null,
+        "G"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S",
+          "G"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "\u001cS",
+        "G"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "G"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
       "min": null,
       "ranks": [
         "S"
@@ -2729,6 +2888,776 @@
       ],
       "result": {
         "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "2_0",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "1_00",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "2_5",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "1_0",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "1_0.5",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "1e1_0",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\uff15",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\uff12\uff10",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\uff19",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\u0661\u0660",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\u0662\u0660",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\u096b",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\u0f20",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\ud835\udfd3",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\ufeff10",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "10\ufeff",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\u001c10",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "10\u001c",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "10\u001f",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\u00a010",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\u008510",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\u300010",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\u200b10",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "  10\n",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 10.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\t10\t",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 10.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\u000b25\f",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 25.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "\r30\r",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 30.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": " 20 ",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 20.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "1e400",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "-1e400",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "1e-400",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "0x10",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "0b11",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "1,5",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "10 0",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "inf",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "1e",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "e1",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": ".",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "+",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "--1",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "+-1",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "1d",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.1,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "1.",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": ".5",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.5,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "+.5",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.5,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "-.5",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "5.",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 5.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "+7",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 7.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "-0",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 0.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "1E1",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 10.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "1e2",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 100.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "1e+1",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 10.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "2.5e1",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 25.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": 20
+    },
+    {
+      "min": "00020",
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 20.0,
         "ranks": [
           "S"
         ],
@@ -3043,6 +3972,776 @@
         "top": 10
       },
       "top": "Infinity"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "2_0"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "1_00"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "2_5"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "1_0"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "1_0.5"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "1e1_0"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "\uff15"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "\uff12\uff10"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "\uff19"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "\u0661\u0660"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "\u0662\u0660"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "\u096b"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "\u0f20"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "\ud835\udfd3"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "\ufeff10"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "10\ufeff"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "\u001c10"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "10\u001c"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "10\u001f"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "\u00a010"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "\u008510"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "\u300010"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "\u200b10"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "  10\n"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "\t10\t"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 25
+      },
+      "top": "\u000b25\f"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 30
+      },
+      "top": "\r30\r"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": " 20 "
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "1e400"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "-1e400"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "1e-400"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "0x10"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "0b11"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "1,5"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "10 0"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "inf"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "1e"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "e1"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "."
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "+"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "--1"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "+-1"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "1d"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 5
+      },
+      "top": "1."
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": ".5"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "+.5"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "-.5"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 5
+      },
+      "top": "5."
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 7
+      },
+      "top": "+7"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "-0"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "1E1"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 100
+      },
+      "top": "1e2"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 10
+      },
+      "top": "1e+1"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 25
+      },
+      "top": "2.5e1"
+    },
+    {
+      "min": 1,
+      "ranks": [
+        "S"
+      ],
+      "result": {
+        "min_abundance": 1.0,
+        "ranks": [
+          "S"
+        ],
+        "top": 20
+      },
+      "top": "00020"
     }
   ],
   "rows": [

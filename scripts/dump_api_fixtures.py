@@ -874,16 +874,37 @@ def _selection_cases(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 #: Raw filter values: what a URL can carry and what a caller can pass. Each
 #: case changes one field of the baseline (ranks ["S"], min 1, top 20); the
 #: strings "NaN" and "Infinity" are given to Python as the same strings.
+#: ``_GRAMMAR_TEXTS`` are the edge inputs of the number grammar
+#: (``normalise_organism_filters``): underscores, digits of other scripts,
+#: space-like characters outside the six that are stripped, overflow, and
+#: the notations the grammar reads or refuses. JSON writes the non-ASCII and
+#: control characters as \u escapes, which load back as the same strings.
+_GRAMMAR_TEXTS = [
+    "2_0", "1_00", "2_5", "1_0", "1_0.5", "1e1_0",
+    "\uff15", "\uff12\uff10", "\uff19", "\u0661\u0660", "\u0662\u0660",
+    "\u096b", "\u0f20", "\U0001d7d3",
+    "\ufeff10", "10\ufeff", "\x1c10", "10\x1c", "10\x1f", "\u00a010",
+    "\u008510", "\u300010", "\u200b10",
+    "  10\n", "\t10\t", "\v25\f", "\r30\r", " 20 ",
+    "1e400", "-1e400", "1e-400",
+    "0x10", "0b11", "1,5", "10 0", "inf", "1e", "e1", ".", "+", "--1",
+    "+-1", "1d",
+    "1.", ".5", "+.5", "-.5", "5.", "+7", "-0", "1E1", "1e2", "1e+1",
+    "2.5e1", "00020",
+]
 _RAW_RANKS = [
     None, [], "", "S", "S1", "S,G", "S,F", ["G", "S"], ["S", "S", "G"],
     [" S1 ", "F"], [" s1 "], ["s", "G"], ["X", "Q"], ["F", "X"],
-    [None, 5, "G"], ["S2", "S3"], ["F", "G", "S1", "S"]]
+    [None, 5, "G"], ["S2", "S3"], ["F", "G", "S1", "S"],
+    "S\ufeff", "\ufeffS", "\x1cS", "S\x1f", "\u00a0S", "S\x85", " G",
+    " S1 ", "\tF\n", "\vS1\f", ["S", 1, None, "G"], ["\x1cS", "G"]]
 _RAW_MIN = [
     None, "", "  ", 0, "0", 0.05, "0.05", " 2.5 ", -1, "-3", "abc", "NaN",
-    "nan", "Infinity", "-Infinity", 100, 150, "1e3", True]
+    "nan", "Infinity", "-Infinity", 100, 150, "1e3", True] + _GRAMMAR_TEXTS
 _RAW_TOP = [
     None, "", 0, "0", 4, 5, "25", " 25 ", 100, 101, 100000, -3, 10.0, "10.0",
-    "1e3", 10.5, "10.5", True, False, "abc", "NaN", "Infinity"]
+    "1e3", 10.5, "10.5", True, False, "abc", "NaN", "Infinity"] \
+    + _GRAMMAR_TEXTS
 
 
 def _normalise_cases() -> List[Dict[str, Any]]:

@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "api"
 
 sys.path.insert(0, str(ROOT / "scripts"))
+import dump_api_fixtures  # noqa: E402
 from dump_api_fixtures import (  # noqa: E402
     EPOCH, GROUPS, RESULTS_DIR, build_fixtures, expected_files)
 
@@ -311,6 +312,35 @@ def _reads_as_number(v):
         return False
 
 
+#: The six characters the filter rule strips (``FILTER_STRIP_CHARS``).
+_SIX = " \t\n\r\f\v"
+
+
+def _non_ascii_digit(v):
+    return _is_text(v) and any(ch.isdigit() and not ch.isascii() for ch in v)
+
+
+def _underscore(v):
+    return _is_text(v) and "_" in v
+
+
+def _foreign_end(code):
+    """A text whose end, past the six characters, is another space-like
+    character (U+001C-001F, U+0085, U+00A0, U+3000, a byte-order mark)."""
+    core = code.strip(_SIX)
+    return bool(core) and any(ch.isspace() or ch == "\ufeff"
+                              for ch in (core[0], core[-1]))
+
+
+def _overflows(v):
+    import math
+    import re
+    core = v.strip(_SIX) if _is_text(v) else ""
+    return bool(re.fullmatch(
+        r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", core)) \
+        and math.isinf(float(core))
+
+
 #: Input classes of the normalisation, each a predicate on the raw value.
 RANK_CLASSES = {
     "null": lambda v: v is None,
@@ -322,6 +352,9 @@ RANK_CLASSES = {
         map(str, v))),
     "padded": lambda v: isinstance(v, list) and any(
         isinstance(c, str) and c != c.strip() for c in v),
+    "non-ASCII surrounding whitespace": lambda v: any(
+        _is_text(c) and _foreign_end(c)
+        for c in ([v] if _is_text(v) else v if isinstance(v, list) else [])),
 }
 MIN_CLASSES = {
     "null": lambda v: v is None,
@@ -334,6 +367,10 @@ MIN_CLASSES = {
     "above 100": lambda v: (_number(v) and v > 100) or (
         _is_text(v) and _reads_as_number(v) and 100 < float(v)
         < float("inf")),
+    "non-ASCII digit": _non_ascii_digit,
+    "underscore": _underscore,
+    "non-ASCII surrounding whitespace": lambda v: _is_text(v) and _foreign_end(v),
+    "overflows to infinity": _overflows,
 }
 TOP_CLASSES = {
     "null": lambda v: v is None,
@@ -347,6 +384,10 @@ TOP_CLASSES = {
     "decimal text not an integer": lambda v: _is_text(v) and v.strip(
         ) == "10.5",
     "bool": lambda v: isinstance(v, bool),
+    "non-ASCII digit": _non_ascii_digit,
+    "underscore": _underscore,
+    "non-ASCII surrounding whitespace": lambda v: _is_text(v) and _foreign_end(v),
+    "overflows to infinity": _overflows,
 }
 
 
@@ -399,6 +440,24 @@ def test_filter_cases_cover_ties_and_limits():
     assert any(c["min_abundance"] == 0 for c in cases)
     assert any(c["ranks"] == [] and c["taxids"] == [] for c in cases)
     assert missing_input_classes(filt) == set()
+
+
+def test_raw_filter_values_round_trip_through_the_case_file():
+    """Each raw value in the case file is exactly the value Python was given:
+    a control or non-ASCII character survives the JSON escapes."""
+    norm = _rules("organism_filter")["normalise"]
+    given = {"ranks": dump_api_fixtures._RAW_RANKS,
+             "min": dump_api_fixtures._RAW_MIN,
+             "top": dump_api_fixtures._RAW_TOP}
+    base = {"ranks": ["S"], "min": 1, "top": 20}
+    on_file = {field: [c[field] for c in norm
+                       if all(c[f] == base[f] for f in base if f != field)
+                       and c[field] != base[field]] for field in base}
+    for field, raws in given.items():
+        expected = [r for r in raws if r != base[field]]
+        assert on_file[field] == expected, field
+        for got, raw in zip(on_file[field], expected):
+            assert type(got) is type(raw) and got == raw
 
 
 def test_every_input_class_is_needed_by_the_cover_test():
