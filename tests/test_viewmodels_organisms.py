@@ -946,3 +946,192 @@ def test_a_watchlist_that_loaded_is_not_a_failure(tmp_path):
     view = om.gather_organisms(config={"main_dir": str(results)}, sample="barcode01")
     assert view.watchlist_failed is False
     assert view.notes == ()
+
+
+# --------------------------------------------------------------------------- #
+# Rules the view keeps by calling existing helpers (parity checklist rows)
+# --------------------------------------------------------------------------- #
+
+def test_a_watched_subspecies_is_matched_as_a_species(monkeypatch):
+    """ORG-42: a watched S1, S2 or S3 node counts as a species hit (on its
+    card and in the banner), and the subspecies rank is not among the
+    default ranks of the organism list."""
+    watched = (
+        WatchedTaxon(119856, "Francisella tularensis holarctica", 0),
+        WatchedTaxon(119857, "Francisella tularensis tularensis", 0),
+        WatchedTaxon(119858, "Francisella tularensis novicida", 0),
+    )
+    _install(monkeypatch, watched)
+    frame = _frame([
+        (0.0, 0, 0, "U", 0, "unclassified"),
+        (100.0, 90, 0, "R", 1, "root"),
+        (100.0, 90, 0, "S", 263, "  Francisella tularensis"),
+        (50.0, 45, 45, "S1", 119856, "    Francisella tularensis holarctica"),
+        (30.0, 27, 27, "S2", 119857, "    Francisella tularensis tularensis"),
+        (20.0, 18, 18, "S3", 119858, "    Francisella tularensis novicida"),
+    ])
+    view = _view(frame)
+    assert {(w.taxid, w.detected, w.reads) for w in view.watched} == {
+        (119856, True, 45), (119857, True, 27), (119858, True, 18)}
+    assert view.watched_detected == 3
+    assert view.watched_banner.headline == "3 watched species with reads: "
+    assert set(view.watched_banner.names) == {w.name for w in watched}
+    assert "S1" not in om.DEFAULT_RANKS
+    shown = om.select_organism_rows(
+        view.rows, *om.normalise_organism_filters(None, None, None))
+    assert shown and {r.rank for r in shown} == {"S"}
+
+
+def test_a_renamed_or_reclassified_organism_is_found_as_its_entry(monkeypatch):
+    """ORG-49: an entry whose organism the database names differently (same
+    taxid) or files under another taxid (same name) is detected, and is not
+    listed as not detected."""
+    watched = (
+        WatchedTaxon(2697049, "Severe acute respiratory syndrome coronavirus 2",
+                     0),
+        WatchedTaxon(1392, "Bacillus anthracis", 0),
+    )
+    _install(monkeypatch, watched)
+    frame = _frame([
+        (0.0, 0, 0, "U", 0, "unclassified"),
+        (100.0, 100, 0, "R", 1, "root"),
+        (60.0, 60, 60, "S", 2697049, "  Betacoronavirus pandemicum"),
+        (40.0, 40, 40, "S", 9999, "  Bacillus anthracis"),
+    ])
+    view = _view(frame)
+    assert {(w.name, w.detected, w.reads) for w in view.watched} == {
+        ("Severe acute respiratory syndrome coronavirus 2", True, 60),
+        ("Bacillus anthracis", True, 40)}
+    assert (view.watched_detected, view.watched_total) == (2, 2)
+    assert len(view.watched_banner.names) == 2
+
+
+def test_watched_reads_are_cumulative_reads(monkeypatch):
+    """ORG-44: a watched card's reads are the taxon's cumulative reads (the
+    taxon and its descendants), not the reads assigned to the node alone."""
+    _install(monkeypatch, (WatchedTaxon(263, "Francisella tularensis", 0),))
+    frame = _frame([
+        (0.0, 0, 0, "U", 0, "unclassified"),
+        (100.0, 100, 0, "R", 1, "root"),
+        (100.0, 100, 0, "S", 263, "  Francisella tularensis"),
+        (100.0, 100, 100, "S1", 119856, "    Francisella tularensis holarctica"),
+    ])
+    view = _view(frame)
+    (row,) = view.watched
+    assert (row.detected, row.reads) == (True, 100)
+    assert {r.taxid: r.reads for r in view.rows}[263] == 100
+
+
+def test_read_support_follows_the_one_rule_at_its_boundaries(monkeypatch):
+    """ORG-52: 100 reads or more is high, 20 to 99 moderate, fewer low, on
+    organism rows and watched rows alike; an undetected watched row has
+    none."""
+    from nanometa_live.core.utils.read_support import (
+        READ_SUPPORT_HIGH, READ_SUPPORT_MODERATE)
+    assert (READ_SUPPORT_HIGH, READ_SUPPORT_MODERATE) == (100, 20)
+    counts = {101: 1, 102: 19, 103: 20, 104: 99, 105: 100}
+    _install(monkeypatch, (WatchedTaxon(103, "Species 103", 0),
+                           WatchedTaxon(1392, "Bacillus anthracis", 0)))
+    total = sum(counts.values())
+    frame = _frame([(0.0, 0, 0, "U", 0, "unclassified"),
+                    (100.0, total, 0, "R", 1, "root")] + [
+        (100.0 * n / total, n, n, "S", t, f"  Species {t}")
+        for t, n in counts.items()])
+    view = _view(frame)
+    expected = {101: "low", 102: "low", 103: "moderate", 104: "moderate",
+                105: "high"}
+    assert {r.taxid: r.read_support for r in view.rows} == expected
+    assert {w.taxid: w.read_support for w in view.watched} == {
+        103: "moderate", 1392: "none"}
+
+
+def test_no_validation_badge_when_blast_is_off_or_the_watchlist_is_empty(
+        monkeypatch, tmp_path):
+    """ORG-68: with BLAST validation off no watched row carries a badge (not
+    a "Not Verified" one); with an empty watchlist the validation results
+    are not looked up, and an organism row has no badge field at all."""
+    from unittest.mock import patch
+
+    results = _blast_tree(tmp_path)
+    _install(monkeypatch, ANTHRACIS_GRAFTED)
+    off = om.gather_organisms(
+        config={"main_dir": str(results), "blast_validation": False},
+        sample="barcode01")
+    assert off.watched[0].detected and not off.validation_enabled
+    assert all(w.validation == () for w in off.watched)
+
+    _install(monkeypatch, ())
+    with patch.object(om, "load_blast_validation_data") as lookup:
+        empty = om.gather_organisms(
+            config={"main_dir": str(results), "blast_validation": True},
+            sample="barcode01")
+    assert lookup.call_count == 0
+    assert empty.state == "ok" and empty.watched == () and empty.rows
+    assert "validation" not in {f.name for f in
+                                dataclasses.fields(om.OrganismRow)}
+
+
+def test_a_disabled_entry_is_not_watched(monkeypatch):
+    """ORG-77: a disabled watchlist entry has no watched card, is not counted,
+    is not named in the banner and does not mark its organism row, with the
+    loaded manager and with the snapshot a background worker reads."""
+    from nanometa_live.core.watchlist.snapshot import watchlist_entries_snapshot
+
+    entries = watchlist_entries((WatchedTaxon(263, "Francisella tularensis", 0),
+                                 WatchedTaxon(1392, "Bacillus anthracis", 0)))
+    entries[1]["enabled"] = False
+    manager = build_watchlist_manager(entries)
+    monkeypatch.setattr(wm_module, "_watchlist_manager", manager)
+    frame = _frame([(0.0, 0, 0, "U", 0, "unclassified"),
+                    (100.0, 100, 0, "R", 1, "root"),
+                    (50.0, 50, 50, "S", 263, "  Francisella tularensis"),
+                    (50.0, 50, 50, "S", 1392, "  Bacillus anthracis")])
+
+    def check(view):
+        assert [w.name for w in view.watched] == ["Francisella tularensis"]
+        assert (view.watched_detected, view.watched_total) == (1, 1)
+        assert view.watched_banner.names == ("Francisella tularensis",)
+        assert {r.taxid for r in view.rows if r.watched} == {263}
+
+    check(_view(frame))
+    snapshot = watchlist_entries_snapshot({})
+    assert {e["name"]: e["enabled"] for e in snapshot} == {
+        "Francisella tularensis": True, "Bacillus anthracis": False}
+    monkeypatch.setattr(wm_module, "_watchlist_manager",
+                        build_watchlist_manager([]))
+    check(_view(frame, entries_snapshot=snapshot))
+
+
+def test_the_page_loads_the_watchlist_its_configuration_names(monkeypatch,
+                                                              tmp_path):
+    """ORG-60: when the watchlist was never loaded in this process, opening
+    the page loads the one the configuration names (as the verdict does), so
+    an organism detected there is a watched card here, not an unwatched
+    row."""
+    import yaml
+
+    from nanometa_live.core.watchlist.watchlist_manager import WatchlistManager
+
+    monkeypatch.setenv("NANOMETA_DATA_DIR", str(tmp_path / "data"))
+    watched = (WatchedTaxon(4005020, "Bacillus anthracis", 0, ncbi_taxid=1392,
+                            threat_level="critical"),)
+    results = _blast_tree(tmp_path)
+    path = tmp_path / "watchlist.yaml"
+    path.write_text(yaml.safe_dump({
+        "version": "2.0", "metadata": {"name": "Organisms page test"},
+        "pathogens": [{"name": "Bacillus anthracis", "taxid_ncbi": 1392,
+                       "db_taxid": 4005020, "threat_level": "critical",
+                       "alert_threshold": 10}]}, sort_keys=False))
+    manager = WatchlistManager()
+    assert not manager._loaded
+    monkeypatch.setattr(wm_module, "_watchlist_manager", manager)
+    config = {"main_dir": str(results), "data_dir": str(tmp_path / "data"),
+              "project_dir": str(tmp_path / "project"),
+              "watchlist": {"custom_files": [str(path)]}}
+
+    view = om.gather_organisms(config=config, sample="barcode01")
+    assert manager._loaded
+    assert [(w.name, w.detected, w.reads) for w in view.watched] == [
+        (watched[0].name, True, 100)]
+    assert {r.taxid: r.watched for r in view.rows}[4005020] is True
+    assert not view.watchlist_failed

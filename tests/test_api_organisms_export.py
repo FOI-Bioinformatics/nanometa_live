@@ -274,3 +274,26 @@ def test_the_export_routes_declare_their_file_types(tree_client):
             "text/plain", "text/csv", XLSX}
         for code in ("404" if "{sample}" in path else "409", "409", "422"):
             assert responses[code]["description"]
+
+
+def test_a_species_is_not_summed_with_its_subspecies(_isolated, tmp_path):
+    """ORG-43: with species and subspecies selected, each row carries its own
+    report figure (a species' reads already hold its subspecies'), nothing
+    is added across ranks, and the text report says so."""
+    from tests.organism_trees import write_results_tree
+    from nanometa_live.core.utils.classification_loaders import load_kraken_data
+    results = write_results_tree(tmp_path / "s", ["barcode01"], 60, 8, 3,
+                                 seed=5, subspecies=12)
+    client, hub = _build(results)
+    params = {"ranks": ["S", "S1"], "min_abundance": "0", "top": "100"}
+    rows = pd.read_csv(io.StringIO(
+        client.get(ONE, params={**params, "format": "csv"}).text))
+    frame = load_kraken_data(hub.snapshot().results_dir, "barcode01")
+    cumul = dict(zip(frame["taxid"].astype(int),
+                     frame["cumul_reads"].astype(int)))
+    assert set(rows["rank"]) == {"S", "S1"}
+    assert {int(t): int(r) for t, r in zip(rows["taxid"], rows["reads"])} \
+        == {int(t): cumul[int(t)] for t in rows["taxid"]}
+    text = client.get(ONE, params={**params, "format": "txt"}).text
+    assert ("a rank's reads include\n    those of the ranks below it"
+            in text)

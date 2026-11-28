@@ -1,7 +1,7 @@
 ---
 page: Organisms
 dash_tab: main-tab
-state: in progress
+state: complete
 ---
 
 # Organisms page parity checklist
@@ -43,7 +43,7 @@ ML = `app/layouts/main_layout.py`, OC = `app/components/organism_components.py`.
 | ORG-29 | A watched card shows a threat-level badge with its meaning on hover, and the entry annotation when there is one. | OC OrganismCard, app/utils/threat_display.py | ported | frontend/src/organisms/OrganismCard.test.tsx > "a detected watched row shows its status, threat label with its meaning, reads and support word"; frontend/src/organisms/OrganismCard.test.tsx > "shows the annotation when the row has one" |
 | ORG-30 | A card shows an abundance bar and the text "N% of all DNA sequences", or "Not detected" when there are no reads. | OC OrganismCard | ported | frontend/src/organisms/OrganismCard.test.tsx > "a detected watched row shows its status, threat label with its meaning, reads and support word"; frontend/src/organisms/OrganismCard.test.tsx > "an undetected watched row says Not detected and shows no bar value" |
 | ORG-31 | A card states the number of DNA sequences identified, or "Not detected in this sample". | OC OrganismCard | ported | frontend/src/organisms/OrganismCard.test.tsx > "a detected watched row shows its status, threat label with its meaning, reads and support word"; frontend/src/organisms/OrganismCard.test.tsx > "an undetected watched row says Not detected and shows no bar value" |
-| ORG-32 | A read-support badge (high, moderate, low, not detected) carries the note that it counts reads only and does not confirm identification. | OC OrganismCard, core/utils/read_support.py | ported | frontend/src/organisms/OrganismCard.test.tsx > "a detected watched row shows its status, threat label with its meaning, reads and support word"; frontend/src/organisms/OrganismCard.test.tsx > "shows read support by its word and icon in a neutral or caution tone" |
+| ORG-32 | A read-support badge (high, moderate, low, not detected) carries the note that it counts reads only and does not confirm identification. | OC OrganismCard, core/utils/read_support.py | ported with correction | frontend/src/organisms/OrganismCard.test.tsx > "a detected watched row shows its status, threat label with its meaning, reads and support word"; frontend/src/organisms/OrganismCard.test.tsx > "shows read support by its word and icon in a neutral or caution tone" |
 | ORG-33 | A card states the taxonomic level at which the organism was identified. | OC _rank_to_plain_language | ported with correction | frontend/src/organisms/OrganismCard.test.tsx > "a subspecies row reads Subspecies" |
 | ORG-34 | A card shows the BLAST validation badge (verified, partial, low match, not verified) with percent and read counts when BLAST validation is on. | OC BlastValidationBadge | ported with correction | frontend/src/organisms/OrganismCard.test.tsx > "validation badges show method, label and detail for each level"; frontend/src/components/ValidationBadge.test.tsx > "prints the detail beside the badge as visible text when asked" |
 | ORG-35 | When minimap2 results exist the card shows a badge per method with rate, counts and mapping quality. | OC _render_validation_badges | ported with correction | frontend/src/organisms/OrganismCard.test.tsx > "validation badges show method, label and detail for each level" |
@@ -51,27 +51,27 @@ ML = `app/layouts/main_layout.py`, OC = `app/components/organism_components.py`.
 | ORG-37 | A card has a Watch / Watching button that adds the organism to the watchlist or toggles it. | MT toggle_watch_species | left out: Phase 4 | It changes the watchlist on the server and needs the write endpoints of Phase 4. |
 | ORG-38 | A non-watched species with enough reads has a Validate button that opens the on-demand dialog. | OC OrganismCard, MT open_validation_modal | left out: Phase 4 | It opens a dialog that can launch a pipeline run, which Phase 4 provides. |
 | ORG-39 | Watched cards have an amber border and background; undetected cards are grey and dimmed. | OC OrganismCard | ported with correction | frontend/src/organisms/OrganismCard.test.tsx > "a detected watched card carries the watched (red) edge and an undetected one does not" |
-| ORG-40 | Sequences analysed is root plus unclassified reads, not the sum of the per-rank read column. | callback_helpers get_classification_stats | open |  |
-| ORG-41 | In the all-samples view the total comes from the same figure the Dashboard shows. | MT update_main_results | open |  |
-| ORG-42 | A subspecies (S1 to S3) counts as species when matching watched organisms, and the S1 rank filter is off by default. | core/taxonomy/ranks.py, MH filter_detected_species | open |  |
-| ORG-43 | A species is not summed with its subspecies; the export notes that a rank's reads include those of ranks below it. | MH build_organism_export | open |  |
-| ORG-44 | Per-taxon reads are cumulative reads (the taxon and its descendants), on cards, table and export. | MT update_main_results, MH get_all_watchlist_with_detection | open |  |
-| ORG-45 | "Organisms Found" counts species with cumulative reads plus genera identified without a species beneath. | core/taxonomy/ranks.py count_organisms_found | open |  |
-| ORG-46 | The depth caveat floor is min_reads_for_validation, the same floor the verdict uses, and unknown depth gives no caveat. | MH not_detected_caveat | open |  |
+| ORG-40 | Sequences analysed is root plus unclassified reads, not the sum of the per-rank read column. | callback_helpers get_classification_stats | ported | tests/test_viewmodels_organisms.py::test_reads_are_cumulative_and_total_is_root_plus_unclassified; frontend/src/organisms/OrganismSummary.test.tsx > "shows organisms found, sequences analysed, the identified share as the API's text, and the most abundant selected row" |
+| ORG-41 | In the all-samples view the total comes from the same figure the Dashboard shows. | MT update_main_results | ported | tests/test_api_organisms.py::test_the_all_samples_total_is_the_dashboards_figure; tests/test_viewmodels_organisms.py::test_aggregate_total_comes_from_the_caller |
+| ORG-42 | A subspecies (S1 to S3) counts as species when matching watched organisms, and the S1 rank filter is off by default. | core/taxonomy/ranks.py, MH filter_detected_species | ported | tests/test_viewmodels_organisms.py::test_a_watched_subspecies_is_matched_as_a_species; tests/test_api_organisms.py::test_filters_block_states_the_python_defaults_and_limits; frontend/src/organisms/OrganismFilters.test.tsx > "Reset returns to the API's defaults and clears the parameters" |
+| ORG-43 | A species is not summed with its subspecies; the export notes that a rank's reads include those of ranks below it. | MH build_organism_export | ported | tests/test_api_organisms_export.py::test_a_species_is_not_summed_with_its_subspecies; tests/test_viewmodels_organisms.py::test_reads_are_cumulative_and_total_is_root_plus_unclassified |
+| ORG-44 | Per-taxon reads are cumulative reads (the taxon and its descendants), on cards, table and export. | MT update_main_results, MH get_all_watchlist_with_detection | ported | tests/test_viewmodels_organisms.py::test_reads_are_cumulative_and_total_is_root_plus_unclassified; tests/test_viewmodels_organisms.py::test_watched_reads_are_cumulative_reads; tests/test_api_organisms_export.py::test_export_equals_what_dash_downloads |
+| ORG-45 | "Organisms Found" counts species with cumulative reads plus genera identified without a species beneath. | core/taxonomy/ranks.py count_organisms_found | ported | tests/test_viewmodels_organisms.py::test_organisms_found_uses_the_one_rule; tests/test_api_organisms.py::test_the_all_samples_total_is_the_dashboards_figure |
+| ORG-46 | The depth caveat floor is min_reads_for_validation, the same floor the verdict uses, and unknown depth gives no caveat. | MH not_detected_caveat | ported | tests/test_viewmodels_organisms.py::test_caveat_below_the_floor; frontend/src/organisms/WatchedSection.test.tsx > "shows the depth caveat above the closed not-detected list" |
 | ORG-47 | A Not Detected list is never presented as a negative result at shallow depth. | MH not_detected_caveat | ported | frontend/src/organisms/WatchedSection.test.tsx > "shows the depth caveat above the closed not-detected list" |
-| ORG-48 | An organism grafted into the database under a different name than the watchlist still shows its BLAST result on its card. | core/utils/validation_loaders.py _candidate_taxids | open |  |
-| ORG-49 | An organism renamed in the taxonomy is still found as its watched entry, so it is not reported as not detected. | MH get_all_watchlist_with_detection | open |  |
-| ORG-50 | There is one card per watchlist entry, keyed by NCBI taxid and database taxid. | MH get_all_watchlist_with_detection | open |  |
-| ORG-51 | The detected count in the badge equals the Detected section. | MH get_all_watchlist_with_detection | open |  |
-| ORG-52 | One read-support rule: 100 or more is high, 20 to 99 moderate, fewer low. | core/utils/read_support.py | open |  |
+| ORG-48 | An organism grafted into the database under a different name than the watchlist still shows its BLAST result on its card. | core/utils/validation_loaders.py _candidate_taxids | ported with correction | tests/test_viewmodels_organisms.py::test_watched_row_and_badge_resolve_by_db_taxid; tests/test_organisms_dual_rendering.py::test_a_grafted_watched_organism_shows_its_blast_result |
+| ORG-49 | An organism renamed in the taxonomy is still found as its watched entry, so it is not reported as not detected. | MH get_all_watchlist_with_detection | ported | tests/test_viewmodels_organisms.py::test_a_renamed_or_reclassified_organism_is_found_as_its_entry; tests/test_watched_organisms_count_matches_cards.py::TestBadgeAndCardsAgreeOnNameOnlyMatch::test_name_match_only |
+| ORG-50 | There is one card per watchlist entry, keyed by NCBI taxid and database taxid. | MH get_all_watchlist_with_detection | ported | tests/test_viewmodels_organisms.py::test_watched_rows_one_per_entry_detected_first; tests/test_watchlist_cards_variant_entries.py::test_each_variant_entry_gets_its_own_card; tests/test_organisms_dual_rendering.py::test_dash_and_api_show_the_same_cards |
+| ORG-51 | The detected count in the badge equals the Detected section. | MH get_all_watchlist_with_detection | ported with correction | tests/test_viewmodels_organisms.py::test_badge_count_equals_detected_rows; tests/test_organisms_dual_rendering.py::test_the_watched_badge_counts_the_detected_cards; frontend/src/organisms/WatchedSection.test.tsx > "takes the Detected and Not Detected counts and the badge from the API's fields" |
+| ORG-52 | One read-support rule: 100 or more is high, 20 to 99 moderate, fewer low. | core/utils/read_support.py | ported | tests/test_viewmodels_organisms.py::test_read_support_follows_the_one_rule_at_its_boundaries; frontend/src/organisms/OrganismCard.test.tsx > "shows read support by its word and icon in a neutral or caution tone" |
 | ORG-53 | Watched organisms are matched from the watchlist snapshot, since a Dash worker process has an empty watchlist singleton. | MT update_main_results, core/watchlist/snapshot.py | not ported: dissolves with Dash (spec, Invariants) | The React page reads the server's watchlist; there is no worker process. |
 | ORG-54 | Per-tick work sits behind a synchronous gate and not behind a background callback input. | MT gate_main_results | not ported: dissolves with Dash (spec, Invariants) | The page refetches on an event; there are no per-tick callbacks. |
 | ORG-55 | The redundancy memo of the background callback lives in a Store. | MT main-results-rendered-fp | not ported: dissolves with Dash (spec, Invariants) | The query cache replaces the memo. |
 | ORG-56 | Cards past the first 20 and the Not Detected cards are not in the page until the operator opens them. | MT wrap_cards_with_overflow, _not_detected_card_cols | ported | frontend/src/organisms/WatchedSection.test.tsx > "mounts not-detected cards only when opened and removes them when closed"; frontend/src/organisms/WatchedSection.test.tsx > "shows 20 detected cards and a Show N more control that mounts the rest"; frontend/src/organisms/TopOrganisms.test.tsx > "Show N more mounts the cards past the cap"; tests/e2e/test_v2_organisms.py::test_dom_budget_with_lists_closed |
 | ORG-57 | Lazily added pattern-matching buttons do not fire their callbacks spuriously. | MT toggle_watch_species | left out: Phase 4 | It concerns the mutation buttons, which Phase 4 provides. |
-| ORG-58 | A threat level has one definition, with its meaning on hover. | core/config/threat_levels.py | open |  |
+| ORG-58 | A threat level has one definition, with its meaning on hover. | core/config/threat_levels.py | ported | tests/test_viewmodels_organisms.py::test_watched_rows_one_per_entry_detected_first; tests/test_organisms_dual_rendering.py::test_dash_and_api_show_the_same_cards; tests/test_threat_levels.py::TestCoreDefinition::test_every_level_carries_a_meaning_and_action; frontend/src/organisms/OrganismCard.test.tsx > "a detected watched row shows its status, threat label with its meaning, reads and support word" |
 | ORG-59 | A typed minimum abundance of 0 means 0, and values below 0.1 can be entered. | MH resolve_min_abundance | ported | frontend/src/organisms/OrganismFilters.test.tsx > "keeps a typed 0 as 0 and accepts a value below 0.1" |
-| ORG-60 | The watchlist is loaded when the page opens, so a detection on the Dashboard is also watched here. | MT sync_watchlist | open |  |
+| ORG-60 | The watchlist is loaded when the page opens, so a detection on the Dashboard is also watched here. | MT sync_watchlist | ported | tests/test_viewmodels_organisms.py::test_the_page_loads_the_watchlist_its_configuration_names |
 | ORG-61 | The report-view button of an organism has its own id type apart from the pathogen button. | OC OrganismCard | not ported: dissolves with Dash (spec, Invariants) | It is a Dash component id rule. |
 | ORG-62 | The banner footnote distinguishes any reads at species rank from the Dashboard alert threshold. | MH create_species_alert_banner | not ported: duplicate of ORG-02 | Same sentence and same Dash source as ORG-02, which carries the evidence. |
 | ORG-63 | On-demand validation is unavailable while a run is active and reads the result folder the writer uses. | MT open_validation_modal | left out: Phase 4 | On-demand validation is part of Phase 4. |
@@ -79,7 +79,7 @@ ML = `app/layouts/main_layout.py`, OC = `app/components/organism_components.py`.
 | ORG-65 | The organisms listed are those of the selected ranks at or above the minimum abundance (Kraken2 percentage of all reads), without root and unclassified, ordered by cumulative reads, the first N. | MT update_main_results | ported | frontend/src/organisms/OrganismsPage.test.tsx > "applies the filters of the URL to the loaded rows without another request"; frontend/src/organisms/filter.test.ts > "reproduces every case of rules.organism_filter.json" |
 | ORG-66 | Watched organisms are taken out of the Top Organisms cards after the top-N cut, so fewer than N cards can show, while the table and the count still include them. | MT update_main_results | ported | frontend/src/organisms/TopOrganisms.test.tsx > "cards are the selected rows that are not watched"; frontend/src/organisms/TopOrganisms.test.tsx > "the count is the number of selected rows"; frontend/src/organisms/OrganismsPage.test.tsx > "lists every selected row in the table, watched ones included, 25 to a page" |
 | ORG-67 | A watched card's rank line reads "Species" whatever rank the match had (carried over as it is today). | MT update_main_results, OC OrganismCard | ported | frontend/src/organisms/OrganismCard.test.tsx > "a detected watched row shows its status, threat label with its meaning, reads and support word" |
-| ORG-68 | The validation badge is absent, not "Not Verified", when BLAST validation is off or the watchlist is empty. | MT update_main_results | open |  |
+| ORG-68 | The validation badge is absent, not "Not Verified", when BLAST validation is off or the watchlist is empty. | MT update_main_results | ported | tests/test_viewmodels_organisms.py::test_no_validation_badge_when_blast_is_off_or_the_watchlist_is_empty; tests/test_viewmodels_organisms.py::test_watched_row_and_badge_resolve_by_db_taxid |
 | ORG-69 | Reads show thousands separators; abundance has one decimal on cards and summary and two in the table; validation rates have no decimals. | OC, MT update_main_results | ported with correction | frontend/src/organisms/OrganismTable.test.tsx > "lists the selected rows with name, rank word, reads and abundance text"; frontend/src/organisms/OrganismCard.test.tsx > "a detected watched row shows its status, threat label with its meaning, reads and support word" |
 | ORG-70 | Export offers CSV, XLSX (falling back to CSV when unavailable) and a text report with a header, a total-sequences line and a note that a rank's reads include those of the ranks below. | MH build_organism_export | ported | frontend/src/organisms/ExportMenu.test.tsx > "each format links to the export route with the current sample and filters"; tests/test_api_organisms_export.py::test_export_equals_what_dash_downloads |
 | ORG-71 | Samples that are negative controls are not marked on this page today; the React page adds a note that says so. | MT update_main_results | added in React | frontend/src/organisms/OrganismSummary.test.tsx > "shows every note" |
@@ -87,22 +87,131 @@ ML = `app/layouts/main_layout.py`, OC = `app/components/organism_components.py`.
 | ORG-73 | The table has the columns name, classification level, DNA sequences and abundance, sorts on each, and shows 25 rows per page. | ML _main_detailed_table | ported | frontend/src/organisms/OrganismTable.test.tsx > "sorts by reads and by abundance as numbers"; frontend/src/organisms/OrganismTable.test.tsx > "pages by 25" |
 | ORG-74 | The page shows the selected sample, or all samples together when "All Samples" is selected. | MT update_main_results | ported | frontend/src/organisms/OrganismsPage.test.tsx > "an unknown sample shows the server's sentence and a link to All Samples"; frontend/src/organisms/OrganismsPage.test.tsx > "marks the view not current when a refetch fails and keeps the sample's own rows" |
 | ORG-75 | A watchlist that fails to load is announced, and the page does not then read as "no watched organisms". | MT sync_watchlist | ported | tests/test_viewmodels_organisms.py::test_a_watchlist_that_fails_to_load_is_stated_not_shown_as_empty; frontend/src/organisms/WatchedSection.test.tsx > "shows no empty-watchlist sentence when the watchlist failed to load"; frontend/src/organisms/OrganismsPage.test.tsx > "states a watchlist that failed to load and shows no empty-watchlist sentence" |
-| ORG-76 | A sample with no output is told apart from a sample with no organisms; today's tab does not, the React page adds it. | MT update_main_results | added in React | frontend/src/organisms/OrganismSummary.test.tsx > "renders each state's title and message verbatim" |
-| ORG-77 | A disabled watchlist entry is not shown as watched. | core/watchlist/snapshot.py, MH _entries_from_snapshot | open |  |
+| ORG-76 | A sample with no output is told apart from a sample with no organisms; the Dash tab did not before this plan, and states it since 8ec639a. | MT update_main_results | ported with correction | frontend/src/organisms/OrganismSummary.test.tsx > "renders each state's title and message verbatim"; tests/test_api_organisms.py::test_states_are_data_not_errors; tests/test_organisms_dual_rendering.py::test_a_sample_without_output_reads_as_the_api_states |
+| ORG-77 | A disabled watchlist entry is not shown as watched. | core/watchlist/snapshot.py, MH _entries_from_snapshot | ported | tests/test_viewmodels_organisms.py::test_a_disabled_entry_is_not_watched |
 
 ## Differences from the Dash tab
 
-Rows marked `ported with correction` differ from Dash on purpose:
+The rows above compare the React page with the Dash tab as it was when this plan began
+(`23c2f87`). This section lists every behaviour that differs, in three groups: corrections
+that both interfaces now share (Dash received them in Tasks 2, 3 and 10, when it began to
+render from the same view model), behaviours in which the React page differs from the Dash
+tab of today, and behaviours carried over as they are. The last list names what the page
+leaves out and the plan that takes it.
 
-- ORG-33: a subspecies reads "Subspecies" where Dash reads "Identified at S1 level".
-- ORG-34, ORG-35: the level of a validation badge is told by its word and icon in info, caution or neutral tones; Dash colours the same levels green, amber and red. Green and red are reserved for an earned ALL CLEAR and for ACTION REQUIRED and watched organisms. The label and detail are printed as the API sends them.
-- ORG-39: a detected watched card has a red edge where Dash has an amber border; an undetected card stays grey and dimmed.
-- ORG-10: the export has no dialog and no file-name field. Each format is a link that downloads at once, and the server names the file (`organism_results` with the date, as Dash's default). A name can still be sent to the route (`filename`); the page does not offer the field.
-- ORG-20: before results, the cards area and the summary show the view's own title and message (for example "No Organism Data", "Not measured yet") where Dash shows "Awaiting Results" for every case. The "No Matches" sentence is the API's.
-- ORG-22, ORG-23: filters apply at once. Dash needs "Apply Filters"; here a change is written to the URL and the rows already loaded are selected again in the browser, with no request (the 100 ms target for a local interaction). The controls are shown without the collapsed accordion, and a "Reset" control returns the defaults and clears the parameters. A value typed outside the limits is shown as normalised when the field loses focus.
-- ORG-69: the table shows the abundance text the API sends (one decimal, as on the cards); Dash's table shows two decimals.
-- ORG-72: the colours of the freshness bands. Dash colours them green, amber and red. Here a fresh sample is plain, an ageing or old one is amber (with an icon), and an unknown age is plain and muted; green is reserved for an earned ALL CLEAR. Each entry also carries "sample: label since last data" as text for assistive technology.
-- ORG-11: the information tooltip keeps Dash's first sentence and ends with a legend worded by badge label ("BLAST Verified = 80%+ of reads verified, Partial Match = 50-80%, Low Match = below 50%", built in Python from the same thresholds). Dash's legend names the colours green, amber and red, which this page's badges do not use.
-- ORG-12: the empty-watchlist guidance reads "Add species to the watchlist in the Watchlist tab of the current interface." Dash's sentence names a "Watchlist & Preparation" tab that this interface does not have. A watchlist that failed to load is stated in the notes ("The watchlist could not be loaded: ...") and the empty-watchlist words are not shown (ORG-75).
-- ORG-10: while the page is not current (a refetch failed) the export items are disabled with the "Not current, received HH:MM:SS" sentence, because a link would download what the server holds now. Limit: a 409 that the server answers after the page's last update (the view changed in between) is saved by the browser as the error body, since the export is a plain link.
-- ORG-20: when the filters leave no card to draw (nothing selected, or only watched rows) the section says "No Matches", as Dash does.
+### Corrections both interfaces share
+
+Each is pinned in `tests/test_organisms_dual_rendering.py` unless another test is named.
+
+- Rank wording (ORG-33): a rank code `S1`, `S2` or `S3` is worded "Subspecies" on a card
+  ("Identified at Subspecies level"). Before Task 2 (`82cce42`) the Dash card read
+  "Identified at S1 level". Dash's detailed table still shows the raw code (see the next
+  list).
+- One definition of the validation thresholds (80 and 50 percent,
+  `core/utils/validation_levels.py`): the tooltip, the help line, the results card and the
+  badges take their numbers from it (Task 2). No Dash wording changed.
+- Tied rows (ORG-65): rows with equal reads are listed in report order, so the rows shown
+  at the top-N cut are defined. Dash's sort was not stable (Task 10,
+  `test_tied_rows_at_the_cut_are_in_report_order`).
+- The watched badge's numerator (ORG-13, ORG-51) is the number of detected watched cards.
+  For a watched genus with reads Dash read "0/1" beside "Detected (1)" (Task 10).
+- Grafted organisms (ORG-48): the BLAST badge of a watched organism grafted into the
+  database under another taxid resolves. Dash's validation lookup never carried the
+  database taxid, so the badge was missing (Task 10). A grafted entry without a result
+  file now reads "Not Verified" where Dash showed no badge.
+- Grafted watched organisms in a background worker: `filter_detected_species` compared the
+  snapshot's identity keys with NCBI taxids, so a grafted entry (B. anthracis at database
+  node 4005020) was missing from the banner and from the watched badge's numerator when the Dash
+  callback ran in a worker (Task 3, `76c62d2`,
+  `tests/test_viewmodels_organisms.py::test_species_hits_find_a_grafted_entry_through_the_snapshot`).
+- A forked entry (one of several entries sharing NCBI taxid 562) whose report row carries
+  another name reaches the banner (Task 3,
+  `tests/test_viewmodels_organisms.py::test_a_forked_entry_under_another_report_name_reaches_the_banner`).
+- The results folder is the one the verdict reads (`resolve_outdir_for_fingerprint`, then
+  a check that it exists). Dash took the first existing folder among three configuration
+  keys; the two differ only when an earlier key names a missing folder and a later one an
+  existing folder (Task 10, `test_the_results_folder_is_the_one_the_verdict_reads`).
+- States without rows have their own words (ORG-04, ORG-07, ORG-76): `no_results` keeps
+  "No Organism Data" with "Select a sample or start an analysis to view organism results";
+  `no_output` reads "This sample has produced no output." (new in Dash in `8ec639a`);
+  `not_measured` reads "No report could be read for this sample yet." where Dash read the
+  `no_results` instruction; `error` reads "Organism data could not be read" with the
+  exception's text where Dash read "Error loading organism data: ...". In these states the
+  watched badge counts the entries ("0/3" where Dash read "0"); the section is hidden there.
+- Filter inputs follow one normalisation rule (`normalise_organism_filters`, ruling of
+  Task 3, grammar of Task 7): unknown rank codes are dropped and an empty selection gives the
+  default ranks; a number is read only when, after stripping space, tab, line feed, carriage
+  return, form feed and vertical tab, it is an optional sign, ASCII digits with an optional
+  decimal point (or a point followed by digits) and an optional exponent, and is finite; an
+  unreadable value gives the default and a readable one is brought to the nearest limit
+  (Show Top 5 to 100, Minimum Abundance 0 to 100). The browser reproduces the rule from
+  `tests/fixtures/api/rules.organism_filter.json`. Every value Dash's controls can send
+  gives the rows it gave before, apart from the order of tied rows
+  (`test_the_dash_controls_give_todays_rows`, 256 combinations). A Show Top of 10.5 passed to the callback directly gives the default where
+  the callback raised; the browser does not send such a value (see the phase note's
+  correction).
+- The banner's names are stripped of the report's indentation (Task 10). HTML collapsed the
+  whitespace already, so the screen does not change.
+- A negative age (a file dated in the future) has the unknown band, matching its "--" label
+  (`077d146`, `tests/fixtures/api/rules.age_label.json`). Dash's pill receives ages clamped
+  at 0, so its colour does not change today.
+
+### Where the React page differs from the Dash tab of today
+
+- Validation and read-support levels (ORG-32, ORG-34, ORG-35) are told by their word and
+  an icon in info, caution or neutral tones; Dash colours the same levels green, amber and
+  red. Green is reserved for an earned ALL CLEAR and red for ACTION REQUIRED and watched
+  organisms. The validation detail (for example "90% verified (90 of 100 reads)") is visible text on the
+  card.
+- The BLAST legend (ORG-11) is worded by badge label ("BLAST Verified = 80%+ of reads
+  verified, Partial Match = 50-80%, Low Match = below 50%", built in Python from the same
+  thresholds); Dash's tooltip names the colours green, amber and red, which this page's
+  badges do not use.
+- A detected watched card (ORG-39) has a red edge where Dash has an amber border; an
+  undetected card stays grey and dimmed.
+- The freshness bands (ORG-72): a fresh sample is plain, an ageing or old one amber with an
+  icon, an unknown age plain and muted; Dash colours them green, amber and red. Each entry
+  carries "sample: label since last data" as text.
+- Filters apply at once (ORG-22, ORG-23): a change is written to the URL and the loaded
+  rows are selected again in the browser, without a request. Dash applies them on "Apply
+  Filters". The controls are not in a collapsed accordion, a "Reset" control returns the
+  defaults, and a value typed outside the limits is shown normalised when the field loses
+  focus.
+- The detailed table (ORG-24, ORG-69) shows the rank word and the abundance text the API
+  sends (one decimal). Dash's table shows the rank code and two decimals.
+- Export (ORG-10) has no dialog and no file-name field: each format is a link that
+  downloads at once, named by the server (`organism_results` with the date, Dash's default).
+  The items are disabled while the page is not current, with the "Not current, received
+  HH:MM:SS" sentence as their title.
+- Notes (ORG-71, ORG-75): the page states unreadable reports ("N reports could not be read
+  ..."), a declared negative control ("This sample is declared a negative control.") and a
+  watchlist that failed to load ("The watchlist could not be loaded: ..."); with the last,
+  the empty-watchlist words are not shown. Dash renders no notes.
+- The empty-watchlist guidance (ORG-12) reads "Add species to the watchlist in the
+  Watchlist tab of the current interface." Dash's sentence names a "Watchlist & Preparation"
+  tab that this interface does not have.
+- Cards in the Top Organisms section are headings one level below the section's heading
+  (h3 under h2); Dash uses h4 (Task 11).
+- In a state without rows (ORG-20) the page shows the view's title and message once and
+  no cards, filters or table; Dash shows the same words in the summary and "Awaiting
+  Results" in the cards area.
+
+### Carried over as they are
+
+- A watched card's rank line reads "Species" whatever rank the match had (ORG-67).
+- The top-N cut is made before the watched rows are taken out of the Top Organisms cards,
+  so fewer than N cards can show while the table and the counts still include them (ORG-66).
+- The three counts: the Organism Results and Top Organisms Found headings both count the
+  selected rows, watched ones included, and the Watched Organisms badge reads
+  detected/total (ORG-08, ORG-13, ORG-19).
+- "No Matches" whenever no card is left to draw (nothing selected, or only watched rows),
+  as Dash does (ORG-20).
+- The explanations of read support, threat level and sequences identified are in title
+  attributes only (as in Dash; recorded Phase 2 limit M12).
+
+### Left out, with the plan that takes them
+
+- The Watch button, the Validate button and the on-demand validation dialog (ORG-27,
+  ORG-37, ORG-38, ORG-57, ORG-63, ORG-64): Phase 4, because they change state on the server.
+- The Details action (pathogen report dialog), the help card and the operator guide
+  (ORG-25, ORG-26, ORG-36): plan 3b.

@@ -319,3 +319,22 @@ def test_payload_budget_at_3100_taxa_and_129_watched(_isolated, monkeypatch,
     parts = {k: len(json.dumps(v)) for k, v in r.json()["view"].items()}
     assert size <= 128_000, (size, sorted(parts.items(), key=lambda kv: -kv[1])[:4])
     assert len(r.json()["view"]["watched"]) == 129
+
+
+def test_the_all_samples_total_is_the_dashboards_figure(tree_client):
+    """ORG-41: the all-samples view states the sequences analysed that the
+    Dashboard's status cache computes (``_calculate_overall_status``), on
+    the API and on the Dash tab, which hands the view that cache's total."""
+    from nanometa_live.app.tabs.dashboard_helpers import (
+        _calculate_overall_status)
+    from nanometa_live.viewmodels.organisms import gather_organisms
+    client, hub, results = tree_client
+    view = client.get("/api/v1/organisms").json()["view"]
+    samples = [s.name for s in hub.snapshot().samples]
+    status = _calculate_overall_status(str(results), {}, samples, False)
+    assert status["total_reads"] > 0
+    assert view["total_reads"] == status["total_reads"]
+    assert view["organisms_found"] == status["organisms_detected"]
+    dash = gather_organisms(config={"main_dir": str(results)}, sample=None,
+                            aggregate_total_reads=status["total_reads"])
+    assert dash.total_reads == view["total_reads"]
