@@ -168,7 +168,7 @@ pathogens:
       alert_threshold: 10
       action_required: "Follow laboratory biosafety protocols"
 
-    - taxid: 615
+    - taxid: 13373
       name: "Burkholderia mallei"
       common_name: "Glanders"
       threat_level: "high"
@@ -178,7 +178,7 @@ pathogens:
       alert_threshold: 10
       action_required: "Follow laboratory biosafety protocols"
 
-    - taxid: 13373
+    - taxid: 28450
       name: "Burkholderia pseudomallei"
       common_name: "Melioidosis"
       threat_level: "high"
@@ -188,7 +188,7 @@ pathogens:
       alert_threshold: 10
       action_required: "Follow laboratory biosafety protocols"
 
-    - taxid: 562
+    - taxid: 83334
       name: "Escherichia coli O157:H7"
       common_name: "STEC"
       threat_level: "high"
