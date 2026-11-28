@@ -111,16 +111,22 @@ def add_organism_routes(router: APIRouter, hub: StateHub,
                 ) -> OrganismsResponse:
         label = sample
         try:
+            # All samples: the sequences analysed are the held verdict's
+            # figure, which the Dashboard states (as Dash takes its status
+            # cache), so the two pages agree near the depth floor.
             view = gather_organisms(
                 config=session.effective_config(snap.status), sample=sample,
-                main_dir=snap.results_dir, has_output=has_output)
+                main_dir=snap.results_dir, has_output=has_output,
+                aggregate_total_reads=(snap.verdict_total_reads
+                                       if sample is None else None))
             return organisms_response(
                 epoch=snap.epoch, results_dir=snap.results_dir, view=view)
         except Exception as exc:  # a state the page can describe, not a 500
             _log_failure(exc)
             return organisms_response(
                 epoch=snap.epoch, results_dir=snap.results_dir,
-                view=error_organisms_view(label, str(exc)))
+                view=error_organisms_view(
+                    label, str(exc) or type(exc).__name__))
 
     @router.get("/organisms", response_model=OrganismsResponse)
     def organisms() -> OrganismsResponse:

@@ -162,3 +162,14 @@ def test_the_view_model_badges_use_the_legend_labels():
     from nanometa_live.viewmodels import organisms as om
     assert {k: om._BLAST_LABELS[k] for k in LABEL} == LABEL
     assert validation_levels.BLAST_LEVEL_LABELS["no_data"] == om._BLAST_LABELS["no_data"]
+
+
+def test_results_card_labels_come_from_the_one_definition(monkeypatch):
+    """The on-demand results card takes its badge words from
+    ``BLAST_LEVEL_LABELS``, not a copy of its own."""
+    monkeypatch.setitem(validation_levels.BLAST_LEVEL_LABELS, "partial",
+                        "Planted Partial")
+    result = SimpleNamespace(validation_rate=60.0, validated_reads=6,
+                             avg_identity=97.0, extracted_reads=10,
+                             total_classified_reads=10)
+    assert "Planted Partial" in repr(render_validation_results_card(result))

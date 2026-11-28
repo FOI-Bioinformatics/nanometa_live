@@ -63,10 +63,8 @@ from nanometa_live.app.callbacks.samples import _dataless_samples
 
 # The tab renders from the Organisms view, the object the HTTP API
 # serialises (viewmodels/organisms.py); organisms_render builds the
-# components. MAX_VISIBLE_CARDS, the one card cap of every list on this tab,
-# is defined there and re-exported here.
+# components.
 from nanometa_live.viewmodels.organisms import (  # noqa: E402
-    MAX_VISIBLE_CARDS,  # noqa: F401  (re-exported)
     error_organisms_view, gather_organisms)
 from nanometa_live.app.tabs.organisms_render import (  # noqa: E402
     card_cols, not_detected_card_cols, render_organisms)
@@ -287,7 +285,7 @@ def register_main_callbacks(app: Dash):
             logging.error("Error updating organism results: %s", e,
                           exc_info=True)
             outputs = render_organisms(error_organisms_view(
-                selected_sample, str(e), config=config,
+                selected_sample, str(e) or type(e).__name__, config=config,
                 watched_total=view.watched_total if view else 0), **render)
         return outputs + (rendered,)
 

@@ -660,7 +660,7 @@ def test_view_is_json_safe_and_picklable(monkeypatch, tmp_path):
 def test_card_cap_has_one_definition():
     from nanometa_live.app.tabs import main_tab
     assert om.MAX_VISIBLE_CARDS == 20
-    assert main_tab.MAX_VISIBLE_CARDS is om.MAX_VISIBLE_CARDS
+    assert not hasattr(main_tab, "MAX_VISIBLE_CARDS")
     source = Path(main_tab.__file__).read_text()
     assert "MAX_VISIBLE_CARDS = " not in source
 
@@ -1187,3 +1187,15 @@ def test_a_sample_with_rows_is_ok_whatever_has_output_says(monkeypatch,
                                has_output=False)
     assert view.state == "not_measured"
 
+
+
+def test_a_failed_load_without_a_message_is_named_by_its_type(monkeypatch,
+                                                                tmp_path):
+    results = write_results_tree(tmp_path, ["barcode01"], 20, 4, 2)
+
+    def boom(main_dir, sample):
+        raise KeyError()
+    monkeypatch.setattr(om, "load_kraken_data", boom)
+    view = om.gather_organisms(config={"main_dir": str(results)},
+                               sample="barcode01")
+    assert (view.state, view.message) == ("error", "KeyError")

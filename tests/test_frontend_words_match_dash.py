@@ -7,12 +7,16 @@ below it. The text of each entry must appear verbatim in that file; a template
 is searched as one text, each `${...}` hole matching an f-string field. An entry
 without its own citation, or a line the parser cannot read, is an error. So a change of wording on one side without the other fails here.
 Adjacent string literals in the Python source (implicit concatenation) are
-joined before the search.
+joined before the search, and comments and docstrings are removed first: a word
+that survives only there is not text Dash renders.
 """
 
 from __future__ import annotations
 
+import ast
+import io
 import re
+import tokenize
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,8 +31,41 @@ _HOLE = re.compile(r"\$\{[^}]*\}")
 _DASH_FIELD = r"\{[^{}]*\}%?"
 
 
+def _code_only(text: str) -> str:
+    """``text`` with every comment and every string statement (docstrings
+    included) blanked to spaces, line breaks kept: what remains is the code
+    whose literals Dash renders."""
+    lines = text.splitlines(keepends=True)
+    spans = []  # ((line, column), (line, column)), 1-based lines, characters
+    for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+        if tok.type == tokenize.COMMENT:
+            spans.append((tok.start, tok.end))
+
+    def chars(line: int, byte_col: int) -> int:  # ast columns are UTF-8 bytes
+        return len(lines[line - 1].encode("utf-8")[:byte_col].decode("utf-8"))
+
+    for node in ast.walk(ast.parse(text)):
+        if (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)):
+            spans.append(((node.lineno, chars(node.lineno, node.col_offset)),
+                          (node.end_lineno,
+                           chars(node.end_lineno, node.end_col_offset))))
+    out = [list(line) for line in lines]
+    for (l0, c0), (l1, c1) in spans:
+        for line in range(l0, l1 + 1):
+            row = out[line - 1]
+            start = c0 if line == l0 else 0
+            end = c1 if line == l1 else len(row)
+            for i in range(start, end):
+                if row[i] not in "\r\n":
+                    row[i] = " "
+    return "".join("".join(row) for row in out)
+
+
 def _python_text(path: Path) -> str:
-    text = path.read_text(encoding="utf-8")
+    """The source of ``path`` without comments and docstrings, adjacent
+    string literals joined."""
+    text = _code_only(path.read_text(encoding="utf-8"))
     # Implicit concatenation: "a "\n "b" is the text "a b".
     return re.sub(r"([\"'])\s*\n\s*f?\1", "", text)
 
@@ -245,3 +282,25 @@ def test_the_own_words_fence_detects_a_planted_entry(tmp_path):
     assert [p.split(":")[0] for p in own_problems(planted, tmp_path, ("d.py",))] == ["title"]
     uncommented = "export const OWN_WORDS = {\n  reset: 'Reset',\n}\n"
     assert own_problems(uncommented, tmp_path, ("d.py",)) == ["reset: no reason comment above it"]
+
+
+def test_a_word_only_in_a_comment_or_docstring_is_not_dash_text(tmp_path):
+    """Dash renders string literals, not comments or docstrings: a word that
+    survives only there is reported, by both fences."""
+    (tmp_path / "x.py").write_text(
+        '"""Module docstring: Organisms Found."""\n'
+        '# Comment: Awaiting Results\n'
+        'def f():\n'
+        '    """Function docstring: No Watched Organisms"""\n'
+        '    return "Shown"  # trailing: Not Detected\n'
+        'label = ("Percentage of "  # a comment between two parts\n'
+        '         "DNA")\n')
+    for text in ("Organisms Found", "Awaiting Results", "No Watched Organisms",
+                 "Not Detected"):
+        src = _src("  // dash: x.py", f"  a: '{text}',")
+        assert missing_parts(src, tmp_path) != [], text
+    for text in ("Shown", "Percentage of DNA"):
+        assert missing_parts(_src("  // dash: x.py", f"  a: '{text}',"),
+                             tmp_path) == [], text
+    own = "export const OWN_WORDS = {\n  // reason\n  a: 'No Watched Organisms',\n}\n"
+    assert own_problems(own, tmp_path, ("x.py",)) == []

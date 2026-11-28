@@ -108,6 +108,8 @@ class HubSnapshot:
     status: dict
     run: RunStateView
     verdict: VerdictView
+    #: The held verdict's sequences analysed (``VerdictResult.total_reads``).
+    verdict_total_reads: Optional[int]
     samples: List[SampleView]
     alerts: AlertPanel
     readiness: ReadinessSnapshot
@@ -227,6 +229,8 @@ class StateHub:
         # Sample -> reports the held verdict's load could not read
         # (tick-only); the sample list is built from it.
         self._unreadable_by_sample: Dict[str, int] = {}
+        # Sequences analysed in the held verdict's load, or None.
+        self._verdict_total_reads: Optional[int] = None
         # The RESULTS UNREADABLE message last logged, or None (tick-only).
         self._logged_unreadable: Optional[str] = None
         # The alert panel built with the held verdict.
@@ -271,8 +275,9 @@ class StateHub:
         # per-sample count of unreadable reports from the verdict's own
         # load; its event is still published after the sample list's.
         verdict_pending: List[Tuple[str, dict]] = []
-        verdict, verdict_key, unreadable, alerts = self._observe_verdict(
-            inputs, results, verdict_pending)
+        (verdict, verdict_key, unreadable, alerts,
+         verdict_total) = self._observe_verdict(inputs, results,
+                                                verdict_pending)
         samples, samples_key, samples_dir = self._observe_samples(
             inputs, results, unreadable, pending)
         pending.extend(verdict_pending)
@@ -294,6 +299,7 @@ class StateHub:
             self._verdict = verdict
             self._verdict_key = verdict_key
             self._unreadable_by_sample = unreadable
+            self._verdict_total_reads = verdict_total
             self._alerts = alerts
             self._readiness = readiness
             self._config_key = config_key
@@ -449,7 +455,8 @@ class StateHub:
                          pending: List[Tuple[str, dict]]):
         """Step 3: the verdict and the alert panel.
 
-        Returns (verdict, verdict_key, unreadable_by_sample, alerts).
+        Returns (verdict, verdict_key, unreadable_by_sample, alerts,
+        total_reads).
         Recomputed when one of the verdict's inputs changed. The existence
         of the directory is part of the key because an empty directory and
         a missing one share a fingerprint. The third value is the count of
@@ -462,17 +469,19 @@ class StateHub:
         verdict_key = self._verdict_key
         unreadable = self._unreadable_by_sample
         alerts = self._alerts
+        total = self._verdict_total_reads
         # An unread signature keys as "" (no real signature is empty).
         watchlist_sig = inputs.watchlist_sig or ""
         key = (results.results_dir, results.fingerprint, results.dir_exists,
                results.dir_seen, inputs.sig, watchlist_sig, inputs.version)
         if key == verdict_key:
-            return verdict, verdict_key, unreadable, alerts
+            return verdict, verdict_key, unreadable, alerts, total
         try:
             result = server_verdict(
                 inputs.config, inputs.status, dir_seen=results.dir_seen)
             view = VerdictView.from_result(result)
             unreadable = dict(result.unreadable_by_sample)
+            total = result.total_reads
             if view.state == "RESULTS_UNREADABLE":
                 # A loader failure returned by gather_verdict leaves no
                 # hits, and an empty panel would read as "measured, no
@@ -497,6 +506,7 @@ class StateHub:
             # the tree next changes.
             verdict_key = None
             unreadable = {}
+            total = None
             view = VerdictView.from_result(VerdictResult(
                 descriptor=results_unreadable_descriptor(_error_detail(exc)),
                 main_dir=results.results_dir or "",
@@ -511,7 +521,7 @@ class StateHub:
             alerts = panel
             pending.append(("verdict.changed", {
                 "epoch": results.epoch, "verdict": view.model_dump()}))
-        return verdict, verdict_key, unreadable, alerts
+        return verdict, verdict_key, unreadable, alerts, total
 
     def _observe_readiness(self, pending: List[Tuple[str, dict]]
                            ) -> ReadinessSnapshot:
@@ -655,6 +665,7 @@ class StateHub:
                 status=dict(self._status),
                 run=self._run,
                 verdict=self._verdict,
+                verdict_total_reads=self._verdict_total_reads,
                 samples=list(self._samples or []),
                 alerts=self._alerts,
                 readiness=self._readiness,

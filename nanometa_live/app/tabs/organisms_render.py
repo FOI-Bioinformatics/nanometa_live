@@ -261,8 +261,15 @@ def _organism_cards(selected: Sequence[OrganismRow],
     )
 
 
+#: The states in which organism cards can still come: no results folder
+#: yet, or a report not yet read.
+_AWAITING_STATES = frozenset({"no_results", "not_measured"})
+
+
 def _state_outputs(view: OrganismsView) -> tuple:
-    """The outputs of a view without rows: its title and message."""
+    """The outputs of a view without rows: its title and message. The
+    cards area says cards will appear only where they can; beside
+    ``no_output`` and ``error`` it repeats the state's own words."""
     if view.state == "error":
         summary = cards = dbc.Alert(
             [html.Strong(view.title), html.Br(), view.message],
@@ -270,10 +277,13 @@ def _state_outputs(view: OrganismsView) -> tuple:
     else:
         summary = EmptyStateMessage(title=view.title, message=view.message,
                                     icon="bi-bug")
-        cards = EmptyStateMessage(
-            title="Awaiting Results",
-            message="Organism cards will appear here once analysis is complete",
-            icon="bi-hourglass")
+        cards = summary
+        if view.state in _AWAITING_STATES:
+            cards = EmptyStateMessage(
+                title="Awaiting Results",
+                message=("Organism cards will appear here once analysis "
+                         "is complete"),
+                icon="bi-hourglass")
     return (summary, cards, [], "0", "0", None, HIDDEN, _no_watched(),
             _watched_count(view))
 

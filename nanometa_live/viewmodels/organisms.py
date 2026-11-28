@@ -576,7 +576,8 @@ def _total_reads(frame: pd.DataFrame, sample: str,
     """Sequences analysed and the classification rate.
 
     The aggregate takes the caller's total when it has one (Dash passes the
-    Dashboard's status cache, so both tabs show one number).
+    Dashboard's status cache, the API the held verdict's total, so the page
+    and the Dashboard show one number).
     """
     classified, unclassified, rate = get_classification_stats(frame)
     total = classified + unclassified
@@ -734,7 +735,7 @@ def gather_organisms(*, config: Mapping[str, Any], sample: Optional[str],
     otherwise it is resolved from ``config``. The API passes its snapshot's
     folder so that one response names and reads one folder.
     ``has_output`` and ``aggregate_total_reads`` come from the caller (the
-    hub's sample list; Dash's status cache). Runs in the caller's thread
+    hub's sample list and verdict; Dash's sample Stores and status cache). Runs in the caller's thread
     and adds no cache of its own: the loaders' caches serve a repeat.
     """
     config = config or {}
@@ -770,6 +771,7 @@ def _gather_loaded(config, main_dir, label, watchlist, entries_snapshot,
     except Exception as exc:
         logger.error("Organisms: loading %s failed: %s", label, exc,
                      exc_info=True)
-        return _state_view(label, "error", ERROR_TITLE, str(exc),
+        return _state_view(label, "error", ERROR_TITLE,
+                           str(exc) or type(exc).__name__,
                            config=config, watchlist=watchlist,
                            entries_snapshot=entries_snapshot)

@@ -669,9 +669,10 @@ def test_a_render_failure_is_shown_as_the_error_state(app, tree, monkeypatch):
 
 def test_the_no_output_state_renders_its_own_words(wm):
     """``no_output`` (a sample without output) is new to the Dash tab's
-    renderer: today the tab could not tell it from a sample not yet
-    measured. The callback passes no ``has_output`` (Dash has no hub sample
-    list), so only the renderer is reached; it states the view's words."""
+    renderer: the tab could not tell it from a sample not yet measured. The
+    renderer states the view's words, in the summary and in the cards area,
+    where "Organism cards will appear here once analysis is complete"
+    would promise a result that is not coming."""
     import pandas as pd
     from nanometa_live.app.tabs.organisms_render import render_organisms
     view = om.build_organisms_view(pd.DataFrame(), sample="barcode07",
@@ -683,7 +684,7 @@ def test_the_no_output_state_renders_its_own_words(wm):
     assert len(out) == 9
     summary = _all_text(out[0])
     assert view.title in summary and om.NO_OUTPUT_MESSAGE in summary
-    assert "Awaiting Results" in _all_text(out[1])
+    assert _all_text(out[1]) == summary
     assert out[2] == [] and out[3] == out[4] == "0" and out[5] is None
 
 
@@ -798,3 +799,48 @@ def test_a_sample_only_under_batch_reports_is_never_no_output(app, tree):
                 store=_store(manager), available=available, mapping=mapping)
     summary = _all_text(out[0])
     assert om.NOT_MEASURED_MESSAGE in summary, summary
+
+
+AWAITING = "Organism cards will appear here once analysis is complete"
+
+
+def test_the_awaiting_sentence_only_where_a_result_can_come(wm):
+    """The cards area says cards will appear only in the states where they
+    can (no results folder yet, a report not yet read); beside ``no_output``
+    and ``error`` it repeats the state's own words, as the error Alert
+    already did."""
+    import pandas as pd
+    from nanometa_live.app.tabs.organisms_render import render_organisms
+    render = dict(ranks=None, min_abundance=None, top=None,
+                  blast_validation_enabled=False, min_reads_for_validation=10)
+    views = {
+        "no_results": om.build_organisms_view(
+            None, sample="barcode07", config={}, watchlist=()),
+        "not_measured": om.build_organisms_view(
+            pd.DataFrame(), sample="barcode07", config={}, watchlist=()),
+        "no_output": om.build_organisms_view(
+            pd.DataFrame(), sample="barcode07", config={}, watchlist=(),
+            has_output=False),
+        "error": om.error_organisms_view("barcode07", "disk gone"),
+    }
+    for state, view in views.items():
+        assert view.state == state
+        out = render_organisms(view, **render)
+        cards = _all_text(out[1])
+        if state in ("no_results", "not_measured"):
+            assert AWAITING in cards, state
+        else:
+            assert AWAITING not in cards and "Awaiting Results" not in cards
+            assert view.message in cards, state
+
+
+def test_a_failing_view_without_a_message_names_its_type(app, tree,
+                                                         monkeypatch):
+    _results, config, manager = tree
+
+    def fail(**_kwargs):
+        raise RuntimeError()
+    monkeypatch.setattr(main_tab, "gather_organisms", fail)
+    out = _dash(app, config, "barcode01", None, None, None,
+                store=_store(manager))
+    assert "RuntimeError" in _all_text(out[0])

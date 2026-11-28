@@ -104,6 +104,11 @@ class VerdictResult:
     triggering_attribution: Optional[List[PathogenAttribution]] = None
     attribution_failed: bool = False
     attribution_note: Optional[str] = None
+    #: Sequences analysed in the verdict's "All Samples" load (root plus
+    #: unclassified); None when that load gave no rows or failed. The
+    #: Organisms page of the API states it for all samples, so the page and
+    #: the Dashboard state one figure.
+    total_reads: Optional[int] = None
     #: Sample -> how many of its reports the verdict's load could not read.
     #: The sample list of the API takes it from here.
     unreadable_by_sample: Dict[str, int] = field(default_factory=dict)
@@ -418,6 +423,7 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
         attribution_failed=attribution_failed,
         attribution_note=attribution_note,
         unreadable_by_sample=dict(Counter(i.sample for i in unreadable)),
+        total_reads=total_reads,
         dangerous=tuple(dangerous),
         subthreshold=tuple(subthreshold),
     )

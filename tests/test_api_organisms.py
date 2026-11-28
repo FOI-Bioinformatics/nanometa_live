@@ -323,11 +323,14 @@ def test_payload_budget_at_3100_taxa_and_129_watched(_isolated, monkeypatch,
 
 def test_the_all_samples_total_is_the_dashboards_figure(tree_client):
     """ORG-41: the all-samples view states the sequences analysed that the
-    Dashboard's status cache computes (``_calculate_overall_status``), on
-    the API and on the Dash tab, which hands the view that cache's total."""
+    Dashboard computes. The API takes the verdict's total from the hub's
+    snapshot; Dash takes the status cache's (``_calculate_overall_status``),
+    a separate computation; the two pages must agree on one tree."""
+    from nanometa_live.app.tabs import main_tab
     from nanometa_live.app.tabs.dashboard_helpers import (
         _calculate_overall_status)
-    from nanometa_live.viewmodels.organisms import gather_organisms
+    from tests.dash_test_utils import get_callback_fn, make_callback_app
+    from tests.test_reports_helpers import _all_text
     client, hub, results = tree_client
     view = client.get("/api/v1/organisms").json()["view"]
     samples = [s.name for s in hub.snapshot().samples]
@@ -335,9 +338,47 @@ def test_the_all_samples_total_is_the_dashboards_figure(tree_client):
     assert status["total_reads"] > 0
     assert view["total_reads"] == status["total_reads"]
     assert view["organisms_found"] == status["organisms_detected"]
-    dash = gather_organisms(config={"main_dir": str(results)}, sample=None,
-                            aggregate_total_reads=status["total_reads"])
-    assert dash.total_reads == view["total_reads"]
+    # The Dash tab, handed the status cache as the Dashboard writes it,
+    # shows the API's figure; handed a different cache total it shows that
+    # one, so it reads the cache and not a load of its own.
+    fn = get_callback_fn(make_callback_app(main_tab.register_main_callbacks),
+                         "organism-cards-container")
+    config = {"main_dir": str(results)}
+    for cache, shown in ((status, view["total_reads"]),
+                         ({"total_reads": 123_457}, 123_457)):
+        out = fn({"n": 1}, "fp", 1, None, [], None, None, None, config,
+                 {"running": False}, cache, None, None)
+        assert f"{shown:,}" in _all_text(out[0])
+
+
+def test_the_all_samples_total_follows_the_hubs_verdict(_isolated,
+                                                        monkeypatch,
+                                                        tmp_path):
+    """The hub's verdict was computed on a shallow report (6 reads, below
+    the floor of 10); the report has since grown and the hub has not ticked
+    again. The page states the verdict's total, as the Dashboard does, and
+    the depth caveat follows that total."""
+    from tests.organism_trees import backdate
+    watched = scale_watchlist(2)
+    results = tmp_path / "s" / "results"
+    kraken = results / "kraken2"
+    kraken.mkdir(parents=True)
+    report = kraken / "barcode01.kraken2.report.txt"
+    report.write_text("16.67\t1\t1\tU\t0\tunclassified\n"
+                      "83.33\t5\t5\tR\t1\troot\n")
+    backdate(results)
+    _install_watchlist(monkeypatch, _isolated, watched)
+    client, hub = _build(results)
+    hub.tick()
+    first = client.get("/api/v1/organisms").json()["view"]
+    assert first["total_reads"] == 6 and first["not_detected_caveat"]
+    write_results_tree(tmp_path / "s", ["barcode01"], 200, 20, 5)
+    from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+    clear_all_loader_caches()
+    view = client.get("/api/v1/organisms").json()["view"]
+    assert view["rows"] and view["organisms_found"] > first["organisms_found"]
+    assert view["total_reads"] == 6
+    assert view["not_detected_caveat"] == first["not_detected_caveat"]
 
 
 def test_a_manifest_failed_sample_with_a_report_is_shown(_isolated,
@@ -368,3 +409,11 @@ def test_a_manifest_failed_sample_with_a_report_is_shown(_isolated,
     assert v["rows"] and v["total_reads"] > 0
     assert (v["watched_detected"], v["watched_total"]) == (3, 3)
     assert all(w["detected"] for w in v["watched"])
+
+
+def test_a_failure_without_a_message_is_named_by_its_type(tree_client):
+    client, _hub, _ = tree_client
+    with patch("nanometa_live.api.organisms.gather_organisms",
+               side_effect=RuntimeError()):
+        v = client.get("/api/v1/organisms").json()["view"]
+    assert (v["state"], v["message"]) == ("error", "RuntimeError")
