@@ -39,7 +39,10 @@ from tests.dash_test_utils import get_callback_fn
 @contextmanager
 def _ctx(triggered_id):
     """validation_tab binds ``ctx`` module-locally (``from dash import ctx``),
-    so patch the module attribute, not ``dash.ctx``."""
+    so patch the module attribute, not ``dash.ctx``. ``triggered_id`` is a
+    component id, as Dash gives it ("update-interval"); the prop id
+    "update-interval.n_intervals" passed only while the gate matched the
+    substring "interval"."""
     import nanometa_live.app.tabs.validation_tab as vt
 
     with patch.object(vt, "ctx", MagicMock(triggered_id=triggered_id)):
@@ -68,7 +71,7 @@ def load_consensus_data():
 
 
 class TestSelfHealGate:
-    def _call(self, fn, rendered_fp, trigger="update-interval.n_intervals"):
+    def _call(self, fn, rendered_fp, trigger="update-interval"):
         with _ctx(trigger), \
              patch(
                  "nanometa_live.app.tabs.validation_tab.build_validation_store",
@@ -115,7 +118,7 @@ class TestSelfHealGate:
 
 class TestConsensusSelfHealGate:
     def _call(self, fn, rendered_fp, tmp_path,
-              trigger="update-interval.n_intervals"):
+              trigger="update-interval"):
         class _R:
             has_sequence = False
 

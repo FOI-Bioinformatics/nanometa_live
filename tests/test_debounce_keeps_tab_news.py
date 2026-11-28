@@ -261,3 +261,83 @@ class TestWhatCountsAsTheIntervalTick:
         assert not debounce.interval_tick_debounced(ctx, "k", 2000)
         clock["t"] += 0.1
         assert debounce.interval_tick_debounced(ctx, "k", 2000)
+
+
+# --------------------------------------------------------------------------- #
+# The render memo: an idle tick is one fired by the interval alone
+# (final review of feat/react-latency, 2026-11-28)
+# --------------------------------------------------------------------------- #
+
+#: Every non-interval Input of the callers of interval_tick_is_redundant and
+#: interval_tick_is_redundant_store (classification, reports, dashboard, QC,
+#: Organisms, validation, sample list). Each arrives together with an
+#: interval tick when the tick and the change reach Dash in one request, and
+#: the interval can be the one ``triggered_id`` names.
+NON_INTERVAL_INPUTS = [
+    "results-fingerprint", "run-state", "watchlist-tab-state", "tabs",
+    "selected-sample", "apply-organism-filters", "main-watchlist-store",
+    "apply-classification-settings", "classification-view-type",
+    "classification-levels-input", "classification-level-preset",
+    "classification-color-scheme", "classification-max-taxa",
+    "classification-chart-height", "classification-domains-input",
+    "classification-autoscale-applied", "validation-view-mode",
+    "validation-batch-selector",
+]
+
+
+class TestAnIdleTickIsOneFiredByTheIntervalAlone:
+    @pytest.mark.parametrize("other", NON_INTERVAL_INPUTS)
+    def test_a_change_with_the_interval_tick_is_not_redundant(self, other):
+        debounce.mark_rendered("cb", {"fp": "1"})
+        ctx = _ctx(INTERVAL, other)
+        assert not debounce.interval_tick_is_redundant(ctx, "cb", {"fp": "1"}), (
+            f"a change of {other} that came with the interval tick was "
+            "judged an idle tick")
+
+    @pytest.mark.parametrize("other", NON_INTERVAL_INPUTS)
+    def test_the_store_variant_agrees(self, other):
+        ctx = _ctx(INTERVAL, other)
+        assert not debounce.interval_tick_is_redundant_store(ctx, "1", {"fp": "1"})
+
+    def test_an_interval_tick_alone_with_nothing_new_is_redundant(self):
+        debounce.mark_rendered("cb", {"fp": "1"})
+        assert debounce.interval_tick_is_redundant(_ctx(INTERVAL), "cb", {"fp": "1"})
+        assert debounce.interval_tick_is_redundant_store(_ctx(INTERVAL), "1", {"fp": "1"})
+
+    def test_another_id_containing_interval_is_not_the_tick(self):
+        debounce.mark_rendered("cb", {"fp": "1"})
+        ctx = MagicMock(triggered_id="idle-interval-setting",
+                        triggered_prop_ids={
+                            "idle-interval-setting.value": "idle-interval-setting"})
+        assert not debounce.interval_tick_is_redundant(ctx, "cb", {"fp": "1"})
+        assert not debounce.interval_tick_is_redundant_store(ctx, "1", {"fp": "1"})
+
+    def test_a_watchlist_toggle_with_the_interval_tick_reaches_the_panel(
+            self, dashboard_app, clock):
+        assert _rendered(lambda: _panel(dashboard_app, _ctx(FINGERPRINT), "1", 1))
+        clock["t"] += 5.0
+        assert _rendered(lambda: _panel(
+            dashboard_app, _ctx(INTERVAL, WATCHLIST), "1", 2)), (
+            "the watchlist toggle was discarded as an idle tick")
+
+    def test_a_watchlist_toggle_with_the_interval_tick_reaches_the_banner(
+            self, dashboard_app, clock):
+        from nanometa_live.app.tabs import dashboard_tab as dt
+
+        fn = get_callback_fn(dashboard_app, "dashboard-verdict-banner",
+                             input_contains=FINGERPRINT)
+        done = {"running": False, "completed": True}
+        fp = {"fp": "quiet", "ts": 1.0}
+
+        def banner(ctx, watchlist_state):
+            with patch.object(dt, "ctx", ctx):
+                return fn(fp, watchlist_state, 7, "x", {"analysis_name": "x"},
+                          done, None, None)
+
+        assert _rendered(lambda: banner(_ctx(INTERVAL), 1))
+        # The idle tick is still skipped...
+        assert not _rendered(lambda: banner(_ctx(INTERVAL), 1))
+        # ...but a toggle that came with it is not.
+        assert _rendered(lambda: banner(_ctx(INTERVAL, WATCHLIST), 2)), (
+            "the watchlist toggle was discarded as an idle tick while no "
+            "run was active")

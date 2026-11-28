@@ -146,32 +146,30 @@ def interval_render_is_redundant(callback_id: str, fingerprint) -> bool:
 
 
 def interval_tick_is_redundant(ctx, callback_id: str, fingerprint) -> bool:
-    """Return True when the callback was fired by an interval ("backstop") tick
+    """Return True when the ``update-interval`` tick alone fired the callback
     AND the data fingerprint is unchanged since it last rendered -- i.e. the
     refresh is redundant and the callback should ``raise PreventUpdate``.
 
-    Collapses the ``get_trigger_type(ctx) == "interval" and
-    interval_render_is_redundant(callback_id, fingerprint)`` predicate that every
-    results-driven tab callback opens with, so the "is this a redundant interval
-    refresh" rule lives in exactly one place. Pair the proceed path with
-    :func:`mark_rendered` as before.
+    The one place the "is this an idle tick" rule lives for the results-
+    driven callbacks. Pair the proceed path with :func:`mark_rendered`.
+
+    An invocation is an idle tick only when the interval is its only
+    trigger (:func:`fired_by_interval_only`). The memo is one value per
+    callback for the whole process, so "this fingerprint was rendered" may
+    be true of another browser tab only; and any other trigger (the tab's
+    results-fingerprint or run-state Store, a watchlist toggle, a sample or
+    setting change, the tab switch) can reach the callback together with
+    the interval tick, with the interval named by ``ctx.triggered_id``.
+    Deciding from ``triggered_id`` let only the fingerprint through: a
+    second tab kept its previous verdict for up to the memo's lifetime
+    (review of 2026-11-27), and a watchlist toggle that came with a tick
+    left the alert panel, and the banner when no run was active, on the
+    previous watchlist for up to 120 s (final review, 2026-11-28).
     """
-    # The memo is one value per callback for the whole process, so "this
-    # fingerprint was rendered" may be true of another browser tab only. A
-    # tab whose own results-fingerprint Store changed has not rendered it,
-    # whatever the memo says; and that Store fires the callback together
-    # with the interval tick that caused it, with the interval listed first
-    # (review of 2026-11-27: a second tab kept its previous verdict for up
-    # to the memo's lifetime when no run was active).
-    if triggered_by(ctx, RESULTS_FINGERPRINT_STORE):
-        return False
     return (
-        get_trigger_type(ctx) == "interval"
+        fired_by_interval_only(ctx)
         and interval_render_is_redundant(callback_id, fingerprint)
     )
-
-
-RESULTS_FINGERPRINT_STORE = "results-fingerprint"
 
 
 UPDATE_INTERVAL = "update-interval"
@@ -244,7 +242,7 @@ def interval_tick_is_redundant_store(ctx, rendered_fp, fingerprint) -> bool:
     companion Store on every render path.
     """
     return (
-        get_trigger_type(ctx) == "interval"
+        fired_by_interval_only(ctx)
         and rendered_fp is not None
         and rendered_fp == _fp_value(fingerprint)
     )
