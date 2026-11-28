@@ -79,6 +79,8 @@ COVERED_OR_EXEMPT = {
     "_od_results_cache",  # on_demand_results (clear_on_demand_results_cache, both paths)
     "_notices_memo",     # viewmodels/notices (clear_notices_memo, both paths)
     # exempt: not caches
+    "_computing",           # viewmodels/notices: locks of computations in flight, removed when each ends
+    "_logged_failures",     # viewmodels/notices: log dedup, at most 8, cleared with the memo
     "_saturation_warned",   # once-per-path warning dedup, tiny, harmless
     "_fallback_served_paths",  # classification_loaders: transience marker, cleared with the frame cache
     "_tier_fallback_paths",    # classification_loaders: transience marker, cleared with the frame cache

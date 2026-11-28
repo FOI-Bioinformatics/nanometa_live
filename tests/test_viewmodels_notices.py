@@ -8,7 +8,8 @@ folder, freshness epoch, run state, watchlist, sample list) and hands every
 reader the same ``NoticeList``.
 
 The quality figures the alerts state are estimates (a 0 to 100 score from
-the seqkit Q20 share or the NanoPlot mean quality for the run; the table
+the seqkit Q20 share or the NanoPlot mean quality, adjusted for read
+length and the unclassified share, for the run; the table
 grade mapped to a number for a sample); the messages say so and name the
 source.
 """
@@ -211,8 +212,101 @@ def test_epoch_zero_bypasses_the_memo(tree, monkeypatch):
 
 def test_the_memo_holds_at_most_four_entries(tree):
     for n in range(6):
-        _gather(tree, status={**STATUS, "files_processed": n})
+        _gather(tree, status={**STATUS, "errors": ["x"] * (n + 1)})
     assert len(nv._notices_memo) == 4
+
+
+@pytest.mark.parametrize("other", [
+    {"files_processed": 2},                      # technical details only
+    {"files_waiting": 10},                       # backlog under the threshold
+    {"completed": True, "running": False, "files_processed": 40},
+], ids=["processed", "pending_below_threshold", "processed_at_end"])
+def test_status_fields_that_change_no_notice_share_a_key(tree, other):
+    counting = _CountingEngine()
+    first = _gather(tree)
+    second = _gather(tree, status={**STATUS, **other})
+    assert counting.calls == 1
+    assert second is first
+    assert len(_history_messages()) == len(first.notices)
+
+
+def test_a_running_flag_without_completion_shares_a_key(tree):
+    counting = _CountingEngine()
+    idle = {**STATUS, "completed": False, "running": False}
+    _gather(tree, status=idle)
+    _gather(tree, status={**idle, "running": True})
+    assert counting.calls == 1
+
+
+@pytest.mark.parametrize("a,b", [
+    ({"errors": ["x"]}, {"errors": ["x", "y"]}),
+    ({"files_waiting": 70}, {"files_waiting": 80}),
+    ({"files_waiting": 3}, {"files_waiting": 80}),
+], ids=["error_count", "pending_above_threshold", "pending_crosses"])
+def test_status_fields_that_change_a_notice_compute_again(tree, a, b):
+    counting = _CountingEngine()
+    first = _gather(tree, status={**STATUS, **a})
+    second = _gather(tree, status={**STATUS, **b})
+    assert counting.calls == 2
+    assert {n.message for n in first.notices} != {
+        n.message for n in second.notices}
+
+
+def test_a_hit_never_waits_behind_another_key(tree):
+    hit_status = {**STATUS, "errors": []}
+    _gather(tree, status=hit_status)          # key A is now kept
+    _CountingEngine(delay=1.0)                # every computation takes 1 s
+    started = threading.Event()
+    real_compute = nv._compute
+
+    def compute(*args, **kwargs):
+        started.set()
+        return real_compute(*args, **kwargs)
+
+    nv._compute = compute
+    try:
+        other = threading.Thread(target=_gather, args=(tree,))
+        other.start()                          # key B, computing for 1 s
+        assert started.wait(5)
+        t0 = time.monotonic()
+        _gather(tree, status=hit_status)
+        waited = time.monotonic() - t0
+        other.join()
+    finally:
+        nv._compute = real_compute
+    assert waited < 0.3, f"a hit for A waited {waited:.2f} s behind B"
+
+
+def test_two_keys_compute_side_by_side_and_each_once(tree):
+    counting = _CountingEngine(delay=0.5)
+    barrier = threading.Barrier(4)
+    statuses = [STATUS, STATUS, {**STATUS, "errors": []},
+                {**STATUS, "errors": []}]
+    results = {}
+
+    def reader(i):
+        barrier.wait()
+        results[i] = _gather(tree, status=statuses[i])
+
+    threads = [threading.Thread(target=reader, args=(i,)) for i in range(4)]
+    t0 = time.monotonic()
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    elapsed = time.monotonic() - t0
+    assert counting.calls == 2
+    assert results[0] is results[1] and results[2] is results[3]
+    # One after the other they take at least 1.0 s.
+    assert elapsed < 0.9, f"two keys took {elapsed:.2f} s, one after the other"
+
+
+def test_counts_are_read_only(tree):
+    view = _gather(tree)
+    with pytest.raises(TypeError):
+        view.counts["total"] = 0
+    with pytest.raises(TypeError):
+        nv.EMPTY_NOTICES.counts["total"] = 1
 
 
 def test_memo_is_reset_by_both_paths(tree):
@@ -253,7 +347,8 @@ def test_quality_message_says_estimated(tree):
     view = _gather(tree)
     quality = [n.message for n in view.notices if n.kind == "quality"]
     assert ("Overall quality is estimated at 50.0% (from the seqkit Q20 "
-            "share or the NanoPlot mean quality; target: >55%)") in quality
+            "share or the NanoPlot mean quality, adjusted for read length "
+            "(N50) and the unclassified share; target: >55%)") in quality
     good = [s for s in seen["samples"] if s["name"] == "barcode01"][0]
     assert good["pass_rate"] == 80
     assert good["pass_rate_source"] == "the sample's classification grade"
@@ -417,3 +512,50 @@ def test_a_failed_computation_is_a_notice_and_is_not_kept(tree, monkeypatch):
         ("pipeline", "Pipeline Alerts")]
     assert view.counts["critical"] == 1
     assert not nv._notices_memo
+
+
+def test_a_failure_is_logged_once_per_message(tree, monkeypatch, caplog):
+    message = {"text": "disk went away"}
+
+    def broken(*_a, **_k):
+        raise OSError(message["text"])
+
+    monkeypatch.setattr(dh, "_calculate_overall_status", broken)
+    caplog.set_level("DEBUG", logger=nv.logger.name)
+
+    def records(level):
+        return [r for r in caplog.records
+                if r.name == nv.logger.name and r.levelname == level]
+
+    for _ in range(5):
+        _gather(tree)
+    assert len(records("WARNING")) == 1
+    assert "disk went away" in records("WARNING")[0].getMessage()
+    assert records("WARNING")[0].exc_info is None
+    assert records("ERROR") == []
+    assert all(r.exc_info for r in records("DEBUG"))
+    assert len(records("DEBUG")) == 5
+
+    message["text"] = "permission denied"
+    _gather(tree)
+    _gather(tree)
+    assert len(records("WARNING")) == 2
+    assert "permission denied" in records("WARNING")[1].getMessage()
+
+    monkeypatch.undo()
+    monkeypatch.setattr(ae, "_alert_engine", ae.AlertEngine())
+    monkeypatch.setattr(dh, "_get_active_watchlist_entries",
+                        lambda config: [dict(e) for e in WATCHED])
+    monkeypatch.setattr(dh, "_estimate_quality_score", lambda *a, **k: 50)
+    monkeypatch.setattr(loader_utils, "_freshness_epoch", 7)
+    _gather(tree)
+    recovered = [r for r in records("INFO") if "again" in r.getMessage()]
+    assert len(recovered) == 1
+    # A failure after the recovery is logged again (a new epoch: the
+    # recovered list is kept for epoch 7).
+    message["text"] = "disk went away"
+    monkeypatch.setattr(dh, "_calculate_overall_status", broken)
+    monkeypatch.setattr(loader_utils, "_freshness_epoch", 8)
+    _gather(tree)
+    assert len(records("WARNING")) == 3
+    assert len(nv._logged_failures) <= nv._LOGGED_FAILURES_MAX

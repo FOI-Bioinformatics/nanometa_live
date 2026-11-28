@@ -10,18 +10,31 @@ later reader with that key the same ``NoticeList``.
 
 The key is the results folder (realpath), the loader's freshness epoch
 (``check_data_freshness`` moves it when the results tree changes, settling
-files included) and a signature of what changes the list without moving the
-epoch: the run-state fields ``run_status_for_alerts`` reads, the active
-watchlist entries (their thresholds and threat levels), the declared
+files included) and a signature of what changes a notice without moving the
+epoch: of the backend status, exactly what the engine's rules put in a
+message (whether the run has completed and is not running, the error count,
+and the backlog only while it is above the engine's threshold; the processed
+count reaches only technical details, which a ``Notice`` does not carry), the
+active watchlist entries (their thresholds and threat levels), the declared
 negative controls and the available sample list. Epoch 0 means
 ``check_data_freshness`` never ran in this process (CLI, tests); those
 callers bypass the memo, as the loaders' own epoch check does.
 
-One lock serialises every computation: the engine's history is a plain list
-and the hub thread, Dash's request threads and API request threads may all
-ask at once. A failed computation is returned as one critical notice that
-says the alerts could not be computed and why, and is not kept, so the next
-reader tries again. (Dash shows "No Active Alerts / System is operating
+Two inputs are in neither the epoch nor the key: the database profile
+(whether GTDB name variants are generated, read by the pathogen check) and
+the ``nanoplot/`` folder, which is not among the folders the freshness
+epoch watches. A change of either alone waits for the next epoch; Dash's own
+memos (``_dangerous_check_memo``, the fingerprint gate, the NanoPlot epoch
+shortcut) share this limit.
+
+A short lock guards the memo; each key has its own lock for its computation,
+so a memo hit never waits behind another key and two first readers of one
+key compute once. Computations of different keys run side by side; the
+engine guards its history itself. A failed computation is returned as one
+critical notice that says the alerts could not be computed and why, and is
+not kept, so the next reader tries again; it is logged at WARNING once per
+folder and message (the traceback at DEBUG on every attempt), and the
+recovery once at INFO. (Dash shows "No Active Alerts / System is operating
 normally" when its status computation fails; that claims a state nobody
 checked, and is corrected here.)
 
@@ -46,6 +59,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime
+from types import MappingProxyType
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 from nanometa_live.core.utils import loader_utils
@@ -89,8 +103,14 @@ DEFAULT_KIND = "pipeline"
 ERROR_MESSAGE = "The alerts could not be computed: {error}"
 
 _MEMO_MAX = 4
+_LOGGED_FAILURES_MAX = 8
 
 _notices_memo: "OrderedDict[tuple, NoticeList]" = OrderedDict()
+#: Locks of the computations in flight, by key; an entry lives as long as
+#: its computation.
+_computing: Dict[tuple, threading.Lock] = {}
+#: The failure message last logged per results folder (log dedup, bounded).
+_logged_failures: "OrderedDict[str, str]" = OrderedDict()
 _lock = threading.Lock()
 
 
@@ -125,17 +145,17 @@ class NoticeGroup:
 class NoticeList:
     #: In the engine's order (most severe first).
     notices: Tuple[Notice, ...]
-    #: ``total`` and the number of notices at each of ``LEVELS``.
+    #: ``total`` and the number of notices at each of ``LEVELS`` (read-only).
     counts: Mapping[str, int]
     #: The same notices as Dash's list groups them, in Dash's order.
     groups: Tuple[NoticeGroup, ...] = ()
 
 
-def _counts(notices: Sequence[Notice]) -> Dict[str, int]:
+def _counts(notices: Sequence[Notice]) -> Mapping[str, int]:
     counts = {"total": len(notices)}
     for level in LEVELS:
         counts[level] = sum(n.level == level for n in notices)
-    return counts
+    return MappingProxyType(counts)
 
 
 def _groups(notices: Sequence[Notice]) -> Tuple[NoticeGroup, ...]:
@@ -201,14 +221,32 @@ def _has_list(config: Optional[Mapping[str, Any]], main_dir: Optional[str],
         or os.path.isdir(os.path.join(main_dir, "kraken2")))
 
 
+def _status_signature(status: Mapping[str, Any]) -> tuple:
+    """What of the backend status reaches a notice's words.
+
+    ``_check_data_processing`` states the completion when the run completed
+    and is not running, and the backlog (with its count) only above
+    ``max_pending_files``; ``_check_system_status`` states the error count.
+    ``processed_files`` reaches only ``technical_details``.
+    """
+    from nanometa_live.app.tabs.dashboard_helpers import run_status_for_alerts
+    from nanometa_live.core.utils.alert_engine import get_alert_engine
+
+    run = run_status_for_alerts(dict(status))
+    threshold = get_alert_engine().alert_rules["system"]["max_pending_files"]
+    pending = run["pending_files"]
+    return (run["completed"] and not run["running"], run["error_count"],
+            pending if pending > threshold else None)
+
+
 def _signature(config: Mapping[str, Any], status: Mapping[str, Any],
                available_samples: Sequence[str]) -> tuple:
     from nanometa_live.app.tabs.dashboard_helpers import (
-        _get_active_watchlist_entries, run_status_for_alerts,
+        _get_active_watchlist_entries,
     )
     watched = _get_active_watchlist_entries(dict(config))
     return (
-        tuple(sorted(run_status_for_alerts(dict(status)).items())),
+        _status_signature(status),
         repr(watched),
         tuple(sorted(config.get("negative_control_samples") or ())),
         tuple(available_samples or ()),
@@ -236,6 +274,42 @@ def _compute(config: Mapping[str, Any], main_dir: str,
     return _notice_list(tuple(_notice(a) for a in alerts))
 
 
+def _log_failure(folder: str, exc: BaseException) -> None:
+    """WARNING once per folder and message, the traceback at DEBUG."""
+    message = str(exc) or type(exc).__name__
+    logger.debug("General alerts for %s could not be computed: %s",
+                 folder, message, exc_info=exc)
+    with _lock:
+        if _logged_failures.get(folder) == message:
+            return
+        _logged_failures[folder] = message
+        _logged_failures.move_to_end(folder)
+        while len(_logged_failures) > _LOGGED_FAILURES_MAX:
+            _logged_failures.popitem(last=False)
+    logger.warning("General alerts for %s could not be computed: %s",
+                   folder, message)
+
+
+def _log_recovery(folder: str) -> None:
+    with _lock:
+        if _logged_failures.pop(folder, None) is None:
+            return
+    logger.info("General alerts for %s are computed again", folder)
+
+
+def _computed(config, main_dir, status, available_samples
+              ) -> Tuple[NoticeList, bool]:
+    """The list, and whether it may be kept (a failure is not)."""
+    folder = os.path.realpath(main_dir)
+    try:
+        result = _compute(config, main_dir, status, available_samples)
+    except Exception as exc:
+        _log_failure(folder, exc)
+        return _error_notices(exc), False
+    _log_recovery(folder)
+    return result, True
+
+
 def gather_notices(*, config: Optional[Mapping[str, Any]],
                    main_dir: Optional[str],
                    status: Optional[Mapping[str, Any]],
@@ -249,26 +323,34 @@ def gather_notices(*, config: Optional[Mapping[str, Any]],
     """
     if not _has_list(config, main_dir, status, available_samples):
         return EMPTY_NOTICES
+    epoch = loader_utils._freshness_epoch
+    if epoch == 0:
+        return _computed(config, main_dir, status, available_samples)[0]
+    try:
+        key = (os.path.realpath(main_dir), epoch,
+               _signature(config, status, available_samples))
+    except Exception as exc:
+        _log_failure(os.path.realpath(main_dir), exc)
+        return _error_notices(exc)
     with _lock:
-        try:
-            epoch = loader_utils._freshness_epoch
-            key = None
-            if epoch != 0:
-                key = (os.path.realpath(main_dir), epoch,
-                       _signature(config, status, available_samples))
-                cached = _notices_memo.get(key)
-                if cached is not None:
-                    _notices_memo.move_to_end(key)
-                    return cached
-            result = _compute(config, main_dir, status, available_samples)
-        except Exception as exc:
-            logger.error("General alerts for %s could not be computed: %s",
-                         main_dir, exc, exc_info=True)
-            return _error_notices(exc)
-        if key is not None:
-            _notices_memo[key] = result
-            while len(_notices_memo) > _MEMO_MAX:
-                _notices_memo.popitem(last=False)
+        cached = _notices_memo.get(key)
+        if cached is not None:
+            _notices_memo.move_to_end(key)
+            return cached
+        key_lock = _computing.setdefault(key, threading.Lock())
+    with key_lock:
+        with _lock:
+            cached = _notices_memo.get(key)
+            if cached is not None:
+                return cached
+        result, keep = _computed(config, main_dir, status, available_samples)
+        with _lock:
+            if keep:
+                _notices_memo[key] = result
+                while len(_notices_memo) > _MEMO_MAX:
+                    _notices_memo.popitem(last=False)
+            if _computing.get(key) is key_lock:
+                del _computing[key]
         return result
 
 
@@ -276,3 +358,4 @@ def clear_notices_memo() -> None:
     """Forget every computed list (run boundaries, perf cold cells)."""
     with _lock:
         _notices_memo.clear()
+        _logged_failures.clear()

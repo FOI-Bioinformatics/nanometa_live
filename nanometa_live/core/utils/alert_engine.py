@@ -56,7 +56,9 @@ TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 #: the rate is stated as measured (the exported report passes the QC pass
 #: share of its reads).
 PASS_RATE_FROM_GRADE = "the sample's classification grade"
-PASS_RATE_FROM_QUALITY_SCORE = "the seqkit Q20 share or the NanoPlot mean quality"
+PASS_RATE_FROM_QUALITY_SCORE = (
+    "the seqkit Q20 share or the NanoPlot mean quality, adjusted for read "
+    "length (N50) and the unclassified share")
 
 
 def _rate_text(rate: float, source: Optional[str]) -> str:
@@ -141,6 +143,9 @@ class AlertEngine:
         self.alert_history: List[Alert] = []
         self.alert_history_hours = alert_history_hours
         self.alert_rules = self._initialize_alert_rules()
+        # Computations for different results folders may run side by side
+        # (viewmodels/notices.py); the history is one list.
+        self._history_lock = threading.Lock()
         # Last logged "PATHOGEN ALERT" signature so the WARNING is
         # emitted once per state change rather than on every poll.
         self._last_pathogen_log_sig: Optional[tuple] = None
@@ -558,6 +563,10 @@ class AlertEngine:
 
     def _update_alert_history(self, new_alerts: List[Alert]):
         """Add new alerts to history and remove old ones."""
+        with self._history_lock:
+            self._update_alert_history_locked(new_alerts)
+
+    def _update_alert_history_locked(self, new_alerts: List[Alert]):
         # Add new alerts
         self.alert_history.extend(new_alerts)
 
@@ -620,13 +629,14 @@ class AlertEngine:
         Args:
             category: If provided, only clear alerts from this category
         """
-        if category:
-            self.alert_history = [
-                alert for alert in self.alert_history
-                if alert.category != category
-            ]
-        else:
-            self.alert_history.clear()
+        with self._history_lock:
+            if category:
+                self.alert_history = [
+                    alert for alert in self.alert_history
+                    if alert.category != category
+                ]
+            else:
+                self.alert_history.clear()
 
 
 # Global alert engine instance -- protected by lock against concurrent initialization.
