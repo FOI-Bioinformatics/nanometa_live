@@ -19,6 +19,8 @@ Three corrections apply:
   bases, so the bases are not measured (None) and ``bases_note`` says why.
   The same holds for SeqKit statistics without a total length, where Dash
   draws 0. A bases value that was not measured is None, never 0.
+  Likewise a time: a sample without a file time has a bar and no point
+  over time, where Dash's SeqKit helper places it at the request time.
 - C5: Dash reads the Kraken2 report files with ``pd.read_csv``, outside the
   loaders' stability window and caches. The view loads each sample of
   ``get_available_samples`` through ``load_kraken_data`` (a report still
@@ -153,17 +155,37 @@ def _fastp_samples(main_dir: str) -> List[_Sample]:
             for row in load_fastp_per_sample(main_dir)]
 
 
+def _seqkit_file_time(seqkit_dir: str, sample: str) -> Optional[float]:
+    """The time ``seqkit_plot_rows`` dates a sample by: its flat TSV, else
+    its ``batch_stats`` folder. None when neither exists; the helper then
+    uses the current time, which is not a file time (and the memo would
+    keep it for the whole epoch)."""
+    for candidate in (os.path.join(seqkit_dir, f"{sample}.tsv"),
+                      os.path.join(seqkit_dir, sample, "batch_stats")):
+        try:
+            return os.stat(candidate).st_mtime
+        except OSError:
+            continue
+    return None
+
+
 def _seqkit_samples(main_dir: str) -> Tuple[List[_Sample], bool]:
     """SeqKit's rows and whether they carry a total length (``sum_len``);
-    without it the bases are not measured, where Dash draws 0."""
+    without it the bases are not measured, where Dash draws 0. A sample
+    without a file time has no point (``_series``)."""
     seqkit_dir = os.path.join(main_dir, "seqkit")
     frame = load_seqkit_stats(main_dir)
     if frame.empty or "num_seqs" not in frame.columns:
         return [], True
     has_bases = "sum_len" in frame.columns
-    return [_Sample(row["Sample"], row["Time"].timestamp(), int(row["Reads"]),
-                    int(row["Bp"]) if has_bases else None)
-            for row in seqkit_plot_rows(frame, seqkit_dir)], has_bases
+    rows = []
+    for row in seqkit_plot_rows(frame, seqkit_dir):
+        at = _seqkit_file_time(seqkit_dir, row["Sample"])
+        rows.append(_Sample(row["Sample"],
+                            None if at is None else row["Time"].timestamp(),
+                            int(row["Reads"]),
+                            int(row["Bp"]) if has_bases else None))
+    return rows, has_bases
 
 
 def _kraken_samples(main_dir: str) -> List[_Sample]:

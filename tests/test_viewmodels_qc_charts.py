@@ -385,6 +385,49 @@ def test_a_sample_without_a_file_time_has_a_bar_and_no_point(tmp_path):
         "charts only.")
 
 
+def test_a_sample_without_a_file_time_has_no_point(qc_app, tmp_path,
+                                                   monkeypatch):
+    """A SeqKit sample with neither ``seqkit/<sample>.tsv`` nor a
+    ``batch_stats`` folder has no file time. ``seqkit_plot_rows`` (Dash's
+    helper, unchanged until Task 10) dates it with the current time, which
+    the memo would keep for the whole epoch; the view gives it a bar and
+    no point, and the caption says so. Reached here by a frame whose file
+    is gone (the loader's frame is patched in both namespaces)."""
+    root = str(tmp_path)
+    _write(os.path.join(root, "seqkit", "barcode01.tsv"),
+           _seqkit_text("barcode01", 100, 100_000), 300)
+    frame = pd.DataFrame([
+        {"file": "barcode01.fastq.gz", "sample": "barcode01",
+         "num_seqs": 100, "sum_len": 100_000},
+        {"file": "barcode02.fastq.gz", "sample": "barcode02",
+         "num_seqs": 40, "sum_len": 30_000},   # no file on disk
+    ])
+    monkeypatch.setattr(qc_mod, "load_seqkit_stats", lambda *a, **k: frame)
+    monkeypatch.setattr(qc, "load_seqkit_stats", lambda *a, **k: frame)
+    config = {"results_output_directory": root}
+    dash = dash_series(dash_figures(qc_app, config))
+    charts = _charts(config)
+    assert [(b.sample, b.reads, b.bases) for b in charts.bars] == [
+        ("barcode01", 100, 100_000), ("barcode02", 40, 30_000)]
+    assert [(p.sample, p.cumul_reads, p.cumul_bases)
+            for p in charts.points] == [("barcode01", 100, 100_000)]
+    file_time = os.path.getmtime(os.path.join(root, "seqkit", "barcode01.tsv"))
+    assert charts.points[0].at == pytest.approx(file_time)
+    assert charts.caption.endswith(
+        "1 sample has no recorded file time and appears in the per-sample "
+        "charts only.")
+    assert charts.bases_note is None
+    # Oracle, with this case excluded: Dash's bars agree; its over-time
+    # charts carry one more point, barcode02 placed at the request time,
+    # which the view leaves out.
+    view = view_series(charts)
+    assert dash["reads"] == view["reads"] and dash["bases"] == view["bases"]
+    for key in ("cumul_reads", "cumul_bases"):
+        assert (dash[key][0][:1], dash[key][1][:1]) == view[key]
+        assert len(dash[key][0]) == 2
+    assert dash["cumul_reads"][1] == [100, 140]
+
+
 @pytest.mark.parametrize("tree,label,timed_by", [
     ("fastp", "fastp", "fastp report"),
     ("seqkit", "SeqKit", "SeqKit statistics"),
