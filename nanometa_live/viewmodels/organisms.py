@@ -145,11 +145,15 @@ class ValidationBadge:
 
 @dataclass(frozen=True)
 class WatchedRow:
-    """One watchlist entry. ``taxid`` is the database taxid the row is shown
-    and looked up by; ``ncbi_taxid`` the entry's own. ``rank_label`` is what
-    the card puts after "Identified at" (always "Species", as the card has
+    """One watchlist entry. ``counted_taxid`` is the report taxid of the row
+    the card counts (None when not detected), decided once in
+    ``get_all_watchlist_with_detection``; ``taxid`` is the taxid the card is
+    shown and opened by: that row, else the entry's database taxid, else
+    its NCBI taxid on an NCBI database, else None (no report taxid is
+    known). ``ncbi_taxid`` is the entry's own. ``rank_label`` is what the
+    card puts after "Identified at" (always "Species", as the card has
     always said for a watched entry)."""
-    taxid: int
+    taxid: Optional[int]
     ncbi_taxid: int
     name: str
     detected: bool
@@ -164,6 +168,7 @@ class WatchedRow:
     threat_meaning: str
     annotation: str
     validation: Tuple[ValidationBadge, ...]
+    counted_taxid: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -487,12 +492,15 @@ def _watched_row(entry: Mapping[str, Any],
     detected = bool(entry.get("detected"))
     reads = int(entry.get("reads") or 0)
     abundance = float(entry.get("abundance") or 0.0)
-    taxid = int(entry["taxid"])
+    taxid = entry.get("taxid")
+    taxid = int(taxid) if taxid is not None else None
+    counted = entry.get("counted_taxid")
     level = str(entry.get("threat_level") or "unknown")
     info = threat_level_info(level)
     badges = _validation_badges((validation or {}).get(taxid))
     return WatchedRow(
-        taxid=taxid, ncbi_taxid=int(entry.get("ncbi_taxid") or taxid),
+        taxid=taxid, ncbi_taxid=int(entry.get("ncbi_taxid") or taxid or 0),
+        counted_taxid=int(counted) if counted is not None else None,
         name=str(entry.get("name") or ""), detected=detected,
         status_label="DETECTED" if detected else "NOT DETECTED",
         reads=reads, abundance=abundance,
@@ -645,7 +653,9 @@ def _ok_view(frame: pd.DataFrame, sample: str, *, config: Mapping[str, Any],
         base, total_reads=total, classification_rate=rate,
         classification_rate_text=f"{rate:.1f}%",
         organisms_found=int(count_organisms_found(frame)),
-        rows=_organism_rows(frame, frozenset(w.taxid for w in watched)),
+        # The rows the watched cards count are watched, and no other.
+        rows=_organism_rows(frame, frozenset(
+            w.counted_taxid for w in watched if w.counted_taxid is not None)),
         watched=watched, watched_detected=detected,
         watched_banner=_watched_banner(filter_detected_species(
             frame, legacy, entries_snapshot=entries_snapshot)),

@@ -889,6 +889,9 @@ export interface components {
          * WatchedRowView
          * @description One watchlist entry. ``threat_level`` stays a plain string: the
          *     watchlist carries operator-defined levels beside the built-in ones.
+         *     ``counted_taxid`` is the report taxid of the row the card counts (null
+         *     when not detected); ``taxid`` the one the card is shown and opened by,
+         *     null when no report taxid is known.
          */
         WatchedRowView: {
             /** Abundance */
@@ -897,6 +900,8 @@ export interface components {
             abundance_text: string;
             /** Annotation */
             annotation: string;
+            /** Counted Taxid */
+            counted_taxid?: number | null;
             /** Detected */
             detected: boolean;
             /** Name */
@@ -915,7 +920,7 @@ export interface components {
             /** Status Label */
             status_label: string;
             /** Taxid */
-            taxid: number;
+            taxid: number | null;
             /** Threat Label */
             threat_label: string;
             /** Threat Level */

@@ -274,3 +274,127 @@ def test_a_subspecies_entry_is_matched_by_its_own_row_only(world):
             for a in above + below} == {
         ("Francisella tularensis holarctica", 45, 119856),
         ("Francisella tularensis tularensis", 27, 119857)}
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 2: each watched entry counts one row, and the row says which
+# --------------------------------------------------------------------------- #
+
+MORE_TREES = {
+    # A grafted node and a row that collides with the NCBI taxid, no mapping.
+    "graft_coll": [(4005020, "Bacillus_A anthracis", 600),
+                   (1392, "Gtdbus otherus", 40)],
+    # A grafted detection below its alert threshold (10).
+    "graft_sub": [(4005020, "Bacillus_A anthracis", 8)],
+}
+
+
+@pytest.fixture
+def more_trees(monkeypatch):
+    monkeypatch.setitem(globals(), "TREES", {**TREES, **MORE_TREES})
+
+
+def _view(results):
+    from nanometa_live.viewmodels.organisms import gather_organisms
+    return gather_organisms(config=_config(results), sample="barcode01",
+                            main_dir=str(results))
+
+
+def _anthracis(view):
+    [card] = [w for w in view.watched if w.ncbi_taxid == 1392]
+    return card
+
+
+@pytest.mark.parametrize("profile", ["gtdb", "none"])
+def test_a_watched_card_names_the_row_it_counts(world, more_trees, profile):
+    """On a database whose taxids are not NCBI's, the card counted the
+    grafted row (600 reads) and carried the NCBI taxid 1392 as its taxid,
+    which is the colliding "Gtdbus otherus" row: its Details opened that
+    organism, and the list hid 1392 as watched while it listed the counted
+    row as unwatched."""
+    results = world("graft_coll", profile)
+    view = _view(results)
+    card = _anthracis(view)
+    assert (card.detected, card.reads, card.counted_taxid, card.taxid) == (
+        True, 600, 4005020, 4005020)
+    watched_rows = {row.taxid: row.watched for row in view.rows}
+    assert watched_rows == {4005020: True, 1392: False}
+
+
+def test_on_an_ncbi_database_the_ncbi_taxid_is_the_counted_row(world,
+                                                               more_trees):
+    results = world("graft_coll", "ncbi")
+    view = _view(results)
+    card = _anthracis(view)
+    assert (card.detected, card.reads, card.counted_taxid, card.taxid) == (
+        True, 40, 1392, 1392)
+    assert {row.taxid: row.watched for row in view.rows} == {
+        4005020: False, 1392: True}
+    assert _verdict_found(results) == {"Bacillus anthracis": 40}
+
+
+@pytest.mark.parametrize("profile,expected", [
+    ("gtdb", None), ("none", None), ("ncbi", 1392)])
+def test_an_undetected_card_has_no_stand_in_taxid(world, more_trees,
+                                                  profile, expected):
+    """A watched entry with no row and no database taxid carries no taxid
+    on a non-NCBI database (the NCBI number would be some other report
+    row's); on an NCBI database its NCBI taxid is its report taxid."""
+    from nanometa_live.app.tabs.organisms_render import (
+        not_detected_card_cols)
+    results = world("renamed", profile)
+    card = _anthracis(_view(results))
+    assert (card.detected, card.counted_taxid, card.taxid) == (
+        False, None, expected)
+    # The card still renders; its Details control carries taxid 0.
+    [col] = not_detected_card_cols([{"name": card.name, "reads": 0,
+                                     "taxid": card.taxid}])
+    assert col is not None
+
+
+@pytest.mark.parametrize("profile", ["gtdb", "none"])
+def test_a_sub_threshold_grafted_card_counts_its_row(world, more_trees,
+                                                     profile):
+    results = world("graft_sub", profile)
+    card = _anthracis(_view(results))
+    assert (card.detected, card.reads, card.counted_taxid) == (
+        True, 8, 4005020)
+    assert _verdict_found(results) == {"Bacillus anthracis": 8}
+
+
+@pytest.mark.parametrize("profile", ["gtdb", "none"])
+def test_a_strain_entry_does_not_take_its_species_grafted_row(
+        world, monkeypatch, profile):
+    """The bridge used the binomial of "Bacillus anthracis str. Ames", so
+    the strain card read DETECTED with the 600 reads beside B. anthracis.
+    The verdict gives the row to B. anthracis (listed first)."""
+    from tests.organism_trees import build_watchlist_manager
+    manager = build_watchlist_manager([
+        {"taxid": 1392, "name": "Bacillus anthracis", "threat_level": "high",
+         "alert_threshold": 10, "enabled": True},
+        {"taxid": 198094, "name": "Bacillus anthracis str. Ames",
+         "threat_level": "high", "alert_threshold": 10, "enabled": True}])
+    results = world("grafted", profile)
+    monkeypatch.setattr(wm, "_watchlist_manager", manager)
+    assert _verdict_found(results) == {"Bacillus anthracis": 600}
+    assert _watched_found(results) == {"Bacillus anthracis": 600}
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "Finding of plan 3b Task 5, fix round 2: the verdict's name normaliser "
+    "drops a strain designation, so 'Bacillus anthracis str. Ames' indexes "
+    "the same forms as 'Bacillus anthracis' and the entry listed first "
+    "takes the row; listed first, the strain entry is reported for the "
+    "species' grafted row. The Organisms card does not follow it. "
+    "Recorded for the project owner; the matcher is unchanged."))
+def test_the_verdict_does_not_give_a_species_row_to_a_strain_entry(
+        world, monkeypatch):
+    from tests.organism_trees import build_watchlist_manager
+    manager = build_watchlist_manager([
+        {"taxid": 198094, "name": "Bacillus anthracis str. Ames",
+         "threat_level": "high", "alert_threshold": 10, "enabled": True},
+        {"taxid": 1392, "name": "Bacillus anthracis", "threat_level": "high",
+         "alert_threshold": 10, "enabled": True}])
+    results = world("grafted", "gtdb")
+    monkeypatch.setattr(wm, "_watchlist_manager", manager)
+    assert _verdict_found(results) == {"Bacillus anthracis": 600}

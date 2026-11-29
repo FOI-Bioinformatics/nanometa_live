@@ -1050,7 +1050,9 @@ def test_read_support_follows_the_one_rule_at_its_boundaries(monkeypatch):
     expected = {101: "low", 102: "low", 103: "moderate", 104: "moderate",
                 105: "high"}
     assert {r.taxid: r.read_support for r in view.rows} == expected
-    assert {w.taxid: w.read_support for w in view.watched} == {
+    # Keyed by the entry's own taxid: an undetected entry with no database
+    # taxid carries no report taxid when no profile says taxids are NCBI's.
+    assert {w.ncbi_taxid: w.read_support for w in view.watched} == {
         103: "moderate", 1392: "none"}
 
 

@@ -451,8 +451,11 @@ class ValidationBadgeView(BaseModel):
 
 class WatchedRowView(BaseModel):
     """One watchlist entry. ``threat_level`` stays a plain string: the
-    watchlist carries operator-defined levels beside the built-in ones."""
-    taxid: int
+    watchlist carries operator-defined levels beside the built-in ones.
+    ``counted_taxid`` is the report taxid of the row the card counts (null
+    when not detected); ``taxid`` the one the card is shown and opened by,
+    null when no report taxid is known."""
+    taxid: Optional[int]
     ncbi_taxid: int
     name: str
     detected: bool
@@ -467,6 +470,7 @@ class WatchedRowView(BaseModel):
     threat_meaning: str
     annotation: str
     validation: List[ValidationBadgeView]
+    counted_taxid: Optional[int] = None
 
     @classmethod
     def from_row(cls, w: WatchedRow) -> "WatchedRowView":

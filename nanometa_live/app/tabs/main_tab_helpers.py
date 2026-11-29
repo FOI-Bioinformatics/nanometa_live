@@ -282,10 +282,24 @@ def _gtdb_bridge_on() -> bool:
 
 
 def _gtdb_forms(name: str) -> list:
-    """An entry name's GTDB genus-suffix forms ("bacillus_a anthracis"),
-    from the definition the verdict's entry index uses."""
+    """The GTDB genus-suffix forms of an entry's whole name: the genus
+    suffixed, every other word kept ("bacillus_a anthracis" for a binomial,
+    from the definition the verdict's entry index uses;
+    "bacillus_a anthracis str. ames" for a longer name, never cut to its
+    binomial, which gave a strain entry its species' grafted row)."""
     from nanometa_live.core.watchlist.taxonomy_matcher import TaxonomyMatcher
-    return TaxonomyMatcher._gtdb_genus_variants(name)
+    words = " ".join(str(name or "").split()).lower().split(" ")
+    if len(words) < 2 or not words[0]:
+        return []
+    if len(words) == 2:
+        return TaxonomyMatcher._gtdb_genus_variants(name)
+    rest = " ".join(words[1:])
+    out = []
+    for letter in "abcdefghijklmnopqrstuvwxyz":
+        genus = f"{words[0]}_{letter}"
+        out += [f"{genus} {rest}", f"{genus}_{rest.replace(' ', '_')}",
+                f"s__{genus}_{rest.replace(' ', '_')}"]
+    return out
 
 
 def _row_variant_lookup(named_rows) -> dict:
@@ -297,7 +311,9 @@ def _row_variant_lookup(named_rows) -> dict:
     matcher = get_taxonomy_matcher()
     out = {}
     for name, detection in named_rows:
-        for variant in matcher.get_name_variants(name):
+        forms = set(matcher.get_name_variants(name))
+        forms.add(" ".join(str(name).split()).lower())
+        for variant in forms:
             held = out.get(variant)
             if held is None or detection['reads'] > held['reads']:
                 out[variant] = detection
@@ -309,6 +325,26 @@ def _gtdb_variant_detection(name, lookup) -> dict:
     genus-suffix forms, or None (the most reads among several)."""
     hits = [lookup[v] for v in _gtdb_forms(name or '') if v in lookup]
     return max(hits, key=lambda d: d['reads']) if hits else None
+
+
+def _counted_taxid(detection):
+    """The report taxid of the row a watched card counts (None: no row with
+    reads). The one decision of which row an entry counts: the card, the
+    list's watched mark and the pathogen report read it from the card."""
+    if detection is None or detection['reads'] <= 0:
+        return None
+    return detection['taxid']
+
+
+def _shown_taxid(counted, db_taxid, ncbi_taxid, trust_raw):
+    """The taxid a watched card carries: the row it counts, else the
+    entry's database taxid, else its NCBI taxid on an NCBI database only
+    (elsewhere that number is another organism's report taxid), else None."""
+    if counted is not None:
+        return counted
+    if db_taxid:
+        return int(db_taxid)
+    return ncbi_taxid if trust_raw else None
 
 
 def get_all_watchlist_with_detection(kraken_df, watchlist: list,
@@ -395,7 +431,8 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
             kraken_df.loc[valid_mask, '%'].fillna(0.0).astype(float),
             kraken_df.loc[valid_mask, 'name'].fillna(''),
         ):
-            entry = {'reads': int(reads), 'abundance': float(abundance), 'name': name}
+            entry = {'reads': int(reads), 'abundance': float(abundance),
+                     'name': name, 'taxid': int(taxid)}
             named_rows.append((name, entry))
             kraken_lookup[int(taxid)] = entry
             # Also store by mapped NCBI taxid if different
@@ -449,7 +486,6 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
         #    cards-render path agree).
         detection = None
         own_db_taxid = ncbi_to_db.get(entry_id)
-        db_taxid = own_db_taxid or ncbi_to_db.get(entry.taxid, entry.taxid)
         shared_taxid = entries_per_taxid.get(entry.taxid, 0) > 1
 
         mapped_db_taxid = ncbi_to_db.get(entry.taxid)
@@ -468,13 +504,16 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
             else:
                 detection = by_gtdb_form(entry.name)
 
+        counted = _counted_taxid(detection)
         result.append({
-            'taxid': db_taxid,  # Use Kraken2 db_taxid for display
+            'taxid': _shown_taxid(counted, own_db_taxid or mapped_db_taxid,
+                                  entry.taxid, trust_raw),
+            'counted_taxid': counted,
             'ncbi_taxid': entry.taxid,
             'name': entry.name,
             'reads': detection['reads'] if detection else 0,
             'abundance': detection['abundance'] if detection else 0.0,
-            'detected': detection is not None and detection['reads'] > 0,
+            'detected': counted is not None,
             'category': entry.category,
             'threat_level': entry.threat_level.value if entry.threat_level else 'unknown',
             'organism_type': entry.organism_type,
@@ -491,7 +530,6 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
         taxid = s.get("taxid")
         if taxid and taxid not in seen_taxids:
             seen_taxids.add(taxid)
-            db_taxid = ncbi_to_db.get(taxid, taxid)
             detection = (
                 alias_lookup.get(taxid)
                 or (kraken_lookup.get(taxid) if trust_raw else None)
@@ -500,13 +538,16 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
                 or by_gtdb_form(s.get("name"))
             )
 
+            counted = _counted_taxid(detection)
             result.append({
-                'taxid': db_taxid,
+                'taxid': _shown_taxid(counted, ncbi_to_db.get(taxid), taxid,
+                                      trust_raw),
+                'counted_taxid': counted,
                 'ncbi_taxid': taxid,
                 'name': s.get("name", "Unknown"),
                 'reads': detection['reads'] if detection else 0,
                 'abundance': detection['abundance'] if detection else 0.0,
-                'detected': detection is not None and detection['reads'] > 0,
+                'detected': counted is not None,
                 'category': 'custom',
                 'threat_level': 'unknown',
                 'organism_type': s.get('organism_type'),

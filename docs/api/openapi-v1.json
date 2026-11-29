@@ -1515,7 +1515,7 @@
         "type": "object"
       },
       "WatchedRowView": {
-        "description": "One watchlist entry. ``threat_level`` stays a plain string: the\nwatchlist carries operator-defined levels beside the built-in ones.",
+        "description": "One watchlist entry. ``threat_level`` stays a plain string: the\nwatchlist carries operator-defined levels beside the built-in ones.\n``counted_taxid`` is the report taxid of the row the card counts (null\nwhen not detected); ``taxid`` the one the card is shown and opened by,\nnull when no report taxid is known.",
         "properties": {
           "abundance": {
             "title": "Abundance",
@@ -1528,6 +1528,17 @@
           "annotation": {
             "title": "Annotation",
             "type": "string"
+          },
+          "counted_taxid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counted Taxid"
           },
           "detected": {
             "title": "Detected",
@@ -1564,8 +1575,15 @@
             "type": "string"
           },
           "taxid": {
-            "title": "Taxid",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taxid"
           },
           "threat_label": {
             "title": "Threat Label",
