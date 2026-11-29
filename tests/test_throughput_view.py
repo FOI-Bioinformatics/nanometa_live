@@ -200,3 +200,21 @@ def test_the_stall_age_case_file_is_format_age_seconds():
     assert {c["seconds"] for c in cases} >= {None, 0, 59.9, 192, 3665, -1}
     for c in cases:
         assert c["stall_age"] == format_age_seconds(c["seconds"]), c
+
+
+def test_a_rate_not_yet_measured_does_not_read_as_zero():
+    """Final review of plan 3b, M1: in the normal state with fewer than two
+    samples in the window (ticks further apart than ``RATE_WINDOW_S``) the
+    rate is not measured; the tile read "0 reads/min", a measured zero.
+    It shows the idle tile's words for a value it does not have, in Dash
+    and in the API alike."""
+    from nanometa_live.viewmodels.throughput import ThroughputBuffer
+    buf = ThroughputBuffer()
+    _step(buf, 1_000.0, 0, 0)
+    view = _step(buf, 1_050.0, 3, 2500)
+    assert view.state == "normal"
+    assert view.reads_per_min is None and view.files_per_min is None
+    assert view.reads_text == "--- reads/min"
+    assert view.files_text == "--- files/min"
+    assert view.text == "--- reads/min --- files/min"
+    assert view.text == _dash_tile(buf, 1_050.0)

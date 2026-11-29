@@ -307,6 +307,29 @@ def test_the_throughput_tile_shows_the_views_text(app, monkeypatch):
     assert seen == {"idle", "normal", "stalled"}
 
 
+def test_a_rate_not_yet_measured_reads_the_same_on_both(app, monkeypatch,
+                                                        test_datasets):
+    """Final review of plan 3b, M1: two ticks further apart than the rate
+    window give the normal state without a measured rate. Dash's tile and
+    the API's run.status say "--- reads/min", never "0 reads/min"."""
+    from tests.test_api_endpoints import _endpoint_with_view
+    fn = get_callback_fn(app, "throughput-buffer.data")
+    config = {"results_output_directory": "/r"}
+    store = {}
+    steps = [(1_000.0, 0, 0), (1_050.0, 3, 2500)]
+    for now, files, reads in steps:
+        monkeypatch.setattr(dash_mod.time, "time", lambda now=now: now)
+        children, _cls, store = fn(
+            None, 1, store, {"running": True, "files_processed": files},
+            {"total_reads": reads}, config)
+    shown = " ".join(_all_text(html.Div(children)).split())
+    body = _endpoint_with_view(test_datasets, steps)
+    assert body["state"] == "normal"
+    assert (body["reads_per_min"], body["reads_text"]) == (
+        None, "--- reads/min")
+    assert shown == body["text"] == "--- reads/min --- files/min"
+
+
 def test_a_missing_status_cache_keeps_the_last_total(app, monkeypatch):
     """The view's rule: a total that was not determined is not a drop to
     zero (Dash's tile read the missing cache as 0 reads)."""

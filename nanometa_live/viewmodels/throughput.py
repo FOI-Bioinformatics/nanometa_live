@@ -167,8 +167,12 @@ class ThroughputBuffer:
                 reads_per_min=0.0, reads_text=reads_text,
                 files_per_min=None, files_text="", last_data_age_s=max(0.0, float(age)),
                 last_data_text=age_text, last_data_at=float(since))
-        reads_text = f"{int(round(rpm or 0)):,} reads/min"
-        files_text = f"{int(round(fpm or 0))} files/min"
+        # A rate not yet measured (fewer than two samples in the window) is
+        # not a measured zero: it takes the idle tile's words for "no value".
+        reads_text = (_IDLE_READS if rpm is None
+                      else f"{int(round(rpm)):,} reads/min")
+        files_text = (_IDLE_FILES if fpm is None
+                      else f"{int(round(fpm))} files/min")
         return ThroughputView(
             state=NORMAL, text=f"{reads_text} {files_text}",
             reads_per_min=rpm, reads_text=reads_text, files_per_min=fpm,
