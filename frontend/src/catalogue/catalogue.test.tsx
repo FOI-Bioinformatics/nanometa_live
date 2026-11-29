@@ -55,6 +55,12 @@ const DATA_COMPONENTS = ['verdict-banner', 'verdict-strip', 'alert-panel', 'aler
 const ORGANISMS_COMPONENTS = ['organisms-page', 'organisms-summary', 'organisms-watched-banner', 'organisms-freshness',
   'organisms-export', 'organisms-watched', 'organisms-top', 'organisms-filters', 'organisms-table']
 
+// The Dashboard remainder, the throughput tile and the Reports page, with
+// each part of the Reports page: every one in loading, empty, stale and error.
+const FOUR_STATE_COMPONENTS = ['dashboard-tiles', 'waiting-banner', 'freshness-badge', 'run-time-tile', 'sample-table',
+  'notice-list', 'throughput-tile', 'reports-page', 'reports-performance', 'reports-taxpasta', 'reports-assembly',
+  'reports-pipeline', 'reports-multiqc']
+
 async function settle() {
   // The entries' routers resolve their location asynchronously.
   for (let i = 0; i < 3; i++) await act(async () => flushMicrotasks())
@@ -112,6 +118,33 @@ describe('catalogue entries', () => {
     // Every one is drawn in the catalogue's frame, which tags it as example data
     // (the page-wide test below checks the tag on every entry).
     for (const e of entries.filter((x) => x.group.startsWith('organisms-'))) expect(e.source, e.id).not.toBe('')
+  })
+
+  it('has an entry for every fixture of the Dashboard remainder, the general alerts, the Pathogen Report and Reports', () => {
+    for (const name of index.dashboard) expect(ids).toContain(fixtureId('dashboard-tiles', name))
+    for (const name of index.dashboard_samples) expect(ids).toContain(fixtureId('sample-table', name))
+    for (const name of index.notices) expect(ids).toContain(fixtureId('notice-list', name))
+    for (const name of index.pathogen_report) expect(ids).toContain(fixtureId('pathogen-report', name))
+    for (const name of index.reports) expect(ids).toContain(fixtureId('reports-page', name))
+    // The run status fixtures are each in the header group; these two show the ones that differ for them.
+    for (const name of ['throughput_normal', 'throughput_stalled', 'running_realtime']) {
+      expect(ids).toContain(fixtureId('throughput-tile', name))
+    }
+    for (const name of ['running_realtime', 'running_batch', 'starting', 'stopped_operator', 'complete_with_skipped_tasks']) {
+      expect(ids).toContain(fixtureId('run-time-tile', name))
+    }
+    for (const id of ['waiting-banner/waiting_for_first_batch', 'freshness-badge/all_samples', 'help-dialog/closed']) {
+      expect(ids).toContain(id)
+    }
+  })
+
+  it('has loading, empty, stale and error entries for each new component, and the report its four', () => {
+    for (const component of FOUR_STATE_COMPONENTS) {
+      expect(groups.map((g) => g.id), component).toContain(component)
+      for (const state of ['loading', 'empty', 'stale', 'error']) expect(ids, `${component}/${state}`).toContain(`${component}/${state}`)
+    }
+    // A report is never empty: the view that no longer shows the organism (HTTP 404) is its fourth state.
+    for (const state of ['loading', 'stale', 'error', 'gone']) expect(ids).toContain(`pathogen-report/${state}`)
   })
 
   it('keeps a fixture named like a state apart from that state', () => {
@@ -180,6 +213,49 @@ describe('catalogue states', () => {
     }
   })
 
+  it('marks the new components\' stale entries as not current, with the time their example answer was received', async () => {
+    for (const id of [...FOUR_STATE_COMPONENTS.map((c) => `${c}/stale`), 'pathogen-report/stale']) {
+      const { container, unmount } = await renderEntry(id)
+      const marks = [...container.querySelectorAll('[data-stale-mark]')]
+      expect(marks.length, id).toBeGreaterThan(0)
+      for (const mark of marks) {
+        const words = mark.getAttribute('data-size') === 'compact' ? mark.getAttribute('aria-label') : mark.textContent
+        expect(words, id).toBe('Not current, received 14:32:05')
+      }
+      unmount()
+    }
+  })
+
+  it('shows ages and durations of the fixture, not of the day the catalogue is opened', async () => {
+    const shown = async () => {
+      const texts: string[] = []
+      for (const id of ['run-time-tile/running_realtime', 'throughput-tile/throughput_stalled', 'freshness-badge/all_samples']) {
+        const { container, unmount } = await renderEntry(id)
+        texts.push(container.textContent ?? '')
+        unmount()
+      }
+      return texts
+    }
+    const today = await shown()
+    const now = Date.now()
+    const later = vi.spyOn(Date, 'now').mockReturnValue(now + 3 * 24 * 3600 * 1000)
+    try {
+      expect(await shown()).toEqual(today)
+    } finally {
+      later.mockRestore()
+    }
+  })
+
+  it('shows the Pathogen Report of each fixture, its organism named, and the 404 sentence when it is gone', async () => {
+    for (const name of index.pathogen_report) {
+      const { container, unmount } = await renderEntry(fixtureId('pathogen-report', name))
+      expect(container.querySelector('.nm-report-name')?.textContent, name).toBe(fixture('pathogen_report', name).report.name)
+      unmount()
+    }
+    await renderEntry('pathogen-report/gone')
+    expect(screen.getByRole('alert')).toHaveTextContent('No organism with taxid 9999 is shown.')
+  })
+
   it('marks the stale banner entry and keeps its verdict; the error entries as failed, with no data', async () => {
     let view = await renderEntry('verdict-banner/stale')
     expect(view.container.querySelector('[data-stale-mark]')).not.toBeNull()
@@ -226,7 +302,7 @@ describe('catalogue page', () => {
   beforeEach(() => installStreamFakes())
   afterEach(() => uninstallStreamFakes())
 
-  // Renders every entry of the catalogue (143): measured 3.4 to 3.8 s on this machine at load 6 to 8; the default 5 s is too close.
+  // Renders every entry of the catalogue (259): measured 14.1 s on this machine at load 21 (3.4 to 3.8 s for 143 entries at load 6 to 8); 30 s is too close.
   it('opens no event stream, takes no lock and makes no request, also when Retry is pressed', async () => {
     const request = vi.spyOn(navigator.locks, 'request')
     const fetchMock = vi.fn()
@@ -239,9 +315,9 @@ describe('catalogue page', () => {
     expect(FakeBroadcastChannel.instances).toHaveLength(0)
     expect(request).not.toHaveBeenCalled()
     expect(fetchMock).not.toHaveBeenCalled()
-  }, 30_000)
+  }, 90_000)
 
-  // Renders every entry of the catalogue (143): measured 3.7 s on this machine at load 6 to 8; the default 5 s is too close.
+  // Renders every entry of the catalogue (259): measured 11.4 s on this machine at load 21 (3.7 s for 143 entries at load 6 to 8); 30 s is too close.
   it('lists every group in its contents and gives every entry its id as an anchor and as text', async () => {
     render(inMantine(<CataloguePage />))
     await settle()
@@ -259,7 +335,7 @@ describe('catalogue page', () => {
       // component's own headings follow the group's h2 without a skipped level.
       expect(screen.getByRole('article', { name: e.title })).toBe(article)
       expect(within(article).queryByRole('heading', { name: e.title })).toBeNull()
-    }  }, 30_000)
+    }  }, 90_000)
 
   it('keeps the heading outline: no skipped level, and no framed heading above the heading its entry sits under', async () => {
     render(inMantine(<CataloguePage />))
@@ -283,7 +359,7 @@ describe('catalogue page', () => {
     expect(above).toEqual([])
   })
 
-  // Renders every entry of the catalogue (143): measured 6.9 to 8.4 s (every entry is re-rendered on the toggle) on this machine at load 6 to 8; the default 5 s is too close.
+  // Renders every entry of the catalogue (259): measured 27.0 s (every entry is re-rendered on the toggle) on this machine at load 21, and 31 s once (6.9 to 8.4 s for 143 entries at load 6 to 8); 30 s is too close.
   it('switches the whole page between the light and the dark theme', async () => {
     render(
       <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver} colorSchemeManager={colorSchemeManager}
@@ -298,7 +374,7 @@ describe('catalogue page', () => {
     expect(scheme()).toBe('dark')
     await userEvent.click(screen.getByRole('button', { name: 'Show the light theme' }))
     expect(scheme()).toBe('light')
-  }, 30_000)
+  }, 90_000)
 })
 
 describe('catalogue marked as examples', () => {
@@ -357,6 +433,24 @@ describe('catalogue marked as examples', () => {
       expect(tag.closest('[data-entry-content]'), e.id).toBeNull()
     }
   })
+
+  it('embeds and links no report of the current run, and draws no report inside the dialog\'s print rule', async () => {
+    render(inMantine(<CataloguePage />))
+    await settle()
+    const frames = [...document.querySelectorAll('iframe')]
+    expect(frames.length).toBeGreaterThan(0)
+    for (const f of frames) expect(f.getAttribute('src')).toBe('about:blank')
+    for (const a of document.querySelectorAll('.nm-catalogue a[href]')) {
+      expect(a.getAttribute('href') ?? '', a.textContent ?? '').not.toMatch(/\/api\//)
+    }
+    // report.css prints the dialog alone while an element of this class is in the
+    // document; the catalogue draws the report in the page, so it prints with its marks.
+    expect(document.querySelector('.nm-report-print')).toBeNull()
+    for (const e of entries.filter((x) => x.group === 'pathogen-report')) {
+      const frame = (document.getElementById(e.id) as HTMLElement).querySelector('[data-entry-frame]') as HTMLElement
+      expect(frame.querySelector('.nm-cat-tag')?.textContent, e.id).toBe('Example')
+    }
+  }, 30_000)
 
   it('sets the document title while the catalogue is shown, and restores it after', async () => {
     document.title = 'Nanometa Live'

@@ -7,10 +7,27 @@
 import type { QueryKey } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 
-import { ApiError, type AlertSamplesResponse, type AlertsResponse, type SamplesResponse } from '../api/client'
+import {
+  ApiError, type AlertSamplesResponse, type AlertsResponse, type NoticesResponse, type ReportsResponse, type SamplesResponse,
+} from '../api/client'
 import type { Connection } from '../api/connection'
 import { keys } from '../api/queries'
 import { DashboardAlerts } from '../dashboard/AlertPanel'
+import { DashboardFreshness } from '../dashboard/FreshnessBadge'
+import { DashboardHelp } from '../dashboard/HelpDialog'
+import { DashboardNotices } from '../dashboard/NoticeList'
+import { DashboardRunTime } from '../dashboard/RunTimeTile'
+import { DashboardSampleTable } from '../dashboard/SampleTable'
+import { DashboardTiles } from '../dashboard/Tiles'
+import { DashboardWaiting } from '../dashboard/WaitingBanner'
+import type { ReportKind } from '../report/opening'
+import { PathogenReportBody } from '../report/PathogenReportDialog'
+import { AssemblyPanel } from '../reports/AssemblyPanel'
+import { PerformancePanel } from '../reports/PerformancePanel'
+import { MultiqcEmbed, PipelineReportsCard } from '../reports/PipelineReports'
+import { ReportsBody } from '../reports/ReportsPage'
+import { TaxpastaPanel } from '../reports/TaxpastaPanel'
+import { ShellThroughput } from '../shell/ThroughputTile'
 import { DashboardSamples } from '../dashboard/SampleList'
 import { DashboardVerdict } from '../dashboard/VerdictBanner'
 import { ConnectionNotice } from '../shell/ConnectionNotice'
@@ -29,6 +46,7 @@ import { TopOrganisms } from '../organisms/TopOrganisms'
 import { WatchedBanner } from '../organisms/WatchedBanner'
 import { WatchedSection } from '../organisms/WatchedSection'
 import { FreshnessPart, OrganismPart, OrganismsPageBody, type Wiring } from './OrganismParts'
+import { ReportsPart } from './ReportsParts'
 
 /**
  * content: at the Dashboard's content width, on the page background.
@@ -68,6 +86,15 @@ const ORGANISM_PARTS: [string, string, string][] = [
   ['organisms-table', 'Detailed data table', 'Every selected row, 25 to a page.'],
 ]
 
+/** The Reports page's parts: group id, title, description. Each has the four states of the page's query. */
+const REPORTS_PARTS: [string, string, string][] = [
+  ['reports-performance', 'Live Performance card', 'The read rate and its trend during a real-time run; not drawn for a batch run.'],
+  ['reports-taxpasta', 'Standardized abundance card', 'The abundance table across samples, when the pipeline wrote profiles.'],
+  ['reports-assembly', 'Assembly card', 'The assembly card: off, awaiting, declined, failed or produced, with its depth.'],
+  ['reports-pipeline', 'Pipeline reports card', 'The pipeline\'s own report files, each with a link to open it in a new tab.'],
+  ['reports-multiqc', 'Embedded MultiQC report', 'The MultiQC report in a sandboxed frame, when the pipeline wrote one; in these examples the frame shows a blank page.'],
+]
+
 export const groups: Group[] = [
   { id: 'verdict-banner', title: 'Verdict banner',
     description: 'The verdict for all samples, in full, at the top of the Dashboard.' },
@@ -77,12 +104,28 @@ export const groups: Group[] = [
     description: 'The full sample list of one alert card, fetched when its "+N more" control is opened. Shown here with the first card of fixture alerts.capped_129 as the only card of the panel.' },
   { id: 'sample-list', title: 'Sample list',
     description: 'Every sample with its marks, on the Dashboard; choosing one sets the selected sample.' },
+  { id: 'waiting-banner', title: 'Waiting banner',
+    description: 'The line under the verdict banner while a run is active and no batch has been classified yet. It shares the figures\' request: its loading and error states are theirs, and it draws nothing then.' },
+  { id: 'freshness-badge', title: 'Time since the results changed',
+    description: 'How long ago the results last changed, beside the Help control above the figures. It shares the figures\' request and draws nothing while it loads or after it failed.' },
+  { id: 'help-dialog', title: 'Help',
+    description: 'The Dashboard\'s Help control; it opens a dialog of fixed text describing the page.' },
+  { id: 'dashboard-tiles', title: 'Figures',
+    description: 'Sequences Analyzed, Sample Quality, Organisms Found and Run Time for the selected sample; a view with no figures shows "--" and says why.' },
+  { id: 'run-time-tile', title: 'Run Time figure',
+    description: 'The Run Time figure, from the run status: a run in progress, starting, stopped and complete.' },
+  { id: 'sample-table', title: 'Sample table',
+    description: 'One row per sample with its figures and grade; choosing a row sets the selected sample.' },
+  { id: 'notice-list', title: 'General alerts',
+    description: 'The pipeline, quality and pathogen notices computed for the results folder, by group.' },
   { id: 'verdict-strip', title: 'Verdict strip',
     description: 'The verdict on one line, under the top bar on every page. Where it ends in an ellipsis, the full text is in its title (shown on hover) and in the banner.' },
   { id: 'connection-notice', title: 'Connection notice',
     description: 'How the page is kept current when it is not receiving events, directly above the verdict strip.' },
   { id: 'header', title: 'Run state and details',
     description: 'The run state badge and status in the top bar, and the details line under the verdict strip.' },
+  { id: 'throughput-tile', title: 'Throughput',
+    description: 'Reads and files per minute in the top bar, from the run status; it says so when data has stopped arriving during a run.' },
   { id: 'readiness-badge', title: 'Readiness badge and panel',
     description: 'The readiness badge in the top bar, and the panel it opens.' },
   { id: 'sample-select', title: 'Sample selector',
@@ -90,6 +133,11 @@ export const groups: Group[] = [
   { id: 'organisms-page', title: 'Organisms page',
     description: 'The Organisms page of All Samples: its sections in order, for each response fixture. The empty entry is a response of a view with no rows; the unknown-sample entry is the server\'s answer HTTP 404.' },
   ...ORGANISM_PARTS.map(([id, title, description]) => ({ id, title, description })),
+  { id: 'pathogen-report', title: 'Pathogen Report',
+    description: 'The content of the Pathogen Report dialog, drawn here in the page instead of over it, for each response fixture. In the interface it opens from an alert card or an Organisms card.' },
+  { id: 'reports-page', title: 'Reports page',
+    description: 'The Reports page: its parts in order, for each response fixture. Report links in these examples open a blank page.' },
+  ...REPORTS_PARTS.map(([id, title, description]) => ({ id, title, description })),
 ]
 
 type FixtureGroup = keyof typeof index
@@ -102,9 +150,12 @@ const TITLE = {
   loading: 'request not answered (loading)',
   stale: 'connection lost, answer held (stale)',
   error: 'request failed, no data (error)',
+  empty: 'nothing to show (empty)',
 }
 const LOADING_SOURCE = 'State: loading. The request has not been answered.'
 const ERROR_SOURCE = 'State: error. The first request failed and there is no data.'
+const emptySource = (group: FixtureGroup, name: string) =>
+  `State: empty. Fixture ${group}.${name}: nothing for this component to show.`
 const staleSource = (group: FixtureGroup, name: string) =>
   `State: stale. The connection is lost; the answer of fixture ${group}.${name} is held.`
 
@@ -120,6 +171,14 @@ interface DataComponent<G extends FixtureGroup> {
   width: Width
   /** The fixture held in the stale entry. */
   staleFixture: string
+  /** The fixture of the empty entry, for a component that has an empty state. */
+  emptyFixture?: string
+  /** The fixtures that have an entry; all of the group when not set. */
+  only?: readonly string[]
+  /** Other answers in the cache of every entry but the loading one (a second query the component reads). */
+  extra?: [QueryKey, unknown][]
+  /** The answer as the catalogue holds it (a copy of the fixture, changed where an example must differ). */
+  hold?: (body: BodyOf<G>) => BodyOf<G>
   /** The entry's content; `body` is the answer in the cache, when there is one. */
   view: (body: BodyOf<G> | undefined) => ReactNode
   caption?: (body: BodyOf<G> | undefined) => string | undefined
@@ -153,17 +212,25 @@ function entry(c: { id: string; title: string; width: Width }, state: string, ti
 }
 
 function dataEntries<G extends FixtureGroup>(c: DataComponent<G>): Entry[] {
-  const out = index[c.fixtures].map((name) => {
-    const body = fixture(c.fixtures, name)
+  const extra = c.extra ?? []
+  const hold = (name: string) => (c.hold ?? ((b: BodyOf<G>) => b))(fixture(c.fixtures, name))
+  const out = index[c.fixtures].filter((name) => c.only === undefined || c.only.includes(name)).map((name) => {
+    const body = hold(name)
     return entry(c, fixtureId(c.id, name).slice(c.id.length + 1), words(name), fromFixture(c.fixtures, name),
-      { answers: [[c.queryKey, body]] }, c.view(body), c.caption?.(body))
+      { answers: [[c.queryKey, body], ...extra] }, c.view(body), c.caption?.(body))
   })
-  const held = fixture(c.fixtures, c.staleFixture)
+  const held = hold(c.staleFixture)
+  out.push(entry(c, 'loading', TITLE.loading, LOADING_SOURCE, { pending: true }, c.view(undefined), c.caption?.(undefined)))
+  if (c.emptyFixture !== undefined) {
+    const none = hold(c.emptyFixture)
+    out.push(entry(c, 'empty', TITLE.empty, emptySource(c.fixtures, c.emptyFixture),
+      { answers: [[c.queryKey, none], ...extra] }, c.view(none), c.caption?.(none)))
+  }
   out.push(
-    entry(c, 'loading', TITLE.loading, LOADING_SOURCE, { pending: true }, c.view(undefined)),
     entry(c, 'stale', TITLE.stale, staleSource(c.fixtures, c.staleFixture),
-      { answers: [[c.queryKey, held]], connection: 'lost' }, c.view(held), c.caption?.(held)),
-    entry(c, 'error', TITLE.error, ERROR_SOURCE, { failed: [[c.queryKey, serverError(c.queryKey)]] }, c.view(undefined)),
+      { answers: [[c.queryKey, held], ...extra], connection: 'lost' }, c.view(held), c.caption?.(held)),
+    entry(c, 'error', TITLE.error, ERROR_SOURCE, { failed: [[c.queryKey, serverError(c.queryKey)]], answers: extra },
+      c.view(undefined), c.caption?.(undefined)),
   )
   return out
 }
@@ -391,6 +458,178 @@ function organismEntries(): Entry[] {
   return out
 }
 
+// --- Dashboard remainder ----------------------------------------------------
+
+// The run status the Dashboard's figures read beside their own response (the
+// Run Time figure, the waiting banner's elapsed time and the server clock).
+const RUN_ANSWER: [QueryKey, unknown] = [keys.runStatus, fixture('run_status', 'running_realtime')]
+const DRAWS_NOTHING_WHILE_SHARED = 'It shares the figures\' request: while that request is unanswered or has failed it '
+  + 'draws nothing, so the frame below is empty; the figures show the state.'
+
+const tiles: DataComponent<'dashboard'> = {
+  id: 'dashboard-tiles', title: 'Figures', fixtures: 'dashboard', queryKey: keys.dashboard(undefined), width: 'content',
+  staleFixture: 'all_samples', emptyFixture: 'no_results', extra: [RUN_ANSWER], view: () => content(<DashboardTiles />),
+}
+
+const waiting: DataComponent<'dashboard'> = {
+  id: 'waiting-banner', title: 'Waiting banner', fixtures: 'dashboard', queryKey: keys.dashboard(undefined),
+  width: 'content', only: ['waiting_for_first_batch'], staleFixture: 'waiting_for_first_batch', emptyFixture: 'all_samples',
+  extra: [RUN_ANSWER], view: () => content(<DashboardWaiting />),
+  caption: (body) => (body === undefined ? DRAWS_NOTHING_WHILE_SHARED
+    : body.view.waiting === null ? 'No batch is awaited, so the banner draws nothing and the frame below is empty.' : undefined),
+}
+
+const freshness: DataComponent<'dashboard'> = {
+  id: 'freshness-badge', title: 'Time since the results changed', fixtures: 'dashboard', queryKey: keys.dashboard(undefined),
+  width: 'content', only: ['all_samples'], staleFixture: 'all_samples', emptyFixture: 'no_results', extra: [RUN_ANSWER],
+  view: () => content(<DashboardFreshness />),
+  caption: (body) => (body === undefined ? DRAWS_NOTHING_WHILE_SHARED : undefined),
+}
+
+const runTime: DataComponent<'run_status'> = {
+  id: 'run-time-tile', title: 'Run Time figure', fixtures: 'run_status', queryKey: keys.runStatus, width: 'content',
+  only: ['running_realtime', 'running_batch', 'starting', 'stopped_operator', 'complete_with_skipped_tasks'],
+  staleFixture: 'running_realtime', emptyFixture: 'standby',
+  view: () => content(<div className="nm-tiles"><DashboardRunTime /></div>),
+}
+
+const sampleTable: DataComponent<'dashboard_samples'> = {
+  id: 'sample-table', title: 'Sample table', fixtures: 'dashboard_samples', queryKey: keys.sampleTable, width: 'content',
+  staleFixture: 'every_status', emptyFixture: 'no_results', view: () => content(<DashboardSampleTable />),
+}
+
+const noticeList: DataComponent<'notices'> = {
+  id: 'notice-list', title: 'General alerts', fixtures: 'notices', queryKey: keys.notices, width: 'content',
+  staleFixture: 'running_with_backlog', view: () => content(<DashboardNotices />),
+}
+
+/** Computed, with nothing to report: the list's empty state, set up from run_complete. */
+function noticeExtras(): Entry[] {
+  const base = fixture('notices', 'run_complete')
+  const none: NoticesResponse = { ...base, count: 0, level: null, groups: [] }
+  return [entry(noticeList, 'empty', TITLE.empty,
+    `State: empty. ${fromFixture('notices', 'run_complete')}, set up for the catalogue with no notices.`,
+    { answers: [[keys.notices, none]] }, noticeList.view(none))]
+}
+
+const helpComponent = { id: 'help-dialog', title: 'Help', width: 'content' as const }
+
+function helpEntries(): Entry[] {
+  return [entry(helpComponent, 'closed', 'the control', 'Fixed text; no request.', {}, content(<DashboardHelp />))]
+}
+
+// --- Shell: throughput ------------------------------------------------------
+
+const throughput: DataComponent<'run_status'> = {
+  id: 'throughput-tile', title: 'Throughput', fixtures: 'run_status', queryKey: keys.runStatus, width: 'bar',
+  only: ['throughput_normal', 'throughput_stalled', 'running_realtime'],
+  staleFixture: 'throughput_normal', emptyFixture: 'standby', view: () => topbar(<ShellThroughput />),
+}
+
+// --- Pathogen Report --------------------------------------------------------
+
+const reportComponent = { id: 'pathogen-report', title: 'Pathogen Report', width: 'content' as const }
+const REPORT_CAPTION = 'Drawn in the page; in the interface this is the content of a dialog that opens over the page.'
+
+/** The opening a report fixture answers: the surface it was opened from, and a number. */
+function reportOpening(name: string): { kind: ReportKind; key: number } {
+  const body = fixture('pathogen_report', name)
+  return { kind: body.opened_from as ReportKind, key: body.report.shown_taxid ?? index.pathogen_report.indexOf(name) + 1 }
+}
+
+function reportView(o: { kind: ReportKind; key: number }): ReactNode {
+  return content(<PathogenReportBody opening={o} sample={undefined} />)
+}
+
+function reportEntries(): Entry[] {
+  const key = (o: { kind: ReportKind; key: number }) => keys.report(o.kind, o.key, undefined)
+  const out = index.pathogen_report.map((name) => {
+    const o = reportOpening(name)
+    return entry(reportComponent, fixtureId(reportComponent.id, name).slice(reportComponent.id.length + 1), words(name),
+      fromFixture('pathogen_report', name), { answers: [[key(o), fixture('pathogen_report', name)]] }, reportView(o),
+      REPORT_CAPTION)
+  })
+  const held = reportOpening('alert_one_sample')
+  const gone = { kind: 'organism' as ReportKind, key: 9999 }
+  const goneError = new ApiError(404, 'GET /organisms/9999/report answered HTTP 404 (catalogue)',
+    'No organism with taxid 9999 is shown.')
+  out.push(
+    entry(reportComponent, 'loading', TITLE.loading, LOADING_SOURCE, { pending: true }, reportView(held), REPORT_CAPTION),
+    entry(reportComponent, 'stale', TITLE.stale, staleSource('pathogen_report', 'alert_one_sample'),
+      { answers: [[key(held), fixture('pathogen_report', 'alert_one_sample')]], connection: 'lost' }, reportView(held),
+      REPORT_CAPTION),
+    entry(reportComponent, 'error', TITLE.error, ERROR_SOURCE, { failed: [[key(held), serverError(key(held))]] },
+      reportView(held), REPORT_CAPTION),
+    entry(reportComponent, 'gone', 'no longer shown',
+      'State set up for the catalogue: the request was answered HTTP 404, the view no longer shows that organism.',
+      { failed: [[key(gone), goneError]] }, reportView(gone), REPORT_CAPTION),
+  )
+  return out
+}
+
+// --- Reports page -----------------------------------------------------------
+
+/**
+ * A copy of a Reports response whose report URLs are `about:blank`: an
+ * example must not open, or embed, a report of the current run, and the
+ * catalogue sends no request to the server.
+ */
+function withoutReportUrls(body: ReportsResponse): ReportsResponse {
+  if (body.view === null) return body
+  return {
+    ...body,
+    view: {
+      ...body.view,
+      pipeline_reports: body.view.pipeline_reports.map((r) => (r.url === null ? r : { ...r, url: 'about:blank' })),
+    },
+  }
+}
+
+const reportsPage: DataComponent<'reports'> = {
+  id: 'reports-page', title: 'Reports page', fixtures: 'reports', queryKey: keys.reports, width: 'content',
+  staleFixture: 'realtime_run', emptyFixture: 'no_results', hold: withoutReportUrls,
+  view: () => <div className="nm-reports"><ReportsBody /></div>,
+}
+
+type ReportsView = NonNullable<ReportsResponse['view']>
+
+/**
+ * The drawings of the page's parts, by catalogue group id: the fixture each
+ * holds when stale, the drawing, and whether the page draws the part for a
+ * view (ReportsLoaded).
+ */
+const REPORTS_DRAW: Record<string, [string, (v: ReportsView) => ReactNode, (v: ReportsView) => boolean]> = {
+  'reports-performance': ['realtime_run', (v) => (v.performance ? <PerformancePanel performance={v.performance} /> : null),
+    (v) => Boolean(v.performance)],
+  'reports-taxpasta': ['realtime_run', (v) => (v.taxpasta ? <TaxpastaPanel taxpasta={v.taxpasta} /> : null),
+    (v) => Boolean(v.taxpasta)],
+  'reports-assembly': ['realtime_run', (v) => <AssemblyPanel assembly={v.assembly} />, () => true],
+  'reports-pipeline': ['batch_run', (v) => <PipelineReportsCard reports={v.pipeline_reports} note={v.pipeline_reports_note} />,
+    () => true],
+  'reports-multiqc': ['batch_run', (v) => <MultiqcEmbed reports={v.pipeline_reports} multiqcKey={v.multiqc_key} />,
+    (v) => v.multiqc_key !== null],
+}
+
+function reportsPartEntries(): Entry[] {
+  const none = withoutReportUrls(fixture('reports', 'no_results'))
+  const out: Entry[] = []
+  for (const [id, title] of REPORTS_PARTS) {
+    const [staleName, draw, drawn] = REPORTS_DRAW[id]
+    const c = { id, title, width: 'content' as const }
+    const view = <ReportsPart draw={draw} />
+    const drawsNothing = none.view === null || !drawn(none.view)
+    out.push(
+      entry(c, 'loading', TITLE.loading, `${LOADING_SOURCE} (the reports response)`, { pending: true }, view),
+      entry(c, 'empty', TITLE.empty, emptySource('reports', 'no_results'), { answers: [[keys.reports, none]] }, view,
+        drawsNothing ? 'The page does not draw this part for a view without it, so the frame below is empty.' : undefined),
+      entry(c, 'stale', TITLE.stale, staleSource('reports', staleName),
+        { answers: [[keys.reports, withoutReportUrls(fixture('reports', staleName))]], connection: 'lost' }, view),
+      entry(c, 'error', TITLE.error, ERROR_SOURCE, { failed: [[keys.reports, serverError(keys.reports)]] }, view),
+    )
+  }
+  return out
+}
+
 const byGroup = (list: Entry[]) => groups.flatMap((g) => list.filter((e) => e.group === g.id))
 
 export const entries: Entry[] = byGroup([
@@ -398,6 +637,15 @@ export const entries: Entry[] = byGroup([
   ...dataEntries(alertPanel),
   ...alertSampleEntries(),
   ...dataEntries(sampleList),
+  ...dataEntries(waiting),
+  ...dataEntries(freshness),
+  ...helpEntries(),
+  ...dataEntries(tiles),
+  ...dataEntries(runTime),
+  ...dataEntries(sampleTable),
+  ...dataEntries(noticeList),
+  ...noticeExtras(),
+  ...dataEntries(throughput),
   ...dataEntries(verdictStrip),
   ...noticeEntries(),
   ...dataEntries(header),
@@ -406,4 +654,7 @@ export const entries: Entry[] = byGroup([
   ...sampleExtras(),
   ...dataEntries(organismsPage),
   ...organismEntries(),
+  ...reportEntries(),
+  ...dataEntries(reportsPage),
+  ...reportsPartEntries(),
 ])

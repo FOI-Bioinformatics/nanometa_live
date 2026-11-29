@@ -26,6 +26,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { FixedConnectionProvider, type Connection } from '../api/connection'
+import { FixedNow } from '../components/serverClock'
 import { rootSearchOptions, validateRootSearch } from '../router'
 
 /** The time every held answer was received: 14:32:05 local time on 27 November 2026. */
@@ -112,7 +113,11 @@ export function Fixed({ setup, children }: { setup: Setup; children: ReactNode }
         connection={setup.connection ?? 'live'}
         lastContact={setup.lastContact === undefined ? RECEIVED_AT : setup.lastContact}
       >
-        <RouterProvider router={router} />
+        {/* The clock stands at the time the answers were received, so an
+            example's ages are those of its fixture. */}
+        <FixedNow.Provider value={RECEIVED_AT}>
+          <RouterProvider router={router} />
+        </FixedNow.Provider>
       </FixedConnectionProvider>
     </QueryClientProvider>
   )

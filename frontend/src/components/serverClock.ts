@@ -1,15 +1,25 @@
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 
 import { useRunStatus, useSamples } from '../api/queries'
 
-/** Date.now(), updated every second. */
+/**
+ * A fixed "now" (milliseconds since the epoch) for everything below it, or
+ * null for the computer's clock. Set only by the catalogue, so that an
+ * example's ages and durations are those of its fixture, not of the day the
+ * catalogue is opened.
+ */
+export const FixedNow = createContext<number | null>(null)
+
+/** Date.now(), updated every second; the fixed time where FixedNow sets one. */
 export function useNow(): number {
+  const fixed = useContext(FixedNow)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
+    if (fixed !== null) return undefined
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [])
-  return now
+  }, [fixed])
+  return fixed ?? now
 }
 
 /**

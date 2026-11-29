@@ -40,15 +40,22 @@ export function ReportsLoaded({ view }: { view: View }) {
  * current" mark, with the time it was received.
  */
 export function ReportsPage() {
-  const query = useReports()
   return (
     <div className="nm-reports">
       <VisuallyHidden><h1>{WORDS.page}</h1></VisuallyHidden>
-      <QueryFrame query={query} errorText={OWN_WORDS.reportsError}>
-        {(d) => (d.view === null
-          ? <StateFrame state="error" errorText={d.error ?? OWN_WORDS.reportsError}>{null}</StateFrame>
-          : <ReportsLoaded view={d.view} />)}
-      </QueryFrame>
+      <ReportsBody />
     </div>
+  )
+}
+
+/** The page's content in the states of its query, without the page's h1 (the catalogue draws it so). */
+export function ReportsBody() {
+  const query = useReports()
+  return (
+    <QueryFrame query={query} errorText={OWN_WORDS.reportsError}>
+      {(d) => (d.view === null
+        ? <StateFrame state="error" errorText={d.error ?? OWN_WORDS.reportsError}>{null}</StateFrame>
+        : <ReportsLoaded view={d.view} />)}
+    </QueryFrame>
   )
 }

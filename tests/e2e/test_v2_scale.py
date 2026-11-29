@@ -28,10 +28,13 @@ BANNER = ".nm-dashboard section.nm-verdict"
 DOM_BUDGET = 3_000
 ALERTS_BUDGET = 64_000
 SAMPLES_BUDGET = 16_000
-# Before the banner shows: each route at most twice, at most 6 distinct
-# routes, and no request per card or per sample.
+# Before the banner shows: each route at most twice, at most 8 distinct
+# routes, and no request per card or per sample. The Dashboard reads eight
+# routes since plan 3b: run status, readiness, verdict, samples, alerts, and
+# the figures (/dashboard), the sample table (/dashboard/samples) and the
+# general alerts (/run/notices).
 MAX_READS_PER_ROUTE = 2
-MAX_ROUTES = 6
+MAX_ROUTES = 8
 PER_CARD = re.compile(r"^/api/v1/alerts/[^/]+/samples$")
 SELECT_BUDGET_MS = 100
 

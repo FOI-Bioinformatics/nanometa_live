@@ -50,7 +50,7 @@ export function PathogenReportDialog({ opening, sample, onClose }: PathogenRepor
       title={<span className="nm-report-title"><IconFileText size={20} aria-hidden="true" />{WORDS.title}</span>}
       classNames={{ root: 'nm-report-root', inner: 'nm-report-inner', overlay: 'nm-report-overlay', content: 'nm-report-print' }}
     >
-      {shown !== null ? <ReportBody opening={shown} sample={sample} /> : null}
+      {shown !== null ? <PathogenReportBody opening={shown} sample={sample} /> : null}
       <div className="nm-report-actions">
         <Button variant="default" leftSection={<IconPrinter size={16} aria-hidden="true" />} onClick={() => window.print()}>
           {WORDS.printReport}
@@ -61,7 +61,11 @@ export function PathogenReportDialog({ opening, sample, onClose }: PathogenRepor
   )
 }
 
-function ReportBody({ opening, sample }: { opening: Opening; sample: string | undefined }) {
+/**
+ * The dialog's content for one opening, in the states of its query; also
+ * drawn alone, outside a dialog, by the catalogue.
+ */
+export function PathogenReportBody({ opening, sample }: { opening: Opening; sample: string | undefined }) {
   const query = usePathogenReport(opening, sample)
   if (query.data === undefined && isGone(query.error)) {
     // The view this control belongs to no longer shows the number: the
