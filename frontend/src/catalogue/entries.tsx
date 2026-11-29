@@ -606,7 +606,7 @@ const REPORTS_DRAW: Record<string, [string, (v: ReportsView) => ReactNode, (v: R
   'reports-assembly': ['realtime_run', (v) => <AssemblyPanel assembly={v.assembly} />, () => true],
   'reports-pipeline': ['batch_run', (v) => <PipelineReportsCard reports={v.pipeline_reports} note={v.pipeline_reports_note} />,
     () => true],
-  'reports-multiqc': ['batch_run', (v) => <MultiqcEmbed reports={v.pipeline_reports} multiqcKey={v.multiqc_key} />,
+  'reports-multiqc': ['batch_run', (v) => <MultiqcEmbed reports={v.pipeline_reports} multiqcKey={v.multiqc_key} frameKey="catalogue" />,
     (v) => v.multiqc_key !== null],
 }
 

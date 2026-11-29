@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fixture } from '../test/fixtures'
 import { renderApp, renderWithData } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
+import { reportsFrameKey } from './frameKey'
 import { ReportsPage } from './ReportsPage'
 
 const batch = fixture('reports', 'batch_run')
@@ -115,6 +116,15 @@ describe('ReportsPage', () => {
     expect(router.state.location.search).toEqual({ sample: 'barcode01' })
     const requests = vi.mocked(fetch).mock.calls.map((c) => String(c[0]))
     expect(requests.filter((u) => u.includes('/reports'))).toEqual(['/api/v1/reports'])
+  })
+})
+
+describe('reportsFrameKey', () => {
+  it('differs when the results folder or the epoch does', () => {
+    const key = reportsFrameKey({ results_dir: '/r/a', epoch: 3 })
+    expect(reportsFrameKey({ results_dir: '/r/a', epoch: 3 })).toBe(key)
+    expect(reportsFrameKey({ results_dir: '/r/b', epoch: 3 })).not.toBe(key)
+    expect(reportsFrameKey({ results_dir: '/r/a', epoch: 4 })).not.toBe(key)
   })
 })
 

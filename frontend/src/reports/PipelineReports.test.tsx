@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { axeViolations } from '../test/axe'
@@ -69,7 +69,7 @@ describe('MultiqcEmbed', () => {
   it('MultiQC is embedded sandboxed and opens in a new tab', () => {
     const view = viewOf('batch_run')
     const report = view.pipeline_reports.find((r) => r.key === view.multiqc_key)
-    renderWithProviders(<MultiqcEmbed reports={view.pipeline_reports} multiqcKey={view.multiqc_key} />)
+    renderWithProviders(<MultiqcEmbed reports={view.pipeline_reports} multiqcKey={view.multiqc_key} frameKey="k" />)
     const region = screen.getByRole('region', { name: 'MultiQC (embedded)' })
     const frame = region.querySelector('iframe') as HTMLIFrameElement
     expect(frame.getAttribute('src')).toBe(report?.url)
@@ -82,9 +82,29 @@ describe('MultiqcEmbed', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
   })
 
+  it('a new results folder or epoch loads the frame again', () => {
+    // The frame's URL is the same for every folder; without a new frame the
+    // browser kept the previous run's MultiQC beside the new listing.
+    const view = viewOf('batch_run')
+    const draw = (frameKey: string) => (
+      <MultiqcEmbed reports={view.pipeline_reports} multiqcKey={view.multiqc_key} frameKey={frameKey} />)
+    // Plain render: rerender keeps the same root, so a new frame is the
+    // embed's own doing (the component uses no Mantine context).
+    const { container, rerender } = render(draw('/results/a\n7'))
+    const frame = () => container.querySelector('iframe') as HTMLIFrameElement
+    const first = frame()
+    rerender(draw('/results/a\n7'))
+    expect(frame()).toBe(first)
+    rerender(draw('/results/b\n7'))
+    const second = frame()
+    expect(second).not.toBe(first)
+    rerender(draw('/results/b\n8'))
+    expect(frame()).not.toBe(second)
+  })
+
   it('embeds nothing when MultiQC was not produced', () => {
     const view = viewOf('no_results')
-    const { container } = renderWithProviders(<MultiqcEmbed reports={view.pipeline_reports} multiqcKey={view.multiqc_key} />)
+    const { container } = renderWithProviders(<MultiqcEmbed reports={view.pipeline_reports} multiqcKey={view.multiqc_key} frameKey="k" />)
     expect(container.querySelector('iframe')).toBeNull()
     expect(screen.queryByRole('region')).toBeNull()
   })

@@ -67,8 +67,18 @@ export function PipelineReportsCard({ reports, note }: { reports: readonly Repor
  * report's own charts run, but it runs in a unique origin, so it cannot
  * reach this page or call the API, and it opens no window and submits no
  * form. The same report opens in a new tab from the link beside the title.
+ *
+ * The frame's URL is the same for every results folder, so a frame that is
+ * only re-rendered keeps the document it loaded. `frameKey` names the
+ * content the response describes (its results folder and epoch); a new one
+ * gives a new frame, which loads the report again, so the previous run's
+ * MultiQC never stays beside this run's listing.
  */
-export function MultiqcEmbed({ reports, multiqcKey }: { reports: readonly Report[]; multiqcKey: string | null }) {
+export function MultiqcEmbed({ reports, multiqcKey, frameKey }: {
+  reports: readonly Report[]
+  multiqcKey: string | null
+  frameKey: string
+}) {
   const headingId = useId()
   const report = multiqcKey === null ? undefined : reports.find((r) => r.key === multiqcKey)
   if (report === undefined || !served(report)) return null
@@ -84,7 +94,7 @@ export function MultiqcEmbed({ reports, multiqcKey }: { reports: readonly Report
           {OWN_WORDS.openInNewTab}
         </a>
       </div>
-      <iframe className="nm-rep-frame" src={report.url} sandbox="allow-scripts" title={report.label} />
+      <iframe key={frameKey} className="nm-rep-frame" src={report.url} sandbox="allow-scripts" title={report.label} />
     </section>
   )
 }

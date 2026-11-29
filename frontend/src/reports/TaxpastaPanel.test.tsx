@@ -21,7 +21,7 @@ function ninetySix() {
 
 describe('TaxpastaPanel', () => {
   it('a 96-sample abundance table keeps the page within 3,500 elements, the Taxon column in view', () => {
-    const { container } = renderWithProviders(<ReportsLoaded view={ninetySix()} />)
+    const { container } = renderWithProviders(<ReportsLoaded view={ninetySix()} frameKey="k" />)
     const region = screen.getByRole('region', { name: /^Standardized abundance/ })
     const table = within(region).getByRole('table')
     expect(within(table).getAllByRole('columnheader')).toHaveLength(98)

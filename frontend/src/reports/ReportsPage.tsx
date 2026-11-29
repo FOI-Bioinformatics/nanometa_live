@@ -8,6 +8,7 @@ import { QueryFrame } from '../components/QueryFrame'
 import { StateFrame } from '../components/StateFrame'
 import { AssemblyPanel } from './AssemblyPanel'
 import { PerformancePanel } from './PerformancePanel'
+import { reportsFrameKey } from './frameKey'
 import { MultiqcEmbed, PipelineReportsCard } from './PipelineReports'
 import { TaxpastaPanel } from './TaxpastaPanel'
 import { OWN_WORDS, WORDS } from './words'
@@ -19,16 +20,17 @@ type View = NonNullable<ReportsResponse['view']>
  * Performance card (a real-time run only), the standardized abundance table
  * (when the pipeline wrote profiles), the assembly card (always), the
  * pipeline reports card (always) and the embedded MultiQC report (when it
- * exists).
+ * exists). `frameKey` names the response's content (results folder and
+ * epoch); the embedded report is loaded again when it changes.
  */
-export function ReportsLoaded({ view }: { view: View }) {
+export function ReportsLoaded({ view, frameKey }: { view: View; frameKey: string }) {
   return (
     <>
       {view.performance ? <PerformancePanel performance={view.performance} /> : null}
       {view.taxpasta ? <TaxpastaPanel taxpasta={view.taxpasta} /> : null}
       <AssemblyPanel assembly={view.assembly} />
       <PipelineReportsCard reports={view.pipeline_reports} note={view.pipeline_reports_note} />
-      <MultiqcEmbed reports={view.pipeline_reports} multiqcKey={view.multiqc_key} />
+      <MultiqcEmbed reports={view.pipeline_reports} multiqcKey={view.multiqc_key} frameKey={frameKey} />
     </>
   )
 }
@@ -55,7 +57,7 @@ export function ReportsBody() {
     <QueryFrame query={query} errorText={OWN_WORDS.reportsError}>
       {(d) => (d.view === null
         ? <StateFrame state="error" errorText={d.error ?? OWN_WORDS.reportsError}>{null}</StateFrame>
-        : <ReportsLoaded view={d.view} />)}
+        : <ReportsLoaded view={d.view} frameKey={reportsFrameKey(d)} />)}
     </QueryFrame>
   )
 }
