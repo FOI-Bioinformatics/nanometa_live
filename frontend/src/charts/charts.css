@@ -102,3 +102,8 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.nm-chart-gap {
+  fill: none;
+  pointer-events: all;
+}

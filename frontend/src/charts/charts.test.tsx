@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
+import css from './charts.css?raw'
 import { BarChart } from './BarChart'
 import { LineChart } from './LineChart'
 import { Sparkline } from './Sparkline'
@@ -18,7 +19,8 @@ describe('charts', () => {
     // A bar for each value (the zero is a real bar of no height); none for null.
     expect(container.querySelectorAll('rect[data-bar]').length).toBe(2)
     expect(container.querySelector('rect[data-bar="b"]')).toBeNull()
-    // The absent bar keeps its label in the table and its title says so.
+    // The absent bar keeps its label in the table; a transparent slot carries its title.
+    expect(container.querySelector('rect[data-gap="b"] title')?.textContent).toBe('barcode02: --')
     expect(within(screen.getByRole('table')).getByText('barcode02')).toBeInTheDocument()
     expect(screen.getByRole('table').querySelectorAll('th[scope="col"]')[0].textContent).toBe('Sample')
     expect(container.querySelector('rect[data-bar="a"] title')?.textContent).toContain('1,200')
@@ -65,6 +67,14 @@ describe('charts', () => {
     const html = container.innerHTML.toLowerCase()
     expect(html).not.toMatch(/red|green|#[0-9a-f]{3,6}|rgb\(/)
     expect(html).not.toMatch(/tone-(danger|error|ok|success|alert)/)
+    // jsdom applies no CSS, so the stylesheet is read as text.
+    const allowed = ['--nm-border', '--nm-text-muted', '--nm-tone-info-border']
+    const tokens = [...css.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1])
+    expect(tokens.length).toBeGreaterThan(0)
+    expect(tokens.filter((tk) => !allowed.includes(tk))).toEqual([])
+    const noComments = css.replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(noComments).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/)
+    expect(noComments).not.toMatch(/:\s*(red|green|lime|crimson|maroon|tomato|firebrick|darkred|darkgreen|olive|teal)\b/i)
   })
 
   it('the sparkline draws its reference lines with their labels', () => {
@@ -75,5 +85,26 @@ describe('charts', () => {
     expect(screen.getByText('Q10')).toBeInTheDocument()
     expect(screen.getByText('Q20')).toBeInTheDocument()
     expect(container.querySelectorAll('polyline').length).toBe(1)
+  })
+
+  it('empty and all-null input render without NaN and keep the table labels', () => {
+    const cases = [
+      <LineChart key="l0" title="L0" points={[]} yLabel="Y" filled />,
+      <LineChart key="l1" title="L1" points={pts([null, null])} yLabel="Y" filled />,
+      <BarChart key="b0" title="B0" bars={[]} yLabel="Y" />,
+      <BarChart key="b1" title="B1" bars={[{ key: 'a', label: 'alpha', value: null }, { key: 'b', label: 'beta', value: null }]} yLabel="Y" />,
+      <Sparkline key="s0" values={[]} refs={[{ y: 1, label: 'Q' }]} max={0} />,
+    ]
+    for (const c of cases) {
+      const { container, unmount } = render(c)
+      expect(container.innerHTML).not.toContain('NaN')
+      expect(container.innerHTML).not.toContain('Infinity')
+      unmount()
+    }
+    const all = render(<LineChart title="L1" points={pts([null, null])} yLabel="Y" />)
+    expect(within(all.container.querySelector('table') as HTMLElement).getAllByRole('rowheader').map((h) => h.textContent)).toEqual(['B1', 'B2'])
+    all.unmount()
+    const bars = render(<BarChart title="B1" bars={[{ key: 'a', label: 'alpha', value: null }]} yLabel="Y" />)
+    expect(within(bars.container.querySelector('table') as HTMLElement).getByRole('rowheader').textContent).toBe('alpha')
   })
 })

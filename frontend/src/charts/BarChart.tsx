@@ -37,16 +37,25 @@ export function BarChart({ title, bars, yLabel, caption, xLabel = 'Sample' }: {
         <line className="nm-chart-axis" x1={PAD} y1={PAD + PH} x2={W - PAD} y2={PAD + PH} />
         {bars.map((b, i) => {
           const text = `${b.label}: ${b.value === null ? NO_VALUE : formatCount(b.value)}`
-          if (b.value === null) return null
+          const x = Math.round((PAD + i * slot + slot * 0.1) * 10) / 10
+          const width = Math.round(slot * 0.8 * 10) / 10
+          if (b.value === null) {
+            // No bar, but a transparent slot so hovering the gap shows the mark.
+            return (
+              <rect key={b.key} className="nm-chart-gap" data-gap={b.key} x={x} y={PAD} width={width} height={PH}>
+                <title>{text}</title>
+              </rect>
+            )
+          }
           const h = top > 0 ? (b.value / top) * PH : 0
           return (
             <rect
               key={b.key}
               className="nm-chart-bar"
               data-bar={b.key}
-              x={Math.round((PAD + i * slot + slot * 0.1) * 10) / 10}
+              x={x}
               y={Math.round((PAD + PH - h) * 10) / 10}
-              width={Math.round(slot * 0.8 * 10) / 10}
+              width={width}
               height={Math.round(h * 10) / 10}
             >
               <title>{text}</title>
