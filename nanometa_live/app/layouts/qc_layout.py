@@ -514,48 +514,50 @@ def _qc_help_card():
 
 
 def _qc_help_modal():
-    """Detailed QC help modal (opened from the help card)."""
+    """Detailed QC help modal (opened from the help card).
+
+    It states what the charts and the statistic lines measure and that the
+    read filter is the one the run was configured with (correction C9 of
+    plan 3c; the earlier text described raw per-batch data and fastp's
+    default filter parameters).
+    """
     return dbc.Modal([
         dbc.ModalHeader("QC Help"),
         dbc.ModalBody([
-            html.P([
-                "The two upper graphs show the cumulative reads and base pairs produced by the sequencer ",
-                "over time, using the pre-filtered data, i.e. the raw data from the sequencer."
-            ]),
-            html.P([
-                "The lower two plots show the number of reads and base pairs produced in each batch, also ",
-                "using the unfiltered sequencer data."
-            ]),
-            html.P([
-                "The FILTERING info displays the total number of sequences produced, the number of passed ",
-                "and removed sequences, and the reasons for removal."
-            ]),
-            html.P("The filter parameters are the following:"),
-            html.Ul([
-                html.Li([
-                    html.Strong("Too low quality: "),
-                    "removes sequences with too many unqualified bases. Bases with phred quality <15 are unqualified. ",
-                    "Sequences with more than 40% unqualified bases are discarded."
-                ]),
-                html.Li([
-                    html.Strong("Too short: "),
-                    "removes sequences that are shorter than 15 bp."
-                ]),
-                html.Li([
-                    html.Strong("Too low complexity: "),
-                    "filters by the percentage of bases that are different from its next base. ",
-                    "This way, sequences with long stretches of the same nucleotide are filtered out. ",
-                    "At least 30% complexity is required."
-                ])
-            ]),
-            html.P("The filtering also automatically removes adapters."),
-            html.P([
-                "CLASSIFICATION shows the number of reads that were successfully classified."
-            ]),
-            html.P([
-                "FILE PROCESSING shows the number of batch files that have been processed ",
-                "and the number that still remain."
-            ])
+            html.P(
+                "The charts read fastp's reports when they exist, else SeqKit's statistics, "
+                "else the Kraken2 reports. fastp and SeqKit count the reads that passed the "
+                "read filter; Kraken2 counts the reads it classified or left unclassified. "
+                "The charts cover all samples, whatever sample is selected."
+            ),
+            html.P(
+                "In the two upper charts each point is one sample, placed at the time its "
+                "output was last written, with the reads and base pairs of that sample and "
+                "of every sample before it. They do not show a sample's progress batch by batch."
+            ),
+            html.P(
+                "The lower two charts show the reads and base pairs of each sample."
+            ),
+            html.P(
+                "QUALITY FILTERING states the reads counted before the read filter, the reads "
+                "that passed it and the reads it removed. The filter is the read filter "
+                "configured for the run (QC tool, minimum read length and minimum mean "
+                "quality in the Configuration tab). A count before filtering is recorded by "
+                "fastp and by chopper; where the read filter recorded none, the lines state "
+                "that the count was not recorded."
+            ),
+            html.P(
+                "REMOVAL REASONS (too low quality, too short, too low complexity) are recorded "
+                "by fastp only, each as a share of the reads removed."
+            ),
+            html.P(
+                "ORGANISM CLASSIFICATION states the reads Kraken2 classified and left "
+                "unclassified, each as a share of all reads Kraken2 processed."
+            ),
+            html.P(
+                "FILE PROCESSING states the number of input files processed and the number "
+                "still waiting in the input folder."
+            ),
         ]),
         dbc.ModalFooter(
             dbc.Button("Close", id="close-qc-help", className="ms-auto")
