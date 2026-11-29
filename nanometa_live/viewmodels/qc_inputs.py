@@ -9,8 +9,10 @@ and the HTTP API read the same measurements.
 import glob
 import json
 import os
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 from nanometa_live.app.utils.callback_helpers import get_classification_stats
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
@@ -80,6 +82,31 @@ def inbox_files_from_status(status: Optional[Mapping[str, Any]]) -> Optional[int
     return count if count >= 0 else None
 
 
+#: Each snapshot's file count, by realpath of its folder and then by file
+#: name: ``(st_mtime_ns, st_size, st_ino)`` of the version read, and its
+#: count. A folder's entries are replaced by those listed on each call, so
+#: a removed snapshot is forgotten; at most ``_SNAPSHOT_FOLDERS_MAX``
+#: folders are kept. Cleared by both reset paths
+#: (``clear_processed_files_memo``).
+_snapshot_counts: "OrderedDict[str, Dict[str, tuple]]" = OrderedDict()
+_SNAPSHOT_FOLDERS_MAX = 4
+_snapshot_lock = threading.Lock()
+
+
+def _snapshot_count(path: str) -> Optional[int]:
+    """The file count one snapshot names, None when it cannot be read."""
+    try:
+        with open(path, "r") as fh:
+            batch = json.load(fh)
+        if "batch_info" in batch:
+            count = (batch.get("file_statistics") or {}).get("file_count", 0)
+        else:
+            count = batch.get("files_in_batch", 0)
+        return int(count or 0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
 def _processed_files(main_dir: str) -> Optional[int]:
     """Files the real-time batch snapshots count, None without a snapshot.
 
@@ -88,6 +115,11 @@ def _processed_files(main_dir: str) -> Optional[int]:
     ``file_statistics.file_count`` or the flat ``files_in_batch``. Their
     ``estimated_total_reads`` is not read: it is an estimate, never the
     count of reads before filtering (C2).
+
+    A real-time run writes one snapshot per batch, and each is parsed once
+    per version (``_snapshot_counts``): a call lists and stats the folder
+    and reads only a snapshot whose mtime, size or inode moved. A snapshot
+    that cannot be read is not kept and is read again on the next call.
     """
     stats_dir = os.path.join(main_dir, "realtime_batch_stats")
     if not os.path.isdir(stats_dir):
@@ -95,20 +127,38 @@ def _processed_files(main_dir: str) -> Optional[int]:
     pattern = os.path.join(glob.escape(stats_dir), "batch_*_snapshot.json")
     paths = glob.glob(pattern) or glob.glob(
         os.path.join(glob.escape(stats_dir), "batch_*.json"))
+    folder = os.path.realpath(stats_dir)
+    with _snapshot_lock:
+        held = dict(_snapshot_counts.get(folder) or {})
+    seen: Dict[str, Tuple[Tuple[int, int, int], int]] = {}
     total = read = 0
     for path in sorted(paths):
+        name = os.path.basename(path)
         try:
-            with open(path, "r") as fh:
-                batch = json.load(fh)
-            if "batch_info" in batch:
-                count = (batch.get("file_statistics") or {}).get("file_count", 0)
-            else:
-                count = batch.get("files_in_batch", 0)
-            total += int(count or 0)
-        except (OSError, ValueError, TypeError, AttributeError):
+            st = os.stat(path)
+        except OSError:
             continue
+        key = (st.st_mtime_ns, st.st_size, st.st_ino)
+        entry = held.get(name)
+        count = entry[1] if entry is not None and entry[0] == key else (
+            _snapshot_count(path))
+        if count is None:
+            continue
+        seen[name] = (key, count)
+        total += count
         read += 1
+    with _snapshot_lock:
+        _snapshot_counts[folder] = seen
+        _snapshot_counts.move_to_end(folder)
+        while len(_snapshot_counts) > _SNAPSHOT_FOLDERS_MAX:
+            _snapshot_counts.popitem(last=False)
     return total if read else None
+
+
+def clear_processed_files_memo() -> None:
+    """Forget every snapshot count (run boundaries, perf cold cells)."""
+    with _snapshot_lock:
+        _snapshot_counts.clear()
 
 
 def _seqkit_summary(main_dir: str, sample: str) -> Optional[Mapping[str, Any]]:

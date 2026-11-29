@@ -397,6 +397,9 @@ def _clear_run_memos():
     # And the QC tab's processing charts, built once per (folder, epoch).
     from nanometa_live.viewmodels.qc_charts import clear_qc_charts_memo
     clear_qc_charts_memo()
+    # And the counts of the real-time batch snapshots the QC view reads.
+    from nanometa_live.viewmodels.qc_inputs import clear_processed_files_memo
+    clear_processed_files_memo()
     # The parsed on-demand validation results belong to the run whose
     # on_demand_validation/ folder they were read from.
     from nanometa_live.app.utils.on_demand_results import (

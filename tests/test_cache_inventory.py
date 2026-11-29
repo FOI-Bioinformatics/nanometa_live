@@ -49,6 +49,7 @@ WATCHED_MODULES = [
     "viewmodels/dashboard.py",
     "viewmodels/qc_table.py",
     "viewmodels/qc_charts.py",
+    "viewmodels/qc_inputs.py",
 ]
 
 # Names covered by clear_all_loader_caches and/or instrument.reset_caches,
@@ -86,6 +87,7 @@ COVERED_OR_EXEMPT = {
     "_notices_memo",     # viewmodels/notices (clear_notices_memo, both paths)
     "_sample_table_memo",  # viewmodels/dashboard (clear_sample_table_memo, both paths)
     "_charts_memo",      # viewmodels/qc_charts (clear_qc_charts_memo, both paths)
+    "_snapshot_counts",  # viewmodels/qc_inputs (clear_processed_files_memo, both paths)
     # exempt: not caches
     "_computing",           # viewmodels/notices: locks of computations in flight, removed when each ends
     "_table_computing",     # viewmodels/dashboard and qc_table: locks of table builds in flight, removed when each ends
