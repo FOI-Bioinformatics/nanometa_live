@@ -1508,6 +1508,8 @@ export interface components {
             files_text: string;
             /** Last Data Age S */
             last_data_age_s: number | null;
+            /** Last Data At */
+            last_data_at: number | null;
             /** Last Data Text */
             last_data_text: string | null;
             /** Reads Per Min */

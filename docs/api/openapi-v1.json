@@ -2749,6 +2749,17 @@
             ],
             "title": "Last Data Age S"
           },
+          "last_data_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Data At"
+          },
           "last_data_text": {
             "anyOf": [
               {
@@ -2797,7 +2808,8 @@
           "files_per_min",
           "files_text",
           "last_data_age_s",
-          "last_data_text"
+          "last_data_text",
+          "last_data_at"
         ],
         "title": "ThroughputViewModel",
         "type": "object"

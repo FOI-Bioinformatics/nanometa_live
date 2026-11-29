@@ -64,6 +64,9 @@ class ThroughputViewModel(BaseModel):
     files_text: str
     last_data_age_s: Optional[float]
     last_data_text: Optional[str]
+    #: When reads last advanced (epoch seconds, server clock); set when
+    #: stalled, so a client can age the stall after the response.
+    last_data_at: Optional[float]
 
     @classmethod
     def from_view(cls, v: ThroughputView) -> "ThroughputViewModel":

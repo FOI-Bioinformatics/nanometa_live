@@ -90,6 +90,8 @@
     "standby",
     "starting",
     "stopped_operator",
+    "throughput_normal",
+    "throughput_stalled",
     "viewing_previous_run"
   ],
   "samples": [

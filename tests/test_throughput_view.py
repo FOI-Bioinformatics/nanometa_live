@@ -164,3 +164,33 @@ def test_every_number_in_a_stalled_view_has_its_text():
     assert view.state == "stalled"
     assert view.reads_per_min == 0.0 and view.reads_text == "0 reads/min"
     assert view.files_per_min is None and view.files_text == ""
+
+
+def test_a_stall_carries_the_time_its_age_is_measured_from():
+    """``last_data_at`` is when reads last advanced, so a client can age the
+    stall itself; it is null in the states that show no age."""
+    from nanometa_live.viewmodels.throughput import ThroughputBuffer
+    buf = ThroughputBuffer()
+    t0 = 5_000.0
+    idle = _step(buf, t0, 0, 0)
+    assert idle.state == "idle" and idle.last_data_at is None
+    normal = _step(buf, t0 + 10, 1, 100)
+    assert normal.state == "normal" and normal.last_data_at is None
+    _step(buf, t0 + 20, 2, 200)
+    stalled = _step(buf, t0 + 20 + 192, 2, 200)
+    assert stalled.state == "stalled"
+    assert stalled.last_data_at == pytest.approx(t0 + 20)
+    assert stalled.last_data_at + stalled.last_data_age_s == pytest.approx(t0 + 212)
+    # Aged later without a new tick, the timestamp stays the same.
+    assert buf.view(t0 + 400).last_data_at == pytest.approx(t0 + 20)
+
+
+def test_a_run_that_never_produced_reads_dates_its_stall_from_the_watch():
+    from nanometa_live.app.utils.throughput import STALL_THRESHOLD_S
+    from nanometa_live.viewmodels.throughput import ThroughputBuffer
+    buf = ThroughputBuffer()
+    _step(buf, 100.0, 0, 0)
+    _step(buf, 110.0, 0, 0)
+    view = _step(buf, 110.0 + STALL_THRESHOLD_S + 5, 0, 0)
+    assert view.state == "stalled"
+    assert view.last_data_at == pytest.approx(100.0)

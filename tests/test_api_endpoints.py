@@ -210,7 +210,7 @@ def test_throughput_in_run_status(test_datasets):
         "state": "idle", "text": "--- reads/min --- files/min",
         "reads_per_min": None, "reads_text": "--- reads/min",
         "files_per_min": None, "files_text": "--- files/min",
-        "last_data_age_s": None, "last_data_text": None}
+        "last_data_age_s": None, "last_data_text": None, "last_data_at": None}
 
 
 def _endpoint_with_view(test_datasets, steps):
@@ -247,3 +247,10 @@ def test_throughput_in_run_status_stalled(test_datasets):
     assert body["state"] == "stalled"
     assert body["last_data_text"] == "3m22s"
     assert body["text"] == "Throughput stalled 0 reads/min last data 3m22s"
+
+
+def test_throughput_in_run_status_dates_the_stall(test_datasets):
+    body = _endpoint_with_view(test_datasets, [
+        (0.0, 0, 0), (10.0, 1, 100), (20.0, 1, 100), (212.0, 1, 100)])
+    assert body["state"] == "stalled"
+    assert body["last_data_at"] == 10.0

@@ -56,6 +56,11 @@ class ThroughputView:
     #: Seconds since reads last advanced; set when stalled.
     last_data_age_s: Optional[float]
     last_data_text: Optional[str]
+    #: When reads last advanced (epoch seconds, the server's clock): the
+    #: time ``last_data_age_s`` is measured from, so a client can age the
+    #: stall itself after the view was sent. Set when stalled; None in the
+    #: idle and normal states, which show no age.
+    last_data_at: Optional[float] = None
 
 
 IDLE_VIEW = ThroughputView(
@@ -131,8 +136,9 @@ class ThroughputBuffer:
                 last = last_nonzero_delta_ts(ticks)
             if last is None:
                 last = self._state.get("watch_since")
-            age = (now - last) if last else (
-                now - float(ticks[0]["ts"]) if ticks else 0.0)
+            since = last if last else (
+                float(ticks[0]["ts"]) if ticks else now)
+            age = now - since
             age_text = format_age_seconds(age)
             reads_text = "0 reads/min"
             return ThroughputView(
@@ -140,7 +146,7 @@ class ThroughputBuffer:
                 text=f"Throughput stalled {reads_text} last data {age_text}",
                 reads_per_min=0.0, reads_text=reads_text,
                 files_per_min=None, files_text="", last_data_age_s=max(0.0, float(age)),
-                last_data_text=age_text)
+                last_data_text=age_text, last_data_at=float(since))
         reads_text = f"{int(round(rpm or 0)):,} reads/min"
         files_text = f"{int(round(fpm or 0))} files/min"
         return ThroughputView(

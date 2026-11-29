@@ -32,6 +32,7 @@
     "files_per_min": null,
     "files_text": "--- files/min",
     "last_data_age_s": null,
+    "last_data_at": null,
     "last_data_text": null,
     "reads_per_min": null,
     "reads_text": "--- reads/min",

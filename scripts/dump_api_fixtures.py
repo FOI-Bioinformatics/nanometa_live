@@ -434,7 +434,8 @@ def _write_run_metadata(results: Path) -> None:
 
 
 def run_status_response(status: Dict[str, Any],
-                        config: Dict[str, Any]) -> Dict[str, Any]:
+                        config: Dict[str, Any],
+                        throughput=None) -> Dict[str, Any]:
     from nanometa_live.api.app import _lenient_run_status
     from nanometa_live.api.models import (
         HeaderStatusView, RunStatusResponse, ThroughputViewModel)
@@ -445,10 +446,27 @@ def run_status_response(status: Dict[str, Any],
         header=HeaderStatusView.from_status(header_status(
             status, config, include_last_update=False)),
         status=_lenient_run_status(status),
-        # The fixtures hold the first tick's tile; the buffer needs a
-        # clock and a run to say more.
-        throughput=ThroughputViewModel.from_view(IDLE_VIEW),
+        # Most fixtures hold the first tick's tile; the throughput cases
+        # advance a buffer on a fixed clock (``_throughput_view``).
+        throughput=ThroughputViewModel.from_view(throughput or IDLE_VIEW),
     ).model_dump(mode="json")
+
+
+def _throughput_view(stalled: bool):
+    """The tile after a buffer was advanced on a fixed clock ending at
+    ``SAMPLES_SERVER_TIME``: 500 reads and 5 files every 10 s, then, when
+    ``stalled``, no progress for 192 s."""
+    from nanometa_live.viewmodels.throughput import ThroughputBuffer
+    buf = ThroughputBuffer()
+    end = SAMPLES_SERVER_TIME
+    start = end - (40 + 192 if stalled else 40)
+    for i in range(5):
+        buf.advance({"running": True, "files_processed": 5 * i},
+                    start + 10 * i, "/results/demo", total_reads=500 * i)
+    if stalled:
+        buf.advance({"running": True, "files_processed": 20}, end,
+                    "/results/demo", total_reads=2000)
+    return buf.view(end)
 
 
 def run_status_fixtures(root: Path) -> Dict[str, dict]:
@@ -501,8 +519,14 @@ def run_status_fixtures(root: Path) -> Dict[str, dict]:
             "errors": []}, cfg(folder("rs_stopped"))),
         "viewing_previous_run": (idle, cfg(previous_dir)),
     }
-    return {f"run_status.{name}": run_status_response(status, config)
-            for name, (status, config) in cases.items()}
+    out = {f"run_status.{name}": run_status_response(status, config)
+           for name, (status, config) in cases.items()}
+    running = cases["running_realtime"]
+    for name, stalled in (("throughput_normal", False),
+                          ("throughput_stalled", True)):
+        out[f"run_status.{name}"] = run_status_response(
+            *running, throughput=_throughput_view(stalled))
+    return out
 
 
 # --------------------------------------------------------------------------- #

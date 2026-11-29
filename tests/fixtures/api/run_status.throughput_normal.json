@@ -1,0 +1,37 @@
+{
+  "epoch": 7,
+  "header": {
+    "color": "green",
+    "details": "Files processed: 28 / 31, 1 task failed (skipped)",
+    "text": "RUNNING"
+  },
+  "run": {
+    "color": "success",
+    "from_previous_run": false,
+    "previous_duration_s": null,
+    "run_state": "ACTIVE"
+  },
+  "status": {
+    "completed": false,
+    "errors": [],
+    "files_processed": 28,
+    "files_waiting": 31,
+    "pipeline_status": "running",
+    "processes_failed": 1,
+    "running": true,
+    "start_time": "2026-11-27T09:00:00",
+    "stop_reason": null,
+    "stopped_run": false
+  },
+  "throughput": {
+    "files_per_min": 30.0,
+    "files_text": "30 files/min",
+    "last_data_age_s": null,
+    "last_data_at": null,
+    "last_data_text": null,
+    "reads_per_min": 3000.0,
+    "reads_text": "3,000 reads/min",
+    "state": "normal",
+    "text": "3,000 reads/min 30 files/min"
+  }
+}
