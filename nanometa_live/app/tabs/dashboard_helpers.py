@@ -2582,7 +2582,12 @@ def _pathogen_check_memo_key(
         (id(mapping_collection), len(mapping_collection.mappings))
         if mapping_collection else None
     )
-    return (organisms_digest, manager.watchlist_signature(), mapping_sig)
+    # The profile's two flags decide the matching; an override applied in
+    # place keeps the collection's identity and size.
+    profile_sig = (manager._database_taxids_are_ncbi(),
+                   manager._database_generates_gtdb_variants())
+    return (organisms_digest, manager.watchlist_signature(), mapping_sig,
+            profile_sig)
 
 
 def _check_pathogens_both(

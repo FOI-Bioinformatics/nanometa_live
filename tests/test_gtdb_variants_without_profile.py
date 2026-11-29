@@ -171,3 +171,29 @@ def test_the_alert_path_memo_follows_a_profile_loaded_later(monkeypatch):
     assert pathogen_database.check_for_dangerous_pathogens(rows, watchlist) \
         == []
     pathogen_database._dangerous_check_memo.clear()
+
+
+def test_the_verdict_memo_follows_a_profile_changed_in_place(anthracis,
+                                                            monkeypatch):
+    """``dashboard_helpers._pathogen_check_memo`` (the verdict's matching)
+    was keyed on the mapping collection's identity and size only; a profile
+    override applied in place (the Preparation tab, startup) was served
+    the answer computed under the previous profile."""
+    from nanometa_live.app.tabs import dashboard_helpers
+    rows = [{"taxid": 4005020, "name": "Bacillus_A anthracis", "reads": 600,
+             "abundance": 60.0},
+            {"taxid": 1392, "name": "Gtdbus otherus", "reads": 40,
+             "abundance": 4.0}]
+    collection = SimpleNamespace(mappings={}, profile=PROFILES["gtdb"])
+    monkeypatch.setattr(
+        "nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
+        lambda: collection)
+    dashboard_helpers._pathogen_check_memo.clear()
+    for name in ("gtdb", "ncbi", "unknown", "gtdb"):
+        collection.profile = PROFILES[name]          # the same object
+        served, _ = dashboard_helpers._check_pathogens_both(rows)
+        dashboard_helpers._pathogen_check_memo.clear()
+        fresh, _ = dashboard_helpers._check_pathogens_both(rows)
+        assert [(d["detected_taxid"], d["reads"]) for d in served] == [
+            (d["detected_taxid"], d["reads"]) for d in fresh], name
+    dashboard_helpers._pathogen_check_memo.clear()
