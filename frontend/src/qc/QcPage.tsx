@@ -3,9 +3,12 @@ import './qc.css'
 import { VisuallyHidden } from '@mantine/core'
 import { IconDownload } from '@tabler/icons-react'
 import { Link } from '@tanstack/react-router'
+import { useId } from 'react'
 
 import { API_BASE, ApiError, type QcResponse } from '../api/client'
+import { useConnection } from '../api/connection'
 import { useQc } from '../api/queries'
+import { staleWords } from '../components/format'
 import { QueryFrame } from '../components/QueryFrame'
 import { useServerNow } from '../components/serverClock'
 import { useSelectedSample } from '../shell/useSelectedSample'
@@ -69,7 +72,26 @@ function qcExportHref(sample: string | null): string {
   return `${API_BASE}${sample === null ? '/qc/export' : `/samples/${encodeURIComponent(sample)}/qc/export`}`
 }
 
-function ExportLink({ sample }: { sample: string | null }) {
+/**
+ * While the view shown is not current (the connection is lost, or its last
+ * refetch failed), the link would download what the server holds now, not
+ * what the page shows: it is then disabled, as the Organisms export is, and
+ * carries the stale words as its title and description.
+ */
+function ExportLink({ sample, staleSince }: { sample: string | null; staleSince: number | null }) {
+  const reasonId = useId()
+  if (staleSince !== null) {
+    const reason = staleWords(staleSince)
+    return (
+      <div className="nm-qc-export">
+        <button type="button" className="nm-qc-export-off" aria-disabled="true" aria-describedby={reasonId} title={reason}>
+          <IconDownload size={16} aria-hidden="true" />
+          {WORDS.exportReport}
+        </button>
+        <VisuallyHidden id={reasonId}>{reason}</VisuallyHidden>
+      </div>
+    )
+  }
   return (
     <div className="nm-qc-export">
       <a href={qcExportHref(sample)} download>
@@ -96,7 +118,7 @@ function UnknownSample({ detail }: { detail: string | null }) {
  * sample's view. The Sample Breakdown and the charts cover the whole run:
  * they have queries of their own and stay while the sample changes. The
  * technical statistics are the selected view's again, read from the same
- * query (that frame offers no second Retry). The help card is static and is
+ * query once it has data, so a failed or loading view is stated once. The help card is static and is
  * drawn in every state.
  */
 export function QcPage() {
@@ -105,6 +127,9 @@ export function QcPage() {
   const serverNow = useServerNow()
   const error = query.error
   const unknown = query.data === undefined && error instanceof ApiError && error.status === 404
+  const connection = useConnection()
+  // As QueryFrame decides it: data shown while the connection is lost or after a failed refetch.
+  const staleSince = query.data !== undefined && (connection === 'lost' || query.isError) ? query.dataUpdatedAt : null
   return (
     <div className="nm-qc-page">
       <VisuallyHidden><h1>{WORDS.page}</h1></VisuallyHidden>
@@ -115,12 +140,13 @@ export function QcPage() {
           <QueryFrame query={query} errorText={OWN_WORDS.qcError}>
             {(data) => <QcLoaded view={data.view} serverNow={serverNow} />}
           </QueryFrame>
-          <div data-qc-part="export"><ExportLink sample={sample} /></div>
+          <div data-qc-part="export"><ExportLink sample={sample} staleSince={staleSince} /></div>
         </>
       )}
       <div data-qc-part="table"><QcSampleBreakdown /></div>
       <div data-qc-part="charts"><QcCharts /></div>
-      {unknown ? null : (
+      {/* Drawn only once the view has data: its loading and failed states are the first frame's, said once. */}
+      {query.data === undefined ? null : (
         <div data-qc-part="technical">
           <QueryFrame query={query} errorText={OWN_WORDS.qcError} retry={false}>
             {(data) => <TechnicalStats lines={data.view.technical} />}

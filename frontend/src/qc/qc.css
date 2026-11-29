@@ -438,3 +438,23 @@
   font-size: 14px;
   color: var(--nm-text-muted);
 }
+
+.nm-qc-chart-caption {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-qc-export-off {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: none;
+  color: var(--nm-text-muted);
+  font: inherit;
+  font-size: 14px;
+  cursor: not-allowed;
+}

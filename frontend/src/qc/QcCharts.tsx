@@ -23,25 +23,20 @@ function ChartBlock({ id, title, children }: { id: string; title: string; childr
 
 /**
  * A base-pair chart whose bases were not measured (correction C1): the
- * caption and the sentence the API sends in place of the chart, with no bar,
- * line or zero drawn.
+ * sentence the API sends in place of the chart, with no bar, line or zero
+ * drawn.
  */
-function NotMeasured({ caption, note }: { caption: string; note: string }) {
-  return (
-    <figure className="nm-chart">
-      {caption ? <figcaption className="nm-chart-caption">{caption}</figcaption> : null}
-      <p className="nm-qc-chart-note" data-bases-note="">{note}</p>
-    </figure>
-  )
+function NotMeasured({ note }: { note: string }) {
+  return <p className="nm-qc-chart-note" data-bases-note="">{note}</p>
 }
 
 /**
  * The four charts of the current interface, from the series sent: the two
  * cumulative charts with one point per sample at its file time, the two per
- * sample with one bar per sample, labelled by its display name. Each states
- * the API's caption (C6: the source, that the charts cover all samples, and
- * what a point is). When the API says why base pairs were not measured, the
- * two base-pair charts state that instead (C1).
+ * sample with one bar per sample, labelled by its display name. The API's
+ * caption (C6: the source, that the charts cover all samples, and what a
+ * point is) is stated once, above the four. When the API says why base pairs
+ * were not measured, the two base-pair charts state that instead (C1).
  */
 function ChartGrid({ charts }: { charts: Charts }) {
   const { caption, bases_note: basesNote } = charts
@@ -50,28 +45,31 @@ function ChartGrid({ charts }: { charts: Charts }) {
   const bars = (pick: (b: Charts['bars'][number]) => number | null) =>
     charts.bars.map((b) => ({ key: b.sample, label: b.display_name, value: pick(b) }))
   return (
-    <div className="nm-qc-chart-grid">
-      <ChartBlock id="cumul-reads" title={WORDS.chartCumulReads}>
-        <LineChart title={WORDS.chartCumulReads} points={cumul((p) => p.cumul_reads)}
-          yLabel={WORDS.axisCumulReads} xLabel={WORDS.axisTime} caption={caption} />
-      </ChartBlock>
-      <ChartBlock id="cumul-bases" title={WORDS.chartCumulBases}>
-        {basesNote !== null ? <NotMeasured caption={caption} note={basesNote} /> : (
-          <LineChart title={WORDS.chartCumulBases} points={cumul((p) => p.cumul_bases)}
-            yLabel={WORDS.axisCumulBases} xLabel={WORDS.axisTime} caption={caption} />
-        )}
-      </ChartBlock>
-      <ChartBlock id="reads" title={WORDS.chartReads}>
-        <BarChart title={WORDS.chartReads} bars={bars((b) => b.reads)}
-          yLabel={WORDS.axisReads} xLabel={WORDS.axisSample} caption={caption} />
-      </ChartBlock>
-      <ChartBlock id="bases" title={WORDS.chartBases}>
-        {basesNote !== null ? <NotMeasured caption={caption} note={basesNote} /> : (
-          <BarChart title={WORDS.chartBases} bars={bars((b) => b.bases)}
-            yLabel={WORDS.axisBases} xLabel={WORDS.axisSample} caption={caption} />
-        )}
-      </ChartBlock>
-    </div>
+    <>
+      {caption ? <p className="nm-qc-chart-caption">{caption}</p> : null}
+      <div className="nm-qc-chart-grid">
+        <ChartBlock id="cumul-reads" title={WORDS.chartCumulReads}>
+          <LineChart title={WORDS.chartCumulReads} points={cumul((p) => p.cumul_reads)}
+            yLabel={WORDS.axisCumulReads} xLabel={WORDS.axisTime} />
+        </ChartBlock>
+        <ChartBlock id="cumul-bases" title={WORDS.chartCumulBases}>
+          {basesNote !== null ? <NotMeasured note={basesNote} /> : (
+            <LineChart title={WORDS.chartCumulBases} points={cumul((p) => p.cumul_bases)}
+              yLabel={WORDS.axisCumulBases} xLabel={WORDS.axisTime} />
+          )}
+        </ChartBlock>
+        <ChartBlock id="reads" title={WORDS.chartReads}>
+          <BarChart title={WORDS.chartReads} bars={bars((b) => b.reads)}
+            yLabel={WORDS.axisReads} xLabel={WORDS.axisSample} />
+        </ChartBlock>
+        <ChartBlock id="bases" title={WORDS.chartBases}>
+          {basesNote !== null ? <NotMeasured note={basesNote} /> : (
+            <BarChart title={WORDS.chartBases} bars={bars((b) => b.bases)}
+              yLabel={WORDS.axisBases} xLabel={WORDS.axisSample} />
+          )}
+        </ChartBlock>
+      </div>
+    </>
   )
 }
 

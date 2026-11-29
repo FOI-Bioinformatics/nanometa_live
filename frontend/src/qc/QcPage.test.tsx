@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fixture } from '../test/fixtures'
 import { renderApp, type Answers } from '../test/render'
 import { FakeEventSource, installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
-import { WORDS } from './words'
+import { OWN_WORDS, WORDS } from './words'
 
 function answers(extra: Answers): Answers {
   return {
@@ -62,6 +62,41 @@ describe('QcPage', () => {
     })
     const named = await within(main()).findByRole('link', { name: WORDS.exportReport })
     expect(named.getAttribute('href')).toBe('/api/v1/samples/bar%20code%2F1/qc/export')
+  })
+
+  it("a failed view request states its error once", async () => {
+    await renderApp({
+      url: '/qc',
+      answers: answers({ '/qc': () => Response.json({ detail: 'boom' }, { status: 500 }) }),
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)        // the query's two retries
+    })
+    expect(await within(main()).findByText(OWN_WORDS.qcError)).toBeInTheDocument()
+    expect(within(main()).getAllByText(OWN_WORDS.qcError)).toHaveLength(1)
+    expect(within(main()).getAllByRole('button', { name: /Retry/ })).toHaveLength(1)
+  })
+
+  it('the export link is disabled while the page is not current', async () => {
+    const a = answers({ '/qc': () => Response.json(all) })
+    await renderApp({ url: '/qc', answers: a })
+    const link = await within(main()).findByRole('link', { name: WORDS.exportReport })
+    expect(link.getAttribute('href')).toBe('/api/v1/qc/export')
+    // A refetch that fails leaves the view on screen, marked not current.
+    a['/qc'] = () => Response.json({ detail: 'boom' }, { status: 500 })
+    await emit('run.status')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(within(main()).queryByRole('link', { name: WORDS.exportReport })).toBeNull()
+    const off = within(main()).getByRole('button', { name: WORDS.exportReport })
+    expect(off).toHaveAttribute('aria-disabled', 'true')
+    expect(off.getAttribute('title')).toMatch(/^Not current, received /)
+    expect(off).toHaveAccessibleDescription(off.getAttribute('title') as string)
+    // When the view is current again, the link returns.
+    a['/qc'] = () => Response.json(all)
+    await emit('run.status')
+    expect(await within(main()).findByRole('link', { name: WORDS.exportReport })).toBeInTheDocument()
   })
 
   it('the table and the charts do not follow the selected sample or the run status', async () => {

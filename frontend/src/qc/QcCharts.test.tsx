@@ -3,11 +3,13 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fixture } from '../test/fixtures'
+import { cleanup } from '@testing-library/react'
 import { renderWithData } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { QcCharts } from './QcCharts'
 import { WORDS } from './words'
 
+const unmountAll = () => cleanup()
 const count = () => vi.mocked(fetch).mock.calls.filter((c) => String(c[0]) === '/api/v1/qc/charts').length
 const TITLES = [WORDS.chartCumulReads, WORDS.chartCumulBases, WORDS.chartReads, WORDS.chartBases]
 
@@ -60,18 +62,31 @@ describe('QcCharts', () => {
     expect(block(WORDS.chartCumulReads).querySelector('polyline')).not.toBeNull()
   })
 
-  it('each chart shows the caption the API sends', async () => {
+  it('the charts show the caption the API sends', async () => {
     const { body } = await openCharts('fastp')
     await screen.findByRole('heading', { name: WORDS.chartReads })
-    expect(body.charts.caption).toBeTruthy()
-    for (const title of TITLES) {
-      expect(within(block(title)).getByText(body.charts.caption)).toBeInTheDocument()
-    }
+    const caption = body.charts.caption
+    expect(caption).toBeTruthy()
+    // Once, under the section's heading and beside the charts, not under each chart.
+    const shown = screen.getAllByText(caption)
+    expect(shown).toHaveLength(1)
+    const region = screen.getByRole('region', { name: WORDS.chartsTitle })
+    expect(region).toContainElement(shown[0])
+    const grid = region.querySelector('.nm-qc-chart-grid') as HTMLElement
+    expect(grid).not.toBeNull()
+    expect(grid).not.toContainElement(shown[0])
+    expect(shown[0].compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    for (const title of TITLES) expect(within(block(title)).queryByText(caption)).toBeNull()
     expect(screen.getByText(WORDS.chartsLead)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: WORDS.chartsHeading })).toBeInTheDocument()
     // With base pairs measured every chart is drawn.
     for (const title of TITLES) expect(block(title).querySelector('svg')).not.toBeNull()
     expect(block(WORDS.chartBases).querySelectorAll('rect[data-bar]')).toHaveLength(body.charts.bars.length)
+    // Under C1 the caption is not repeated beside the note either.
+    unmountAll()
+    const c1 = await openCharts('kraken2_only')
+    await screen.findByRole('heading', { name: WORDS.chartReads })
+    expect(screen.getAllByText(c1.body.charts.caption)).toHaveLength(1)
   })
 
   it('states empty, no results and an error in words', async () => {

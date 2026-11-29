@@ -100,7 +100,18 @@ describe('QcSampleTable', () => {
     await userEvent.click(status)
     expect(firstColumn()).toEqual(['barcode03', 'barcode02', 'barcode01', 'barcode04'])
     await userEvent.click(status)
-    expect(firstColumn()).toEqual(['barcode04', 'barcode01', 'barcode02', 'barcode03'])
+    expect(firstColumn()).toEqual(['barcode01', 'barcode02', 'barcode03', 'barcode04'])
+  })
+
+  it('No Data sorts last in either direction, as a value not measured', async () => {
+    const rows = [...every.table.rows].reverse()   // barcode04 (No Data) sent first
+    await renderWithData(<QcSampleTable rows={rows} />)
+    const status = screen.getByRole('button', { name: /^Status/ })
+    await userEvent.click(status)
+    expect(firstColumn().at(-1)).toBe('barcode04')
+    await userEvent.click(status)
+    expect(firstColumn().at(-1)).toBe('barcode04')
+    expect(firstColumn()).toEqual(['barcode01', 'barcode02', 'barcode03', 'barcode04'])
   })
 
   it('pages at 25 with 10, 25, 50 and 100 offered', async () => {

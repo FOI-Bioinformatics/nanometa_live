@@ -1,3 +1,5 @@
+import '../components/table.css'
+
 import { IconArrowDown, IconArrowUp, IconArrowsSort, IconCheck } from '@tabler/icons-react'
 import { Fragment, useId, useMemo, useState, type ReactNode } from 'react'
 
