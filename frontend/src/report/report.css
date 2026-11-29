@@ -1,0 +1,212 @@
+/* The Pathogen Report dialog. Colours come from the tone tokens; a level is
+   named in words beside its icon. */
+
+/* The cards' control that opens the report: a plain button, drawn as the
+   page's default buttons are. */
+.nm-report-control-button {
+  padding: 2px 10px;
+  border: 1px solid var(--nm-tone-neutral-border);
+  border-radius: var(--mantine-radius-default);
+  background: var(--mantine-color-body);
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.nm-report-control-button:hover {
+  background: var(--nm-tone-neutral-bg);
+}
+
+.nm-report-control-button:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+.nm-report-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.nm-report {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nm-report-threat,
+.nm-report-action {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid;
+  border-left-width: 5px;
+  border-radius: var(--mantine-radius-default);
+}
+
+.nm-report-action {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nm-report-threat p,
+.nm-report-action p {
+  margin: 4px 0 0;
+}
+
+.nm-report-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.nm-report-name {
+  margin: 0;
+  font-size: 1.25rem;
+  font-style: italic;
+}
+
+.nm-report-common,
+.nm-report-annotation,
+.nm-report-note {
+  margin: 4px 0;
+}
+
+.nm-report-annotation {
+  font-style: italic;
+}
+
+.nm-report-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0;
+}
+
+.nm-report-chip,
+.nm-report-support {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--nm-tone-neutral-border);
+  border-radius: 999px;
+  background: var(--nm-tone-neutral-bg);
+  color: var(--nm-tone-neutral-fg);
+  font-size: 0.85rem;
+}
+
+.nm-report-reads {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.nm-report-count {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.nm-report-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.nm-report-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.nm-report-details dt,
+.nm-report-meta dt {
+  color: var(--nm-text-muted);
+  font-size: 0.85rem;
+}
+
+.nm-report-details dd {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.nm-report-meta {
+  margin: 8px 0 0;
+  font-size: 0.9rem;
+}
+
+.nm-report-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 4px;
+}
+
+.nm-report-row dd {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+.nm-report-control,
+.nm-report-validation {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.nm-report-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-report-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nm-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* Print Report prints the dialog alone: every part of the page that does
+   not hold the dialog is left out, the rest is hidden but for the dialog's
+   content, which is laid out as a page of its own (no overlay, no scroll
+   area, no height limit) without its controls. */
+@media print {
+  body > *:not(:has(.nm-report-print)) { display: none !important; }
+  body * { visibility: hidden; }
+  .nm-report-print, .nm-report-print * { visibility: visible; }
+  .nm-report-overlay { display: none !important; }
+  .nm-report-inner { position: static !important; padding: 0 !important; }
+  .nm-report-print {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+  }
+  .nm-report-actions { display: none !important; }
+}

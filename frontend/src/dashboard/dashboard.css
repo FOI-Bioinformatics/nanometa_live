@@ -624,3 +624,66 @@
   font-size: 14px;
   color: var(--nm-text-muted);
 }
+
+/* The freshness badge with the Help control at the end of its line. */
+.nm-dashboard-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* An alert card's report control, at the end of the card. */
+.nm-card-report {
+  display: block;
+  margin: 8px 0 0 auto;
+}
+
+/* The help dialog. */
+.nm-help h3 {
+  margin: 16px 0 4px;
+  font-size: 1rem;
+}
+
+.nm-help h3:first-child {
+  margin-top: 0;
+}
+
+.nm-help p,
+.nm-help ul {
+  margin: 0 0 8px;
+}
+
+.nm-help-levels {
+  margin: 0;
+}
+
+.nm-help-levels div {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-bottom: 6px;
+}
+
+.nm-help-levels dd {
+  margin: 0;
+}
+
+.nm-help-level {
+  display: inline-block;
+  min-width: 80px;
+  padding: 1px 8px;
+  border: 1px solid var(--nm-tone-neutral-border);
+  border-radius: 999px;
+  background: var(--nm-tone-neutral-bg);
+  color: var(--nm-tone-neutral-fg);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.nm-help-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}

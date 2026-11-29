@@ -14,6 +14,7 @@ export type OrganismsResponse = Schemas['OrganismsResponse']
 export type DashboardResponse = Schemas['DashboardResponse']
 export type SampleTableResponse = Schemas['SampleTableResponse']
 export type NoticesResponse = Schemas['NoticesResponse']
+export type PathogenReportResponse = Schemas['PathogenReportResponse']
 export type Health = Schemas['Health']
 
 /** The server answered, with a status outside 200-299. */
@@ -31,6 +32,10 @@ export class ApiError extends Error {
 }
 
 export const API_BASE = '/api/v1'
+
+/** The route of each control that opens the Pathogen Report (report/opening.ts). */
+const REPORT_ROUTES = { alert: '/alerts', organism: '/organisms', watched: '/watched' } as const
+export type ReportRoute = keyof typeof REPORT_ROUTES
 
 async function errorDetail(response: Response): Promise<string | null> {
   try {
@@ -73,4 +78,8 @@ export const api = {
     get<DashboardResponse>(sample === undefined ? '/dashboard' : `/samples/${encodeURIComponent(sample)}/dashboard`),
   sampleTable: () => get<SampleTableResponse>('/dashboard/samples'),
   notices: () => get<NoticesResponse>('/run/notices'),
+  /** The Pathogen Report one control opens, by the number it carries; undefined sample means All Samples. */
+  report: (kind: ReportRoute, key: number, sample: string | undefined) =>
+    get<PathogenReportResponse>(`${REPORT_ROUTES[kind]}/${encodeURIComponent(key)}/report${
+      sample === undefined ? '' : `?sample=${encodeURIComponent(sample)}`}`),
 }

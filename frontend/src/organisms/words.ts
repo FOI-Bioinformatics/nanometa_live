@@ -52,6 +52,9 @@ export const WORDS = {
   notDetected: 'Not detected',
   // dash: nanometa_live/app/components/organism_components.py
   notDetectedInSample: 'Not detected in this sample',
+  /** The card's control that opens the Pathogen Report. */
+  // dash: nanometa_live/app/components/organism_components.py
+  details: 'Details',
 
   /** The overflow controls and the nouns they name. */
   // dash: nanometa_live/app/tabs/organisms_render.py
@@ -114,6 +117,77 @@ export const WORDS = {
   columnReads: 'DNA Sequences',
   // dash: nanometa_live/app/layouts/main_layout.py
   columnAbundance: 'Abundance (%)',
+
+  /** The help card (_main_help_card). */
+  // dash: nanometa_live/app/layouts/main_layout.py
+  helpHeading: 'Need Help?',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  helpLead: 'Understanding Your Results:',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  helpWatchedLabel: 'Watched Organisms: ',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  helpWatched: 'Species you\'ve added to your watchlist appear in the highlighted section',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  helpAbundanceLabel: 'Abundance bar: ',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  helpAbundance: 'Shows what % of total DNA sequences belong to this organism',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  helpSequencesLabel: 'DNA Sequences: ',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  helpSequences: 'Higher numbers indicate more confident identification',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  helpSupportLabel: 'Read support: ',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  helpSupport: 'High at 100 or more classified reads, moderate at 20 to 99, low below that. It counts reads only and does not confirm the identification; the Validation tab does',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  helpBlastLabel: 'BLAST Validation: ',
+  /** Followed by the legend the API sends (filters.validation_legend), in place of Dash's colour legend. */
+  // dash: nanometa_live/app/layouts/main_layout.py
+  helpBlast: 'When enabled, verifies watched species against reference genomes.',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  viewGuide: 'View Full Operator Guide',
+
+  /** The operator guide (_main_operator_guide_modal), the parts that describe this interface. */
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideTitle: 'Operator Quick Reference Guide',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideWorkflow: 'Basic Workflow',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideConfigureLabel: '1. Configure: ',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideConfigure: 'Set input directory and Kraken2 database in Configuration tab',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guidePrepareLabel: '2. Prepare: ',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guidePrepare: 'Select organisms to monitor and download reference genomes in the Watchlist & Preparation tab',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideStartLabel: '3. Start: ',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideStart: 'Click \'Start Analysis\' to begin processing',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideMonitorLabel: '4. Monitor: ',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideMonitor: 'Watch Dashboard for pathogen alerts and status',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideReviewLabel: '5. Review: ',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideReview: 'Check Organisms tab for detailed results',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideExportLabel: '6. Export: ',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideExport: 'Download reports using Export menu',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideTips: 'Tips',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideTipSelector: 'Use the sample selector dropdown to filter by barcode',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideTipSort: 'Click column headers in tables to sort data',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideTipHover: 'Hover over elements for additional information',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideTipBlast: 'Enable BLAST validation for high-confidence pathogen detection',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  guideClose: 'Close',
 
   /** The freshness row's per-sample title. */
   // dash: nanometa_live/app/components/freshness_pill.py

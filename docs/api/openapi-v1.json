@@ -1454,7 +1454,7 @@
         "type": "object"
       },
       "PathogenReportView": {
-        "description": "The Pathogen Report of one organism; ``reads`` are of the selected\nsample (null: no row), ``read_support`` a band of them, not an interval;\n``generated_at`` when it was built. From a watched card ``taxid`` is null\nand ``entry_key`` holds the card's key.",
+        "description": "The Pathogen Report of one organism; ``reads`` are of the selected\nsample (null: no row), ``read_support`` a band of them, not an interval,\nand ``read_support_tooltip`` the explanation of the bands (the title of\nthe dialog's Read support label); ``generated_at`` when it was built.\nFrom a watched card ``taxid`` is null and ``entry_key`` holds the card's\nkey.",
         "properties": {
           "abundance": {
             "anyOf": [
@@ -1601,6 +1601,10 @@
             "title": "Read Support Label",
             "type": "string"
           },
+          "read_support_tooltip": {
+            "title": "Read Support Tooltip",
+            "type": "string"
+          },
           "reads": {
             "anyOf": [
               {
@@ -1730,7 +1734,8 @@
           "gtdb_lineage_text",
           "validation",
           "generated_at",
-          "generated_at_text"
+          "generated_at_text",
+          "read_support_tooltip"
         ],
         "title": "PathogenReportView",
         "type": "object"

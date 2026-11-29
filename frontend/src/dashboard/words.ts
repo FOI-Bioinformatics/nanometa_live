@@ -48,6 +48,13 @@ export const WORDS = {
   /** CriticalPathogenAlert: "Recommended Action: " before the text sent. */
   // dash: nanometa_live/app/components/pathogen_alert.py
   recommendation: 'Recommended Action:',
+  /** The control that opens the Pathogen Report: "View Report" (critical), "Report" (high), "Details" (watched). */
+  // dash: nanometa_live/app/components/pathogen_alert.py
+  viewReport: 'View Report',
+  // dash: nanometa_live/app/components/pathogen_alert.py
+  report: 'Report',
+  // dash: nanometa_live/app/components/pathogen_alert.py
+  details: 'Details',
   /** The attribution row's label, its "+N more" pill, the popover header and a chip's title. */
   // dash: nanometa_live/app/components/attribution.py
   detectedIn: 'DETECTED IN:',
@@ -128,6 +135,64 @@ export const WORDS = {
   // dash: nanometa_live/app/layouts/dashboard_layout.py
   columnMatchRateTip: 'Percentage of sequences matched to a known organism',
 
+  /** The help dialog (dashboard-help-modal), the parts that describe this page. */
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  help: 'Help',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpTitle: 'Dashboard Help',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpVerdictHeading: 'Clinical Verdict Banner',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpVerdictLead: 'The banner at the top shows the overall clinical conclusion.',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpAlertsHeading: 'Pathogen Alerts',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpAlerts: 'When a monitored pathogen is detected, alert cards appear below the verdict banner. Each card shows the organism, read count, and recommended action.',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpMetricsHeading: 'Supporting Metrics',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpSequencesLabel: 'Sequences Analyzed: ',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpSequences: 'Total DNA fragments processed.',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpQualityLabel: 'Sample Quality: ',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpQuality: 'Overall data quality based on Q-score.',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpOrganismsLabel: 'Organisms Found: ',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpOrganisms: 'Species with reads, plus organisms identified only to genus (same count as the Organisms tab).',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpRunTimeLabel: 'Run Time: ',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpRunTime: 'Elapsed time since analysis started.',
+  /** The second sentence of "Sample Details"; the first names an accordion this page does not have. */
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpSampleRow: 'Click a row to filter other tabs to that sample.',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpThreatHeading: 'Threat Levels',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpThreatLead: 'Each watched organism carries a threat level set by its watchlist entry:',
+  /** The legend under it (threat_legend_block): each level's label and meaning. */
+  // dash: nanometa_live/core/config/threat_levels.py
+  threatCritical: 'Critical',
+  // dash: nanometa_live/core/config/threat_levels.py
+  threatCriticalMeaning: 'Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.',
+  // dash: nanometa_live/core/config/threat_levels.py
+  threatHigh: 'High risk',
+  // dash: nanometa_live/core/config/threat_levels.py
+  threatHighMeaning: 'High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.',
+  // dash: nanometa_live/core/config/threat_levels.py
+  threatModerate: 'Moderate',
+  // dash: nanometa_live/core/config/threat_levels.py
+  threatModerateMeaning: 'Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.',
+  // dash: nanometa_live/core/config/threat_levels.py
+  threatLow: 'Low',
+  // dash: nanometa_live/core/config/threat_levels.py
+  threatLowMeaning: 'Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  helpClose: 'Close',
+
   /** The general alerts: the section title and the words of an empty list. */
   // dash: nanometa_live/app/layouts/dashboard_layout.py
   systemAlerts: 'System Alerts',
@@ -142,6 +207,13 @@ export const TIER_WORDS = {
   critical: `${WORDS.criticalAlias}${WORDS.pathogenDetected}`,
   high: WORDS.highAlias,
   watched: WORDS.moderateAlias,
+} satisfies Record<Tier, string>
+
+/** The label of each alert card's report control, as each Dash card writes it. */
+export const REPORT_CONTROL_WORDS = {
+  critical: WORDS.viewReport,
+  high: WORDS.report,
+  watched: WORDS.details,
 } satisfies Record<Tier, string>
 
 /** The word after an alert card's read count. */
@@ -200,6 +272,11 @@ export const OWN_WORDS = {
   bandUnknown: 'age unknown',
   // Accessible name of the freshness badge.
   freshnessName: 'When the results last changed',
+  // The help dialog's colour sentence. Dash's reads "amber (monitoring or
+  // screening in progress)"; this page shows screening in progress in blue
+  // (the verdict's tone is info) and every state that needs attention in
+  // amber, and names each state in words (a correction, parity row DASH-34).
+  helpVerdictColours: 'Background color indicates urgency: green (all clear), red (action required), blue (screening in progress), amber (monitoring, or a result that needs attention) and grey (standby). Each state is also named in words.',
   // The page's foot.
   footLead: 'More of the dashboard is in the',
   footLink: 'current interface',

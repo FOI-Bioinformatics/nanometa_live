@@ -10,6 +10,7 @@ import { useSelectedSample } from '../shell/useSelectedSample'
 import { ExportMenu } from './ExportMenu'
 import { selectRows } from './filter'
 import { FreshnessRow } from './FreshnessRow'
+import { HelpCard } from './HelpCard'
 import { OrganismFilters } from './OrganismFilters'
 import { OrganismNotes, OrganismSummary } from './OrganismSummary'
 import { OrganismTable } from './OrganismTable'
@@ -24,7 +25,9 @@ import './organisms.css'
  * The Organisms page of the selected sample. The sample is the root search
  * parameter; the filters (`ranks`, `min`, `top`) are applied here to the rows
  * the response holds, so a change of filter makes no request. The sections
- * follow the order of the current interface, with the view's notes first.
+ * follow the order of the current interface, with the view's notes first
+ * and the help card last. A card's Details opens the Pathogen Report (the
+ * shell holds the dialog).
  */
 export function OrganismsPage() {
   const [sample] = useSelectedSample()
@@ -80,6 +83,7 @@ export function OrganismsLoaded({ data, sample, stale }: { data: OrganismsRespon
       </section>
       {ok ? <OrganismFilters filters={filters} /> : null}
       {ok ? <OrganismTable rows={selected} view={view} /> : null}
+      <HelpCard validationLegend={filters.validation_legend} />
     </div>
   )
 }

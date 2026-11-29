@@ -75,7 +75,10 @@ from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
 from nanometa_live.core.utils import pathogen_database
 from nanometa_live.core.utils.attribution import samples_for_detection
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
-from nanometa_live.core.utils.read_support import read_support_level
+from nanometa_live.core.utils.read_support import (
+    READ_SUPPORT_TOOLTIP,
+    read_support_level,
+)
 from nanometa_live.core.utils.sample_labels import display_sample_name
 from nanometa_live.viewmodels.alerts import (
     EMPTY_ALERT_PANEL,
@@ -164,7 +167,9 @@ class PathogenReport:
     sample, None when the sample's report has no row for the organism;
     ``samples`` is the per-sample attribution over all samples, in the order
     of their reads. ``read_support`` is the band of ``reads``, not a
-    statistical interval. ``taxid_validation_label`` states the watchlist's
+    statistical interval, and ``read_support_tooltip`` explains the bands
+    (the title of the dialog's Read support label, the same words in every
+    report). ``taxid_validation_label`` states the watchlist's
     name lookup in NCBI/GTDB (None when the organism is on no watchlist);
     ``validation`` holds the confirmatory BLAST/minimap2 badge, empty when
     validation never ran. ``generated_at`` is when this report was built.
@@ -201,6 +206,7 @@ class PathogenReport:
     generated_at: float
     generated_at_text: str
     entry_key: Optional[int] = None
+    read_support_tooltip: str = READ_SUPPORT_TOOLTIP
 
 
 def reference_links(ncbi_taxid: Optional[int] = None,

@@ -1,0 +1,143 @@
+import { Button, Modal } from '@mantine/core'
+import { IconExclamationCircle, IconFileText, IconPrinter } from '@tabler/icons-react'
+import { useId } from 'react'
+
+import { ApiError, type PathogenReportResponse } from '../api/client'
+import { isGone, usePathogenReport } from '../api/queries'
+import { formatCount } from '../components/format'
+import { QueryFrame } from '../components/QueryFrame'
+import { StateFrame } from '../components/StateFrame'
+import { readSupportStyle, reportLevelStyle } from '../theme/tone'
+import { DetectionMeta } from './DetectionMeta'
+import type { Opening } from './opening'
+import { ReferenceLinks } from './ReferenceLinks'
+import { OWN_WORDS, WORDS } from './words'
+import './report.css'
+
+export interface PathogenReportDialogProps {
+  /** The opening to show; null: the dialog is closed. */
+  opening: Opening | null
+  /** The selected sample; undefined: All Samples. */
+  sample: string | undefined
+  onClose: () => void
+}
+
+/**
+ * The Pathogen Report, in the order of the current interface: the threat
+ * banner, the organism with its category and biosafety level beside the
+ * read count, the detection details, the recommended action, the notes with
+ * the detection metadata, and the references; then Print Report and Close.
+ * Every text is the API's (report/words.ts holds the fixed labels). The
+ * dialog is modal: focus stays inside it, Escape closes it, and focus returns
+ * to the control that opened it. Printing prints the dialog alone
+ * (report.css). Go to Validation and Acknowledge are not here (parity rows
+ * DASH-31 and DASH-32).
+ */
+export function PathogenReportDialog({ opening, sample, onClose }: PathogenReportDialogProps) {
+  return (
+    <Modal
+      opened={opening !== null}
+      onClose={onClose}
+      size="lg"
+      withCloseButton={false}
+      title={<span className="nm-report-title"><IconFileText size={20} aria-hidden="true" />{WORDS.title}</span>}
+      classNames={{ root: 'nm-report-root', inner: 'nm-report-inner', overlay: 'nm-report-overlay', content: 'nm-report-print' }}
+    >
+      {opening !== null ? <ReportBody opening={opening} sample={sample} /> : null}
+      <div className="nm-report-actions">
+        <Button variant="default" leftSection={<IconPrinter size={16} aria-hidden="true" />} onClick={() => window.print()}>
+          {WORDS.printReport}
+        </Button>
+        <Button variant="default" onClick={onClose}>{WORDS.close}</Button>
+      </div>
+    </Modal>
+  )
+}
+
+function ReportBody({ opening, sample }: { opening: Opening; sample: string | undefined }) {
+  const query = usePathogenReport(opening, sample)
+  if (query.data === undefined && isGone(query.error)) {
+    // The view this control belongs to no longer shows the number: the
+    // server's sentence says which, and asking again cannot change it.
+    const detail = query.error instanceof ApiError ? query.error.detail : null
+    return <StateFrame state="error" errorText={detail ?? OWN_WORDS.gone}>{null}</StateFrame>
+  }
+  return (
+    <QueryFrame query={query} errorText={OWN_WORDS.loadError}>
+      {(data) => <ReportContent data={data} />}
+    </QueryFrame>
+  )
+}
+
+function ReportContent({ data }: { data: PathogenReportResponse }) {
+  const r = data.report
+  const level = reportLevelStyle(r.action_level)
+  const support = readSupportStyle(r.read_support)
+  const detailsId = useId()
+  const actionId = useId()
+  const notesId = useId()
+  const tone = (s: { bg: string; border: string; fg: string }) => ({ background: s.bg, borderColor: s.border, color: s.fg })
+  return (
+    <div className="nm-report">
+      <div className="nm-report-threat" data-tone={level.tone} style={tone(level)}>
+        <level.Icon size={20} aria-hidden="true" />
+        <div>
+          <strong title={r.threat_meaning === '' ? undefined : r.threat_meaning}>{r.threat_label}</strong>
+          {r.threat_meaning !== '' ? <p>{r.threat_meaning}</p> : null}
+        </div>
+      </div>
+
+      <div className="nm-report-head">
+        <div className="nm-report-organism">
+          <h3 className="nm-report-name">{r.name}</h3>
+          {r.common_name !== '' ? <p className="nm-report-common">{r.common_name}</p> : null}
+          {r.annotation !== '' ? <p className="nm-report-annotation">{r.annotation}</p> : null}
+          <p className="nm-report-chips">
+            <span className="nm-report-chip">{r.category}</span>
+            <span className="nm-report-chip" title={WORDS.bslTitle}>{r.bsl}</span>
+          </p>
+        </div>
+        <div className="nm-report-reads">
+          <span className="nm-report-count">{r.reads === null ? WORDS.notAvailable : formatCount(r.reads)}</span>
+          <span>{WORDS.sequencesDetected}</span>
+          <span className="nm-report-sample">{OWN_WORDS.sampleOf(data.sample)}</span>
+        </div>
+      </div>
+
+      <section className="nm-report-section" aria-labelledby={detailsId}>
+        <h3 id={detailsId} className="nm-report-heading">{WORDS.detectionDetails}</h3>
+        <dl className="nm-report-details">
+          <div><dt>{WORDS.abundance}</dt><dd>{r.abundance_text}</dd></div>
+          <div>
+            <dt title={r.read_support_tooltip}>{WORDS.readSupport}</dt>
+            <dd>
+              <span className="nm-report-support" data-read-support={r.read_support} data-tone={support.tone} style={tone(support)}>
+                <support.Icon size={14} aria-hidden="true" />
+                {r.read_support_label}
+              </span>
+            </dd>
+          </div>
+          <div><dt>{WORDS.taxonomyId}</dt><dd>{r.shown_taxid === null ? WORDS.notAvailable : r.shown_taxid}</dd></div>
+        </dl>
+      </section>
+
+      {r.action !== null ? (
+        <section className="nm-report-action" aria-labelledby={actionId} data-tone={level.tone} style={tone(level)}>
+          <h3 id={actionId} className="nm-report-heading">
+            <IconExclamationCircle size={18} aria-hidden="true" />
+            {WORDS.recommendedAction}
+          </h3>
+          <p>{r.action}</p>
+        </section>
+      ) : null}
+
+      <section className="nm-report-section" aria-labelledby={notesId}>
+        <h3 id={notesId} className="nm-report-heading">{WORDS.additionalInformation}</h3>
+        {r.notes.map((note, i) => <p key={`${i}|${note}`} className="nm-report-note">{note}</p>)}
+        <DetectionMeta report={r} />
+      </section>
+
+      <ReferenceLinks links={r.references} />
+    </div>
+  )
+}

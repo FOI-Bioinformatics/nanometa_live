@@ -24,6 +24,7 @@
     ],
     "read_support": "high",
     "read_support_label": "High",
+    "read_support_tooltip": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
     "reads": 320,
     "references": [
       {

@@ -173,9 +173,11 @@ class ReportValidationView(BaseModel):
 
 class PathogenReportView(BaseModel):
     """The Pathogen Report of one organism; ``reads`` are of the selected
-    sample (null: no row), ``read_support`` a band of them, not an interval;
-    ``generated_at`` when it was built. From a watched card ``taxid`` is null
-    and ``entry_key`` holds the card's key."""
+    sample (null: no row), ``read_support`` a band of them, not an interval,
+    and ``read_support_tooltip`` the explanation of the bands (the title of
+    the dialog's Read support label); ``generated_at`` when it was built.
+    From a watched card ``taxid`` is null and ``entry_key`` holds the card's
+    key."""
     state: ReportState
     taxid: Optional[int]
     ncbi_taxid: Optional[int]
@@ -207,6 +209,7 @@ class PathogenReportView(BaseModel):
     validation: List[ReportValidationView]
     generated_at: float
     generated_at_text: str
+    read_support_tooltip: str
     entry_key: Optional[int] = None
 
     @classmethod

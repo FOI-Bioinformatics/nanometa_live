@@ -1,6 +1,7 @@
 // Routes of the new interface, served under /v2. The root route carries the
-// one piece of view state, the selected sample, in the search parameter
-// `sample` (absent means All Samples).
+// view state every page shares: the selected sample, in the search parameter
+// `sample` (absent means All Samples), and the open Pathogen Report, in
+// `report` (absent means none; report/opening.ts reads it).
 
 import { Text } from '@mantine/core'
 import {
@@ -14,18 +15,22 @@ import {
 import { DashboardPage } from './dashboard/DashboardPage'
 import { AppShell } from './shell/AppShell'
 
-export type RootSearch = { sample?: string }
+export type RootSearch = { sample?: string; report?: string }
+
+/** A parameter's first value (as URLSearchParams.get reads it) when it is a non-empty text. */
+function firstText(raw: unknown): string | undefined {
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return typeof value === 'string' && value !== '' ? value : undefined
+}
 
 /**
- * Keep `sample` only as a non-empty text; the first one when the parameter is
- * repeated (as URLSearchParams.get reads it). Anything else means All Samples.
+ * Keep `sample` and `report` only as non-empty texts; the first one when a
+ * parameter is repeated. Anything else means All Samples and no report.
  */
 export function validateRootSearch(search: Record<string, unknown>): RootSearch {
-  const raw = search.sample
-  const sample = Array.isArray(raw) ? raw[0] : raw
-  // The key is always returned: the router merges the validated search over
-  // the raw one, so leaving it out would let a raw '' or array through.
-  return { sample: typeof sample === 'string' && sample !== '' ? sample : undefined }
+  // The keys are always returned: the router merges the validated search over
+  // the raw one, so leaving one out would let a raw '' or array through.
+  return { sample: firstText(search.sample), report: firstText(search.report) }
 }
 
 // Every search value is carried as the literal text of the URL, in both

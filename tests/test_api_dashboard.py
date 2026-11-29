@@ -756,3 +756,18 @@ def test_the_capped_pathogen_notices_are_in_threat_order(_isolated,
     assert len(ranks) == 30 and pathogen["hidden_count"] == 4
     assert ranks == sorted(ranks), ranks
     assert (ranks.count(1), ranks.count(2), ranks.count(3)) == (9, 8, 4), ranks
+
+
+def test_a_report_carries_the_read_support_explanation(tree_client):
+    """The dialog's Read support label carries the explanation of the bands
+    as its title, as Dash's does; the words are Python's, sent with every
+    report, the error report included."""
+    from nanometa_live.core.utils.read_support import READ_SUPPORT_TOOLTIP
+    client, _hub, _ = tree_client
+    card = _first_card(client)
+    report = _get(client, _report_path("alerts", card["taxid"]))["report"]
+    assert report["read_support_tooltip"] == READ_SUPPORT_TOOLTIP
+    with patch("nanometa_live.api.dashboard.gather_pathogen_report",
+               side_effect=RuntimeError("boom")):
+        failed = _get(client, _report_path("alerts", card["taxid"]))["report"]
+    assert failed["read_support_tooltip"] == READ_SUPPORT_TOOLTIP

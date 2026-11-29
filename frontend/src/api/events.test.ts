@@ -234,6 +234,18 @@ describe('INVALIDATES', () => {
     for (const key of [keys.dashboardAll, keys.sampleTable, keys.notices]) expect(marks('samples.changed', key)).toBe(true)
   })
 
+  it('an open report follows the results, the configuration, the sample list and the verdict', () => {
+    for (const type of ['results.changed', 'config.changed', 'samples.changed', 'verdict.changed'] as const) {
+      expect(marks(type, keys.reportAll), type).toBe(true)
+    }
+    expect(marks('run.status', keys.reportAll)).toBe(false)
+    const prefix = JSON.stringify(keys.reportAll).slice(0, -1)
+    expect(JSON.stringify(keys.report('alert', 263, undefined)).startsWith(prefix)).toBe(true)
+    expect(JSON.stringify(keys.report('watched', 1, 'all')).startsWith(prefix)).toBe(true)
+    expect(keys.report('watched', 1, 'all')).not.toEqual(keys.report('watched', 1, undefined))
+    expect(keys.report('alert', 1, undefined)).not.toEqual(keys.report('organism', 1, undefined))
+  })
+
   it('one prefix covers the tiles of All Samples and of every sample, apart from the table', () => {
     const prefix = JSON.stringify(keys.dashboardAll).slice(0, -1)
     expect(JSON.stringify(keys.dashboard(undefined)).startsWith(prefix)).toBe(true)

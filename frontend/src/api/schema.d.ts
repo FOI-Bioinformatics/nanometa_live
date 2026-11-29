@@ -1021,9 +1021,11 @@ export interface components {
         /**
          * PathogenReportView
          * @description The Pathogen Report of one organism; ``reads`` are of the selected
-         *     sample (null: no row), ``read_support`` a band of them, not an interval;
-         *     ``generated_at`` when it was built. From a watched card ``taxid`` is null
-         *     and ``entry_key`` holds the card's key.
+         *     sample (null: no row), ``read_support`` a band of them, not an interval,
+         *     and ``read_support_tooltip`` the explanation of the bands (the title of
+         *     the dialog's Read support label); ``generated_at`` when it was built.
+         *     From a watched card ``taxid`` is null and ``entry_key`` holds the card's
+         *     key.
          */
         PathogenReportView: {
             /** Abundance */
@@ -1069,6 +1071,8 @@ export interface components {
             read_support: "high" | "moderate" | "low" | "none";
             /** Read Support Label */
             read_support_label: string;
+            /** Read Support Tooltip */
+            read_support_tooltip: string;
             /** Reads */
             reads: number | null;
             /** References */

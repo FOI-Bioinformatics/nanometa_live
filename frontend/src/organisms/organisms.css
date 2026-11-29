@@ -425,3 +425,41 @@
   flex-direction: column;
   gap: 24px;
 }
+
+/* A card's Details control. */
+.nm-org-report {
+  margin-top: 8px;
+}
+
+/* The help card and the operator guide. */
+.nm-org-help {
+  padding: 12px 16px;
+  border: 1px solid var(--nm-tone-neutral-border);
+  border-radius: var(--mantine-radius-default);
+  background: var(--nm-tone-neutral-bg);
+  color: var(--nm-tone-neutral-fg);
+}
+
+.nm-org-help-lead {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.nm-org-help ul {
+  margin: 0 0 12px;
+}
+
+.nm-org-guide h3 {
+  margin: 16px 0 4px;
+  font-size: 1rem;
+}
+
+.nm-org-guide h3:first-child {
+  margin-top: 0;
+}
+
+.nm-org-guide-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}

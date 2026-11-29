@@ -4,6 +4,8 @@ import { useId } from 'react'
 import type { components } from '../api/schema'
 import { Count } from '../components/Count'
 import { ValidationBadge } from '../components/ValidationBadge'
+import type { Opening } from '../report/opening'
+import { useReportOpener } from '../report/opener'
 import { readSupportStyle, toneStyle } from '../theme/tone'
 import { WORDS } from './words'
 import './organisms.css'
@@ -25,7 +27,10 @@ function isWatched(row: Watched | Organism): row is Watched {
  * read-support word (the explanation of the bands as its title), the rank
  * word and the validation badges (method, label, detail). A detected watched
  * card carries the red edge; read support and validation levels are never
- * green or red, they are told apart by word and icon. A list item named by
+ * green or red, they are told apart by word and icon. Inside a ReportHost a
+ * Details control opens the Pathogen Report: a watched card by its
+ * `entry_key` (none when the manager holds no such entry), a report row by its
+ * taxid. A list item named by
  * the organism, whose heading is an h4 under a subheading (`level` 4) or an h3 directly under a section's h2 (`level` 3).
  */
 export function OrganismCard({ row, view, level = 4 }: { row: Watched | Organism; view: CardView; level?: 3 | 4 }) {
@@ -38,6 +43,8 @@ export function OrganismCard({ row, view, level = 4 }: { row: Watched | Organism
   const edge = toneStyle(watched && detected ? 'danger' : 'neutral')
   const support = readSupportStyle(row.read_support)
   const width = detected ? Math.min(100, Math.max(0, row.abundance)) : 0
+  const openReport = useReportOpener()
+  const opening = reportOpening(row)
   return (
     <li
       aria-labelledby={nameId}
@@ -91,8 +98,25 @@ export function OrganismCard({ row, view, level = 4 }: { row: Watched | Organism
           ))}
         </div>
       ) : null}
+      {/* A plain button, one element per card, as on the alert cards. */}
+      {openReport !== null && opening !== null ? (
+        <button
+          type="button"
+          className="nm-report-control-button nm-org-report"
+          aria-describedby={nameId}
+          onClick={() => openReport(opening)}
+        >
+          {WORDS.details}
+        </button>
+      ) : null}
     </li>
   )
+}
+
+/** What a card's Details opens: a watched card's entry, or a report row's taxid. */
+function reportOpening(row: Watched | Organism): Opening | null {
+  if (!isWatched(row)) return { kind: 'organism', key: row.taxid }
+  return row.entry_key === undefined || row.entry_key === null ? null : { kind: 'watched', key: row.entry_key }
 }
 
 function StatusBadge({ text, tone }: { text: string; tone: 'danger' | 'neutral' }) {

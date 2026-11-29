@@ -3,11 +3,13 @@
 A React interface served at `/v2` beside the Dash app, by the same server.
 It reads the read-only HTTP API under `/api/v1` and holds no authoritative
 state. As of 2026-11-29 it covers the application shell (with the
-throughput tile), the Dashboard apart from its help, export and refresh
+throughput tile), the Dashboard apart from its export and refresh
 controls (verdict banner, waiting banner, alert panel, freshness badge,
-figures with the run time, sample table, general alerts, sample list) and the Organisms page
-at `/v2/organisms` (`src/organisms/`), plus a component catalogue at
-`/v2/catalogue`. The Dash interface at `/` remains the one to
+figures with the run time, sample table, general alerts, sample list, help
+dialog), the Organisms page at `/v2/organisms` (`src/organisms/`, with its
+help card and operator guide) and the Pathogen Report dialog
+(`src/report/`), opened from an alert card or an Organisms card, plus a
+component catalogue at `/v2/catalogue`. The Dash interface at `/` remains the one to
 operate from.
 
 ## Commands
@@ -43,7 +45,10 @@ the build command and the Dash interface is unaffected.
   run-state literal outside `test/`, `catalogue/`, test files and the
   generated `schema.d.ts` (`tests/test_frontend_contract.py`).
 - Server data lives in the TanStack Query cache; events only mark queries
-  stale; the selected sample is the URL parameter `sample`.
+  stale; the selected sample is the URL parameter `sample`, the open
+  Pathogen Report the parameter `report` (`alert:<taxid>`,
+  `organism:<taxid>` or `watched:<entry_key>`, `src/report/opening.ts`),
+  so a reload keeps both; any other `report` text opens nothing.
 - One event stream per browser profile, shared with Dash tabs (Web Lock and
   `BroadcastChannel` named `nanometa-sse`).
 - Red only for ACTION REQUIRED and watched organisms, green only for an

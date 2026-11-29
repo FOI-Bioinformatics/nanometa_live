@@ -8,7 +8,7 @@
 
 import { skipToken, useQuery } from '@tanstack/react-query'
 
-import { api, ApiError } from './client'
+import { api, ApiError, type ReportRoute } from './client'
 import { keys } from './keys'
 
 export { keys }
@@ -91,4 +91,19 @@ export function useSampleTable() {
 
 export function useNotices() {
   return useQuery({ ...shared, queryKey: keys.notices, queryFn: api.notices })
+}
+
+/**
+ * The Pathogen Report one control opens (`opening`, null: none, no request),
+ * for the selected sample or All Samples (undefined). A 404 means the view the
+ * control belongs to no longer shows that number, and asking again cannot
+ * change that, so it is not retried; the error carries the server's sentence.
+ */
+export function usePathogenReport(opening: { kind: ReportRoute; key: number } | null, sample: string | undefined) {
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    queryKey: opening === null ? keys.reportAll : keys.report(opening.kind, opening.key, sample),
+    queryFn: opening === null ? skipToken : () => api.report(opening.kind, opening.key, sample),
+  })
 }

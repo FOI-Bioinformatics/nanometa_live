@@ -3,9 +3,10 @@ import { useId } from 'react'
 import type { AlertsResponse } from '../api/client'
 import { Count } from '../components/Count'
 import { ValidationBadge } from '../components/ValidationBadge'
+import { useReportOpener } from '../report/opener'
 import { alertTierStyle } from '../theme/tone'
 import { SampleAttribution } from './SampleAttribution'
-import { MATCHES_WORDS, TIER_WORDS, WORDS, percentText } from './words'
+import { MATCHES_WORDS, REPORT_CONTROL_WORDS, TIER_WORDS, WORDS, percentText } from './words'
 
 type Card = AlertsResponse['panel']['cards'][number]
 
@@ -15,14 +16,18 @@ type Card = AlertsResponse['panel']['cards'][number]
  * node it shares), its common name, reads, abundance, read support and the
  * recommendation where they are sent (read support as its label, with the
  * explanation of the bands as its tooltip), the validation badge, and the samples
- * that carry it. A list item, named by the organism, whose heading level is
- * one below the heading the card sits under (`headingLevel`).
+ * that carry it, and the control that opens its Pathogen Report (by the
+ * card's taxid; only inside a ReportHost and for a card with a taxid). A list
+ * item, named by the organism, whose heading level is one below the heading
+ * the card sits under (`headingLevel`).
  */
 export function AlertCard({ card, headingLevel = 4 }: { card: Card; headingLevel?: 3 | 4 }) {
   const Heading = headingLevel === 3 ? 'h3' : 'h4'
   const tier = alertTierStyle(card.tier)
   const nameId = useId()
   const name = [card.name, ...card.ambiguous_with].join(' or ')
+  const openReport = useReportOpener()
+  const taxid = card.taxid
   return (
     <li
       aria-labelledby={nameId}
@@ -56,6 +61,18 @@ export function AlertCard({ card, headingLevel = 4 }: { card: Card; headingLevel
         </p>
       ) : null}
       <SampleAttribution card={card} />
+      {/* A plain button, one element per card: the page holds up to 30 cards
+          within its element budget (DASH-56). */}
+      {openReport !== null && taxid !== null ? (
+        <button
+          type="button"
+          className="nm-report-control-button nm-card-report"
+          aria-describedby={nameId}
+          onClick={() => openReport({ kind: 'alert', key: taxid })}
+        >
+          {REPORT_CONTROL_WORDS[card.tier]}
+        </button>
+      ) : null}
     </li>
   )
 }

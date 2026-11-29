@@ -4,6 +4,7 @@ import { VisuallyHidden } from '@mantine/core'
 
 import { DashboardAlerts } from './AlertPanel'
 import { DashboardFreshness } from './FreshnessBadge'
+import { DashboardHelp } from './HelpDialog'
 import { DashboardNotices } from './NoticeList'
 import { DashboardSamples } from './SampleList'
 import { DashboardSampleTable } from './SampleTable'
@@ -20,8 +21,10 @@ import { OWN_WORDS } from './words'
  * sample list. The banner and the panel describe every sample and do not
  * change with the selection; the figures follow the selected sample, which
  * the sample table, the sample list and the selector in the top bar write.
- * The help, export and refresh controls are in the current interface,
- * reached by a full page load of /.
+ * The Help control sits beside the freshness badge, as in the current
+ * interface; the export and refresh controls are in the current interface,
+ * reached by a full page load of /. The Pathogen Report opens from an alert
+ * card (the shell holds the dialog).
  */
 export function DashboardPage() {
   return (
@@ -30,7 +33,10 @@ export function DashboardPage() {
       <DashboardVerdict />
       <DashboardWaiting />
       <DashboardAlerts />
-      <DashboardFreshness />
+      <div className="nm-dashboard-tools">
+        <DashboardFreshness />
+        <DashboardHelp />
+      </div>
       <DashboardTiles />
       <DashboardSampleTable />
       <DashboardNotices />

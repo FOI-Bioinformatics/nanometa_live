@@ -31,14 +31,16 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   // the results do.
   'run.status': [keys.runStatus, keys.dashboardAll, keys.notices],
   'results.changed': [keys.verdict, keys.alerts, keys.samples, keys.organismsAll,
-    keys.dashboardAll, keys.sampleTable, keys.notices],
+    keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll],
   // Every query whose answer depends on the configuration or the watchlist.
   // Run status is left out: when the configuration changes the run view, the
   // hub publishes run.status for it.
   'config.changed': [keys.verdict, keys.alerts, keys.samples, keys.readiness, keys.organismsAll,
-    keys.dashboardAll, keys.sampleTable, keys.notices],
-  'samples.changed': [keys.samples, keys.organismsAll, keys.dashboardAll, keys.sampleTable, keys.notices],
-  'verdict.changed': [keys.verdict, keys.alerts, keys.organismsAll],
+    keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll],
+  'samples.changed': [keys.samples, keys.organismsAll, keys.dashboardAll, keys.sampleTable, keys.notices,
+    keys.reportAll],
+  // The report reads the alert panel, which the verdict's change announces.
+  'verdict.changed': [keys.verdict, keys.alerts, keys.organismsAll, keys.reportAll],
   'readiness.changed': [keys.readiness],
   'heartbeat': [],
 }

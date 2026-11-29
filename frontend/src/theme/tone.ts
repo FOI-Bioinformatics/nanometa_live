@@ -280,3 +280,22 @@ export function throughputStyle(state: ThroughputState): Styled<Plain> {
 
 /** The icons of the Dashboard's two figure tiles and its freshness badge. */
 export const TILE_ICONS = { sequences: IconChartBar, organisms: IconBug, updated: IconClock } as const
+
+// The Pathogen Report's threat banner and action alert, from the report's
+// action_level as Python sends it: the threat level's colour family (danger
+// for critical, warning for high and moderate, info for low) and secondary
+// for a report that is no pathogen record (not on a watchlist, or not
+// built). Only a critical level takes the danger tone, which is reserved for
+// watched organisms; the threat label beside the icon names the level. Any
+// other value is neutral.
+const REPORT_LEVELS: Record<string, Exclude<Tone, 'ok'>> = {
+  danger: 'danger',
+  warning: 'caution',
+  info: 'info',
+  secondary: 'neutral',
+}
+
+export function reportLevelStyle(level: string): Styled<Exclude<Tone, 'ok'>> {
+  const tone = REPORT_LEVELS[level] ?? 'neutral'
+  return styled(tone, toneStyle(tone).Icon)
+}

@@ -23,4 +23,9 @@ export const keys = {
     (sample === undefined ? ['dashboard', 'all'] : ['dashboard', 'sample', sample]) as readonly unknown[],
   sampleTable: ['sample-table'],
   notices: ['notices'],
+  // The Pathogen Report, one prefix for every opening; the sample is tagged as
+  // in the organisms keys.
+  reportAll: ['report'],
+  report: (kind: string, key: number, sample: string | undefined) =>
+    (sample === undefined ? ['report', kind, key, 'all'] : ['report', kind, key, 'sample', sample]) as readonly unknown[],
 } as const
