@@ -18,6 +18,7 @@ own.
 from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
+from urllib.parse import quote
 
 from dash import html, dcc
 import dash_bootstrap_components as dbc
@@ -320,8 +321,23 @@ def pipeline_reports_card(reports: Sequence[PipelineReport], note: str,
     ], className="mb-4")
 
 
-def multiqc_embed(key: Optional[str], url_of: UrlOf) -> Any:
-    """The MultiQC report in a frame when it exists, else nothing."""
+def _with_stamp(url: str, stamp: Optional[str]) -> str:
+    """``url`` with the report's content stamp as the query parameter ``v``,
+    which the report routes do not read."""
+    if not stamp:
+        return url
+    return f"{url}{'&' if '?' in url else '?'}v={quote(stamp, safe='')}"
+
+
+def multiqc_embed(key: Optional[str], url_of: UrlOf,
+                  stamp: Optional[str] = None) -> Any:
+    """The MultiQC report in a frame when it exists, else nothing.
+
+    The frame's src carries the file's ``content_stamp``: a browser loads a
+    frame again only when its src changes, and the folder's link alone is
+    the same before and after a rewrite of the report, so the frame kept
+    the previous document. A render on any other change of the folder
+    leaves the src, and so the loaded document, as it was."""
     if not key:
         return ""
     return dbc.Card([
@@ -331,7 +347,7 @@ def multiqc_embed(key: Optional[str], url_of: UrlOf) -> Any:
         ]),
         dbc.CardBody(
             html.Iframe(
-                src=url_of(key),
+                src=_with_stamp(url_of(key), stamp),
                 style={"width": "100%", "height": "70vh", "border": "0"},
             ),
             className="p-0",
@@ -347,8 +363,15 @@ def render_reports(view: ReportsView, url_of: UrlOf) -> html.Div:
         assembly_card(view.assembly),
         pipeline_reports_card(view.pipeline_reports,
                               view.pipeline_reports_note, url_of),
-        multiqc_embed(view.multiqc_key, url_of),
+        multiqc_embed(view.multiqc_key, url_of,
+                      _stamp_of(view.pipeline_reports, view.multiqc_key)),
     ])
+
+
+def _stamp_of(reports: Sequence[PipelineReport],
+              key: Optional[str]) -> Optional[str]:
+    """The content stamp of report ``key`` of ``reports``, or None."""
+    return next((r.content_stamp for r in reports if r.key == key), None)
 
 
 # --------------------------------------------------------------------------- #
@@ -395,5 +418,6 @@ def build_taxpasta_panel(rows: List[Dict[str, Any]],
 def build_multiqc_embed(reports: List[Dict[str, Any]]) -> Any:
     """The frame of the MultiQC entry of ``reports``, as for
     ``build_pipeline_reports_card``."""
-    return multiqc_embed(multiqc_key_of(pipeline_reports_of(reports)),
-                         _urls(reports))
+    view = pipeline_reports_of(reports)
+    key = multiqc_key_of(view)
+    return multiqc_embed(key, _urls(reports), _stamp_of(view, key))

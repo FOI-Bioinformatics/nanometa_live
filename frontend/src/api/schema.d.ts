@@ -1161,9 +1161,14 @@ export interface components {
         /**
          * PipelineReportView
          * @description One report of the fixed table. ``url`` serves it, null when it was
-         *     not produced.
+         *     not produced. ``content_stamp`` identifies the produced file's content
+         *     (its modification time in ns, size and inode), null when it was not
+         *     produced or could not be stat'ed; it moves when the file is rewritten,
+         *     which the epoch does not follow for ``multiqc/``.
          */
         PipelineReportView: {
+            /** Content Stamp */
+            content_stamp: string | null;
             /** Description */
             description: string;
             /** Key */

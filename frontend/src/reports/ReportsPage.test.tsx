@@ -119,12 +119,63 @@ describe('ReportsPage', () => {
   })
 })
 
+/** `batch` with the MultiQC entry's content stamp set to `stamp`. */
+const withStamp = (body: typeof batch, stamp: string) => ({
+  ...body,
+  view: {
+    ...body.view!,
+    pipeline_reports: body.view!.pipeline_reports.map((r) =>
+      r.key === body.view!.multiqc_key ? { ...r, content_stamp: stamp } : r),
+  },
+})
+
 describe('reportsFrameKey', () => {
-  it('differs when the results folder or the epoch does', () => {
-    const key = reportsFrameKey({ results_dir: '/r/a', epoch: 3 })
-    expect(reportsFrameKey({ results_dir: '/r/a', epoch: 3 })).toBe(key)
-    expect(reportsFrameKey({ results_dir: '/r/b', epoch: 3 })).not.toBe(key)
-    expect(reportsFrameKey({ results_dir: '/r/a', epoch: 4 })).not.toBe(key)
+  it('differs when the results folder or the MultiQC stamp does, and only then', () => {
+    const view = withStamp(batch, 's1').view
+    const key = reportsFrameKey('/r/a', view)
+    expect(reportsFrameKey('/r/a', withStamp(batch, 's1').view)).toBe(key)
+    expect(reportsFrameKey('/r/b', view)).not.toBe(key)
+    expect(reportsFrameKey('/r/a', withStamp(batch, 's2').view)).not.toBe(key)
+  })
+})
+
+describe('the embedded MultiQC frame', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    installStreamFakes()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    uninstallStreamFakes()
+  })
+
+  it('is loaded again for a new stamp or folder, not for a new epoch alone', async () => {
+    // The epoch moves on every results change and multiqc/ is not watched:
+    // keyed on the epoch, the frame downloaded the report again on each
+    // change and kept the old document after MultiQC rewrote it.
+    let body = { ...withStamp(batch, 's1'), epoch: 7, results_dir: '/r/a' }
+    const { client, container } = await renderWithData(<ReportsPage />, {
+      answers: { '/reports': () => Response.json(body) },
+    })
+    await screen.findByRole('region', { name: 'MultiQC (embedded)' })
+    const frame = () => container.querySelector('iframe') as HTMLIFrameElement
+    const refetch = async (next: typeof body) => {
+      body = next
+      await act(async () => {
+        await client.invalidateQueries()
+      })
+      await advance(0)
+    }
+    const first = frame()
+    await refetch({ ...body, epoch: 8 })
+    expect(frame()).toBe(first)
+    await refetch({ ...body, epoch: 9 })
+    expect(frame()).toBe(first)
+    await refetch({ ...withStamp(batch, 's2'), epoch: 9, results_dir: '/r/a' })
+    const second = frame()
+    expect(second).not.toBe(first)
+    await refetch({ ...body, results_dir: '/r/b' })
+    expect(frame()).not.toBe(second)
   })
 })
 

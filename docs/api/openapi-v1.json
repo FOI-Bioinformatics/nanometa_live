@@ -1892,8 +1892,19 @@
         "type": "object"
       },
       "PipelineReportView": {
-        "description": "One report of the fixed table. ``url`` serves it, null when it was\nnot produced.",
+        "description": "One report of the fixed table. ``url`` serves it, null when it was\nnot produced. ``content_stamp`` identifies the produced file's content\n(its modification time in ns, size and inode), null when it was not\nproduced or could not be stat'ed; it moves when the file is rewritten,\nwhich the epoch does not follow for ``multiqc/``.",
         "properties": {
+          "content_stamp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Stamp"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -1932,7 +1943,8 @@
           "description",
           "produced",
           "label_not_produced",
-          "url"
+          "url",
+          "content_stamp"
         ],
         "title": "PipelineReportView",
         "type": "object"

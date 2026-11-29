@@ -3007,6 +3007,21 @@ The API changes only by addition within v1.
   read the page around it
   (`tests/test_frontend_serving.py::test_v2_csp_allows_same_origin_frames_only`,
   `tests/e2e/test_v2_reports.py::test_multiqc_embed_loads_sandboxed`).
+- **The embedded MultiQC frame is identified by its file, never by the
+  epoch** (re-review of plan 3b, 2026-11-29). Each produced entry of
+  `pipeline_reports` carries `content_stamp` (mtime in ns, size, inode;
+  `reports_loader.content_stamp`, one `stat` per report found); React keys
+  the frame on `results_dir` + that stamp (`reportsFrameKey`), Dash puts it
+  in the frame's `src` as `v`. The epoch does not follow `multiqc/`, which
+  nanometanf writes last, so an epoch key missed the final rewrite, and it
+  moves on every results change, so it reloaded several MB under
+  `no-store` and lost the reader's place on each one (a Continue, an
+  on-demand validation, every 30 s past `_MAX_FINGERPRINT_FILES`). Do not
+  add `multiqc/` to `RESULTS_WATCHED_SUBDIRS` for this: it would change the
+  fingerprint walk for every page (an open owner question). Pinned in
+  `tests/test_multiqc_content_stamp.py` and
+  `frontend/src/reports/ReportsPage.test.tsx` ("the embedded MultiQC
+  frame").
 - **The Pathogen Report has three openings, each with its route and its
   gate** (`viewmodels/pathogen_report_opening.py`): `alert`
   (`/alerts/{taxid}/report`, the card's `report_key`), `organism`

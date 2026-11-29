@@ -21,6 +21,7 @@
     "performance": null,
     "pipeline_reports": [
       {
+        "content_stamp": null,
         "description": "Verdict, pathogen screening, validation and QC summary written when the run ends (self-contained HTML).",
         "key": "operator_report",
         "label": "Run Report",
@@ -29,6 +30,7 @@
         "url": null
       },
       {
+        "content_stamp": "multiqc-stamp",
         "description": "Aggregated QC + classification across all samples and tools.",
         "key": "multiqc",
         "label": "MultiQC Report",
@@ -37,6 +39,7 @@
         "url": "/api/v1/reports/files/multiqc"
       },
       {
+        "content_stamp": "exec_report-stamp",
         "description": "Per-task CPU / memory / runtime and success/failure summary.",
         "key": "exec_report",
         "label": "Nextflow Execution Report",
@@ -45,6 +48,7 @@
         "url": "/api/v1/reports/files/exec_report"
       },
       {
+        "content_stamp": null,
         "description": "Gantt-style task execution over time.",
         "key": "exec_timeline",
         "label": "Execution Timeline",
@@ -53,6 +57,7 @@
         "url": null
       },
       {
+        "content_stamp": "exec_trace-stamp",
         "description": "Tab-separated per-task metrics (status, duration, memory).",
         "key": "exec_trace",
         "label": "Execution Trace",

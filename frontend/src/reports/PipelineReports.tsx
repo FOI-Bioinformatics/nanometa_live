@@ -70,9 +70,10 @@ export function PipelineReportsCard({ reports, note }: { reports: readonly Repor
  *
  * The frame's URL is the same for every results folder, so a frame that is
  * only re-rendered keeps the document it loaded. `frameKey` names the
- * content the response describes (its results folder and epoch); a new one
+ * document (its results folder and the file's content stamp); a new one
  * gives a new frame, which loads the report again, so the previous run's
- * MultiQC never stays beside this run's listing.
+ * MultiQC never stays beside this run's listing, and a change elsewhere in
+ * the results leaves the frame, and the reader's place in it, as it was.
  */
 export function MultiqcEmbed({ reports, multiqcKey, frameKey }: {
   reports: readonly Report[]

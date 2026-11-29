@@ -1654,6 +1654,15 @@ def _realtime_window_tree(results: Path) -> Path:
     return results
 
 
+def _fixed_stamps(view):
+    """``view`` with a fixed ``content_stamp`` per produced report: the real
+    one names the file's mtime, size and inode, which differ per build."""
+    return dataclasses.replace(view, pipeline_reports=tuple(
+        dataclasses.replace(r, content_stamp=f"{r.key}-stamp")
+        if r.content_stamp is not None else r
+        for r in view.pipeline_reports))
+
+
 def reports_fixtures(root: Path) -> Dict[str, dict]:
     from nanometa_live.viewmodels.reports import gather_reports
     batch = _batch_reports_tree(root / "reports_batch" / "results")
@@ -1689,7 +1698,8 @@ def reports_fixtures(root: Path) -> Dict[str, dict]:
             config={"enable_assembly": False}, main_dir=str(
                 _realtime_window_tree(Path(tree("window"))))),
     }
-    out = {name: reports_body(view) for name, view in views.items()}
+    out = {name: reports_body(_fixed_stamps(view))
+           for name, view in views.items()}
     out["response_failed"] = reports_body(
         error="the realtime statistics could not be read")
     return {f"reports.{name}": body for name, body in out.items()}

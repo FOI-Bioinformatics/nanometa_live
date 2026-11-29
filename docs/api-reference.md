@@ -678,8 +678,12 @@ name with a column per sample, or null), `assembly` (`state` one of
 empty card; declined targets with `depth_tone` `caution` or `neutral`
 decided here; a produced block keeps its low-depth `override_note`),
 `pipeline_reports` (the Run Report, MultiQC, the Nextflow execution report,
-timeline and trace: `produced` and `url`, null when not produced) and
-`multiqc_key`. A failure to build the page is `error` with `view` null.
+timeline and trace: `produced`, and `url` and `content_stamp`, null when
+not produced) and `multiqc_key`. `content_stamp` (added 2026-11-29)
+identifies the produced file's content without reading it: its
+modification time in nanoseconds, its size and its inode, from one `stat`
+of the file the listing found (null when that `stat` failed). It moves
+when the file is rewritten in place or replaced by another file. A failure to build the page is `error` with `view` null.
 
 Both routes read the results folder of the hub snapshot (`hub.snapshot()`),
 which is the session's folder as of the hub's last tick, and each response
@@ -689,7 +693,12 @@ lists or serves describe that one folder. They do not read
 after the session moves to another folder (the hub is woken on a session
 change) a response still describes the previous folder, and says so in
 `results_dir`. The React page keys its embedded MultiQC frame on
-`results_dir` and `epoch`, so the frame is loaded again when either moves.
+`results_dir` and the MultiQC entry's `content_stamp`, not on `epoch`: the
+epoch moves on every change of the watched results folders, which do not
+include `multiqc/` (nanometanf writes MultiQC last), so keyed on it the
+frame was loaded again on each results change, and not after a rewrite of
+the report alone. The Dash Reports tab adds the stamp to the frame's `src`
+as the query parameter `v`, which the report routes do not read.
 
 `/reports/files/{key}` serves one of those files, named by its key only
 (`operator_report`, `multiqc`, `exec_report`, `exec_timeline`,

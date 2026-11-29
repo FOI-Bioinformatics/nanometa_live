@@ -20,8 +20,9 @@ type View = NonNullable<ReportsResponse['view']>
  * Performance card (a real-time run only), the standardized abundance table
  * (when the pipeline wrote profiles), the assembly card (always), the
  * pipeline reports card (always) and the embedded MultiQC report (when it
- * exists). `frameKey` names the response's content (results folder and
- * epoch); the embedded report is loaded again when it changes.
+ * exists). `frameKey` names the embedded report's document (results folder
+ * and the MultiQC file's content stamp, `reportsFrameKey`); the frame is
+ * loaded again when it changes, and only then.
  */
 export function ReportsLoaded({ view, frameKey }: { view: View; frameKey: string }) {
   return (
@@ -57,7 +58,7 @@ export function ReportsBody() {
     <QueryFrame query={query} errorText={OWN_WORDS.reportsError}>
       {(d) => (d.view === null
         ? <StateFrame state="error" errorText={d.error ?? OWN_WORDS.reportsError}>{null}</StateFrame>
-        : <ReportsLoaded view={d.view} frameKey={reportsFrameKey(d)} />)}
+        : <ReportsLoaded view={d.view} frameKey={reportsFrameKey(d.results_dir, d.view)} />)}
     </QueryFrame>
   )
 }

@@ -699,7 +699,24 @@ test first (the failing run before the fix is in the fix report).
 - **I1** (`15cc961`). The embedded MultiQC frame is keyed on the response's
   `results_dir` and `epoch`, so it is loaded again after a folder switch or
   a new run. During a run whose folder already holds a MultiQC report (a
-  Continue) the frame is loaded again on every epoch.
+  Continue) the frame is loaded again on every epoch. Superseded by the
+  re-review fixes below.
+
+## Fixes after the re-review (2026-11-29)
+
+The re-review of the fix wave (`final-rereview.md`) left two halves open;
+each was fixed test first (RED and GREEN in `residual-fix-report.md`).
+
+- **I1, second half, and the re-review's new issue 1.** The frame is keyed
+  on `results_dir` and the MultiQC file's `content_stamp` (mtime in ns,
+  size and inode, decided in Python and sent on each produced report
+  entry), not on the epoch. A rewrite of `multiqc_report.html` with no
+  other change, which leaves the epoch where it was, now loads the frame
+  again; a change elsewhere in the results no longer does (no re-download,
+  the reader keeps the place). The Dash Reports tab had the first half of
+  the same defect (its `src` was the same before and after a rewrite) and
+  now carries the stamp in the `src`; it never had the second, since an
+  unchanged `src` is not loaded again.
 
 ## Known limits
 

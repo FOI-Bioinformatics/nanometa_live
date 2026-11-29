@@ -132,12 +132,17 @@ class TaxpastaView:
 
 @dataclass(frozen=True)
 class PipelineReport:
-    """One report of the fixed table; ``key`` names it for the file route."""
+    """One report of the fixed table; ``key`` names it for the file route.
+    ``content_stamp`` identifies the produced file's content (its mtime in
+    ns, size and inode; ``reports_loader.content_stamp``), None when it was
+    not produced: the embedded MultiQC frame is loaded again when it moves,
+    and only then, since the epoch does not follow ``multiqc/``."""
     key: str
     label: str
     description: str
     produced: bool
     label_not_produced: str
+    content_stamp: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -309,7 +314,8 @@ def pipeline_reports_of(detected: Sequence[Mapping[str, Any]]
     return tuple(
         PipelineReport(key=r["key"], label=r["label"], description=r["desc"],
                        produced=bool(r["exists"]),
-                       label_not_produced=NOT_PRODUCED)
+                       label_not_produced=NOT_PRODUCED,
+                       content_stamp=r.get("stamp") if r["exists"] else None)
         for r in detected)
 
 

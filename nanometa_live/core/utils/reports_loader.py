@@ -62,24 +62,41 @@ def _latest_match(results_dir: Path, glob: str) -> Optional[Path]:
     return matches[-1] if matches else None
 
 
+def content_stamp(path: Path) -> Optional[str]:
+    """What identifies the content of ``path`` without reading it: its
+    modification time in nanoseconds, its size and its inode, from one
+    ``stat`` (links followed, as the file routes follow them); None when the
+    file cannot be stat'ed. A rewrite in place moves the time (and usually
+    the size), and a file renamed into place has a new inode."""
+    try:
+        st = path.stat()
+    except (OSError, ValueError):
+        return None
+    return f"{st.st_mtime_ns}-{st.st_size}-{st.st_ino}"
+
+
 def detect_reports(results_dir: Optional[str]) -> List[Dict[str, Any]]:
     """Return one entry per report spec with its presence.
 
-    Each entry: ``{key, label, desc, kind, exists}``; ``exists`` is False when
-    the file is absent (MultiQC skipped/failed, batch run with no
-    pipeline_info, etc.). No link: a link must name its folder
-    (``app/utils/report_route.report_link``, the API's file route).
+    Each entry: ``{key, label, desc, kind, exists, stamp}``; ``exists`` is
+    False when the file is absent (MultiQC skipped/failed, batch run with no
+    pipeline_info, etc.); ``stamp`` is the matched file's ``content_stamp``
+    (None when absent), one ``stat`` per report found. No link: a link must
+    name its folder (``app/utils/report_route.report_link``, the API's file
+    route).
     """
     base = Path(results_dir) if results_dir else None
+    is_dir = bool(base and base.is_dir())
     out: List[Dict[str, Any]] = []
     for spec in REPORT_SPECS:
-        exists = bool(base and base.is_dir() and _latest_match(base, spec["glob"]))
+        match = _latest_match(base, spec["glob"]) if is_dir else None
         out.append({
             "key": spec["key"],
             "label": spec["label"],
             "desc": spec["desc"],
             "kind": spec["kind"],
-            "exists": exists,
+            "exists": match is not None,
+            "stamp": content_stamp(match) if match is not None else None,
         })
     return out
 

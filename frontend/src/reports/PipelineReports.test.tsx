@@ -82,7 +82,7 @@ describe('MultiqcEmbed', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
   })
 
-  it('a new results folder or epoch loads the frame again', () => {
+  it('a new frame key (results folder or content stamp) loads the frame again', () => {
     // The frame's URL is the same for every folder; without a new frame the
     // browser kept the previous run's MultiQC beside the new listing.
     const view = viewOf('batch_run')
@@ -90,15 +90,15 @@ describe('MultiqcEmbed', () => {
       <MultiqcEmbed reports={view.pipeline_reports} multiqcKey={view.multiqc_key} frameKey={frameKey} />)
     // Plain render: rerender keeps the same root, so a new frame is the
     // embed's own doing (the component uses no Mantine context).
-    const { container, rerender } = render(draw('/results/a\n7'))
+    const { container, rerender } = render(draw('/results/a\ns1'))
     const frame = () => container.querySelector('iframe') as HTMLIFrameElement
     const first = frame()
-    rerender(draw('/results/a\n7'))
+    rerender(draw('/results/a\ns1'))
     expect(frame()).toBe(first)
-    rerender(draw('/results/b\n7'))
+    rerender(draw('/results/b\ns1'))
     const second = frame()
     expect(second).not.toBe(first)
-    rerender(draw('/results/b\n8'))
+    rerender(draw('/results/b\ns2'))
     expect(frame()).not.toBe(second)
   })
 
