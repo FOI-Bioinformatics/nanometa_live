@@ -27,6 +27,9 @@ The oracle excludes only the corrections, each where it applies:
   (``test_the_after_filtering_heading_names_the_cards_source``).
 - C12: the share removed is stated against the filter's own kept count
   (``test_the_share_removed_uses_the_filters_own_kept_count``).
+- C14: the strip's first subtitle names the filter that counted, else the
+  configured QC tool (``test_the_filter_subtitle_names_the_filter_that_counted``;
+  the oracle's trees configure none, so the default, chopper, is Dash's).
 
 Dash's em dash for a value it did not measure reads ``NO_VALUE_TEXT`` in
 the view (Task 2's rule: one not-measured mark).
@@ -632,11 +635,15 @@ def test_states_follow_the_report(tmp_path):
     assert (view.state, view.sample) == ("ok", "All Samples")
 
 
-def test_a_failed_load_is_the_error_state(trees):
+def test_a_failed_load_is_the_error_state(trees, caplog):
     config = trees["fastp"]
+    caplog.set_level("DEBUG", logger="nanometa_live.viewmodels.qc")
     with patch("nanometa_live.viewmodels.qc_inputs.load_fastp_data",
                side_effect=OSError("disk gone")):
         view = _gather(config, "barcode01")
+    # The view logs at DEBUG; the routes log once per message.
+    records = [r for r in caplog.records if r.name == "nanometa_live.viewmodels.qc"]
+    assert records and all(r.levelname == "DEBUG" for r in records)
     assert view.state == "error"
     assert view.message == "disk gone"
     assert view.technical[0].text == (
@@ -721,3 +728,25 @@ def test_the_view_is_plain_data(trees):
     json.dumps(dataclasses.asdict(view))
     with pytest.raises(dataclasses.FrozenInstanceError):
         view.state = "error"
+
+
+def test_the_filter_subtitle_names_the_filter_that_counted(qc_app, trees):
+    """C14: the strip's first subtitle names the filter whose count it
+    shows; without a filter count, the configured QC tool. Dash names
+    Chopper whatever ran."""
+    def subtitle(tree, sample, **config):
+        return _gather(dict(trees[tree], **config), sample).stage.raw.subtitle
+
+    # A count from the filter's own file names that filter, whatever the
+    # configuration says.
+    assert subtitle("fastp", "barcode01", qc_tool="chopper") == "(FASTP)"
+    assert subtitle("chopper", "barcode01", qc_tool="fastp") == "(Chopper)"
+    # No filter count was read: the configured tool.
+    seqkit = dict(trees["seqkit_only"], qc_tool="filtlong")
+    assert dash_strip(qc_app, seqkit, "barcode01")["raw"][3] == "(Chopper)"
+    for tool, label in (("filtlong", "(Filtlong)"), ("Filtlong", "(Filtlong)"),
+                        ("fastp", "(FASTP)"), ("chopper", "(Chopper)")):
+        assert subtitle("seqkit_only", "barcode01", qc_tool=tool) == label
+        assert subtitle("nanoplot_only", "All Samples", qc_tool=tool) == label
+    # Not configured: the configuration's default tool, chopper.
+    assert subtitle("kraken_only", "All Samples") == "(Chopper)"

@@ -28,6 +28,9 @@ Each part keeps the fallback chain of the Dash callback it replaces
 - C12: the strip's share removed is stated against the filter's own kept
   count (fastp's after-filtering total, chopper's kept count), never the
   Kraken2 total, which counts another set of reads.
+- C14: the strip's first subtitle names the filter whose count it shows;
+  without a filter count, the configured ``qc_tool``. Dash names Chopper
+  whatever ran.
 """
 import csv
 import io
@@ -77,7 +80,12 @@ AWAITING_QC_OUTPUT = "Awaiting QC output"
 FILTERED_SUBTITLE = "(entered classification)"
 CLASSIFIED_SUBTITLE = "(Kraken2)"
 NO_DELTA = "N/A"
-TOOL_FASTP, TOOL_CHOPPER = "FASTP", "Chopper"
+TOOL_FASTP, TOOL_CHOPPER, TOOL_FILTLONG = "FASTP", "Chopper", "Filtlong"
+#: The configured ``qc_tool`` as the strip names it (C14), and the tool
+#: assumed when none is configured (``config_loader.default_config``).
+QC_TOOL_LABELS = {"fastp": TOOL_FASTP, "chopper": TOOL_CHOPPER,
+                  "filtlong": TOOL_FILTLONG}
+DEFAULT_QC_TOOL = "chopper"
 
 #: The classification rate's bands on the strip, (poor below, fair below)
 #: by amplicon mode: short reads classify at lower rates.
@@ -224,11 +232,21 @@ def _count_text(count: Optional[int]) -> str:
     return NO_VALUE_TEXT if count is None else f"{count:,}"
 
 
-def _filter_input(inputs: QcInputs) -> Tuple[Optional[int], Optional[int], str]:
+def qc_tool_label(qc_tool: Optional[str]) -> str:
+    """The configured QC tool as the strip names it; the default tool when
+    none is configured, the configured text for a tool without a label."""
+    text = str(qc_tool or "").strip() or DEFAULT_QC_TOOL
+    return QC_TOOL_LABELS.get(text.lower(), text)
+
+
+def _filter_input(inputs: QcInputs, qc_tool: Optional[str]
+                  ) -> Tuple[Optional[int], Optional[int], str]:
     """(reads before the filter, reads it kept, tool) for the strip.
 
     fastp's before-count first, else chopper's pair. The kept count is the
-    filter's own (C12): fastp's after-filtering total, chopper's kept.
+    filter's own (C12): fastp's after-filtering total, chopper's kept. The
+    tool is the filter whose file gave the count, else the configured one
+    (C14).
     """
     fastp = inputs.fastp_stats or {}
     before = _int(fastp.get("total_reads_before"))
@@ -236,7 +254,7 @@ def _filter_input(inputs: QcInputs) -> Tuple[Optional[int], Optional[int], str]:
         return before, _int(fastp.get("total_reads_after")), TOOL_FASTP
     if inputs.chopper is not None:
         return inputs.chopper[0], inputs.chopper[1], TOOL_CHOPPER
-    return None, None, TOOL_CHOPPER
+    return None, None, qc_tool_label(qc_tool)
 
 
 def _raw_slot(raw: Optional[int], kept: Optional[int],
@@ -272,10 +290,12 @@ def _classification_rate(rate: Optional[float], amplicon: bool) -> Banded:
 
 
 def build_stage_strip(inputs: QcInputs, *, amplicon: bool,
-                      data_changed_at: Optional[float] = None) -> StageStrip:
+                      data_changed_at: Optional[float] = None,
+                      qc_tool: Optional[str] = None) -> StageStrip:
     """The stage strip; the quality-filtered count is the Kraken2 total,
-    else SeqKit's count while Kraken2 has counted nothing."""
-    raw, kept, tool = _filter_input(inputs)
+    else SeqKit's count while Kraken2 has counted nothing. ``qc_tool`` is
+    the configured QC tool, named when no filter count was read."""
+    raw, kept, tool = _filter_input(inputs, qc_tool)
     kraken = _kraken_total(inputs)
     filtered = kraken
     if not filtered and _seqkit_reads(inputs) is not None:
@@ -479,15 +499,18 @@ def _state(inputs: QcInputs, main_dir: str, sample: str,
 
 def build_qc_view(inputs: QcInputs, *, sample: str, state: str, title: str,
                   message: str, amplicon: bool,
-                  data_changed_at: Optional[float] = None) -> QcView:
-    """The view of ``inputs``, the measurements of ``sample``."""
+                  data_changed_at: Optional[float] = None,
+                  qc_tool: Optional[str] = None) -> QcView:
+    """The view of ``inputs``, the measurements of ``sample``;
+    ``qc_tool`` is the configured QC tool (``config["qc_tool"]``)."""
     base = base_quality_view(inputs, amplicon=amplicon)
     read = read_statistics_view(inputs, amplicon=amplicon)
     return QcView(
         sample=sample, state=state, title=title, message=message,
         amplicon_mode=bool(amplicon),
         stage=build_stage_strip(inputs, amplicon=amplicon,
-                                data_changed_at=data_changed_at),
+                                data_changed_at=data_changed_at,
+                                qc_tool=qc_tool),
         guidance=build_guidance(inputs),
         base_quality=base, read_statistics=read,
         after_filtering_heading=_after_filtering_heading(base, read),
@@ -541,9 +564,12 @@ def gather_qc(*, config: Optional[Mapping[str, Any]], main_dir: Optional[str],
         state, title, message = _state(inputs, main_dir, label, has_output)
         return build_qc_view(inputs, sample=label, state=state, title=title,
                              message=message, amplicon=amplicon,
-                             data_changed_at=data_changed_at)
+                             data_changed_at=data_changed_at,
+                             qc_tool=config.get("qc_tool"))
     except Exception as exc:
-        logger.error("QC: loading %s failed: %s", label, exc, exc_info=True)
+        # The failure is the view's error state; a caller that reports it
+        # (Task 6's routes, once per message) logs it. Here at DEBUG only.
+        logger.debug("QC: loading %s failed: %s", label, exc, exc_info=True)
         return error_qc_view(label, str(exc) or type(exc).__name__)
 
 
