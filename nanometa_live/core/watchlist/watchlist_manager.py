@@ -1068,20 +1068,14 @@ class WatchlistManager:
         established -- the same ``DatabaseProfile.generates_gtdb_variants``
         rule the taxid-mapping strategies use. On a mapping-less GTDB
         database this is the only bridge from an NCBI watchlist name to the
-        report's grafted GTDB name; False (NCBI, or no profile yet) keeps the
-        index cheap, since the suffixes are provably absent there.
+        report's grafted GTDB name, and with no profile loaded yet it is
+        True. False on an NCBI database keeps the index cheap, since the
+        suffixes are provably absent there.
         """
-        try:
-            from nanometa_live.core.taxonomy.taxid_mapping import (
-                get_mapping_collection,
-            )
-            collection = get_mapping_collection()
-            return bool(collection and collection.profile.generates_gtdb_variants)
-        except (ImportError, AttributeError):
-            # No profile yet: match the live detection default of generating
-            # variants when nomenclature is unknown, so a GTDB report is not
-            # silently missed before the database is indexed.
-            return True
+        from nanometa_live.core.taxonomy.database_profile import (
+            loaded_database_generates_gtdb_variants,
+        )
+        return loaded_database_generates_gtdb_variants()
 
     @staticmethod
     def _other_entries_on_node(

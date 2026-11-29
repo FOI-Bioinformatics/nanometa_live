@@ -279,3 +279,22 @@ def kingdom_hint_for_database(config) -> "Optional[str]":
 
     profile = load_profile_for_db(str((config or {}).get("kraken_db", "")))
     return "Bacteria" if profile.nomenclature is Nomenclature.GTDB else None
+
+
+def loaded_database_generates_gtdb_variants() -> bool:
+    """``generates_gtdb_variants`` of the loaded database's profile (the
+    taxid mapping collection's), True when no profile is loaded.
+
+    No profile means the nomenclature has not been established, which
+    ``generates_gtdb_variants`` counts as UNKNOWN: generate. Returning False
+    there left a grafted GTDB name ("Bacillus_A anthracis") unmatched to its
+    NCBI watchlist name before the database was indexed, and the verdict
+    read ALL CLEAR over the select agent's reads. The one definition the
+    watchlist matcher and the alert path read.
+    """
+    from nanometa_live.core.taxonomy import taxid_mapping
+    collection = taxid_mapping.get_mapping_collection()
+    profile = getattr(collection, "profile", None)
+    if profile is None:
+        return True
+    return bool(profile.generates_gtdb_variants)

@@ -193,14 +193,10 @@ def _database_generates_gtdb_variants() -> bool:
     generate, matching the unknown-nomenclature default. Mirrors
     WatchlistManager._database_generates_gtdb_variants.
     """
-    try:
-        from nanometa_live.core.taxonomy.taxid_mapping import (
-            get_mapping_collection,
-        )
-        collection = get_mapping_collection()
-        return bool(collection and collection.profile.generates_gtdb_variants)
-    except (ImportError, AttributeError):
-        return True
+    from nanometa_live.core.taxonomy.database_profile import (
+        loaded_database_generates_gtdb_variants,
+    )
+    return loaded_database_generates_gtdb_variants()
 
 
 # (organisms digest, custom digest) -> detections. The alert engine calls
