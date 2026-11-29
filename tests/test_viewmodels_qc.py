@@ -505,6 +505,26 @@ def test_qc_without_classification_is_not_a_zero_rate(qc_app, trees):
     assert view.guidance.tone == "good"
 
 
+def test_a_report_counting_zero_reads_is_filtered_zero_and_unclassified_rate(
+        tmp_path):
+    """A Kraken2 report that counts no reads (nanometanf's placeholder for a
+    sample without reads) is a measured 0 entering classification; the
+    classified count and the rate have nothing to divide by, so they are
+    not measured (Dash's behaviour, kept; checklist row QC-88)."""
+    _write(os.path.join(str(tmp_path), "kraken2", "barcode01.kraken2.report.txt"),
+           "100.00\t0\t0\tU\t0\tunclassified\n0.00\t0\t0\tR\t1\troot\n")
+    _backdate(str(tmp_path))
+    config = {"main_dir": str(tmp_path), "results_output_directory": str(tmp_path)}
+    for sample in ("barcode01", "All Samples"):
+        strip = _gather(config, sample).stage
+        assert (strip.filtered.count, strip.filtered.count_text) == (0, "0"), sample
+        assert (strip.classified.count, strip.classified.count_text) == (
+            None, NO_VALUE_TEXT), sample
+        assert strip.classification_rate.value is None
+        assert strip.classification_rate.text == NO_VALUE_TEXT
+        assert strip.classification_rate.label == "Not measured"
+
+
 def test_new_chopper_counts_are_read_without_an_epoch_move(tmp_path):
     """Review Focus 5: chopper's counts sit outside the folders the epoch
     watches; the next request reads a new counts file all the same."""

@@ -6,7 +6,7 @@ import { renderWithData } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { Navigation } from './Navigation'
 
-const LATER = { Monitoring: ['Taxonomy', 'Quality Control', 'Validation'],
+const LATER = { Monitoring: ['Taxonomy', 'Validation'],
   'Set-up': ['Configuration', 'Watchlist', 'Preparation', 'Deployment'] }
 
 describe('Navigation', () => {
@@ -36,6 +36,14 @@ describe('Navigation', () => {
     // In the order of the current interface's tabs.
     const names = [...section.querySelectorAll('.nm-nav-item')].map((el) => el.firstChild?.textContent ?? el.textContent)
     expect(names).toEqual(['Dashboard', 'Organisms', 'Taxonomy', 'Quality Control', 'Validation', 'Reports'])
+  })
+
+  it('Quality Control is a link between Taxonomy and Validation, and keeps the selected sample', async () => {
+    await renderWithData(<Navigation />, { url: '/?sample=barcode02' })
+    const nav = screen.getByRole('navigation')
+    const link = within(nav).getByRole('link', { name: 'Quality Control' })
+    expect(link.getAttribute('href')).toBe('/v2/qc?sample=barcode02')
+    expect(within(nav).queryByRole('button', { name: /^Quality Control/ })).toBeNull()
   })
 
   it('shows the other pages as disabled controls with the hint visible', async () => {

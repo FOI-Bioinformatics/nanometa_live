@@ -255,6 +255,24 @@ describe('INVALIDATES', () => {
     expect(JSON.stringify(keys.reports).startsWith(JSON.stringify(keys.reportAll).slice(0, -1) + ',')).toBe(false)
   })
 
+  it('the QC page: results and configuration mark every QC query stale, the run status and the sample list the view', () => {
+    for (const type of ['results.changed', 'config.changed'] as const) expect(marks(type, keys.qcAll), type).toBe(true)
+    for (const type of ['run.status', 'samples.changed'] as const) {
+      expect(marks(type, keys.qcViewAll), type).toBe(true)
+      expect(marks(type, keys.qcAll), type).toBe(false)
+    }
+    const all = JSON.stringify(keys.qcAll).slice(0, -1)
+    const view = JSON.stringify(keys.qcViewAll).slice(0, -1)
+    for (const key of [keys.qc(undefined), keys.qc('table'), keys.qcTable, keys.qcCharts]) {
+      expect(JSON.stringify(key).startsWith(all + ','), JSON.stringify(key)).toBe(true)
+    }
+    expect(JSON.stringify(keys.qc(undefined)).startsWith(view + ',')).toBe(true)
+    expect(JSON.stringify(keys.qc('table')).startsWith(view + ',')).toBe(true)
+    // The table and the charts are not views: the run status does not refetch them.
+    for (const key of [keys.qcTable, keys.qcCharts]) expect(JSON.stringify(key).startsWith(view + ',')).toBe(false)
+    expect(keys.qc('all')).not.toEqual(keys.qc(undefined))
+  })
+
   it('one prefix covers the tiles of All Samples and of every sample, apart from the table', () => {
     const prefix = JSON.stringify(keys.dashboardAll).slice(0, -1)
     expect(JSON.stringify(keys.dashboard(undefined)).startsWith(prefix)).toBe(true)

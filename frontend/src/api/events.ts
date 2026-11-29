@@ -30,17 +30,19 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   // backlog, completion and error notices, which change with the run before
   // the results do. The Reports page follows the run too: MultiQC and the
   // Nextflow reports are written at the run's end into folders the results
-  // fingerprint does not watch, and the end arrives as a run.status.
-  'run.status': [keys.runStatus, keys.dashboardAll, keys.notices, keys.reports],
+  // fingerprint does not watch, and the end arrives as a run.status. So does
+  // the QC view of a selection: chopper's counts, the batch snapshots and the
+  // inbox count sit outside the watched folders.
+  'run.status': [keys.runStatus, keys.dashboardAll, keys.notices, keys.reports, keys.qcViewAll],
   'results.changed': [keys.verdict, keys.alerts, keys.samples, keys.organismsAll,
-    keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports],
+    keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll],
   // Every query whose answer depends on the configuration or the watchlist.
   // Run status is left out: when the configuration changes the run view, the
   // hub publishes run.status for it.
   'config.changed': [keys.verdict, keys.alerts, keys.samples, keys.readiness, keys.organismsAll,
-    keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports],
+    keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll],
   'samples.changed': [keys.samples, keys.organismsAll, keys.dashboardAll, keys.sampleTable, keys.notices,
-    keys.reportAll],
+    keys.reportAll, keys.qcViewAll],
   // The report reads the alert panel, which the verdict's change announces.
   'verdict.changed': [keys.verdict, keys.alerts, keys.organismsAll, keys.reportAll],
   'readiness.changed': [keys.readiness],

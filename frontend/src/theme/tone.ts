@@ -332,3 +332,38 @@ export function perfAlertStyle(level: string): Styled<Plain> {
   const { tone, Icon } = PERF_LEVELS[level] ?? { tone: 'neutral', Icon: IconCircleDashed }
   return styled(tone, Icon)
 }
+
+type QcLevel = components['schemas']['QcBandedView']['level']
+
+// A Quality Control band's colour and icon, from the level Python sends; the
+// band word beside it is the API's label. A band is told by its word and
+// icon, never by green or red: good and fair are plain, poor is a caution,
+// and a value not measured is a caution with the hourglass.
+const QC_LEVEL: Record<QcLevel, { tone: Plain; Icon: Icon }> = {
+  good: { tone: 'neutral', Icon: IconCircleCheck },
+  fair: { tone: 'neutral', Icon: IconCircleMinus },
+  poor: { tone: 'caution', Icon: IconAlertTriangle },
+  not_measured: { tone: 'caution', Icon: IconHourglass },
+}
+
+export function qcLevelStyle(level: QcLevel): Styled<Plain> {
+  const { tone, Icon } = QC_LEVEL[level]
+  return styled(tone, Icon)
+}
+
+type QcGuidanceTone = Exclude<components['schemas']['QcGuidanceView']['tone'], 'none'>
+
+// The QC guidance banner's colour and icon, from its tone as sent. Its lead
+// words ("Action needed", "Review recommended", "Data quality looks good")
+// say which it is; neither is red or green, and the action icon is not the
+// verdict's octagon, so the banner cannot be read as the verdict.
+const QC_GUIDANCE: Record<QcGuidanceTone, { tone: Plain; Icon: Icon }> = {
+  good: { tone: 'neutral', Icon: IconCircleCheck },
+  review: { tone: 'caution', Icon: IconEye },
+  action: { tone: 'caution', Icon: IconAlertTriangle },
+}
+
+export function qcGuidanceStyle(tone: QcGuidanceTone): Styled<Plain> {
+  const { tone: t, Icon } = QC_GUIDANCE[tone]
+  return styled(t, Icon)
+}

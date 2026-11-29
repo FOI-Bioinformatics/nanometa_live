@@ -94,6 +94,20 @@ export function useReports() {
   return useQuery({ ...shared, queryKey: keys.reports, queryFn: api.reports })
 }
 
+/**
+ * The Quality Control view of one sample, or of All Samples when `sample` is
+ * undefined; each sample has its own key and the previous one is never shown
+ * while a new key loads. A 404 (no such sample) is not retried.
+ */
+export function useQc(sample: string | undefined) {
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    queryKey: keys.qc(sample),
+    queryFn: () => api.qc(sample),
+  })
+}
+
 export function useNotices() {
   return useQuery({ ...shared, queryKey: keys.notices, queryFn: api.notices })
 }

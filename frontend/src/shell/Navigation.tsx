@@ -3,12 +3,27 @@ import { useId } from 'react'
 
 const HINT = 'in the current interface'
 
-// Each group's pages in the order of the current interface's tabs: `later`
-// are the pages that exist only there; the Monitoring group (`dashboard`)
-// links the Dashboard and Organisms before them and Reports after them.
-const GROUPS: { name: string; later: string[]; dashboard?: boolean }[] = [
-  { name: 'Monitoring', dashboard: true, later: ['Taxonomy', 'Quality Control', 'Validation'] },
-  { name: 'Set-up', later: ['Configuration', 'Watchlist', 'Preparation', 'Deployment'] },
+type Page = { name: string; to?: '/' | '/organisms' | '/qc' | '/reports' }
+
+// Each group's pages in the order of the current interface's tabs. A page
+// with `to` is a page of this interface; one without exists only in the
+// current interface.
+const GROUPS: { name: string; pages: Page[] }[] = [
+  {
+    name: 'Monitoring',
+    pages: [
+      { name: 'Dashboard', to: '/' },
+      { name: 'Organisms', to: '/organisms' },
+      { name: 'Taxonomy' },
+      { name: 'Quality Control', to: '/qc' },
+      { name: 'Validation' },
+      { name: 'Reports', to: '/reports' },
+    ],
+  },
+  {
+    name: 'Set-up',
+    pages: [{ name: 'Configuration' }, { name: 'Watchlist' }, { name: 'Preparation' }, { name: 'Deployment' }],
+  },
 ]
 
 // A page that exists only in the current interface: a real disabled control
@@ -23,32 +38,23 @@ function Later({ name }: { name: string }) {
   )
 }
 
-function NavGroup({ name, later, dashboard }: (typeof GROUPS)[number]) {
+function NavGroup({ name, pages }: (typeof GROUPS)[number]) {
   const heading = useId()
   return (
     <div role="group" aria-labelledby={heading} className="nm-nav-group">
       <div id={heading} className="nm-nav-heading">{name}</div>
-      {dashboard ? (
+      {pages.map((page) => (page.to === undefined ? <Later key={page.name} name={page.name} /> : (
         <Link
-          to="/"
+          key={page.name}
+          to={page.to}
           search={(prev) => prev}
           className="nm-nav-item nm-nav-link"
-          activeOptions={{ exact: true, includeSearch: false }}
+          // The Dashboard is the root path: only an exact match marks it current.
+          activeOptions={page.to === '/' ? { exact: true, includeSearch: false } : undefined}
         >
-          Dashboard
+          {page.name}
         </Link>
-      ) : null}
-      {dashboard ? (
-        <Link to="/organisms" search={(prev) => prev} className="nm-nav-item nm-nav-link">
-          Organisms
-        </Link>
-      ) : null}
-      {later.map((page) => <Later key={page} name={page} />)}
-      {dashboard ? (
-        <Link to="/reports" search={(prev) => prev} className="nm-nav-item nm-nav-link">
-          Reports
-        </Link>
-      ) : null}
+      )))}
     </div>
   )
 }

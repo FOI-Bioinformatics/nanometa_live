@@ -1,8 +1,8 @@
 """The fixed words of the React pages are the words Dash writes.
 
 Each page's `frontend/src/<page>/words.ts` (``WORDS_FILES``: the Organisms
-page, the Dashboard, the shell, the Pathogen Report dialog and the Reports
-page) holds its
+page, the Dashboard, the shell, the Pathogen Report dialog, the Reports
+page and the Quality Control page) holds its
 fixed vocabulary. Every
 entry is preceded by a line `// dash: <path under the repository root>` naming
 the Python file that writes the same text; the line applies to the one entry
@@ -30,7 +30,9 @@ DASHBOARD_WORDS = ROOT / "frontend" / "src" / "dashboard" / "words.ts"
 SHELL_WORDS = ROOT / "frontend" / "src" / "shell" / "words.ts"
 REPORT_WORDS = ROOT / "frontend" / "src" / "report" / "words.ts"
 REPORTS_WORDS = ROOT / "frontend" / "src" / "reports" / "words.ts"
-WORDS_FILES = (WORDS, DASHBOARD_WORDS, SHELL_WORDS, REPORT_WORDS, REPORTS_WORDS)
+QC_WORDS = ROOT / "frontend" / "src" / "qc" / "words.ts"
+WORDS_FILES = (WORDS, DASHBOARD_WORDS, SHELL_WORDS, REPORT_WORDS, REPORTS_WORDS,
+               QC_WORDS)
 
 _DASH = re.compile(r"^\s*//\s*dash:\s*(\S+)\s*$")
 _STRING = re.compile(r"^  (\w+): '((?:[^'\\]|\\.)*)',$")
@@ -147,6 +149,7 @@ def test_words_file_exists_and_has_entries():
     assert len(parse_entries(SHELL_WORDS.read_text(encoding="utf-8"))) >= 2
     assert len(parse_entries(REPORT_WORDS.read_text(encoding="utf-8"))) >= 15
     assert len(parse_entries(REPORTS_WORDS.read_text(encoding="utf-8"))) >= 15
+    assert len(parse_entries(QC_WORDS.read_text(encoding="utf-8"))) >= 15
 
 
 @pytest.mark.parametrize("path", WORDS_FILES, ids=lambda p: p.parent.name)
@@ -160,6 +163,15 @@ def test_the_fence_detects_a_planted_uncited_entry_in_the_dashboard_words():
     head = "export const WORDS = {\n"
     assert head in source
     planted = source.replace(head, head + "  planted: 'Sequences Analyzed',\n", 1)
+    assert [p.split(":")[0] for p in missing_parts(planted)] == ["planted"]
+
+
+def test_the_fence_detects_a_planted_uncited_entry_in_the_qc_words():
+    source = QC_WORDS.read_text(encoding="utf-8")
+    assert missing_parts(source) == []
+    head = "export const WORDS = {\n"
+    assert head in source
+    planted = source.replace(head, head + "  planted: 'Base Quality',\n", 1)
     assert [p.split(":")[0] for p in missing_parts(planted)] == ["planted"]
 
 
@@ -325,10 +337,20 @@ DASH_REPORTS_FILES = (
     "nanometa_live/viewmodels/report_tiles.py",
 )
 
+DASH_QC_FILES = (
+    "nanometa_live/app/app.py",
+    "nanometa_live/app/tabs/qc_tab.py",
+    "nanometa_live/app/tabs/qc_tab_helpers.py",
+    "nanometa_live/app/layouts/qc_layout.py",
+    "nanometa_live/app/components/organism_components.py",
+    "nanometa_live/viewmodels/qc.py",
+    "nanometa_live/viewmodels/qc_cards.py",
+)
+
 #: Each words file and the Dash files its OWN_WORDS must not repeat.
 OWN_FILES = {WORDS: DASH_ORGANISM_FILES, DASHBOARD_WORDS: DASH_DASHBOARD_FILES,
              SHELL_WORDS: DASH_SHELL_FILES, REPORT_WORDS: DASH_REPORT_FILES,
-             REPORTS_WORDS: DASH_REPORTS_FILES}
+             REPORTS_WORDS: DASH_REPORTS_FILES, QC_WORDS: DASH_QC_FILES}
 
 
 @pytest.mark.parametrize("path", WORDS_FILES, ids=lambda p: p.parent.name)

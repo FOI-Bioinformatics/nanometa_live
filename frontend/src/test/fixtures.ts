@@ -15,6 +15,9 @@ type Bodies = {
   notices: Schemas['NoticesResponse']
   pathogen_report: Schemas['PathogenReportResponse']
   reports: Schemas['ReportsResponse']
+  qc: Schemas['QcResponse']
+  qc_samples: Schemas['QcTableResponse']
+  qc_charts: Schemas['QcChartsResponse']
 }
 type Index = Record<keyof Bodies, string[]>
 export type BodyOf<G extends keyof Bodies> = Bodies[G]

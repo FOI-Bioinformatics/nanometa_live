@@ -98,7 +98,15 @@ const reportsRoute = createRoute({
   component: lazyRouteComponent(() => import('./reports/ReportsPage'), 'ReportsPage'),
 })
 
-const routeTree = rootRoute.addChildren([dashboardRoute, organismsRoute, reportsRoute, catalogueRoute])
+// The Quality Control page is its own chunk, with the charts it draws. It
+// follows the selected sample (the root's `sample`).
+const qcRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/qc',
+  component: lazyRouteComponent(() => import('./qc/QcPage'), 'QcPage'),
+})
+
+const routeTree = rootRoute.addChildren([dashboardRoute, organismsRoute, qcRoute, reportsRoute, catalogueRoute])
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, basepath: '/v2', history, ...rootSearchOptions })

@@ -32,4 +32,14 @@ export const keys = {
   reports: ['reports'],
   report: (kind: string, key: number, sample: string | undefined) =>
     (sample === undefined ? ['report', kind, key, 'all'] : ['report', kind, key, 'sample', sample]) as readonly unknown[],
+  // The Quality Control page: one prefix for every QC query. The view of a
+  // selection (All Samples or one sample, tagged as the organisms keys are)
+  // has a prefix of its own, which the run status marks stale; the table and
+  // the charts cover the whole run and follow the results only.
+  qcAll: ['qc'],
+  qcViewAll: ['qc', 'view'],
+  qc: (sample: string | undefined) =>
+    (sample === undefined ? ['qc', 'view', 'all'] : ['qc', 'view', 'sample', sample]) as readonly unknown[],
+  qcTable: ['qc', 'table'],
+  qcCharts: ['qc', 'charts'],
 } as const
