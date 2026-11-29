@@ -17,7 +17,8 @@ type Card = AlertsResponse['panel']['cards'][number]
  * recommendation where they are sent (read support as its label, with the
  * explanation of the bands as its tooltip), the validation badge, and the samples
  * that carry it, and the control that opens its Pathogen Report (by the
- * card's taxid; only inside a ReportHost and for a card with a taxid). A list
+ * card's report taxid, else its taxid; only inside a ReportHost and for a
+ * card with either). A list
  * item, named by the organism, whose heading level is one below the heading
  * the card sits under (`headingLevel`).
  */
@@ -27,7 +28,10 @@ export function AlertCard({ card, headingLevel = 4 }: { card: Card; headingLevel
   const nameId = useId()
   const name = [card.name, ...card.ambiguous_with].join(' or ')
   const openReport = useReportOpener()
-  const taxid = card.taxid
+  // The card's report taxid, else its taxid: entries that share an NCBI
+  // taxid (the E. coli forks, all 562) are told apart only by the report
+  // taxid, and the alert route accepts either.
+  const taxid = card.attribution_taxid ?? card.taxid
   return (
     <li
       aria-labelledby={nameId}

@@ -49,10 +49,10 @@ Differences from the Dash dialog, each intended:
   from the built-in record, so the dialog said CRITICAL beside a HIGH card
   for *B. anthracis* and HIGH beside a CRITICAL card for five shipped
   watchlist entries.
-- The dialog's colour is ``tone``, decided here: "alarm" for a watched
-  entry with a card in the alert panel (detected at or above its alert
-  threshold, over all samples), "warning" for a watched entry detected
-  below it, "neutral" otherwise. Dash coloured the banner by the threat
+- The dialog's colour is ``tone``, decided here: "alarm" for an entry
+  among the hits that put the verdict in ACTION REQUIRED (critical and
+  high hits above their thresholds, over all samples), "warning" for any
+  other watched detection, "neutral" otherwise. Dash coloured the banner by the threat
   level, so a critical entry with no reads, or the built-in record of an
   organism on no watchlist, read in the colour of a detection.
 - An organism on no watchlist links NCBI Taxonomy only when the loaded
@@ -90,8 +90,10 @@ from nanometa_live.viewmodels.alerts import (
     EMPTY_ALERT_PANEL,
     AlertCard,
     AlertPanel,
+    EntryIdentity,
     ValidationBadgeText,
     _validation,
+    entry_identity,
     validation_badge_text,
 )
 from nanometa_live.viewmodels.organisms import (
@@ -496,26 +498,42 @@ def _measured_fields(row: Mapping[str, Any]) -> Dict[str, Any]:
     )
 
 
-def _tone(opening: Opening, reads: Optional[int],
-          samples_total: int) -> str:
-    """"alarm" for a watched entry with a card in the alert panel (at or
-    above its alert threshold over all samples, whichever sample the
-    report is of: the detection is not the selected sample's), "warning"
-    for a watched entry with reads in the sample or in any sample's
-    breakdown, "neutral" for anything else (an entry with no reads, an
-    organism on no watchlist, a built-in record of one)."""
-    if opening.entry is None:
-        return TONE_NEUTRAL
+def _opened_identity(opening: Opening) -> Optional[EntryIdentity]:
+    """The watchlist entry the report is of: the opening's entry, else the
+    entry its alert card was built for (an entry the manager no longer
+    holds); None for an organism on no watchlist."""
+    if opening.entry is not None:
+        return entry_identity(getattr(opening.entry, "taxid", None),
+                              getattr(opening.entry, "db_taxid", None))
     if opening.card is not None:
+        return opening.card.identity
+    return None
+
+
+def _tone(opening: Opening, panel: AlertPanel, reads: Optional[int],
+          samples_total: int) -> str:
+    """"alarm" for an entry among the hits that put the verdict in ACTION
+    REQUIRED (``AlertPanel.action_required``: every such hit, the cap
+    notwithstanding, decided over all samples, whichever sample the
+    report is of); "warning" for any other watched detection (a hit above
+    threshold at a tier that gives MONITORING, or reads in the sample or
+    in any sample's breakdown); "neutral" for anything else (an entry
+    with no reads, an organism on no watchlist, a built-in record of
+    one)."""
+    identity = _opened_identity(opening)
+    if identity is None:
+        return TONE_NEUTRAL
+    if identity in panel.action_required:
         return TONE_ALARM
-    if (reads or 0) > 0 or samples_total > 0:
+    if (identity in panel.above_threshold or (reads or 0) > 0
+            or samples_total > 0):
         return TONE_WARNING
     return TONE_NEUTRAL
 
 
 def _build_report(config: Mapping[str, Any], main_dir: str,
                   opening: Opening, sample: Optional[str],
-                  generated_at: float,
+                  generated_at: float, panel: AlertPanel,
                   entry_key: Optional[int] = None) -> PathogenReport:
     """The report of ``opening`` (may raise)."""
     row = _report_row(main_dir, sample, opening.reads_taxids)
@@ -527,7 +545,7 @@ def _build_report(config: Mapping[str, Any], main_dir: str,
     return PathogenReport(
         taxid=None if entry_key is not None else opening.taxid,
         entry_key=entry_key, **_record(opening, row), **_measured_fields(row),
-        tone=_tone(opening, row.get("reads"), total),
+        tone=_tone(opening, panel, row.get("reads"), total),
         samples=samples, samples_total_reads=total,
         detected_in_text=detected_in, across_samples_text=across,
         validation=_validation_badges(card, rows, opening.ncbi_taxid,
@@ -632,7 +650,7 @@ def gather_pathogen_report(*, config: Optional[Mapping[str, Any]],
         if opening is None:
             return None
         return _build_report(config, main_dir, opening, sample,
-                             generated_at, entry_key)
+                             generated_at, panel, entry_key)
     except Exception as exc:
         logger.exception("Pathogen report for %s %s failed",
                          "entry" if entry_key else "taxid", taxid)

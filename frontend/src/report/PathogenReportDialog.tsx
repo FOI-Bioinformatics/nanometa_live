@@ -1,6 +1,6 @@
 import { Button, Modal } from '@mantine/core'
 import { IconExclamationCircle, IconFileText, IconPrinter } from '@tabler/icons-react'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 
 import { ApiError, type PathogenReportResponse } from '../api/client'
 import { isGone, usePathogenReport } from '../api/queries'
@@ -34,16 +34,23 @@ export interface PathogenReportDialogProps {
  * DASH-31 and DASH-32).
  */
 export function PathogenReportDialog({ opening, sample, onClose }: PathogenReportDialogProps) {
+  // The opening shown: the current one, or after a close the last one until
+  // the close animation has ended, so the dialog does not empty as it fades.
+  const [shown, setShown] = useState<Opening | null>(opening)
+  if (opening !== null && (shown === null || shown.kind !== opening.kind || shown.key !== opening.key)) {
+    setShown(opening)
+  }
   return (
     <Modal
       opened={opening !== null}
       onClose={onClose}
+      onExitTransitionEnd={() => setShown(null)}
       size="lg"
       withCloseButton={false}
       title={<span className="nm-report-title"><IconFileText size={20} aria-hidden="true" />{WORDS.title}</span>}
       classNames={{ root: 'nm-report-root', inner: 'nm-report-inner', overlay: 'nm-report-overlay', content: 'nm-report-print' }}
     >
-      {opening !== null ? <ReportBody opening={opening} sample={sample} /> : null}
+      {shown !== null ? <ReportBody opening={shown} sample={sample} /> : null}
       <div className="nm-report-actions">
         <Button variant="default" leftSection={<IconPrinter size={16} aria-hidden="true" />} onClick={() => window.print()}>
           {WORDS.printReport}

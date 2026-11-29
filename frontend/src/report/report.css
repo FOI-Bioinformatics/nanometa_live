@@ -190,13 +190,18 @@
   margin-top: 16px;
 }
 
-/* Print Report prints the dialog alone: every part of the page that does
-   not hold the dialog is left out, the rest is hidden but for the dialog's
-   content, which is laid out as a page of its own (no overlay, no scroll
-   area, no height limit) without its controls. */
+/* Print Report prints the dialog alone: while the dialog is in the
+   document, every part of the page that does not hold it is left out, the
+   rest is hidden but for the dialog's content, which is laid out as a page
+   of its own (no overlay, no scroll area, no height limit) without its
+   controls. With no report open these rules match nothing, so every page
+   (the catalogue with its example-data notice included) prints as it
+   would without them. The guard sits in :where() so that the hiding rule
+   keeps the specificity of `body *` and the content's visible rule
+   outranks it. */
 @media print {
-  body > *:not(:has(.nm-report-print)) { display: none !important; }
-  body * { visibility: hidden; }
+  body:where(:has(.nm-report-print)) > *:not(:has(.nm-report-print)) { display: none !important; }
+  body:where(:has(.nm-report-print)) * { visibility: hidden; }
   .nm-report-print, .nm-report-print * { visibility: visible; }
   .nm-report-overlay { display: none !important; }
   .nm-report-inner { position: static !important; padding: 0 !important; }

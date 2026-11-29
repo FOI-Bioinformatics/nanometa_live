@@ -976,3 +976,75 @@ def test_the_api_names_the_tones_the_view_decides():
     from nanometa_live.api.models.dashboard import ReportTone
     from nanometa_live.viewmodels.pathogen_report import REPORT_TONES
     assert get_args(ReportTone) == REPORT_TONES
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 1 (Task 10): alarm is a hit that puts the verdict in ACTION
+# REQUIRED, read from the verdict's hits, not from the capped card list
+# --------------------------------------------------------------------------- #
+
+def test_an_entry_past_the_card_cap_reads_alarm_from_the_organisms_page(
+        tree, monkeypatch):
+    """With the panel capped at one card, B. anthracis (high, 640 reads,
+    threshold 10) has no card but is one of the hits that put the verdict
+    in ACTION REQUIRED."""
+    monkeypatch.setattr(dashboard_helpers, "ALERT_PANEL_CARD_CAP", 1)
+    panel = _panel(tree)
+    assert len(panel.cards) == 1 and panel.overflow_count > 0
+    assert all(c.taxid != 1392 for c in panel.cards)
+    report = _row_report(tree, 4005020, panel=panel)
+    assert (report.state, report.name, report.tone) == (
+        "pathogen", "Bacillus anthracis", "alarm")
+
+
+def test_a_card_without_an_attribution_key_opens_alarm_from_itself(tree):
+    """A card whose attribution_taxid is None (a key an earlier card used,
+    or no sample resolved) keeps its card: alarm, and the card's own
+    validation."""
+    from dataclasses import replace
+
+    from nanometa_live.viewmodels.alerts import validation_badge_text
+    panel = _panel(tree)
+    card = next(c for c in panel.cards if c.taxid == 1392)
+    keyless = replace(card, attribution_taxid=None)
+    panel = replace(panel, cards=tuple(keyless if c is card else c
+                                       for c in panel.cards))
+    report = _report(tree, 1392, panel=panel)
+    assert (report.state, report.tone) == ("pathogen", "alarm")
+    assert report.validation == (validation_badge_text(card.validation),)
+
+
+def test_a_card_with_no_watchlist_entry_reads_alarm(tree):
+    """The manager no longer holds the entry the card was built for (it was
+    disabled after the tick): the card still names a hit that put the
+    verdict in ACTION REQUIRED."""
+    from nanometa_live.core.watchlist.watchlist_manager import (
+        get_watchlist_manager)
+    panel = _panel(tree)
+    assert any(c.taxid == 263 for c in panel.cards)
+    manager = get_watchlist_manager()
+    for key in [k for k, e in manager._entries.items() if e.taxid == 263]:
+        del manager._entries[key]
+    report = _report(tree, 263, panel=panel)
+    assert report.tone == "alarm"
+
+
+@pytest.fixture
+def monitoring_tree(monkeypatch, request):
+    """Testus graftus (moderate, 30 reads) with its threshold at 10: a hit
+    above threshold at a tier that gives MONITORING, not ACTION REQUIRED."""
+    entries = [dict(e, alert_threshold=10) if e["taxid"] == 900002 else e
+               for e in ENTRIES]
+    monkeypatch.setitem(globals(), "ENTRIES", entries)
+    return request.getfixturevalue("tree")
+
+
+def test_a_monitoring_tier_hit_above_its_threshold_reads_warning(
+        monitoring_tree):
+    tree = monitoring_tree
+    panel = _panel(tree)
+    card = next(c for c in panel.cards if c.taxid == 900002)
+    assert card.tier == "watched"
+    for report in (_report(tree, 900002, panel=panel),
+                   _row_report(tree, 4007000, panel=panel)):
+        assert (report.state, report.tone) == ("pathogen", "warning")

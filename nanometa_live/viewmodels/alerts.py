@@ -14,8 +14,8 @@ first is only partly initialised.
 import logging
 from dataclasses import dataclass, replace
 from typing import (
-    TYPE_CHECKING, Any, Dict, List, Literal, Mapping, Optional, Sequence,
-    Set, Tuple,
+    TYPE_CHECKING, Any, Dict, FrozenSet, List, Literal, Mapping, Optional,
+    Sequence, Set, Tuple,
 )
 
 from nanometa_live.app.utils import organisms_memo
@@ -37,6 +37,11 @@ class AlertSample:
     reads: int
     abundance: float
     is_negative_control: bool
+
+
+#: A watchlist entry's identity: (NCBI taxid, db_taxid), the pair the
+#: manager stores entries under and its alert dedup keys on.
+EntryIdentity = Tuple[Optional[int], Optional[int]]
 
 
 @dataclass(frozen=True)
@@ -63,6 +68,8 @@ class AlertCard:
     attribution_taxid: Optional[int]
     validation: Optional[Dict[str, Any]]
     ambiguous_with: Tuple[str, ...]
+    #: The watchlist entry the hit is of, as ``entry_identity`` keys it.
+    identity: EntryIdentity = (None, None)
 
 
 @dataclass(frozen=True)
@@ -73,6 +80,13 @@ class AlertPanel:
     arrived in. The counts cover every hit, and ``overflow_count`` with
     ``overflow_names`` (the first three hidden names) states what the cap
     hid. ``error`` is set when the panel could not be built in full.
+
+    ``action_required`` holds the entry identities of every hit that puts
+    the verdict in ACTION REQUIRED (``_classify_dangerous``'s critical and
+    high hits, the split ``select_verdict`` makes), ``above_threshold`` those
+    of every hit; both cover the hits the cap hides. The Pathogen Report's
+    tone reads them (``viewmodels/pathogen_report.py``); the API's panel
+    does not carry them.
     """
     cards: Tuple[AlertCard, ...]
     critical_count: int
@@ -81,6 +95,8 @@ class AlertPanel:
     overflow_count: int
     overflow_names: Tuple[str, ...]
     error: Optional[str] = None
+    action_required: FrozenSet[EntryIdentity] = frozenset()
+    above_threshold: FrozenSet[EntryIdentity] = frozenset()
 
     @property
     def total(self) -> int:
@@ -162,6 +178,22 @@ def validation_badge_text(validation: Optional[Mapping[str, Any]], *,
         lines.append(f"Method: {method}")
     return ValidationBadgeText(label=label,
                                detail=" . ".join(s for s in lines if s))
+
+
+def entry_identity(taxid: Any, db_taxid: Any) -> EntryIdentity:
+    """The identity of the entry with this NCBI taxid and database taxid
+    (either None when it is not a number), as a hit dict or an entry
+    carries them."""
+    def number(value: Any) -> Optional[int]:
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+    return number(taxid), number(db_taxid)
+
+
+def _hit_identity(detection: Mapping[str, Any]) -> EntryIdentity:
+    return entry_identity(detection.get("taxid"), detection.get("db_taxid"))
 
 
 EMPTY_ALERT_PANEL = AlertPanel(
@@ -270,6 +302,7 @@ def _card(detection: Mapping[str, Any], rows: List[Dict[str, Any]],
         validation=validation,
         ambiguous_with=tuple(
             str(a) for a in (detection.get("ambiguous_with") or ()) if a),
+        identity=_hit_identity(detection),
     )
 
 
@@ -287,10 +320,12 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
     """
     from nanometa_live.app.tabs.dashboard_helpers import (
         ALERT_PANEL_CARD_CAP,
+        _classify_dangerous,
         _load_validation_lookup,
     )
     if not dangerous:
         return EMPTY_ALERT_PANEL
+    critical, high_risk = _classify_dangerous(list(dangerous))
     taxid_to_samples = taxid_to_samples or {}
     counts = {"critical": 0, "high": 0, "watched": 0}
     for detection in dangerous:
@@ -324,6 +359,9 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
         overflow_count=len(hidden),
         overflow_names=tuple(d.get("name") or "?"
                              for d in hidden[:OVERFLOW_NAMES_SHOWN]),
+        action_required=frozenset(_hit_identity(d)
+                                  for d in critical + high_risk),
+        above_threshold=frozenset(_hit_identity(d) for d in dangerous),
     )
 
 

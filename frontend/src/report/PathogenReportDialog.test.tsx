@@ -1,4 +1,6 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { MantineProvider } from '@mantine/core'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -6,9 +8,13 @@ import { AlertCard } from '../dashboard/AlertCard'
 import { OrganismCard } from '../organisms/OrganismCard'
 import { axeViolations } from '../test/axe'
 import { fixture } from '../test/fixtures'
-import { renderWithData, type Answers } from '../test/render'
+import { renderWithData, stubFetch, type Answers } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import reportCss from './report.css?raw'
+import { ConnectionProvider } from '../api/connection'
+import { keys } from '../api/keys'
+import { theme } from '../theme/theme'
+import { PathogenReportDialog } from './PathogenReportDialog'
 import { ReportHost } from './ReportHost'
 
 const base: Answers = {
@@ -28,7 +34,8 @@ function recording(bodies: Record<string, unknown>, calls: string[]): Answers {
 }
 
 const orgs = fixture('organisms', 'watched_detected_and_not').view
-const alertCard = { ...fixture('alerts', 'one_critical').panel.cards[0], taxid: 1392, name: 'Bacillus anthracis' }
+// The grafted B. anthracis card: NCBI taxid 1392, report taxid 4005020, which is what it opens by.
+const alertCard = { ...fixture('alerts', 'one_critical').panel.cards[0], taxid: 1392, attribution_taxid: 4005020, name: 'Bacillus anthracis' }
 const watchedCard = { ...orgs.watched[1], entry_key: 1392 }
 const unwatchedRow = { ...orgs.rows[0], taxid: 1234567 }
 
@@ -60,7 +67,7 @@ describe('PathogenReportDialog', () => {
     const calls: string[] = []
     await renderWithData(cards(), {
       answers: recording({
-        '/alerts/1392/report': fixture('pathogen_report', 'grafted_from_alert'),
+        '/alerts/4005020/report': fixture('pathogen_report', 'grafted_from_alert'),
         '/watched/1392/report': fixture('pathogen_report', 'grafted_from_watched'),
         '/organisms/1234567/report': fixture('pathogen_report', 'not_watched'),
       }, calls),
@@ -86,18 +93,58 @@ describe('PathogenReportDialog', () => {
     const fromRow = await loadedDialog('Not on watchlist')
     expect(within(fromRow).getByText('1234567')).toBeInTheDocument()
 
-    expect(calls).toEqual(['/alerts/1392/report', '/watched/1392/report', '/organisms/1234567/report'])
+    expect(calls).toEqual(['/alerts/4005020/report', '/watched/1392/report', '/organisms/1234567/report'])
+  })
+
+  it('opens each E. coli fork from its alert card and its watched card with the same report', async () => {
+    // The three forks share the NCBI taxid 562; each alert card is told apart by its report taxid.
+    const forks = [
+      { name: 'Escherichia coli', node: 4000549, key: 562, alert: 'fork_e_coli_from_alert', watched: 'fork_e_coli' },
+      { name: 'Escherichia coli_F', node: 4000553, key: 4000553, alert: 'fork_e_coli_f_from_alert', watched: 'fork_e_coli_f' },
+    ] as const
+    const calls: string[] = []
+    const bodies: Record<string, unknown> = {}
+    for (const f of forks) {
+      bodies[`/alerts/${f.node}/report`] = fixture('pathogen_report', f.alert)
+      bodies[`/watched/${f.key}/report`] = fixture('pathogen_report', f.watched)
+    }
+    await renderWithData(
+      <ReportHost>
+        {forks.map((f) => (
+          <div key={f.name}>
+            <ul data-testid={`alert-${f.key}`}>
+              <AlertCard card={{ ...alertCard, name: f.name, taxid: 562, attribution_taxid: f.node }} />
+            </ul>
+            <ul data-testid={`watched-${f.key}`}>
+              <OrganismCard row={{ ...watchedCard, name: f.name, entry_key: f.key }} view={orgs} />
+            </ul>
+          </div>
+        ))}
+      </ReportHost>, { answers: recording(bodies, calls) })
+    const user = userEvent.setup()
+    for (const f of forks) {
+      const texts: (string | null)[] = []
+      for (const id of [`alert-${f.key}`, `watched-${f.key}`]) {
+        await user.click(within(screen.getByTestId(id)).getByRole('button'))
+        texts.push((await loadedDialog('HIGH RISK THREAT LEVEL')).textContent)
+        await user.keyboard('{Escape}')
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      }
+      expect(texts[0], f.name).toContain(f.name)
+      expect(texts[1], f.name).toBe(texts[0])
+    }
+    expect(calls).toEqual(['/alerts/4000549/report', '/watched/562/report', '/alerts/4000553/report', '/watched/4000553/report'])
   })
 
   it("words each card's report control as the current interface does, and shows none without a number to open", async () => {
     const mixed = fixture('alerts', 'mixed_tiers').panel.cards
-    const byTier = (tier: string) => ({ ...(mixed.find((c) => c.tier === tier) as typeof alertCard), taxid: 1 })
+    const byTier = (tier: string) => ({ ...(mixed.find((c) => c.tier === tier) as typeof alertCard), taxid: 1, attribution_taxid: null })
     await renderWithData(
       <ReportHost>
         <ul data-testid="critical"><AlertCard card={byTier('critical')} /></ul>
         <ul data-testid="high"><AlertCard card={byTier('high')} /></ul>
         <ul data-testid="watched"><AlertCard card={byTier('watched')} /></ul>
-        <ul data-testid="no-taxid"><AlertCard card={{ ...alertCard, taxid: null }} /></ul>
+        <ul data-testid="no-taxid"><AlertCard card={{ ...alertCard, taxid: null, attribution_taxid: null }} /></ul>
         <ul data-testid="no-key"><OrganismCard row={{ ...watchedCard, entry_key: null }} view={orgs} /></ul>
       </ReportHost>, { answers: base })
     const control = (id: string) => within(screen.getByTestId(id)).queryAllByRole('button').map((b) => b.textContent)
@@ -256,7 +303,7 @@ describe('PathogenReportDialog', () => {
 
   it('traps focus, closes on Escape and returns focus to the control that opened it', async () => {
     const view = await renderWithData(cards(), {
-      answers: { ...base, '/alerts/1392/report': () => Response.json(fixture('pathogen_report', 'grafted_from_alert')) },
+      answers: { ...base, '/alerts/4005020/report': () => Response.json(fixture('pathogen_report', 'grafted_from_alert')) },
     })
     const user = userEvent.setup()
     const opener = within(screen.getByTestId('alert')).getByRole('button', { name: 'View Report' })
@@ -276,6 +323,63 @@ describe('PathogenReportDialog', () => {
     await waitFor(() => expect(document.activeElement).toBe(opener))
   })
 
+  it('the print rules apply only while a report is open, so the catalogue prints its example-data notice', () => {
+    const block = /@media print\s*{([\s\S]*)}\s*$/.exec(reportCss.replace(/\/\*[\s\S]*?\*\//g, '').trim())?.[1] ?? ''
+    const rules = [...block.matchAll(/([^{}]+){([^{}]*)}/g)]
+    const selectors = (pattern: RegExp) => rules.filter((m) => pattern.test(m[2]))
+      .flatMap((m) => m[1].split(',').map((sel) => sel.trim()))
+    const none = selectors(/display:\s*none/)
+    const invisible = selectors(/visibility:\s*hidden/)
+    const visible = selectors(/visibility:\s*visible/)
+    expect(none.length * invisible.length * visible.length).toBeGreaterThan(0)
+    // Left out by display:none on the element or an ancestor; else hidden by
+    // a visibility:hidden rule that no visibility:visible rule overrides
+    // (the specificity of the two is pinned in "Print prints the dialog only").
+    const hidden = (el: Element) => {
+      for (let node: Element | null = el; node !== null; node = node.parentElement) {
+        const n = node
+        if (none.some((sel) => n.matches(sel))) return true
+      }
+      return invisible.some((sel) => el.matches(sel)) && !visible.some((sel) => el.matches(sel))
+    }
+    // The catalogue, printed with no report open: its notice stays.
+    document.body.innerHTML = '<div id="root"><div class="nm-shell"><main class="nm-main"><div class="nm-catalogue">'
+      + '<div class="nm-cat-notice-print" data-catalogue-notice="print">Examples only.</div></div></main></div></div>'
+    const notice = document.querySelector('[data-catalogue-notice="print"]') as Element
+    expect(hidden(notice)).toBe(false)
+    // With a report open, the page is left out and the dialog's content printed.
+    document.body.insertAdjacentHTML('beforeend',
+      '<div data-portal="true"><div class="nm-report-root"><div class="nm-report-print"><p id="content">Report</p>'
+      + '<div class="nm-report-actions"><button>Print Report</button></div></div></div></div>')
+    expect(hidden(notice)).toBe(true)
+    expect(hidden(document.getElementById('content') as Element)).toBe(false)
+    expect(hidden(document.querySelector('.nm-report-actions button') as Element)).toBe(true)
+    document.body.innerHTML = ''
+  })
+
+  it('keeps the report on screen while the dialog closes, and drops it after', async () => {
+    // Transitions on (no test environment), so the close animation runs.
+    stubFetch(base)
+    const client = new QueryClient()
+    const body = fixture('pathogen_report', 'alert_one_sample')
+    client.setQueryData(keys.report('alert', 263, undefined), body)
+    const at = (opening: { kind: 'alert'; key: number } | null) => (
+      <MantineProvider theme={theme}>
+        <QueryClientProvider client={client}>
+          <ConnectionProvider>
+            <PathogenReportDialog opening={opening} sample={undefined} onClose={() => {}} />
+          </ConnectionProvider>
+        </QueryClientProvider>
+      </MantineProvider>
+    )
+    const view = render(at({ kind: 'alert', key: 263 }))
+    await screen.findByText('CRITICAL THREAT LEVEL')
+    view.rerender(at(null))
+    expect(screen.getByText('CRITICAL THREAT LEVEL')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('CRITICAL THREAT LEVEL')).toBeNull(), { timeout: 2000 })
+    view.unmount()
+  })
+
   it('Print prints the dialog only', async () => {
     const print = vi.fn()
     vi.stubGlobal('print', print)
@@ -291,8 +395,11 @@ describe('PathogenReportDialog', () => {
     expect(dialog).toHaveClass('nm-report-print')
     const css = reportCss.replace(/\/\*[\s\S]*?\*\//g, '')
     const block = /@media print\s*{([\s\S]*)}\s*$/.exec(css.trim())?.[1] ?? ''
-    expect(block).toMatch(/body\s*>\s*\*:not\(:has\(\.nm-report-print\)\)\s*{\s*display:\s*none\s*!important;?\s*}/)
-    expect(block).toMatch(/body\s+\*\s*{\s*visibility:\s*hidden;?\s*}/)
+    // Each rule that leaves the page out applies only while the dialog is in
+    // the document; the guard sits in :where() so that the hiding rule keeps
+    // body *'s specificity and .nm-report-print * still outranks it.
+    expect(block).toMatch(/body:where\(:has\(\.nm-report-print\)\)\s*>\s*\*:not\(:has\(\.nm-report-print\)\)\s*{\s*display:\s*none\s*!important;?\s*}/)
+    expect(block).toMatch(/body:where\(:has\(\.nm-report-print\)\)\s+\*\s*{\s*visibility:\s*hidden;?\s*}/)
     expect(block).toMatch(/\.nm-report-print,\s*\.nm-report-print\s+\*\s*{\s*visibility:\s*visible;?\s*}/)
     expect(block).toMatch(/\.nm-report-actions\s*{\s*display:\s*none\s*!important;?\s*}/)
     expect(within(dialog).getByRole('button', { name: 'Print Report' }).closest('.nm-report-actions')).not.toBeNull()

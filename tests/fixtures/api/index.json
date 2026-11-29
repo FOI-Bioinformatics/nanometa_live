@@ -58,6 +58,8 @@
     "fork_e_coli",
     "fork_e_coli_e",
     "fork_e_coli_f",
+    "fork_e_coli_f_from_alert",
+    "fork_e_coli_from_alert",
     "grafted_from_alert",
     "grafted_from_row",
     "grafted_from_watched",

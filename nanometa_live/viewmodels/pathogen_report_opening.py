@@ -23,7 +23,7 @@ The alert path's gate reads only the hub's cards and the watchlist manager,
 no loader. The other two read the sample's Organisms view, which comes from
 the loaders' caches.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, List, Literal, Optional, Tuple
 
 from nanometa_live.core.taxonomy import taxid_mapping
@@ -163,8 +163,14 @@ def with_counted_row(opening: Opening, panel: AlertPanel,
         return opening
     card = _watched_card(view, opening.ncbi_taxid, opening.entry)
     counted = card.counted_taxid if card is not None else None
-    return _counted_opening(opening.taxid, panel,
-                            (opening.ncbi_taxid, opening.entry), counted)
+    counted_opening = _counted_opening(
+        opening.taxid, panel, (opening.ncbi_taxid, opening.entry), counted)
+    # An alert card the entry's own lookup does not find (its attribution
+    # key is None) stays the opening's card; its samples are not the
+    # report's (card_samples stays False).
+    if counted_opening.card is None and opening.card is not None:
+        return replace(counted_opening, card=opening.card)
+    return counted_opening
 
 
 def open_from_alert(taxid: int, panel: AlertPanel) -> Optional[Opening]:
@@ -181,10 +187,14 @@ def open_from_alert(taxid: int, panel: AlertPanel) -> Optional[Opening]:
         if found is None:
             return Opening(taxid, None, card.taxid or taxid, card,
                            (card.attribution_taxid or taxid,), True)
+        key, entry = found
         if card.attribution_taxid:
-            key, entry = found
             return Opening(taxid, entry, _entry_ncbi(key, entry) or taxid,
                            card, (card.attribution_taxid,), True)
+        # A card with no attribution key: the opening keeps it, and the
+        # reads are taken from the entry's counted row.
+        return Opening(taxid, entry, _entry_ncbi(key, entry) or taxid, card,
+                       None, False)
     else:
         found = (_entry_by_ncbi(entries, taxid)
                  or _entry_by_db(entries, taxid))

@@ -1416,8 +1416,11 @@ class _Opener:
                                 main_dir=self.main_dir)
         return next(w.entry_key for w in view.watched if w.name == name)
 
-    def card_taxid(self, name: str) -> int:
-        return next(c.taxid for c in self.panel.cards if c.name == name)
+    def card_opening(self, name: str) -> int:
+        """The number the React alert card opens its report by: the card's
+        report taxid, else its taxid (fork entries share the taxid)."""
+        card = next(c for c in self.panel.cards if c.name == name)
+        return card.attribution_taxid or card.taxid
 
     def body(self, key: int, opened_from: str,
              sample: Optional[str] = None) -> Dict[str, Any]:
@@ -1439,7 +1442,7 @@ def _ncbi_reports(root: Path) -> Dict[str, dict]:
     backdate(results)
     with _database(_REPORT_ENTRIES, "ncbi"):
         o = _Opener(results)
-        tularensis = o.card_taxid("Francisella tularensis")
+        tularensis = o.card_opening("Francisella tularensis")
         return {
             "alert_with_negative_control": o.body(tularensis, "alert"),
             "alert_one_sample": o.body(tularensis, "alert", "barcode02"),
@@ -1457,8 +1460,8 @@ def _gtdb_reports(root: Path) -> Dict[str, dict]:
     with _database(_GRAFTED_ENTRIES, "gtdb"):
         o = _Opener(results)
         out = {
-            "grafted_from_alert": o.body(o.card_taxid("Bacillus anthracis"),
-                                         "alert"),
+            "grafted_from_alert": o.body(
+                o.card_opening("Bacillus anthracis"), "alert"),
             "grafted_from_watched": o.body(
                 o.entry_key("Bacillus anthracis"), "watched"),
             "grafted_from_row": o.body(4005020, "organism"),
@@ -1472,6 +1475,12 @@ def _gtdb_reports(root: Path) -> Dict[str, dict]:
                             ("Escherichia coli_E", "fork_e_coli_e"),
                             ("Escherichia coli_F", "fork_e_coli_f")):
             out[label] = o.body(o.entry_key(name), "watched")
+        # The same entries from their alert cards (E. coli_E has no reads
+        # and no card).
+        for name, label in (("Escherichia coli", "fork_e_coli_from_alert"),
+                            ("Escherichia coli_F",
+                             "fork_e_coli_f_from_alert")):
+            out[label] = o.body(o.card_opening(name), "alert")
     return out
 
 
