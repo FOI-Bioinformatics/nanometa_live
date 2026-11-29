@@ -9,6 +9,32 @@
     "validated",
     "validation_pending"
   ],
+  "dashboard": [
+    "all_samples",
+    "error",
+    "no_output",
+    "no_results",
+    "not_measured",
+    "one_sample",
+    "quality_fair",
+    "quality_no_reads",
+    "quality_poor",
+    "response_failed",
+    "waiting_for_first_batch"
+  ],
+  "dashboard_samples": [
+    "error",
+    "every_status",
+    "ninety_six",
+    "no_results"
+  ],
+  "notices": [
+    "computation_failed",
+    "none_computed",
+    "pathogens_capped",
+    "run_complete",
+    "running_with_backlog"
+  ],
   "organisms": [
     "all_samples",
     "error",
@@ -21,6 +47,21 @@
     "shallow_with_caveat",
     "subspecies",
     "watched_detected_and_not"
+  ],
+  "pathogen_report": [
+    "alert_one_sample",
+    "alert_with_negative_control",
+    "below_threshold_watched",
+    "colliding_row_not_watched",
+    "error",
+    "fork_e_coli",
+    "fork_e_coli_e",
+    "fork_e_coli_f",
+    "grafted_from_alert",
+    "grafted_from_row",
+    "grafted_from_watched",
+    "not_watched",
+    "watched_not_detected"
   ],
   "readiness": [
     "check_error",

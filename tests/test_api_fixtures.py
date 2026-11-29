@@ -26,15 +26,24 @@ from dump_api_fixtures import (  # noqa: E402
     EPOCH, GROUPS, RESULTS_DIR, build_fixtures, expected_files)
 
 from nanometa_live.api.models import (  # noqa: E402
-    AlertsResponse, OrganismsResponse, OrganismsState, ReadinessResponse,
-    RunStatusResponse, SamplesResponse, VerdictResponse)
+    AlertsResponse, DashboardResponse, DashboardState, NoticeLevel,
+    NoticesResponse, OrganismsResponse, OrganismsState,
+    PathogenReportResponse, QualityLevel, ReadinessResponse, ReportState,
+    RunStatusResponse, SampleGrade, SampleStatus, SampleTableResponse,
+    SamplesResponse, VerdictResponse)
+from nanometa_live.viewmodels.pathogen_report_opening import (  # noqa: E402
+    OPENED_FROM)
 from nanometa_live.viewmodels.alerts import Tier  # noqa: E402
 from nanometa_live.viewmodels.run import RunState  # noqa: E402
 from nanometa_live.viewmodels.verdict import Tone, VerdictState  # noqa: E402
 
 MODELS = {"verdict": VerdictResponse, "alerts": AlertsResponse,
           "run_status": RunStatusResponse, "samples": SamplesResponse,
-          "readiness": ReadinessResponse, "organisms": OrganismsResponse}
+          "readiness": ReadinessResponse, "organisms": OrganismsResponse,
+          "dashboard": DashboardResponse,
+          "dashboard_samples": SampleTableResponse,
+          "notices": NoticesResponse,
+          "pathogen_report": PathogenReportResponse}
 
 VERDICT_NAMES = {
     "standby", "screening", "all_clear", "all_clear_stopped_run",
@@ -120,7 +129,8 @@ def test_index_lists_exactly_the_files():
 #: Response groups whose body carries ``results_dir``. Every group carries
 #: ``epoch``; the run status, samples and readiness bodies have no
 #: ``results_dir`` field.
-_WITH_RESULTS_DIR = {"verdict", "alerts", "organisms"}
+_WITH_RESULTS_DIR = {"verdict", "alerts", "organisms", "dashboard",
+                     "dashboard_samples", "notices", "pathogen_report"}
 
 #: Case files of the shared rules: not responses, so no epoch.
 _RULE_GROUP = "rules"
@@ -505,3 +515,105 @@ def test_age_cases_cover_both_sides_of_every_boundary():
     assert by_age[59.9]["label"] == "59s" and by_age[60]["label"] == "1m"
     assert by_age[3600]["label"] == "1h+"
     assert all(set(c) == {"age_s", "label", "band"} for c in cases)
+
+
+# --------------------------------------------------------------------------- #
+# The Dashboard, the sample table, the general alerts, the pathogen report
+# --------------------------------------------------------------------------- #
+
+def test_every_dashboard_state_and_quality_level_has_a_fixture():
+    views = [b["view"] for b in _on_disk("dashboard").values()]
+    assert {v["state"] for v in views} == set(get_args(DashboardState))
+    assert {v["quality"]["level"] for v in views} == set(
+        get_args(QualityLevel))
+    from nanometa_live.viewmodels.dashboard import WAITING_SENTENCE
+    waiting = _on_disk("dashboard")["dashboard.waiting_for_first_batch"]
+    assert waiting["view"]["waiting"] == WAITING_SENTENCE
+    for v in views:
+        if v["state"] != "ok":
+            assert v["sequences_analysed"] is None, v
+            assert v["organisms_found"] is None, v
+
+
+def test_every_sample_status_and_grade_has_a_row():
+    bodies = _on_disk("dashboard_samples")
+    rows = bodies["dashboard_samples.every_status"]["rows"]
+    assert {r["status"] for r in rows} == set(get_args(SampleStatus))
+    assert {r["grade"] for r in rows} == set(get_args(SampleGrade))
+    assert [r["sample"] for r in rows if r["negative_control"]] == [
+        "barcode16"]
+    assert [r["sample"] for r in rows if not r["has_output"]] == [
+        "barcode07"]
+    many = bodies["dashboard_samples.ninety_six"]["rows"]
+    assert len(many) == 96 and sum(r["negative_control"] for r in many) == 1
+    assert bodies["dashboard_samples.error"]["error"]
+    assert bodies["dashboard_samples.error"]["rows"] == []
+    for r in rows:  # a number beside its text; None where not measured
+        assert (r["bases"] is None) == (r["bases_text"] == "--"), r
+        assert (r["reads"] is None) == (r["status"] in ("processing",
+                                                        "error")), r
+
+
+def test_every_notice_level_and_the_estimate_correction():
+    bodies = _on_disk("notices")
+    levels = {n["level"] for b in bodies.values() for g in b["groups"]
+              for n in g["notices"]}
+    assert levels == set(get_args(NoticeLevel))
+    complete = bodies["notices.run_complete"]
+    assert [g["heading"] for g in complete["groups"]][:2] == [
+        "Pathogen Alerts", "Quality Alerts"]
+    assert complete["count"] == sum(len(g["notices"])
+                                    for g in complete["groups"])
+    quality = [n["message"] for g in complete["groups"]
+               if g["kind"] == "quality" for n in g["notices"]]
+    assert quality and all("estimated" in m for m in quality)
+    # The pathogen group lists the alert panel's cap and states the rest.
+    from nanometa_live.app.tabs.dashboard_helpers import ALERT_PANEL_CARD_CAP
+    capped = next(g for g in bodies["notices.pathogens_capped"]["groups"]
+                  if g["kind"] == "pathogen")
+    assert (len(capped["notices"]), capped["hidden_count"]) == (
+        ALERT_PANEL_CARD_CAP, 4)
+    assert capped["hidden_text"].startswith(
+        "...and 4 more watched organisms above threshold (")
+    assert bodies["notices.pathogens_capped"]["count"] >= 34
+    for name, body in bodies.items():
+        if name != "notices.pathogens_capped":
+            assert all(g["hidden_count"] == 0 and g["hidden_text"] is None
+                       for g in body["groups"]), name
+    none = bodies["notices.none_computed"]
+    assert (none["groups"], none["count"], none["computed_at"]) == (
+        [], 0, None)
+    failed = bodies["notices.computation_failed"]["groups"]
+    assert [(g["kind"], len(g["notices"])) for g in failed] == [
+        ("pipeline", 1)]
+
+
+def test_every_report_state_and_opening_has_a_fixture():
+    bodies = _on_disk("pathogen_report")
+    reports = {n.split(".", 1)[1]: b for n, b in bodies.items()}
+    assert {b["report"]["state"] for b in reports.values()} == set(
+        get_args(ReportState))
+    assert {b["opened_from"] for b in reports.values()} == set(OPENED_FROM)
+    # A grafted organism on a GTDB database, opened three ways, is one
+    # report: the entry's, with the grafted row's reads.
+    grafted = [reports[f"grafted_from_{w}"]["report"]
+               for w in ("alert", "watched", "row")]
+    assert {(r["name"], r["reads"], r["state"]) for r in grafted} == {
+        ("Bacillus anthracis", 600, "pathogen")}
+    colliding = reports["colliding_row_not_watched"]["report"]
+    assert (colliding["state"], colliding["name"]) == ("not_watched",
+                                                       "Gtdbus otherus")
+    assert [link["label"] for link in colliding["references"]] == [
+        "Select Agents (FSAP)"]
+    forks = {w: reports[f"fork_{w}"]["report"]
+             for w in ("e_coli", "e_coli_e", "e_coli_f")}
+    assert {w: (r["name"], r["reads"]) for w, r in forks.items()} == {
+        "e_coli": ("Escherichia coli", 100),
+        "e_coli_e": ("Escherichia coli_E", None),
+        "e_coli_f": ("Escherichia coli_F", 11)}
+    control = reports["alert_with_negative_control"]["report"]["samples"]
+    assert [s["name"] for s in control if s["negative_control"]] == [
+        "barcode04"]
+    assert reports["alert_one_sample"]["sample"] == "barcode02"
+    for body in reports.values():
+        assert body["report"]["generated_at_text"], body

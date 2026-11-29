@@ -1,0 +1,57 @@
+{
+  "epoch": 7,
+  "opened_from": "watched",
+  "report": {
+    "abundance": 0.99,
+    "abundance_text": "1.0%",
+    "across_samples_text": "11 reads in 1 sample",
+    "action": "Follow laboratory biosafety protocols",
+    "action_level": "warning",
+    "annotation": "",
+    "bsl": "BSL Unknown",
+    "category": "Custom",
+    "common_name": "No common name",
+    "detected_in_text": "barcode01 (11 reads)",
+    "generated_at": 1790000000.0,
+    "generated_at_text": "2026-09-21 14:13",
+    "gtdb_lineage_text": null,
+    "lineage_text": null,
+    "name": "Escherichia coli_F",
+    "ncbi_taxid": 562,
+    "notes": [
+      "No additional notes available."
+    ],
+    "read_support": "low",
+    "read_support_label": "Low",
+    "reads": 11,
+    "references": [
+      {
+        "label": "NCBI Taxonomy",
+        "url": "https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id=562"
+      },
+      {
+        "label": "Select Agents (FSAP)",
+        "url": "https://www.selectagents.gov/sat/list.htm"
+      }
+    ],
+    "samples": [
+      {
+        "display_name": "barcode01",
+        "name": "barcode01",
+        "negative_control": false,
+        "reads": 11
+      }
+    ],
+    "samples_total_reads": 11,
+    "shown_taxid": 562,
+    "state": "pathogen",
+    "taxid": 4000553,
+    "taxid_validation_label": "Not looked up",
+    "threat_label": "HIGH RISK THREAT LEVEL",
+    "threat_level": "high",
+    "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+    "validation": []
+  },
+  "results_dir": "/results/demo",
+  "sample": "All Samples"
+}

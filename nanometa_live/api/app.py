@@ -12,6 +12,8 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import ValidationError
 
 import nanometa_live
+from nanometa_live.api.dashboard import (
+    add_dashboard_routes, add_report_routes)
 from nanometa_live.api.events import event_stream
 from nanometa_live.api.frontend import add_frontend_routes
 from nanometa_live.api.hub import StateHub
@@ -275,6 +277,8 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
     _add_alert_routes(router, hub)
     add_organism_routes(router, hub, session)
     add_export_routes(router, hub, session)
+    add_dashboard_routes(router, hub, session)
+    add_report_routes(router, hub, session)
 
     @router.get("/events", response_class=EventSourceResponse)
     async def events(request: Request):

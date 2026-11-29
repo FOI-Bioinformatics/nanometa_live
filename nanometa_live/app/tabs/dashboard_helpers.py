@@ -2098,11 +2098,9 @@ def _alert_card_component(card: AlertCard):
 
 def _overflow_row(panel: AlertPanel) -> dbc.Alert:
     """State the hidden count explicitly: caps hide cards, never state."""
-    names = ", ".join(panel.overflow_names)
+    from nanometa_live.viewmodels.alerts import overflow_sentence
     return dbc.Alert(
-        f"...and {panel.overflow_count} more watched organisms "
-        f"above threshold ({names}, ...). The exported report "
-        f"lists every detection.",
+        overflow_sentence(panel.overflow_count, panel.overflow_names),
         color="warning", className="py-2 mb-2",
     )
 

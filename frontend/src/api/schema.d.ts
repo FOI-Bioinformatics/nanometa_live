@@ -27,6 +27,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/alerts/{taxid}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alert Report
+         * @description The Pathogen Report opened from an alert card: ``taxid`` is a
+         *     card's taxid or report taxid of the current panel, or a watched
+         *     entry's. ``sample`` (absent: all samples) is the sample whose reads
+         *     the report states.
+         */
+        get: operations["alert_report_api_v1_alerts__taxid__report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/alerts/{taxid}/samples": {
         parameters: {
             query?: never;
@@ -39,6 +62,51 @@ export interface paths {
          * @description Every sample row of the shown card whose attribution_taxid is taxid.
          */
         get: operations["alert_samples_api_v1_alerts__taxid__samples_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dashboard
+         * @description The Dashboard's tiles for all samples together.
+         *
+         *     A missing results folder, a sample without output and a failed load
+         *     are states of ``view``, not HTTP errors.
+         */
+        get: operations["dashboard_api_v1_dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard/samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dashboard Samples
+         * @description The sample table: one row per sample of the hub's list.
+         *
+         *     Built once per (results folder, loader epoch, sample list).
+         */
+        get: operations["dashboard_samples_api_v1_dashboard_samples_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -140,6 +208,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organisms/{taxid}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Organism Report
+         * @description The Pathogen Report opened from an Organisms row: ``taxid`` is a
+         *     report row's (database) taxid shown in the sample's Organisms view,
+         *     or the taxid a watched card shows.
+         */
+        get: operations["organism_report_api_v1_organisms__taxid__report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/run/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Run Notices
+         * @description The general alerts, computed once per (results folder, epoch).
+         *
+         *     A failed computation is one critical notice that says why.
+         */
+        get: operations["run_notices_api_v1_run_notices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/run/readiness": {
         parameters: {
             query?: never;
@@ -207,6 +319,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/samples/{sample}/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sample Dashboard
+         * @description The Dashboard's tiles for one sample of the current results.
+         */
+        get: operations["sample_dashboard_api_v1_samples__sample__dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/samples/{sample}/organisms": {
         parameters: {
             query?: never;
@@ -256,6 +388,27 @@ export interface paths {
         };
         /** Verdict */
         get: operations["verdict_api_v1_verdict_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watched/{entry_key}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watched Report
+         * @description The Pathogen Report opened from a watched card: ``entry_key`` is
+         *     the card's ``entry_key`` in the sample's Organisms view.
+         */
+        get: operations["watched_report_api_v1_watched__entry_key__report_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -405,6 +558,44 @@ export interface components {
             /** Results Dir */
             results_dir: string;
         };
+        /** DashboardResponse */
+        DashboardResponse: {
+            /** Epoch */
+            epoch: number;
+            /** Results Dir */
+            results_dir: string;
+            view: components["schemas"]["DashboardViewModel"];
+        };
+        /**
+         * DashboardViewModel
+         * @description The Dashboard's tiles of one sample or of all samples together. The
+         *     two counts are null in every state but "ok" (not measured, never zero).
+         *     ``quality``, ``waiting`` (the waiting banner's sentence) and
+         *     ``data_changed_at`` (when this server last saw the results change, not
+         *     the age of the data) describe the results folder.
+         */
+        DashboardViewModel: {
+            /** Data Changed At */
+            data_changed_at: number | null;
+            /** Message */
+            message: string;
+            /** Organisms Found */
+            organisms_found: number | null;
+            quality: components["schemas"]["QualityCardView"];
+            /** Sample */
+            sample: string;
+            /** Sequences Analysed */
+            sequences_analysed: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "no_results" | "no_output" | "not_measured" | "error";
+            /** Title */
+            title: string;
+            /** Waiting */
+            waiting: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -436,6 +627,73 @@ export interface components {
             status: "ok";
             /** Version */
             version: string;
+        };
+        /**
+         * NoticeGroupView
+         * @description ``hidden_count`` notices are left out of the pathogen group (at most
+         *     the alert panel's 30 are listed) and ``hidden_text`` says so.
+         */
+        NoticeGroupView: {
+            /** Heading */
+            heading: string;
+            /** Hidden Count */
+            hidden_count: number;
+            /** Hidden Text */
+            hidden_text: string | null;
+            /** Kind */
+            kind: string;
+            /** Notices */
+            notices: components["schemas"]["NoticeView"][];
+        };
+        /**
+         * NoticeView
+         * @description One general alert. ``kind`` is the engine's category; ``at`` the
+         *     time its list was computed (epoch seconds) and ``at_text`` that time as
+         *     the Dashboard writes it.
+         */
+        NoticeView: {
+            /** At */
+            at: number;
+            /** At Text */
+            at_text: string;
+            /** Icon */
+            icon: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "critical" | "warning" | "info" | "success";
+            /** Message */
+            message: string;
+            /** Resolved */
+            resolved: boolean;
+            /** Subject */
+            subject: string | null;
+        };
+        /**
+         * NoticesResponse
+         * @description The general alerts, grouped and ordered as the Dashboard lists them;
+         *     each notice appears once. ``count`` is the number of notices (the
+         *     count badge), ``level`` the most severe level among them (null with
+         *     none). ``computed_at`` is when the list was computed (null: no list is
+         *     computed for these results, as on the Dashboard); an answer from the
+         *     once-per-epoch memo carries the time of that computation.
+         */
+        NoticesResponse: {
+            /** Computed At */
+            computed_at: number | null;
+            /** Count */
+            count: number;
+            /** Epoch */
+            epoch: number;
+            /** Groups */
+            groups: components["schemas"]["NoticeGroupView"][];
+            /** Level */
+            level: ("critical" | "warning" | "info" | "success") | null;
+            /** Results Dir */
+            results_dir: string;
         };
         /**
          * OrganismFiltersView
@@ -585,6 +843,123 @@ export interface components {
             /** Top Reads */
             top_reads: number;
         };
+        /**
+         * PathogenReportResponse
+         * @description A report and the control that opened it: "alert" (an alert card, by
+         *     its taxid), "organism" (an Organisms row, by its report taxid) or
+         *     "watched" (a watched card, by its entry key). ``sample`` is the sample
+         *     the reads are of ("All Samples": the aggregate).
+         */
+        PathogenReportResponse: {
+            /** Epoch */
+            epoch: number;
+            /**
+             * Opened From
+             * @enum {string}
+             */
+            opened_from: "alert" | "watched" | "organism";
+            report: components["schemas"]["PathogenReportView"];
+            /** Results Dir */
+            results_dir: string;
+            /** Sample */
+            sample: string;
+        };
+        /**
+         * PathogenReportView
+         * @description The Pathogen Report of one organism. ``reads`` and ``abundance`` are
+         *     of the selected sample (null: no row for the organism); ``samples`` the
+         *     attribution over all samples; ``read_support`` a band of the reads, not
+         *     a statistical interval; ``generated_at`` when the report was built.
+         */
+        PathogenReportView: {
+            /** Abundance */
+            abundance: number | null;
+            /** Abundance Text */
+            abundance_text: string;
+            /** Across Samples Text */
+            across_samples_text: string | null;
+            /** Action */
+            action: string | null;
+            /** Action Level */
+            action_level: string;
+            /** Annotation */
+            annotation: string;
+            /** Bsl */
+            bsl: string;
+            /** Category */
+            category: string;
+            /** Common Name */
+            common_name: string;
+            /** Detected In Text */
+            detected_in_text: string | null;
+            /** Generated At */
+            generated_at: number;
+            /** Generated At Text */
+            generated_at_text: string;
+            /** Gtdb Lineage Text */
+            gtdb_lineage_text: string | null;
+            /** Lineage Text */
+            lineage_text: string | null;
+            /** Name */
+            name: string;
+            /** Ncbi Taxid */
+            ncbi_taxid: number;
+            /** Notes */
+            notes: string[];
+            /**
+             * Read Support
+             * @enum {string}
+             */
+            read_support: "high" | "moderate" | "low" | "none";
+            /** Read Support Label */
+            read_support_label: string;
+            /** Reads */
+            reads: number | null;
+            /** References */
+            references: components["schemas"]["ReferenceLinkView"][];
+            /** Samples */
+            samples: components["schemas"]["ReportSampleView"][];
+            /** Samples Total Reads */
+            samples_total_reads: number;
+            /** Shown Taxid */
+            shown_taxid: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pathogen" | "not_watched" | "error";
+            /** Taxid */
+            taxid: number;
+            /** Taxid Validation Label */
+            taxid_validation_label: string | null;
+            /** Threat Label */
+            threat_label: string;
+            /** Threat Level */
+            threat_level: string | null;
+            /** Threat Meaning */
+            threat_meaning: string;
+            /** Validation */
+            validation: components["schemas"]["ReportValidationView"][];
+        };
+        /**
+         * QualityCardView
+         * @description The Sample Quality card: the results folder's mean read quality.
+         *     ``mean_q`` is a number (null: not measured) and ``mean_q_text`` its
+         *     text ("Q17.3", empty without a value); ``label`` the word shown.
+         */
+        QualityCardView: {
+            /** Label */
+            label: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "excellent" | "good" | "fair" | "poor" | "pending" | "no_reads" | "error";
+            /** Mean Q */
+            mean_q: number | null;
+            /** Mean Q Text */
+            mean_q_text: string;
+        };
         /** RankOption */
         RankOption: {
             /** Code */
@@ -672,6 +1047,34 @@ export interface components {
             /** Warnings */
             warnings: number;
         };
+        /** ReferenceLinkView */
+        ReferenceLinkView: {
+            /** Label */
+            label: string;
+            /** Url */
+            url: string;
+        };
+        /** ReportSampleView */
+        ReportSampleView: {
+            /** Display Name */
+            display_name: string;
+            /** Name */
+            name: string;
+            /** Negative Control */
+            negative_control: boolean;
+            /** Reads */
+            reads: number;
+        };
+        /**
+         * ReportValidationView
+         * @description The confirmatory validation badge's label and its detail line.
+         */
+        ReportValidationView: {
+            /** Detail */
+            detail: string;
+            /** Label */
+            label: string;
+        };
         /** RunStateView */
         RunStateView: {
             /**
@@ -738,6 +1141,70 @@ export interface components {
             run: components["schemas"]["RunStateView"];
             status: components["schemas"]["RunStatus"];
             throughput: components["schemas"]["ThroughputViewModel"];
+        };
+        /**
+         * SampleTableResponse
+         * @description The sample table: one row per sample of the hub's sample list, in
+         *     its order. ``error`` is the reason the table could not be built (then
+         *     ``rows`` is empty); a sample whose measures could not be read is its
+         *     own Error row.
+         */
+        SampleTableResponse: {
+            /** Epoch */
+            epoch: number;
+            /** Error */
+            error: string | null;
+            /** Results Dir */
+            results_dir: string;
+            /** Rows */
+            rows: components["schemas"]["SampleTableRowView"][];
+        };
+        /**
+         * SampleTableRowView
+         * @description One row of the sample table. Each number is sent beside the text
+         *     the Dashboard shows for it; null means not measured (or, for the
+         *     ``_text`` columns, a "--" text), never zero. ``grade`` is the table's
+         *     "Sample Quality" column, from the share of unclassified reads.
+         */
+        SampleTableRowView: {
+            /** Bases */
+            bases: number | null;
+            /** Bases Text */
+            bases_text: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Grade
+             * @enum {string}
+             */
+            grade: "pending" | "no_reads" | "good" | "fair" | "poor" | "error";
+            /** Grade Label */
+            grade_label: string;
+            /** Has Output */
+            has_output: boolean;
+            /** Match Rate */
+            match_rate: number | null;
+            /** Match Rate Text */
+            match_rate_text: string;
+            /** N50 */
+            n50: number | null;
+            /** N50 Text */
+            n50_text: string;
+            /** Negative Control */
+            negative_control: boolean;
+            /** Reads */
+            reads: number | null;
+            /** Sample */
+            sample: string;
+            /** Species */
+            species: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "processing" | "no_reads" | "complete" | "needs_review" | "issue" | "error";
+            /** Status Label */
+            status_label: string;
         };
         /** SampleView */
         SampleView: {
@@ -963,6 +1430,46 @@ export interface operations {
             };
         };
     };
+    alert_report_api_v1_alerts__taxid__report_get: {
+        parameters: {
+            query?: {
+                sample?: string | null;
+            };
+            header?: never;
+            path: {
+                taxid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PathogenReportResponse"];
+                };
+            };
+            /** @description No such sample in the current results, or the opening control shows nothing with this number */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     alert_samples_api_v1_alerts__taxid__samples_get: {
         parameters: {
             query?: never;
@@ -997,6 +1504,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dashboard_api_v1_dashboard_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardResponse"];
+                };
+            };
+        };
+    };
+    dashboard_samples_api_v1_dashboard_samples_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleTableResponse"];
                 };
             };
         };
@@ -1103,6 +1650,66 @@ export interface operations {
             };
         };
     };
+    organism_report_api_v1_organisms__taxid__report_get: {
+        parameters: {
+            query?: {
+                sample?: string | null;
+            };
+            header?: never;
+            path: {
+                taxid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PathogenReportResponse"];
+                };
+            };
+            /** @description No such sample in the current results, or the opening control shows nothing with this number */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_notices_api_v1_run_notices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticesResponse"];
+                };
+            };
+        };
+    };
     run_readiness_api_v1_run_readiness_get: {
         parameters: {
             query?: never;
@@ -1159,6 +1766,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SamplesResponse"];
+                };
+            };
+        };
+    };
+    sample_dashboard_api_v1_samples__sample__dashboard_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sample: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardResponse"];
+                };
+            };
+            /** @description No such sample in the current results */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1268,6 +1913,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VerdictResponse"];
+                };
+            };
+        };
+    };
+    watched_report_api_v1_watched__entry_key__report_get: {
+        parameters: {
+            query?: {
+                sample?: string | null;
+            };
+            header?: never;
+            path: {
+                entry_key: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PathogenReportResponse"];
+                };
+            };
+            /** @description No such sample in the current results, or the opening control shows nothing with this number */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

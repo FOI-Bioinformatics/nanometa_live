@@ -559,3 +559,73 @@ def test_a_failure_is_logged_once_per_message(tree, monkeypatch, caplog):
     _gather(tree)
     assert len(records("WARNING")) == 3
     assert len(nv._logged_failures) <= nv._LOGGED_FAILURES_MAX
+
+
+# --------------------------------------------------------------------------- #
+# The pathogen group is capped as the alert panel is
+# --------------------------------------------------------------------------- #
+
+def _notice(kind, level, message, subject=None):
+    return nv.Notice(kind=kind, level=level, icon=nv.LEVEL_ICONS[level],
+                     message=message, at=0.0, at_text="", subject=subject)
+
+
+def _pathogen_notices(n):
+    """``n`` pathogen notices in threat order (a third critical), each
+    naming its organism, and 35 quality notices."""
+    out = [_notice("pathogen", "critical" if i < n // 3 else "warning",
+                   f"Organism {i:03d} detected", f"Organism {i:03d}")
+           for i in range(n)]
+    out += [_notice("quality", "warning", f"Sample {i} quality")
+            for i in range(35)]
+    return tuple(out)
+
+
+def test_the_pathogen_group_is_capped_with_the_panels_words():
+    from nanometa_live.app.tabs.dashboard_helpers import ALERT_PANEL_CARD_CAP
+    from nanometa_live.viewmodels.alerts import overflow_sentence
+    notices = _pathogen_notices(ALERT_PANEL_CARD_CAP + 99)
+    listed = nv._notice_list(notices)
+    pathogen, quality = listed.groups
+    assert len(pathogen.notices) == ALERT_PANEL_CARD_CAP
+    assert [n.subject for n in pathogen.notices] == [
+        f"Organism {i:03d}" for i in range(ALERT_PANEL_CARD_CAP)]
+    assert pathogen.hidden_count == 99
+    assert pathogen.hidden_text == overflow_sentence(
+        99, ("Organism 030", "Organism 031", "Organism 032"))
+    assert pathogen.hidden_text.startswith(
+        "...and 99 more watched organisms above threshold (Organism 030, ")
+    # Other groups are not capped, and the counts cover every notice.
+    assert (len(quality.notices), quality.hidden_count,
+            quality.hidden_text) == (35, 0, None)
+    assert listed.counts["total"] == ALERT_PANEL_CARD_CAP + 99 + 35
+    assert len(listed.notices) == listed.counts["total"]
+
+
+def test_under_the_cap_nothing_changes():
+    from nanometa_live.app.tabs.dashboard_helpers import ALERT_PANEL_CARD_CAP
+    notices = _pathogen_notices(ALERT_PANEL_CARD_CAP)
+    pathogen, _quality = nv._notice_list(notices).groups
+    assert len(pathogen.notices) == ALERT_PANEL_CARD_CAP
+    assert (pathogen.hidden_count, pathogen.hidden_text) == (0, None)
+
+
+def test_the_panels_overflow_row_reads_the_one_sentence():
+    """Dash's overflow row and the notices' hidden count are one wording."""
+    from nanometa_live.app.tabs.dashboard_helpers import _overflow_row
+    from nanometa_live.viewmodels.alerts import (
+        EMPTY_ALERT_PANEL, overflow_sentence)
+    import dataclasses
+    panel = dataclasses.replace(EMPTY_ALERT_PANEL, overflow_count=4,
+                                overflow_names=("A", "B", "C"))
+    assert _overflow_row(panel).children == overflow_sentence(4, ("A", "B",
+                                                                  "C"))
+
+
+def test_a_pathogen_notice_names_its_organism(tree):
+    view = _gather(tree)
+    pathogens = [n for n in view.notices if n.kind == "pathogen"]
+    assert pathogens
+    assert all(n.subject and n.subject in n.message for n in pathogens)
+    assert all(n.subject is None for n in view.notices
+               if n.kind != "pathogen")

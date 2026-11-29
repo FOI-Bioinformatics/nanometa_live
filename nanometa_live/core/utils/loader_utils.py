@@ -375,6 +375,9 @@ def clear_all_loader_caches():
     from nanometa_live.viewmodels.notices import clear_notices_memo
 
     clear_notices_memo()
+    # So does the sample table, built once per (results folder, epoch).
+    from nanometa_live.viewmodels.dashboard import clear_sample_table_memo
+    clear_sample_table_memo()
     # The parsed on-demand validation results belong to the run whose
     # on_demand_validation/ folder they were read from.
     from nanometa_live.app.utils.on_demand_results import (

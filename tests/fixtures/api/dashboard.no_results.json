@@ -1,0 +1,20 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "view": {
+    "data_changed_at": null,
+    "message": "Select a sample or start an analysis to view results",
+    "organisms_found": null,
+    "quality": {
+      "label": "--",
+      "level": "pending",
+      "mean_q": null,
+      "mean_q_text": ""
+    },
+    "sample": "All Samples",
+    "sequences_analysed": null,
+    "state": "no_results",
+    "title": "No Data",
+    "waiting": null
+  }
+}

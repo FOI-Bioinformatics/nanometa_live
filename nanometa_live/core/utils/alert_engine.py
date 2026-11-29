@@ -97,7 +97,8 @@ class Alert:
         recommendation: Optional[str] = None,
         technical_details: Optional[str] = None,
         timestamp: Optional[datetime] = None,
-        samples: Optional[List[str]] = None
+        samples: Optional[List[str]] = None,
+        subject: Optional[str] = None,
     ):
         self.severity = severity
         self.category = category
@@ -108,6 +109,9 @@ class Alert:
         # per-sample (system, QC aggregate); populated for pathogen alerts so
         # the operator can act on a barcode rather than on a run.
         self.samples = list(samples or [])
+        # The organism a pathogen alert names (None for other alerts), so a
+        # capped list can name the alerts it hides.
+        self.subject = subject
         self.timestamp = timestamp or datetime.now()
         self.id = f"{self.category.value}_{self.timestamp.strftime('%Y%m%d%H%M%S')}"
 
@@ -123,6 +127,7 @@ class Alert:
             "timestamp": self.timestamp.strftime(TIMESTAMP_FORMAT),
             "priority": self.severity.value,
             "samples": self.samples,
+            "subject": self.subject,
         }
 
 
@@ -392,6 +397,7 @@ class AlertEngine:
                         ),
                         recommendation=action,
                         samples=sample_names,
+                        subject=pathogen_name,
                         technical_details=(
                             f"TaxID: {detection.get('taxid')}, "
                             f"Abundance: {abundance:.2f}%, "
@@ -414,6 +420,7 @@ class AlertEngine:
                         ),
                         recommendation=action,
                         samples=sample_names,
+                        subject=pathogen_name,
                         technical_details=(
                             f"TaxID: {detection.get('taxid')}, "
                             f"Abundance: {abundance:.2f}%"
@@ -430,6 +437,7 @@ class AlertEngine:
                         ),
                         recommendation="Monitor and document according to protocols",
                         samples=sample_names,
+                        subject=pathogen_name,
                         technical_details=f"TaxID: {detection.get('taxid')}, Abundance: {abundance:.2f}%"
                     ))
 
@@ -442,7 +450,8 @@ class AlertEngine:
                             f"({reads:,} reads){where}"
                         ),
                         recommendation="No action required - documented for reference",
-                        samples=sample_names
+                        samples=sample_names,
+                        subject=pathogen_name,
                     ))
               except (KeyError, AttributeError, ValueError, TypeError):
                 logger.exception(

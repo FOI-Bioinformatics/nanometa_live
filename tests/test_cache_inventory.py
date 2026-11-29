@@ -45,6 +45,7 @@ WATCHED_MODULES = [
     # and is where the next one would be added.
     "app/tabs/main_tab.py",
     "viewmodels/notices.py",
+    "viewmodels/dashboard.py",
 ]
 
 # Names covered by clear_all_loader_caches and/or instrument.reset_caches,
@@ -78,6 +79,7 @@ COVERED_OR_EXEMPT = {
     "_freshness_memo",   # freshness (clear_freshness_memo, both paths)
     "_od_results_cache",  # on_demand_results (clear_on_demand_results_cache, both paths)
     "_notices_memo",     # viewmodels/notices (clear_notices_memo, both paths)
+    "_sample_table_memo",  # viewmodels/dashboard (clear_sample_table_memo, both paths)
     # exempt: not caches
     "_computing",           # viewmodels/notices: locks of computations in flight, removed when each ends
     "_logged_failures",     # viewmodels/notices: log dedup, at most 8, cleared with the memo

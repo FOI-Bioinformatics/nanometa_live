@@ -678,3 +678,84 @@ def test_the_view_and_rows_are_json_safe(tmp_path):
 def test_viewmodel_imports_no_pydantic_or_fastapi():
     source = Path(dv.__file__).read_text()
     assert "pydantic" not in source and "fastapi" not in source
+
+
+# --------------------------------------------------------------------------- #
+# The table's memo (one build per results folder, epoch and sample list)
+# --------------------------------------------------------------------------- #
+
+@pytest.fixture
+def table_memo(monkeypatch):
+    from nanometa_live.core.utils import loader_utils
+    dv.clear_sample_table_memo()
+    monkeypatch.setattr(loader_utils, "_freshness_epoch", 5)
+    yield loader_utils
+    dv.clear_sample_table_memo()
+
+
+def _counted_table(results, infos):
+    with patch.object(dv, "build_sample_table",
+                      wraps=dv.build_sample_table) as build:
+        rows = dv.gather_sample_table(config={}, main_dir=str(results),
+                                      samples=infos)
+    return rows, build.call_count
+
+
+def test_the_table_is_built_once_per_epoch_and_sample_list(tmp_path,
+                                                           table_memo,
+                                                           monkeypatch):
+    results = write_tree(tmp_path, SAMPLES, qc="seqkit")
+    infos = _infos(SAMPLES)
+    first, built = _counted_table(results, infos)
+    assert built == 1
+    again, built = _counted_table(results, infos)
+    assert (again is first, built) == (True, 0)
+    # A declared negative control changes the list, not the epoch.
+    marked = [dataclasses.replace(infos[0], negative_control=True)] + infos[1:]
+    rows, built = _counted_table(results, marked)
+    assert built == 1 and rows[0].negative_control
+    monkeypatch.setattr(table_memo, "_freshness_epoch", 6)
+    _rows, built = _counted_table(results, infos)
+    assert built == 1
+
+
+def test_epoch_zero_bypasses_the_table_memo(tmp_path, table_memo,
+                                            monkeypatch):
+    monkeypatch.setattr(table_memo, "_freshness_epoch", 0)
+    results = write_tree(tmp_path, SAMPLES, qc="seqkit")
+    for _ in range(2):
+        assert _counted_table(results, _infos(SAMPLES))[1] == 1
+    assert not dv._sample_table_memo
+
+
+def test_a_table_with_an_error_row_is_not_kept(tmp_path, table_memo,
+                                               monkeypatch):
+    results = write_tree(tmp_path, SAMPLES, qc="seqkit")
+
+    def fail(main_dir, sample):
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(dv, "sample_measures", fail)
+    rows, built = _counted_table(results, _infos(SAMPLES))
+    assert built == 1 and {r.status for r in rows} == {"error"}
+    assert _counted_table(results, _infos(SAMPLES))[1] == 1
+
+
+def test_the_table_memo_holds_at_most_four_entries(tmp_path, table_memo,
+                                                   monkeypatch):
+    results = write_tree(tmp_path, SAMPLES, qc="seqkit")
+    for epoch in range(10, 16):
+        monkeypatch.setattr(table_memo, "_freshness_epoch", epoch)
+        _counted_table(results, _infos(SAMPLES))
+    assert len(dv._sample_table_memo) == 4
+
+
+def test_the_table_memo_is_reset_by_both_paths(tmp_path, table_memo):
+    from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+    from scripts.perf import instrument
+    results = write_tree(tmp_path, SAMPLES, qc="seqkit")
+    for reset in (clear_all_loader_caches, instrument.reset_caches):
+        _counted_table(results, _infos(SAMPLES))
+        assert dv._sample_table_memo
+        reset()
+        assert not dv._sample_table_memo, reset

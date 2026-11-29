@@ -1,0 +1,20 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "view": {
+    "data_changed_at": 1789999940.0,
+    "message": "the view could not be serialised",
+    "organisms_found": null,
+    "quality": {
+      "label": "--",
+      "level": "error",
+      "mean_q": null,
+      "mean_q_text": ""
+    },
+    "sample": "All Samples",
+    "sequences_analysed": null,
+    "state": "error",
+    "title": "Dashboard data could not be read",
+    "waiting": null
+  }
+}

@@ -103,7 +103,8 @@ from nanometa_live.viewmodels.pathogen_report_opening import (
 logger = logging.getLogger(__name__)
 
 __all__ = ["PathogenReport", "ReferenceLink", "ReportSample",
-           "SELECT_AGENTS_URL", "gather_pathogen_report", "reference_links"]
+           "SELECT_AGENTS_URL", "error_report", "gather_pathogen_report",
+           "reference_links"]
 
 NCBI_TAXONOMY_URL = (
     "https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id={taxid}")
@@ -510,6 +511,12 @@ def _error_report(taxid: int, reason: str,
         validation=(), generated_at=generated_at,
         generated_at_text=datetime.fromtimestamp(generated_at).strftime(
             GENERATED_AT_FORMAT))
+
+
+def error_report(taxid: int, reason: str) -> PathogenReport:
+    """The ``error`` report, generated now, for a caller's guard (a failure
+    outside ``gather_pathogen_report``'s own)."""
+    return _error_report(taxid, reason, time.time())
 
 
 def _opening(config: Dict[str, Any], main_dir: str, taxid: int,

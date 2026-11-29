@@ -43,7 +43,12 @@ severity order, grouped by the engine's category; "Pathogen Alerts",
 "Quality Alerts" and "Pipeline Alerts" first, in that order, then every
 other category in its order of appearance under "<Category> Alerts". The
 engine has no "pipeline" category; only the failed computation's notice
-carries it, as Dash's error alert (which has no category) does.
+carries it, as Dash's error alert (which has no category) does. One
+correction: the pathogen group lists at most the alert panel's
+``ALERT_PANEL_CARD_CAP`` notices, in threat order, and states the rest in the
+panel's overflow sentence (``hidden_count``, ``hidden_text``); ``notices`` and
+``counts`` keep every notice. Dash's list renders every pathogen notice until
+it renders these groups (plan 3b, Task 11).
 
 The memo lives in the main process. Every reader today is synchronous
 (``update_dashboard_alerts`` is not a background callback); a background
@@ -91,6 +96,9 @@ FIRST_GROUPS: Tuple[Tuple[str, str], ...] = (
     ("pipeline", "Pipeline Alerts"),
 )
 
+#: The group that is capped as the alert panel is.
+PATHOGEN_KIND = "pathogen"
+
 #: The heading of any other group. dash: create_alerts_list
 #: cat_key.title() + " Alerts"
 OTHER_GROUP_HEADING = "{title} Alerts"
@@ -131,24 +139,38 @@ class Notice:
     #: Dash's list draws a resolved alert differently; the engine never
     #: marks one resolved, so this is always False.
     resolved: bool = False
+    #: The organism a pathogen notice names; None for the other kinds.
+    subject: Optional[str] = None
 
 
 @dataclass(frozen=True)
 class NoticeGroup:
     kind: str
     heading: str
-    #: In Dash's order within the group (most severe first).
+    #: In Dash's order within the group (most severe first). The pathogen
+    #: group holds at most ``ALERT_PANEL_CARD_CAP`` notices, as the alert
+    #: panel holds at most that many cards.
     notices: Tuple[Notice, ...]
+    #: Notices of this group the cap hides (only the pathogen group is
+    #: capped), and the sentence that states them (the alert panel's
+    #: ``overflow_sentence``); 0 and None when nothing is hidden.
+    hidden_count: int = 0
+    hidden_text: Optional[str] = None
 
 
 @dataclass(frozen=True)
 class NoticeList:
-    #: In the engine's order (most severe first).
+    #: Every notice, in the engine's order (most severe first): the cap
+    #: hides notices from ``groups`` only, never from here or ``counts``.
     notices: Tuple[Notice, ...]
     #: ``total`` and the number of notices at each of ``LEVELS`` (read-only).
     counts: Mapping[str, int]
     #: The same notices as Dash's list groups them, in Dash's order.
     groups: Tuple[NoticeGroup, ...] = ()
+    #: When this list was computed (epoch seconds); None for the list that
+    #: is not computed (``EMPTY_NOTICES``: Dash would not compute one). A
+    #: memo hit returns the list with the time of its computation.
+    computed_at: Optional[float] = None
 
 
 def _counts(notices: Sequence[Notice]) -> Mapping[str, int]:
@@ -158,6 +180,24 @@ def _counts(notices: Sequence[Notice]) -> Mapping[str, int]:
     return MappingProxyType(counts)
 
 
+def _capped_group(kind: str, heading: str,
+                  members: Sequence[Notice]) -> NoticeGroup:
+    """The pathogen group: the first ``ALERT_PANEL_CARD_CAP`` notices in
+    threat order (the engine's detections arrive threat-sorted and the
+    level sort keeps their order), and the count and names of the rest in
+    the alert panel's words. Caps hide notices, never state."""
+    from nanometa_live.app.tabs.dashboard_helpers import ALERT_PANEL_CARD_CAP
+    shown = tuple(members[:ALERT_PANEL_CARD_CAP])
+    hidden = members[ALERT_PANEL_CARD_CAP:]
+    if not hidden:
+        return NoticeGroup(kind, heading, shown)
+    from nanometa_live.viewmodels.alerts import (
+        OVERFLOW_NAMES_SHOWN, overflow_sentence)
+    names = [n.subject or "?" for n in hidden[:OVERFLOW_NAMES_SHOWN]]
+    return NoticeGroup(kind, heading, shown, hidden_count=len(hidden),
+                       hidden_text=overflow_sentence(len(hidden), names))
+
+
 def _groups(notices: Sequence[Notice]) -> Tuple[NoticeGroup, ...]:
     ordered = sorted(notices, key=lambda n: LEVEL_ORDER.get(n.level, 2))
     by_kind: Dict[str, list] = {}
@@ -165,7 +205,9 @@ def _groups(notices: Sequence[Notice]) -> Tuple[NoticeGroup, ...]:
         by_kind.setdefault(notice.kind, []).append(notice)
     groups = []
     for kind, heading in FIRST_GROUPS:
-        if kind in by_kind:
+        if kind == PATHOGEN_KIND and kind in by_kind:
+            groups.append(_capped_group(kind, heading, by_kind.pop(kind)))
+        elif kind in by_kind:
             groups.append(NoticeGroup(kind, heading, tuple(by_kind.pop(kind))))
     for kind, members in by_kind.items():
         groups.append(NoticeGroup(
@@ -174,9 +216,10 @@ def _groups(notices: Sequence[Notice]) -> Tuple[NoticeGroup, ...]:
     return tuple(groups)
 
 
-def _notice_list(notices: Tuple[Notice, ...]) -> NoticeList:
+def _notice_list(notices: Tuple[Notice, ...],
+                 computed_at: Optional[float] = None) -> NoticeList:
     return NoticeList(notices=notices, counts=_counts(notices),
-                      groups=_groups(notices))
+                      groups=_groups(notices), computed_at=computed_at)
 
 
 EMPTY_NOTICES = _notice_list(())
@@ -195,16 +238,19 @@ def _notice(alert: Mapping[str, Any]) -> Notice:
         kind=alert.get("category") or DEFAULT_KIND,
         level=level, icon=LEVEL_ICONS[level],
         message=alert.get("message", ""), at=at, at_text=at_text,
-        resolved=bool(alert.get("resolved", False)))
+        resolved=bool(alert.get("resolved", False)),
+        subject=alert.get("subject"))
 
 
-def _error_notices(exc: BaseException) -> NoticeList:
+def error_notices(exc: BaseException) -> NoticeList:
+    """The list of a computation that failed: one critical notice that says
+    the alerts could not be computed and why (also a caller's guard)."""
     at = time.time()
     notice = Notice(
         kind=DEFAULT_KIND, level="critical", icon=LEVEL_ICONS["critical"],
         message=ERROR_MESSAGE.format(error=str(exc) or type(exc).__name__),
         at=at, at_text=datetime.fromtimestamp(at).strftime(TIMESTAMP_FORMAT))
-    return _notice_list((notice,))
+    return _notice_list((notice,), computed_at=at)
 
 
 def _has_list(config: Optional[Mapping[str, Any]], main_dir: Optional[str],
@@ -271,7 +317,8 @@ def _compute(config: Mapping[str, Any], main_dir: str,
     overall.update(run_status_for_alerts(dict(status)))
     alerts = _generate_alerts(overall, main_dir, config,
                               _collect_samples_data(main_dir, samples))
-    return _notice_list(tuple(_notice(a) for a in alerts))
+    return _notice_list(tuple(_notice(a) for a in alerts),
+                        computed_at=time.time())
 
 
 def _log_failure(folder: str, exc: BaseException) -> None:
@@ -305,7 +352,7 @@ def _computed(config, main_dir, status, available_samples
         result = _compute(config, main_dir, status, available_samples)
     except Exception as exc:
         _log_failure(folder, exc)
-        return _error_notices(exc), False
+        return error_notices(exc), False
     _log_recovery(folder)
     return result, True
 
@@ -331,7 +378,7 @@ def gather_notices(*, config: Optional[Mapping[str, Any]],
                _signature(config, status, available_samples))
     except Exception as exc:
         _log_failure(os.path.realpath(main_dir), exc)
-        return _error_notices(exc)
+        return error_notices(exc)
     with _lock:
         cached = _notices_memo.get(key)
         if cached is not None:

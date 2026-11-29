@@ -77,10 +77,12 @@ status `open` until the page is built. The status of every row is settled in the
 | DASH-59 | The report dialog shows an action alert that states what the operator should do, in the words of the verdict logic. | APP pathogen-modal-action-alert, DH _pathogen_payload | open |   |
 | DASH-60 | The general alerts list is the same in the Dash page and the React page, because the alert history and the resolved state are held once per process and shared. | AE get_alert_engine, alert_history | open |   |
 | DASH-61 | The status the tiles, table and alerts read stays small enough to ship to the browser at 96 samples. | DT dashboard-overall-status-cache, tests/test_payload_budgets.py | open |   |
+| DASH-62 | The general alerts' pathogen group lists at most the alert panel's 30 notices (ALERT_PANEL_CARD_CAP), in threat order, and states how many it hides and the first three hidden names in the alert panel's overflow sentence ("...and N more watched organisms above threshold (...). The exported report lists every detection."); the count badge counts every notice, the other groups are not capped, and the verdict banner stays uncapped. Dash lists every pathogen notice; it takes the same cap in Task 11. | DH _generate_alerts, DL create_alerts_list, viewmodels/notices.py _capped_group, viewmodels/alerts.py overflow_sentence | ported with correction | tests/test_viewmodels_notices.py::test_the_pathogen_group_is_capped_with_the_panels_words |
 
 ## Differences from the Dash tab
 
-To be written when the page is built (Task 13). Two corrections are planned and are rows above:
-the general alerts' quality estimate is worded as an estimate (DASH-18), and the report's time is
-labelled "Report generated" (DASH-28). The three quality measures (DASH-38 to DASH-42) are carried over
+To be written when the page is built (Task 13). Three corrections are planned and are rows above:
+the general alerts' quality estimate is worded as an estimate (DASH-18), the report's time is
+labelled "Report generated" (DASH-28), and the general alerts' pathogen group is capped at the alert
+panel's 30 with the count of the rest (DASH-62; ruled in Task 6, the 96-sample size budget). The three quality measures (DASH-38 to DASH-42) are carried over
 as they are and stay an open question for the project owner.

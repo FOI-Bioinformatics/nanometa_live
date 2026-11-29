@@ -1,0 +1,74 @@
+{
+  "epoch": 7,
+  "opened_from": "alert",
+  "report": {
+    "abundance": 5.56,
+    "abundance_text": "5.6%",
+    "across_samples_text": "966 reads in 3 samples",
+    "action": "Follow laboratory biosafety protocols",
+    "action_level": "danger",
+    "annotation": "Type B",
+    "bsl": "BSL-3",
+    "category": "Custom",
+    "common_name": "Tularemia",
+    "detected_in_text": "barcode01 (900 reads), barcode02 (60 reads), barcode04 (6 reads)",
+    "generated_at": 1790000000.0,
+    "generated_at_text": "2026-09-21 14:13",
+    "gtdb_lineage_text": null,
+    "lineage_text": "Bacteria > Pseudomonadota > Francisella",
+    "name": "Francisella tularensis",
+    "ncbi_taxid": 263,
+    "notes": [
+      "Highly infectious bacterium. Low infectious dose."
+    ],
+    "read_support": "moderate",
+    "read_support_label": "Moderate",
+    "reads": 60,
+    "references": [
+      {
+        "label": "NCBI Taxonomy",
+        "url": "https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id=263"
+      },
+      {
+        "label": "Select Agents (FSAP)",
+        "url": "https://www.selectagents.gov/sat/list.htm"
+      }
+    ],
+    "samples": [
+      {
+        "display_name": "barcode01",
+        "name": "barcode01",
+        "negative_control": false,
+        "reads": 900
+      },
+      {
+        "display_name": "barcode02",
+        "name": "barcode02",
+        "negative_control": false,
+        "reads": 60
+      },
+      {
+        "display_name": "barcode04",
+        "name": "barcode04",
+        "negative_control": true,
+        "reads": 6
+      }
+    ],
+    "samples_total_reads": 966,
+    "shown_taxid": 263,
+    "state": "pathogen",
+    "taxid": 263,
+    "taxid_validation_label": "Name found in NCBI/GTDB (2026-08-19)",
+    "threat_label": "CRITICAL THREAT LEVEL",
+    "threat_level": "critical",
+    "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+    "validation": [
+      {
+        "detail": "Sequences confirmed by reference-genome comparison . 1 of 3 samples have validation results . Method: blast",
+        "label": "Validated \u00b7 96% identity (in 1 of 3 samples)"
+      }
+    ]
+  },
+  "results_dir": "/results/demo",
+  "sample": "barcode02"
+}

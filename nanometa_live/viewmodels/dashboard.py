@@ -21,11 +21,19 @@ of them should remain is an open question for the project owner.
 One difference from Dash is deliberate: a number that was not measured is
 None, where Dash shows "0" (a sample whose report has not been read, a
 load that failed). The state or the row's status says why.
+
+``gather_sample_table`` holds the one cache of this module: the table built
+once per (results folder, loader freshness epoch, sample list), cleared by
+both reset paths (``clear_sample_table_memo``). The tiles are not cached:
+their load is the loader caches' own.
 """
 import logging
 import os
+import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Mapping, Optional, Sequence, Tuple
 
 from nanometa_live.app.tabs.dashboard_helpers import (
@@ -41,6 +49,7 @@ from nanometa_live.app.utils.callback_helpers import get_classification_stats
 from nanometa_live.app.utils.first_batch import first_batch_seen
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.core.taxonomy.ranks import count_organisms_found
+from nanometa_live.core.utils import loader_utils
 from nanometa_live.core.utils.classification_loaders import (
     load_kraken_data, sample_has_report_file,
 )
@@ -327,3 +336,86 @@ def build_sample_table(*, config: Optional[Mapping[str, Any]],
         return ()
     return tuple(_table_row(main_dir, info) for info in samples
                  if info.name != ALL_SAMPLES)
+
+
+# --------------------------------------------------------------------------- #
+# The sample table, once per results folder, epoch and sample list
+# --------------------------------------------------------------------------- #
+
+#: Tables kept; a few results folders at most are read at once.
+_TABLE_MEMO_MAX = 4
+_sample_table_memo: "OrderedDict[tuple, tuple]" = OrderedDict()
+_table_lock = threading.Lock()
+
+
+def gather_sample_table(*, config: Optional[Mapping[str, Any]],
+                        main_dir: Optional[str],
+                        samples: Sequence[SampleInfo]
+                        ) -> Tuple[SampleTableRow, ...]:
+    """``build_sample_table``, built once per (results folder realpath,
+    loader freshness epoch, sample list).
+
+    The table loads every sample's report and QC figures (about 136 ms at
+    96 samples), and every open tab asks for it after each change. The
+    epoch (``check_data_freshness``) moves when a watched results folder
+    changes, settling files included; the sample list carries each
+    sample's ``has_output`` and ``negative_control``, so a declared
+    negative control builds again without a new epoch. Epoch 0 (the
+    freshness check never ran in this process) bypasses the memo, as the
+    loaders' own epoch check does. A table with an Error row is not kept,
+    so a failure that clears is read again by the next request. Not in the
+    key: the per-sample ``nanoplot/`` folders, which the epoch does not
+    watch (as for the general alerts). Treat the rows as read-only.
+    """
+    if main_dir is None:
+        main_dir = resolve_outdir_for_fingerprint(config or {})
+    samples = tuple(samples)
+    epoch = loader_utils._freshness_epoch
+    if not main_dir or epoch == 0:
+        return build_sample_table(config=config, main_dir=main_dir,
+                                  samples=samples)
+    key = (os.path.realpath(main_dir), epoch, samples)
+    with _table_lock:
+        cached = _sample_table_memo.get(key)
+        if cached is not None:
+            _sample_table_memo.move_to_end(key)
+            return cached
+    rows = build_sample_table(config=config, main_dir=main_dir,
+                              samples=samples)
+    if all(row.status != "error" for row in rows):
+        with _table_lock:
+            _sample_table_memo[key] = rows
+            while len(_sample_table_memo) > _TABLE_MEMO_MAX:
+                _sample_table_memo.popitem(last=False)
+    return rows
+
+
+def clear_sample_table_memo() -> None:
+    """Forget every built table (run boundaries, perf cold cells)."""
+    with _table_lock:
+        _sample_table_memo.clear()
+
+
+def run_start_seconds(status: Optional[Mapping[str, Any]]) -> Optional[float]:
+    """The run's start (epoch seconds) from the backend status's
+    ``start_time``, read as ``toggle_waiting_banner`` reads it (a local
+    ISO-8601 time); None when it is absent or not a time."""
+    start = (status or {}).get("start_time")
+    if not start:
+        return None
+    try:
+        return datetime.fromisoformat(start).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def error_dashboard_view(sample: Optional[str], message: str,
+                         data_changed_at: Optional[float] = None
+                         ) -> DashboardView:
+    """The ``error`` view of a computation that raised before a view was
+    built (a caller's guard): nothing is stated as measured."""
+    return DashboardView(
+        sample=_sample_label(sample), state="error", title=ERROR_TITLE,
+        message=message, sequences_analysed=None, organisms_found=None,
+        quality=_no_level("error"), waiting=None,
+        data_changed_at=data_changed_at)

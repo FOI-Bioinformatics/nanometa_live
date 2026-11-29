@@ -32,6 +32,7 @@ import logging
 import os
 import sys
 import tempfile
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
@@ -48,7 +49,8 @@ READINESS_COMPUTED_AT = 1790000000.0
 #: ``last_data_at`` is this minus an age chosen to fall in each age band.
 SAMPLES_SERVER_TIME = 1790000000.0
 GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
-          "organisms", "rules")
+          "organisms", "dashboard", "dashboard_samples", "notices",
+          "pathogen_report", "rules")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -956,19 +958,512 @@ def rule_fixtures() -> Dict[str, dict]:
 
 
 # --------------------------------------------------------------------------- #
+# The Dashboard, the sample table, the general alerts, the pathogen report
+# --------------------------------------------------------------------------- #
+
+#: Times written into these fixtures: when the results were last seen to
+#: change, and when a report or a list of notices was made.
+DATA_CHANGED_AT = 1789999940.0
+MADE_AT = 1790000000.0
+
+SEQKIT_HEADER = (
+    "file\tformat\ttype\tnum_seqs\tsum_len\tmin_len\tavg_len\tmax_len"
+    "\tQ1\tQ2\tQ3\tsum_gap\tN50\tQ20(%)\tQ30(%)\tAvgQual\tGC(%)\n")
+
+
+def _flat_report(rows: List[Tuple[int, str, int]], unclassified: int) -> str:
+    """A Kraken2 report: unclassified, root, then species (taxid, name, reads);
+    without reads, the one-row placeholder nanometanf writes."""
+    classified = sum(r for _t, _n, r in rows)
+    total = classified + unclassified
+    if total == 0:
+        return "100.00\t0\t0\tU\t0\tunclassified\n"
+    lines = [f"{100 * unclassified / total:6.2f}\t{unclassified}\t"
+             f"{unclassified}\tU\t0\tunclassified",
+             f"{100 * classified / total:6.2f}\t{classified}\t0\tR\t1\troot"]
+    lines += [f"{100 * r / total:6.2f}\t{r}\t{r}\tS\t{t}\t    {n}"
+              for t, n, r in rows]
+    return "\n".join(lines) + "\n"
+
+
+def _seqkit_text(sample: str, reads: int, bases: int, n50: int) -> str:
+    avg = bases / reads
+    return SEQKIT_HEADER + (
+        f"{sample}.fastq.gz\tFASTQ\tDNA\t{reads}\t{bases}\t50\t{avg:.1f}"
+        f"\t9000\t500\t{avg:.1f}\t1800\t0\t{n50}\t88.5\t70.0\t17.30\t44.0\n")
+
+
+def _write_reports(results: Path, reports: Dict[str, Tuple[list, int]],
+                   *, seqkit: bool = False) -> Path:
+    """One flat report per sample ((rows, unclassified)), optionally a seqkit
+    TSV each, every file left alone for longer than the stability window."""
+    from tests.organism_trees import backdate
+    kraken = results / "kraken2"
+    kraken.mkdir(parents=True, exist_ok=True)
+    for i, (sample, (rows, unclassified)) in enumerate(reports.items()):
+        (kraken / f"{sample}.kraken2.report.txt").write_text(
+            _flat_report(rows, unclassified))
+        reads = sum(r for _t, _n, r in rows) + unclassified
+        if seqkit and reads:
+            target = results / "seqkit"
+            target.mkdir(exist_ok=True)
+            (target / f"{sample}.tsv").write_text(_seqkit_text(
+                sample, reads, reads * (900 + 37 * i),
+                (0, 640, 1500, 12345)[i % 4]))
+    backdate(results)
+    return results
+
+
+def _clear_loader_state() -> None:
+    from nanometa_live.app.tabs import dashboard_helpers
+    from nanometa_live.app.utils import organisms_memo
+    from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+    from nanometa_live.core.utils.sample_detector import (
+        invalidate_sample_cache)
+    clear_all_loader_caches()
+    invalidate_sample_cache()
+    organisms_memo._memo.clear()
+    dashboard_helpers._pathogen_check_memo.clear()
+
+
+@contextlib.contextmanager
+def _database(entries: List[Dict[str, Any]],
+              profile: Optional[str]) -> Iterator[None]:
+    """A loaded watchlist manager holding ``entries`` and a database whose
+    profile is ``profile`` ("ncbi", "gtdb"; None: no profile loaded), with
+    no taxid mapping; nothing written. The loaders' caches are cleared on
+    entry and on exit."""
+    from types import SimpleNamespace
+
+    from nanometa_live.core.taxonomy.database_profile import (
+        DatabaseProfile, Nomenclature)
+    from nanometa_live.core.watchlist import watchlist_manager as wm
+    from tests.organism_trees import build_watchlist_manager
+    profiles = {"ncbi": DatabaseProfile(taxids_are_ncbi=True,
+                                        nomenclature=Nomenclature.NCBI),
+                "gtdb": DatabaseProfile(taxids_are_ncbi=False,
+                                        nomenclature=Nomenclature.GTDB)}
+    collection = (None if profile is None
+                  else SimpleNamespace(mappings={},
+                                       profile=profiles[profile]))
+    manager = build_watchlist_manager([dict(e, enabled=True)
+                                       for e in entries])
+    _clear_loader_state()
+    try:
+        with patch.object(wm, "_watchlist_manager", manager), patch(
+                "nanometa_live.core.taxonomy.taxid_mapping."
+                "get_mapping_collection", lambda: collection):
+            yield
+    finally:
+        _clear_loader_state()
+
+
+# The Dashboard's tiles ------------------------------------------------------
+
+#: Three barcodes; barcode03 carries mostly unclassified reads.
+_DASHBOARD_REPORTS = {
+    "barcode01": ([(263, "Francisella tularensis", 900),
+                   (562, "Escherichia coli", 3100),
+                   (1280, "Staphylococcus aureus", 640)], 1200),
+    "barcode02": ([(562, "Escherichia coli", 2400),
+                   (1352, "Enterococcus faecium", 310)], 900),
+    "barcode03": ([(562, "Escherichia coli", 120)], 2600),
+}
+
+
+def dashboard_body(view) -> Dict[str, Any]:
+    from nanometa_live.api.models import DashboardResponse, DashboardViewModel
+    return DashboardResponse(
+        epoch=EPOCH, results_dir=RESULTS_DIR,
+        view=DashboardViewModel.from_view(view)).model_dump(mode="json")
+
+
+def _dashboard_view(main_dir: str, sample: Optional[str], *,
+                    mean_q: Optional[float] = None, running: bool = False,
+                    has_output: bool = True, qc_reads: int = 4800,
+                    **patches: Any):
+    """``gather_dashboard`` on the tree, its NanoPlot statistics given (a
+    mean quality and a read count; without a mean quality, none found)."""
+    from nanometa_live.viewmodels import dashboard
+    nanoplot = ({"source": "nanoplot", "mean_read_quality": mean_q,
+                 "number_of_reads": qc_reads} if mean_q is not None
+                else {"source": "none"})
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(patch.object(
+            dashboard, "load_nanoplot_stats", lambda d: nanoplot))
+        stack.enter_context(patch.object(dashboard, "get_qc_stats",
+                                         lambda d: {}))
+        stack.enter_context(patch.object(dashboard.logger, "disabled", True))
+        for name, value in patches.items():
+            stack.enter_context(patch.object(dashboard, name, value))
+        return dashboard.gather_dashboard(
+            config=CONFIG, sample=sample, main_dir=main_dir, running=running,
+            run_started_at=None, has_output=has_output,
+            data_changed_at=DATA_CHANGED_AT)
+
+
+def dashboard_fixtures(root: Path) -> Dict[str, dict]:
+    import pandas as pd
+
+    from nanometa_live.viewmodels.dashboard import error_dashboard_view
+    tree = str(_write_reports(root / "dashboard" / "results",
+                              _DASHBOARD_REPORTS))
+    empty = root / "dashboard_empty"
+    empty.mkdir()
+
+    def refuse(main_dir, sample):
+        raise OSError("the report of barcode02 could not be read")
+
+    views = {
+        "all_samples": _dashboard_view(tree, None, mean_q=17.3),
+        "one_sample": _dashboard_view(tree, "barcode01", mean_q=21.4),
+        "quality_fair": _dashboard_view(tree, None, mean_q=12.0),
+        "quality_poor": _dashboard_view(tree, None, mean_q=8.6),
+        "quality_no_reads": _dashboard_view(tree, None, mean_q=0.0,
+                                            qc_reads=0),
+        "waiting_for_first_batch": _dashboard_view(str(empty), None,
+                                                   running=True),
+        "no_results": _dashboard_view("", None),
+        "no_output": _dashboard_view(tree, "barcode05", has_output=False),
+        "not_measured": _dashboard_view(
+            tree, "barcode02", load_kraken_data=lambda d, s: pd.DataFrame()),
+        "error": _dashboard_view(tree, "barcode02", mean_q=17.3,
+                                 load_kraken_data=refuse),
+        "response_failed": error_dashboard_view(
+            None, "the view could not be serialised", DATA_CHANGED_AT),
+    }
+    return {f"dashboard.{name}": dashboard_body(view)
+            for name, view in views.items()}
+
+
+# The sample table -----------------------------------------------------------
+
+def sample_table_body(rows, error: Optional[str] = None) -> Dict[str, Any]:
+    from nanometa_live.api.models import (
+        SampleTableResponse, SampleTableRowView)
+    return SampleTableResponse(
+        epoch=EPOCH, results_dir=RESULTS_DIR, error=error,
+        rows=[SampleTableRowView.model_validate(dataclasses.asdict(r))
+              for r in rows]
+    ).model_dump(mode="json")
+
+
+def _table_rows(main_dir: str, infos, *, failing: Tuple[str, ...] = ()):
+    from nanometa_live.viewmodels import dashboard
+    real = dashboard.sample_measures
+
+    def measures(d, sample):
+        if sample in failing:
+            raise OSError(f"the QC statistics of {sample} could not be read")
+        return real(d, sample)
+
+    with patch.object(dashboard, "sample_measures", measures), \
+            patch.object(dashboard.logger, "disabled", True):
+        return dashboard.build_sample_table(config=CONFIG, main_dir=main_dir,
+                                            samples=infos)
+
+
+def _table_infos(names: List[str], *, without_output=(), controls=()):
+    from nanometa_live.core.utils.sample_labels import display_sample_name
+    from nanometa_live.viewmodels.samples import SampleInfo
+    return [SampleInfo(name=n, display_name=display_sample_name(n),
+                       has_output=n not in without_output,
+                       negative_control=n in controls) for n in names]
+
+
+def sample_table_fixtures(root: Path) -> Dict[str, dict]:
+    """Every status and grade, a negative control, a sample without output
+    and one whose measures could not be read; 96 barcodes; no results."""
+    reports = {
+        "barcode01": ([(562, "Escherichia coli", 4000)], 400),    # good
+        "barcode02": ([(562, "Escherichia coli", 2600)], 1400),   # fair
+        "barcode03": ([(562, "Escherichia coli", 800)], 2400),    # poor
+        "barcode04": ([], 0),                                     # no reads
+        "barcode05": ([(562, "Escherichia coli", 300)], 30),
+        "barcode16": ([(263, "Francisella tularensis", 6)], 2200),
+    }
+    tree = str(_write_reports(root / "table" / "results", reports,
+                              seqkit=True))
+    names = list(reports) + ["barcode07"]                 # barcode07: no report
+    six = _table_rows(tree, _table_infos(
+        names, without_output=("barcode07",), controls=("barcode16",)),
+        failing=("barcode05",))
+    many = {f"barcode{n:02d}": ([(562, "Escherichia coli",
+                                  400 + 37 * n)], 200 + 11 * n)
+            for n in range(1, 97)}
+    big = str(_write_reports(root / "table96" / "results", many,
+                             seqkit=True))
+    ninety_six = _table_rows(big, _table_infos(
+        list(many), controls=("barcode96",)))
+    return {
+        "dashboard_samples.every_status": sample_table_body(six),
+        "dashboard_samples.ninety_six": sample_table_body(ninety_six),
+        "dashboard_samples.no_results": sample_table_body(()),
+        "dashboard_samples.error": sample_table_body(
+            (), error="the sample list could not be read"),
+    }
+
+
+# The general alerts ---------------------------------------------------------
+
+#: Watched entries of the notices tree, two of them detected.
+_NOTICE_ENTRIES = [
+    {"taxid": 263, "name": "Francisella tularensis",
+     "threat_level": "critical", "alert_threshold": 10},
+    {"taxid": 1392, "name": "Bacillus anthracis", "threat_level": "high",
+     "alert_threshold": 10},
+    {"taxid": 632, "name": "Yersinia pestis", "threat_level": "critical",
+     "alert_threshold": 10},
+]
+
+
+def notices_body(notices) -> Dict[str, Any]:
+    from nanometa_live.api.models import NoticesResponse
+    return NoticesResponse.from_list(EPOCH, RESULTS_DIR,
+                                     notices).model_dump(mode="json")
+
+
+def _at_made_at(notices):
+    """``notices`` with the computation time and every notice's time set to
+    ``MADE_AT``: the engine stamps the wall clock."""
+    from datetime import datetime
+
+    from nanometa_live.core.utils.alert_engine import TIMESTAMP_FORMAT
+    from nanometa_live.viewmodels import notices as nv
+    text = datetime.fromtimestamp(MADE_AT).strftime(TIMESTAMP_FORMAT)
+    fixed = tuple(dataclasses.replace(n, at=MADE_AT, at_text=text)
+                  for n in notices.notices)
+    return nv._notice_list(fixed, computed_at=(
+        MADE_AT if notices.computed_at is not None else None))
+
+
+def _notices(main_dir: str, status: Dict[str, Any], samples: List[str]):
+    """``gather_notices`` with a fresh alert engine and a run-wide quality
+    score of 50 (below the engine's target of 55)."""
+    from nanometa_live.app.tabs import dashboard_helpers
+    from nanometa_live.core.utils import alert_engine
+    from nanometa_live.viewmodels import notices as nv
+    with patch.object(alert_engine, "_alert_engine",
+                      alert_engine.AlertEngine()), patch.object(
+            dashboard_helpers, "_estimate_quality_score",
+            lambda *a, **k: 50), patch.object(nv.logger, "disabled", True), \
+            patch.object(alert_engine.logger, "disabled", True):
+        nv.clear_notices_memo()
+        return _at_made_at(nv.gather_notices(
+            config=CONFIG, main_dir=main_dir, status=status,
+            available_samples=["All Samples"] + samples))
+
+
+def notice_fixtures(root: Path) -> Dict[str, dict]:
+    from nanometa_live.viewmodels.notices import EMPTY_NOTICES, error_notices
+    samples = list(_DASHBOARD_REPORTS)
+    tree = str(_write_reports(root / "notices" / "results",
+                              _DASHBOARD_REPORTS))
+    with _database(_NOTICE_ENTRIES, "ncbi"):
+        complete = _notices(tree, {"running": False, "completed": True,
+                                   "errors": ["CHOPPER (barcode02) failed"]},
+                            samples)
+        backlog = _notices(tree, {"running": True, "files_waiting": 260,
+                                  "files_processed": 40}, samples)
+    # 34 watched organisms above threshold: the pathogen group lists the
+    # alert panel's 30 and states the other 4.
+    levels = ("critical", "high", "moderate")
+    many = [{"taxid": 4100000 + i, "db_taxid": 4100000 + i,
+             "name": f"Watched organism {i:03d}",
+             "threat_level": levels[i % 3], "alert_threshold": 10}
+            for i in range(34)]
+    capped_tree = str(_write_reports(
+        root / "notices_capped" / "results",
+        {"barcode01": ([(e["taxid"], e["name"], 40 + 7 * i)
+                        for i, e in enumerate(many)], 1000)}))
+    with _database(many, "ncbi"):
+        capped = _notices(capped_tree, {"running": False, "completed": True},
+                          ["barcode01"])
+    return {
+        "notices.run_complete": notices_body(complete),
+        "notices.running_with_backlog": notices_body(backlog),
+        "notices.pathogens_capped": notices_body(capped),
+        "notices.none_computed": notices_body(EMPTY_NOTICES),
+        "notices.computation_failed": notices_body(_at_made_at(
+            error_notices(OSError("the QC statistics could not be read")))),
+    }
+
+
+# The pathogen report --------------------------------------------------------
+
+#: An NCBI database: F. tularensis (validated in barcode01, 6 reads in the
+#: declared negative control barcode04), B. anthracis below its threshold,
+#: Y. pestis watched and absent, and an organism on no watchlist.
+_REPORT_ENTRIES = [
+    {"taxid": 263, "name": "Francisella tularensis",
+     "threat_level": "critical", "alert_threshold": 10, "validated": True,
+     "validation_date": "2026-08-19T10:00:00",
+     "lineage": ["Bacteria", "Pseudomonadota", "Francisella"],
+     "annotation": "Type B"},
+    {"taxid": 1392, "name": "Bacillus anthracis", "threat_level": "high",
+     "alert_threshold": 1000,
+     "gtdb_link": "https://gtdb.ecogenomic.org/tree?r=s__Bacillus_A%20anthracis"},
+    {"taxid": 632, "name": "Yersinia pestis", "threat_level": "critical",
+     "alert_threshold": 10},
+]
+_REPORT_REPORTS = {
+    "barcode01": ([(263, "Francisella tularensis", 900),
+                   (1392, "Bacillus anthracis", 40),
+                   (1234567, "Testus commensalis", 300)], 1000),
+    "barcode02": ([(263, "Francisella tularensis", 60),
+                   (1234567, "Testus commensalis", 20)], 1000),
+    "barcode03": ([(1392, "Bacillus anthracis", 12)], 1000),
+    "barcode04": ([(263, "Francisella tularensis", 6)], 1000),
+}
+#: A GTDB database without a taxid mapping: B. anthracis on its grafted
+#: node 4005020, beside a row that collides with its NCBI taxid 1392.
+_GRAFTED_ENTRIES = [{"taxid": 1392, "name": "Bacillus anthracis",
+                     "threat_level": "high", "alert_threshold": 10}]
+_GRAFTED_REPORTS = {"barcode01": ([(4005020, "Bacillus_A anthracis", 600),
+                                   (1392, "Gtdbus otherus", 40)], 1000)}
+#: Three watched entries sharing NCBI taxid 562 on their own database nodes.
+_FORK_ENTRIES = [
+    {"taxid": 562, "db_taxid": db, "name": name, "threat_level": "high",
+     "alert_threshold": 10}
+    for name, db in (("Escherichia coli", 4000549),
+                     ("Escherichia coli_E", 4000558),
+                     ("Escherichia coli_F", 4000553))]
+_FORK_REPORTS = {"barcode01": ([(4000549, "Escherichia coli", 100),
+                                (4000553, "Escherichia coli_F", 11)], 1000)}
+
+
+def report_body(report, opened_from: str,
+                sample: Optional[str] = None) -> Dict[str, Any]:
+    from nanometa_live.api.models import (
+        PathogenReportResponse, PathogenReportView)
+    return PathogenReportResponse(
+        epoch=EPOCH, results_dir=RESULTS_DIR, opened_from=opened_from,
+        sample=sample or "All Samples",
+        report=PathogenReportView.from_report(report)
+    ).model_dump(mode="json")
+
+
+class _Opener:
+    """Reports of one tree, opened as the three routes open them: the alert
+    panel as the hub computes it (the verdict, then the panel from its
+    hits), the Organisms view's watched cards for their entry keys."""
+
+    def __init__(self, main_dir: Path):
+        from nanometa_live.core.utils.sample_detector import (
+            get_available_samples)
+        from nanometa_live.viewmodels.alerts import gather_alert_panel
+        from nanometa_live.viewmodels.verdict import gather_verdict
+        self.main_dir = str(main_dir)
+        self.config = {**CONFIG, "results_output_directory": self.main_dir,
+                       "negative_control_samples": ["barcode04"]}
+        samples = get_available_samples(self.main_dir)
+        result = gather_verdict(
+            config=self.config, status={"running": False, "completed": True},
+            dir_seen=True, validation_has_results=True,
+            available_samples=samples, load_error_log_level=logging.DEBUG)
+        self.panel = gather_alert_panel(result, self.config, samples,
+                                        error_log_level=logging.DEBUG)
+
+    def entry_key(self, name: str, sample: Optional[str] = None) -> int:
+        from nanometa_live.viewmodels.organisms import gather_organisms
+        view = gather_organisms(config=self.config, sample=sample,
+                                main_dir=self.main_dir)
+        return next(w.entry_key for w in view.watched if w.name == name)
+
+    def card_taxid(self, name: str) -> int:
+        return next(c.taxid for c in self.panel.cards if c.name == name)
+
+    def body(self, key: int, opened_from: str,
+             sample: Optional[str] = None) -> Dict[str, Any]:
+        from nanometa_live.viewmodels import pathogen_report
+        with patch.object(pathogen_report.time, "time", lambda: MADE_AT):
+            report = pathogen_report.gather_pathogen_report(
+                config=self.config, main_dir=self.main_dir, taxid=key,
+                sample=sample, snapshot_alerts=self.panel,
+                opened_from=opened_from)
+        assert report is not None, (key, opened_from)
+        return report_body(report, opened_from, sample)
+
+
+def _ncbi_reports(root: Path) -> Dict[str, dict]:
+    results = _write_reports(root / "report_ncbi" / "results",
+                             _REPORT_REPORTS)
+    _write_validation(results, {"barcode01": {263: "Francisella tularensis"}})
+    from tests.organism_trees import backdate
+    backdate(results)
+    with _database(_REPORT_ENTRIES, "ncbi"):
+        o = _Opener(results)
+        tularensis = o.card_taxid("Francisella tularensis")
+        return {
+            "alert_with_negative_control": o.body(tularensis, "alert"),
+            "alert_one_sample": o.body(tularensis, "alert", "barcode02"),
+            "below_threshold_watched": o.body(
+                o.entry_key("Bacillus anthracis"), "watched"),
+            "watched_not_detected": o.body(
+                o.entry_key("Yersinia pestis"), "watched"),
+            "not_watched": o.body(1234567, "organism"),
+        }
+
+
+def _gtdb_reports(root: Path) -> Dict[str, dict]:
+    results = _write_reports(root / "report_gtdb" / "results",
+                             _GRAFTED_REPORTS)
+    with _database(_GRAFTED_ENTRIES, "gtdb"):
+        o = _Opener(results)
+        out = {
+            "grafted_from_alert": o.body(o.card_taxid("Bacillus anthracis"),
+                                         "alert"),
+            "grafted_from_watched": o.body(
+                o.entry_key("Bacillus anthracis"), "watched"),
+            "grafted_from_row": o.body(4005020, "organism"),
+            "colliding_row_not_watched": o.body(1392, "organism"),
+        }
+    results = _write_reports(root / "report_forks" / "results",
+                             _FORK_REPORTS)
+    with _database(_FORK_ENTRIES, "gtdb"):
+        o = _Opener(results)
+        for name, label in (("Escherichia coli", "fork_e_coli"),
+                            ("Escherichia coli_E", "fork_e_coli_e"),
+                            ("Escherichia coli_F", "fork_e_coli_f")):
+            out[label] = o.body(o.entry_key(name), "watched")
+    return out
+
+
+def pathogen_report_fixtures(root: Path) -> Dict[str, dict]:
+    from nanometa_live.viewmodels import pathogen_report
+    out = {**_ncbi_reports(root), **_gtdb_reports(root)}
+    with patch.object(pathogen_report.time, "time", lambda: MADE_AT):
+        failed = pathogen_report.error_report(
+            263, "the report of barcode01 could not be read")
+    out["error"] = report_body(failed, "alert")
+    return {f"pathogen_report.{name}": body for name, body in out.items()}
+
+
+# --------------------------------------------------------------------------- #
 # Build
 # --------------------------------------------------------------------------- #
 
 @contextlib.contextmanager
 def _isolated_environment() -> Iterator[Path]:
-    """A temporary folder, with the operator's Start override unset."""
+    """A temporary folder, with the operator's Start override unset and the
+    local time zone set to UTC: a view writes a time as local time
+    (``generated_at_text``, a notice's ``at_text``), and the files must not
+    depend on the zone of the machine that wrote them."""
     saved = os.environ.pop("NANOMETA_ALLOW_NOT_READY", None)
+    saved_tz = os.environ.get("TZ")
+    os.environ["TZ"] = "UTC"
+    time.tzset()
     try:
         with tempfile.TemporaryDirectory(prefix="nm-fixtures-") as tmp:
             yield Path(tmp)
     finally:
         if saved is not None:
             os.environ["NANOMETA_ALLOW_NOT_READY"] = saved
+        if saved_tz is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = saved_tz
+        time.tzset()
 
 
 def build_fixtures() -> Dict[str, dict]:
@@ -982,6 +1477,10 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(sample_fixtures())
         fixtures.update(readiness_fixtures(root))
         fixtures.update(organism_fixtures(root))
+        fixtures.update(dashboard_fixtures(root))
+        fixtures.update(sample_table_fixtures(root))
+        fixtures.update(notice_fixtures(root))
+        fixtures.update(pathogen_report_fixtures(root))
         fixtures.update(rule_fixtures())
     return fixtures
 

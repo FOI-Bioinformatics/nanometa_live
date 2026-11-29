@@ -168,6 +168,18 @@ EMPTY_ALERT_PANEL = AlertPanel(
     cards=(), critical_count=0, high_count=0, watched_count=0,
     overflow_count=0, overflow_names=())
 
+#: Hidden organisms named in the overflow sentence.
+OVERFLOW_NAMES_SHOWN = 3
+
+
+def overflow_sentence(count: int, names: Sequence[str]) -> str:
+    """What a capped list says of the watched organisms it hides: their
+    count and the first ``OVERFLOW_NAMES_SHOWN`` names. The alert panel's
+    overflow row and the general alerts' pathogen group both state it."""
+    return (f"...and {count} more watched organisms above threshold "
+            f"({', '.join(names)}, ...). The exported report lists every "
+            f"detection.")
+
 
 def _tier(detection: Mapping[str, Any]) -> Tier:
     level = detection.get("threat_level", "moderate")
@@ -310,7 +322,8 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
         high_count=counts["high"],
         watched_count=counts["watched"],
         overflow_count=len(hidden),
-        overflow_names=tuple(d.get("name") or "?" for d in hidden[:3]),
+        overflow_names=tuple(d.get("name") or "?"
+                             for d in hidden[:OVERFLOW_NAMES_SHOWN]),
     )
 
 

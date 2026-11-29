@@ -1,0 +1,53 @@
+{
+  "epoch": 7,
+  "opened_from": "organism",
+  "report": {
+    "abundance": 2.44,
+    "abundance_text": "2.4%",
+    "across_samples_text": "40 reads in 1 sample",
+    "action": "Follow standard laboratory biosafety protocols",
+    "action_level": "secondary",
+    "annotation": "",
+    "bsl": "Unknown",
+    "category": "S",
+    "common_name": "Not in pathogen watchlist",
+    "detected_in_text": "barcode01 (40 reads)",
+    "generated_at": 1790000000.0,
+    "generated_at_text": "2026-09-21 14:13",
+    "gtdb_lineage_text": null,
+    "lineage_text": null,
+    "name": "Gtdbus otherus",
+    "ncbi_taxid": 1392,
+    "notes": [
+      "This organism is not in any active watchlist. Review classification results for context."
+    ],
+    "read_support": "moderate",
+    "read_support_label": "Moderate",
+    "reads": 40,
+    "references": [
+      {
+        "label": "Select Agents (FSAP)",
+        "url": "https://www.selectagents.gov/sat/list.htm"
+      }
+    ],
+    "samples": [
+      {
+        "display_name": "barcode01",
+        "name": "barcode01",
+        "negative_control": false,
+        "reads": 40
+      }
+    ],
+    "samples_total_reads": 40,
+    "shown_taxid": 1392,
+    "state": "not_watched",
+    "taxid": 1392,
+    "taxid_validation_label": null,
+    "threat_label": "Not on watchlist",
+    "threat_level": null,
+    "threat_meaning": "",
+    "validation": []
+  },
+  "results_dir": "/results/demo",
+  "sample": "All Samples"
+}

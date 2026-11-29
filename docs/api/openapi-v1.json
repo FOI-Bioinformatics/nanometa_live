@@ -333,6 +333,116 @@
         "title": "AlertsResponse",
         "type": "object"
       },
+      "DashboardResponse": {
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          },
+          "view": {
+            "$ref": "#/components/schemas/DashboardViewModel"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "view"
+        ],
+        "title": "DashboardResponse",
+        "type": "object"
+      },
+      "DashboardViewModel": {
+        "description": "The Dashboard's tiles of one sample or of all samples together. The\ntwo counts are null in every state but \"ok\" (not measured, never zero).\n``quality``, ``waiting`` (the waiting banner's sentence) and\n``data_changed_at`` (when this server last saw the results change, not\nthe age of the data) describe the results folder.",
+        "properties": {
+          "data_changed_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Changed At"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "organisms_found": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organisms Found"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/QualityCardView"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          },
+          "sequences_analysed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequences Analysed"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "no_results",
+              "no_output",
+              "not_measured",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting"
+          }
+        },
+        "required": [
+          "sample",
+          "state",
+          "title",
+          "message",
+          "sequences_analysed",
+          "organisms_found",
+          "quality",
+          "waiting",
+          "data_changed_at"
+        ],
+        "title": "DashboardViewModel",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -399,6 +509,174 @@
           "api"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "NoticeGroupView": {
+        "description": "``hidden_count`` notices are left out of the pathogen group (at most\nthe alert panel's 30 are listed) and ``hidden_text`` says so.",
+        "properties": {
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "hidden_count": {
+            "title": "Hidden Count",
+            "type": "integer"
+          },
+          "hidden_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hidden Text"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/NoticeView"
+            },
+            "title": "Notices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "heading",
+          "notices",
+          "hidden_count",
+          "hidden_text"
+        ],
+        "title": "NoticeGroupView",
+        "type": "object"
+      },
+      "NoticeView": {
+        "description": "One general alert. ``kind`` is the engine's category; ``at`` the\ntime its list was computed (epoch seconds) and ``at_text`` that time as\nthe Dashboard writes it.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "at_text": {
+            "title": "At Text",
+            "type": "string"
+          },
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "critical",
+              "warning",
+              "info",
+              "success"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "resolved": {
+            "title": "Resolved",
+            "type": "boolean"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          }
+        },
+        "required": [
+          "kind",
+          "level",
+          "icon",
+          "message",
+          "at",
+          "at_text",
+          "resolved",
+          "subject"
+        ],
+        "title": "NoticeView",
+        "type": "object"
+      },
+      "NoticesResponse": {
+        "description": "The general alerts, grouped and ordered as the Dashboard lists them;\neach notice appears once. ``count`` is the number of notices (the\ncount badge), ``level`` the most severe level among them (null with\nnone). ``computed_at`` is when the list was computed (null: no list is\ncomputed for these results, as on the Dashboard); an answer from the\nonce-per-epoch memo carries the time of that computation.",
+        "properties": {
+          "computed_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed At"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/NoticeGroupView"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "critical",
+                  "warning",
+                  "info",
+                  "success"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "computed_at",
+          "count",
+          "level",
+          "groups"
+        ],
+        "title": "NoticesResponse",
         "type": "object"
       },
       "OrganismFiltersView": {
@@ -792,6 +1070,339 @@
         "title": "PathogenAttributionView",
         "type": "object"
       },
+      "PathogenReportResponse": {
+        "description": "A report and the control that opened it: \"alert\" (an alert card, by\nits taxid), \"organism\" (an Organisms row, by its report taxid) or\n\"watched\" (a watched card, by its entry key). ``sample`` is the sample\nthe reads are of (\"All Samples\": the aggregate).",
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "opened_from": {
+            "enum": [
+              "alert",
+              "watched",
+              "organism"
+            ],
+            "title": "Opened From",
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/PathogenReportView"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "opened_from",
+          "sample",
+          "report"
+        ],
+        "title": "PathogenReportResponse",
+        "type": "object"
+      },
+      "PathogenReportView": {
+        "description": "The Pathogen Report of one organism. ``reads`` and ``abundance`` are\nof the selected sample (null: no row for the organism); ``samples`` the\nattribution over all samples; ``read_support`` a band of the reads, not\na statistical interval; ``generated_at`` when the report was built.",
+        "properties": {
+          "abundance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abundance"
+          },
+          "abundance_text": {
+            "title": "Abundance Text",
+            "type": "string"
+          },
+          "across_samples_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Across Samples Text"
+          },
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "action_level": {
+            "title": "Action Level",
+            "type": "string"
+          },
+          "annotation": {
+            "title": "Annotation",
+            "type": "string"
+          },
+          "bsl": {
+            "title": "Bsl",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "common_name": {
+            "title": "Common Name",
+            "type": "string"
+          },
+          "detected_in_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detected In Text"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "number"
+          },
+          "generated_at_text": {
+            "title": "Generated At Text",
+            "type": "string"
+          },
+          "gtdb_lineage_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gtdb Lineage Text"
+          },
+          "lineage_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lineage Text"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ncbi_taxid": {
+            "title": "Ncbi Taxid",
+            "type": "integer"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "read_support": {
+            "enum": [
+              "high",
+              "moderate",
+              "low",
+              "none"
+            ],
+            "title": "Read Support",
+            "type": "string"
+          },
+          "read_support_label": {
+            "title": "Read Support Label",
+            "type": "string"
+          },
+          "reads": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reads"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceLinkView"
+            },
+            "title": "References",
+            "type": "array"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/ReportSampleView"
+            },
+            "title": "Samples",
+            "type": "array"
+          },
+          "samples_total_reads": {
+            "title": "Samples Total Reads",
+            "type": "integer"
+          },
+          "shown_taxid": {
+            "title": "Shown Taxid",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "pathogen",
+              "not_watched",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "taxid": {
+            "title": "Taxid",
+            "type": "integer"
+          },
+          "taxid_validation_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taxid Validation Label"
+          },
+          "threat_label": {
+            "title": "Threat Label",
+            "type": "string"
+          },
+          "threat_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threat Level"
+          },
+          "threat_meaning": {
+            "title": "Threat Meaning",
+            "type": "string"
+          },
+          "validation": {
+            "items": {
+              "$ref": "#/components/schemas/ReportValidationView"
+            },
+            "title": "Validation",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "taxid",
+          "ncbi_taxid",
+          "shown_taxid",
+          "name",
+          "common_name",
+          "annotation",
+          "category",
+          "bsl",
+          "threat_level",
+          "threat_label",
+          "threat_meaning",
+          "reads",
+          "abundance",
+          "abundance_text",
+          "read_support",
+          "read_support_label",
+          "taxid_validation_label",
+          "action",
+          "action_level",
+          "notes",
+          "references",
+          "samples",
+          "samples_total_reads",
+          "detected_in_text",
+          "across_samples_text",
+          "lineage_text",
+          "gtdb_lineage_text",
+          "validation",
+          "generated_at",
+          "generated_at_text"
+        ],
+        "title": "PathogenReportView",
+        "type": "object"
+      },
+      "QualityCardView": {
+        "description": "The Sample Quality card: the results folder's mean read quality.\n``mean_q`` is a number (null: not measured) and ``mean_q_text`` its\ntext (\"Q17.3\", empty without a value); ``label`` the word shown.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "excellent",
+              "good",
+              "fair",
+              "poor",
+              "pending",
+              "no_reads",
+              "error"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "mean_q": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Q"
+          },
+          "mean_q_text": {
+            "title": "Mean Q Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "label",
+          "mean_q",
+          "mean_q_text"
+        ],
+        "title": "QualityCardView",
+        "type": "object"
+      },
       "RankOption": {
         "properties": {
           "code": {
@@ -986,6 +1597,71 @@
         "title": "ReadinessSummary",
         "type": "object"
       },
+      "ReferenceLinkView": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "url"
+        ],
+        "title": "ReferenceLinkView",
+        "type": "object"
+      },
+      "ReportSampleView": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "negative_control": {
+            "title": "Negative Control",
+            "type": "boolean"
+          },
+          "reads": {
+            "title": "Reads",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "display_name",
+          "reads",
+          "negative_control"
+        ],
+        "title": "ReportSampleView",
+        "type": "object"
+      },
+      "ReportValidationView": {
+        "description": "The confirmatory validation badge's label and its detail line.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "detail"
+        ],
+        "title": "ReportValidationView",
+        "type": "object"
+      },
       "RunStateView": {
         "properties": {
           "color": {
@@ -1108,6 +1784,185 @@
           "throughput"
         ],
         "title": "RunStatusResponse",
+        "type": "object"
+      },
+      "SampleTableResponse": {
+        "description": "The sample table: one row per sample of the hub's sample list, in\nits order. ``error`` is the reason the table could not be built (then\n``rows`` is empty); a sample whose measures could not be read is its\nown Error row.",
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/SampleTableRowView"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "rows",
+          "error"
+        ],
+        "title": "SampleTableResponse",
+        "type": "object"
+      },
+      "SampleTableRowView": {
+        "description": "One row of the sample table. Each number is sent beside the text\nthe Dashboard shows for it; null means not measured (or, for the\n``_text`` columns, a \"--\" text), never zero. ``grade`` is the table's\n\"Sample Quality\" column, from the share of unclassified reads.",
+        "properties": {
+          "bases": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bases"
+          },
+          "bases_text": {
+            "title": "Bases Text",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "grade": {
+            "enum": [
+              "pending",
+              "no_reads",
+              "good",
+              "fair",
+              "poor",
+              "error"
+            ],
+            "title": "Grade",
+            "type": "string"
+          },
+          "grade_label": {
+            "title": "Grade Label",
+            "type": "string"
+          },
+          "has_output": {
+            "title": "Has Output",
+            "type": "boolean"
+          },
+          "match_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Rate"
+          },
+          "match_rate_text": {
+            "title": "Match Rate Text",
+            "type": "string"
+          },
+          "n50": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N50"
+          },
+          "n50_text": {
+            "title": "N50 Text",
+            "type": "string"
+          },
+          "negative_control": {
+            "title": "Negative Control",
+            "type": "boolean"
+          },
+          "reads": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reads"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          },
+          "species": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Species"
+          },
+          "status": {
+            "enum": [
+              "processing",
+              "no_reads",
+              "complete",
+              "needs_review",
+              "issue",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sample",
+          "display_name",
+          "status",
+          "status_label",
+          "grade",
+          "grade_label",
+          "reads",
+          "bases",
+          "bases_text",
+          "n50",
+          "n50_text",
+          "species",
+          "match_rate",
+          "match_rate_text",
+          "negative_control",
+          "has_output"
+        ],
+        "title": "SampleTableRowView",
         "type": "object"
       },
       "SampleView": {
@@ -1663,6 +2518,65 @@
         "summary": "Alerts"
       }
     },
+    "/api/v1/alerts/{taxid}/report": {
+      "get": {
+        "description": "The Pathogen Report opened from an alert card: ``taxid`` is a\ncard's taxid or report taxid of the current panel, or a watched\nentry's. ``sample`` (absent: all samples) is the sample whose reads\nthe report states.",
+        "operationId": "alert_report_api_v1_alerts__taxid__report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "taxid",
+            "required": true,
+            "schema": {
+              "title": "Taxid",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sample",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sample"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PathogenReportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such sample in the current results, or the opening control shows nothing with this number"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alert Report"
+      }
+    },
     "/api/v1/alerts/{taxid}/samples": {
       "get": {
         "description": "Every sample row of the shown card whose attribution_taxid is taxid.",
@@ -1704,6 +2618,44 @@
           }
         },
         "summary": "Alert Samples"
+      }
+    },
+    "/api/v1/dashboard": {
+      "get": {
+        "description": "The Dashboard's tiles for all samples together.\n\nA missing results folder, a sample without output and a failed load\nare states of ``view``, not HTTP errors.",
+        "operationId": "dashboard_api_v1_dashboard_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Dashboard"
+      }
+    },
+    "/api/v1/dashboard/samples": {
+      "get": {
+        "description": "The sample table: one row per sample of the hub's list.\n\nBuilt once per (results folder, loader epoch, sample list).",
+        "operationId": "dashboard_samples_api_v1_dashboard_samples_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleTableResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Dashboard Samples"
       }
     },
     "/api/v1/events": {
@@ -1883,6 +2835,84 @@
         "summary": "Organisms Export"
       }
     },
+    "/api/v1/organisms/{taxid}/report": {
+      "get": {
+        "description": "The Pathogen Report opened from an Organisms row: ``taxid`` is a\nreport row's (database) taxid shown in the sample's Organisms view,\nor the taxid a watched card shows.",
+        "operationId": "organism_report_api_v1_organisms__taxid__report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "taxid",
+            "required": true,
+            "schema": {
+              "title": "Taxid",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sample",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sample"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PathogenReportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such sample in the current results, or the opening control shows nothing with this number"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Organism Report"
+      }
+    },
+    "/api/v1/run/notices": {
+      "get": {
+        "description": "The general alerts, computed once per (results folder, epoch).\n\nA failed computation is one critical notice that says why.",
+        "operationId": "run_notices_api_v1_run_notices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Run Notices"
+      }
+    },
     "/api/v1/run/readiness": {
       "get": {
         "description": "The readiness checklist the readiness service last computed.\n\n``blocks_start``: what the Start gate would answer for it (Dash's\nStart reads its tab's copy, up to one polling interval behind; see\nReadinessResponse). Never computed: passed as no state, so the\ngate's \"not checked\" applies; the active configuration's override\nis applied as the gate would apply it.",
@@ -1937,6 +2967,49 @@
           }
         },
         "summary": "Samples"
+      }
+    },
+    "/api/v1/samples/{sample}/dashboard": {
+      "get": {
+        "description": "The Dashboard's tiles for one sample of the current results.",
+        "operationId": "sample_dashboard_api_v1_samples__sample__dashboard_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such sample in the current results"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sample Dashboard"
       }
     },
     "/api/v1/samples/{sample}/organisms": {
@@ -2116,6 +3189,65 @@
           }
         },
         "summary": "Verdict"
+      }
+    },
+    "/api/v1/watched/{entry_key}/report": {
+      "get": {
+        "description": "The Pathogen Report opened from a watched card: ``entry_key`` is\nthe card's ``entry_key`` in the sample's Organisms view.",
+        "operationId": "watched_report_api_v1_watched__entry_key__report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_key",
+            "required": true,
+            "schema": {
+              "title": "Entry Key",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sample",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sample"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PathogenReportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such sample in the current results, or the opening control shows nothing with this number"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Watched Report"
       }
     }
   }
