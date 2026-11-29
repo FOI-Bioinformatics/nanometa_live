@@ -95,7 +95,9 @@ from nanometa_live.viewmodels.pathogen_report_opening import (
     Opening,
     open_from_alert,
     open_from_organism,
+    open_from_watched,
     taxids_are_ncbi,
+    with_counted_row,
 )
 
 logger = logging.getLogger(__name__)
@@ -382,6 +384,20 @@ def _builtin_record(ncbi_taxid: Any) -> Any:
     return pathogen_database.get_pathogen_by_taxid(int(ncbi_taxid))
 
 
+def _stated_action(entry: Any) -> Optional[str]:
+    """The entry's own recommended action, or None when it states none.
+
+    ``WatchlistEntry.action_required`` is never empty: an entry that states
+    no action carries the field's default ("Follow laboratory biosafety
+    protocols"), which is how a defaulted action is known. An entry that
+    states that exact text is read as stating none (the two cannot be told
+    apart), and the built-in record's action fills it."""
+    from nanometa_live.core.watchlist.watchlist_manager import WatchlistEntry
+    action = getattr(entry, "action_required", None)
+    default = WatchlistEntry.__dataclass_fields__["action_required"].default
+    return action if action and action != default else None
+
+
 def _watched_fields(entry: Any, ncbi_taxid: int) -> Dict[str, Any]:
     """A watched entry's record. The entry decides the threat level, the
     biosafety level, the category, the recommended action and the notes,
@@ -400,9 +416,9 @@ def _watched_fields(entry: Any, ncbi_taxid: int) -> Dict[str, Any]:
                   or "Watchlist"),
         bsl=entry.bsl_level or getattr(builtin, "bsl", None),
         level=entry.threat_level,
-        action=(entry.action_required
+        action=(_stated_action(entry)
                 or getattr(builtin, "action_required", None)
-                or "Follow laboratory protocols"),
+                or entry.action_required or "Follow laboratory protocols"),
         notes=entry.notes or getattr(builtin, "notes", "") or "")
 
 
@@ -513,8 +529,17 @@ def _opening(config: Dict[str, Any], main_dir: str, taxid: int,
              opened_from: OpenedFrom) -> Optional[Opening]:
     _ensure_watchlist_loaded(config, None)
     if opened_from == "alert":
-        return open_from_alert(taxid, panel)
+        opening = open_from_alert(taxid, panel)
+        if opening is None or opening.reads_taxids is not None:
+            return opening
+        # The gate is passed; the entry's counted row is the Organisms
+        # view's decision for the selected sample.
+        view = gather_organisms(config=config, sample=sample,
+                                main_dir=main_dir)
+        return with_counted_row(opening, panel, view)
     view = gather_organisms(config=config, sample=sample, main_dir=main_dir)
+    if opened_from == "watched":
+        return open_from_watched(taxid, panel, view)
     return open_from_organism(taxid, panel, view)
 
 

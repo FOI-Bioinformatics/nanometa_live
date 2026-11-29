@@ -1,20 +1,27 @@
 """What a Pathogen Report was opened for: the watched entry, its alert card
 and the report taxid its reads are read from.
 
-A report is opened from an alert card ("alert") or from a card of the
-Organisms page ("organism"), and the two hand over different taxids. An
-alert card gives a watched entry's identity (its NCBI taxid, or the report
-taxid its samples were found under). An Organisms card gives a report row's
-taxid, which is a database taxid: on a database whose taxids are not NCBI's
-the number 1392 is whatever that database numbered 1392, not
-*Bacillus anthracis*. So a row reaches a watched entry only as that entry's
-database taxid, or as its NCBI taxid when the loaded database's profile
-says its taxids are NCBI's; a watched card that no report row carries
-(an entry not detected in the sample) is the entry's own.
+A report is opened from an alert card ("alert"), from a watched card of the
+Organisms page ("watched") or from an organism row of that page
+("organism"), and they hand over different taxids. An alert card gives a
+watched entry's identity (its NCBI taxid, or the report taxid its samples
+were found under); a watched card gives the entry's NCBI taxid; a row gives
+a report row's taxid, a database taxid: on a database whose taxids are not
+NCBI's the number 1392 is whatever that database numbered 1392, not
+*Bacillus anthracis*.
+
+Which report row a watched entry counts is decided once, by the Organisms
+watched matching (``get_all_watchlist_with_detection``), and carried on the
+Organisms view's watched card as ``counted_taxid``. The report reads that
+decision: a watched card's report reads its counted row; a row is a watched
+entry's report exactly when it is that entry's counted row; an alert with
+no card reads the entry's counted row in the selected sample, and no row
+when the entry counts none. An alert with a card reads the report taxid the
+card counts.
 
 The alert path's gate reads only the hub's cards and the watchlist manager,
-no loader. The organism path's gate reads the sample's Organisms view,
-which comes from the loaders' caches.
+no loader. The other two read the sample's Organisms view, which comes from
+the loaders' caches.
 """
 from dataclasses import dataclass
 from typing import Any, List, Literal, Optional, Tuple
@@ -24,8 +31,8 @@ from nanometa_live.core.utils import pathogen_database
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.viewmodels.alerts import AlertCard, AlertPanel
 
-OpenedFrom = Literal["alert", "organism"]
-OPENED_FROM = ("alert", "organism")
+OpenedFrom = Literal["alert", "watched", "organism"]
+OPENED_FROM = ("alert", "watched", "organism")
 
 
 @dataclass(frozen=True)
@@ -36,14 +43,15 @@ class Opening:
     the entry's own taxid, or the row's taxid for an unwatched organism;
     ``card`` the alert card of the entry, if the panel has one;
     ``reads_taxids`` the report taxids the reads are looked up by, in
-    order; ``card_samples`` whether the card's sample rows are the report's
-    (they are when the card's samples were found under the taxid the reads
-    are read from)."""
+    order, or None when they are to be taken from the Organisms view
+    (``with_counted_row``); ``card_samples`` whether the card's sample rows
+    are the report's (they are when the card's samples were found under the
+    taxid the reads are read from)."""
     taxid: int
     entry: Any
     ncbi_taxid: int
     card: Optional[AlertCard]
-    reads_taxids: Tuple[int, ...]
+    reads_taxids: Optional[Tuple[int, ...]]
     card_samples: bool
 
 
@@ -123,36 +131,48 @@ def _card_by_node(panel: AlertPanel, taxid: int) -> Optional[AlertCard]:
     return None
 
 
-def _entry_reads_taxids(entry: Any, ncbi: int) -> Tuple[int, ...]:
-    """An entry's report taxids: the database taxid first, the NCBI taxid
-    first only on a database whose taxids are NCBI's."""
-    db = entry_db_taxid(entry)
-    order = (ncbi, db) if taxids_are_ncbi() else (db, ncbi)
-    out: List[int] = []
-    for value in order:
-        if value and value not in out:
-            out.append(value)
-    return tuple(out)
-
-
-def _watched_opening(taxid: int, panel: AlertPanel, found,
-                     card: Optional[AlertCard] = None) -> Opening:
-    """A watched entry opened by its identity: the reads are those its card
-    counts (the card's report taxid), else its own report taxids."""
+def _counted_opening(taxid: int, panel: AlertPanel, found,
+                     counted: Optional[int]) -> Opening:
+    """A watched entry read from the row it counts (none: no reads)."""
     key, entry = found
     ncbi = _entry_ncbi(key, entry) or taxid
-    card = card if card is not None else _card_of_entry(panel, ncbi, entry)
-    if card is not None and card.attribution_taxid:
-        reads = (card.attribution_taxid,)
-    else:
-        reads = _entry_reads_taxids(entry, ncbi)
-    return Opening(taxid, entry, ncbi, card, reads, card is not None)
+    card = _card_of_entry(panel, ncbi, entry)
+    reads = (counted,) if counted is not None else ()
+    return Opening(taxid, entry, ncbi, card, reads,
+                   card is not None and counted is not None
+                   and card.attribution_taxid == counted)
+
+
+def _watched_card(view: Any, ncbi: int, entry: Any = None):
+    """The Organisms view's watched card of an entry (by its NCBI taxid; on
+    its own database node among fork entries sharing it)."""
+    cards = [w for w in view.watched if w.ncbi_taxid == ncbi]
+    db = entry_db_taxid(entry) if entry is not None else None
+    for card in cards:
+        if db is not None and card.taxid == db:
+            return card
+    return cards[0] if cards else None
+
+
+def with_counted_row(opening: Opening, panel: AlertPanel,
+                     view: Any) -> Opening:
+    """``opening`` with its reads taken from the row the Organisms view's
+    watched card of its entry counts (an opening whose ``reads_taxids`` is
+    None: an alert with no card)."""
+    if opening.reads_taxids is not None or opening.entry is None:
+        return opening
+    card = _watched_card(view, opening.ncbi_taxid, opening.entry)
+    counted = card.counted_taxid if card is not None else None
+    return _counted_opening(opening.taxid, panel,
+                            (opening.ncbi_taxid, opening.entry), counted)
 
 
 def open_from_alert(taxid: int, panel: AlertPanel) -> Optional[Opening]:
     """An alert card's taxid: a card's taxid or report taxid, or a watched
     entry's NCBI taxid, key or database taxid. None for anything else.
-    Reads the panel and the watchlist manager only."""
+    Reads the panel and the watchlist manager only; without a card (or
+    with a card that counts no row) the reads are left to
+    ``with_counted_row``."""
     entries = _active_entries()
     card = (next((c for c in panel.cards if c.taxid == taxid), None)
             or _card_by_node(panel, taxid))
@@ -161,38 +181,59 @@ def open_from_alert(taxid: int, panel: AlertPanel) -> Optional[Opening]:
         if found is None:
             return Opening(taxid, None, card.taxid or taxid, card,
                            (card.attribution_taxid or taxid,), True)
-        return _watched_opening(taxid, panel, found, card)
-    found = _entry_by_ncbi(entries, taxid) or _entry_by_db(entries, taxid)
-    return _watched_opening(taxid, panel, found) if found else None
+        if card.attribution_taxid:
+            key, entry = found
+            return Opening(taxid, entry, _entry_ncbi(key, entry) or taxid,
+                           card, (card.attribution_taxid,), True)
+    else:
+        found = (_entry_by_ncbi(entries, taxid)
+                 or _entry_by_db(entries, taxid))
+        if found is None:
+            return None
+    key, entry = found
+    return Opening(taxid, entry, _entry_ncbi(key, entry) or taxid, None,
+                   None, False)
+
+
+def open_from_watched(taxid: int, panel: AlertPanel,
+                      view: Any) -> Optional[Opening]:
+    """A watched card's taxid (the entry's NCBI taxid, as the card carries
+    it), read from the row the card counts. None when the sample's
+    Organisms view shows no watched card of that taxid."""
+    card = _watched_card(view, taxid)
+    if card is None:
+        return None
+    found = _entry_by_ncbi(_active_entries(), taxid, card.taxid)
+    if found is None:
+        return None
+    return _counted_opening(taxid, panel, found, card.counted_taxid)
 
 
 def open_from_organism(taxid: int, panel: AlertPanel,
                        view: Any) -> Optional[Opening]:
     """An Organisms card's taxid, a report row's (database) taxid, in the
-    sample's Organisms view ``view``. None when the page shows no card
-    with it."""
+    sample's Organisms view ``view``. A row some watched card counts is that
+    entry's report (on a node two entries count, the alert card's entry);
+    the taxid a watched card carries without counting a row is that entry's;
+    any other row is its own. None when the page shows no card with it."""
     rows = {row.taxid for row in view.rows}
-    watched = {row.taxid: row for row in view.watched if row.taxid}
-    if taxid not in rows and taxid not in watched:
+    shown = {w.taxid: w for w in view.watched if w.taxid is not None}
+    if taxid not in rows and taxid not in shown:
         return None
-    entries = _active_entries()
-    card = _card_by_node(panel, taxid)
-    found = None
-    if card is not None:
-        found = _entry_by_ncbi(entries, card.taxid, card.attribution_taxid)
-    found = found or _entry_by_db(entries, taxid)
-    if found is None and taxids_are_ncbi():
-        found = _entry_by_ncbi(entries, taxid)
-    if found is None and taxid not in rows:
-        # A watched card that no report row carries: the entry not
-        # detected in this sample, shown under its own taxid.
-        row = watched[taxid]
-        found = _entry_by_ncbi(entries, row.ncbi_taxid, taxid)
-        return _watched_opening(taxid, panel, found) if found else None
-    if found is None:
-        return Opening(taxid, None, taxid, None, (taxid,), False)
-    key, entry = found
-    ncbi = _entry_ncbi(key, entry) or taxid
-    card = card if card is not None else _card_of_entry(panel, ncbi, entry)
-    return Opening(taxid, entry, ncbi, card, (taxid,),
-                   card is not None and card.attribution_taxid == taxid)
+    counting = [w for w in view.watched if w.counted_taxid == taxid]
+    if counting:
+        card = _card_by_node(panel, taxid)
+        chosen = next((w for w in counting
+                       if card is not None and w.ncbi_taxid == card.taxid),
+                      counting[0])
+        found = _entry_by_ncbi(_active_entries(), chosen.ncbi_taxid,
+                               chosen.taxid)
+        if found is not None:
+            return _counted_opening(taxid, panel, found, taxid)
+    elif taxid in shown and taxid not in rows:
+        watched = shown[taxid]
+        found = _entry_by_ncbi(_active_entries(), watched.ncbi_taxid, taxid)
+        if found is not None:
+            return _counted_opening(taxid, panel, found,
+                                    watched.counted_taxid)
+    return Opening(taxid, None, taxid, None, (taxid,), False)

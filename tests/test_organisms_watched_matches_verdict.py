@@ -286,6 +286,12 @@ MORE_TREES = {
                    (1392, "Gtdbus otherus", 40)],
     # A grafted detection below its alert threshold (10).
     "graft_sub": [(4005020, "Bacillus_A anthracis", 8)],
+    # The same beside the colliding row.
+    "graft_sub_coll": [(4005020, "Bacillus_A anthracis", 8),
+                       (1392, "Gtdbus otherus", 40)],
+    # Two genera differing only by their GTDB suffix.
+    "two_suffix": [(4005020, "Bacillus_A anthracis", 50),
+                   (4005999, "Bacillus_B anthracis", 300)],
 }
 
 
@@ -398,3 +404,15 @@ def test_the_verdict_does_not_give_a_species_row_to_a_strain_entry(
     results = world("grafted", "gtdb")
     monkeypatch.setattr(wm, "_watchlist_manager", manager)
     assert _verdict_found(results) == {"Bacillus anthracis": 600}
+
+
+@pytest.mark.parametrize("tree,profile,expected", [
+    ("graft_sub_coll", "gtdb", {"Bacillus anthracis": 8}),
+    ("graft_sub_coll", "none", {"Bacillus anthracis": 8}),
+    ("two_suffix", "gtdb", {"Bacillus anthracis": 300}),
+    ("two_suffix", "none", {"Bacillus anthracis": 300})])
+def test_the_watched_list_and_the_verdict_agree_on_more_trees(
+        world, more_trees, tree, profile, expected):
+    results = world(tree, profile)
+    assert _verdict_found(results) == expected
+    assert _watched_found(results) == expected

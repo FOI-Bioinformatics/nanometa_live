@@ -825,7 +825,12 @@ def test_the_watched_entry_decides_its_record(tree, ncbi):
     info = threat_level_info(entry_level)
     assert (report.threat_level, report.threat_label, report.action_level) \
         == (entry_level, f"{info['alias']} THREAT LEVEL", info["bootstrap"])
-    assert report.action == entry.action_required
+    # An entry that states no action keeps the field's default, and the
+    # built-in record's action fills it.
+    default = type(entry).__dataclass_fields__["action_required"].default
+    assert report.action == (entry.action_required
+                             if entry.action_required != default
+                             else builtin.action_required)
     stated_bsl = entry.bsl_level.value if entry.bsl_level else None
     assert report.bsl == f"BSL-{stated_bsl or builtin.bsl.value}"
     assert report.category == (entry.category or builtin.category)
