@@ -842,8 +842,10 @@ def test_each_card_has_one_report_key_unique_across_the_panel(colliding):
     cards, panel = _colliding_panel(results, config)
     keys = [c.report_key for c in panel.cards]
     assert None not in keys and len(set(keys)) == len(keys)
+    # Y. pestis's node 263 is F. tularensis's NCBI taxid, so neither card
+    # takes it; each takes a number only it lists (fix round 2).
     assert (cards["Yersinia pestis"].report_key,
-            cards["Francisella tularensis"].report_key) == (263, 5000)
+            cards["Francisella tularensis"].report_key) == (632, 5000)
 
 
 def test_the_view_opens_the_card_its_key_names(colliding):
@@ -856,10 +858,12 @@ def test_the_view_opens_the_card_its_key_names(colliding):
             config=config, main_dir=str(results), taxid=key,
             sample="barcode01", snapshot_alerts=panel, opened_from="alert")
 
-    assert (report(263).name, report(263).reads) == ("Yersinia pestis", 50)
+    assert (report(632).name, report(632).reads) == ("Yersinia pestis", 50)
     assert (report(5000).name, report(5000).reads) == (
         "Francisella tularensis", 900)
-    # A node no card shows opens nothing, whatever an NCBI taxid it equals.
+    # A number no card carries opens nothing on this database, whatever
+    # entry's NCBI taxid it equals (263 is F. tularensis's).
+    assert report(263) is None
     assert report(1392) is None
 
 
@@ -872,12 +876,12 @@ def test_the_dash_controls_name_the_card_their_key_names(app, colliding):
     rendered, _style = render_alert_panel(panel)
     ids = [n.id for n in _walk(rendered)
            if isinstance(getattr(n, "id", None), dict)]
-    yp = {"type": "pathogen-view-report", "taxid": 263}
+    yp = {"type": "pathogen-view-report", "taxid": 632}
     assert yp in ids and len({(i["type"], i["taxid"]) for i in ids}) == len(ids)
     out = _click(app, yp, config, "barcode01")
     assert (out[1], out[6]) == ("Yersinia pestis", "50")
     for control in ("pathogen-acknowledge",):
-        notice = _press_with(app, control, {"type": control, "taxid": 263},
+        notice = _press_with(app, control, {"type": control, "taxid": 632},
                              config)
         assert "Yersinia pestis" in notice["message"]
         assert "Francisella" not in notice["message"]
@@ -900,7 +904,7 @@ def test_a_high_card_dismisses_the_card_its_key_names(app, colliding,
     monkeypatch.setattr(wm, "_watchlist_manager", build_watchlist_manager(
         [dict(e, threat_level="high") for e in COLLIDING_ENTRIES]))
     notice = _press_with(app, "pathogen-dismiss",
-                         {"type": "pathogen-dismiss", "taxid": 263}, config)
+                         {"type": "pathogen-dismiss", "taxid": 632}, config)
     assert "Yersinia pestis" in notice["message"]
     assert "Francisella" not in notice["message"]
 
@@ -908,14 +912,15 @@ def test_a_high_card_dismisses_the_card_its_key_names(app, colliding,
 def test_the_api_opens_the_card_its_key_names(colliding):
     from nanometa_live.viewmodels.pathogen_report import NOT_SHOWN
     results, config = colliding
-    report = _api_report(config, "alerts", 263, "barcode01")
+    report = _api_report(config, "alerts", 632, "barcode01")
     assert (report["name"], report["reads"]) == ("Yersinia pestis", 50)
-    assert _api_report(config, "alerts", 1392, "barcode01",
-                       status=404) == NOT_SHOWN["alert"].format(key=1392)
+    for stale in (263, 1392):
+        assert _api_report(config, "alerts", stale, "barcode01",
+                           status=404) == NOT_SHOWN["alert"].format(key=stale)
     client, _hub = _build(**config)
     cards = _get(client, "/alerts")["panel"]["cards"]
     assert {c["name"]: c["report_key"] for c in cards} == {
-        "Yersinia pestis": 263, "Francisella tularensis": 5000}
+        "Yersinia pestis": 632, "Francisella tularensis": 5000}
 
 
 def test_report_keys_are_unique_on_a_capped_panel(_isolated, monkeypatch,
@@ -933,3 +938,128 @@ def test_report_keys_are_unique_on_a_capped_panel(_isolated, monkeypatch,
     keys = [c.report_key for c in panel.cards]
     assert len(keys) == 30 and None not in keys
     assert len(set(keys)) == len(keys)
+
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 2: a stale number opens no entry on a non-NCBI database, and a
+# card's key does not depend on the order of the cards
+# --------------------------------------------------------------------------- #
+
+def _without_yersinia(panel):
+    from dataclasses import replace
+    return replace(panel, cards=tuple(c for c in panel.cards
+                                      if c.name != "Yersinia pestis"))
+
+
+@pytest.mark.parametrize("stale", [263, 632])
+def test_a_stale_number_opens_no_entry_on_a_gtdb_database(app, colliding,
+                                                           monkeypatch,
+                                                           stale):
+    """The Y. pestis card has left the panel (the cap, an entry disabled
+    elsewhere, a folder switch). Its number, or the node it was matched on
+    (263, F. tularensis's NCBI taxid), opens nothing in the view, the
+    not-shown sentence in Dash and a 404 from the route."""
+    from nanometa_live.app.tabs import dashboard_tab
+    from nanometa_live.viewmodels.pathogen_report import (
+        NOT_SHOWN, gather_pathogen_report)
+    results, config = colliding
+    _cards, panel = _colliding_panel(results, config)
+    gone = _without_yersinia(panel)
+    assert gather_pathogen_report(
+        config=config, main_dir=str(results), taxid=stale,
+        sample="barcode01", snapshot_alerts=gone,
+        opened_from="alert") is None
+    monkeypatch.setattr(dashboard_tab, "_dash_alert_panel",
+                        lambda *_a, **_k: gone)
+    out = _click(app, {"type": "pathogen-view-report", "taxid": stale},
+                 config, "barcode01")
+    assert NOT_SHOWN["alert"].format(key=stale) in out[12]
+    assert "Francisella" not in str(out[1])
+
+
+def test_a_stale_route_number_is_404_on_a_gtdb_database(colliding,
+                                                        monkeypatch):
+    from nanometa_live.viewmodels import alerts as av
+    from nanometa_live.viewmodels.pathogen_report import NOT_SHOWN
+    results, config = colliding
+    real = av.gather_alert_panel
+
+    def without(*args, **kwargs):
+        return _without_yersinia(real(*args, **kwargs))
+
+    monkeypatch.setattr("nanometa_live.api.hub.gather_alert_panel", without)
+    assert _api_report(config, "alerts", 263, "barcode01",
+                       status=404) == NOT_SHOWN["alert"].format(key=263)
+
+
+def test_on_an_ncbi_database_a_number_still_opens_its_watched_entry(
+        colliding, monkeypatch):
+    """Where the profile says taxids are NCBI's, a number no card carries
+    is a watched entry's NCBI taxid, as the alert route documents."""
+    from nanometa_live.viewmodels import pathogen_report_opening as po
+    from nanometa_live.viewmodels.pathogen_report import gather_pathogen_report
+    results, config = colliding
+    _cards, panel = _colliding_panel(results, config)
+    gone = _without_yersinia(panel)
+    monkeypatch.setattr(po, "taxids_are_ncbi", lambda: True)
+    report = gather_pathogen_report(
+        config=config, main_dir=str(results), taxid=632, sample="barcode01",
+        snapshot_alerts=gone, opened_from="alert")
+    assert report is not None and report.name == "Yersinia pestis"
+
+
+def _card_pair(order):
+    from nanometa_live.viewmodels.alerts import AlertCard, _with_report_keys
+    def card(name, taxid, node):
+        return (AlertCard(tier="critical", name=name, common_name="",
+                          taxid=taxid, reads=10, abundance_pct=1.0,
+                          confidence="LOW", recommendation=None, samples=(),
+                          attribution_taxid=None, validation=None,
+                          ambiguous_with=()),
+                {"name": name, "taxid": taxid, "detected_taxid": node})
+    pairs = {"yp": card("Yersinia pestis", 632, 263),
+             "ft": card("Francisella tularensis", 263, 5000)}
+    chosen = [pairs[k] for k in order]
+    out = _with_report_keys([c for c, _d in chosen], [d for _c, d in chosen])
+    return {c.name: c.report_key for c in out}
+
+
+def test_a_cards_key_does_not_depend_on_the_order_of_the_cards():
+    """[Yp, Ft] gave Yp 263 and [Ft, Yp] gave Ft 263: a re-sort as reads
+    grow moved a number to another card."""
+    assert _card_pair(["yp", "ft"]) == _card_pair(["ft", "yp"]) == {
+        "Yersinia pestis": 632, "Francisella tularensis": 5000}
+
+
+def test_a_card_whose_numbers_another_card_lists_has_no_control(app):
+    """Two cards that each list the other's numbers (node 263 and NCBI 632,
+    node 632 and NCBI 263) get no key, and no View Report, Acknowledge or
+    Dismiss is drawn for them."""
+    from dataclasses import replace
+    from nanometa_live.app.tabs.dashboard_helpers import render_alert_panel
+    from nanometa_live.viewmodels.alerts import (
+        EMPTY_ALERT_PANEL, AlertCard, _with_report_keys)
+    from tests.test_reports_helpers import _walk
+
+    def card(name, taxid, tier):
+        return AlertCard(tier=tier, name=name, common_name="", taxid=taxid,
+                         reads=10, abundance_pct=1.0, confidence="LOW",
+                         recommendation="act", samples=(),
+                         attribution_taxid=None, validation=None,
+                         ambiguous_with=())
+
+    for tier in ("critical", "high", "watched"):
+        cards = _with_report_keys(
+            [card("A", 632, tier), card("B", 263, tier)],
+            [{"taxid": 632, "detected_taxid": 263},
+             {"taxid": 263, "detected_taxid": 632}])
+        assert [c.report_key for c in cards] == [None, None]
+        rendered, _style = render_alert_panel(replace(
+            EMPTY_ALERT_PANEL, cards=tuple(cards), critical_count=2))
+        controls = [n.id for n in _walk(rendered)
+                    if isinstance(getattr(n, "id", None), dict)
+                    and n.id.get("type") in ("pathogen-view-report",
+                                             "pathogen-acknowledge",
+                                             "pathogen-dismiss")]
+        assert controls == [], tier

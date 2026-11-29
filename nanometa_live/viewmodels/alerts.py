@@ -72,9 +72,10 @@ class AlertCard:
     identity: EntryIdentity = (None, None)
     #: The number the card's View Report, Acknowledge and Dismiss carry, and
     #: the only field a click is matched against (``card_by_report_key``):
-    #: its ``attribution_taxid``, else its report taxid (``detected_taxid``),
-    #: else its taxid, whichever no earlier card holds; unique across the
-    #: panel. None (no control) only when all three are held or absent.
+    #: its report taxid (``detected_taxid``), else its taxid, whichever no
+    #: other shown card lists (``_with_report_keys``); unique across the
+    #: panel and independent of the cards' order. None, and no control,
+    #: when another card lists both.
     report_key: Optional[int] = None
 
 
@@ -285,29 +286,34 @@ def _int_or_none(value: Any) -> Optional[int]:
         return None
 
 
+def _key_candidates(card: AlertCard,
+                    detection: Mapping[str, Any]) -> Tuple[int, ...]:
+    """A card's own stable numbers, in order: its report taxid
+    (``detected_taxid``), then its taxid."""
+    out = []
+    for value in (detection.get("detected_taxid"), card.taxid):
+        number = _int_or_none(value)
+        if number is not None and number > 0 and number not in out:
+            out.append(number)
+    return tuple(out)
+
+
 def _with_report_keys(cards: List[AlertCard],
                       detections: Sequence[Mapping[str, Any]]
                       ) -> List[AlertCard]:
-    """Each card with its ``report_key``, unique across the panel. The
-    attribution keys are unique already (``used_keys``) and are taken
-    first; a card without one takes its report taxid, else its taxid, when
-    no other card holds that number. A number is never matched against a
-    second field, so a GTDB node equal to another card's NCBI taxid names
-    its own card only."""
-    held = {c.attribution_taxid for c in cards
-            if c.attribution_taxid is not None}
+    """Each card with its ``report_key``: its first candidate
+    (``_key_candidates``) that no other shown card lists among its own,
+    else None (the card then offers no report control). The key depends on
+    the card's own numbers and the set of shown cards, not on their order,
+    so a re-sort as reads grow never moves a number to another card; and a
+    number is never matched against a second field, so a GTDB node equal
+    to another card's NCBI taxid names neither card."""
+    candidates = [_key_candidates(c, d) for c, d in zip(cards, detections)]
     out = []
-    for card, detection in zip(cards, detections):
-        key = card.attribution_taxid
-        if key is None:
-            for candidate in (_int_or_none(detection.get("detected_taxid")),
-                              _int_or_none(card.taxid)):
-                if candidate is not None and candidate > 0 \
-                        and candidate not in held:
-                    key = candidate
-                    break
-            if key is not None:
-                held.add(key)
+    for i, card in enumerate(cards):
+        others = {n for j, own in enumerate(candidates) if j != i
+                  for n in own}
+        key = next((n for n in candidates[i] if n not in others), None)
         out.append(replace(card, report_key=key))
     return out
 

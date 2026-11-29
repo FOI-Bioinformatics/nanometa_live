@@ -73,6 +73,17 @@ _VALIDATION_BADGE_STYLES = {
 _MID_CONFIDENCE = ("MODERATE", "MEDIUM")
 
 
+def _details_control(report_key: Optional[int]) -> List[Any]:
+    """A watched card's Details control, only for a card with a key
+    (``AlertCard.report_key``)."""
+    if not report_key:
+        return []
+    return [dbc.Button(
+        [html.I(className="bi bi-file-text me-1"), "Details"],
+        color="info", outline=True, size="sm",
+        id={"type": "pathogen-view-report", "taxid": report_key})]
+
+
 def _validation_badge(
     validation: Optional[Dict[str, Any]],
     *,
@@ -315,7 +326,7 @@ def CriticalPathogenAlert(
 
             ], className="flex-grow-1 ps-4"),
 
-            # Action buttons
+            # Action buttons: only for a card with a key (AlertCard.report_key)
             html.Div([
                 dbc.Button(
                     [html.I(className="bi bi-file-medical me-2"), "View Report"],
@@ -323,17 +334,15 @@ def CriticalPathogenAlert(
                     className="mb-2 w-100",
                     size="lg",
                     style={"padding": "10px 24px", "fontWeight": "bold"},
-                    id={"type": "pathogen-view-report",
-                        "taxid": report_key or 0}
+                    id={"type": "pathogen-view-report", "taxid": report_key}
                 ),
                 dbc.Button(
                     [html.I(className="bi bi-check-lg me-2"), "Acknowledge"],
                     color="outline-danger",
                     className="w-100",
-                    id={"type": "pathogen-acknowledge",
-                        "taxid": report_key or 0}
+                    id={"type": "pathogen-acknowledge", "taxid": report_key}
                 )
-            ], style={"minWidth": "150px"})
+            ] if report_key else [], style={"minWidth": "150px"})
 
         ], className="pathogen-alert-critical d-flex align-items-start gap-3 p-4")
     ], className="mb-4", role="alert", **{"aria-live": "assertive"})
@@ -411,7 +420,7 @@ def HighRiskPathogenAlert(
                 *([attr_row] if attr_row else []),
             ], className="flex-grow-1"),
 
-            # Action buttons
+            # Action buttons: only for a card with a key (AlertCard.report_key)
             html.Div([
                 dbc.Button(
                     [html.I(className="bi bi-file-medical me-1"), "Report"],
@@ -419,18 +428,16 @@ def HighRiskPathogenAlert(
                     outline=True,
                     size="sm",
                     className="me-2",
-                    id={"type": "pathogen-view-report",
-                        "taxid": report_key or 0}
+                    id={"type": "pathogen-view-report", "taxid": report_key}
                 ),
                 dbc.Button(
                     html.I(className="bi bi-x-lg"),
                     color="link",
                     className="text-muted",
-                    id={"type": "pathogen-dismiss",
-                        "taxid": report_key or 0},
+                    id={"type": "pathogen-dismiss", "taxid": report_key},
                     title="Dismiss alert"
                 )
-            ], className="d-flex align-items-center")
+            ] if report_key else [], className="d-flex align-items-center")
 
         ], className="d-flex align-items-center p-3",
            style={
@@ -493,15 +500,7 @@ def WatchedSpeciesAlert(
             html.Span(f" - {read_count:,} matches", className="text-muted ms-2"),
             _validation_badge(validation),
         ], className="flex-grow-1"),
-        dbc.Button(
-            [html.I(className="bi bi-file-text me-1"), "Details"],
-            color="info",
-            outline=True,
-            size="sm",
-            id={"type": "pathogen-view-report",
-                        "taxid": report_key or 0}
-        )
-    ]
+    ] + _details_control(report_key)
 
     inner_children = [
         html.Div(main_row_children, className="d-flex align-items-center"),

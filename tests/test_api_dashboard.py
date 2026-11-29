@@ -628,7 +628,7 @@ def test_a_grafted_organism_opened_three_ways(world, more_trees):
     watched = next(w for w in view["watched"]
                    if w["name"] == "Bacillus anthracis")
     opened = [
-        _get(client, _report_path("alerts", card["taxid"])),
+        _get(client, _report_path("alerts", card["report_key"])),
         _get(client, _report_path("watched", watched["entry_key"])),
         _get(client, _report_path("organisms", 4005020)),
     ]

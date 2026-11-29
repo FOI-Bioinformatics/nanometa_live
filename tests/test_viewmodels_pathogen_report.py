@@ -668,7 +668,9 @@ def test_a_watched_entry_keeps_its_resolved_links_on_a_gtdb_database(
     """A watched entry's NCBI taxid is the entry's own, not a report
     taxid, so its links stand whatever the database's numbering."""
     _gtdb_database(monkeypatch)
-    for report in (_report(tree, 1392), _row_report(tree, 4005020)):
+    # The alert card carries its report key, the grafted node (on this
+    # database 1392 from an alert names no card and opens nothing).
+    for report in (_report(tree, 4005020), _row_report(tree, 4005020)):
         assert _labels(report) == {
             "NCBI Taxonomy": NCBI_URL.format(1392),
             "GTDB": ENTRIES[1]["gtdb_link"],
@@ -739,8 +741,9 @@ def test_a_watched_entry_keeps_its_builtin_record_on_any_database(
     entry, which states neither, decides the rest)."""
     if not ncbi:
         _gtdb_database(monkeypatch)
+    # B. anthracis's alert card carries its report key, the grafted node.
     for report, name in ((_report(tree, 263), "Francisella tularensis"),
-                         (_report(tree, 1392), "Bacillus anthracis"),
+                         (_report(tree, 4005020), "Bacillus anthracis"),
                          (_row_report(tree, 4005020), "Bacillus anthracis")):
         assert (report.state, report.name, report.bsl) == (
             "pathogen", name, "BSL-3"), (ncbi, report.taxid)
@@ -799,7 +802,7 @@ def test_the_card_and_its_dialog_agree_beside_a_colliding_row(collision_tree):
     panel = _panel(collision_tree)
     card = next(c for c in panel.cards if c.taxid == 1392)
     assert (card.reads, card.attribution_taxid) == (640, 4005020)
-    for report in (_report(collision_tree, 1392, None, panel),
+    for report in (_report(collision_tree, card.report_key, None, panel),
                    _row_report(collision_tree, 4005020, None, panel)):
         assert _report_facts(report, card.tier) == _card_facts(card)
         assert report.abundance_text != "0.7%"

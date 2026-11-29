@@ -71,8 +71,10 @@ def test_a_sub_threshold_grafted_detection_reads_its_counted_row(
     assert _verdict_found(results) == {"Bacillus anthracis": 8}
     assert _facts(_report(results, 1392, "watched")) == ANTHRACIS_8
     assert _facts(_report(results, 4005020, "organism")) == ANTHRACIS_8
-    # From an alert with no card (the verdict is MONITORING): the same row.
-    assert _facts(_report(results, 1392, "alert")) == ANTHRACIS_8
+    # From an alert with no card (the verdict is MONITORING): on a database
+    # whose taxids are not NCBI's a number no card carries opens nothing
+    # (11b fix round 2); the watched card above is the opening.
+    assert _report(results, 1392, "alert") is None
 
 
 @pytest.mark.parametrize("profile,expected", [
@@ -85,7 +87,11 @@ def test_an_alert_without_a_card_reads_no_stand_in_row(
     database; the report of B. anthracis reads no row there. On an NCBI
     database 1392 is B. anthracis and its row is counted."""
     results = world("collision", profile)
-    assert _facts(_report(results, 1392, "alert")) == expected
+    alert = _report(results, 1392, "alert")
+    # No card carries 1392: only on an NCBI database is it the entry's
+    # taxid (11b fix round 2).
+    assert (_facts(alert) if profile == "ncbi" else alert) == (
+        expected if profile == "ncbi" else None)
     assert _facts(_report(results, 1392, "watched")) == expected
 
 

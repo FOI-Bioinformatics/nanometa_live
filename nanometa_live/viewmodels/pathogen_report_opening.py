@@ -178,13 +178,19 @@ def open_from_alert(key: int, panel: AlertPanel) -> Optional[Opening]:
     """An alert control's number. A shown card is identified only by its
     ``report_key`` (``card_by_report_key``, no other field compared), so a
     database node equal to another card's NCBI taxid opens its own card.
-    A number no card carries may still name a watched entry (its NCBI
-    taxid, else its database taxid; the route's documented contract), whose
-    report is read from the row it counts. None for anything else. Reads
-    the panel and the watchlist manager only."""
+    On a database whose taxids are NCBI's (``taxids_are_ncbi``) a number no
+    card carries may still name a watched entry (its NCBI taxid, else its
+    database taxid), whose report is read from the row it counts; elsewhere
+    it opens nothing. None for anything else. Reads the panel, the
+    watchlist manager and the database profile only."""
     entries = _active_entries()
     card = card_by_report_key(panel, key)
     if card is None:
+        # Only where the profile says taxids are NCBI's is a number no card
+        # carries an entry's taxid; elsewhere it is a database node (a card
+        # that left the panel) and may equal another entry's NCBI taxid.
+        if not taxids_are_ncbi():
+            return None
         found = _entry_by_ncbi(entries, key) or _entry_by_db(entries, key)
         if found is None:
             return None

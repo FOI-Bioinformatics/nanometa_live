@@ -38,7 +38,6 @@
     "nanometa_live/app/components/pathogen_alert.py::HighRiskPathogenAlert",
     "nanometa_live/app/layouts/classification_layout.py::create_classification_layout",
     "nanometa_live/app/layouts/config_layout.py::create_config_layout",
-    "nanometa_live/app/layouts/dashboard_layout.py::create_alerts_list",
     "nanometa_live/app/layouts/dashboard_layout.py::create_dashboard_layout",
     "nanometa_live/app/layouts/main_layout.py::_main_on_demand_validation_modal",
     "nanometa_live/app/layouts/main_layout.py::_main_operator_guide_modal",

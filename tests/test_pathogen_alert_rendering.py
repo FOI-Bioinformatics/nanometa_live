@@ -462,7 +462,9 @@ class TestDegradedInput:
 
     def test_taxid_none_gives_buttons_a_usable_id(self, tularensis_detection):
         """The report/acknowledge buttons are pattern-matching ids; a None
-        taxid must not produce a duplicate or malformed id."""
+        taxid must not produce a duplicate or malformed id. A card with no
+        number offers no such control (AlertCard.report_key, 11b fix round
+        2)."""
         panel, _ = _panel(
             [{**tularensis_detection, "taxid": None, "detected_taxid": None}]
         )
@@ -470,7 +472,8 @@ class TestDegradedInput:
             getattr(n, "id", None) for n in _walk(panel)
             if isinstance(getattr(n, "id", None), dict)
         ]
-        assert ids, "no pattern-matching button ids rendered"
+        assert not [i for i in ids if i.get("type") in (
+            "pathogen-view-report", "pathogen-acknowledge")]
         assert all(i.get("taxid") is not None for i in ids), (
             f"a button id carries taxid=None and will not match a callback: {ids}"
         )
