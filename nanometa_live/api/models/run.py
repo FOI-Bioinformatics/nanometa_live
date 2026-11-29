@@ -1,0 +1,87 @@
+"""Run status, health and sample list responses."""
+
+from dataclasses import asdict
+from typing import Literal, Optional
+
+from pydantic import BaseModel, ConfigDict
+
+from nanometa_live.viewmodels.run import HeaderColor, HeaderStatus, RunStateView
+from nanometa_live.viewmodels.throughput import ThroughputView
+
+
+class Health(BaseModel):
+    status: Literal["ok"]
+    version: str
+    api: Literal["v1"]
+
+
+class RunStatus(BaseModel):
+    """Backend status: the fields this API's consumers read are typed.
+
+    Other backend keys pass through as extras and are typed when a
+    consumer needs them.
+    """
+    model_config = ConfigDict(extra="allow")
+
+    running: bool = False
+    pipeline_status: str = "stopped"
+    completed: bool = False
+    stopped_run: bool = False
+    stop_reason: Optional[str] = None
+    errors: list[str] = []
+
+
+class SampleView(BaseModel):
+    name: str
+    display_name: str
+    has_output: bool
+    negative_control: bool
+    unreadable_reports: int = 0
+    #: Seconds since the epoch of the sample's newest output file, or null
+    #: when it has none. Added by ``GET /samples``; the hub does not hold it.
+    last_data_at: Optional[float] = None
+
+
+class HeaderStatusView(BaseModel):
+    color: HeaderColor
+    text: str
+    details: str
+
+    @classmethod
+    def from_status(cls, h: HeaderStatus) -> "HeaderStatusView":
+        return cls(color=h.color, text=h.text, details=h.details)
+
+
+class ThroughputViewModel(BaseModel):
+    """The header throughput tile. Rates are per minute over the buffer's
+    window, whatever the hub's tick spacing; each is sent as a number and
+    as its text."""
+    state: Literal["idle", "normal", "stalled"]
+    text: str
+    reads_per_min: Optional[float]
+    reads_text: str
+    files_per_min: Optional[float]
+    files_text: str
+    last_data_age_s: Optional[float]
+    last_data_text: Optional[str]
+
+    @classmethod
+    def from_view(cls, v: ThroughputView) -> "ThroughputViewModel":
+        return cls(**asdict(v))
+
+
+class RunStatusResponse(BaseModel):
+    epoch: int
+    run: RunStateView
+    header: HeaderStatusView
+    status: RunStatus
+    throughput: ThroughputViewModel
+
+
+class SamplesResponse(BaseModel):
+    epoch: int
+    samples: list[SampleView]
+    #: The server's clock when the response was built, so a client can age
+    #: ``last_data_at`` without trusting its own clock.
+    server_time: float
+
