@@ -567,6 +567,25 @@ def _reset_app_global_state():
         pass
 
 
+@pytest.fixture(autouse=True)
+def _restore_loader_cache_capacity():
+    """Put the loader cache capacities back after each test.
+
+    ``set_cache_capacity`` only ever raises the caps (sample detection calls it
+    with the detected sample count), so a test that detects a 96-sample tree
+    left ``CACHE_MAX_ENTRIES`` at 438 for every later test in the worker, and
+    ``tests/test_cache_capacity_scaling.py`` then read 438 where it expected
+    its own floor.
+    """
+    from nanometa_live.core.utils import classification_loaders as cl
+    from nanometa_live.core.utils import loader_utils as lu
+    lu_cap = lu.CACHE_MAX_ENTRIES
+    cl_cap = cl._REPORT_FRAME_CACHE_MAX
+    yield
+    lu.CACHE_MAX_ENTRIES = lu_cap
+    cl._REPORT_FRAME_CACHE_MAX = cl_cap
+
+
 class _NoProbeChecker:
     """A readiness checker that runs no probe and reports no check."""
 

@@ -761,12 +761,14 @@ def test_the_table_memo_is_reset_by_both_paths(tmp_path, table_memo):
         assert not dv._sample_table_memo, reset
 
 
-def _slow_build(delay, counter):
+def _held_build(counter, gate):
+    """``build_sample_table`` that calls ``gate`` inside the build, so a test
+    holds a build on an Event or Barrier instead of on the clock."""
     real = dv.build_sample_table
 
     def build(**kwargs):
         counter.append(kwargs["main_dir"])
-        time.sleep(delay)
+        gate()
         return real(**kwargs)
     return build
 
@@ -778,8 +780,15 @@ def test_concurrent_requests_in_one_epoch_build_once(tmp_path, table_memo,
     import threading
     results = write_tree(tmp_path, SAMPLES, qc="seqkit")
     built = []
-    monkeypatch.setattr(dv, "build_sample_table", _slow_build(0.2, built))
-    barrier = threading.Barrier(4)
+    inside = threading.Event()
+    release = threading.Event()
+
+    def gate():
+        inside.set()
+        release.wait(10)
+
+    monkeypatch.setattr(dv, "build_sample_table", _held_build(built, gate))
+    barrier = threading.Barrier(5)       # four readers and this test
     out = []
 
     def read():
@@ -790,6 +799,13 @@ def test_concurrent_requests_in_one_epoch_build_once(tmp_path, table_memo,
     threads = [threading.Thread(target=read) for _ in range(4)]
     for t in threads:
         t.start()
+    try:
+        # The build is held until every reader has started and one is inside
+        # it; without a per-key lock the others build as well.
+        barrier.wait(10)
+        assert inside.wait(10)
+    finally:
+        release.set()
     for t in threads:
         t.join()
     assert len(built) == 1
@@ -806,25 +822,34 @@ def test_two_keys_build_side_by_side_and_a_hit_never_waits(tmp_path,
     dv.gather_sample_table(config={}, main_dir=str(c),
                            samples=_infos(SAMPLES))  # c is held
     built = []
-    monkeypatch.setattr(dv, "build_sample_table", _slow_build(0.4, built))
-    barrier = threading.Barrier(2)
+    # The two builds and this test meet inside the builds: that happens only
+    # when both are building at once. Both then stay held while c is read.
+    meeting = threading.Barrier(3)
+    release = threading.Event()
+
+    def gate():
+        meeting.wait(10)
+        release.wait(10)
+
+    monkeypatch.setattr(dv, "build_sample_table", _held_build(built, gate))
 
     def read(folder):
-        barrier.wait()
         dv.gather_sample_table(config={}, main_dir=str(folder),
                                samples=_infos(SAMPLES))
 
     threads = [threading.Thread(target=read, args=(f,)) for f in (a, b)]
-    started = time.monotonic()
     for t in threads:
         t.start()
-    time.sleep(0.05)
-    hit_started = time.monotonic()
-    dv.gather_sample_table(config={}, main_dir=str(c), samples=_infos(SAMPLES))
-    hit_took = time.monotonic() - hit_started
+    hit = threading.Thread(target=read, args=(c,))
+    try:
+        meeting.wait(10)          # raises BrokenBarrierError if not together
+        hit.start()
+        hit.join(10)
+        hit_waited = hit.is_alive()
+    finally:
+        release.set()
     for t in threads:
         t.join()
-    took = time.monotonic() - started
+    hit.join()
     assert sorted(built) == sorted([str(a), str(b)])
-    assert took < 0.75, took      # side by side, not 0.8 s one after the other
-    assert hit_took < 0.2, hit_took
+    assert not hit_waited, "a hit waited behind another key's build"

@@ -22,6 +22,8 @@ import time
 import uuid
 from unittest.mock import MagicMock, patch
 
+from tests.memo_handshakes import TIMEOUT_S, ArrivalLocks, Gate
+
 import pytest
 
 from nanometa_live.app.tabs import dashboard_helpers as dh
@@ -106,9 +108,11 @@ def _gather(tree, status=STATUS, available=AVAILABLE):
 class _CountingEngine:
     """Counts calls into the process engine's ``generate_alerts``."""
 
-    def __init__(self, delay=0.0):
+    def __init__(self, gate=None):
+        """``gate`` is called inside each computation, so a test holds the
+        computation on an Event or Barrier instead of on the clock."""
         self.calls = 0
-        self.delay = delay
+        self.gate = gate
         self._lock = threading.Lock()
         engine = ae.get_alert_engine()
         self._real = engine.generate_alerts
@@ -117,8 +121,8 @@ class _CountingEngine:
     def __call__(self, *args, **kwargs):
         with self._lock:
             self.calls += 1
-        if self.delay:
-            time.sleep(self.delay)
+        if self.gate is not None:
+            self.gate()
         return self._real(*args, **kwargs)
 
 
@@ -149,8 +153,36 @@ def test_one_computation_per_epoch_whatever_the_readers(tree):
         n.message for n in hub.notices]
 
 
-def test_concurrent_first_readers_compute_once(tree):
-    counting = _CountingEngine(delay=0.2)
+def _gated_engine(together=1):
+    """The process engine's ``generate_alerts`` held at a ``Gate``."""
+    engine = ae.get_alert_engine()
+    gate = Gate(engine.generate_alerts, together)
+    engine.generate_alerts = gate
+    return gate
+
+
+def _start(target, *args):
+    thread = threading.Thread(target=target, args=args, daemon=True)
+    thread.start()
+    return thread
+
+
+def test_concurrent_first_readers_compute_once(tree, monkeypatch):
+    arrived = threading.Event()
+    seen = []
+    real_signature = nv._signature
+
+    def signature(*args, **kwargs):
+        key = real_signature(*args, **kwargs)
+        seen.append(key)
+        if len(seen) == 3:
+            arrived.set()          # all three readers hold their key
+        return key
+
+    monkeypatch.setattr(nv, "_signature", signature)
+    # The computation waits until every reader has asked, so a missing
+    # per-key lock lets the others compute as well.
+    counting = _CountingEngine(gate=lambda: arrived.wait(10))
     barrier = threading.Barrier(3)
     results = []
 
@@ -163,6 +195,7 @@ def test_concurrent_first_readers_compute_once(tree):
         t.start()
     for t in threads:
         t.join()
+    assert arrived.is_set()
     assert counting.calls == 1
     assert results[0] is results[1] is results[2]
     assert len(_history_messages()) == len(results[0].notices)
@@ -255,30 +288,34 @@ def test_status_fields_that_change_a_notice_compute_again(tree, a, b):
 def test_a_hit_never_waits_behind_another_key(tree):
     hit_status = {**STATUS, "errors": []}
     _gather(tree, status=hit_status)          # key A is now kept
-    _CountingEngine(delay=1.0)                # every computation takes 1 s
-    started = threading.Event()
-    real_compute = nv._compute
+    inside = threading.Event()
+    release = threading.Event()
 
-    def compute(*args, **kwargs):
-        started.set()
-        return real_compute(*args, **kwargs)
+    def gate():
+        inside.set()
+        release.wait(10)
 
-    nv._compute = compute
+    _CountingEngine(gate=gate)                # a computation holds until released
+    other = threading.Thread(target=_gather, args=(tree,))
+    other.start()                              # key B, computing and held
     try:
-        other = threading.Thread(target=_gather, args=(tree,))
-        other.start()                          # key B, computing for 1 s
-        assert started.wait(5)
-        t0 = time.monotonic()
-        _gather(tree, status=hit_status)
-        waited = time.monotonic() - t0
-        other.join()
+        assert inside.wait(10)
+        hit = threading.Thread(target=_gather, args=(tree, hit_status))
+        hit.start()
+        hit.join(10)
+        waited = hit.is_alive()               # still blocked while B is held
     finally:
-        nv._compute = real_compute
-    assert waited < 0.3, f"a hit for A waited {waited:.2f} s behind B"
+        release.set()
+        other.join()
+    assert not waited, "a hit for A waited behind the computation of B"
 
 
 def test_two_keys_compute_side_by_side_and_each_once(tree):
-    counting = _CountingEngine(delay=0.5)
+    # Both computations must be inside the engine at once to pass the
+    # barrier; computed one after the other the first never meets the
+    # second, the barrier breaks and the test fails.
+    both_inside = threading.Barrier(2)
+    counting = _CountingEngine(gate=lambda: both_inside.wait(10))
     barrier = threading.Barrier(4)
     statuses = [STATUS, STATUS, {**STATUS, "errors": []},
                 {**STATUS, "errors": []}]
@@ -289,16 +326,13 @@ def test_two_keys_compute_side_by_side_and_each_once(tree):
         results[i] = _gather(tree, status=statuses[i])
 
     threads = [threading.Thread(target=reader, args=(i,)) for i in range(4)]
-    t0 = time.monotonic()
     for t in threads:
         t.start()
     for t in threads:
         t.join()
-    elapsed = time.monotonic() - t0
+    assert not both_inside.broken, "the two keys did not compute together"
     assert counting.calls == 2
     assert results[0] is results[1] and results[2] is results[3]
-    # One after the other they take at least 1.0 s.
-    assert elapsed < 0.9, f"two keys took {elapsed:.2f} s, one after the other"
 
 
 def test_counts_are_read_only(tree):
