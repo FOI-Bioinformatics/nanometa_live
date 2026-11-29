@@ -986,7 +986,15 @@ def test_a_watched_subspecies_is_matched_as_a_species(monkeypatch):
 def test_a_renamed_or_reclassified_organism_is_found_as_its_entry(monkeypatch):
     """ORG-49: an entry whose organism the database names differently (same
     taxid) or files under another taxid (same name) is detected, and is not
-    listed as not detected."""
+    listed as not detected. The same taxid counts only on a database whose
+    profile says its taxids are NCBI's (flextaxd's NCBI backbone, where ICTV
+    renamed SARS-CoV-2): the test states that precondition."""
+    from types import SimpleNamespace
+    from nanometa_live.core.taxonomy.database_profile import DatabaseProfile
+    monkeypatch.setattr(
+        "nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
+        lambda: SimpleNamespace(
+            mappings={}, profile=DatabaseProfile(taxids_are_ncbi=True)))
     watched = (
         WatchedTaxon(2697049, "Severe acute respiratory syndrome coronavirus 2",
                      0),

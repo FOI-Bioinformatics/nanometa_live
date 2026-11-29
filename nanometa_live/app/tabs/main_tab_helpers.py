@@ -198,14 +198,16 @@ def filter_detected_species(kraken_df, watchlist: list, entries_snapshot=None) -
     )
 
     # Match by:
-    # 1. Mapped NCBI taxid (handles GTDB -> NCBI mapping)
-    # 2. Direct Kraken2 taxid (for NCBI databases where taxid matches)
+    # 1. Mapped NCBI taxid (handles GTDB -> NCBI mapping): a node mapped to
+    #    an entry, never the unmapped taxid standing in for itself
+    # 2. Direct Kraken2 taxid, only on a database whose profile says its
+    #    taxids are NCBI's (on a GTDB database row 1392 is not B. anthracis)
     # 3. Name matching (fallback, less reliable)
-    mask = (
-        species_df['mapped_ncbi_taxid'].isin(all_ncbi_taxids) |
-        species_df['taxid_int'].isin(all_ncbi_taxids) |
-        species_df['name_lower'].isin(all_names)
-    )
+    mapped = species_df['taxid_int'].map(lambda x: db_to_ncbi.get(x))
+    mask = mapped.isin(all_ncbi_taxids) | species_df['name_lower'].isin(
+        all_names)
+    if WatchlistManager._database_taxids_are_ncbi():
+        mask = mask | species_df['taxid_int'].isin(all_ncbi_taxids)
     matched_df = species_df[mask]
 
     # Detection means "actually saw reads classify here". Use cumul_reads
@@ -316,8 +318,15 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
     # filter_detected_species. Without this the badge count and the
     # Detected/Not-Detected card split disagree, and "5 detected"
     # entries silently collapse into the Not Detected section.
+    # ``kraken_lookup`` is keyed by the report's own taxid (a database
+    # taxid); ``alias_lookup`` by the watchlist key a database node was
+    # mapped to. A report taxid is an NCBI taxid only on a database whose
+    # profile says so (``trust_raw``): on a GTDB database row 1392 is not
+    # B. anthracis, and its card read DETECTED with that row's reads.
     kraken_lookup = {}
+    alias_lookup = {}
     name_lookup = {}
+    trust_raw = WatchlistManager._database_taxids_are_ncbi()
     if kraken_df is not None and not kraken_df.empty:
         kraken_df = kraken_df.copy()
         kraken_df['taxid_int'] = kraken_df['taxid'].fillna(0).astype(int)
@@ -340,7 +349,7 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
             # Also store by mapped NCBI taxid if different
             ncbi_taxid = db_to_ncbi.get(int(taxid), int(taxid))
             if ncbi_taxid != int(taxid):
-                kraken_lookup[ncbi_taxid] = entry
+                alias_lookup[ncbi_taxid] = entry
             # Index by species name too. Lowercase + strip mirrors the
             # case-insensitive comparison filter_detected_species does.
             name_key = str(name).strip().lower()
@@ -365,7 +374,8 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
         # 1. The entry's own database node, when it names one
         # 2. The NCBI taxid directly, unless several entries share it (the
         #    shared taxid resolves to ONE of their nodes, so a variant would
-        #    borrow a sibling's reads)
+        #    borrow a sibling's reads): through a mapped node, or as a raw
+        #    report taxid on an NCBI database only
         # 3. The mapped Kraken2 db_taxid
         # 4. Species name (fallback; matches the matching strategy used by
         #    filter_detected_species so the badge count and the
@@ -375,12 +385,15 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
         db_taxid = own_db_taxid or ncbi_to_db.get(entry.taxid, entry.taxid)
         shared_taxid = entries_per_taxid.get(entry.taxid, 0) > 1
 
+        mapped_db_taxid = ncbi_to_db.get(entry.taxid)
         if own_db_taxid and own_db_taxid in kraken_lookup:
             detection = kraken_lookup[own_db_taxid]
-        elif not shared_taxid and entry.taxid in kraken_lookup:
+        elif not shared_taxid and entry.taxid in alias_lookup:
+            detection = alias_lookup[entry.taxid]
+        elif not shared_taxid and trust_raw and entry.taxid in kraken_lookup:
             detection = kraken_lookup[entry.taxid]
-        elif not shared_taxid and db_taxid in kraken_lookup:
-            detection = kraken_lookup[db_taxid]
+        elif not shared_taxid and mapped_db_taxid in kraken_lookup:
+            detection = kraken_lookup[mapped_db_taxid]
         else:
             name_key = (entry.name or '').strip().lower()
             if name_key and name_key in name_lookup:
@@ -411,8 +424,9 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
             seen_taxids.add(taxid)
             db_taxid = ncbi_to_db.get(taxid, taxid)
             detection = (
-                kraken_lookup.get(taxid)
-                or kraken_lookup.get(db_taxid)
+                alias_lookup.get(taxid)
+                or (kraken_lookup.get(taxid) if trust_raw else None)
+                or kraken_lookup.get(ncbi_to_db.get(taxid))
                 or name_lookup.get((s.get("name") or '').strip().lower())
             )
 
