@@ -34,6 +34,16 @@ describe('DashboardHelp', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: WORDS.help }))
   })
 
+  it('adds no banner landmark beside the page\'s own while it is open', async () => {
+    // The dialog's title row is a <header> in a portal at the end of <body>;
+    // unmarked it is a second banner landmark (axe: landmark-no-duplicate-banner,
+    // found in the browser test of the open Pathogen Report).
+    renderWithProviders(<><header>Page banner</header><DashboardHelp /></>)
+    await userEvent.setup().click(screen.getByRole('button', { name: WORDS.help }))
+    await screen.findByRole('dialog', { name: WORDS.helpTitle })
+    expect(screen.getAllByRole('banner')).toHaveLength(1)
+  })
+
   it("the colour sentence names each verdict state's tone as the API sends it", () => {
     // The tone each colour word names (theme/tokens.ts): red only for danger,
     // green only for ok, blue info, amber caution, grey neutral.

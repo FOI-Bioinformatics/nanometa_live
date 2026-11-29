@@ -1,4 +1,4 @@
-import { createTheme, localStorageColorSchemeManager, type CSSVariablesResolver } from '@mantine/core'
+import { createTheme, localStorageColorSchemeManager, Modal, type CSSVariablesResolver } from '@mantine/core'
 
 import { tokens, type Palette } from './tokens'
 
@@ -34,6 +34,12 @@ export const theme = createTheme({
   radius: { xs: `${tokens.radius.sm}px`, sm: `${tokens.radius.sm}px`, md: `${tokens.radius.md}px`, lg: `${tokens.radius.md}px`, xl: `${tokens.radius.md}px` },
   defaultRadius: 'sm',
   focusRing: 'always',
+  components: {
+    // A dialog's title row is a <header> in a portal at the end of <body>,
+    // which is a banner landmark beside the page's own unless marked; inside
+    // a dialog it is not the page's banner.
+    Modal: Modal.extend({ defaultProps: { attributes: { header: { role: 'presentation' } } } }),
+  },
 })
 
 function variables(p: Palette): Record<string, string> {
