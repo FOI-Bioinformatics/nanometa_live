@@ -14,13 +14,19 @@ every run.status; reading and pivoting 96 profiles of 3,100 taxa took about
 75 ms per request. ``load_taxpasta_table`` keeps the computed table
 (``TaxpastaTable``: the samples and the top ``top_n`` taxa with their total
 and per-sample counts) per (folder realpath, ``top_n``) on the tuple of its
-profiles' keys (listed path, realpath, inode, ``st_mtime_ns``, ``st_size``),
-so a call with nothing changed is one listing and one ``stat`` per profile.
+profiles' keys (listed path, realpath, inode, ``st_mtime_ns``, ``st_size``,
+``st_ctime_ns``), so a call with nothing changed is one listing and one
+``stat`` per profile.
 A rewritten, added, deleted or replaced profile changes the key and the
 table is computed again from every profile: no raw row is kept, because
 nanometanf writes the profiles once (the final aggregator) and the rows of
 96 profiles of 3,100 taxa took about 90 MB for a table of 25 rows. A table
-built while a profile could not be read (``OSError``) is not kept. The memo
+built while a profile could not be read (``OSError``) is kept too, without
+that profile: rebuilding it on every call cost about 0.85 s at 96 profiles
+of 3,100 taxa while the profile stayed unreadable. A change of permissions
+moves the profile's ctime, which is in its key, so a profile made readable
+is read again on the next call; a transient read failure (a full file
+table, say) is remembered until a profile of the folder changes. The memo
 holds at most ``_MEMO_MAX`` tables, each at most ``top_n`` taxa x the
 samples, so whatever the profiles' size it holds about the size of the
 tables shown; the table is frozen and shared by every caller.
@@ -49,7 +55,7 @@ _MEMO_MAX = 8
 _TAXID_COLS = ("taxonomy_id", "taxid", "tax_id")
 _META_COLS = {"name", "rank", "lineage"}
 
-_Key = Tuple[str, str, int, int, int]
+_Key = Tuple[str, str, int, int, int, int]
 
 
 @dataclass(frozen=True)
@@ -129,21 +135,16 @@ def _profiles(base: Path) -> List[Tuple[Path, _Key]]:
         except OSError:
             continue
         out.append((f, (str(f), os.path.realpath(f), st.st_ino,
-                        st.st_mtime_ns, st.st_size)))
+                        st.st_mtime_ns, st.st_size, st.st_ctime_ns)))
     return out
 
 
-def _read_rows(paths: Sequence[Path]) -> Tuple[List[Dict[str, Any]], bool]:
-    """The rows of ``paths``; False when one could not be read."""
+def _read_rows(paths: Sequence[Path]) -> List[Dict[str, Any]]:
+    """The rows of ``paths``; a profile that could not be read gives none."""
     rows: List[Dict[str, Any]] = []
-    complete = True
     for f in paths:
-        parsed = _parse_profile(f)
-        if parsed is None:
-            complete = False
-            continue
-        rows.extend(parsed)
-    return rows, complete
+        rows.extend(_parse_profile(f) or [])
+    return rows
 
 
 def _taxpasta_dir(results_dir: Optional[str]) -> Optional[Path]:
@@ -164,7 +165,7 @@ def load_taxpasta_long(results_dir: Optional[str]) -> List[Dict[str, Any]]:
     base = _taxpasta_dir(results_dir)
     if base is None:
         return []
-    return _read_rows([f for f, _key in _profiles(base)])[0]
+    return _read_rows([f for f, _key in _profiles(base)])
 
 
 def pivot_taxpasta(rows: Sequence[Mapping[str, Any]],
@@ -205,14 +206,13 @@ def load_taxpasta_table(results_dir: Optional[str],
         if held is not None and held[0] == keys:
             _table_memo.move_to_end(memo_key)
             return held[1]
-    rows, complete = _read_rows([f for f, _key in profiles])
+    rows = _read_rows([f for f, _key in profiles])
     table = pivot_taxpasta(rows, top_n)
-    if complete:
-        with _lock:
-            _table_memo[memo_key] = (keys, table)
-            _table_memo.move_to_end(memo_key)
-            while len(_table_memo) > _MEMO_MAX:
-                _table_memo.popitem(last=False)
+    with _lock:
+        _table_memo[memo_key] = (keys, table)
+        _table_memo.move_to_end(memo_key)
+        while len(_table_memo) > _MEMO_MAX:
+            _table_memo.popitem(last=False)
     return table
 
 

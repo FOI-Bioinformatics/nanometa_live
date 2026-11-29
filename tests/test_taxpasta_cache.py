@@ -153,13 +153,46 @@ def test_the_table_is_read_only(tmp_path):
     assert isinstance(table.taxa, tuple) and isinstance(table.taxa[0].counts, tuple)
 
 
-def test_an_unreadable_profile_is_not_memoised(tmp_path, monkeypatch):
-    _profiles(tmp_path, n=1)
+def test_an_unreadable_profile_is_read_again_when_it_changes(tmp_path,
+                                                             monkeypatch):
+    """A build with a profile that could not be read is kept under its
+    key, which holds each profile's ctime: a change of permissions makes
+    the profile readable and moves its ctime, so it is read again."""
+    tp = _profiles(tmp_path, n=1)
     real = tl.pd.read_csv
     monkeypatch.setattr(tl.pd, "read_csv", lambda *a, **k: (_ for _ in ()).throw(PermissionError("denied")))
     assert tl.load_taxpasta_table(str(tmp_path), 25) is None
     monkeypatch.setattr(tl.pd, "read_csv", real)
+    os.chmod(tp / "barcode00.tsv", 0o644)
     assert tl.load_taxpasta_table(str(tmp_path), 25) is not None
+
+
+def test_a_never_readable_profile_is_read_once_per_change(tmp_path,
+                                                          monkeypatch, reads):
+    """A profile that stays unreadable cost a full build on every call
+    (about 0.85 s at 96 profiles of 3,100 taxa): the failed build is kept
+    under the profiles' keys until one of them changes."""
+    tp = _profiles(tmp_path, n=2)
+    counting = tl.pd.read_csv
+
+    def denied(path, *args, **kwargs):
+        if os.path.basename(str(path)) == "barcode01.tsv":
+            reads.append("barcode01.tsv")
+            raise PermissionError("denied")
+        return counting(path, *args, **kwargs)
+
+    monkeypatch.setattr(tl.pd, "read_csv", denied)
+    first = tl.load_taxpasta_table(str(tmp_path), 25)
+    assert first.samples == ("barcode00",)
+    assert reads == ["barcode00.tsv", "barcode01.tsv"]
+    reads.clear()
+    assert tl.load_taxpasta_table(str(tmp_path), 25) is first
+    assert reads == []
+    monkeypatch.setattr(tl.pd, "read_csv", counting)
+    os.chmod(tp / "barcode01.tsv", 0o644)          # its ctime moves
+    again = tl.load_taxpasta_table(str(tmp_path), 25)
+    assert again.samples == ("barcode00", "barcode01")
+    assert sorted(reads) == ["barcode00.tsv", "barcode01.tsv"]
 
 
 def test_the_memo_holds_tables_not_rows_and_is_bounded(tmp_path, reads):
