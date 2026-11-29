@@ -246,8 +246,10 @@ describe('INVALIDATES', () => {
     expect(keys.report('alert', 1, undefined)).not.toEqual(keys.report('organism', 1, undefined))
   })
 
-  it('the Reports page follows the results and the configuration', () => {
-    for (const type of ['results.changed', 'config.changed'] as const) expect(marks(type, keys.reports), type).toBe(true)
+  it('the Reports page follows the results, the configuration and the run status', () => {
+    // MultiQC and the Nextflow reports are written at the run's end, in folders the
+    // results fingerprint does not watch; the end arrives as a run.status.
+    for (const type of ['results.changed', 'config.changed', 'run.status'] as const) expect(marks(type, keys.reports), type).toBe(true)
     expect(keys.reports).not.toEqual(keys.reportAll)
     // The pathogen report's prefix does not cover the Reports page, nor the other way round.
     expect(JSON.stringify(keys.reports).startsWith(JSON.stringify(keys.reportAll).slice(0, -1) + ',')).toBe(false)

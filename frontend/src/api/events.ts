@@ -28,8 +28,10 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   'resync': 'all',
   // The Dashboard's tiles carry the waiting banner and the general alerts the
   // backlog, completion and error notices, which change with the run before
-  // the results do.
-  'run.status': [keys.runStatus, keys.dashboardAll, keys.notices],
+  // the results do. The Reports page follows the run too: MultiQC and the
+  // Nextflow reports are written at the run's end into folders the results
+  // fingerprint does not watch, and the end arrives as a run.status.
+  'run.status': [keys.runStatus, keys.dashboardAll, keys.notices, keys.reports],
   'results.changed': [keys.verdict, keys.alerts, keys.samples, keys.organismsAll,
     keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports],
   // Every query whose answer depends on the configuration or the watchlist.

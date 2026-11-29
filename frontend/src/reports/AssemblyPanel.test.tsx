@@ -104,6 +104,22 @@ describe('AssemblyPanel', () => {
     expect(within(card()).getByText(assembly.declined_title)).toBeInTheDocument()
   })
 
+  it('failed tasks beside a produced assembly are named after it, as a caution', () => {
+    const assembly = assemblyOf('assembly_failed_beside')
+    expect(assembly.state).toBe('produced')
+    renderWithProviders(<AssemblyPanel assembly={assembly} />)
+    const block = screen.getByRole('article', { name: assembly.assemblies[0].target })
+    const failed = card().querySelector('[data-failed-note]') as HTMLElement
+    expect(failed).not.toBeNull()
+    expect(within(failed).getByText(assembly.failed_title)).toBeInTheDocument()
+    expect(within(failed).getByText(assembly.failed_message)).toBeInTheDocument()
+    expect(assembly.failed_message).toContain('barcode03')
+    expect(failed.getAttribute('data-tone')).toBe('caution')
+    expect(block.compareDocumentPosition(failed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The produced assembly keeps its own figures; the failure does not replace them.
+    expect(block.querySelectorAll('.nm-rep-kpi')).toHaveLength(6)
+  })
+
   it('fragments are said to be fragments: the depth caveat and the override note are always visible', () => {
     const assembly = assemblyOf('assembly_fragments')
     renderWithProviders(<AssemblyPanel assembly={assembly} />)

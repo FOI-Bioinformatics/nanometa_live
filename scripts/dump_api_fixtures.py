@@ -1582,6 +1582,23 @@ def _assembly_failed_tree(results: Path) -> Path:
     return results
 
 
+def _assembly_failed_beside_tree(results: Path) -> Path:
+    """A produced assembly beside an isolated assembly task of another sample."""
+    _write_json(results / "canonical" / "assembly"
+                / "barcode01.assembly_stats.json", {
+        "sample_id": "barcode01",
+        "summary": {"total_contigs": 1, "total_length": 38949,
+                    "largest_contig": 38949, "n50": 38949,
+                    "circular_contigs": 1},
+        "contigs": [{"name": "contig_1", "length": 38949, "coverage": 41.0,
+                     "is_circular": True}]})
+    _write_json(results / "pipeline_info" / "lost_inputs"
+                / "FLYE.barcode03.abc.json",
+                {"stage": "FLYE", "sample": "barcode03", "exit_status": 1,
+                 "input_files": ["/w/barcode03.fastq.gz"]})
+    return results
+
+
 def _assembly_declined_tree(results: Path) -> Path:
     """Two declines: one with its depth and shortfall, one without reads."""
     _decision_record(results, "barcode06", 263, decision="declined",
@@ -1656,6 +1673,9 @@ def reports_fixtures(root: Path) -> Dict[str, dict]:
         "assembly_failed": gather_reports(
             config=enabled, main_dir=str(_assembly_failed_tree(
                 Path(tree("failed"))))),
+        "assembly_failed_beside": gather_reports(
+            config=enabled, main_dir=str(_assembly_failed_beside_tree(
+                Path(tree("failed_beside"))))),
         "assembly_declined": gather_reports(
             config=enabled, main_dir=str(_assembly_declined_tree(
                 Path(tree("declined"))))),

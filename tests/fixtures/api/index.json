@@ -78,6 +78,7 @@
     "assembly_awaiting",
     "assembly_declined",
     "assembly_failed",
+    "assembly_failed_beside",
     "assembly_fragments",
     "assembly_unknown",
     "batch_run",
