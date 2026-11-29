@@ -10,7 +10,9 @@ import json
 
 import pytest
 
-from nanometa_live.core.utils.taxpasta_loader import load_taxpasta_long
+from nanometa_live.core.utils.taxpasta_loader import (
+    clear_taxpasta_cache, load_taxpasta_table,
+)
 from nanometa_live.core.utils.assembly_loader import load_assembly_stats
 from nanometa_live.app.tabs.reports_helpers import (
     build_taxpasta_panel, build_assembly_panel,
@@ -19,27 +21,36 @@ from nanometa_live.app.tabs.reports_helpers import (
 pytestmark = pytest.mark.unit
 
 
-class TestTaxpastaLoader:
+class TestTaxpastaTable:
+    """The two profile shapes, read into the computed table (the uncached
+    row loader was removed with the Dash panel that used it)."""
+
+    @pytest.fixture(autouse=True)
+    def _fresh(self):
+        clear_taxpasta_cache()
+        yield
+        clear_taxpasta_cache()
+
     def test_per_sample_standardise_shape(self, tmp_path):
         tp = tmp_path / "taxpasta"
         tp.mkdir()
         (tp / "barcode14.tsv").write_text("taxonomy_id\tcount\n263\t3554\n1392\t9\n")
         (tp / "barcode15.tsv").write_text("taxonomy_id\tcount\n263\t12\n")
-        rows = load_taxpasta_long(str(tmp_path))
-        assert {"sample": "barcode14", "taxid": 263, "count": 3554} in rows
-        assert {"sample": "barcode15", "taxid": 263, "count": 12} in rows
+        table = load_taxpasta_table(str(tmp_path), 25)
+        assert table.samples == ("barcode14", "barcode15")
+        assert {t.taxid: t.counts for t in table.taxa}[263] == (3554, 12)
 
     def test_merged_wide_shape(self, tmp_path):
         tp = tmp_path / "taxpasta"
         tp.mkdir()
         (tp / "merged.tsv").write_text("taxonomy_id\tbarcode14\tbarcode15\n263\t3554\t12\n")
-        rows = load_taxpasta_long(str(tmp_path))
-        assert {"sample": "barcode14", "taxid": 263, "count": 3554} in rows
-        assert {"sample": "barcode15", "taxid": 263, "count": 12} in rows
+        table = load_taxpasta_table(str(tmp_path), 25)
+        assert table.samples == ("barcode14", "barcode15")
+        assert {t.taxid: t.counts for t in table.taxa}[263] == (3554, 12)
 
-    def test_absent_is_empty(self, tmp_path):
-        assert load_taxpasta_long(str(tmp_path)) == []
-        assert load_taxpasta_long(None) == []
+    def test_absent_is_none(self, tmp_path):
+        assert load_taxpasta_table(str(tmp_path), 25) is None
+        assert load_taxpasta_table(None, 25) is None
 
 
 class TestTaxpastaPanel:

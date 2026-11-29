@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Sequence, Tuple
 import dash_bootstrap_components as dbc
 from dash import html
 
-from nanometa_live.app.layouts.dashboard_layout import create_alerts_list
+from nanometa_live.app.layouts.dashboard_layout import no_active_alerts
 from nanometa_live.app.tabs.dashboard_helpers import _meta_row, _ref_button
 from nanometa_live.core.config.threat_levels import threat_level_info
 from nanometa_live.viewmodels.dashboard import NO_VALUE_TEXT
@@ -93,7 +93,7 @@ def notice_list_component(notices: Any) -> Any:
     view's order, each under its heading, and the sentence of the notices
     a group's cap hides. An empty list is the "No Active Alerts" block."""
     if not notices.groups:
-        return create_alerts_list([])
+        return no_active_alerts()
     items: List[Any] = []
     for group in notices.groups:
         items.append(_group_heading(group.heading))

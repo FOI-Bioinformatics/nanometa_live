@@ -51,7 +51,6 @@ from nanometa_live.app.tabs.dashboard_helpers import (
     _verdict_banner_style,
     augment_attribution_for_unresolved,
     _calculate_overall_status,
-    _collect_samples_data,
     _estimate_quality_score,
     _count_processed_samples,
     _generate_status_display,
@@ -299,11 +298,6 @@ def register_dashboard_callbacks(app: Dash):
             overall_status["_available_samples"] = available_samples
             overall_status["_status"] = {k: status.get(k)
                                          for k in _ALERT_STATUS_KEYS}
-            # The table's rows as dicts; the Dashboard renders the sample
-            # table from its view (gather_sample_table) and reads none of
-            # them, tests of the cache do.
-            overall_status["_samples_data"] = _collect_samples_data(
-                main_dir, available_samples)
             return overall_status
         except Exception as e:
             logger.error(f"Error computing overall status cache: {e}", exc_info=True)

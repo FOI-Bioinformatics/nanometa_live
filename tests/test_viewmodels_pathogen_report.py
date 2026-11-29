@@ -409,11 +409,13 @@ def test_more_than_five_samples_are_summarised_as_dash_does(tree):
                                  reads=100 - i, negative_control=False)
                     for i in range(1, 8))
     detected, across, total = _sample_texts(samples)
-    rows = [{"sample": s.name, "reads": s.reads} for s in samples]
-    dash = _meta_rows(dashboard_helpers.build_detection_meta(
-        sample_breakdown=rows, on_watchlist=False))
-    assert (detected, across) == (dash["Detected in"], dash["Across samples"])
+    # The words of Dash's earlier builder (build_detection_meta, removed).
+    assert detected == ("barcode01 (99 reads), barcode02 (98 reads), "
+                        "barcode03 (97 reads), barcode04 (96 reads), "
+                        "barcode05 (95 reads), +2 more")
+    assert across == "672 reads in 7 samples"
     assert total == sum(s.reads for s in samples)
+    assert _sample_texts(()) == (None, None, 0)
 
 
 # --------------------------------------------------------------------------- #
@@ -1054,3 +1056,68 @@ def test_a_monitoring_tier_hit_above_its_threshold_reads_warning(
     for report in (_report(tree, 900002, panel=panel),
                    _row_report(tree, 4007000, panel=panel)):
         assert (report.state, report.tone) == ("pathogen", "warning")
+
+
+# --------------------------------------------------------------------------- #
+# Moved from tests/test_report_modal_taxid_resolution.py when Dash's earlier
+# dialog builder (build_report_payload) was removed: the view owns these.
+# --------------------------------------------------------------------------- #
+
+def test_reads_held_by_subspecies_are_counted(tree):
+    """A species whose reads partly sit on a subspecies states its
+    cumulative reads (900), never the direct ones (800); the earlier dialog
+    said "0 sequences detected" for a species whose reads all sat below it
+    (live test 2026-11-24)."""
+    report = _report(tree, 263, "barcode01")
+    assert report.reads == READS["barcode01"][263] == 900
+
+
+@pytest.fixture
+def pseudo_tree(monkeypatch, request):
+    """A name-only entry: a pseudo NCBI taxid and its database node."""
+    from nanometa_live.core.taxonomy.pseudo_taxid import PSEUDO_TAXID_BASE
+    pseudo = PSEUDO_TAXID_BASE + 42
+    monkeypatch.setitem(globals(), "ENTRIES", ENTRIES + [
+        {"taxid": pseudo, "name": "Testus nominatus",
+         "threat_level": "critical", "alert_threshold": 10,
+         "db_taxid": 4007187}])
+    monkeypatch.setitem(globals(), "NAMES",
+                        {**NAMES, 4007187: "Testus nominatus"})
+    reads = {s: dict(c) for s, c in READS.items()}
+    reads["barcode01"][4007187] = 100
+    monkeypatch.setitem(globals(), "READS", reads)
+    return request.getfixturevalue("tree"), pseudo
+
+
+def test_a_name_only_entry_reads_through_its_database_taxid(pseudo_tree):
+    """The field failure of 2026-08-19 (Bioshield on GTDB): the entry's
+    taxid is not the report's, so the reads are those of its database
+    node, opened by the card's report taxid or by the entry's own key."""
+    tree, pseudo = pseudo_tree
+    panel = _panel(tree)
+    (card,) = [c for c in panel.cards if c.name == "Testus nominatus"]
+    assert card.attribution_taxid == 4007187
+    for number in (4007187, pseudo):
+        report = _report(tree, number, panel=panel)
+        assert (report.name, report.reads) == ("Testus nominatus", 100)
+        assert [(s.name, s.reads) for s in report.samples] == [
+            ("barcode01", 100)]
+
+
+@pytest.fixture
+def gtdb_lineage_tree(monkeypatch, request):
+    """B. anthracis's entry states a GTDB taxonomy and no lineage."""
+    entries = [dict(e, gtdb_taxonomy="d__Bacteria;p__Bacillota")
+               if e["taxid"] == 1392 else e for e in ENTRIES]
+    monkeypatch.setitem(globals(), "ENTRIES", entries)
+    return request.getfixturevalue("tree")
+
+
+def test_a_gtdb_taxonomy_is_the_lineage_without_one(gtdb_lineage_tree):
+    """Moved from the earlier builder's tests: an entry without a lineage
+    states its GTDB taxonomy, and one with a lineage states that."""
+    tree = gtdb_lineage_tree
+    report = _report(tree, 1392)
+    assert (report.lineage_text, report.gtdb_lineage_text) == (
+        None, "d__Bacteria;p__Bacillota")
+    assert _report(tree, 263).gtdb_lineage_text is None

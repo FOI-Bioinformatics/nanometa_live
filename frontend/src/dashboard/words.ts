@@ -59,7 +59,7 @@ export const WORDS = {
   // dash: nanometa_live/app/components/attribution.py
   detectedIn: 'DETECTED IN:',
   /** The attribution row's accessible name, the pathogen report's word for the same list. */
-  // dash: nanometa_live/app/tabs/dashboard_helpers.py
+  // dash: nanometa_live/app/tabs/dashboard_render.py
   detectedInName: 'Detected in',
   // dash: nanometa_live/app/components/attribution.py
   more: (n: number) => `+${n} more`,

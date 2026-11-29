@@ -10,10 +10,10 @@ cannot state different things about one organism. Every word is decided
 here; integers are sent as numbers only.
 
 The rules are those of Dash's earlier dialog builders in
-``dashboard_helpers`` (``build_report_payload``), with the corrections below;
-since plan 3b Task 11 Dash's ``handle_view_report`` renders this view on every
-opening (``dashboard_render.report_dialog_outputs``), and the differences
-below are differences from that earlier dialog.
+``dashboard_helpers`` (``build_report_payload``, removed in plan 3b Task 11),
+with the corrections below; since that task Dash's ``handle_view_report``
+renders this view on every opening (``dashboard_render.report_dialog_outputs``),
+and the differences below are differences from that earlier dialog.
 What was opened (the watched entry, its card, the report taxid of its
 reads) is decided in ``pathogen_report_opening`` from the taxid and the
 control that opened the report. Reads are ``cumul_reads`` of that report

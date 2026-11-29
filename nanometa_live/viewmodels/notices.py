@@ -38,7 +38,8 @@ recovery once at INFO. (Dash shows "No Active Alerts / System is operating
 normally" when its status computation fails; that claims a state nobody
 checked, and is corrected here.)
 
-The groups are Dash's (``create_alerts_list``): the alerts in Dash's
+The groups are Dash's (those of its former list builder
+``create_alerts_list``; Dash now renders these groups): the alerts in Dash's
 severity order, grouped by the engine's category; "Pathogen Alerts",
 "Quality Alerts" and "Pipeline Alerts" first, in that order, then every
 other category in its order of appearance under "<Category> Alerts". The
@@ -55,7 +56,7 @@ The memo lives in the main process. Every reader today is synchronous
 worker would start with an empty memo and an empty engine of its own.
 
 The rules and words are those of ``_generate_alerts`` and the engine; the
-icon of each level is the one ``create_alerts_list`` draws.
+icon of each level is the one Dash's list drew.
 """
 import logging
 import os
@@ -75,7 +76,8 @@ logger = logging.getLogger(__name__)
 #: The levels, most severe first (the engine's ``AlertSeverity`` names).
 LEVELS: Tuple[str, ...] = ("critical", "warning", "info", "success")
 
-#: The Bootstrap icon of each level. dash: create_alerts_list severity_config
+#: The Bootstrap icon of each level, as Dash's former create_alerts_list:
+#: severity_config
 LEVEL_ICONS: Mapping[str, str] = {
     "critical": "bi-exclamation-octagon-fill",
     "warning": "bi-exclamation-circle-fill",
@@ -84,12 +86,12 @@ LEVEL_ICONS: Mapping[str, str] = {
 }
 
 #: The order the list sorts levels in (unknown levels sort as info).
-#: dash: create_alerts_list severity_order
+#: as Dash's former create_alerts_list: severity_order
 LEVEL_ORDER: Mapping[str, int] = {
     "critical": 0, "warning": 1, "info": 2, "success": 3}
 
 #: The groups listed first, in this order, and their headings.
-#: dash: create_alerts_list category_map
+#: as Dash's former create_alerts_list: category_map
 FIRST_GROUPS: Tuple[Tuple[str, str], ...] = (
     ("pathogen", "Pathogen Alerts"),
     ("quality", "Quality Alerts"),
@@ -99,12 +101,12 @@ FIRST_GROUPS: Tuple[Tuple[str, str], ...] = (
 #: The group that is capped as the alert panel is.
 PATHOGEN_KIND = "pathogen"
 
-#: The heading of any other group. dash: create_alerts_list
+#: The heading of any other group, as Dash's former create_alerts_list:
 #: cat_key.title() + " Alerts"
 OTHER_GROUP_HEADING = "{title} Alerts"
 
-#: The kind of a notice whose alert names no category. dash:
-#: create_alerts_list alert.get("category", "pipeline")
+#: The kind of a notice whose alert names no category, as Dash's former
+#: create_alerts_list: alert.get("category", "pipeline")
 DEFAULT_KIND = "pipeline"
 
 #: The failed computation's words (a correction of Dash's idle words).

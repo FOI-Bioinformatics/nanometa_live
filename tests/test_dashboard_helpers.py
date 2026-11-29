@@ -19,9 +19,6 @@ from nanometa_live.app.tabs.dashboard_helpers import (
     _estimate_pass_rate_from_quality,
     _format_time_elapsed,
     _generate_status_display,
-    _get_alerts_badge_color,
-    _get_error_alerts,
-    _get_idle_alerts,
     _species_df_to_organisms,
     _verdict_banner_style,
 )
@@ -69,18 +66,6 @@ class TestFormatTimeElapsed:
         start = _dt.datetime(2026, 9, 1, 10, 0, 0).isoformat()
         ended = _dt.datetime(2026, 9, 1, 10, 42, 7).isoformat()
         assert _format_time_elapsed(start, ended) == "00:42:07"
-
-
-class TestAlertStates:
-    def test_idle_alerts(self):
-        component, count, color = _get_idle_alerts()
-        assert count == "0"
-        assert color == "secondary"
-
-    def test_error_alerts(self):
-        component, count, color = _get_error_alerts("boom")
-        assert count == "1"
-        assert color == "danger"
 
 
 class TestCalculateOverallStatus:
@@ -146,23 +131,6 @@ class TestEstimateClassifiedRate:
     def test_heuristic_increases_and_caps(self):
         assert _estimate_classified_rate(10) == 35.0  # 30 + 10*0.5
         assert _estimate_classified_rate(1000) == 100  # capped
-
-
-class TestAlertsBadgeColor:
-    def test_empty_secondary(self):
-        assert _get_alerts_badge_color([]) == "secondary"
-
-    @pytest.mark.parametrize(
-        "severity,expected",
-        [("critical", "danger"), ("danger", "danger"),
-         ("warning", "warning"), ("info", "info")],
-    )
-    def test_severity_to_colour(self, severity, expected):
-        assert _get_alerts_badge_color([{"severity": severity}]) == expected
-
-    def test_highest_severity_wins(self):
-        alerts = [{"severity": "info"}, {"severity": "critical"}, {"severity": "warning"}]
-        assert _get_alerts_badge_color(alerts) == "danger"
 
 
 class TestSpeciesDfToOrganisms:

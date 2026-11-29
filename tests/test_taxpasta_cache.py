@@ -73,7 +73,8 @@ def test_the_table_is_the_pivot_of_the_rows(tmp_path):
     """One pivot: the memoised table and the rows' view are the same."""
     _profiles(tmp_path, n=4, taxa=30)
     names = {1003: "Francisella tularensis"}
-    from_rows = rv.taxpasta_view(tl.load_taxpasta_long(str(tmp_path)), names)
+    rows = tl._read_rows([f for f, _key in tl._profiles(tmp_path / "taxpasta")])
+    from_rows = rv.taxpasta_view(rows, names)
     from_table = rv.taxpasta_view_of(tl.load_taxpasta_table(str(tmp_path), rv.TAXPASTA_TOP_N), names)
     assert from_table == from_rows
     assert from_table.taxa[0].total >= from_table.taxa[-1].total

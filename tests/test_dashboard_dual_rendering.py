@@ -769,3 +769,33 @@ def test_each_fork_card_acknowledges_and_dismisses_its_own_entry(
     assert ids_after == ids
     assert [(c.name, c.reads) for c in panel_after.cards] == [
         (c.name, c.reads) for c in panel.cards]
+
+
+def test_a_config_with_only_the_override_resolves_the_dialogs_folder(app,
+                                                                     tree):
+    """Moved from tests/test_report_modal_taxid_resolution.py: a config
+    that has not been through Start carries only results_dir_override, and
+    the dialog reads that folder."""
+    from tests.test_viewmodels_pathogen_report import _config as report_config
+    full = report_config(tree)
+    override = {k: v for k, v in full.items()
+                if k != "results_output_directory"}
+    override["results_dir_override"] = str(tree)
+    ident = {"type": "pathogen-view-report", "taxid": 263}
+    assert _click(app, ident, override, None)[6] == _click(
+        app, ident, full, None)[6] == "966"
+
+
+@pytest.mark.parametrize("levels, colour", [
+    ((), "secondary"), (("success",), "success"), (("info",), "info"),
+    (("warning", "info"), "warning"),
+    (("info", "critical", "warning"), "danger")])
+def test_the_count_badge_takes_the_most_severe_levels_colour(levels, colour):
+    """Moved from the removed _get_alerts_badge_color: the badge's colour is
+    that of the most severe level among the notices."""
+    from nanometa_live.app.tabs.dashboard_render import notices_badge_colour
+    from nanometa_live.viewmodels.notices import Notice, _notice_list
+    notices = _notice_list(tuple(
+        Notice(kind="system", level=lv, icon="bi-x", message=f"m{i}",
+               at=0.0, at_text="") for i, lv in enumerate(levels)))
+    assert notices_badge_colour(notices) == colour

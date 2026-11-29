@@ -85,8 +85,10 @@ def test_selector_label_changes_and_value_does_not():
 
 
 def test_pathogen_report_modal_breakdown_labels_it():
-    from nanometa_live.app.tabs.dashboard_helpers import build_detection_meta
-    from test_pathogen_alert_rendering import _text
-    meta = build_detection_meta(sample_breakdown=[
-        {"sample": "unclassified", "reads": 300}, {"sample": "barcode01", "reads": 200}])
-    assert "unclassified (no barcode) (300 reads)" in _text(meta)
+    """The dialog's "Detected in" is the report view's (Dash renders it)."""
+    from nanometa_live.viewmodels.pathogen_report import (
+        _report_samples, _sample_texts)
+    detected_in, _across, _total = _sample_texts(_report_samples([
+        {"sample": "unclassified", "reads": 300},
+        {"sample": "barcode01", "reads": 200}]))
+    assert "unclassified (no barcode) (300 reads)" in detected_in

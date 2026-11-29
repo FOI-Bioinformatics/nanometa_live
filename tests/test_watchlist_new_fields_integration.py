@@ -143,29 +143,3 @@ def test_organism_card_renders_annotation():
         annotation="produces enterotoxin B",
     )
     assert "produces enterotoxin B" in str(card)
-
-
-def test_report_modal_payloads_are_aligned():
-    """All three modal payload builders must return the same length and place
-    the annotation at the same index (the positional Output contract)."""
-    from types import SimpleNamespace
-    from nanometa_live.app.tabs.dashboard_helpers import (
-        _pathogen_payload, _unwatched_payload, _report_error_payload,
-    )
-    reads = {"name": "X", "rank": "S", "reads": "10", "abundance": "5%",
-             "reads_int": 10}
-    pathogen = SimpleNamespace(
-        name="Vibrio cholerae", common_name="Cholera", threat_level="high",
-        bsl="2", category="Toxin producer", notes="n", action_required="a",
-        annotation="", organism_type="bacteria",
-    )
-    wl = SimpleNamespace(
-        annotation="produces cholera toxin", validated=False, ncbi_link=None,
-        gtdb_link=None, validation_date=None, lineage=None, gtdb_taxonomy=None,
-    )
-    pat = _pathogen_payload(pathogen, 666, 666, wl, reads, "now")
-    unw = _unwatched_payload(666, 666, reads, "now")
-    err = _report_error_payload(666, Exception("x"))
-    # The annotation Output sits at index 3 (after is_open, name, common_name).
-    assert len(pat) == len(unw) == len(err) == 17
-    assert pat[3] == "produces cholera toxin"

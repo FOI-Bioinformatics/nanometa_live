@@ -8,9 +8,15 @@ the 2026-06-03 report audit:
   GTDB only when a resolved link exists, and the Federal Select Agent Program
   link always (the live successor to CDC's retired bioterrorism page).
 - ``compute_detection_confidence`` reflects read support, not a placeholder.
-- ``build_detection_meta`` surfaces reported-at, taxonomy-ID validation status,
-  and lineage without conflating taxonomy validation with the confirmatory
-  Validation tab.
+
+The detection-details rows were built by ``build_detection_meta``, removed
+when the dialog came to render the report view (plan 3b, Task 11); their
+words are tested on the view: ``tests/test_viewmodels_pathogen_report.py``
+(``test_taxid_validation_is_labelled_taxonomy_id``,
+``test_generated_at_is_labelled_as_such``,
+``test_more_than_five_samples_are_summarised_as_dash_does``,
+``test_a_gtdb_taxonomy_is_the_lineage_without_one``) and
+``tests/test_dashboard_dual_rendering.py`` (the 17 outputs, row for row).
 """
 
 import json
@@ -20,7 +26,6 @@ import pytest
 from nanometa_live.app.tabs.dashboard_helpers import (
     build_reference_links,
     compute_detection_confidence,
-    build_detection_meta,
     SELECT_AGENTS_URL,
 )
 from nanometa_live.core.utils.genome_manager import _PSEUDO_TAXID_MIN
@@ -86,101 +91,6 @@ class TestConfidence:
     ])
     def test_bands(self, reads, expected):
         assert compute_detection_confidence(reads) == expected
-
-
-class TestDetectionMeta:
-    """The name check must not read as corroboration of the detection.
-
-    A green "Taxonomy ID: Validated" row sat directly beneath a detection's
-    read counts. It records only that the organism's NAME was found in
-    NCBI/GTDB -- it says nothing about whether the organism is in the loaded
-    Kraken2 database, let alone whether this detection is real. Detection
-    evidence is the read counts and the Validation tab's BLAST/minimap2
-    results (2026-08-19 taxid-verification audit).
-    """
-
-    def test_name_check_is_neutral_not_a_validation_claim(self):
-        rendered = _render(build_detection_meta(
-            detected_at="2026-06-03 17:00",
-            taxonomy_validated=True,
-            validation_date="2026-05-01T12:00:00",
-            lineage=["Bacteria", "Bacillota", "Bacillus anthracis"],
-        ))
-        assert "Reported" in rendered
-        assert "2026-06-03 17:00" in rendered
-        assert "Name check" in rendered
-        assert "NCBI/GTDB" in rendered
-        assert "2026-05-01" in rendered  # date trimmed to 10 chars
-        assert "Bacteria > Bacillota > Bacillus anthracis" in rendered
-        assert "Validated" not in rendered, (
-            "a bare 'Validated' beside a detection reads as confirmation of "
-            "the detection itself"
-        )
-        assert 'color="success"' not in rendered and "success" not in rendered, (
-            "the name check must not carry a green/success badge"
-        )
-
-    def test_on_watchlist_without_lookup_is_neutral(self):
-        rendered = _render(build_detection_meta(
-            detected_at="2026-06-03 17:00", on_watchlist=True,
-        ))
-        assert "Not looked up" in rendered
-        assert "Not yet validated" not in rendered, (
-            "'not yet' implies a pending required step; the lookup is "
-            "optional and impossible on an offline machine"
-        )
-
-    def test_gtdb_taxonomy_fallback_when_no_lineage(self):
-        rendered = _render(build_detection_meta(
-            detected_at="t", gtdb_taxonomy="d__Bacteria;p__Bacillota",
-        ))
-        assert "GTDB lineage" in rendered
-        assert "d__Bacteria;p__Bacillota" in rendered
-
-    def test_off_watchlist_no_validation_row(self):
-        rendered = _render(build_detection_meta(
-            detected_at="2026-06-03 17:00", on_watchlist=False,
-        ))
-        assert "Not yet validated" not in rendered
-        assert "Reported" in rendered
-
-
-class TestDetectionMetaSampleBreakdown:
-    """The card that opens this modal is computed over All Samples while the
-    modal's read count follows the selected sample. Without a breakdown the
-    operator sees two numbers that disagree and no explanation."""
-
-    def _breakdown(self, n):
-        return [
-            {"sample": f"barcode{i:02d}", "reads": 100 * (n - i),
-             "abundance": 1.0}
-            for i in range(n)
-        ]
-
-    def test_names_each_sample_with_reads(self):
-        rendered = _render(build_detection_meta(
-            detected_at="t", sample_breakdown=self._breakdown(2),
-        ))
-        assert "Detected in" in rendered
-        assert "barcode00" in rendered
-        assert "barcode01" in rendered
-
-    def test_reports_the_cross_sample_total(self):
-        rendered = _render(build_detection_meta(
-            detected_at="t", sample_breakdown=self._breakdown(2),
-        ))
-        # 200 + 100 reads across two samples.
-        assert "300 reads in 2 samples" in rendered
-
-    def test_beyond_five_samples_summarised(self):
-        rendered = _render(build_detection_meta(
-            detected_at="t", sample_breakdown=self._breakdown(8),
-        ))
-        assert "+3 more" in rendered
-
-    def test_no_row_without_a_breakdown(self):
-        rendered = _render(build_detection_meta(detected_at="t"))
-        assert "Detected in" not in rendered
 
 
 class TestReportCallback:

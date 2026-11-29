@@ -4,9 +4,10 @@ nanometanf runs ``taxpasta standardise`` and publishes ``taxpasta/*.tsv``. The
 GUI never used them. With the pipeline's current (flag-less) invocation the TSV
 carries only ``taxonomy_id`` + ``count`` (no names/ranks), so on their own they
 are less informative than the Kraken2-based Taxonomy tab. Their value is a single
-CROSS-SAMPLE matrix; this loader returns tidy ``{sample, taxid, count}`` rows
-(handling both the per-sample standardise output and a merged wide table) which
-the Reports tab pivots and enriches with organism names from the Kraken2 data.
+CROSS-SAMPLE matrix; this loader reads tidy ``{sample, taxid, count}`` rows
+(handling both the per-sample standardise output and a merged wide table) and
+pivots them into the table the Reports view (``gather_reports``) names with the
+organism names of the Kraken2 data.
 
 The table is computed once per change (2026-11-29). The Reports page shows
 the top taxa x samples table on every request, and the React page asks on
@@ -31,9 +32,10 @@ holds at most ``_MEMO_MAX`` tables, each at most ``top_n`` taxa x the
 samples, so whatever the profiles' size it holds about the size of the
 tables shown; the table is frozen and shared by every caller.
 ``clear_taxpasta_cache`` empties it; ``clear_all_loader_caches`` and
-``scripts/perf/instrument.reset_caches`` call it. ``load_taxpasta_long``
-returns the rows, uncached; no screen reads it since the Dash Reports tab
-renders the view (``gather_reports``), which reads this table.
+``scripts/perf/instrument.reset_caches`` call it. Two shapes of profile are
+read: the per-sample ``standardise`` output (``taxonomy_id`` + ``count``; the
+sample is the file name) and a merged wide table (``taxonomy_id`` + one count
+column per sample); a malformed or empty profile gives no rows.
 """
 
 from __future__ import annotations
@@ -153,20 +155,6 @@ def _taxpasta_dir(results_dir: Optional[str]) -> Optional[Path]:
         return None
     base = Path(results_dir) / "taxpasta"
     return base if base.is_dir() else None
-
-
-def load_taxpasta_long(results_dir: Optional[str]) -> List[Dict[str, Any]]:
-    """Return taxpasta counts as tidy ``{sample, taxid, count}`` rows, or [].
-
-    Handles two shapes: the per-sample ``standardise`` output (``taxonomy_id`` +
-    ``count``; the sample is the filename) and a merged wide table (``taxonomy_id``
-    + one count column per sample). Malformed/empty files are skipped.
-    Uncached: ``load_taxpasta_table`` is the memoised answer.
-    """
-    base = _taxpasta_dir(results_dir)
-    if base is None:
-        return []
-    return _read_rows([f for f, _key in _profiles(base)])
 
 
 def pivot_taxpasta(rows: Sequence[Mapping[str, Any]],

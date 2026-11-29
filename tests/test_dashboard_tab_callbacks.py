@@ -94,7 +94,7 @@ class TestViewReportModalGuard:
         trig = {"type": "pathogen-view-report", "taxid": 263}
         fake = MagicMock(triggered_id=trig, triggered=[{"value": 1}])
         with patch.object(dash_mod, "ctx", fake), \
-             patch("nanometa_live.app.tabs.dashboard_helpers._build_report_payload_inner",
+             patch("nanometa_live.viewmodels.pathogen_report._build_report",
                    side_effect=RuntimeError("boom")):
             out = fn([1], [], None, None, False, {}, {}, "All Samples")
         assert out[0] is True
@@ -150,9 +150,8 @@ def test_overall_status_cache_populated(dash_app, populated_dir):
             ["All Samples"],
         )
     assert isinstance(result, dict)
-    # cache carries the resolved main_dir + per-sample data for downstream callbacks
+    # cache carries the resolved main_dir for downstream callbacks
     assert result.get("_main_dir") == populated_dir
-    assert "_samples_data" in result
 
 
 class TestStatusCacheCarriesRunStateForAlerts:
@@ -184,45 +183,6 @@ class TestStatusCacheCarriesRunStateForAlerts:
         assert cache["pending_files"] == 0
         assert cache["error_count"] == 2
         assert "active_alerts" not in cache, "dead key, computed by nothing"
-
-    def test_completed_run_yields_the_completion_alert(self, dash_app, populated_dir):
-        from nanometa_live.app.tabs import dashboard_helpers
-        from nanometa_live.app.tabs.dashboard_helpers import _generate_alerts
-        from nanometa_live.core.utils.alert_engine import AlertEngine
-
-        cache = self._cache(dash_app, populated_dir, self.COMPLETED)
-        with patch.object(dashboard_helpers, "get_alert_engine",
-                          return_value=AlertEngine()), \
-             patch.object(dashboard_helpers, "_get_active_watchlist_entries",
-                          return_value=[]):
-            alerts = _generate_alerts(
-                cache, populated_dir,
-                {"results_output_directory": populated_dir},
-                cache["_samples_data"],
-            )
-        completion = [a for a in alerts if a.get("category") == "completion"]
-        assert completion, [a.get("message") for a in alerts]
-        assert "Analysis completed" in completion[0]["message"]
-
-    def test_running_run_yields_no_completion_alert(self, dash_app, populated_dir):
-        from nanometa_live.app.tabs import dashboard_helpers
-        from nanometa_live.app.tabs.dashboard_helpers import _generate_alerts
-        from nanometa_live.core.utils.alert_engine import AlertEngine
-
-        cache = self._cache(dash_app, populated_dir,
-                            {"running": True, "completed": False,
-                             "files_processed": 4, "files_waiting": 0,
-                             "errors": []})
-        with patch.object(dashboard_helpers, "get_alert_engine",
-                          return_value=AlertEngine()), \
-             patch.object(dashboard_helpers, "_get_active_watchlist_entries",
-                          return_value=[]):
-            alerts = _generate_alerts(
-                cache, populated_dir,
-                {"results_output_directory": populated_dir},
-                cache["_samples_data"],
-            )
-        assert not [a for a in alerts if a.get("category") == "completion"]
 
 
 def test_pending_files_are_the_unprocessed_part_of_the_input_folder():
