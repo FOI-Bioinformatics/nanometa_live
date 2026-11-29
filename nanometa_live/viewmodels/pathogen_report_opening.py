@@ -173,6 +173,19 @@ def with_counted_row(opening: Opening, panel: AlertPanel,
     return counted_opening
 
 
+def alert_entry_name(key: Any) -> Optional[str]:
+    """The name of the watchlist entry an alert card's number names (its
+    report taxid, ``attribution_taxid``, else its NCBI taxid): the entry on
+    that database node first, as fork entries share an NCBI taxid; None
+    when no active entry has the number."""
+    key = _int(key)
+    if key is None:
+        return None
+    entries = _active_entries()
+    found = _entry_by_db(entries, key) or _entry_by_ncbi(entries, key)
+    return getattr(found[1], "name", None) if found else None
+
+
 def open_from_alert(taxid: int, panel: AlertPanel) -> Optional[Opening]:
     """An alert card's taxid: a card's taxid or report taxid, or a watched
     entry's NCBI taxid, key or database taxid. None for anything else.

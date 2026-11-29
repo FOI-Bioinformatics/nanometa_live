@@ -699,3 +699,73 @@ def test_the_dialog_renders_the_report_view():
     helper = source.split("def _report_outputs(")[1].split("\ndef ")[0]
     assert "gather_pathogen_report(" in helper
     assert "report_dialog_outputs(" in helper
+
+
+# --------------------------------------------------------------------------- #
+# Acknowledge and Dismiss name the card's own entry
+# --------------------------------------------------------------------------- #
+
+#: Three fork entries on NCBI 562, each on its own database node, detected.
+THREE_FORKS = [(4000549, "Escherichia coli", 100),
+               (4000558, "Escherichia coli_E", 40),
+               (4000553, "Escherichia coli_F", 11)]
+
+
+def _fork_world(world, monkeypatch, profile, level):
+    import tests.test_organisms_watched_matches_verdict as W
+    from nanometa_live.core.watchlist import watchlist_manager as wm
+    from tests.organism_trees import build_watchlist_manager
+    from tests.test_watched_card_details import FORK_ENTRIES
+    monkeypatch.setitem(W.__dict__, "TREES", {**W.TREES,
+                                              "forks3": THREE_FORKS})
+    results = world("forks3", profile)
+    entries = [dict(e, threat_level=level) for e in FORK_ENTRIES]
+    monkeypatch.setattr(wm, "_watchlist_manager",
+                        build_watchlist_manager(entries))
+    return results, W._config(results)
+
+
+def _rendered_panel(results, config):
+    from nanometa_live.app.tabs.dashboard_helpers import render_alert_panel
+    from nanometa_live.app.tabs.dashboard_tab import _dash_alert_panel
+    from tests.test_reports_helpers import _walk
+    panel = _dash_alert_panel(str(results), None, config)
+    rendered, _style = render_alert_panel(panel)
+    ids = [n.id for n in _walk(rendered)
+           if isinstance(getattr(n, "id", None), dict)]
+    return panel, ids
+
+
+def _press(app, output_type, ident):
+    fn = get_callback_fn(app, "notification-trigger",
+                         input_contains=output_type)
+    click = MagicMock(triggered_id=ident, triggered=[{"value": 1}])
+    with patch.object(dash_mod, "ctx", click):
+        return fn([1])
+
+
+@pytest.mark.parametrize("profile", ["gtdb", "ncbi"])
+@pytest.mark.parametrize("level, control", [
+    ("critical", "pathogen-acknowledge"), ("high", "pathogen-dismiss")])
+def test_each_fork_card_acknowledges_and_dismisses_its_own_entry(
+        app, world, monkeypatch, profile, level, control):
+    """With the three E. coli fork cards shown, Acknowledge (critical) or
+    Dismiss (high) on E. coli_F names E. coli_F and leaves E. coli and
+    E. coli_E as they were. Keyed on the NCBI taxid 562 the three cards
+    shared their ids, and the record named whatever 562 resolved to."""
+    results, config = _fork_world(world, monkeypatch, profile, level)
+    panel, ids = _rendered_panel(results, config)
+    assert sorted(c.name for c in panel.cards) == [
+        "Escherichia coli", "Escherichia coli_E", "Escherichia coli_F"]
+    assert len({(i["type"], str(i["taxid"])) for i in ids}) == len(ids)
+    by_card = {c.name: {"type": control, "taxid": c.attribution_taxid}
+               for c in panel.cards}
+    assert all(i in ids for i in by_card.values())
+    out = _press(app, control, by_card["Escherichia coli_F"])
+    assert "Escherichia coli_F" in out["message"]
+    for other in ("Escherichia coli ", "Escherichia coli_E"):
+        assert other not in out["message"] + " "
+    panel_after, ids_after = _rendered_panel(results, config)
+    assert ids_after == ids
+    assert [(c.name, c.reads) for c in panel_after.cards] == [
+        (c.name, c.reads) for c in panel.cards]

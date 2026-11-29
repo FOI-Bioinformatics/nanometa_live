@@ -75,8 +75,9 @@ _MID_CONFIDENCE = ("MODERATE", "MEDIUM")
 
 def _report_key(taxid: Optional[int],
                 attribution_taxid: Optional[int]) -> int:
-    """The number a card's View Report carries: its report taxid, the
-    database node its samples were counted on, else its taxid (0: none).
+    """The number a card's View Report, Acknowledge and Dismiss carry: its
+    report taxid, the database node its samples were counted on, else its
+    taxid (0: none).
     Fork entries share an NCBI taxid (E. coli, E. coli_E, E. coli_F, all
     562), so keyed on the taxid each fork's card opened the first fork's
     report; the report taxid names the card's own entry."""
@@ -339,7 +340,8 @@ def CriticalPathogenAlert(
                     [html.I(className="bi bi-check-lg me-2"), "Acknowledge"],
                     color="outline-danger",
                     className="w-100",
-                    id={"type": "pathogen-acknowledge", "taxid": taxid or 0}
+                    id={"type": "pathogen-acknowledge",
+                        "taxid": _report_key(taxid, attribution_taxid)}
                 )
             ], style={"minWidth": "150px"})
 
@@ -433,7 +435,8 @@ def HighRiskPathogenAlert(
                     html.I(className="bi bi-x-lg"),
                     color="link",
                     className="text-muted",
-                    id={"type": "pathogen-dismiss", "taxid": taxid or 0},
+                    id={"type": "pathogen-dismiss",
+                        "taxid": _report_key(taxid, attribution_taxid)},
                     title="Dismiss alert"
                 )
             ], className="d-flex align-items-center")

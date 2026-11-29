@@ -167,6 +167,20 @@ def _dash_alert_panel(main_dir, available_samples, config):
     return build_alert_panel(dangerous, taxid_to_samples, main_dir)
 
 
+def _alert_card_name(key):
+    """The name an alert card's Acknowledge and Dismiss record: the
+    watchlist entry its number names, else the built-in pathogen record of
+    that taxid, else "TaxID N"."""
+    from nanometa_live.core.utils.pathogen_database import get_pathogen_by_taxid
+    from nanometa_live.viewmodels.pathogen_report_opening import (
+        alert_entry_name)
+    name = alert_entry_name(key)
+    if name:
+        return name
+    pathogen = get_pathogen_by_taxid(key) if key else None
+    return pathogen.name if pathogen else f"TaxID {key}"
+
+
 #: The report opening of each View Report id type: the Dashboard's alert
 #: cards and the Organisms tab's cards (a watched card's id carries
 #: "entry:<key>", the "watched" opening).
@@ -845,15 +859,14 @@ def register_dashboard_callbacks(app: Dash):
         if not triggered_id:
             return no_update
 
+        # The card's number: its report taxid (fork entries share an NCBI
+        # taxid), naming the card's own entry.
         taxid = triggered_id.get("taxid", 0)
+        pathogen_name = _alert_card_name(taxid)
 
         # Log the acknowledgment
-        logger.warning(f"PATHOGEN ALERT ACKNOWLEDGED: TaxID {taxid} at {datetime.now().isoformat()}")
-
-        # Get pathogen details for the notification
-        from nanometa_live.core.utils.pathogen_database import get_pathogen_by_taxid
-        pathogen = get_pathogen_by_taxid(taxid) if taxid else None
-        pathogen_name = pathogen.name if pathogen else f"TaxID {taxid}"
+        logger.warning(f"PATHOGEN ALERT ACKNOWLEDGED: {pathogen_name} "
+                       f"(TaxID {taxid}) at {datetime.now().isoformat()}")
 
         return {
             "message": f"Alert acknowledged for {pathogen_name}. This action has been logged for audit purposes.",
@@ -880,12 +893,14 @@ def register_dashboard_callbacks(app: Dash):
             return no_update
 
         taxid = triggered_id.get("taxid", 0)
+        pathogen_name = _alert_card_name(taxid)
 
         # Log the dismissal
-        logger.info(f"Pathogen alert dismissed: TaxID {taxid} at {datetime.now().isoformat()}")
+        logger.info(f"Pathogen alert dismissed: {pathogen_name} (TaxID {taxid}) "
+                    f"at {datetime.now().isoformat()}")
 
         return {
-            "message": f"Alert for TaxID {taxid} dismissed. The pathogen will still appear in classification results.",
+            "message": f"Alert for {pathogen_name} dismissed. The pathogen will still appear in classification results.",
             "type": "info",
             "timestamp": datetime.now().isoformat()
         }
