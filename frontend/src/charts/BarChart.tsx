@@ -17,11 +17,12 @@ const MAX_LABELS = 12
  * title), never a zero-height bar. Axis labels are thinned to every n-th; the
  * table holds every label.
  */
-export function BarChart({ title, bars, yLabel, caption }: {
+export function BarChart({ title, bars, yLabel, caption, xLabel = 'Sample' }: {
   title: string
   bars: { key: string; label: string; value: number | null }[]
   yLabel: string
   caption?: string
+  xLabel?: string
 }) {
   const n = bars.length
   const top = Math.max(0, ...bars.map((b) => b.value ?? 0))
@@ -58,7 +59,7 @@ export function BarChart({ title, bars, yLabel, caption }: {
           ? <span key={b.key} data-axis-label="" style={{ gridColumn: `${i + 1} / span ${Math.min(step, n - i)}` }}>{b.label}</span>
           : null))}
       </div>
-      <ChartTable title={title} head={yLabel} rows={bars} />
+      <ChartTable title={title} head={yLabel} xLabel={xLabel} rows={bars} />
     </figure>
   )
 }

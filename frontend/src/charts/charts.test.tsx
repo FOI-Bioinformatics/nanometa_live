@@ -20,6 +20,7 @@ describe('charts', () => {
     expect(container.querySelector('rect[data-bar="b"]')).toBeNull()
     // The absent bar keeps its label in the table and its title says so.
     expect(within(screen.getByRole('table')).getByText('barcode02')).toBeInTheDocument()
+    expect(screen.getByRole('table').querySelectorAll('th[scope="col"]')[0].textContent).toBe('Sample')
     expect(container.querySelector('rect[data-bar="a"] title')?.textContent).toContain('1,200')
     // A line chart leaves a gap: two runs, no point at zero.
     const line = render(<LineChart title="T" points={pts([5, 6, null, 7, 8])} yLabel="Y" />)
@@ -33,12 +34,12 @@ describe('charts', () => {
   })
 
   it('the numbers are in an accessible table', () => {
-    render(<LineChart title="Quality" points={pts([1500, null, 3])} yLabel="Mean quality" caption="Batches 1 to 3" />)
+    render(<LineChart title="Quality" points={pts([1500, null, 3])} yLabel="Mean quality" xLabel="Batch" caption="Batches 1 to 3" />)
     const table = screen.getByRole('table')
     expect(table).toHaveAccessibleName('Quality')
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Point', 'Mean quality'])
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Batch', 'Mean quality'])
     const cells = within(table).getAllByRole('cell').map((c) => c.textContent)
-    expect(cells).toEqual(['1,500', 'No value', '3'])
+    expect(cells).toEqual(['1,500', '--', '3'])
     expect(screen.getByText('Batches 1 to 3')).toBeInTheDocument()
     const svg = document.querySelector('svg') as SVGElement
     expect(svg.getAttribute('aria-hidden')).toBe('true')

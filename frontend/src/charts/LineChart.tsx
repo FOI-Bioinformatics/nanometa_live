@@ -17,11 +17,12 @@ const PH = H - 2 * PAD
  * A line of the numbers the API sends. A null y ends a run, so a missing value
  * is a gap, never a zero. The same numbers are in a hidden table.
  */
-export function LineChart({ title, points, yLabel, caption, filled = false }: {
+export function LineChart({ title, points, yLabel, caption, filled = false, xLabel = 'Sample' }: {
   title: string
   points: P[]
   yLabel: string
   caption?: string
+  xLabel?: string
   filled?: boolean
 }) {
   const xs = points.map((p) => p.x)
@@ -71,7 +72,7 @@ export function LineChart({ title, points, yLabel, caption, filled = false }: {
         <span>{`0 to ${formatCount(top)}`}</span>
         <span>{points[points.length - 1]?.xText}</span>
       </div>
-      <ChartTable title={title} head={yLabel} rows={points.map((p) => ({ key: `${p.x}`, label: p.xText, value: p.y }))} />
+      <ChartTable title={title} head={yLabel} xLabel={xLabel} rows={points.map((p) => ({ key: `${p.x}`, label: p.xText, value: p.y }))} />
     </figure>
   )
 }
