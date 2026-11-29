@@ -69,12 +69,14 @@ def test_dashboard_counts_organisms_by_the_same_rule():
     reads: 1 on the Dashboard against 2 on the Organisms tab for the same
     sample (live test 2026-11-24)."""
     import inspect
-    from nanometa_live.app.tabs import dashboard_helpers, dashboard_tab
+    from nanometa_live.app.tabs import dashboard_helpers
     from nanometa_live.core.taxonomy.ranks import count_organisms_found as shared
+    # The tile is counted by the Dashboard view, which dashboard_tab renders.
+    from nanometa_live.viewmodels import dashboard as dashboard_view
 
     from nanometa_live.app.tabs.main_tab_helpers import count_organisms_found as reexported
     assert reexported is shared
-    for module in (dashboard_helpers, dashboard_tab):
+    for module in (dashboard_helpers, dashboard_view):
         src = inspect.getsource(module)
         assert 'org_df["reads"] >= 1' not in src, module.__name__
         assert "count_organisms_found" in src, module.__name__

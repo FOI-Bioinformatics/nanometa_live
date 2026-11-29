@@ -94,11 +94,12 @@ def _panel(app, ctx, fp, watchlist_state=None):
 
 def _quality(app, ctx, fp):
     from nanometa_live.app.tabs import dashboard_tab as dt
+    from nanometa_live.viewmodels import dashboard as dv
 
     fn = get_callback_fn(app, "dashboard-quality-card-content")
-    with patch.object(dt, "load_nanoplot_stats",
+    with patch.object(dv, "load_nanoplot_stats",
                       return_value={"mean_read_quality": 18.0}), \
-         patch.object(dt, "os") as mock_os, \
+         patch.object(dv, "os") as mock_os, \
          patch.object(dt, "ctx", ctx):
         mock_os.path.isdir.return_value = True
         return fn({"fp": fp}, CONFIG, {})

@@ -19,16 +19,11 @@ def _dash_text(children):
     return " ".join(" ".join(parts).split())
 
 
-def _dash_tile(buffer_state, state, now):
-    """What Dash's own renderer shows for a buffer state."""
+def _dash_tile(buf, now):
+    """What Dash's renderer shows: Dash renders the buffer's view (plan 3b,
+    Task 11; it used to decide the tile from the ticks itself)."""
     from nanometa_live.app.tabs.dashboard_tab import _render_throughput_tile
-    from nanometa_live.app.utils.throughput import compute_rates
-    ticks = buffer_state["ticks"]
-    rpm, fpm = compute_rates(ticks)
-    children, _ = _render_throughput_tile(
-        state, rpm, fpm, ticks, now,
-        last_progress=buffer_state.get("last_progress"),
-        watch_since=buffer_state.get("watch_since"))
+    children, _ = _render_throughput_tile(buf.view(now))
     return _dash_text(children)
 
 
@@ -55,7 +50,7 @@ def test_the_view_equals_dash_for_a_sequence_of_statuses():
     for now, files, reads, running in sequence:
         view = _step(buf, now, files, reads, running)
         seen.add(view.state)
-        assert view.text == _dash_tile(buf._state, view.state, now)
+        assert view.text == _dash_tile(buf, now)
     assert seen == {"idle", "normal", "stalled"}
 
 

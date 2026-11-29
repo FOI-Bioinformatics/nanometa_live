@@ -90,7 +90,7 @@ export const WORDS = {
   updated: (time: string) => `Updated: ${time}`,
 
   /** The waiting banner's second line and its time since the start; the sentence itself is sent. */
-  // dash: nanometa_live/app/components/waiting_banner.py
+  // dash: nanometa_live/viewmodels/dashboard.py
   waitingDetail: 'Typically 30 to 90 seconds; depends on input throughput and Kraken2 database load.',
   // dash: nanometa_live/app/tabs/dashboard_tab.py
   elapsed: (time: string) => `elapsed: ${time}`,

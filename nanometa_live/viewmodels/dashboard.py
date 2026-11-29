@@ -207,16 +207,21 @@ def gather_quality(main_dir: Optional[str]) -> QualityCard:
 
 
 def waiting_sentence(*, running: bool, run_started_at: Optional[float],
-                     now: float, main_dir: Optional[str]) -> Optional[str]:
-    """``toggle_waiting_banner``'s rule: the sentence while ``running``,
-    before the first batch and within ``WAITING_MAX_S`` of the start (no
-    cut-off when the start is unknown); None otherwise. The folder is
-    walked (``first_batch_seen``) only when the other conditions hold."""
+                     now: float, main_dir: Optional[str] = None,
+                     first_batch: Optional[bool] = None) -> Optional[str]:
+    """The waiting banner's rule: the sentence while ``running``, before
+    the first batch and within ``WAITING_MAX_S`` of the start (no cut-off
+    when the start is unknown); None otherwise. ``first_batch`` is the
+    caller's answer when it has one (Dash's fingerprint Store carries
+    it); otherwise the folder is walked (``first_batch_seen``), and only
+    when the other conditions hold."""
     if not running:
         return None
     if run_started_at is not None and int(now - run_started_at) >= WAITING_MAX_S:
         return None
-    if main_dir and first_batch_seen(main_dir):
+    if first_batch is None:
+        first_batch = bool(main_dir) and first_batch_seen(main_dir)
+    if first_batch:
         return None
     return WAITING_SENTENCE
 

@@ -21,18 +21,11 @@ import dash_bootstrap_components as dbc
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 from nanometa_live.app.tabs.dashboard_helpers import _fingerprint_marks_dir_seen
 from nanometa_live.app.utils.countdown import remaining_from_deadline
-from nanometa_live.core.taxonomy.ranks import count_organisms_found
-from nanometa_live.core.utils.qc_loaders import (
-    get_qc_stats,
-    load_nanoplot_stats,
-    load_seqkit_stats,
-)
 from nanometa_live.core.utils.alert_engine import get_alert_engine
 from nanometa_live.core.utils.pathogen_database import check_for_dangerous_pathogens
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.app.utils.callback_helpers import (
     safe_load_kraken_data,
-    get_classification_stats,
     format_bp,
     validate_config_and_get_main_dir,
     log_callback_error,
@@ -40,12 +33,6 @@ from nanometa_live.app.utils.callback_helpers import (
 from nanometa_live.app.utils.debounce import (
     interval_tick_debounced, interval_tick_is_redundant,
     mark_rendered, triggered_by,
-)
-from nanometa_live.app.utils.throughput import (
-    advance_throughput,
-    compute_rates,
-    format_age_seconds,
-    last_nonzero_delta_ts,
 )
 from nanometa_live.app.layouts.dashboard_layout import create_alerts_list
 from nanometa_live.app.components.modern_components import (
@@ -86,8 +73,14 @@ from nanometa_live.app.tabs.dashboard_helpers import (
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.previous_run import format_duration
 from nanometa_live.viewmodels.alerts import build_alert_panel
+from nanometa_live.app.tabs.dashboard_render import (
+    quality_card_children, sample_table_rows, tile_texts)
 from nanometa_live.viewmodels.dashboard import (
-    QUALITY_LEVEL_LABELS, mean_q_level, waiting_elapsed_label)
+    gather_dashboard, gather_quality, gather_sample_table, run_start_seconds,
+    waiting_elapsed_label, waiting_sentence)
+from nanometa_live.viewmodels.organisms import ALL_SAMPLES
+from nanometa_live.viewmodels.samples import SampleInfo
+from nanometa_live.viewmodels.throughput import ThroughputBuffer
 from nanometa_live.viewmodels.run import resolve_run_state
 from nanometa_live.viewmodels.verdict import (
     batch_progress_verdict_clause as _batch_progress_verdict_clause,
@@ -111,6 +104,17 @@ def _report_taxid(value):
     except (TypeError, ValueError):
         return None
     return value if value > 0 else None
+
+
+def _table_samples(config, names):
+    """The sample table's samples: each name of the status cache's list
+    ("All Samples" left out), in its order."""
+    from nanometa_live.core.utils.attribution import is_negative_control
+    from nanometa_live.core.utils.sample_labels import display_sample_name
+    return [SampleInfo(name=n, display_name=display_sample_name(n),
+                       has_output=True,
+                       negative_control=is_negative_control(n, config or {}))
+            for n in (names or ()) if n != ALL_SAMPLES]
 
 
 def _watched_entry_key(value):
@@ -418,55 +422,8 @@ def register_dashboard_callbacks(app: Dash):
         change).
         """
 
-        default_content = [
-            html.I(className="bi bi-shield-check",
-                   style={"fontSize": "28px", "color": "#6c757d"}),
-            html.H3("--", className="dashboard-metric-value mb-0"),
-            html.P("Sample Quality", className="dashboard-metric-label text-muted mb-0")
-        ]
-
-        if not config:
-            return default_content
-
-        visualization_mode = config.get("visualization_only", False)
-        pipeline_running = status.get("running", False) if status else False
-        pipeline_completed = status.get("completed", False) if status else False
-        main_dir = resolve_outdir_for_fingerprint(config)
-        has_main_dir = bool(main_dir and os.path.isdir(main_dir))
-
-        if not (visualization_mode or pipeline_running or pipeline_completed or has_main_dir):
-            return default_content
-
-        try:
-            nanoplot_stats = load_nanoplot_stats(main_dir)
-            mean_quality = nanoplot_stats.get("mean_read_quality", 0)
-
-            if not mean_quality:
-                qc_stats = get_qc_stats(main_dir)
-                mean_quality = qc_stats.get("mean_quality", 0) or qc_stats.get("q_score", 0)
-
-            if mean_quality and mean_quality > 0:
-                # The levels and words are the view model's (one
-                # definition, shared with QualityScoreBadge).
-                level_key = mean_q_level(mean_quality)
-                level = QUALITY_LEVEL_LABELS[level_key]
-                icon_color = {"excellent": "#28a745", "good": "#0dcaf0",
-                              "fair": "#ffc107", "poor": "#dc3545"}[level_key]
-
-                return [
-                    html.I(className="bi bi-shield-check",
-                           style={"fontSize": "28px", "color": icon_color}),
-                    html.H3(level, className="dashboard-metric-value mb-0",
-                            style={"color": icon_color}),
-                    html.P(f"Q{mean_quality:.1f}", className="text-muted small mb-0"),
-                    html.P("Sample Quality",
-                           className="dashboard-metric-label text-muted mb-0")
-                ]
-
-        except Exception as e:
-            logger.error(f"Error updating quality card: {e}")
-
-        return default_content
+        main_dir = resolve_outdir_for_fingerprint(config) if config else ""
+        return quality_card_children(gather_quality(main_dir))
 
     # ================================================================
     # D3b: Metrics callback (sequences + organisms counts)
@@ -509,48 +466,19 @@ def register_dashboard_callbacks(app: Dash):
     def update_dashboard_metrics(overall_status, selected_dashboard_sample,
                                  _n_intervals, config, available_samples,
                                  prev_cache):
-        """Update sequences and organisms counts from cached overall status."""
-        idle_metrics = ("0", "0", prev_cache or {})
-
-        if not overall_status:
-            return idle_metrics
-
-        try:
-            main_dir = overall_status.get("_main_dir", "")
-            available_samples = _resolve_samples(main_dir, available_samples)
-            metric_sample = selected_dashboard_sample if selected_dashboard_sample else "All Samples"
-
-            if metric_sample and metric_sample != "All Samples":
-                sample_kraken_df = load_kraken_data(main_dir, metric_sample)
-                # Same root.cumul_reads + unclassified accounting as the
-                # All-Samples branch; sum(reads) misses anything parked
-                # at root level (degenerate small-input case).
-                sample_classified, sample_unclassified, _ = get_classification_stats(
-                    sample_kraken_df
-                )
-                sample_reads = sample_classified + sample_unclassified
-                sequences_count = f"{sample_reads:,}"
-                # Same rule as the Organisms tab (count_organisms_found).
-                organisms_count = str(count_organisms_found(sample_kraken_df))
-            else:
-                sequences_count = f"{overall_status['total_reads']:,}"
-                organisms_count = str(overall_status['organisms_detected'])
-
-            try:
-                cur_reads = int(sequences_count.replace(",", ""))
-            except (ValueError, AttributeError):
-                cur_reads = 0
-            try:
-                cur_organisms = int(organisms_count)
-            except (ValueError, TypeError):
-                cur_organisms = 0
-
-            new_cache = {"reads": cur_reads, "organisms": cur_organisms}
-            return sequences_count, organisms_count, new_cache
-
-        except Exception as e:
-            logger.error(f"Error updating dashboard metrics: {e}", exc_info=True)
-            return "0", "0", prev_cache or {}
+        """The two tiles of the selected sample (or of all samples), from
+        the Dashboard view. A count the view does not state is "--"."""
+        main_dir = (overall_status or {}).get("_main_dir") or (
+            resolve_outdir_for_fingerprint(config) if config else "")
+        # The tiles do not show the waiting banner, so the run is not
+        # described here (toggle_waiting_banner renders the sentence).
+        view = gather_dashboard(
+            config=config, sample=selected_dashboard_sample or ALL_SAMPLES,
+            main_dir=main_dir, running=False, run_started_at=None)
+        sequences_count, organisms_count = tile_texts(view)
+        return sequences_count, organisms_count, {
+            "reads": view.sequences_analysed,
+            "organisms": view.organisms_found}
 
     # ================================================================
     # D3c: Sample table callback
@@ -563,18 +491,18 @@ def register_dashboard_callbacks(app: Dash):
         [
             Input("dashboard-overall-status-cache", "data"),
         ],
+        State("app-config", "data"),
     )
-    def update_dashboard_sample_table(overall_status):
-        """Update the dashboard sample table using cached samples data."""
+    def update_dashboard_sample_table(overall_status, config=None):
+        """The sample table: one row per sample of the status cache's list,
+        built once per (results folder, epoch, list) by the view."""
         if not overall_status:
             return [], "0 samples"
-
-        try:
-            samples_data = overall_status.get("_samples_data", [])
-            return samples_data, f"{len(samples_data)} samples"
-        except Exception as e:
-            logger.error(f"Error updating dashboard sample table: {e}", exc_info=True)
-            return [], "0 samples"
+        rows = gather_sample_table(
+            config=config, main_dir=overall_status.get("_main_dir", ""),
+            samples=_table_samples(
+                config, overall_status.get("_available_samples")))
+        return sample_table_rows(rows), f"{len(rows)} samples"
 
     # ================================================================
     # D3d: Alerts panel callback (reads cached overall status)
@@ -1182,36 +1110,21 @@ def register_dashboard_callbacks(app: Dash):
         ],
     )
     def toggle_waiting_banner(fingerprint, status, _n_intervals):
-        """Show the waiting banner only while running and pre-first-batch.
-
-        Hides itself once the fingerprint reports first_batch_seen, after
-        ten minutes (the verdict banner's red treatment owns the failure
-        narrative beyond that point), or whenever the pipeline is not
-        running.
-        """
-        hidden = {"display": "none"}
-        if not status or not status.get("running"):
-            return hidden, ""
-
-        first_batch = bool((fingerprint or {}).get("first_batch_seen", False))
-        if first_batch:
-            return hidden, ""
-
-        # Bound visibility to the first ten minutes; longer than that
-        # implies a real failure rather than normal startup latency.
-        elapsed_text = ""
-        start_iso = status.get("start_time")
-        if start_iso:
-            try:
-                start_dt = datetime.fromisoformat(start_iso)
-                elapsed_s = int((datetime.now() - start_dt).total_seconds())
-            except (TypeError, ValueError):
-                elapsed_s = 0
-            if elapsed_s >= 600:
-                return hidden, ""
-            elapsed_text = f"elapsed: {waiting_elapsed_label(elapsed_s)}"
-
-        return {"display": "block"}, elapsed_text
+        """The waiting banner while the view's rule holds
+        (``waiting_sentence``: running, before the first batch, within the
+        cut-off of the start), with the time since the start; hidden
+        otherwise. The first batch is the fingerprint Store's flag."""
+        now = time.time()
+        started = run_start_seconds(status)
+        sentence = waiting_sentence(
+            running=bool(status and status.get("running")),
+            run_started_at=started, now=now,
+            first_batch=bool((fingerprint or {}).get("first_batch_seen")))
+        if sentence is None:
+            return {"display": "none"}, ""
+        elapsed = ("" if started is None
+                   else f"elapsed: {waiting_elapsed_label(now - started)}")
+        return {"display": "block"}, elapsed
 
     # ========================================================================
     # U1 — Throughput tile (header)
@@ -1235,112 +1148,53 @@ def register_dashboard_callbacks(app: Dash):
         ],
     )
     def update_throughput_tile(_fp, _n, buffer, status, overall_status, config):
-        """Update the header throughput tile and rolling buffer.
-
-        Pulls cumulative reads from dashboard-overall-status-cache (already
-        computed elsewhere) and the count of nanometanf input files from
-        backend-status. The buffer keeps the last few ticks so reads/min
-        and files/min can be derived from the deltas; state classification
-        flips between idle, normal, and stalled.
-        """
-        import time as _time
-
-        from nanometa_live.app.utils.outdir_resolution import (
-            resolve_outdir_for_fingerprint,
-        )
-
-        # A tick buffer carried across an outdir switch computes its first
-        # delta between two different runs' cumulative totals -- one
-        # nonsense rate right after Open Results (2026-08-17 audit,
-        # finding C9). Key the buffer to the directory it measured.
-        current_dir = resolve_outdir_for_fingerprint(config)
-        buffer_dir = (buffer or {}).get("dir")
-        if buffer_dir is not None and buffer_dir != current_dir:
-            buffer = {}
-
-        running = bool(status and status.get("running"))
-
-        total_reads = 0
-        if overall_status:
-            try:
-                total_reads = int(overall_status.get("total_reads", 0) or 0)
-            except (TypeError, ValueError):
-                total_reads = 0
-
-        total_files = 0
-        if status:
-            try:
-                total_files = int(status.get("files_processed", 0) or 0)
-            except (TypeError, ValueError):
-                total_files = 0
-
-        now = _time.time()
-        # advance_throughput carries the last-progress time across ticks:
-        # the rate window is shorter than the stall threshold, so from the
-        # window alone a stalled run read "idle" for ever.
-        new_buffer, state = advance_throughput(
-            buffer, now, total_reads, total_files, running)
-        new_ticks = new_buffer["ticks"]
-        rpm, fpm = compute_rates(new_ticks)
-        new_buffer.update(
-            dir=current_dir,
-            reads_per_min=rpm,
-            files_per_min=fpm,
-            stalled_since=(
-                new_buffer.get("last_progress") if state == "stalled" else None
-            ),
-        )
-
-        children, class_name = _render_throughput_tile(
-            state, rpm, fpm, new_ticks, now,
-            last_progress=new_buffer.get("last_progress"),
-            watch_since=new_buffer.get("watch_since"),
-        )
-        return children, class_name, new_buffer
+        """The header throughput tile from this tab's buffer
+        (``ThroughputBuffer``, kept in the ``throughput-buffer`` Store),
+        advanced once per tick with the backend status and the status
+        cache's total reads (None when the cache has none: the last total
+        is kept). The buffer is reset when the results folder changes."""
+        now = time.time()
+        buf = ThroughputBuffer.from_store(buffer)
+        total = (overall_status or {}).get("total_reads")
+        buf.advance(status or {}, now,
+                    resolve_outdir_for_fingerprint(config) if config else "",
+                    total_reads=total)
+        children, class_name = _render_throughput_tile(buf.view(now))
+        return children, class_name, buf.to_store()
 
 # Helper functions
 
 
-def _render_throughput_tile(state, rpm, fpm, ticks, now,
-                            last_progress=None, watch_since=None):
-    """(children, className) for the header throughput tile."""
-    if state == "idle":
+def _render_throughput_tile(view):
+    """(children, className) of the header throughput tile for a
+    ``ThroughputView``."""
+    if view.state == "idle":
         return (
             [
                 html.I(className="bi bi-speedometer2 me-2"),
-                html.Span("--- reads/min", className="me-2"),
-                html.Span("--- files/min"),
+                html.Span(view.reads_text, className="me-2"),
+                html.Span(view.files_text),
             ],
             "throughput-tile ms-3 small text-muted",
         )
-    if state == "stalled":
-        if last_progress is None:
-            last_progress = last_nonzero_delta_ts(ticks)
-        if last_progress is None:
-            last_progress = watch_since
-        age = (now - last_progress) if last_progress else (
-            now - float(ticks[0]["ts"]) if ticks else 0
-        )
+    if view.state == "stalled":
         return (
             [
                 html.I(className="bi bi-exclamation-triangle me-2 text-warning"),
                 html.Span("Throughput stalled ", className="fw-semibold"),
                 html.Span(
-                    f"  0 reads/min   last data {format_age_seconds(age)}",
+                    f"  {view.reads_text}   last data {view.last_data_text}",
                     className="ms-2",
                 ),
             ],
             # Amber tokens reused from _verdict_banner_style call sites.
             "throughput-tile ms-3 small fw-semibold throughput-tile-stalled",
         )
-    rpm_text = f"{int(round(rpm or 0)):,} reads/min"
-    fpm_text = f"{int(round(fpm or 0))} files/min"
     return (
         [
             html.I(className="bi bi-speedometer2 me-2 text-primary"),
-            html.Span(rpm_text, className="fw-semibold me-2"),
-            html.Span(fpm_text, className="text-muted"),
+            html.Span(view.reads_text, className="fw-semibold me-2"),
+            html.Span(view.files_text, className="text-muted"),
         ],
         "throughput-tile ms-3 small",
     )
-

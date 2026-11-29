@@ -5,8 +5,9 @@ Every value is compared with what today's Dash callbacks show for the same
 results tree (``update_dashboard_metrics``, ``update_quality_card``,
 ``update_dashboard_sample_table`` and ``toggle_waiting_banner``, extracted
 from a throwaway app). The view differs from Dash in one respect, by design:
-a number that was not measured is None, where Dash shows "0" beside a state
-that already says so (a sample not yet read, a load that failed).
+a number that was not measured is None, where Dash showed "0" beside a state
+that already says so (a sample not yet read, a load that failed). Dash now
+renders the view and shows its "not available" mark there.
 """
 
 import dataclasses
@@ -205,9 +206,10 @@ def _assert_row_agrees(row, dash_row):
     assert row.n50_text == dash_row["n50"]
     assert row.match_rate_text == dash_row["class_rate"]
     if row.reads is None:
-        # Not measured: Dash shows "0" and 0 species beside its status.
+        # Not measured: Dash shows its "not available" mark beside its
+        # status, as the view states None (a correction of Dash's "0").
         assert row.status in ("processing", "error")
-        assert (dash_row["reads"], dash_row["organisms"]) == ("0", 0)
+        assert (dash_row["reads"], dash_row["organisms"]) == ("--", "--")
         assert row.species is None
     else:
         assert f"{row.reads:,}" == dash_row["reads"]
@@ -274,11 +276,11 @@ def test_a_sample_without_output_and_one_not_measured(dash_app, tmp_path,
                                                        monkeypatch):
     results = write_tree(tmp_path, ["barcode01"])
     dash = Dash(dash_app, results, ["barcode01", "barcode02"])
-    # No report and no output by the caller's lists. Dash shows "0".
+    # No report and no output by the caller's lists. Dash shows "--".
     view = _view(results, "barcode02", has_output=False)
     assert (view.state, view.message) == ("no_output", dv.NO_OUTPUT_MESSAGE)
     assert (view.sequences_analysed, view.organisms_found) == (None, None)
-    assert dash.tiles("barcode02") == ("0", "0")
+    assert dash.tiles("barcode02") == ("--", "--")
     # No report, output by the caller's lists: not yet measured.
     view = _view(results, "barcode02", has_output=True)
     assert (view.state, view.message) == ("not_measured",

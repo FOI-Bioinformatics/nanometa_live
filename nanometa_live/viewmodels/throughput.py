@@ -1,10 +1,12 @@
 """Throughput tile view model.
 
 The header tile shows reads and files per minute and whether the run has
-stalled. Dash used to keep the rolling buffer in a browser Store, one per
-tab; the state hub now keeps one per process and advances it once per tick
-from values the tick already holds (the backend status and the verdict's
-count of sequences analysed). Advancing it is arithmetic: no file is read.
+stalled. The state hub keeps one buffer per process and advances it once per
+tick from values the tick already holds (the backend status and the verdict's
+count of sequences analysed). The Dash tab keeps one per browser tab in its
+``throughput-buffer`` Store (``to_store``, ``from_store``) and advances it on
+its own ticks with the same rules, and renders ``view``. Advancing it is
+arithmetic: no file is read.
 
 Rates are per minute over a fixed time window, ``RATE_WINDOW_S``: the
 span Dash's tile averages over, which is four poll intervals (``BUFFER_LIMIT``
@@ -121,6 +123,24 @@ class ThroughputBuffer:
         self._window.append(last)
         self._window = [t for t in self._window
                         if t["ts"] >= now - RATE_WINDOW_S]
+
+    def to_store(self) -> Dict[str, Any]:
+        """The buffer as JSON-safe data: the Dash tab keeps one per browser
+        tab in its ``throughput-buffer`` Store and advances it per tick."""
+        return {**self._state, "dir": self._dir, "window": list(self._window),
+                "tile_state": self._tile_state, "now": self._now}
+
+    @classmethod
+    def from_store(cls, data: Optional[Mapping[str, Any]]) -> "ThroughputBuffer":
+        """The buffer ``to_store`` wrote (empty data: a new buffer)."""
+        buf = cls()
+        state = dict(data or {})
+        buf._dir = state.pop("dir", None)
+        buf._window = list(state.pop("window", None) or [])
+        buf._tile_state = state.pop("tile_state", None) or IDLE
+        buf._now = float(state.pop("now", None) or 0.0)
+        buf._state = state
+        return buf
 
     def view(self, now: Optional[float] = None) -> ThroughputView:
         """The tile for the buffer as last advanced, aged to ``now``."""
