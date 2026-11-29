@@ -27,6 +27,12 @@ with ``NO_VALUE_TEXT``, where Dash shows 0, "0%" and the Issue status of a
 the status is No Data. A latest batch measured at 0% classified is poor;
 Dash left 0 uncoloured, as 0 stood for "not measured" there.
 
+A second correction (C15): the latest-batch horizon is the cumulative one
+only for a sample without per-batch reports (``has_batch_report``, a glob
+in the memoised build). When the newest batch report is present but cannot
+be read, or counts no reads, the latest cells are not measured; Dash showed
+the cumulative figures there as the latest batch's.
+
 Dash shows the status as a symbol and a word in one string
 (``STATUS_GLYPHS``); the view sends the code, its word and ``status_rank``,
 by which a browser sorts the column with Issue first (Dash sorts the
@@ -48,6 +54,7 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.core.utils import loader_utils
 from nanometa_live.core.utils.attribution import is_negative_control
+from nanometa_live.core.utils.classification_loaders import has_batch_report
 from nanometa_live.core.utils.qc_loaders import sample_statistics_records
 from nanometa_live.core.utils.sample_labels import display_sample_name
 from nanometa_live.viewmodels.dashboard import NO_VALUE_TEXT
@@ -157,9 +164,24 @@ def _mean_q_cell(quality: Optional[float]) -> Banded:
                   label=LEVEL_LABELS[level])
 
 
-def _row(rec: Mapping[str, Any], position: int) -> QcTableRow:
-    """One row from a sample's measures (``sample_statistics_records``)."""
-    k_cumul, k_latest = rec["kraken_reads_cumul"], rec["kraken_reads_latest"]
+def _latest_reads(rec: Mapping[str, Any], has_batch: bool) -> Optional[int]:
+    """The latest batch's reads (C15). With a per-batch report on disk they
+    are the newest report's own, None when it cannot be read or counts no
+    reads; without one the latest horizon is the cumulative, as in Dash."""
+    own, k_cumul = rec["kraken_reads_latest"], rec["kraken_reads_cumul"]
+    if has_batch:
+        return own or None
+    if own or not k_cumul:
+        return own
+    return k_cumul
+
+
+def _row(rec: Mapping[str, Any], position: int,
+         has_batch: bool) -> QcTableRow:
+    """One row from a sample's measures (``sample_statistics_records``);
+    ``has_batch`` is whether the sample has a per-batch report."""
+    k_cumul = rec["kraken_reads_cumul"]
+    k_latest = _latest_reads(rec, has_batch)
     measured = rec["qc_reads"] is not None or k_cumul is not None
     reads_cumul = int(rec["reads_cumul"]) if measured else None
     rate_cumul = (float(rec["classified_rate_cumul_num"]) if k_cumul
@@ -188,8 +210,9 @@ def build_qc_table(main_dir: Optional[str]) -> QcTable:
         return QcTable(state=STATE_NO_RESULTS, message=NO_RESULTS_MESSAGE,
                        rows=())
     try:
-        rows = tuple(_row(rec, i) for i, rec in
-                     enumerate(sample_statistics_records(main_dir)))
+        rows = tuple(
+            _row(rec, i, has_batch_report(main_dir, rec["sample"]))
+            for i, rec in enumerate(sample_statistics_records(main_dir)))
     except Exception as exc:
         # The routes log once per message (plan 3b rule).
         logger.debug("QC table: reading %s failed", main_dir, exc_info=True)

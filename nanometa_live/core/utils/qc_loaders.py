@@ -1129,9 +1129,11 @@ def _horizon_counts(main_dir: str, sample: str) -> Dict[str, Any]:
     Cumulative: the cumulative report, else the standard per-sample report,
     else the highest-numbered batch (``load_kraken_data``). Latest batch:
     the highest-numbered batch report (``load_kraken_latest_batch``, which
-    builds no unreadable-reports list); it takes the cumulative counts when
-    it gives no reads and the cumulative horizon has some (batch-mode runs,
-    or runs that have only emitted a single consolidated report).
+    builds no unreadable-reports list). ``kraken_reads_latest`` is that
+    load's own total (None when it read no report); the ``*_latest`` counts
+    take the cumulative ones when it gives no reads and the cumulative
+    horizon has some (batch-mode runs, or runs that have only emitted a
+    single consolidated report), as Dash's table shows them.
     """
     from nanometa_live.core.utils import classification_loaders as cl
 
@@ -1143,13 +1145,14 @@ def _horizon_counts(main_dir: str, sample: str) -> Dict[str, Any]:
         latest_df = cumul_df
     else:
         latest_df = cl.load_kraken_latest_batch(main_dir, sample)
-    c_latest, u_latest, t_latest = _kraken_classification_counts(latest_df)
+    c_latest, u_latest, own_latest = _kraken_classification_counts(latest_df)
+    t_latest = own_latest
     if not t_latest and t_cumul:
         c_latest, u_latest, t_latest = c_cumul, u_cumul, t_cumul
     return {'classified_cumul': c_cumul, 'unclassified_cumul': u_cumul,
             'kraken_reads_cumul': t_cumul,
             'classified_latest': c_latest, 'unclassified_latest': u_latest,
-            'kraken_reads_latest': t_latest}
+            'kraken_reads_latest': own_latest, 'reads_latest': t_latest or 0}
 
 
 def _sample_statistics(main_dir: str, sample: str, single_sample: bool,
@@ -1157,7 +1160,7 @@ def _sample_statistics(main_dir: str, sample: str, single_sample: bool,
     """The measures of one sample; see ``sample_statistics_records``."""
     qc = _qc_tool_measures(main_dir, sample, single_sample, aggregate_nanoplot)
     k = _horizon_counts(main_dir, sample)
-    t_cumul, t_latest = k['kraken_reads_cumul'], k['kraken_reads_latest']
+    t_cumul, t_latest = k['kraken_reads_cumul'], k['reads_latest']
     # The filtered reads: the Kraken2 total when it has reads, else the QC
     # tool's count (the filter feeds Kraken2 in the pipeline order).
     reads_cumul = t_cumul if t_cumul else (qc['qc_reads'] or t_cumul or 0)
@@ -1174,11 +1177,10 @@ def _sample_statistics(main_dir: str, sample: str, single_sample: bool,
         'reads_cumul': reads_cumul,
         'classified_rate_cumul_num': rate_cumul,
         # Latest batch horizon
-        'reads_latest': t_latest or 0,
         'classified_rate_latest_num': _rate(k['classified_latest'], t_latest),
         # Delta = reads added since the previous batch; equal to the latest
         # batch total (the whole run when the horizons coincide).
-        'reads_delta': t_latest or 0,
+        'reads_delta': t_latest,
         # Flat names (cumulative), read by CSV exports and older tests.
         'reads': reads_cumul,
         'classified': k['classified_cumul'],
@@ -1198,7 +1200,8 @@ def sample_statistics_records(main_dir: str) -> List[Dict[str, Any]]:
     ``kraken_reads_latest`` (no Kraken2 report read); the older columns
     keep their 0 for it, and a rate without Kraken2 reads is 0 there.
     ``reads_latest`` and the latest rate fall back to the cumulative counts
-    when the latest batch gives no reads (``_horizon_counts``).
+    when the latest batch gives no reads (``_horizon_counts``);
+    ``kraken_reads_latest`` does not.
     """
     # Auto-resolve to analysis directory if needed
     main_dir = resolve_analysis_directory(main_dir)

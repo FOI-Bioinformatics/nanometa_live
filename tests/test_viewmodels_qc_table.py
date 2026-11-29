@@ -14,14 +14,17 @@ side is kept apart (``dash_table``, ``dash_visible``): when Task 10 makes
 the callback render the view, these helpers are replaced by the values
 they record here.
 
-The oracle excludes only C3, where it applies (``_c3_exclusions``): a
+The oracle excludes only C3 and C15, where they apply
+(``_c3_exclusions``, ``_c15_exclusions``). C3: a
 count or rate that was not measured is None in the view, where Dash shows
 0, "0%", and the "Issue" status of a 0% rate. Two consequences of C3 are
 compared in their mapped form rather than excluded: Dash's "N/A" for a
 latest-batch rate without reads reads ``NO_VALUE_TEXT`` (Task 2's rule of
 one not-measured mark), and a latest batch measured at 0% classified is
 poor in the view, where Dash's cell style leaves 0 uncoloured because 0
-stood for "not measured" there.
+stood for "not measured" there. C15: a sample with per-batch reports whose
+newest one cannot be read or counts no reads has no latest figures in the
+view, where Dash shows the cumulative ones.
 """
 import dataclasses
 import itertools
@@ -315,8 +318,7 @@ def _c3_exclusions(dash, view, row):
             # Status follows a rate Dash read as 0%.
             assert dash["status"] == ("✗ Issue", LEVEL_POOR)
             out.add("status")
-    if row.reads_latest is None:
-        assert dash["reads_latest"] == 0
+    if row.reads_latest is None and dash["reads_latest"] == 0:
         out.add("reads_latest")
     if row.rate_latest.value == 0.0:
         # Measured 0%: Dash leaves 0 uncoloured (its "not measured").
@@ -326,16 +328,29 @@ def _c3_exclusions(dash, view, row):
     return out
 
 
+def _c15_exclusions(dash, row):
+    """C15: a sample with per-batch reports whose newest one gives no reads
+    has no latest figures in the view; Dash shows its cumulative ones as
+    the latest batch's. Checked to be exactly that before it is left out."""
+    if row.reads_latest is not None or dash["reads_latest"] == 0:
+        return set()
+    assert dash["reads_latest"] == dash["reads_cumul"]
+    assert dash["rate_latest"][0] == dash["rate_cumul"][0]
+    assert view_visible(row)["rate_latest"] == (NO_VALUE_TEXT,
+                                                 LEVEL_NOT_MEASURED)
+    return {"reads_latest", "rate_latest"}
+
+
 def compare(dash_rows, table):
-    """Assert the view states what Dash shows; return the C3 fields left
-    out, as (sample, field)."""
+    """Assert the view states what Dash shows; return the C3 and C15
+    fields left out, as (sample, field)."""
     assert table.state == "ok"
     assert [r.sample for r in table.rows] == [d["sample"] for d in dash_rows]
     assert [r.position for r in table.rows] == list(range(len(dash_rows)))
     excluded = set()
     for d_row, row in zip(dash_rows, table.rows):
         dash, view = dash_visible(d_row), view_visible(row)
-        skip = _c3_exclusions(dash, view, row)
+        skip = _c3_exclusions(dash, view, row) | _c15_exclusions(dash, row)
         excluded |= {(row.sample, key) for key in skip}
         for key in dash:
             if key not in skip:
@@ -345,7 +360,7 @@ def compare(dash_rows, table):
 
 ORACLE = ["fastp", "nanoplot", "seqkit", "batch", "realtime_incremental", "96"]
 
-#: The C3 fields each tree leaves out, so a wider exclusion fails.
+#: The C3 and C15 fields each tree leaves out, so a wider exclusion fails.
 EXPECTED_C3 = {
     "fastp": {("barcode03", "rate_cumul"), ("barcode03", "status"),
               ("barcode03", "reads_latest")},
@@ -354,7 +369,10 @@ EXPECTED_C3 = {
     "seqkit": {("barcode02", "rate_cumul"), ("barcode02", "status"),
                ("barcode02", "reads_latest")},
     "batch": set(),
-    "realtime_incremental": {("barcode02", "rate_latest")},
+    "realtime_incremental": {("barcode02", "rate_latest"),
+                             # C15: barcode03's newest batch counts no reads.
+                             ("barcode03", "reads_latest"),
+                             ("barcode03", "rate_latest")},
     "96": set(),
 }
 
@@ -512,8 +530,7 @@ def test_latest_batch_builds_no_unreadable_list(tmp_path, monkeypatch):
     """The latest-batch horizon is read with ``load_kraken_latest_batch``,
     which builds no unreadable-reports list: a malformed newest batch
     report leaves the verdict's list alone and is named by no load the
-    table makes. (Its row shows the cumulative figures as the latest, as
-    Dash does when the latest batch gives no reads.)"""
+    table makes. (Its latest cells are not measured: C15.)"""
     root = str(tmp_path)
     write_kreport(root, "barcode01", 80, 20,
                   name="barcode01.cumulative.kraken2.report.txt")
@@ -542,7 +559,64 @@ def test_latest_batch_builds_no_unreadable_list(tmp_path, monkeypatch):
     assert os.path.realpath(bad) not in collected
     assert cl.unreadable_reports_of(cl.load_kraken_data(root)) == ()
     assert (row.reads_cumul, row.rate_cumul.text) == (100, "80.0%")
-    assert (row.reads_latest, row.rate_latest.text) == (100, "80.0%")
+    assert (row.reads_latest, row.rate_latest.text) == (None, NO_VALUE_TEXT)
+
+
+def _latest(root):
+    clear_all_loader_caches()
+    _backdate(root)
+    return {r.sample: r for r in
+            qt.gather_qc_table(config={}, main_dir=root).rows}
+
+
+@pytest.mark.parametrize("layout", ["flat", "incremental"])
+def test_a_present_but_unreadable_latest_batch_is_not_measured(tmp_path,
+                                                               layout):
+    """C15: the latest-batch horizon is the cumulative only for a sample
+    without per-batch reports. A newest batch report that cannot be read
+    leaves the latest cells not measured; Dash showed the cumulative
+    figures there as the latest batch's."""
+    root = str(tmp_path)
+    if layout == "flat":
+        write_kreport(root, "barcode01", 80, 20,
+                      name="barcode01.cumulative.kraken2.report.txt")
+        write_kreport(root, "barcode01", 30, 10,
+                      name="barcode01_batch1.kraken2.report.txt")
+        bad = "barcode01_batch2.kraken2.report.txt"
+    else:
+        write_increment(root, "barcode01", 1, 80, 20)
+        bad = "barcode01/batch_reports/batch_2.kraken2.report.txt"
+    _write(os.path.join(root, "kraken2", bad),
+           "this is not a kraken2 report at all\n")
+    # A sample with only a cumulative report keeps latest = cumulative.
+    write_kreport(root, "barcode02", 60, 40,
+                  name="barcode02.cumulative.kraken2.report.txt")
+    rows = _latest(root)
+    row = rows["barcode01"]
+    assert row.reads_cumul == 100
+    assert (row.reads_latest, row.rate_latest) == (None, qt.Banded(
+        None, NO_VALUE_TEXT, LEVEL_NOT_MEASURED, "Not measured"))
+    assert (rows["barcode02"].reads_latest,
+            rows["barcode02"].rate_latest.text) == (100, "60.0%")
+
+
+@pytest.mark.parametrize("layout", ["flat", "incremental"])
+def test_a_zero_read_latest_batch_is_not_measured(tmp_path, layout):
+    """C15: a newest batch report that counts no reads gives no latest
+    figures; it is not replaced by the cumulative ones."""
+    root = str(tmp_path)
+    if layout == "flat":
+        write_kreport(root, "barcode01", 70, 30,
+                      name="barcode01.cumulative.kraken2.report.txt")
+        write_kreport(root, "barcode01", 0, 0,
+                      name="barcode01_batch2.kraken2.report.txt")
+    else:
+        write_increment(root, "barcode01", 1, 70, 30)
+        write_increment(root, "barcode01", 2, 0, 0)
+    row = _latest(root)["barcode01"]
+    assert (row.reads_cumul, row.rate_cumul.text) == (100, "70.0%")
+    assert (row.reads_latest, row.rate_latest.text) == (None, NO_VALUE_TEXT)
+    assert row.status == "complete"
 
 
 # --------------------------------------------------------------------------- #

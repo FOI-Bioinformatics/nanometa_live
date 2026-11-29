@@ -1890,15 +1890,28 @@ def latest_batch_equals_cumulative(main_dir: str, sample_name: str) -> bool:
             return False
 
     # Any per-batch report means a distinct latest-batch horizon exists.
-    if glob.glob(os.path.join(kraken_dir, f"{sample_name}_batch*.kraken2.report.txt")):
-        return False
-    batch_dir = os.path.join(kraken_dir, sample_name, "batch_reports")
-    if os.path.isdir(batch_dir) and glob.glob(
-        os.path.join(batch_dir, "*.kraken2.report.txt")
-    ):
-        return False
+    return not _has_batch_report_in(kraken_dir, sample_name)
 
-    return True
+
+def has_batch_report(main_dir: str, sample_name: str) -> bool:
+    """True when a per-batch report of the sample is on disk.
+
+    A flat ``kraken2/<sample>_batchN`` snapshot or a file under
+    ``kraken2/<sample>/batch_reports/``: the candidates
+    ``load_kraken_latest_batch`` chooses from. Glob and stat only; no file
+    is opened, so an unreadable report counts as present.
+    """
+    return _has_batch_report_in(
+        os.path.join(resolve_analysis_directory(main_dir), "kraken2"),
+        sample_name)
+
+
+def _has_batch_report_in(kraken_dir: str, sample_name: str) -> bool:
+    if glob.glob(os.path.join(kraken_dir, f"{sample_name}_batch*.kraken2.report.txt")):
+        return True
+    batch_dir = os.path.join(kraken_dir, sample_name, "batch_reports")
+    return os.path.isdir(batch_dir) and bool(glob.glob(
+        os.path.join(batch_dir, "*.kraken2.report.txt")))
 
 
 def describe_kraken_scan_locations(main_dir: str) -> Dict[str, object]:
