@@ -134,7 +134,7 @@
 
 .nm-qc-card-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: 16px;
 }
 
@@ -304,7 +304,7 @@
 
 .nm-qc-help-columns {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: 16px;
   font-size: 14px;
 }
@@ -338,4 +338,103 @@
     min-width: 100%;
     flex-direction: row;
   }
+}
+
+/* The export link beside the cards, at the right as in the current interface. */
+.nm-qc-export {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.nm-qc-export a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  color: inherit;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+/* The Sample Breakdown. The table takes the Dashboard table's layout
+   (nm-st-table); its rows select nothing, so they keep the default cursor. */
+.nm-qc-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-qc-st {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+}
+
+.nm-qc-st-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-qc-st-table tbody tr {
+  cursor: default;
+}
+
+.nm-qc-st-table .nm-st-sticky {
+  background: var(--nm-surface);
+}
+
+.nm-qc-st-table th.nm-qc-st-group {
+  text-align: center;
+  font-weight: 700;
+}
+
+.nm-qc-st-band {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.nm-qc-st-word {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* The processing charts: two charts a row where there is room. */
+.nm-qc-chart-heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-qc-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 16px;
+}
+
+.nm-qc-chart {
+  min-width: 0;
+}
+
+.nm-qc-chart h4 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-qc-chart-note {
+  margin: 0;
+  padding: 8px;
+  border: 1px dashed var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+  color: var(--nm-text-muted);
 }

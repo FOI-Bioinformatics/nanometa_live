@@ -1,0 +1,141 @@
+import { IconChevronDown, IconChevronRight } from '@tabler/icons-react'
+import { useId, useState, type ReactNode } from 'react'
+
+import type { QcChartsResponse } from '../api/client'
+import { useQcCharts } from '../api/queries'
+import { BarChart } from '../charts/BarChart'
+import { LineChart } from '../charts/LineChart'
+import { QueryFrame } from '../components/QueryFrame'
+import { qcSectionStateStyle } from '../theme/tone'
+import { OWN_WORDS, WORDS } from './words'
+
+type Charts = QcChartsResponse['charts']
+
+/** One chart under its title. */
+function ChartBlock({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <div className="nm-qc-chart" data-qc-chart={id}>
+      <h4>{title}</h4>
+      {children}
+    </div>
+  )
+}
+
+/**
+ * A base-pair chart whose bases were not measured (correction C1): the
+ * caption and the sentence the API sends in place of the chart, with no bar,
+ * line or zero drawn.
+ */
+function NotMeasured({ caption, note }: { caption: string; note: string }) {
+  return (
+    <figure className="nm-chart">
+      {caption ? <figcaption className="nm-chart-caption">{caption}</figcaption> : null}
+      <p className="nm-qc-chart-note" data-bases-note="">{note}</p>
+    </figure>
+  )
+}
+
+/**
+ * The four charts of the current interface, from the series sent: the two
+ * cumulative charts with one point per sample at its file time, the two per
+ * sample with one bar per sample, labelled by its display name. Each states
+ * the API's caption (C6: the source, that the charts cover all samples, and
+ * what a point is). When the API says why base pairs were not measured, the
+ * two base-pair charts state that instead (C1).
+ */
+function ChartGrid({ charts }: { charts: Charts }) {
+  const { caption, bases_note: basesNote } = charts
+  const cumul = (pick: (p: Charts['points'][number]) => number | null) =>
+    charts.points.map((p) => ({ x: p.at, xText: p.at_text, y: pick(p) }))
+  const bars = (pick: (b: Charts['bars'][number]) => number | null) =>
+    charts.bars.map((b) => ({ key: b.sample, label: b.display_name, value: pick(b) }))
+  return (
+    <div className="nm-qc-chart-grid">
+      <ChartBlock id="cumul-reads" title={WORDS.chartCumulReads}>
+        <LineChart title={WORDS.chartCumulReads} points={cumul((p) => p.cumul_reads)}
+          yLabel={WORDS.axisCumulReads} xLabel={WORDS.axisTime} caption={caption} />
+      </ChartBlock>
+      <ChartBlock id="cumul-bases" title={WORDS.chartCumulBases}>
+        {basesNote !== null ? <NotMeasured caption={caption} note={basesNote} /> : (
+          <LineChart title={WORDS.chartCumulBases} points={cumul((p) => p.cumul_bases)}
+            yLabel={WORDS.axisCumulBases} xLabel={WORDS.axisTime} caption={caption} />
+        )}
+      </ChartBlock>
+      <ChartBlock id="reads" title={WORDS.chartReads}>
+        <BarChart title={WORDS.chartReads} bars={bars((b) => b.reads)}
+          yLabel={WORDS.axisReads} xLabel={WORDS.axisSample} caption={caption} />
+      </ChartBlock>
+      <ChartBlock id="bases" title={WORDS.chartBases}>
+        {basesNote !== null ? <NotMeasured caption={caption} note={basesNote} /> : (
+          <BarChart title={WORDS.chartBases} bars={bars((b) => b.bases)}
+            yLabel={WORDS.axisBases} xLabel={WORDS.axisSample} caption={caption} />
+        )}
+      </ChartBlock>
+    </div>
+  )
+}
+
+/** A chart set with nothing to draw, in the words the API sent; a failed build is an alert. */
+function ChartsNotice({ charts }: { charts: Charts }) {
+  const s = qcSectionStateStyle(charts.state)
+  return (
+    <p
+      className="nm-qc-notice"
+      data-view-state={charts.state}
+      data-tone={s.tone}
+      role={charts.state === 'error' ? 'alert' : undefined}
+      style={{ background: s.bg, color: s.fg, borderColor: s.border }}
+    >
+      <s.Icon size={18} aria-hidden="true" style={{ flex: 'none' }} />
+      <span>{charts.message}</span>
+    </p>
+  )
+}
+
+/** The open section: mounting it is what requests GET /qc/charts. */
+function ChartsBody() {
+  const query = useQcCharts()
+  return (
+    <>
+      <h3 className="nm-qc-chart-heading">{WORDS.chartsHeading}</h3>
+      <p className="nm-qc-lead">{WORDS.chartsLead}</p>
+      <QueryFrame query={query} errorText={OWN_WORDS.chartsError}>
+        {(d) => (d.charts.state === 'ok' ? <ChartGrid charts={d.charts} /> : <ChartsNotice charts={d.charts} />)}
+      </QueryFrame>
+    </>
+  )
+}
+
+/**
+ * The processing charts: a closed section, as in the current interface,
+ * whose content (and its request) exists only while it is open. The answer
+ * is kept, so opening it again draws it without a new request until an event
+ * marks it stale. The charts cover the whole run, whatever sample is selected.
+ */
+export function QcCharts() {
+  const [open, setOpen] = useState(false)
+  const buttonId = useId()
+  const panelId = useId()
+  const Chevron = open ? IconChevronDown : IconChevronRight
+  return (
+    <section className="nm-qc-disclosure">
+      <h2 className="nm-qc-disclosure-heading">
+        <button
+          type="button"
+          id={buttonId}
+          aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <Chevron size={16} aria-hidden="true" />
+          <span>{WORDS.chartsTitle}</span>
+        </button>
+      </h2>
+      {open ? (
+        <div id={panelId} role="region" aria-labelledby={buttonId} className="nm-qc-disclosure-body">
+          <ChartsBody />
+        </div>
+      ) : null}
+    </section>
+  )
+}

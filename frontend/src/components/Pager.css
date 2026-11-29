@@ -1,0 +1,7 @@
+/* The pager under a paged table (the Dashboard's sample table, the QC Sample Breakdown). */
+.nm-pager {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}

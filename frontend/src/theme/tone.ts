@@ -337,6 +337,23 @@ export function qcStateStyle(state: QcState): Styled<Plain> {
   return styled(tone, Icon)
 }
 
+type QcSectionState = components['schemas']['QcTableView']['state']
+
+// The state notice of the Sample Breakdown and of the processing charts (a
+// table or chart set that holds nothing to draw): no results and nothing
+// processed yet are plain, a failed build is a caution.
+const QC_SECTION_STATES: Record<QcSectionState, { tone: Plain; Icon: Icon }> = {
+  ok: { tone: 'neutral', Icon: IconCircleDashed },
+  no_results: { tone: 'neutral', Icon: IconCircleDashed },
+  empty: { tone: 'neutral', Icon: IconCircleDashed },
+  error: { tone: 'caution', Icon: IconAlertTriangle },
+}
+
+export function qcSectionStateStyle(state: QcSectionState): Styled<Plain> {
+  const { tone, Icon } = QC_SECTION_STATES[state]
+  return styled(tone, Icon)
+}
+
 // A live-performance alert's badge, from the level the pipeline wrote. Dash
 // colours an error red; it is a caution here (red is reserved), told from a
 // warning by its word and icon. Info is info; any other level is plain.
@@ -366,6 +383,24 @@ const QC_LEVEL: Record<QcLevel, { tone: Plain; Icon: Icon }> = {
 
 export function qcLevelStyle(level: QcLevel): Styled<Plain> {
   const { tone, Icon } = QC_LEVEL[level]
+  return styled(tone, Icon)
+}
+
+type QcStatus = components['schemas']['QcTableRowView']['status']
+
+// A Sample Breakdown status's colour and icon, from the code Python sends; the
+// word beside it is the API's label. Dash colours Complete green and Issue
+// red; here Complete is plain and Review, Issue and No Data are cautions, each
+// told apart by its word and icon.
+const QC_STATUS: Record<QcStatus, { tone: Plain; Icon: Icon }> = {
+  complete: { tone: 'neutral', Icon: IconCircleCheck },
+  review: { tone: 'caution', Icon: IconEye },
+  issue: { tone: 'caution', Icon: IconAlertTriangle },
+  no_data: { tone: 'caution', Icon: IconBan },
+}
+
+export function qcStatusStyle(status: QcStatus): Styled<Plain> {
+  const { tone, Icon } = QC_STATUS[status]
   return styled(tone, Icon)
 }
 

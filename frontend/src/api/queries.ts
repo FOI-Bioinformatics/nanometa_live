@@ -108,6 +108,20 @@ export function useQc(sample: string | undefined) {
   })
 }
 
+/** The Sample Breakdown (GET /qc/samples): the whole run, whatever sample is selected. */
+export function useQcTable() {
+  return useQuery({ ...shared, queryKey: keys.qcTable, queryFn: api.qcTable })
+}
+
+/**
+ * The processing charts (GET /qc/charts): the whole run, whatever sample is
+ * selected. Requested only while a component that calls this is mounted, so
+ * the charts section asks for them when it is opened.
+ */
+export function useQcCharts() {
+  return useQuery({ ...shared, queryKey: keys.qcCharts, queryFn: api.qcCharts })
+}
+
 export function useNotices() {
   return useQuery({ ...shared, queryKey: keys.notices, queryFn: api.notices })
 }

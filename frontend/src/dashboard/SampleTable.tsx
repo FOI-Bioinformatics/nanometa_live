@@ -4,6 +4,8 @@ import { Fragment, useId, useMemo, useState, type ReactNode } from 'react'
 import type { SampleTableResponse } from '../api/client'
 import { useSampleTable } from '../api/queries'
 import { Count } from '../components/Count'
+import { Pager } from '../components/Pager'
+import { usePaging } from '../components/paging'
 import { QueryFrame } from '../components/QueryFrame'
 import { StateFrame } from '../components/StateFrame'
 import { SampleMark } from '../components/SampleMark'
@@ -24,9 +26,6 @@ interface Column {
   numeric?: NumericKey
   cell: (r: Row) => ReactNode
 }
-
-const PAGE_SIZES = [10, 25, 50, 100] as const
-const DEFAULT_PAGE_SIZE = 25
 
 const measured = (n: number | null) => (n === null ? WORDS.noValue : <Count value={n} />)
 
@@ -91,17 +90,12 @@ function SortHeader({ column, sort, onSort }: { column: Column; sort: Sort; onSo
 export function SampleTable({ rows, selected, onSelect }:
   { rows: readonly Row[]; selected: string | null; onSelect: (sample: string) => void }) {
   const headingId = useId()
-  const sizeId = useId()
   const [sort, setSort] = useState<Sort>(null)
-  const [page, setPage] = useState(0)
-  const [size, setSize] = useState<number>(DEFAULT_PAGE_SIZE)
   const sorted = useMemo(() => ordered(rows, sort), [rows, sort])
-  const pages = Math.max(1, Math.ceil(sorted.length / size))
-  const current = Math.min(page, pages - 1)
-  const shown = sorted.slice(current * size, (current + 1) * size)
+  const { shown, pager, first } = usePaging(sorted)
 
   const cycle = (key: NumericKey) => {
-    setPage(0)
+    first()
     if (sort?.key !== key) setSort({ key, direction: 'ascending' })
     else if (sort.direction === 'ascending') setSort({ key, direction: 'descending' })
     else setSort(null)
@@ -142,17 +136,7 @@ export function SampleTable({ rows, selected, onSelect }:
         </table>
       </div>
       <p className="nm-st-hint">{WORDS.selectHint}</p>
-      {rows.length > PAGE_SIZES[0] ? (
-        <div className="nm-st-pager">
-          <label htmlFor={sizeId}>{OWN_WORDS.rowsPerPage}</label>
-          <select id={sizeId} value={size} onChange={(e) => { setSize(Number(e.target.value)); setPage(0) }}>
-            {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
-          </select>
-          <button type="button" disabled={current === 0} onClick={() => setPage(current - 1)}>{OWN_WORDS.previousPage}</button>
-          <span>{OWN_WORDS.pageOf(current + 1, pages)}</span>
-          <button type="button" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>{OWN_WORDS.nextPage}</button>
-        </div>
-      ) : null}
+      <Pager {...pager} />
     </div>
   )
 }

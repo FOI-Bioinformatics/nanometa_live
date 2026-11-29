@@ -14,6 +14,8 @@ function answers(extra: Answers): Answers {
     '/alerts': () => Response.json(fixture('alerts', 'empty')),
     '/run/readiness': () => Response.json(fixture('readiness', 'ready')),
     '/health': () => Response.json({ status: 'ok', version: 'test', api: 'v1' }),
+    // The Sample Breakdown holds no rows here, so its figures cannot be read as the view's.
+    '/qc/samples': () => Response.json(fixture('qc_samples', 'empty')),
     ...extra,
   }
 }
@@ -45,7 +47,43 @@ describe('QcPage', () => {
     expect(await within(main()).findByRole('group', { name: 'Processing stages' })).toBeInTheDocument()
     expect(within(main()).getByRole('heading', { level: 1, name: WORDS.page })).toBeInTheDocument()
     const order = [...main().querySelectorAll('[data-qc-part]')].map((el) => el.getAttribute('data-qc-part'))
-    expect(order).toEqual(['strip', 'guidance', 'cards', 'technical', 'help'])
+    expect(order).toEqual(['strip', 'guidance', 'cards', 'export', 'table', 'charts', 'technical', 'help'])
+  })
+
+  it('the export link is the export route of the selected sample', async () => {
+    const { unmount } = await renderApp({ url: '/qc', answers: answers({ '/qc': () => Response.json(all) }) })
+    const link = await within(main()).findByRole('link', { name: WORDS.exportReport })
+    expect(link.getAttribute('href')).toBe('/api/v1/qc/export')
+    expect(link).toHaveAttribute('download')
+    unmount()
+    await renderApp({
+      url: '/qc?sample=bar%20code%2F1',
+      answers: answers({ '/samples/bar%20code%2F1/qc': () => Response.json(one) }),
+    })
+    const named = await within(main()).findByRole('link', { name: WORDS.exportReport })
+    expect(named.getAttribute('href')).toBe('/api/v1/samples/bar%20code%2F1/qc/export')
+  })
+
+  it('the table and the charts do not follow the selected sample or the run status', async () => {
+    const { router } = await renderApp({
+      url: '/qc?sample=barcode01',
+      answers: answers({
+        '/samples/barcode01/qc': () => Response.json(one),
+        '/samples/barcode02/qc': () => Response.json(one),
+        '/qc/samples': () => Response.json(fixture('qc_samples', 'every_status')),
+      }),
+    })
+    await within(main()).findByRole('heading', { name: WORDS.breakdownTitle })
+    expect(count('/api/v1/qc/samples')).toBe(1)
+    expect(count('/api/v1/qc/charts')).toBe(0)
+    await act(async () => {
+      await router.navigate({ to: '/qc', search: { sample: 'barcode02' } })
+    })
+    await emit('run.status')
+    expect(within(main()).getByRole('heading', { name: WORDS.breakdownTitle })).toBeInTheDocument()
+    expect(count('/api/v1/qc/samples')).toBe(1)
+    await emit('results.changed')
+    expect(count('/api/v1/qc/samples')).toBe(2)
   })
 
   it('each state shows its title and message', async () => {

@@ -1,16 +1,19 @@
 import './qc.css'
 
 import { VisuallyHidden } from '@mantine/core'
+import { IconDownload } from '@tabler/icons-react'
 import { Link } from '@tanstack/react-router'
 
-import { ApiError, type QcResponse } from '../api/client'
+import { API_BASE, ApiError, type QcResponse } from '../api/client'
 import { useQc } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { useServerNow } from '../components/serverClock'
 import { useSelectedSample } from '../shell/useSelectedSample'
 import { qcStateStyle } from '../theme/tone'
 import { Guidance } from './Guidance'
+import { QcCharts } from './QcCharts'
 import { QcHelp } from './QcHelp'
+import { QcSampleBreakdown } from './QcSampleTable'
 import { QualityCards } from './QualityCards'
 import { StageStrip } from './StageStrip'
 import { TechnicalStats } from './TechnicalStats'
@@ -40,10 +43,9 @@ function QcStateNotice({ state, title, message }: { state: Exclude<View['state']
 }
 
 /**
- * The page's parts in the order of the current interface: the stage strip,
- * the guidance banner, the two cards under their heading (or the view's own
- * words when it is not "ok") and the technical statistics. The Sample
- * Breakdown and the charts come between the cards and the statistics.
+ * The parts of the selected sample's view, in the order of the current
+ * interface: the stage strip, the guidance banner and the two cards under
+ * their heading (or the view's own words when it is not "ok").
  */
 export function QcLoaded({ view, serverNow }: { view: View; serverNow: number | null }) {
   return (
@@ -53,8 +55,28 @@ export function QcLoaded({ view, serverNow }: { view: View; serverNow: number | 
       <div data-qc-part="cards">
         {view.state === 'ok' ? <QualityCards view={view} /> : <QcStateNotice state={view.state} title={view.title} message={view.message} />}
       </div>
-      <div data-qc-part="technical"><TechnicalStats lines={view.technical} /></div>
     </>
+  )
+}
+
+/**
+ * The CSV of the selected sample's view (the page's numbers, C10), or of All
+ * Samples: a plain link to the export route, so the browser makes the request
+ * and the server names the file. The server answers every state with a file
+ * that says why it holds no numbers.
+ */
+function qcExportHref(sample: string | null): string {
+  return `${API_BASE}${sample === null ? '/qc/export' : `/samples/${encodeURIComponent(sample)}/qc/export`}`
+}
+
+function ExportLink({ sample }: { sample: string | null }) {
+  return (
+    <div className="nm-qc-export">
+      <a href={qcExportHref(sample)} download>
+        <IconDownload size={16} aria-hidden="true" />
+        {WORDS.exportReport}
+      </a>
+    </div>
   )
 }
 
@@ -71,7 +93,11 @@ function UnknownSample({ detail }: { detail: string | null }) {
  * The Quality Control page of the selected sample (the root search
  * parameter `sample`; absent means All Samples). Each sample has its own
  * query, so a new sample starts from the skeleton, never from the previous
- * sample's view. The help card is static and is drawn in every state.
+ * sample's view. The Sample Breakdown and the charts cover the whole run:
+ * they have queries of their own and stay while the sample changes. The
+ * technical statistics are the selected view's again, read from the same
+ * query (that frame offers no second Retry). The help card is static and is
+ * drawn in every state.
  */
 export function QcPage() {
   const [sample] = useSelectedSample()
@@ -85,9 +111,21 @@ export function QcPage() {
       {unknown ? (
         <UnknownSample detail={error.detail} />
       ) : (
-        <QueryFrame query={query} errorText={OWN_WORDS.qcError}>
-          {(data) => <QcLoaded view={data.view} serverNow={serverNow} />}
-        </QueryFrame>
+        <>
+          <QueryFrame query={query} errorText={OWN_WORDS.qcError}>
+            {(data) => <QcLoaded view={data.view} serverNow={serverNow} />}
+          </QueryFrame>
+          <div data-qc-part="export"><ExportLink sample={sample} /></div>
+        </>
+      )}
+      <div data-qc-part="table"><QcSampleBreakdown /></div>
+      <div data-qc-part="charts"><QcCharts /></div>
+      {unknown ? null : (
+        <div data-qc-part="technical">
+          <QueryFrame query={query} errorText={OWN_WORDS.qcError} retry={false}>
+            {(data) => <TechnicalStats lines={data.view.technical} />}
+          </QueryFrame>
+        </div>
       )}
       <div data-qc-part="help"><QcHelp /></div>
     </div>

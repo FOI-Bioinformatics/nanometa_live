@@ -1,7 +1,8 @@
 """The Quality Control page at /v2/qc against a live server, in headless
-Chromium: it loads with no request outside the server's origin, and axe
-finds nothing on it in either colour scheme, with the technical statistics
-and the help dialog open.
+Chromium: it loads with no request outside the server's origin, axe finds
+nothing on it in either colour scheme, with the technical statistics and the
+help dialog open, and the processing charts are requested once, when their
+section is first opened.
 """
 
 import json
@@ -91,3 +92,37 @@ def test_qc_page_axe_in_both_schemes(live_server, browser, run_axe, scheme,
     assert outside == [], outside
     assert found == {"page": [], "statistics": [], "dialog": []}, "\n".join(
         f"{name}: {_describe(v)}" for name, v in found.items() if v)
+
+
+def test_charts_section_requests_once_when_opened(live_server, page, dataset_with_detection):
+    """GET /qc/charts is made when the section is first opened, and not again
+    when it is closed and opened a second time; the Sample Breakdown lists the
+    rows the API sends meanwhile."""
+    server = live_server(dataset_with_detection)
+    sent = []
+    page.on("request", lambda r: sent.append(r.url) if "/api/v1/qc/charts" in r.url else None)
+    page.goto(server + "/v2/qc")
+    _qc_ready(page, server)
+    expect = _expect()
+    table = server.get_json("/api/v1/qc/samples")["table"]
+    assert table["state"] == "ok", table
+    expect(page.locator(f"{PAGE} .nm-qc-st-table tbody tr")).to_have_count(
+        min(25, len(table["rows"])))
+    page.wait_for_timeout(500)          # a request made at load would be sent by now
+    assert sent == [], sent
+    assert page.locator("[data-qc-chart]").count() == 0
+    toggle = page.get_by_role("button", name="Detailed Processing Charts (Advanced)")
+    toggle.click()
+    charts = server.get_json("/api/v1/qc/charts")["charts"]
+    assert charts["state"] == "ok", charts
+    expect(page.locator("[data-qc-chart]")).to_have_count(4)
+    expect(page.locator("[data-qc-chart] rect[data-bar]").first).to_be_visible()
+    page.wait_for_timeout(500)
+    assert len(sent) == 1, sent
+    toggle.click()
+    expect(page.locator("[data-qc-chart]")).to_have_count(0)
+    toggle.click()
+    expect(page.locator("[data-qc-chart]")).to_have_count(4)
+    page.wait_for_timeout(500)
+    print(f"\n/qc/charts requests after opening twice: {len(sent)}")
+    assert len(sent) == 1, sent

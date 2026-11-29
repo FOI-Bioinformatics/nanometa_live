@@ -576,13 +576,6 @@
   color: var(--nm-text-muted);
 }
 
-.nm-st-pager {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 14px;
-}
-
 /* The general alerts. */
 .nm-notices {
   display: flex;

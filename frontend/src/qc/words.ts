@@ -67,6 +67,79 @@ export const WORDS = {
   // dash: nanometa_live/app/tabs/qc_tab.py
   noReadStatisticsMessage: 'Read statistics will appear here once data is loaded',
 
+  /** The export link beside the cards. */
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  exportReport: 'Export QC Report',
+
+  /** The Sample Breakdown: the heading above it, its card's title, subtitle and footnote. */
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  perSampleHeading: 'Per-Sample Quality',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  perSampleQualifier: ' — individual results for each barcode/sample',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  breakdownTitle: 'Sample Breakdown',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  breakdownSubtitle: 'Two horizons shown side-by-side: cumulative since run start, and the latest batch only.',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  breakdownFootnote: 'Detailed metrics available in Technical Statistics section below.',
+  /** The table's column groups, columns and header tooltips. */
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  columnSample: 'Sample',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  groupCumulative: 'Cumulative (since run start)',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  groupLatest: 'Latest batch',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  columnFilteredReads: 'Filtered reads',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  columnRate: 'Classification rate',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  columnMeanQ: 'Avg. Q score',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  columnStatus: 'Status',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  tipCumulReads: 'Reads that passed the quality filter, summed across every batch since the run started. Source: Kraken2 cumulative report.',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  tipCumulRate: 'Fraction of filtered reads matched to a known organism, across the whole run. Source: Kraken2 cumulative report.',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  tipLatestReads: 'Reads processed by Kraken2 in the most recent batch only. Equal to the cumulative value in batch-mode runs.',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  tipLatestRate: 'Fraction of reads classified in the most recent batch only.',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  tipMeanQ: 'Mean read quality (Phred), from SeqKit or NanoPlot. Blank when not measured: fastp reports no mean read quality, and a sample with no reads has none.',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  tipStatus: 'Overall assessment based on cumulative classification rate.',
+
+  /** The processing charts: the section's title, its card's heading and lead. */
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  chartsTitle: 'Detailed Processing Charts (Advanced)',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  chartsHeading: 'Processing Metrics Over Time',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  chartsLead: 'These charts show how data accumulated during the sequencing run. Useful for troubleshooting if you suspect issues during specific time periods.',
+  /** The four charts' titles, as the view model names them (CHART_TITLES, Dash's rendered titles). */
+  // dash: nanometa_live/viewmodels/qc_charts.py
+  chartCumulReads: 'Cumulative Processed Sequences',
+  // dash: nanometa_live/viewmodels/qc_charts.py
+  chartCumulBases: 'Cumulative Processed Base Pairs',
+  // dash: nanometa_live/viewmodels/qc_charts.py
+  chartReads: 'Sequences per Sample',
+  // dash: nanometa_live/viewmodels/qc_charts.py
+  chartBases: 'Processed Base Pairs per Sample',
+  /** The charts' axis titles. */
+  // dash: nanometa_live/app/tabs/qc_tab_helpers.py
+  axisTime: 'Processing Time',
+  // dash: nanometa_live/app/tabs/qc_tab_helpers.py
+  axisCumulReads: 'Cumulative Sequences',
+  // dash: nanometa_live/app/tabs/qc_tab_helpers.py
+  axisCumulBases: 'Cumulative Base Pairs',
+  // dash: nanometa_live/app/tabs/qc_tab_helpers.py
+  axisReads: 'Sequences',
+  // dash: nanometa_live/app/tabs/qc_tab_helpers.py
+  axisBases: 'Base Pairs',
+  // dash: nanometa_live/app/tabs/qc_tab_helpers.py
+  axisSample: 'Sample',
+
   /** The technical statistics: the section's title, its lead and the four groups. */
   // dash: nanometa_live/app/layouts/qc_layout.py
   technicalTitle: 'Technical Statistics (Advanced)',
@@ -161,4 +234,8 @@ export const OWN_WORDS = {
   longerThanRaw: 'longer than the raw reads',
   // The same, for a shorter mean length.
   shorterThanRaw: 'shorter than the raw reads',
+  // The error of the Sample Breakdown's request; Dash makes no such request.
+  tableError: 'The sample table could not be loaded.',
+  // The error of the processing charts' request; Dash makes no such request.
+  chartsError: 'The processing charts could not be loaded.',
 }

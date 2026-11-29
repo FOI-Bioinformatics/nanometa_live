@@ -17,6 +17,8 @@ export type NoticesResponse = Schemas['NoticesResponse']
 export type PathogenReportResponse = Schemas['PathogenReportResponse']
 export type ReportsResponse = Schemas['ReportsResponse']
 export type QcResponse = Schemas['QcResponse']
+export type QcTableResponse = Schemas['QcTableResponse']
+export type QcChartsResponse = Schemas['QcChartsResponse']
 export type Health = Schemas['Health']
 
 /** The server answered, with a status outside 200-299. */
@@ -89,4 +91,8 @@ export const api = {
   /** The Quality Control view of one sample; undefined sample means All Samples. */
   qc: (sample: string | undefined) =>
     get<QcResponse>(sample === undefined ? '/qc' : `/samples/${encodeURIComponent(sample)}/qc`),
+  /** The Sample Breakdown of the whole run; it does not follow the selected sample. */
+  qcTable: () => get<QcTableResponse>('/qc/samples'),
+  /** The processing charts of the whole run; they do not follow the selected sample. */
+  qcCharts: () => get<QcChartsResponse>('/qc/charts'),
 }
