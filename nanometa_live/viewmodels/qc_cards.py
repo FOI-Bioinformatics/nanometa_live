@@ -241,7 +241,12 @@ def _accent(q20: Banded, q30: Banded) -> str:
 
 
 def _first_curve(payloads: Sequence[Mapping[str, Any]]) -> Tuple[float, ...]:
-    """The first fastp mean-quality curve that Dash would draw."""
+    """The first fastp mean-quality curve that Dash would draw.
+
+    The search ends at the first payload with a non-empty curve, as in
+    Dash: when that curve has 10 positions or fewer the answer is ``()``,
+    even if a later payload holds a longer one.
+    """
     for payload in payloads:
         after = (payload or {}).get("read1_after_filtering", {}) or {}
         values = (after.get("quality_curves", {}) or {}).get("mean", []) or []

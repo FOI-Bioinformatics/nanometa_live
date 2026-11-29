@@ -411,16 +411,27 @@ def view_read_card(view):
     }
 
 
+#: The cases where Dash's accent differs from the view's (C7, the accent
+#: part); in every other case the two are compared and equal.
+_ACCENT_DIFFERS = {"fastp_two_amplicon", "seqkit_single_fair_n50",
+                   "seqkit_pooled_mismatch_amplicon",
+                   "seqkit_single_amplicon_n50_150"}
+_WORST_FIRST = [LEVEL_POOR, LEVEL_FAIR, LEVEL_GOOD]
+
+
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
 def test_base_quality_view_matches_dash(qc_app, results_dir, case):
     expected = dash_base_card(qc_app, results_dir, case)
     actual = view_base_card(base_quality_view(case.inputs(),
                                               amplicon=case.amplicon))
-    if expected is not None:
+    if case.name in _ACCENT_DIFFERS:
         # C7: Dash's accent takes the lower rate against fixed 30/45 bands
-        # in both modes, so it can disagree with the card's own Q20/Q30
-        # levels (which the oracle does compare); the view's accent is the
-        # worse of those levels (test_the_accent_follows_the_cards_own_bands).
+        # in both modes, so in these cases it disagrees with the card's own
+        # Q20/Q30 levels (which are still compared). The view's accent is
+        # the worse of those levels (test_the_accent_follows_the_cards_own_bands).
+        assert expected["accent"] != actual["accent"]
+        worse = min(actual["q20"][1], actual["q30"][1], key=_WORST_FIRST.index)
+        assert actual["accent"] == worse
         del expected["accent"], actual["accent"]
     assert actual == expected
 
