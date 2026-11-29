@@ -22,7 +22,7 @@ import time
 import uuid
 from unittest.mock import MagicMock, patch
 
-from tests.memo_handshakes import TIMEOUT_S, ArrivalLocks, Gate
+from tests.memo_handshakes import ArrivalLocks
 
 import pytest
 
@@ -153,36 +153,12 @@ def test_one_computation_per_epoch_whatever_the_readers(tree):
         n.message for n in hub.notices]
 
 
-def _gated_engine(together=1):
-    """The process engine's ``generate_alerts`` held at a ``Gate``."""
-    engine = ae.get_alert_engine()
-    gate = Gate(engine.generate_alerts, together)
-    engine.generate_alerts = gate
-    return gate
-
-
-def _start(target, *args):
-    thread = threading.Thread(target=target, args=args, daemon=True)
-    thread.start()
-    return thread
-
-
 def test_concurrent_first_readers_compute_once(tree, monkeypatch):
-    arrived = threading.Event()
-    seen = []
-    real_signature = nv._signature
-
-    def signature(*args, **kwargs):
-        key = real_signature(*args, **kwargs)
-        seen.append(key)
-        if len(seen) == 3:
-            arrived.set()          # all three readers hold their key
-        return key
-
-    monkeypatch.setattr(nv, "_signature", signature)
-    # The computation waits until every reader has asked, so a missing
-    # per-key lock lets the others compute as well.
-    counting = _CountingEngine(gate=lambda: arrived.wait(10))
+    # The computation is held until all three readers have reached the key's
+    # lock, so a missing per-key lock lets the others compute as well.
+    locks = ArrivalLocks()
+    monkeypatch.setattr(nv, "_computing", locks)
+    counting = _CountingEngine(gate=lambda: locks.wait_for(3))
     barrier = threading.Barrier(3)
     results = []
 
@@ -195,7 +171,7 @@ def test_concurrent_first_readers_compute_once(tree, monkeypatch):
         t.start()
     for t in threads:
         t.join()
-    assert arrived.is_set()
+    assert locks.arrived == 3
     assert counting.calls == 1
     assert results[0] is results[1] is results[2]
     assert len(_history_messages()) == len(results[0].notices)

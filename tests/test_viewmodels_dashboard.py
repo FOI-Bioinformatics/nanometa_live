@@ -29,6 +29,7 @@ from nanometa_live.app.utils.first_batch import first_batch_seen
 from nanometa_live.viewmodels import dashboard as dv
 from nanometa_live.viewmodels.samples import SampleInfo, build_sample_views
 from tests.dash_test_utils import get_callback_fn, make_callback_app
+from tests.memo_handshakes import ArrivalLocks
 from tests.organism_trees import backdate, report_rows, report_text
 
 pytestmark = pytest.mark.unit
@@ -780,15 +781,13 @@ def test_concurrent_requests_in_one_epoch_build_once(tmp_path, table_memo,
     import threading
     results = write_tree(tmp_path, SAMPLES, qc="seqkit")
     built = []
-    inside = threading.Event()
-    release = threading.Event()
-
-    def gate():
-        inside.set()
-        release.wait(10)
-
-    monkeypatch.setattr(dv, "build_sample_table", _held_build(built, gate))
-    barrier = threading.Barrier(5)       # four readers and this test
+    locks = ArrivalLocks()
+    monkeypatch.setattr(dv, "_table_computing", locks)
+    # The build is held until all four readers have reached the key's lock;
+    # without a per-key lock the others build as well.
+    monkeypatch.setattr(dv, "build_sample_table",
+                        _held_build(built, lambda: locks.wait_for(4)))
+    barrier = threading.Barrier(4)
     out = []
 
     def read():
@@ -799,13 +798,6 @@ def test_concurrent_requests_in_one_epoch_build_once(tmp_path, table_memo,
     threads = [threading.Thread(target=read) for _ in range(4)]
     for t in threads:
         t.start()
-    try:
-        # The build is held until every reader has started and one is inside
-        # it; without a per-key lock the others build as well.
-        barrier.wait(10)
-        assert inside.wait(10)
-    finally:
-        release.set()
     for t in threads:
         t.join()
     assert len(built) == 1
