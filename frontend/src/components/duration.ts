@@ -1,7 +1,9 @@
-// The run time as the page words it. One definition in Python for each text
-// (format_duration in app/utils/previous_run.py, the Run Time figure; and
-// waiting_elapsed_label in viewmodels/dashboard.py, the waiting banner),
-// reproduced here and tested against tests/fixtures/api/rules.duration_label.json.
+// Durations as the page words them. One definition in Python for each text
+// (format_duration in app/utils/previous_run.py, the Run Time figure;
+// waiting_elapsed_label in viewmodels/dashboard.py, the waiting banner; and
+// format_age_seconds in app/utils/throughput.py, the stalled throughput
+// tile), reproduced here and tested against
+// tests/fixtures/api/rules.duration_label.json.
 
 /** Python's divmod: the quotient rounded toward minus infinity. */
 function divmod(n: number, d: number): [number, number] {
@@ -26,4 +28,13 @@ export function durationClock(seconds: number | null): string {
 export function elapsedLabel(seconds: number): string {
   const [minutes, secs] = divmod(Math.max(0, Math.trunc(seconds)), 60)
   return `${minutes}m ${pad2(secs)}s`
+}
+
+/** "45s" or "3m12s" of whole seconds (truncated); unknown, zero or negative reads "0s". */
+export function stallAge(seconds: number | null): string {
+  if (seconds === null || !Number.isFinite(seconds) || seconds <= 0) return '0s'
+  const whole = Math.trunc(seconds)
+  if (whole < 60) return `${whole}s`
+  const [minutes, secs] = divmod(whole, 60)
+  return `${minutes}m${pad2(secs)}s`
 }

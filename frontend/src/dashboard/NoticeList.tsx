@@ -14,11 +14,13 @@ function NoticeGroup({ group }: { group: Group }) {
     <div className="nm-notice-group">
       <h3 id={headingId} className="nm-notice-heading">{group.heading}</h3>
       <ul aria-labelledby={headingId} className="nm-notice-items">
-        {group.notices.map((n, i) => {
+        {group.notices.map((n) => {
           const s = noticeStyle(n.kind, n.level)
           return (
             <li
-              key={i}
+              // A notice appears once in the list (NoticesResponse), so its
+              // level and message name it across refetches.
+              key={`${n.level}|${n.message}`}
               className="nm-notice"
               data-kind={n.kind}
               data-level={n.level}

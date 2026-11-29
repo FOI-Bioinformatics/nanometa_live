@@ -1,6 +1,6 @@
 import type { RunStatusResponse } from '../api/client'
 import { useRunStatus } from '../api/queries'
-import { ageLabel } from '../components/age'
+import { stallAge } from '../components/duration'
 import { QueryFrame } from '../components/QueryFrame'
 import { useServerNow } from '../components/serverClock'
 import { throughputStyle } from '../theme/tone'
@@ -11,9 +11,11 @@ type Throughput = RunStatusResponse['throughput']
 /**
  * The throughput tile: the state as sent (idle, normal, stalled) and its
  * texts as sent. A stall is a caution, the other two are plain. A stalled
- * tile ages its "last data" itself from `last_data_at` with the shared age
- * rule (components/age.ts) on the server's clock, so it keeps counting while
- * no new status arrives; without the server's clock it shows the age as sent.
+ * tile ages its "last data" itself from `last_data_at` with Python's
+ * stall-age rule (format_age_seconds, reproduced in components/duration.ts)
+ * on the server's clock, so it keeps counting while no new status arrives
+ * and reads as the API's `text` at the moment the server wrote it; without
+ * the server's clock it shows the age as sent.
  */
 export function ThroughputTile({ throughput: t, serverNow }: { throughput: Throughput; serverNow: number | null }) {
   const s = throughputStyle(t.state)
@@ -24,7 +26,7 @@ export function ThroughputTile({ throughput: t, serverNow }: { throughput: Throu
       <>
         <strong>{WORDS.throughputStalled}</strong>{' '}
         <span>{t.reads_text}</span>{' '}
-        <span>{WORDS.lastData(ageLabel(serverNow - (t.last_data_at as number)))}</span>
+        <span>{WORDS.lastData(stallAge(serverNow - (t.last_data_at as number)))}</span>
       </>
     ) : <strong>{t.text}</strong>
   } else {

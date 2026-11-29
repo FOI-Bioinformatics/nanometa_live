@@ -45,7 +45,7 @@ describe('DashboardPage', () => {
     await screen.findByText('Sequences Analyzed', { selector: '.nm-tile-label' })
     await screen.findByRole('table')
     await settle()
-    expect(requested().length).toBeLessThanOrEqual(8)
+    expect(requested().length).toBe(8)
     expect(new Set(requested()).size).toBe(requested().length)    // nothing asked twice
   })
 

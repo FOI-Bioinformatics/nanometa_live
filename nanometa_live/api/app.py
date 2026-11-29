@@ -255,7 +255,8 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
             header=_lenient_header(snap.status,
                                    session.effective_config(snap.status)),
             status=_lenient_run_status(snap.status),
-            throughput=ThroughputViewModel.from_view(snap.throughput))
+            throughput=ThroughputViewModel.from_view(snap.throughput),
+            server_time=time.time())
 
     @router.get("/run/readiness", response_model=ReadinessResponse)
     def run_readiness() -> ReadinessResponse:

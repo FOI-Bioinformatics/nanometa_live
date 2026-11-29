@@ -2428,6 +2428,10 @@
           "run": {
             "$ref": "#/components/schemas/RunStateView"
           },
+          "server_time": {
+            "title": "Server Time",
+            "type": "number"
+          },
           "status": {
             "$ref": "#/components/schemas/RunStatus"
           },
@@ -2440,7 +2444,8 @@
           "run",
           "header",
           "status",
-          "throughput"
+          "throughput",
+          "server_time"
         ],
         "title": "RunStatusResponse",
         "type": "object"

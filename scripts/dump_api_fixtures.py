@@ -446,6 +446,7 @@ def run_status_response(status: Dict[str, Any],
         header=HeaderStatusView.from_status(header_status(
             status, config, include_last_update=False)),
         status=_lenient_run_status(status),
+        server_time=SAMPLES_SERVER_TIME,
         # Most fixtures hold the first tick's tile; the throughput cases
         # advance a buffer on a fixed clock (``_throughput_view``).
         throughput=ThroughputViewModel.from_view(throughput or IDLE_VIEW),
@@ -976,20 +977,23 @@ def age_label_rules() -> Dict[str, Any]:
          "band": _AGE_BANDS[_band_for_age(age)[0]]} for age in _AGES]}
 
 
-_DURATIONS = [None, 0, 0.4, 1, 59, 59.9, 60, 65, 599.9, 600, 3599, 3600,
-              3661, 86399, 86400, 360000, -1, -5.5, -3600]
+_DURATIONS = [None, 0, 0.4, 1, 59, 59.9, 60, 65, 192, 599.9, 600, 3599,
+              3600, 3661, 3665, 86399, 86400, 360000, -1, -5.5, -3600]
 
 
 def duration_label_rules() -> Dict[str, Any]:
-    """Dash's two run-time texts for each duration: the Run Time figure
-    (``format_duration``, HH:MM:SS) and the waiting banner's elapsed time
+    """Dash's three duration texts for each duration: the Run Time figure
+    (``format_duration``, HH:MM:SS), the waiting banner's elapsed time
     (``waiting_elapsed_label``; null for an unknown duration, which the
-    banner does not show)."""
+    banner does not show) and the stalled throughput tile's age
+    (``format_age_seconds``, "3m12s")."""
     from nanometa_live.app.utils.previous_run import format_duration
+    from nanometa_live.app.utils.throughput import format_age_seconds
     from nanometa_live.viewmodels.dashboard import waiting_elapsed_label
     return {"cases": [
         {"seconds": s, "clock": format_duration(s),
-         "elapsed": None if s is None else waiting_elapsed_label(s)}
+         "elapsed": None if s is None else waiting_elapsed_label(s),
+         "stall_age": format_age_seconds(s)}
         for s in _DURATIONS]}
 
 

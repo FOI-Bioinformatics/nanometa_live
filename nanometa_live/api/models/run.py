@@ -79,6 +79,9 @@ class RunStatusResponse(BaseModel):
     header: HeaderStatusView
     status: RunStatus
     throughput: ThroughputViewModel
+    #: The server's clock when the response was built, so a client can age
+    #: the run's times and the stall without trusting its own clock.
+    server_time: float
 
 
 class SamplesResponse(BaseModel):

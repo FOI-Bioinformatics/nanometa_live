@@ -1387,6 +1387,8 @@ export interface components {
             epoch: number;
             header: components["schemas"]["HeaderStatusView"];
             run: components["schemas"]["RunStateView"];
+            /** Server Time */
+            server_time: number;
             status: components["schemas"]["RunStatus"];
             throughput: components["schemas"]["ThroughputViewModel"];
         };

@@ -194,3 +194,14 @@ def test_a_run_that_never_produced_reads_dates_its_stall_from_the_watch():
     view = _step(buf, 110.0 + STALL_THRESHOLD_S + 5, 0, 0)
     assert view.state == "stalled"
     assert view.last_data_at == pytest.approx(100.0)
+
+
+def test_the_stall_age_case_file_is_format_age_seconds():
+    """The browser ages a stall with the rule Python writes it with."""
+    import json
+    from nanometa_live.app.utils.throughput import format_age_seconds
+    root = pathlib.Path(__file__).resolve().parent / "fixtures" / "api"
+    cases = json.loads((root / "rules.duration_label.json").read_text())["cases"]
+    assert {c["seconds"] for c in cases} >= {None, 0, 59.9, 192, 3665, -1}
+    for c in cases:
+        assert c["stall_age"] == format_age_seconds(c["seconds"]), c

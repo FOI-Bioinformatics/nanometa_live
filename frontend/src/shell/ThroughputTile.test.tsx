@@ -25,20 +25,22 @@ describe('ThroughputTile', () => {
       <ThroughputTile throughput={stalled} serverNow={(stalled.last_data_at as number) + (stalled.last_data_age_s as number)} />)
     expect(tile().getAttribute('data-throughput')).toBe('stalled')
     expect(tile().getAttribute('data-tone')).toBe('caution')
-    expect(squash(tile().textContent)).toBe(`Throughput stalled ${stalled.reads_text} last data 3m`)
+    // Aged to the moment the server wrote it, the tile reads exactly the API's text.
+    expect(squash(tile().textContent)).toBe(stalled.text)
+    expect(stalled.text).toBe(`Throughput stalled ${stalled.reads_text} last data 3m12s`)
     unmount()
     // Without the server's clock the tile shows the age as it was sent.
     renderWithProviders(<ThroughputTile throughput={stalled} serverNow={null} />)
     expect(squash(tile().textContent)).toBe(stalled.text)
   })
 
-  it('ages a stall with the shared age rule as time passes, with no request', () => {
+  it("ages a stall with Python's stall-age rule as time passes, with no request", () => {
     const stalled = fixture('run_status', 'throughput_stalled').throughput
     const at = stalled.last_data_at as number
     const { rerender } = renderWithProviders(<ThroughputTile throughput={stalled} serverNow={at + 192} />)
-    expect(tile()).toHaveTextContent('last data 3m')
+    expect(tile()).toHaveTextContent(/last data 3m12s$/)
     rerender(<ThroughputTile throughput={stalled} serverNow={at + 3700} />)
-    expect(tile()).toHaveTextContent('last data 1h+')
+    expect(tile()).toHaveTextContent(/last data 61m40s$/)
   })
 })
 

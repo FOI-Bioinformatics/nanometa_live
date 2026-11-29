@@ -254,3 +254,11 @@ def test_throughput_in_run_status_dates_the_stall(test_datasets):
         (0.0, 0, 0), (10.0, 1, 100), (20.0, 1, 100), (212.0, 1, 100)])
     assert body["state"] == "stalled"
     assert body["last_data_at"] == 10.0
+
+
+def test_run_status_carries_the_servers_clock(test_datasets):
+    import time as _time
+    before = _time.time()
+    body = _client(test_datasets["single_species"], {"running": True}).get(
+        "/api/v1/run/status").json()
+    assert before <= body["server_time"] <= _time.time()

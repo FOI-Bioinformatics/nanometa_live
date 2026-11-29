@@ -13,6 +13,7 @@
     "run_state": "COMPLETE",
     "started_at": null
   },
+  "server_time": 1790000000.0,
   "status": {
     "completed": true,
     "errors": [],
