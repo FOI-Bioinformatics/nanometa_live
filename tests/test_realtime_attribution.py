@@ -450,6 +450,10 @@ class TestTheSecondLookAsksAboutTheRightOrganism:
             "nanometa_live.viewmodels.verdict.unmeasured_samples",
             lambda *a, **k: [],
         )
+        # An NCBI database, where the NCBI taxid is a fallback report taxid.
+        monkeypatch.setattr(
+            "nanometa_live.core.taxonomy.database_profile."
+            "loaded_database_taxids_are_ncbi", lambda: True)
 
         detections = [
             # Listed first, resolves fine, and sorts LAST on read count.

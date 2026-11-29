@@ -151,11 +151,19 @@ def resolve_attribution_taxids(detection: Dict[str, Any]) -> List[int]:
     """Candidate taxids to look a detection up by, most specific first.
 
     ``detected_taxid`` is the Kraken2 report taxid the detection actually
-    matched, so it is tried first; ``taxid`` (NCBI) is the fallback for
-    detections produced by the non-mapping ``check_organisms`` path.
+    matched, so it is tried first. ``taxid`` (the entry's NCBI taxid) is
+    the fallback only on a database whose profile says its taxids are
+    NCBI's: elsewhere that number is another organism's report taxid (on a
+    GTDB tree "Gtdbus otherus" at 1392 was named for B. anthracis, with its
+    40 reads). A detection without a report taxid keeps its taxid.
     """
+    from nanometa_live.core.taxonomy import database_profile
+    keys = ("detected_taxid", "taxid")
+    if (detection.get("detected_taxid") is not None
+            and not database_profile.loaded_database_taxids_are_ncbi()):
+        keys = ("detected_taxid",)
     candidates: List[int] = []
-    for key in ("detected_taxid", "taxid"):
+    for key in keys:
         raw = detection.get(key)
         if raw is None:
             continue

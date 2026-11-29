@@ -25,8 +25,15 @@ def _sample(name, reads):
             "is_negative_control": False}
 
 
+_NCBI_PROFILE = (
+    "nanometa_live.core.taxonomy.database_profile."
+    "loaded_database_taxids_are_ncbi")
+
+
 class TestTaxidResolution:
-    def test_detected_taxid_takes_precedence(self):
+    def test_detected_taxid_takes_precedence(self, monkeypatch):
+        # The NCBI taxid is a fallback only on an NCBI database.
+        monkeypatch.setattr(_NCBI_PROFILE, lambda: True)
         detection = {"taxid": 1392, "detected_taxid": 88888}
         assert resolve_attribution_taxids(detection) == [88888, 1392]
 
@@ -44,7 +51,8 @@ class TestTaxidResolution:
     def test_string_taxid_is_coerced(self):
         assert resolve_attribution_taxids({"taxid": "1392"}) == [1392]
 
-    def test_lookup_falls_back_to_ncbi_taxid(self):
+    def test_lookup_falls_back_to_ncbi_taxid(self, monkeypatch):
+        monkeypatch.setattr(_NCBI_PROFILE, lambda: True)
         detection = {"taxid": 1392, "detected_taxid": 88888}
         rows = samples_for_detection(detection, {1392: [_sample("bc01", 10)]})
         assert [r["sample"] for r in rows] == ["bc01"]
