@@ -61,21 +61,23 @@ function ReadSetNote({ note }: { note: ReadSet }) {
   )
 }
 
+/** A card's left accent: the name drawn into `data-accent` and the border colour. */
+type Accent = { name: string; border: string }
+
 function Card({ title, question, icon, accent, children }: {
   title: string
   question: string
   icon: ReactNode
-  accent?: Banded['level']
+  accent?: Accent
   children: ReactNode
 }) {
   const id = useId()
-  const s = accent === undefined ? null : qcLevelStyle(accent)
   return (
     <section
       className="nm-qc-card"
       aria-labelledby={id}
-      data-accent={accent}
-      style={s === null ? undefined : { borderLeftColor: s.border }}
+      data-accent={accent?.name}
+      style={accent === undefined ? undefined : { borderLeftColor: accent.border }}
     >
       <div className="nm-qc-card-heading">
         {icon}
@@ -86,6 +88,13 @@ function Card({ title, question, icon, accent, children }: {
     </section>
   )
 }
+
+/**
+ * The Read Statistics card's accent: the informational tone whatever the
+ * values, as the current interface draws it (its info blue; the card states
+ * no severity). Blue is not a reserved colour.
+ */
+const READ_STATISTICS_ACCENT: Accent = { name: 'info', border: toneStyle('info').border }
 
 function EmptyCard({ title, question, icon, emptyTitle, emptyMessage }: {
   title: string
@@ -108,7 +117,8 @@ function BaseQualityCard({ bq }: { bq: View['base_quality'] }) {
       emptyTitle={WORDS.noBaseQualityTitle} emptyMessage={WORDS.noBaseQualityMessage} />
   }
   return (
-    <Card title={WORDS.baseQuality} question={WORDS.baseQualityQuestion} icon={icon} accent={bq.accent}>
+    <Card title={WORDS.baseQuality} question={WORDS.baseQualityQuestion} icon={icon}
+      accent={{ name: bq.accent, border: qcLevelStyle(bq.accent).border }}>
       <div className="nm-qc-metrics">
         <BandedMetric name="q20" title={WORDS.q20} qualifier={WORDS.q20Accuracy} banded={bq.q20} bar />
         <BandedMetric name="q30" title={WORDS.q30} qualifier={WORDS.q30Accuracy} banded={bq.q30} bar />
@@ -140,7 +150,7 @@ function ReadStatisticsCard({ rs }: { rs: View['read_statistics'] }) {
   const change = rs.length_change_pct
   const Arrow = change !== null && change < 0 ? IconArrowDown : IconArrowUp
   return (
-    <Card title={WORDS.readStatistics} question={WORDS.readStatisticsQuestion} icon={icon}>
+    <Card title={WORDS.readStatistics} question={WORDS.readStatisticsQuestion} icon={icon} accent={READ_STATISTICS_ACCENT}>
       <div className="nm-qc-metrics">
         <div className="nm-qc-metric" data-qc-metric="mean">
           <div className="nm-qc-metric-title">{WORDS.meanLength}</div>
@@ -167,7 +177,8 @@ function ReadStatisticsCard({ rs }: { rs: View['read_statistics'] }) {
  * The heading "After filtering" with the source the API names beside it,
  * and the Base Quality and Read Statistics cards. Every figure, band word
  * and note is the API's; a band is told by its word and icon, never by green
- * or red, and the Base Quality card's accent is its own level as sent. The
+ * or red; the Base Quality card's accent is its own level as sent, the Read
+ * Statistics card's the informational tone, as in the current interface. The
  * quality curve is drawn only when the API sends one (fastp). A card the
  * view holds no data for shows the empty state of the current interface.
  */

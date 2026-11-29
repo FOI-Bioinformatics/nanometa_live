@@ -1,7 +1,6 @@
 import './qc.css'
 
 import { VisuallyHidden } from '@mantine/core'
-import { IconCircleDashed, IconHourglass } from '@tabler/icons-react'
 import { Link } from '@tanstack/react-router'
 
 import { ApiError, type QcResponse } from '../api/client'
@@ -9,7 +8,7 @@ import { useQc } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { useServerNow } from '../components/serverClock'
 import { useSelectedSample } from '../shell/useSelectedSample'
-import { toneStyle } from '../theme/tone'
+import { qcStateStyle } from '../theme/tone'
 import { Guidance } from './Guidance'
 import { QcHelp } from './QcHelp'
 import { QualityCards } from './QualityCards'
@@ -21,23 +20,21 @@ type View = QcResponse['view']
 
 /**
  * A view that is not "ok", in its own words: the title and the message as
- * the API sent them. Not measured and a failed read are cautions (a failed
- * read is also an alert); no results and no output are neutral.
+ * the API sent them, in the tone and with the icon of its state
+ * (qcStateStyle); a failed read is also an alert.
  */
-function QcStateNotice({ view }: { view: View }) {
-  const caution = view.state === 'error' || view.state === 'not_measured'
-  const s = toneStyle(caution ? 'caution' : 'neutral')
-  const Glyph = view.state === 'not_measured' ? IconHourglass : view.state === 'error' ? s.Icon : IconCircleDashed
+function QcStateNotice({ state, title, message }: { state: Exclude<View['state'], 'ok'>; title: string; message: string }) {
+  const s = qcStateStyle(state)
   return (
     <p
       className="nm-qc-notice"
-      data-view-state={view.state}
-      data-tone={caution ? 'caution' : 'neutral'}
-      role={view.state === 'error' ? 'alert' : undefined}
+      data-view-state={state}
+      data-tone={s.tone}
+      role={state === 'error' ? 'alert' : undefined}
       style={{ background: s.bg, color: s.fg, borderColor: s.border }}
     >
-      <Glyph size={18} aria-hidden="true" style={{ flex: 'none' }} />
-      <span><strong>{view.title}</strong> {view.message}</span>
+      <s.Icon size={18} aria-hidden="true" style={{ flex: 'none' }} />
+      <span><strong>{title}</strong> {message}</span>
     </p>
   )
 }
@@ -54,7 +51,7 @@ export function QcLoaded({ view, serverNow }: { view: View; serverNow: number | 
       <div data-qc-part="strip"><StageStrip stage={view.stage} serverNow={serverNow} /></div>
       <div data-qc-part="guidance"><Guidance guidance={view.guidance} /></div>
       <div data-qc-part="cards">
-        {view.state === 'ok' ? <QualityCards view={view} /> : <QcStateNotice view={view} />}
+        {view.state === 'ok' ? <QualityCards view={view} /> : <QcStateNotice state={view.state} title={view.title} message={view.message} />}
       </div>
       <div data-qc-part="technical"><TechnicalStats lines={view.technical} /></div>
     </>

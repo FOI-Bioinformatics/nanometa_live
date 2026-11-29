@@ -319,6 +319,24 @@ export function assemblyStateStyle(state: string): Styled<Plain> {
   return styled(tone, Icon)
 }
 
+type QcState = Exclude<components['schemas']['QcViewModel']['state'], 'ok'>
+
+// The Quality Control page's state notice (a view that is not "ok"), as the
+// Organisms page and the Dashboard draw the same states: not measured and a
+// failed read are cautions; no results and a sample without output are
+// plain.
+const QC_STATES: Record<QcState, { tone: Plain; Icon: Icon }> = {
+  no_results: { tone: 'neutral', Icon: IconCircleDashed },
+  no_output: { tone: 'neutral', Icon: IconCircleDashed },
+  not_measured: { tone: 'caution', Icon: IconHourglass },
+  error: { tone: 'caution', Icon: IconAlertTriangle },
+}
+
+export function qcStateStyle(state: QcState): Styled<Plain> {
+  const { tone, Icon } = QC_STATES[state]
+  return styled(tone, Icon)
+}
+
 // A live-performance alert's badge, from the level the pipeline wrote. Dash
 // colours an error red; it is a caution here (red is reserved), told from a
 // warning by its word and icon. Info is info; any other level is plain.

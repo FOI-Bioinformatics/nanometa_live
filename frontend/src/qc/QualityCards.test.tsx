@@ -55,6 +55,18 @@ describe('QualityCards', () => {
     noReservedColour(rs)
   })
 
+  it('the Read Statistics card keeps the informational accent of the current interface', () => {
+    // Dash draws this card's left accent in its info blue whatever the values
+    // (organism_components.py ReadStatisticsCard, card_accent); blue is not reserved.
+    for (const name of ['fastp', 'all_samples']) {
+      const { unmount } = renderWithProviders(<QualityCards view={fixture('qc', name).view} />)
+      const rs = card(WORDS.readStatistics)
+      expect(rs.getAttribute('data-accent'), name).toBe('info')
+      expect(rs.style.borderLeftColor, name).toBe('var(--nm-tone-info-border)')
+      unmount()
+    }
+  })
+
   it('the length change is the text sent with its direction in words', () => {
     const view = fixture('qc', 'fastp').view
     renderWithProviders(<QualityCards view={view} />)
