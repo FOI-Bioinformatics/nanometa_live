@@ -421,6 +421,20 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
     )
 
 
+def attribution_failure_text(exc: BaseException) -> str:
+    """The panel's ``error`` when the per-sample attribution raised: the
+    cards are built without samples."""
+    return (f"Sample attribution unavailable: "
+            f"{type(exc).__name__}: {str(exc)[:160]}")
+
+
+def build_failure_text(exc: BaseException) -> str:
+    """The panel's ``error`` when the card build raised
+    (``failed_alert_panel``)."""
+    return (f"Alert panel could not be built: "
+            f"{type(exc).__name__}: {str(exc)[:160]}")
+
+
 def failed_alert_panel(dangerous: Sequence[Mapping[str, Any]],
                        error: str) -> AlertPanel:
     """The panel of a build that failed: no cards, ``error``, and the entry
@@ -498,16 +512,14 @@ def gather_alert_panel(result: "VerdictResult",
             main_dir, available_samples, config,
             dangerous + list(result.subthreshold))
     except Exception as exc:
-        error = (f"Sample attribution unavailable: "
-                 f"{type(exc).__name__}: {str(exc)[:160]}")
+        error = attribution_failure_text(exc)
         logger.log(error_log_level, "Alert panel: %s", error)
         logger.debug("Alert panel attribution failed", exc_info=True)
         taxid_to_samples = {}
     try:
         panel = build_alert_panel(dangerous, taxid_to_samples, main_dir)
     except Exception as exc:
-        error = (f"Alert panel could not be built: "
-                 f"{type(exc).__name__}: {str(exc)[:160]}")
+        error = build_failure_text(exc)
         logger.log(error_log_level, "Alert panel: %s", error)
         logger.debug("Alert panel build failed", exc_info=True)
         return failed_alert_panel(dangerous, error)

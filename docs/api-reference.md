@@ -655,7 +655,11 @@ sentence. `report.state` is `pathogen` (a watchlist entry or a built-in
 record), `not_watched` or `error` (the reason in `notes`). The watched entry
 decides `threat_level`, `bsl`, `action`, `category` and `notes`; reads,
 `abundance` (with `abundance_text`) and `samples` come from the row the
-card counts. `taxid` is the number asked for (null from a watched card,
+card counts. When the card carries no samples and the report's own read of
+the per-sample counts fails (as it does when the panel's attribution
+failed), `samples` is empty and `notes` ends with "The per-sample counts
+could not be read: <reason>", so the empty list does not read as "in no
+sample". `taxid` is the number asked for (null from a watched card,
 whose number is `entry_key`), `ncbi_taxid` the NCBI taxid the references
 use, `shown_taxid` the "Taxonomy ID" the dialog states (null where none is
 known). `tone` is `alarm` only for an entry among the detections that put

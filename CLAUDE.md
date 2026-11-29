@@ -2771,7 +2771,14 @@ The API changes only by addition within v1.
   `_dash_alert_panel`), so the Pathogen Report of an ACTION REQUIRED entry
   keeps its alarm tone, and an alert click while the panel holds an error is
   the error report naming it, not the not-shown sentence
-  (`tests/test_alert_panel_failed_build.py`). An empty panel without an error says nothing
+  (`tests/test_alert_panel_failed_build.py`). A failed per-sample
+  attribution is the other failure, and both places treat it alike: the
+  cards are built without samples and `error` says why
+  (`attribution_failure_text`; Dash's `_dash_alert_panel` let it raise
+  until 2026-11-29, and the dialog was read against an empty panel, amber
+  for an ACTION REQUIRED organism). Dash states `error` above cards as React
+  does, and a report whose per-sample read failed says so in its `notes`
+  (`SAMPLES_UNREAD_NOTE`; `tests/test_alert_panel_attribution_failure.py`). An empty panel without an error says nothing
   about why (also empty under NOT SCREENED, INSUFFICIENT READS, PIPELINE
   ERROR, RESULTS UNAVAILABLE), so React renders nothing for a current one,
   as Dash; one that is not current shows the ALERTS heading and its mark.

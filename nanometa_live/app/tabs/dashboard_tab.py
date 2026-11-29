@@ -11,6 +11,7 @@ import glob
 import time
 import pandas as pd
 from typing import Dict, Any, List, Tuple, Optional
+from dataclasses import replace
 from datetime import datetime
 import logging
 
@@ -64,7 +65,10 @@ from nanometa_live.app.tabs.dashboard_helpers import (
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.previous_run import format_duration
-from nanometa_live.viewmodels.alerts import build_alert_panel, failed_alert_panel
+from nanometa_live.viewmodels.alerts import (
+    attribution_failure_text, build_alert_panel, build_failure_text,
+    failed_alert_panel,
+)
 from nanometa_live.app.tabs.dashboard_render import (
     notice_list_component, notices_badge_colour, quality_card_children,
     sample_table_rows, tile_texts)
@@ -148,9 +152,11 @@ def _panel_attribution(main_dir, available_samples, config,
 
 def _dash_alert_panel(main_dir, available_samples, config):
     """The alert panel the Dashboard's cards render, or None when the
-    aggregate report has no rows. A failed card build is a panel with no
-    cards and an ``error`` (``failed_alert_panel``); the load and the
-    attribution may raise."""
+    aggregate report has no rows; only the load may raise. As in the API's
+    ``gather_alert_panel``: a failed attribution gives the cards without
+    samples and an ``error``, and a failed card build a panel with no cards,
+    the hits' identity sets and an ``error`` (``failed_alert_panel``), so
+    the Pathogen Report of an ACTION REQUIRED entry keeps its alarm tone."""
     kraken_df = load_kraken_data(main_dir, "All Samples")
     if kraken_df.empty:
         return None
@@ -161,20 +167,26 @@ def _dash_alert_panel(main_dir, available_samples, config):
     # unconditionally.
     dangerous, subthreshold = _check_pathogens_both(detected_organisms,
                                                     config)
-    taxid_to_samples = _panel_attribution(
-        main_dir, available_samples, config, dangerous, subthreshold)
+    error = None
+    try:
+        taxid_to_samples = _panel_attribution(
+            main_dir, available_samples, config, dangerous, subthreshold)
+    except Exception as exc:  # noqa: BLE001 - the cards are built without samples
+        error = attribution_failure_text(exc)
+        logger.error("Dashboard: %s", error)
+        taxid_to_samples = {}
     # main_dir lets the panel load validation_results.json so each card
     # can show whether the detection has been validated.
     try:
-        return build_alert_panel(dangerous, taxid_to_samples, main_dir)
+        panel = build_alert_panel(dangerous, taxid_to_samples, main_dir)
     except Exception as exc:  # noqa: BLE001 - the hits stay known
         # A panel without cards that keeps the hits' identities, as the
         # API's does: the Pathogen Report of an ACTION REQUIRED entry keeps
         # its alarm tone and an alert click states this failure.
-        error = (f"Alert panel could not be built: "
-                 f"{type(exc).__name__}: {str(exc)[:160]}")
+        error = build_failure_text(exc)
         logger.error("Dashboard: %s", error)
         return failed_alert_panel(dangerous, error)
+    return replace(panel, error=error) if error else panel
 
 
 def _shown_card(key, config):

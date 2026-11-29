@@ -717,6 +717,15 @@ each was fixed test first (RED and GREEN in `residual-fix-report.md`).
   the same defect (its `src` was the same before and after a rewrite) and
   now carries the stamp in the `src`; it never had the second, since an
   unchanged `src` is not loaded again.
+- **I2, the Dash half.** `_dash_alert_panel` let a failure of the
+  per-sample attribution raise, and the dialog was then read against an
+  empty panel: under ACTION REQUIRED the *F. tularensis* dialog read amber
+  from the alert card and from the organism card, and nothing named the
+  failure. Dash now does what `gather_alert_panel` does: the cards are built
+  without samples and `error` names the failure, with the identity sets
+  intact. Dash states the error above the cards, as React does, and a
+  Pathogen Report whose own read of the per-sample counts fails says so in
+  its notes, in Dash and the API alike.
 
 ## Known limits
 

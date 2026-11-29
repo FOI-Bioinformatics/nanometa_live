@@ -1669,9 +1669,11 @@ def render_alert_panel(panel: AlertPanel) -> Tuple[html.Div, Dict[str, str]]:
 
     Critical and high-risk cards first, in the order they arrived, then the
     overflow row when the cap hid hits, then the "Watched Species (N)"
-    group. The summary heading appears above more than one hit. ``error``
-    is not rendered: the dashboard callback reports a failure by hiding the
-    panel, as it always has.
+    group. The summary heading appears above more than one hit. A panel
+    without cards is hidden, with or without an ``error`` (the verdict
+    banner still states the run); a panel with cards and an ``error`` (the
+    per-sample attribution failed, so the cards carry no samples) states
+    the error above them in the caution colour, as React does.
 
     Returns:
         Tuple of (alert_panel_component, container_style)
@@ -1706,6 +1708,9 @@ def render_alert_panel(panel: AlertPanel) -> Tuple[html.Div, Dict[str, str]]:
         )
         alert_components.extend(watch_components)
 
+    if panel.error:
+        alert_components.insert(0, dbc.Alert(
+            panel.error, color="warning", className="py-2 mb-2"))
     content = html.Div([header, *alert_components] if header
                        else alert_components)
     return content, {"display": "block"}

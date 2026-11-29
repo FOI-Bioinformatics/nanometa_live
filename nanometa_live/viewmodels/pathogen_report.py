@@ -142,6 +142,9 @@ ERROR_ACTION = "Review classification results manually."
 ERROR_BANNER = "Report unavailable"
 #: The note of a report that could not be built; the reason follows.
 ERROR_NOTE = "The full pathogen report could not be built: {reason}"
+#: The note of a report whose per-sample counts could not be read (no
+#: samples are listed, which must not read as "in no sample").
+SAMPLES_UNREAD_NOTE = "The per-sample counts could not be read: {reason}"
 #: The sentence of an opening whose number its control no longer shows,
 #: by ``opened_from`` (the API's 404 detail; the Dash dialog states it).
 NOT_SHOWN = {
@@ -298,17 +301,19 @@ def _report_row(main_dir: str, sample: Optional[str],
 
 
 def _breakdown_rows(main_dir: str, config: Mapping[str, Any],
-                    candidates: Sequence[int]) -> List[Dict[str, Any]]:
+                    candidates: Sequence[int]
+                    ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
     """Per-sample rows over all samples, with the second look the banner
-    and the cards apply; [] on any failure (supplementary detail)."""
+    and the cards apply, and None; ``([], reason)`` when the read failed
+    (supplementary detail: the report still opens, and says so)."""
     from nanometa_live.core.utils.sample_detector import get_available_samples
     if not main_dir or not candidates:
-        return []
+        return [], None
     try:
         samples = [s for s in get_available_samples(main_dir)
                    if s != "All Samples"]
         if not samples:
-            return []
+            return [], None
         taxid_to_samples = organisms_memo.get_per_sample_organisms_cached(
             main_dir, samples, dict(config))
         detections = [{"detected_taxid": t} for t in candidates]
@@ -317,10 +322,11 @@ def _breakdown_rows(main_dir: str, config: Mapping[str, Any],
         for detection in detections:
             found = samples_for_detection(detection, taxid_to_samples)
             if found:
-                return found
+                return found, None
     except Exception as exc:
         logger.debug("Pathogen report: samples for %s: %s", candidates, exc)
-    return []
+        return [], f"{type(exc).__name__}: {str(exc)[:160]}"
+    return [], None
 
 
 def _card_rows(card: AlertCard) -> List[Dict[str, Any]]:
@@ -549,13 +555,21 @@ def _build_report(config: Mapping[str, Any], main_dir: str,
     """The report of ``opening`` (may raise)."""
     row = _report_row(main_dir, sample, opening.reads_taxids)
     card = opening.card if opening.card_samples else None
-    rows = (_card_rows(card) if card is not None
-            else _breakdown_rows(main_dir, config, opening.reads_taxids))
+    unread = None
+    if card is not None:
+        rows = _card_rows(card)
+    else:
+        rows, unread = _breakdown_rows(main_dir, config, opening.reads_taxids)
     samples = _report_samples(rows)
     detected_in, across, total = _sample_texts(samples)
+    record = _record(opening, row)
+    if unread is not None:
+        # An empty sample list would otherwise read as "in no sample".
+        notes = tuple(n for n in record["notes"] if n != NO_NOTES)
+        record["notes"] = (*notes, SAMPLES_UNREAD_NOTE.format(reason=unread))
     return PathogenReport(
         taxid=None if entry_key is not None else opening.taxid,
-        entry_key=entry_key, **_record(opening, row), **_measured_fields(row),
+        entry_key=entry_key, **record, **_measured_fields(row),
         tone=_tone(opening, panel, row.get("reads"), total),
         samples=samples, samples_total_reads=total,
         detected_in_text=detected_in, across_samples_text=across,
