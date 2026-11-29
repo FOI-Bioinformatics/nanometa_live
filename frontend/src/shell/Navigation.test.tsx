@@ -6,7 +6,7 @@ import { renderWithData } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { Navigation } from './Navigation'
 
-const LATER = { Monitoring: ['Taxonomy', 'Quality Control', 'Validation', 'Reports'],
+const LATER = { Monitoring: ['Taxonomy', 'Quality Control', 'Validation'],
   'Set-up': ['Configuration', 'Watchlist', 'Preparation', 'Deployment'] }
 
 describe('Navigation', () => {
@@ -26,6 +26,16 @@ describe('Navigation', () => {
     const link = within(nav).getByRole('link', { name: 'Organisms' })
     expect(link.getAttribute('href')).toBe('/v2/organisms?sample=barcode02')
     expect(within(nav).queryByRole('button', { name: /^Organisms/ })).toBeNull()
+  })
+
+  it('Reports is a link after the pages still in the current interface, and keeps the selected sample', async () => {
+    await renderWithData(<Navigation />, { url: '/?sample=barcode02' })
+    const section = within(screen.getByRole('navigation')).getByRole('group', { name: 'Monitoring' })
+    const link = within(section).getByRole('link', { name: 'Reports' })
+    expect(link.getAttribute('href')).toBe('/v2/reports?sample=barcode02')
+    // In the order of the current interface's tabs.
+    const names = [...section.querySelectorAll('.nm-nav-item')].map((el) => el.firstChild?.textContent ?? el.textContent)
+    expect(names).toEqual(['Dashboard', 'Organisms', 'Taxonomy', 'Quality Control', 'Validation', 'Reports'])
   })
 
   it('shows the other pages as disabled controls with the hint visible', async () => {

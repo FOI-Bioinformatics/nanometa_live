@@ -1,7 +1,8 @@
 """The fixed words of the React pages are the words Dash writes.
 
 Each page's `frontend/src/<page>/words.ts` (``WORDS_FILES``: the Organisms
-page, the Dashboard, the shell and the Pathogen Report dialog) holds its
+page, the Dashboard, the shell, the Pathogen Report dialog and the Reports
+page) holds its
 fixed vocabulary. Every
 entry is preceded by a line `// dash: <path under the repository root>` naming
 the Python file that writes the same text; the line applies to the one entry
@@ -28,7 +29,8 @@ WORDS = ROOT / "frontend" / "src" / "organisms" / "words.ts"
 DASHBOARD_WORDS = ROOT / "frontend" / "src" / "dashboard" / "words.ts"
 SHELL_WORDS = ROOT / "frontend" / "src" / "shell" / "words.ts"
 REPORT_WORDS = ROOT / "frontend" / "src" / "report" / "words.ts"
-WORDS_FILES = (WORDS, DASHBOARD_WORDS, SHELL_WORDS, REPORT_WORDS)
+REPORTS_WORDS = ROOT / "frontend" / "src" / "reports" / "words.ts"
+WORDS_FILES = (WORDS, DASHBOARD_WORDS, SHELL_WORDS, REPORT_WORDS, REPORTS_WORDS)
 
 _DASH = re.compile(r"^\s*//\s*dash:\s*(\S+)\s*$")
 _STRING = re.compile(r"^  (\w+): '((?:[^'\\]|\\.)*)',$")
@@ -144,6 +146,7 @@ def test_words_file_exists_and_has_entries():
     assert len(parse_entries(DASHBOARD_WORDS.read_text(encoding="utf-8"))) >= 15
     assert len(parse_entries(SHELL_WORDS.read_text(encoding="utf-8"))) >= 2
     assert len(parse_entries(REPORT_WORDS.read_text(encoding="utf-8"))) >= 15
+    assert len(parse_entries(REPORTS_WORDS.read_text(encoding="utf-8"))) >= 15
 
 
 @pytest.mark.parametrize("path", WORDS_FILES, ids=lambda p: p.parent.name)
@@ -313,9 +316,19 @@ DASH_REPORT_FILES = (
     "nanometa_live/viewmodels/pathogen_report.py",
 )
 
+DASH_REPORTS_FILES = (
+    "nanometa_live/app/app.py",
+    "nanometa_live/app/tabs/reports_tab.py",
+    "nanometa_live/app/tabs/reports_helpers.py",
+    "nanometa_live/viewmodels/reports.py",
+    "nanometa_live/viewmodels/assembly.py",
+    "nanometa_live/viewmodels/report_tiles.py",
+)
+
 #: Each words file and the Dash files its OWN_WORDS must not repeat.
 OWN_FILES = {WORDS: DASH_ORGANISM_FILES, DASHBOARD_WORDS: DASH_DASHBOARD_FILES,
-             SHELL_WORDS: DASH_SHELL_FILES, REPORT_WORDS: DASH_REPORT_FILES}
+             SHELL_WORDS: DASH_SHELL_FILES, REPORT_WORDS: DASH_REPORT_FILES,
+             REPORTS_WORDS: DASH_REPORTS_FILES}
 
 
 @pytest.mark.parametrize("path", WORDS_FILES, ids=lambda p: p.parent.name)

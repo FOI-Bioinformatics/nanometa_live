@@ -248,8 +248,9 @@ by the same server, reads the HTTP API under `/api/v1` (see
 verdict strip, readiness, sample selector), the Dashboard tab apart from its
 help, export and refresh controls (verdict banner, waiting banner, alert
 panel, freshness badge, figures with the run time, sample table, general
-alerts, sample list; plan 3b) and the Organisms page (`/v2/organisms`, plan 3a),
-plus a component catalogue at `/v2/catalogue`.
+alerts, sample list; plan 3b), the Organisms page (`/v2/organisms`, plan 3a)
+and the Reports page (`/v2/reports`, plan 3b), plus a component catalogue at
+`/v2/catalogue`.
 The Dash interface at `/` remains the one to operate from.
 
 ### Layout
@@ -266,6 +267,7 @@ frontend/
     |-- shell/        # top bar: run state, header status, verdict strip, readiness, sample selector
     |-- dashboard/    # Dashboard page: verdict, alert panel, figures, sample table, general alerts; words.ts
     |-- organisms/    # Organisms page: summary, watched section, cards, filters, table, export; words.ts
+    |-- reports/      # Reports page: live performance with the read trend, abundance, assembly, pipeline reports, MultiQC; words.ts
     |-- components/   # StateFrame / QueryFrame (loading, empty, stale, error), Count, marks
     |-- theme/        # design tokens (one file for both themes), tone -> colour and icon
     |-- catalogue/    # /v2/catalogue: every component in every state, from fixtures

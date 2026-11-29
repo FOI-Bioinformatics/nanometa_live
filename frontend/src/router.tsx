@@ -90,7 +90,15 @@ const organismsRoute = createRoute({
   component: lazyRouteComponent(() => import('./organisms/OrganismsPage'), 'OrganismsPage'),
 })
 
-const routeTree = rootRoute.addChildren([dashboardRoute, organismsRoute, catalogueRoute])
+// The Reports page is its own chunk as well. It covers the whole run, so it
+// reads no search parameter of its own; the root's are kept for the other pages.
+const reportsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/reports',
+  component: lazyRouteComponent(() => import('./reports/ReportsPage'), 'ReportsPage'),
+})
+
+const routeTree = rootRoute.addChildren([dashboardRoute, organismsRoute, reportsRoute, catalogueRoute])
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, basepath: '/v2', history, ...rootSearchOptions })

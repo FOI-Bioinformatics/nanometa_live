@@ -298,3 +298,45 @@ export function reportToneStyle(tone: ReportTone): Styled<Exclude<Tone, 'ok' | '
   const t = REPORT_TONES[tone]
   return styled(t, toneStyle(t).Icon)
 }
+
+// The Reports page's assembly card, from the state Python sends
+// (viewmodels/assembly.py AssemblyView.state). Dash draws a failed assembly
+// red; here a failure and a decline are cautions and are told apart by their
+// title and icon: red is reserved for ACTION REQUIRED and watched organisms.
+// Off, unknown and produced are plain, awaiting is info; a state this table
+// does not know is plain, with a question icon.
+const ASSEMBLY_STATES: Record<string, { tone: Plain; Icon: Icon }> = {
+  off: { tone: 'neutral', Icon: IconCircleDashed },
+  unknown: { tone: 'neutral', Icon: IconHelpCircle },
+  awaiting: { tone: 'info', Icon: IconHourglass },
+  failed: { tone: 'caution', Icon: IconAlertOctagon },
+  declined: { tone: 'caution', Icon: IconCircleMinus },
+  produced: { tone: 'neutral', Icon: IconCircleCheck },
+}
+
+export function assemblyStateStyle(state: string): Styled<Plain> {
+  const { tone, Icon } = ASSEMBLY_STATES[state] ?? { tone: 'neutral', Icon: IconHelpCircle }
+  return styled(tone, Icon)
+}
+
+// A live-performance alert's badge, from the level the pipeline wrote. Dash
+// colours an error red; it is a caution here (red is reserved), told from a
+// warning by its word and icon. Info is info; any other level is plain.
+const PERF_LEVELS: Record<string, { tone: Plain; Icon: Icon }> = {
+  error: { tone: 'caution', Icon: IconAlertOctagon },
+  warning: { tone: 'caution', Icon: IconAlertTriangle },
+  info: { tone: 'info', Icon: IconInfoCircle },
+}
+
+export function perfAlertStyle(level: string): Styled<Plain> {
+  const { tone, Icon } = PERF_LEVELS[level] ?? { tone: 'neutral', Icon: IconCircleDashed }
+  return styled(tone, Icon)
+}
+
+/**
+ * A declined target's depth bar: short of the depth needed is a caution; a
+ * bar at the full depth is plain (Dash draws it green, which is reserved).
+ */
+export function depthBarTone(percent: number): Plain {
+  return percent < 100 ? 'caution' : 'neutral'
+}

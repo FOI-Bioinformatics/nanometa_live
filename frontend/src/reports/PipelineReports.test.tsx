@@ -1,0 +1,81 @@
+import { screen, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+
+import { axeViolations } from '../test/axe'
+import { fixture } from '../test/fixtures'
+import { renderWithProviders } from '../test/render'
+import { MultiqcEmbed, PipelineReportsCard } from './PipelineReports'
+
+const viewOf = (name: string) => {
+  const view = fixture('reports', name).view
+  if (view === null) throw new Error(`reports.${name} has no view`)
+  return view
+}
+
+const card = () => screen.getByRole('region', { name: 'Pipeline Reports' })
+const itemOf = (label: string) => within(card()).getAllByRole('listitem').find((li) => li.textContent?.includes(label)) as HTMLElement
+
+describe('PipelineReportsCard', () => {
+  it('a report not produced says so and offers no link', () => {
+    const view = viewOf('batch_run')
+    renderWithProviders(<PipelineReportsCard reports={view.pipeline_reports} note={view.pipeline_reports_note} />)
+    const items = within(card()).getAllByRole('listitem')
+    expect(items).toHaveLength(view.pipeline_reports.length)
+    for (const r of view.pipeline_reports) {
+      const item = itemOf(r.label)
+      expect(within(item).getByText(r.description)).toBeInTheDocument()
+      if (r.produced) {
+        const link = within(item).getByRole('link')
+        // The link is the API's, as sent, and opens in a new tab.
+        expect(link.getAttribute('href')).toBe(r.url)
+        expect(link.getAttribute('href')).toBe(`/api/v1/reports/files/${r.key}`)
+        expect(link).toHaveAttribute('target', '_blank')
+        expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+        expect(within(item).queryByText(r.label_not_produced)).toBeNull()
+      } else {
+        expect(within(item).queryByRole('link')).toBeNull()
+        expect(within(item).getByText(r.label_not_produced)).toBeInTheDocument()
+      }
+    }
+    // Some are produced, so the note is empty and not shown.
+    expect(view.pipeline_reports_note).toBe('')
+  })
+
+  it('names each link by its report, and states when none was produced', async () => {
+    const view = viewOf('batch_run')
+    const { container, unmount } = renderWithProviders(
+      <PipelineReportsCard reports={view.pipeline_reports} note={view.pipeline_reports_note} />)
+    expect(within(card()).getByRole('link', { name: /MultiQC Report/ })).toBeInTheDocument()
+    expect(await axeViolations(container)).toEqual([])
+    unmount()
+    const none = viewOf('no_results')
+    renderWithProviders(<PipelineReportsCard reports={none.pipeline_reports} note={none.pipeline_reports_note} />)
+    expect(within(card()).queryAllByRole('link')).toHaveLength(0)
+    expect(within(card()).getByText(none.pipeline_reports_note)).toBeInTheDocument()
+  })
+})
+
+describe('MultiqcEmbed', () => {
+  it('MultiQC is embedded sandboxed and opens in a new tab', () => {
+    const view = viewOf('batch_run')
+    const report = view.pipeline_reports.find((r) => r.key === view.multiqc_key)
+    renderWithProviders(<MultiqcEmbed reports={view.pipeline_reports} multiqcKey={view.multiqc_key} />)
+    const region = screen.getByRole('region', { name: 'MultiQC (embedded)' })
+    const frame = region.querySelector('iframe') as HTMLIFrameElement
+    expect(frame.getAttribute('src')).toBe(report?.url)
+    // Scripts only: no same-origin access, no forms, no pop-ups, no navigation of the page.
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
+    expect(frame.getAttribute('title')).toBe(report?.label)
+    const link = within(region).getByRole('link', { name: 'Open in a new tab' })
+    expect(link.getAttribute('href')).toBe(report?.url)
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('embeds nothing when MultiQC was not produced', () => {
+    const view = viewOf('no_results')
+    const { container } = renderWithProviders(<MultiqcEmbed reports={view.pipeline_reports} multiqcKey={view.multiqc_key} />)
+    expect(container.querySelector('iframe')).toBeNull()
+    expect(screen.queryByRole('region')).toBeNull()
+  })
+})

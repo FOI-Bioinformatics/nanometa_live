@@ -15,6 +15,7 @@ export type DashboardResponse = Schemas['DashboardResponse']
 export type SampleTableResponse = Schemas['SampleTableResponse']
 export type NoticesResponse = Schemas['NoticesResponse']
 export type PathogenReportResponse = Schemas['PathogenReportResponse']
+export type ReportsResponse = Schemas['ReportsResponse']
 export type Health = Schemas['Health']
 
 /** The server answered, with a status outside 200-299. */
@@ -82,4 +83,6 @@ export const api = {
   report: (kind: ReportRoute, key: number, sample: string | undefined) =>
     get<PathogenReportResponse>(`${REPORT_ROUTES[kind]}/${encodeURIComponent(key)}/report${
       sample === undefined ? '' : `?sample=${encodeURIComponent(sample)}`}`),
+  /** The Reports page of the whole run; it does not follow the selected sample. */
+  reports: () => get<ReportsResponse>('/reports'),
 }

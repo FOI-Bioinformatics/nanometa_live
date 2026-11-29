@@ -97,7 +97,7 @@ function history(url: string) {
 /**
  * Render one component, given these server answers, inside the providers the
  * app has (Mantine, a QueryClient, ConnectionProvider) and a router with the
- * app's root search validation and its two paths. Call installStreamFakes()
+ * app's root search validation and its paths. Call installStreamFakes()
  * first: ConnectionProvider joins the event stream.
  */
 export async function renderWithData(ui: ReactElement, options: DataOptions = {}) {
@@ -107,6 +107,7 @@ export async function renderWithData(ui: ReactElement, options: DataOptions = {}
   const routeTree = root.addChildren([
     createRoute({ getParentRoute: () => root, path: '/' }),
     createRoute({ getParentRoute: () => root, path: '/organisms' }),
+    createRoute({ getParentRoute: () => root, path: '/reports' }),
     createRoute({ getParentRoute: () => root, path: '/catalogue' }),
   ])
   const router = createRouter({

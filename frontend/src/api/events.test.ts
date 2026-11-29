@@ -246,6 +246,13 @@ describe('INVALIDATES', () => {
     expect(keys.report('alert', 1, undefined)).not.toEqual(keys.report('organism', 1, undefined))
   })
 
+  it('the Reports page follows the results and the configuration', () => {
+    for (const type of ['results.changed', 'config.changed'] as const) expect(marks(type, keys.reports), type).toBe(true)
+    expect(keys.reports).not.toEqual(keys.reportAll)
+    // The pathogen report's prefix does not cover the Reports page, nor the other way round.
+    expect(JSON.stringify(keys.reports).startsWith(JSON.stringify(keys.reportAll).slice(0, -1) + ',')).toBe(false)
+  })
+
   it('one prefix covers the tiles of All Samples and of every sample, apart from the table', () => {
     const prefix = JSON.stringify(keys.dashboardAll).slice(0, -1)
     expect(JSON.stringify(keys.dashboard(undefined)).startsWith(prefix)).toBe(true)

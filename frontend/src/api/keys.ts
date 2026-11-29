@@ -26,6 +26,10 @@ export const keys = {
   // The Pathogen Report, one prefix for every opening; the sample is tagged as
   // in the organisms keys.
   reportAll: ['report'],
+  // The Reports page (the run's pipeline reports, assembly and abundance), not
+  // the Pathogen Report above: a different first element, so neither prefix
+  // marks the other stale.
+  reports: ['reports'],
   report: (kind: string, key: number, sample: string | undefined) =>
     (sample === undefined ? ['report', kind, key, 'all'] : ['report', kind, key, 'sample', sample]) as readonly unknown[],
 } as const

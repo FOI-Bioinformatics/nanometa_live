@@ -89,6 +89,11 @@ export function useSampleTable() {
   return useQuery({ ...shared, queryKey: keys.sampleTable, queryFn: api.sampleTable })
 }
 
+/** The Reports page of the whole run (GET /reports). */
+export function useReports() {
+  return useQuery({ ...shared, queryKey: keys.reports, queryFn: api.reports })
+}
+
 export function useNotices() {
   return useQuery({ ...shared, queryKey: keys.notices, queryFn: api.notices })
 }

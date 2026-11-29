@@ -3,8 +3,11 @@ import { useId } from 'react'
 
 const HINT = 'in the current interface'
 
+// Each group's pages in the order of the current interface's tabs: `later`
+// are the pages that exist only there; the Monitoring group (`dashboard`)
+// links the Dashboard and Organisms before them and Reports after them.
 const GROUPS: { name: string; later: string[]; dashboard?: boolean }[] = [
-  { name: 'Monitoring', dashboard: true, later: ['Taxonomy', 'Quality Control', 'Validation', 'Reports'] },
+  { name: 'Monitoring', dashboard: true, later: ['Taxonomy', 'Quality Control', 'Validation'] },
   { name: 'Set-up', later: ['Configuration', 'Watchlist', 'Preparation', 'Deployment'] },
 ]
 
@@ -41,6 +44,11 @@ function NavGroup({ name, later, dashboard }: (typeof GROUPS)[number]) {
         </Link>
       ) : null}
       {later.map((page) => <Later key={page} name={page} />)}
+      {dashboard ? (
+        <Link to="/reports" search={(prev) => prev} className="nm-nav-item nm-nav-link">
+          Reports
+        </Link>
+      ) : null}
     </div>
   )
 }

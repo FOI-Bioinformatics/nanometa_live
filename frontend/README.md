@@ -7,9 +7,11 @@ throughput tile), the Dashboard apart from its export and refresh
 controls (verdict banner, waiting banner, alert panel, freshness badge,
 figures with the run time, sample table, general alerts, sample list, help
 dialog), the Organisms page at `/v2/organisms` (`src/organisms/`, with its
-help card and operator guide) and the Pathogen Report dialog
-(`src/report/`), opened from an alert card or an Organisms card, plus a
-component catalogue at `/v2/catalogue`. The Dash interface at `/` remains the one to
+help card and operator guide), the Reports page at `/v2/reports`
+(`src/reports/`: live performance, standardized abundance, assembly,
+pipeline reports and the embedded MultiQC report) and the Pathogen Report
+dialog (`src/report/`), opened from an alert card or an Organisms card, plus
+a component catalogue at `/v2/catalogue`. The Dash interface at `/` remains the one to
 operate from.
 
 ## Commands
@@ -65,6 +67,9 @@ the build command and the Dash interface is unaffected.
   tests reproduce every case of `tests/fixtures/api/rules.organism_filter.json`,
   `rules.age_label.json` and `rules.duration_label.json`, which
   `scripts/dump_api_fixtures.py` writes.
+- A pipeline report opens in a new tab through the URL the API sends
+  (`/api/v1/reports/files/{key}`); the embedded MultiQC report is an
+  `iframe` whose `sandbox` allows scripts and nothing else.
 - Fixed words a page needs that the API does not send live in its
   `words.ts`; each word Dash writes cites the Dash file, and
   `tests/test_frontend_words_match_dash.py` checks it is there.

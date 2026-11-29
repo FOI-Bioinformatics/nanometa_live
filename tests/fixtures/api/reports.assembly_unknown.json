@@ -1,0 +1,67 @@
+{
+  "epoch": 7,
+  "error": null,
+  "results_dir": "/results/demo",
+  "view": {
+    "assembly": {
+      "assemblies": [],
+      "declined": [],
+      "declined_message": "",
+      "declined_title": "",
+      "failed_message": "",
+      "failed_tasks": [],
+      "failed_title": "",
+      "message": "",
+      "state": "unknown",
+      "title": "Not produced",
+      "unrecognised": [],
+      "unrecognised_title": ""
+    },
+    "multiqc_key": null,
+    "performance": null,
+    "pipeline_reports": [
+      {
+        "description": "Verdict, pathogen screening, validation and QC summary written when the run ends (self-contained HTML).",
+        "key": "operator_report",
+        "label": "Run Report",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "description": "Aggregated QC + classification across all samples and tools.",
+        "key": "multiqc",
+        "label": "MultiQC Report",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "description": "Per-task CPU / memory / runtime and success/failure summary.",
+        "key": "exec_report",
+        "label": "Nextflow Execution Report",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "description": "Gantt-style task execution over time.",
+        "key": "exec_timeline",
+        "label": "Execution Timeline",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "description": "Tab-separated per-task metrics (status, duration, memory).",
+        "key": "exec_trace",
+        "label": "Execution Trace",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      }
+    ],
+    "pipeline_reports_note": "No pipeline reports found in this results directory. MultiQC and the Nextflow execution report appear here after a run completes.",
+    "taxpasta": null
+  }
+}

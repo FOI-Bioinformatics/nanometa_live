@@ -75,9 +75,15 @@
     "warnings_only"
   ],
   "reports": [
+    "assembly_awaiting",
+    "assembly_declined",
+    "assembly_failed",
+    "assembly_fragments",
+    "assembly_unknown",
     "batch_run",
     "no_results",
     "realtime_run",
+    "realtime_window",
     "response_failed"
   ],
   "rules": [

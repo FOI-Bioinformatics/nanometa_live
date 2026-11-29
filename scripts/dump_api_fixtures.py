@@ -1561,16 +1561,110 @@ def _realtime_reports_tree(results: Path) -> Path:
     return results
 
 
+def _decision_record(results: Path, sample: str, taxid: Optional[int],
+                     **record: Any) -> None:
+    name = sample + (f".taxid{taxid}" if taxid else "")
+    _write_json(results / "canonical" / "assembly"
+                / f"{name}.assembly_decision.json",
+                {"sample_id": sample, "taxid": taxid, **record})
+
+
+def _assembly_failed_tree(results: Path) -> Path:
+    """An isolated assembly task (lost-input marker) beside one decline."""
+    _write_json(results / "pipeline_info" / "lost_inputs"
+                / "FLYE.barcode03.abc.json",
+                {"stage": "FLYE", "sample": "barcode03", "exit_status": 1,
+                 "input_files": ["/w/barcode03.fastq.gz"]})
+    _decision_record(results, "barcode02", 263, decision="declined",
+                     reason="insufficient_depth", low_depth_override=False,
+                     reason_text="Estimated depth 0.4x is below the 30x required.",
+                     estimated_depth=0.4, required_depth=30.0)
+    return results
+
+
+def _assembly_declined_tree(results: Path) -> Path:
+    """Two declines: one with its depth and shortfall, one without reads."""
+    _decision_record(results, "barcode06", 263, decision="declined",
+                     reason="insufficient_depth", low_depth_override=False,
+                     reason_text="Estimated depth 1.9x is below the 30x required.",
+                     estimated_depth=1.9, required_depth=30.0,
+                     shortfall_bases=56000000)
+    _decision_record(results, "barcode07", None, decision="declined",
+                     reason="no_reads", low_depth_override=False,
+                     reason_text="No reads were assigned to this target.")
+    return results
+
+
+def _assembly_fragments_tree(results: Path) -> Path:
+    """A produced assembly below 10x made with the low-depth override, and a
+    decision record outside the closed vocabulary."""
+    _write_json(results / "canonical" / "assembly"
+                / "barcode05.taxid263.assembly_stats.json", {
+        "sample_id": "barcode05", "taxid": 263,
+        "summary": {"total_contigs": 63, "total_length": 570013,
+                    "largest_contig": 38949, "n50": 12368,
+                    "circular_contigs": 0},
+        "contigs": [{"name": "contig_1", "length": 38949, "coverage": 4.0,
+                     "is_circular": False}]})
+    _decision_record(results, "barcode05", 263, decision="attempt",
+                     reason="low_depth_override", low_depth_override=True,
+                     reason_text="Assembling taxid 263 in barcode05 at 0.21x: "
+                                 "the contigs will be fragments.")
+    _decision_record(results, "barcode09", None, decision="queued",
+                     reason="later", reason_text="Text the pipeline wrote.")
+    return results
+
+
+def _realtime_window_tree(results: Path) -> Path:
+    """Live statistics whose trend has gaps, covers the last batches of the
+    session only, and whose alerts pass the page's cap."""
+    trend: List[Any] = [100 + i for i in range(100)]
+    trend[10] = "n/a"
+    trend[11] = None
+    _write_json(results / "realtime_stats" / "cumulative_stats.json", {
+        "session_info": {"total_batches": 250},
+        "totals": {"total_estimated_reads": 25000},
+        "performance": {"reads_per_second": 12.0, "files_per_second": 0.1,
+                        "batches_per_minute": 0.5},
+        "trends": {"batch_read_counts": trend}})
+    alerts: List[Any] = [{"level": "info", "message": f"Batch {i} arrived"}
+                         for i in range(27)]
+    alerts.append("not an alert")
+    _write_json(results / "realtime_stats" / "alerts.json", {"alerts": alerts})
+    return results
+
+
 def reports_fixtures(root: Path) -> Dict[str, dict]:
     from nanometa_live.viewmodels.reports import gather_reports
     batch = _batch_reports_tree(root / "reports_batch" / "results")
     live = _realtime_reports_tree(root / "reports_live" / "results")
+    enabled = {"enable_assembly": True}
+
+    def tree(name: str) -> str:
+        path = root / f"reports_{name}" / "results"
+        path.mkdir(parents=True)
+        return str(path)
+
     views = {
         "batch_run": gather_reports(config={"enable_assembly": False},
                                     main_dir=str(batch)),
-        "realtime_run": gather_reports(config={"enable_assembly": True},
-                                       main_dir=str(live)),
+        "realtime_run": gather_reports(config=enabled, main_dir=str(live)),
         "no_results": gather_reports(config=CONFIG, main_dir=""),
+        "assembly_awaiting": gather_reports(config=enabled,
+                                            main_dir=tree("awaiting")),
+        "assembly_unknown": gather_reports(config={}, main_dir=tree("unknown")),
+        "assembly_failed": gather_reports(
+            config=enabled, main_dir=str(_assembly_failed_tree(
+                Path(tree("failed"))))),
+        "assembly_declined": gather_reports(
+            config=enabled, main_dir=str(_assembly_declined_tree(
+                Path(tree("declined"))))),
+        "assembly_fragments": gather_reports(
+            config=enabled, main_dir=str(_assembly_fragments_tree(
+                Path(tree("fragments"))))),
+        "realtime_window": gather_reports(
+            config={"enable_assembly": False}, main_dir=str(
+                _realtime_window_tree(Path(tree("window"))))),
     }
     out = {name: reports_body(view) for name, view in views.items()}
     out["response_failed"] = reports_body(
