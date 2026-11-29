@@ -435,17 +435,20 @@ def test_status_and_cells_keep_their_own_thresholds(tmp_path):
 
 
 def test_status_rank_orders_issue_first(trees):
-    assert qt.STATUS_RANKS == {"issue": 0, "review": 1, "complete": 2,
-                               "no_data": 3}
+    # No Data has no classification rate to rank: its rank is None, which a
+    # sort places last in either direction, as any value not measured.
+    assert qt.STATUS_RANKS == {"issue": 0, "review": 1, "complete": 2}
     assert qt.STATUS_LABELS == {"complete": "Complete", "review": "Review",
                                 "issue": "Issue", "no_data": "No Data"}
     rows = qt.gather_qc_table(config=trees["nanoplot"], main_dir=None).rows
-    ordered = sorted(rows, key=lambda r: (r.status_rank, r.position))
+    ordered = sorted(rows, key=lambda r: (r.status_rank is None,
+                                          r.status_rank or 0, r.position))
     assert [(r.sample, r.status) for r in ordered] == [
         ("barcode03", "issue"), ("barcode02", "review"),
         ("barcode01", "complete"), ("barcode04", "no_data"),
         ("barcode05", "no_data")]
-    assert all(r.status_rank == qt.STATUS_RANKS[r.status] for r in rows)
+    assert all(r.status_rank == qt.STATUS_RANKS.get(r.status) for r in rows)
+    assert [r.status_rank for r in rows if r.status == "no_data"] == [None, None]
 
 
 def test_a_rate_without_kraken2_reads_is_not_measured(trees):

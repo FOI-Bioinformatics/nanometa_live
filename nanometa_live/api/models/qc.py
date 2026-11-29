@@ -150,8 +150,9 @@ class QcResponse(BaseModel):
 
 class QcTableRowView(BaseModel):
     """One sample's row. ``position`` is its place in the sample list
-    (Dash's order); ``status_rank`` orders a sort by status, Issue first.
-    A count that was not measured is null."""
+    (Dash's order); ``status_rank`` orders a sort by status, Issue first,
+    and is null for No Data (no rate to rank). A count that was not
+    measured is null."""
     sample: str
     display_name: str
     position: int
@@ -162,7 +163,7 @@ class QcTableRowView(BaseModel):
     mean_q: QcBandedView
     status: QcTableStatus
     status_label: str
-    status_rank: int
+    status_rank: Optional[int]
     negative_control: bool
 
 

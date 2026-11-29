@@ -118,7 +118,7 @@
         "sample": "barcode04",
         "status": "no_data",
         "status_label": "No Data",
-        "status_rank": 3
+        "status_rank": null
       }
     ],
     "state": "ok"

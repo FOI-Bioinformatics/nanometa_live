@@ -1546,8 +1546,9 @@ export interface components {
         /**
          * QcTableRowView
          * @description One sample's row. ``position`` is its place in the sample list
-         *     (Dash's order); ``status_rank`` orders a sort by status, Issue first.
-         *     A count that was not measured is null.
+         *     (Dash's order); ``status_rank`` orders a sort by status, Issue first,
+         *     and is null for No Data (no rate to rank). A count that was not
+         *     measured is null.
          */
         QcTableRowView: {
             /** Display Name */
@@ -1573,7 +1574,7 @@ export interface components {
             /** Status Label */
             status_label: string;
             /** Status Rank */
-            status_rank: number;
+            status_rank: number | null;
         };
         /**
          * QcTableView

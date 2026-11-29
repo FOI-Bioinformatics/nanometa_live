@@ -22,8 +22,8 @@ type Banded = Row['rate_cumul']
 /**
  * What a column sorts by: always a number the API sent. `position` is the
  * server's order (the Sample column), `status_rank` orders the statuses
- * (Issue first; No Data, which has no rate, counts as not measured); null is
- * a value not measured and sorts last either way.
+ * (Issue first; the API sends no rank for No Data); null is a value not
+ * measured and sorts last either way.
  */
 type SortKey = 'position' | 'reads_cumul' | 'rate_cumul' | 'reads_latest' | 'rate_latest' | 'mean_q' | 'status_rank'
 type Sort = { key: SortKey; direction: 'ascending' | 'descending' } | null
@@ -35,8 +35,7 @@ const NUMBER: Record<SortKey, (r: Row) => number | null> = {
   reads_latest: (r) => r.reads_latest,
   rate_latest: (r) => r.rate_latest.value,
   mean_q: (r) => r.mean_q.value,
-  // No Data has no classification rate to rank: it sorts last, as a value not measured.
-  status_rank: (r) => (r.status === 'no_data' ? null : r.status_rank),
+  status_rank: (r) => r.status_rank,
 }
 
 /** Rows in the order sent, or by one column's number; a value not measured sorts last either way. */

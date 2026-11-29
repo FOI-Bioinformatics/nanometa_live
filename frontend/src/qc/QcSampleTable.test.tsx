@@ -103,6 +103,18 @@ describe('QcSampleTable', () => {
     expect(firstColumn()).toEqual(['barcode01', 'barcode02', 'barcode03', 'barcode04'])
   })
 
+  it('sorts statuses by the number sent, never by the status code', async () => {
+    // A rank sent as a number is sorted as one, whatever the code beside it;
+    // only a rank sent as null (No Data) sorts last.
+    const ranked = { ...every.table.rows[3], status_rank: 3 }
+    const rows = [every.table.rows[0], every.table.rows[2], ranked]
+    await renderWithData(<QcSampleTable rows={rows} />)
+    const status = screen.getByRole('button', { name: /^Status/ })
+    await userEvent.click(status)
+    await userEvent.click(status)
+    expect(firstColumn()).toEqual(['barcode04', 'barcode01', 'barcode03'])
+  })
+
   it('No Data sorts last in either direction, as a value not measured', async () => {
     const rows = [...every.table.rows].reverse()   // barcode04 (No Data) sent first
     await renderWithData(<QcSampleTable rows={rows} />)

@@ -2562,7 +2562,7 @@
         "type": "object"
       },
       "QcTableRowView": {
-        "description": "One sample's row. ``position`` is its place in the sample list\n(Dash's order); ``status_rank`` orders a sort by status, Issue first.\nA count that was not measured is null.",
+        "description": "One sample's row. ``position`` is its place in the sample list\n(Dash's order); ``status_rank`` orders a sort by status, Issue first,\nand is null for No Data (no rate to rank). A count that was not\nmeasured is null.",
         "properties": {
           "display_name": {
             "title": "Display Name",
@@ -2626,8 +2626,15 @@
             "type": "string"
           },
           "status_rank": {
-            "title": "Status Rank",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Rank"
           }
         },
         "required": [

@@ -75,9 +75,10 @@ STATUS_LABELS = {STATUS_COMPLETE: "Complete", STATUS_REVIEW: "Review",
 #: The symbol Dash's status cell puts before the word.
 STATUS_GLYPHS = {STATUS_COMPLETE: "✓", STATUS_REVIEW: "⚠",
                  STATUS_ISSUE: "✗", STATUS_NO_DATA: "○"}
-#: The order of a sort by status: Issue first, No Data last.
-STATUS_RANKS = {STATUS_ISSUE: 0, STATUS_REVIEW: 1, STATUS_COMPLETE: 2,
-                STATUS_NO_DATA: 3}
+#: The order of a sort by status: Issue first. No Data has no rank (None):
+#: without reads there is no classification rate to rank, and a sort places
+#: it last in either direction, as any value not measured.
+STATUS_RANKS = {STATUS_ISSUE: 0, STATUS_REVIEW: 1, STATUS_COMPLETE: 2}
 
 #: (poor below, fair below) of each band; a value at or above "fair
 #: below" is good. The status reads Complete where the rate cells read good.
@@ -108,7 +109,7 @@ class QcTableRow:
     mean_q: Banded
     status: str
     status_label: str
-    status_rank: int
+    status_rank: Optional[int]
     negative_control: bool
 
 
@@ -198,7 +199,7 @@ def _row(rec: Mapping[str, Any], position: int,
         rate_latest=_rate_cell(rate_latest),
         mean_q=_mean_q_cell(rec["mean_quality"]),
         status=status, status_label=STATUS_LABELS[status],
-        status_rank=STATUS_RANKS[status],
+        status_rank=STATUS_RANKS.get(status),
         negative_control=is_negative_control(sample, {}))
 
 

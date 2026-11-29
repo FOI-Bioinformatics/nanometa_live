@@ -591,7 +591,8 @@ def test_the_literals_are_the_view_models_words():
     assert set(get_args(models.QcLevel)) == set(qc_cards.Q_LABELS)
     assert set(get_args(models.QcLevel)) == set(qc_table.LEVEL_LABELS)
     assert set(get_args(models.QcTableStatus)) == set(qc_table.STATUS_LABELS)
-    assert set(get_args(models.QcTableStatus)) == set(qc_table.STATUS_RANKS)
+    # Every status is ranked but No Data, which has no rate to rank (None).
+    assert set(get_args(models.QcTableStatus)) - {qc_table.STATUS_NO_DATA} == set(qc_table.STATUS_RANKS)
     assert set(get_args(models.QcGuidanceTone)) == {
         qc.TONE_NONE, qc.TONE_GOOD, qc.TONE_REVIEW, qc.TONE_ACTION}
     assert set(get_args(models.QcCardSource)) == {qc_cards.SOURCE_FASTP,
