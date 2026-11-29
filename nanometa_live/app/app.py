@@ -17,6 +17,7 @@ import diskcache
 import multiprocess
 
 from nanometa_live.app.utils.background_manager import ReapingDiskcacheManager
+from nanometa_live.app.utils.report_route import register_report_route
 
 # Use 'spawn' instead of 'fork' to avoid BrokenPipeError on macOS/Python 3.13
 # when DiskcacheManager forks a process with a closed stderr pipe.
@@ -337,20 +338,10 @@ def create_app(
         return response
 
     # Serve pipeline report artifacts (MultiQC, Nextflow execution report /
-    # timeline / trace) from the operator's current results directory so the
-    # Reports tab can link to them. Only the fixed report keys in
-    # reports_loader.REPORT_SPECS resolve, and the resolved file must stay inside
-    # the current results dir (traversal guard in resolve_report_path); the
-    # directory is held server-side (refreshed by the Reports-tab callback), not
-    # taken from the URL.
-    @app.server.route("/reports/<key>")
-    def serve_pipeline_report(key):
-        from flask import abort, send_file
-        from nanometa_live.core.utils.reports_loader import resolve_report_path
-        path = resolve_report_path(key)
-        if path is None:
-            abort(404)
-        return send_file(str(path))
+    # timeline / trace, the Run Report) at /reports/<key>. The folder is
+    # decided per request (the active session's, or the tab's own signed
+    # folder on the Werkzeug server); see app/utils/report_route.py.
+    register_report_route(app.server)
 
     # Create app layout with tabs
     app.layout = html.Div([

@@ -13,7 +13,8 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from nanometa_live.web import BUILD_COMMAND, dist_dir, frontend_built
 
-CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+CSP = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+       "frame-src 'self'")
 
 _IMMUTABLE = "public, max-age=31536000, immutable"
 _HEADERS = {"Content-Security-Policy": CSP}

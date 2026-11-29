@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from nanometa_live.core.utils.reports_loader import (
-    detect_reports, resolve_report_path, set_reports_dir,
+    detect_reports, resolve_report_path,
 )
 from nanometa_live.app.tabs.reports_helpers import (
     build_pipeline_reports_card, build_multiqc_embed,
@@ -49,19 +49,18 @@ class TestDetect:
 class TestResolve:
     def test_present_key_resolves(self, tmp_path):
         d = _results_with(tmp_path, multiqc=True)
-        set_reports_dir(d)
-        p = resolve_report_path("multiqc")
+        p = resolve_report_path(d, "multiqc")
         assert p is not None and p.name == "multiqc_report.html"
 
     def test_absent_key_is_none(self, tmp_path):
-        set_reports_dir(_results_with(tmp_path, multiqc=True))
-        assert resolve_report_path("exec_timeline") is None
+        d = _results_with(tmp_path, multiqc=True)
+        assert resolve_report_path(d, "exec_timeline") is None
 
     def test_unknown_key_is_none(self, tmp_path):
-        set_reports_dir(_results_with(tmp_path, multiqc=True))
+        d = _results_with(tmp_path, multiqc=True)
         # An arbitrary/traversal-looking key is not in REPORT_SPECS -> rejected.
-        assert resolve_report_path("../../etc/passwd") is None
-        assert resolve_report_path("anything") is None
+        assert resolve_report_path(d, "../../etc/passwd") is None
+        assert resolve_report_path(d, "anything") is None
 
     def test_symlink_escaping_results_dir_is_rejected(self, tmp_path):
         # A symlink inside the results dir pointing outside must not be served.
@@ -73,12 +72,11 @@ class TestResolve:
             os.symlink(outside, link)
         except (OSError, NotImplementedError):
             pytest.skip("symlinks not supported here")
-        set_reports_dir(str(tmp_path))
-        assert resolve_report_path("multiqc") is None  # traversal guard
+        assert resolve_report_path(str(tmp_path), "multiqc") is None  # traversal guard
 
-    def test_no_dir_set_is_none(self):
-        set_reports_dir(None)
-        assert resolve_report_path("multiqc") is None
+    def test_no_dir_is_none(self):
+        assert resolve_report_path(None, "multiqc") is None
+        assert resolve_report_path("", "multiqc") is None
 
 
 class TestHelpers:

@@ -236,20 +236,38 @@ class TestReportsRouteFollowsRun:
     """C8: the /reports serve route must track the viewed outdir every
     poll, not only when the Reports tab is visited."""
 
-    def test_fingerprint_callback_updates_reports_dir(self, tmp_path):
+    def test_route_follows_the_switched_folder_without_the_reports_tab(
+            self, tmp_path, monkeypatch):
+        """The route reads the folder per request from the session, which
+        the results-dir callback updates on a switch; the Reports tab need
+        not have rendered."""
         from unittest.mock import MagicMock
 
+        from flask import Flask
+
         from dash_test_utils import get_callback_fn, make_callback_app
+        from nanometa_live.api import session as session_mod
+        from nanometa_live.api.session import ActiveSession
         from nanometa_live.app.callbacks.status import register_status
-        from nanometa_live.core.utils import reports_loader
+        from nanometa_live.app.utils.report_route import register_report_route
+
+        for name in ("a", "b"):
+            (tmp_path / name / "multiqc").mkdir(parents=True)
+            (tmp_path / name / "multiqc" / "multiqc_report.html").write_text(
+                f"<html>run-{name}</html>")
+        backend = MagicMock()
+        backend.get_status.return_value = {}
+        session = ActiveSession(backend, {"main_dir": str(tmp_path / "a")})
+        monkeypatch.setattr(session_mod, "_active_session", session)
+        server = Flask("t")
+        register_report_route(server)
+        client = server.test_client()
+        assert "run-a" in client.get("/reports/multiqc").get_data(as_text=True)
 
         app = make_callback_app(lambda a: register_status(a, MagicMock()))
-        fn = get_callback_fn(
-            app, "results-fingerprint.data", input_contains="results-dir-path"
-        )
-        reports_loader.set_reports_dir(None)
-        fn(1, str(tmp_path), None, None)
-        assert reports_loader._get_reports_dir() == str(tmp_path)
+        derive = get_callback_fn(app, "results-dir-path.data")
+        derive({"main_dir": str(tmp_path / "b")}, str(tmp_path / "a"))
+        assert "run-b" in client.get("/reports/multiqc").get_data(as_text=True)
 
 
 class TestThroughputBufferScopedToRun:

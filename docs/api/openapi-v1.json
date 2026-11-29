@@ -333,6 +333,205 @@
         "title": "AlertsResponse",
         "type": "object"
       },
+      "AssemblyBlockView": {
+        "properties": {
+          "contigs": {
+            "items": {
+              "$ref": "#/components/schemas/ContigRowView"
+            },
+            "title": "Contigs",
+            "type": "array"
+          },
+          "contigs_note": {
+            "title": "Contigs Note",
+            "type": "string"
+          },
+          "depth_note": {
+            "title": "Depth Note",
+            "type": "string"
+          },
+          "kpis": {
+            "items": {
+              "$ref": "#/components/schemas/KpiView"
+            },
+            "title": "Kpis",
+            "type": "array"
+          },
+          "low_depth_override": {
+            "title": "Low Depth Override",
+            "type": "boolean"
+          },
+          "median_depth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Depth"
+          },
+          "override_note": {
+            "title": "Override Note",
+            "type": "string"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "taxid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taxid"
+          }
+        },
+        "required": [
+          "target",
+          "sample",
+          "taxid",
+          "kpis",
+          "median_depth",
+          "depth_note",
+          "low_depth_override",
+          "override_note",
+          "contigs",
+          "contigs_note"
+        ],
+        "title": "AssemblyBlockView",
+        "type": "object"
+      },
+      "AssemblyViewModel": {
+        "description": "The assembly card (see ``viewmodels.assembly.AssemblyView``).",
+        "properties": {
+          "assemblies": {
+            "items": {
+              "$ref": "#/components/schemas/AssemblyBlockView"
+            },
+            "title": "Assemblies",
+            "type": "array"
+          },
+          "declined": {
+            "items": {
+              "$ref": "#/components/schemas/DeclinedTargetView"
+            },
+            "title": "Declined",
+            "type": "array"
+          },
+          "declined_message": {
+            "title": "Declined Message",
+            "type": "string"
+          },
+          "declined_title": {
+            "title": "Declined Title",
+            "type": "string"
+          },
+          "failed_message": {
+            "title": "Failed Message",
+            "type": "string"
+          },
+          "failed_tasks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Failed Tasks",
+            "type": "array"
+          },
+          "failed_title": {
+            "title": "Failed Title",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "unrecognised": {
+            "items": {
+              "$ref": "#/components/schemas/UnrecognisedRecordView"
+            },
+            "title": "Unrecognised",
+            "type": "array"
+          },
+          "unrecognised_title": {
+            "title": "Unrecognised Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "title",
+          "message",
+          "assemblies",
+          "declined",
+          "declined_title",
+          "declined_message",
+          "failed_tasks",
+          "failed_title",
+          "failed_message",
+          "unrecognised",
+          "unrecognised_title"
+        ],
+        "title": "AssemblyViewModel",
+        "type": "object"
+      },
+      "ContigRowView": {
+        "properties": {
+          "circular": {
+            "title": "Circular",
+            "type": "boolean"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth"
+          },
+          "depth_text": {
+            "title": "Depth Text",
+            "type": "string"
+          },
+          "length": {
+            "title": "Length",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "length",
+          "depth",
+          "depth_text",
+          "circular"
+        ],
+        "title": "ContigRowView",
+        "type": "object"
+      },
       "DashboardResponse": {
         "properties": {
           "epoch": {
@@ -443,6 +642,99 @@
         "title": "DashboardViewModel",
         "type": "object"
       },
+      "DeclinedTargetView": {
+        "properties": {
+          "depth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth"
+          },
+          "depth_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth Percent"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reason_label": {
+            "title": "Reason Label",
+            "type": "string"
+          },
+          "required_depth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Depth"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          },
+          "shortfall_bases": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortfall Bases"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "taxid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taxid"
+          }
+        },
+        "required": [
+          "target",
+          "sample",
+          "taxid",
+          "reason",
+          "reason_label",
+          "detail",
+          "depth",
+          "required_depth",
+          "depth_percent",
+          "shortfall_bases"
+        ],
+        "title": "DeclinedTargetView",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -509,6 +801,47 @@
           "api"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "KpiView": {
+        "description": "One tile: ``value`` the number (null: not stated), ``text`` what the\ntile shows; ``estimated`` marks a figure estimated from file size.",
+        "properties": {
+          "estimated": {
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "value",
+          "text",
+          "estimated"
+        ],
+        "title": "KpiView",
         "type": "object"
       },
       "NoticeGroupView": {
@@ -1390,6 +1723,165 @@
         "title": "PathogenReportView",
         "type": "object"
       },
+      "PerfAlertView": {
+        "properties": {
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "level_label": {
+            "title": "Level Label",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "level_label",
+          "message"
+        ],
+        "title": "PerfAlertView",
+        "type": "object"
+      },
+      "PerformanceViewModel": {
+        "description": "The Live Performance card of a real-time run (see\n``viewmodels.reports.PerformanceView``).",
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/PerfAlertView"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "alerts_hidden": {
+            "title": "Alerts Hidden",
+            "type": "integer"
+          },
+          "alerts_hidden_note": {
+            "title": "Alerts Hidden Note",
+            "type": "string"
+          },
+          "alerts_unreadable": {
+            "title": "Alerts Unreadable",
+            "type": "integer"
+          },
+          "batch_axis_label": {
+            "title": "Batch Axis Label",
+            "type": "string"
+          },
+          "batch_reads": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Batch Reads",
+            "type": "array"
+          },
+          "batch_reads_dropped": {
+            "title": "Batch Reads Dropped",
+            "type": "integer"
+          },
+          "batch_reads_note": {
+            "title": "Batch Reads Note",
+            "type": "string"
+          },
+          "batch_reads_window": {
+            "title": "Batch Reads Window",
+            "type": "string"
+          },
+          "estimate_note": {
+            "title": "Estimate Note",
+            "type": "string"
+          },
+          "first_batch": {
+            "title": "First Batch",
+            "type": "integer"
+          },
+          "kpis": {
+            "items": {
+              "$ref": "#/components/schemas/KpiView"
+            },
+            "title": "Kpis",
+            "type": "array"
+          },
+          "reads_axis_label": {
+            "title": "Reads Axis Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kpis",
+          "estimate_note",
+          "batch_reads",
+          "batch_reads_dropped",
+          "first_batch",
+          "batch_reads_window",
+          "batch_reads_note",
+          "batch_axis_label",
+          "reads_axis_label",
+          "alerts",
+          "alerts_hidden",
+          "alerts_unreadable",
+          "alerts_hidden_note"
+        ],
+        "title": "PerformanceViewModel",
+        "type": "object"
+      },
+      "PipelineReportView": {
+        "description": "One report of the fixed table. ``url`` serves it, null when it was\nnot produced.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "label_not_produced": {
+            "title": "Label Not Produced",
+            "type": "string"
+          },
+          "produced": {
+            "title": "Produced",
+            "type": "boolean"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "description",
+          "produced",
+          "label_not_produced",
+          "url"
+        ],
+        "title": "PipelineReportView",
+        "type": "object"
+      },
       "QualityCardView": {
         "description": "The Sample Quality card: the results folder's mean read quality.\n``mean_q`` is a number (null: not measured) and ``mean_q_text`` its\ntext (\"Q17.3\", empty without a value); ``label`` the word shown.",
         "properties": {
@@ -1692,6 +2184,107 @@
           "detail"
         ],
         "title": "ReportValidationView",
+        "type": "object"
+      },
+      "ReportsResponse": {
+        "description": "The Reports page of the hub snapshot's results folder, the folder\nthe file route serves from. ``error`` is set, and ``view`` null, when\nthe page could not be built.",
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportsViewModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "view",
+          "error"
+        ],
+        "title": "ReportsResponse",
+        "type": "object"
+      },
+      "ReportsViewModel": {
+        "properties": {
+          "assembly": {
+            "$ref": "#/components/schemas/AssemblyViewModel"
+          },
+          "multiqc_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multiqc Key"
+          },
+          "performance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PerformanceViewModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pipeline_reports": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineReportView"
+            },
+            "title": "Pipeline Reports",
+            "type": "array"
+          },
+          "pipeline_reports_note": {
+            "title": "Pipeline Reports Note",
+            "type": "string"
+          },
+          "taxpasta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxpastaViewModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "performance",
+          "taxpasta",
+          "assembly",
+          "pipeline_reports",
+          "pipeline_reports_note",
+          "multiqc_key"
+        ],
+        "title": "ReportsViewModel",
         "type": "object"
       },
       "RunStateView": {
@@ -2067,6 +2660,66 @@
         "title": "SamplesResponse",
         "type": "object"
       },
+      "TaxpastaRowView": {
+        "properties": {
+          "counts": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "taxid": {
+            "title": "Taxid",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "taxid",
+          "name",
+          "total",
+          "counts"
+        ],
+        "title": "TaxpastaRowView",
+        "type": "object"
+      },
+      "TaxpastaViewModel": {
+        "properties": {
+          "samples": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Samples",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "taxa": {
+            "items": {
+              "$ref": "#/components/schemas/TaxpastaRowView"
+            },
+            "title": "Taxa",
+            "type": "array"
+          }
+        },
+        "required": [
+          "samples",
+          "taxa",
+          "summary"
+        ],
+        "title": "TaxpastaViewModel",
+        "type": "object"
+      },
       "ThroughputViewModel": {
         "description": "The header throughput tile. Rates are per minute over the buffer's\nwindow, whatever the hub's tick spacing; each is sent as a number and\nas its text.",
         "properties": {
@@ -2147,6 +2800,41 @@
           "last_data_text"
         ],
         "title": "ThroughputViewModel",
+        "type": "object"
+      },
+      "UnrecognisedRecordView": {
+        "properties": {
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "taxid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taxid"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "sample",
+          "taxid",
+          "text"
+        ],
+        "title": "UnrecognisedRecordView",
         "type": "object"
       },
       "ValidationBadgeView": {
@@ -2924,6 +3612,65 @@
           }
         },
         "summary": "Organism Report"
+      }
+    },
+    "/api/v1/reports": {
+      "get": {
+        "description": "The Reports page of the current results folder.\n\nNo results folder is a state of the view (no report produced); a\nfailure to build it is ``error``, not an HTTP error.",
+        "operationId": "reports_api_v1_reports_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Reports"
+      }
+    },
+    "/api/v1/reports/files/{key}": {
+      "get": {
+        "description": "One pipeline report of the current results folder, by its key.\n\nThe page runs sandboxed in a unique origin and makes no external\nrequest; a trace beyond 5 MiB is cut with a stated last line.",
+        "operationId": "report_file_api_v1_reports_files__key__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {},
+              "text/plain": {}
+            },
+            "description": "The report file, streamed"
+          },
+          "404": {
+            "description": "No such report in the current results folder"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report File"
       }
     },
     "/api/v1/run/notices": {

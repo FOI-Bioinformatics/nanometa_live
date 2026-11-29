@@ -14,7 +14,7 @@ from dash import Input, Output, State, html, ctx
 from dash.exceptions import PreventUpdate
 
 from nanometa_live.app.utils.debounce import interval_tick_is_redundant, mark_rendered
-from nanometa_live.core.utils.reports_loader import set_reports_dir, detect_reports
+from nanometa_live.core.utils.reports_loader import detect_reports
 from nanometa_live.core.utils.realtime_stats_loader import load_realtime_stats
 from nanometa_live.core.utils.assembly_loader import (
     load_assembly_decisions,
@@ -29,6 +29,7 @@ from nanometa_live.app.tabs.reports_helpers import (
     build_taxpasta_panel,
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
+from nanometa_live.app.utils.report_route import report_link
 from nanometa_live.viewmodels.assembly import assembly_failed_tasks
 from nanometa_live.viewmodels.reports import name_by_taxid
 
@@ -56,10 +57,10 @@ def register_reports_callbacks(app, backend_manager=None):
         results_dir = ""
         if config:
             results_dir = resolve_outdir_for_fingerprint(config)
-        # Tell the Flask serve route which directory the links point into.
-        set_reports_dir(results_dir or None)
-
-        reports = detect_reports(results_dir)
+        # The links name this tab's folder (report_route.report_link); the
+        # render records nothing a request or another tab reads.
+        reports = [{**r, "url": report_link(r["key"], results_dir)}
+                   for r in detect_reports(results_dir)]
         realtime = load_realtime_stats(results_dir)
         assemblies = load_assembly_stats(results_dir)
         # Off, failed and produced must not render alike (assembly audit, A4).

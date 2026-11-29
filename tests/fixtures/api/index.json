@@ -72,6 +72,12 @@
     "unconfigured",
     "warnings_only"
   ],
+  "reports": [
+    "batch_run",
+    "no_results",
+    "realtime_run",
+    "response_failed"
+  ],
   "rules": [
     "age_label",
     "organism_filter"

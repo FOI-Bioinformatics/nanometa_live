@@ -230,6 +230,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reports
+         * @description The Reports page of the current results folder.
+         *
+         *     No results folder is a state of the view (no report produced); a
+         *     failure to build it is ``error``, not an HTTP error.
+         */
+        get: operations["reports_api_v1_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/files/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Report File
+         * @description One pipeline report of the current results folder, by its key.
+         *
+         *     The page runs sandboxed in a unique origin and makes no external
+         *     request; a trace beyond 5 MiB is cut with a stated last line.
+         */
+        get: operations["report_file_api_v1_reports_files__key__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/run/notices": {
         parameters: {
             query?: never;
@@ -558,6 +604,72 @@ export interface components {
             /** Results Dir */
             results_dir: string;
         };
+        /** AssemblyBlockView */
+        AssemblyBlockView: {
+            /** Contigs */
+            contigs: components["schemas"]["ContigRowView"][];
+            /** Contigs Note */
+            contigs_note: string;
+            /** Depth Note */
+            depth_note: string;
+            /** Kpis */
+            kpis: components["schemas"]["KpiView"][];
+            /** Low Depth Override */
+            low_depth_override: boolean;
+            /** Median Depth */
+            median_depth: number | null;
+            /** Override Note */
+            override_note: string;
+            /** Sample */
+            sample: string;
+            /** Target */
+            target: string;
+            /** Taxid */
+            taxid: number | null;
+        };
+        /**
+         * AssemblyViewModel
+         * @description The assembly card (see ``viewmodels.assembly.AssemblyView``).
+         */
+        AssemblyViewModel: {
+            /** Assemblies */
+            assemblies: components["schemas"]["AssemblyBlockView"][];
+            /** Declined */
+            declined: components["schemas"]["DeclinedTargetView"][];
+            /** Declined Message */
+            declined_message: string;
+            /** Declined Title */
+            declined_title: string;
+            /** Failed Message */
+            failed_message: string;
+            /** Failed Tasks */
+            failed_tasks: string[];
+            /** Failed Title */
+            failed_title: string;
+            /** Message */
+            message: string;
+            /** State */
+            state: string;
+            /** Title */
+            title: string;
+            /** Unrecognised */
+            unrecognised: components["schemas"]["UnrecognisedRecordView"][];
+            /** Unrecognised Title */
+            unrecognised_title: string;
+        };
+        /** ContigRowView */
+        ContigRowView: {
+            /** Circular */
+            circular: boolean;
+            /** Depth */
+            depth: number | null;
+            /** Depth Text */
+            depth_text: string;
+            /** Length */
+            length: number;
+            /** Name */
+            name: string;
+        };
         /** DashboardResponse */
         DashboardResponse: {
             /** Epoch */
@@ -596,6 +708,29 @@ export interface components {
             /** Waiting */
             waiting: string | null;
         };
+        /** DeclinedTargetView */
+        DeclinedTargetView: {
+            /** Depth */
+            depth: number | null;
+            /** Depth Percent */
+            depth_percent: number | null;
+            /** Detail */
+            detail: string;
+            /** Reason */
+            reason: string;
+            /** Reason Label */
+            reason_label: string;
+            /** Required Depth */
+            required_depth: number | null;
+            /** Sample */
+            sample: string;
+            /** Shortfall Bases */
+            shortfall_bases: number | null;
+            /** Target */
+            target: string;
+            /** Taxid */
+            taxid: number | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -627,6 +762,23 @@ export interface components {
             status: "ok";
             /** Version */
             version: string;
+        };
+        /**
+         * KpiView
+         * @description One tile: ``value`` the number (null: not stated), ``text`` what the
+         *     tile shows; ``estimated`` marks a figure estimated from file size.
+         */
+        KpiView: {
+            /** Estimated */
+            estimated: boolean;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Text */
+            text: string;
+            /** Value */
+            value: number | null;
         };
         /**
          * NoticeGroupView
@@ -943,6 +1095,67 @@ export interface components {
             /** Validation */
             validation: components["schemas"]["ReportValidationView"][];
         };
+        /** PerfAlertView */
+        PerfAlertView: {
+            /** Level */
+            level: string;
+            /** Level Label */
+            level_label: string;
+            /** Message */
+            message: string;
+        };
+        /**
+         * PerformanceViewModel
+         * @description The Live Performance card of a real-time run (see
+         *     ``viewmodels.reports.PerformanceView``).
+         */
+        PerformanceViewModel: {
+            /** Alerts */
+            alerts: components["schemas"]["PerfAlertView"][];
+            /** Alerts Hidden */
+            alerts_hidden: number;
+            /** Alerts Hidden Note */
+            alerts_hidden_note: string;
+            /** Alerts Unreadable */
+            alerts_unreadable: number;
+            /** Batch Axis Label */
+            batch_axis_label: string;
+            /** Batch Reads */
+            batch_reads: (number | null)[];
+            /** Batch Reads Dropped */
+            batch_reads_dropped: number;
+            /** Batch Reads Note */
+            batch_reads_note: string;
+            /** Batch Reads Window */
+            batch_reads_window: string;
+            /** Estimate Note */
+            estimate_note: string;
+            /** First Batch */
+            first_batch: number;
+            /** Kpis */
+            kpis: components["schemas"]["KpiView"][];
+            /** Reads Axis Label */
+            reads_axis_label: string;
+        };
+        /**
+         * PipelineReportView
+         * @description One report of the fixed table. ``url`` serves it, null when it was
+         *     not produced.
+         */
+        PipelineReportView: {
+            /** Description */
+            description: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Label Not Produced */
+            label_not_produced: string;
+            /** Produced */
+            produced: boolean;
+            /** Url */
+            url: string | null;
+        };
         /**
          * QualityCardView
          * @description The Sample Quality card: the results folder's mean read quality.
@@ -1076,6 +1289,33 @@ export interface components {
             detail: string;
             /** Label */
             label: string;
+        };
+        /**
+         * ReportsResponse
+         * @description The Reports page of the hub snapshot's results folder, the folder
+         *     the file route serves from. ``error`` is set, and ``view`` null, when
+         *     the page could not be built.
+         */
+        ReportsResponse: {
+            /** Epoch */
+            epoch: number;
+            /** Error */
+            error: string | null;
+            /** Results Dir */
+            results_dir: string;
+            view: components["schemas"]["ReportsViewModel"] | null;
+        };
+        /** ReportsViewModel */
+        ReportsViewModel: {
+            assembly: components["schemas"]["AssemblyViewModel"];
+            /** Multiqc Key */
+            multiqc_key: string | null;
+            performance: components["schemas"]["PerformanceViewModel"] | null;
+            /** Pipeline Reports */
+            pipeline_reports: components["schemas"]["PipelineReportView"][];
+            /** Pipeline Reports Note */
+            pipeline_reports_note: string;
+            taxpasta: components["schemas"]["TaxpastaViewModel"] | null;
         };
         /** RunStateView */
         RunStateView: {
@@ -1235,6 +1475,26 @@ export interface components {
             /** Server Time */
             server_time: number;
         };
+        /** TaxpastaRowView */
+        TaxpastaRowView: {
+            /** Counts */
+            counts: number[];
+            /** Name */
+            name: string;
+            /** Taxid */
+            taxid: number;
+            /** Total */
+            total: number;
+        };
+        /** TaxpastaViewModel */
+        TaxpastaViewModel: {
+            /** Samples */
+            samples: string[];
+            /** Summary */
+            summary: string;
+            /** Taxa */
+            taxa: components["schemas"]["TaxpastaRowView"][];
+        };
         /**
          * ThroughputViewModel
          * @description The header throughput tile. Rates are per minute over the buffer's
@@ -1259,6 +1519,17 @@ export interface components {
              * @enum {string}
              */
             state: "idle" | "normal" | "stalled";
+            /** Text */
+            text: string;
+        };
+        /** UnrecognisedRecordView */
+        UnrecognisedRecordView: {
+            /** Sample */
+            sample: string;
+            /** Target */
+            target: string;
+            /** Taxid */
+            taxid: number | null;
             /** Text */
             text: string;
         };
@@ -1675,6 +1946,65 @@ export interface operations {
                 };
             };
             /** @description No such sample in the current results, or the opening control shows nothing with this number */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reports_api_v1_reports_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportsResponse"];
+                };
+            };
+        };
+    };
+    report_file_api_v1_reports_files__key__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report file, streamed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": unknown;
+                    "text/plain": unknown;
+                };
+            };
+            /** @description No such report in the current results folder */
             404: {
                 headers: {
                     [name: string]: unknown;

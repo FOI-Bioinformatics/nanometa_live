@@ -24,6 +24,11 @@ from nanometa_live.api.models.organisms import (
 from nanometa_live.api.models.readiness import (
     ReadinessBadgeView, ReadinessCheckView, ReadinessResponse,
     ReadinessSummary, SeverityName)
+from nanometa_live.api.models.reports import (
+    REPORT_FILES_PREFIX, AssemblyBlockView, AssemblyViewModel, ContigRowView,
+    DeclinedTargetView, KpiView, PerfAlertView, PerformanceViewModel,
+    PipelineReportView, ReportsResponse, ReportsViewModel, TaxpastaRowView,
+    TaxpastaViewModel, UnrecognisedRecordView)
 from nanometa_live.api.models.run import (
     Health, HeaderStatusView, RunStatus, RunStatusResponse, SamplesResponse,
     SampleView, ThroughputViewModel)
@@ -47,4 +52,9 @@ __all__ = [
     "SamplesResponse", "SampleView", "SeverityName", "ThroughputViewModel",
     "ValidationBadgeView", "VerdictResponse", "VerdictView",
     "WatchedBannerView", "WatchedRowView",
+    "REPORT_FILES_PREFIX", "AssemblyBlockView", "AssemblyViewModel",
+    "ContigRowView", "DeclinedTargetView", "KpiView", "PerfAlertView",
+    "PerformanceViewModel", "PipelineReportView", "ReportsResponse",
+    "ReportsViewModel", "TaxpastaRowView", "TaxpastaViewModel",
+    "UnrecognisedRecordView",
 ]

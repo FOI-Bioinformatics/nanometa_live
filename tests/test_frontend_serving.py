@@ -63,9 +63,12 @@ def test_head_is_answered_here_not_by_the_mount(client, path):
     assert r.headers["content-security-policy"] == _csp()
 
 
-def test_the_policy_is_the_one_the_plan_names():
+def test_v2_csp_allows_same_origin_frames_only(client):
+    """The plan 2 policy plus exactly ``frame-src 'self'``, for the embedded
+    MultiQC report (served from this origin under the report sandbox)."""
     assert _csp() == ("default-src 'self'; style-src 'self' 'unsafe-inline'; "
-                      "img-src 'self' data:")
+                      "img-src 'self' data:; frame-src 'self'")
+    assert client.get("/v2").headers["content-security-policy"] == _csp()
 
 
 def test_a_built_file_is_served_as_itself(client):

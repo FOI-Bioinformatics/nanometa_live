@@ -27,7 +27,7 @@ import pytest
 from dash.development.base_component import Component
 
 from nanometa_live.app.tabs import reports_helpers, reports_tab
-from nanometa_live.core.utils.reports_loader import REPORT_SPECS, set_reports_dir
+from nanometa_live.core.utils.reports_loader import REPORT_SPECS
 from nanometa_live.viewmodels import assembly as av
 from nanometa_live.viewmodels import reports as rv
 from tests.dash_test_utils import get_callback_fn, make_callback_app
@@ -122,7 +122,6 @@ def loaders():
     clear_all_loader_caches()
     yield
     clear_all_loader_caches()
-    set_reports_dir(None)
 
 
 # --------------------------------------------------------------------------- #
@@ -251,7 +250,9 @@ def _assert_non_text_pairs(view, perf, assembly, multiqc):
     assert [p.value for p in _of_class(assembly, "Progress")] == [
         d.depth_percent for d in shown if d.depth_percent is not None]
     frames = _of_class(multiqc, "Iframe") if multiqc != "" else []
-    assert [f.src for f in frames] == (
+    # Without an active session the link carries the tab's signed folder
+    # after "?" (app/utils/report_route.py); the route is the key's.
+    assert [f.src.split("?")[0] for f in frames] == (
         [f"/reports/{view.multiqc_key}"] if view.multiqc_key else [])
 
 

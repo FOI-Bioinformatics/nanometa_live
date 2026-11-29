@@ -50,7 +50,7 @@ READINESS_COMPUTED_AT = 1790000000.0
 SAMPLES_SERVER_TIME = 1790000000.0
 GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "organisms", "dashboard", "dashboard_samples", "notices",
-          "pathogen_report", "rules")
+          "pathogen_report", "reports", "rules")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -1443,6 +1443,86 @@ def pathogen_report_fixtures(root: Path) -> Dict[str, dict]:
     return {f"pathogen_report.{name}": body for name, body in out.items()}
 
 
+# The Reports page ------------------------------------------------------------
+
+def reports_body(view=None, error: Optional[str] = None) -> Dict[str, Any]:
+    from nanometa_live.api.models import ReportsResponse, ReportsViewModel
+    return ReportsResponse(
+        epoch=EPOCH, results_dir=RESULTS_DIR,
+        view=ReportsViewModel.from_view(view) if view is not None else None,
+        error=error).model_dump(mode="json")
+
+
+def _write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data))
+
+
+def _batch_reports_tree(results: Path) -> Path:
+    """The MultiQC report, the execution report and a trace; no live
+    statistics (a batch run)."""
+    (results / "multiqc").mkdir(parents=True)
+    (results / "multiqc" / "multiqc_report.html").write_text("<html></html>")
+    info = results / "pipeline_info"
+    info.mkdir()
+    (info / "execution_report_2026-11-29.html").write_text("<html></html>")
+    (info / "execution_trace_2026-11-29.txt").write_text("task_id\n")
+    return results
+
+
+def _realtime_reports_tree(results: Path) -> Path:
+    """A real-time run: live statistics with alerts, two taxpasta profiles,
+    one assembly produced and one target declined; no pipeline report yet."""
+    _write_json(results / "realtime_stats" / "cumulative_stats.json", {
+        "session_info": {"total_batches": 3},
+        "totals": {"total_estimated_reads": 596019},
+        "performance": {"reads_per_second": 168.25, "files_per_second": 0.4,
+                        "batches_per_minute": 2.5},
+        "trends": {"batch_read_counts": [120, 340, 290]}})
+    _write_json(results / "realtime_stats" / "alerts.json", {"alerts": [
+        {"level": "warning", "message": "Throughput dropped below 50 reads/s"},
+        {"level": "error", "message": "No new files for 10 minutes"}]})
+    tp = results / "taxpasta"
+    tp.mkdir(parents=True)
+    (tp / "barcode01.tsv").write_text("taxonomy_id\tcount\n263\t3554\n")
+    (tp / "barcode02.tsv").write_text("taxonomy_id\tcount\n263\t12\n")
+    _write_reports(results, {"barcode01": (
+        [(263, "Francisella tularensis", 3554)], 100)})
+    asm = results / "canonical" / "assembly"
+    _write_json(asm / "barcode01.assembly_stats.json", {
+        "sample_id": "barcode01",
+        "summary": {"total_contigs": 2, "total_length": 41000,
+                    "largest_contig": 38949, "n50": 38949,
+                    "circular_contigs": 1},
+        "contigs": [{"name": "contig_1", "length": 38949, "coverage": 41.0,
+                     "is_circular": True},
+                    {"name": "contig_2", "length": 2051, "coverage": 6.0,
+                     "is_circular": False}]})
+    _write_json(asm / "barcode02.taxid263.assembly_decision.json", {
+        "sample_id": "barcode02", "taxid": 263, "decision": "declined",
+        "reason": "insufficient_depth", "low_depth_override": False,
+        "reason_text": "Estimated depth 0.4x is below the 30x required.",
+        "estimated_depth": 0.4, "required_depth": 30.0})
+    return results
+
+
+def reports_fixtures(root: Path) -> Dict[str, dict]:
+    from nanometa_live.viewmodels.reports import gather_reports
+    batch = _batch_reports_tree(root / "reports_batch" / "results")
+    live = _realtime_reports_tree(root / "reports_live" / "results")
+    views = {
+        "batch_run": gather_reports(config={"enable_assembly": False},
+                                    main_dir=str(batch)),
+        "realtime_run": gather_reports(config={"enable_assembly": True},
+                                       main_dir=str(live)),
+        "no_results": gather_reports(config=CONFIG, main_dir=""),
+    }
+    out = {name: reports_body(view) for name, view in views.items()}
+    out["response_failed"] = reports_body(
+        error="the realtime statistics could not be read")
+    return {f"reports.{name}": body for name, body in out.items()}
+
+
 # --------------------------------------------------------------------------- #
 # Build
 # --------------------------------------------------------------------------- #
@@ -1485,6 +1565,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(sample_table_fixtures(root))
         fixtures.update(notice_fixtures(root))
         fixtures.update(pathogen_report_fixtures(root))
+        fixtures.update(reports_fixtures(root))
         fixtures.update(rule_fixtures())
     return fixtures
 
