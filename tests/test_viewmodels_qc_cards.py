@@ -11,9 +11,14 @@ by the case's measurements and extracts the visible texts and the level
 each colour stands for. When the Dash builders are re-signed (Task 10),
 these two helpers are replaced by the values they record here.
 
-One difference is deliberate and excluded from the oracle: C7, the N50
-word in amplicon mode, which Dash takes from the whole-genome bands while
-its colour uses the amplicon bands (``test_amplicon_bands_and_words_agree``).
+Two parts of C7 are deliberate differences and excluded from the oracle:
+the N50 word in amplicon mode, which Dash takes from the whole-genome bands
+while its colour uses the amplicon bands
+(``test_amplicon_bands_and_words_agree``), and the Base Quality card's
+accent, which Dash judges against fixed 30/45 bands in both modes while
+the card's own levels use each mode's Q20 and Q30 bands
+(``test_the_accent_follows_the_cards_own_bands``). C13, a card states one
+source, has no oracle case (``test_a_card_states_one_source``).
 """
 import dataclasses
 import itertools
@@ -411,6 +416,12 @@ def test_base_quality_view_matches_dash(qc_app, results_dir, case):
     expected = dash_base_card(qc_app, results_dir, case)
     actual = view_base_card(base_quality_view(case.inputs(),
                                               amplicon=case.amplicon))
+    if expected is not None:
+        # C7: Dash's accent takes the lower rate against fixed 30/45 bands
+        # in both modes, so it can disagree with the card's own Q20/Q30
+        # levels (which the oracle does compare); the view's accent is the
+        # worse of those levels (test_the_accent_follows_the_cards_own_bands).
+        del expected["accent"], actual["accent"]
     assert actual == expected
 
 
@@ -550,10 +561,40 @@ def test_read_set_note_needs_both_counts():
     assert read_statistics_view(fastp, amplicon=False).read_set is None
 
 
+def _rates_inputs(q20, q30):
+    rows = seqkit_rows((100, 150_000, 2500, q20, q30, 49.0),
+                       quality=q20 is not None or q30 is not None)
+    return Case("a", seqkit=rows).inputs()
+
+
+def test_the_accent_follows_the_cards_own_bands():
+    """C7: the accent is the worse of the Q20 and Q30 levels, each judged
+    against its own mode's band; not measured only when neither is. Dash
+    judged the lower rate against fixed 30/45 bands, so an amplicon card
+    with Q20 45 and Q30 20 had a Fair Q30 and a poor accent."""
+    view = base_quality_view(_rates_inputs(45.0, 20.0), amplicon=True)
+    assert (view.q20.level, view.q30.level) == (LEVEL_GOOD, LEVEL_FAIR)
+    assert view.accent == LEVEL_FAIR
+    order = [LEVEL_POOR, LEVEL_FAIR, LEVEL_GOOD]
+    values = {False: (40.0, 55.0, 70.0, 20.0, 30.0, 50.0),
+              True: (15.0, 30.0, 45.0, 5.0, 15.0, 30.0)}
+    for amplicon, (q20p, q20f, q20g, q30p, q30f, q30g) in values.items():
+        for q20 in (q20p, q20f, q20g):
+            for q30 in (q30p, q30f, q30g):
+                v = base_quality_view(_rates_inputs(q20, q30), amplicon=amplicon)
+                worse = min(v.q20.level, v.q30.level, key=order.index)
+                assert v.accent == worse, (amplicon, q20, q30)
+    assert {base_quality_view(_rates_inputs(q20, q30), amplicon=a).accent
+            for a in (False, True) for q20 in (40.0, 55.0, 70.0)
+            for q30 in (5.0, 15.0, 30.0)} == set(order)
+    none = base_quality_view(_rates_inputs(None, None), amplicon=True)
+    assert none.accent == LEVEL_NOT_MEASURED
+
+
 def test_a_card_states_one_source():
-    """When fastp kept nothing and SeqKit is read instead, the card does not
-    draw fastp's curve or compare SeqKit's mean with fastp's raw mean (Dash
-    keeps both from fastp, the one difference from the oracle besides C7)."""
+    """C13: when fastp kept nothing and SeqKit is read instead, the card does
+    not draw fastp's curve or compare SeqKit's mean with fastp's raw mean
+    (Dash keeps both from fastp)."""
     case = Case("m", fastp=(fastp_payload(reads=0, bases=0, before_reads=100,
                                           before_bases=500_000,
                                           curve=curve(50)),),

@@ -18,8 +18,11 @@ Three differences from Dash, each deliberate:
 
 - C7: the N50 word ("Good", "Fair", "Short") follows the same band as its
   level. Dash took the word from the whole-genome bands in amplicon mode
-  while its colour used the amplicon bands.
-- A card states one source. When fastp kept no bases (or no reads) and
+  while its colour used the amplicon bands. Likewise the Base Quality
+  card's accent is the worse of its Q20 and Q30 levels, each judged
+  against its own mode's band; Dash judged the lower rate against fixed
+  30/45 bands in both modes.
+- C13: a card states one source. When fastp kept no bases (or no reads) and
   SeqKit is read instead, Dash still drew fastp's quality curve and
   compared SeqKit's mean length with fastp's raw mean; here the curve and
   the comparison come only from fastp.
@@ -56,9 +59,6 @@ Q30_BANDS: Mapping[bool, Tuple[float, float]] = {
     False: (25.0, 45.0), True: (10.0, 25.0)}
 N50_BANDS: Mapping[bool, Tuple[float, float]] = {
     False: (1000.0, 2000.0), True: (100.0, 200.0)}
-#: The card's accent follows the lower of the two rates against these
-#: fixed bands, in both modes (as Dash's ``card_accent``).
-ACCENT_BANDS: Tuple[float, float] = (30.0, 45.0)
 #: GC content (%): normal from 40 to 60, unusual to 35 and 65.
 GC_NORMAL: Tuple[float, float] = (40.0, 60.0)
 GC_UNUSUAL: Tuple[float, float] = (35.0, 65.0)
@@ -102,7 +102,8 @@ class ReadSetNote:
 class BaseQualityView:
     """The Base Quality card.
 
-    ``accent`` is the level of the card's accent. ``curve`` holds the mean
+    ``accent`` is the level of the card's accent: the worse of the Q20 and
+    Q30 levels, ``not_measured`` only when neither was measured. ``curve`` holds the mean
     quality per position of the first fastp report that has one (at most
     150 positions), empty unless the source is fastp and the curve is long
     enough to draw; ``curve_note`` says why a SeqKit card has none.
@@ -227,11 +228,16 @@ def gc_band(value: Any) -> Banded:
                   label=GC_LABELS[level])
 
 
+#: Levels from worst to best, for the accent's "worse of the two".
+_LEVEL_ORDER = (LEVEL_POOR, LEVEL_FAIR, LEVEL_GOOD)
+
+
 def _accent(q20: Banded, q30: Banded) -> str:
-    known = [b.value for b in (q20, q30) if b.value is not None]
+    """The worse of the two measured levels (C7); not measured without one."""
+    known = [b.level for b in (q20, q30) if b.level != LEVEL_NOT_MEASURED]
     if not known:
         return LEVEL_NOT_MEASURED
-    return _level(min(known), ACCENT_BANDS)
+    return min(known, key=_LEVEL_ORDER.index)
 
 
 def _first_curve(payloads: Sequence[Mapping[str, Any]]) -> Tuple[float, ...]:
