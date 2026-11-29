@@ -29,7 +29,8 @@ from nanometa_live.app.tabs.reports_helpers import (
     build_taxpasta_panel,
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
-from nanometa_live.viewmodels.reports import assembly_failed_tasks, name_by_taxid
+from nanometa_live.viewmodels.assembly import assembly_failed_tasks
+from nanometa_live.viewmodels.reports import name_by_taxid
 
 
 def register_reports_callbacks(app, backend_manager=None):

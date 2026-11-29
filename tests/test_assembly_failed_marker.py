@@ -13,7 +13,7 @@ import json
 import pytest
 
 from nanometa_live.app.tabs.reports_helpers import build_assembly_panel
-from nanometa_live.viewmodels.reports import assembly_failed_tasks
+from nanometa_live.viewmodels.assembly import assembly_failed_tasks
 
 pytestmark = pytest.mark.unit
 

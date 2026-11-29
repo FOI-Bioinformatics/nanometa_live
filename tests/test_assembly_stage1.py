@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from nanometa_live.app.tabs.reports_helpers import build_assembly_panel
-from nanometa_live.viewmodels.reports import LOW_COVERAGE_ASSEMBLY
+from nanometa_live.viewmodels.assembly import LOW_COVERAGE_ASSEMBLY
 
 
 def _text(component) -> str:

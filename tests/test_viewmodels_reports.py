@@ -28,6 +28,7 @@ from dash.development.base_component import Component
 
 from nanometa_live.app.tabs import reports_helpers, reports_tab
 from nanometa_live.core.utils.reports_loader import REPORT_SPECS, set_reports_dir
+from nanometa_live.viewmodels import assembly as av
 from nanometa_live.viewmodels import reports as rv
 from tests.dash_test_utils import get_callback_fn, make_callback_app
 from tests.test_reports_helpers import _all_text, _all_titles, _walk
@@ -376,14 +377,14 @@ def test_a_failed_assembly_keeps_its_declines(monkeypatch, tmp_path, loaders):
     assert a.state == "failed" and a.title == "Assembly failed"
     assert [d.target for d in a.declined] == ["barcode06, taxid 4007169", "barcode07"]
     assert a.declined_title == "Declined: not enough sequence (2)"
-    assert a.declined_message == rv.ASSEMBLY_DECLINED_MESSAGE
+    assert a.declined_message == av.ASSEMBLY_DECLINED_MESSAGE
     assert "barcode06" not in _all_text(dash)
 
 
 def test_declined_message_is_said_once(tmp_path, loaders):
     _decision(tmp_path, "barcode06")
     a = rv.gather_reports(config={"enable_assembly": True}, main_dir=str(tmp_path)).assembly
-    assert a.state == "declined" and a.message == rv.ASSEMBLY_DECLINED_MESSAGE
+    assert a.state == "declined" and a.message == av.ASSEMBLY_DECLINED_MESSAGE
     assert a.declined_title == "" and a.declined_message == ""
 
 
@@ -435,7 +436,7 @@ def test_assembly_produced(monkeypatch, tmp_path, loaders, coverage, low):
     assert [k.label for k in block.kpis] == [
         "Contigs", "Total bp", "Largest bp", "N50", "Circular", "Median depth"]
     assert block.kpis[-1].text == f"{coverage:.0f}x"
-    assert len(block.contigs) == rv.CONTIG_CAP == 10
+    assert len(block.contigs) == av.CONTIG_CAP == 10
     assert block.contigs[0].length == 6500
     assert not any(c.circular for c in block.contigs)  # the circular one is the 12th
     assert [c.circular for c in a.assemblies[1].contigs] == [False, False, True]
@@ -546,6 +547,52 @@ def test_the_latest_override_record_gives_the_note(tmp_path, loaders):
     (block,) = rv.gather_reports(config={"enable_assembly": True},
                                  main_dir=str(tmp_path)).assembly.assemblies
     assert block.override_note == "Attempt 10: fragments, not a genome."
+
+
+def _attempts(root, sample, taxid, attempts, **kw):
+    for n in attempts:
+        _decision(root, sample, taxid=taxid, attempt=n, suffix=f".attempt{n}",
+                  estimated_depth=n / 100, required_depth=30.0, **kw)
+
+
+def test_a_produced_target_lists_no_earlier_decline(tmp_path, loaders):
+    """Real time: declined at attempt 1, assembled at attempt 2. Each attempt
+    is built from a superset of the last, so the newer result supersedes."""
+    _stats(tmp_path, "barcode05", taxid=263)
+    _attempts(tmp_path, "barcode05", 263, [1])
+    _decision(tmp_path, "barcode05", taxid=263, decision="attempt", reason="attempt",
+              attempt=2, suffix=".attempt2")
+    a = rv.gather_reports(config={"enable_assembly": True}, main_dir=str(tmp_path)).assembly
+    assert a.state == "produced"
+    assert [b.target for b in a.assemblies] == ["barcode05, taxid 263"]
+    assert a.declined == () and a.declined_title == ""
+
+
+def test_five_declined_attempts_list_the_latest(tmp_path, loaders):
+    _attempts(tmp_path, "barcode06", 4007169, [1, 2, 3, 9, 10])
+    a = rv.gather_reports(config={"enable_assembly": True}, main_dir=str(tmp_path)).assembly
+    assert a.state == "declined"
+    (d,) = a.declined
+    assert d.target == "barcode06, taxid 4007169" and d.depth == 0.1
+
+
+def test_records_without_an_attempt_are_all_kept(tmp_path, loaders):
+    _decision(tmp_path, "barcode06", suffix=".a", estimated_depth=0.1)
+    _decision(tmp_path, "barcode06", suffix=".b", estimated_depth=0.2)
+    _attempts(tmp_path, "barcode06", 4007169, [1, 2])
+    a = rv.gather_reports(config={"enable_assembly": True}, main_dir=str(tmp_path)).assembly
+    assert sorted(d.depth for d in a.declined) == [0.02, 0.1, 0.2]
+
+
+def test_batch_mode_records_are_listed_per_target(tmp_path, loaders):
+    """Batch mode writes one record per target (attempt 1, no attempt in
+    the file name): every target is listed, as before."""
+    _decision(tmp_path, "barcode06", attempt=1)
+    _decision(tmp_path, "barcode07", attempt=1, taxid=None, reason="no_reads")
+    _decision(tmp_path, "barcode07", attempt=1, taxid=263, reason="no_reference")
+    a = rv.gather_reports(config={"enable_assembly": True}, main_dir=str(tmp_path)).assembly
+    assert [d.target for d in a.declined] == [
+        "barcode06, taxid 4007169", "barcode07", "barcode07, taxid 263"]
 
 
 def test_taxpasta_present(monkeypatch, tmp_path, loaders):
@@ -753,12 +800,12 @@ def test_the_view_is_json_safe(tmp_path, loaders):
 def test_dash_reads_the_one_definition():
     """The constants and decisions moved here; Dash imports them."""
     assert reports_helpers.ESTIMATE_NOTE is rv.ESTIMATE_NOTE
-    assert reports_helpers.assembly_coverage is rv.assembly_coverage
-    assert reports_helpers.depth_note is rv.depth_note
+    assert reports_helpers.assembly_coverage is av.assembly_coverage
+    assert reports_helpers.depth_note is av.depth_note
     assert reports_helpers.READS_AXIS_LABEL is rv.READS_AXIS_LABEL
     assert reports_helpers.BATCH_AXIS_LABEL is rv.BATCH_AXIS_LABEL
-    assert reports_helpers.declined_target is rv.declined_target
-    assert reports_tab.assembly_failed_tasks is rv.assembly_failed_tasks
+    assert reports_helpers.declined_target is av.declined_target
+    assert reports_tab.assembly_failed_tasks is av.assembly_failed_tasks
     assert reports_tab.name_by_taxid is rv.name_by_taxid
     for name in ("USABLE_ASSEMBLY_DEPTH", "LOW_COVERAGE_ASSEMBLY",
                  "_assembly_coverage", "_decision_target", "_fmt"):

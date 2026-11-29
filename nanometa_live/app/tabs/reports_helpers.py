@@ -13,21 +13,14 @@ from dash import html, dcc
 import dash_bootstrap_components as dbc
 import plotly.graph_objects as go
 
-from nanometa_live.viewmodels.reports import (
+from nanometa_live.viewmodels.assembly import (
     ASSEMBLY_AWAITING_MESSAGE,
     ASSEMBLY_DECLINED_MESSAGE,
     ASSEMBLY_DECLINED_TITLE,
     ASSEMBLY_FAILED_TITLE,
     ASSEMBLY_OFF_TITLE,
-    BATCH_AXIS_LABEL,
     CONTIG_CAP,
-    ESTIMATE_NOTE,
     NO_CONTIG_DETAIL,
-    NO_PIPELINE_REPORTS,
-    NOT_PRODUCED,
-    PERF_ALERT_CAP,
-    READS_AXIS_LABEL,
-    TAXPASTA_TOP_N,
     assembly_coverage,
     decision_target,
     declined_section_title,
@@ -35,7 +28,15 @@ from nanometa_live.viewmodels.reports import (
     depth_note,
     failed_alone_message,
     failed_beside_message,
-    format_quantity,
+)
+from nanometa_live.viewmodels.report_tiles import NOT_PRODUCED, format_quantity
+from nanometa_live.viewmodels.reports import (
+    BATCH_AXIS_LABEL,
+    ESTIMATE_NOTE,
+    NO_PIPELINE_REPORTS,
+    PERF_ALERT_CAP,
+    READS_AXIS_LABEL,
+    TAXPASTA_TOP_N,
     taxpasta_summary,
 )
 
