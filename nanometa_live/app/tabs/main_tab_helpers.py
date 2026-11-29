@@ -208,6 +208,17 @@ def filter_detected_species(kraken_df, watchlist: list, entries_snapshot=None) -
         all_names)
     if WatchlistManager._database_taxids_are_ncbi():
         mask = mask | species_df['taxid_int'].isin(all_ncbi_taxids)
+    # 4. A GTDB genus-suffix form of a watched name, as the cards match it.
+    if _gtdb_bridge_on():
+        forms = {v for n in all_names for v in _gtdb_forms(n)}
+        if forms:
+            from nanometa_live.core.watchlist.taxonomy_matcher import (
+                get_taxonomy_matcher,
+            )
+            matcher = get_taxonomy_matcher()
+            mask = mask | species_df['name'].fillna('').map(
+                lambda n: any(v in forms
+                              for v in matcher.get_name_variants(n)))
     matched_df = species_df[mask]
 
     # Detection means "actually saw reads classify here". Use cumul_reads
@@ -259,6 +270,45 @@ def _entries_from_snapshot(entries_snapshot):
             enabled=True,
         )
     return out
+
+
+def _gtdb_bridge_on() -> bool:
+    """Whether the GTDB genus-suffix forms are matched, as the verdict's
+    entry index matches them (``loaded_database_generates_gtdb_variants``)."""
+    from nanometa_live.core.taxonomy.database_profile import (
+        loaded_database_generates_gtdb_variants,
+    )
+    return loaded_database_generates_gtdb_variants()
+
+
+def _gtdb_forms(name: str) -> list:
+    """An entry name's GTDB genus-suffix forms ("bacillus_a anthracis"),
+    from the definition the verdict's entry index uses."""
+    from nanometa_live.core.watchlist.taxonomy_matcher import TaxonomyMatcher
+    return TaxonomyMatcher._gtdb_genus_variants(name)
+
+
+def _row_variant_lookup(named_rows) -> dict:
+    """Each report row's name variants (the verdict's row-side forms) ->
+    its detection; the row with the most reads where two share a form."""
+    from nanometa_live.core.watchlist.taxonomy_matcher import (
+        get_taxonomy_matcher,
+    )
+    matcher = get_taxonomy_matcher()
+    out = {}
+    for name, detection in named_rows:
+        for variant in matcher.get_name_variants(name):
+            held = out.get(variant)
+            if held is None or detection['reads'] > held['reads']:
+                out[variant] = detection
+    return out
+
+
+def _gtdb_variant_detection(name, lookup) -> dict:
+    """The detection of a report row named by one of ``name``'s GTDB
+    genus-suffix forms, or None (the most reads among several)."""
+    hits = [lookup[v] for v in _gtdb_forms(name or '') if v in lookup]
+    return max(hits, key=lambda d: d['reads']) if hits else None
 
 
 def get_all_watchlist_with_detection(kraken_df, watchlist: list,
@@ -326,6 +376,7 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
     kraken_lookup = {}
     alias_lookup = {}
     name_lookup = {}
+    named_rows = []
     trust_raw = WatchlistManager._database_taxids_are_ncbi()
     if kraken_df is not None and not kraken_df.empty:
         kraken_df = kraken_df.copy()
@@ -345,6 +396,7 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
             kraken_df.loc[valid_mask, 'name'].fillna(''),
         ):
             entry = {'reads': int(reads), 'abundance': float(abundance), 'name': name}
+            named_rows.append((name, entry))
             kraken_lookup[int(taxid)] = entry
             # Also store by mapped NCBI taxid if different
             ncbi_taxid = db_to_ncbi.get(int(taxid), int(taxid))
@@ -355,6 +407,21 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
             name_key = str(name).strip().lower()
             if name_key:
                 name_lookup[name_key] = entry
+
+    # 5. A GTDB genus-suffix form of the entry's name ("Bacillus_A
+    #    anthracis" for "Bacillus anthracis"), when the verdict's entry index
+    #    generates them (GTDB, or no profile loaded). An exact name wins.
+    #    Without it a watched B. anthracis read NOT DETECTED beside 600 reads
+    #    of its grafted GTDB node under an ACTION REQUIRED verdict. The row
+    #    variants are built once, and only when a name falls through.
+    gtdb_bridge = {"on": _gtdb_bridge_on(), "lookup": None}
+
+    def by_gtdb_form(name):
+        if not gtdb_bridge["on"]:
+            return None
+        if gtdb_bridge["lookup"] is None:
+            gtdb_bridge["lookup"] = _row_variant_lookup(named_rows)
+        return _gtdb_variant_detection(name, gtdb_bridge["lookup"])
 
     # Build result list from ALL active watchlist entries. One row per
     # ENTRY: active_entries is keyed by the manager's identity key, which
@@ -398,6 +465,8 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
             name_key = (entry.name or '').strip().lower()
             if name_key and name_key in name_lookup:
                 detection = name_lookup[name_key]
+            else:
+                detection = by_gtdb_form(entry.name)
 
         result.append({
             'taxid': db_taxid,  # Use Kraken2 db_taxid for display
@@ -428,6 +497,7 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
                 or (kraken_lookup.get(taxid) if trust_raw else None)
                 or kraken_lookup.get(ncbi_to_db.get(taxid))
                 or name_lookup.get((s.get("name") or '').strip().lower())
+                or by_gtdb_form(s.get("name"))
             )
 
             result.append({
