@@ -39,6 +39,10 @@ STALE_LINK = ("This report link was not made by this session of Nanometa Live "
               "(the application may have been restarted). Open the report "
               "again from the Reports tab.")
 
+#: The longest ``dir`` a link may carry: the base64 of a 4,096-byte path,
+#: with room to spare.
+_MAX_TOKEN = 8192
+
 #: The signing key of this process's report links. Made once and never
 #: changed: a constant of the process, not a record of any tab.
 _LINK_KEY = secrets.token_bytes(32)
@@ -62,13 +66,16 @@ def folder_for_request(args: Mapping[str, str]) -> Optional[str]:
     """The folder the request's link names, when its signature verifies;
     otherwise None."""
     token, sig = args.get("dir"), args.get("sig")
-    if not token or not sig:
+    if not token or not sig or len(token) > _MAX_TOKEN:
+        return None
+    if not (token.isascii() and sig.isascii()):
         return None
     try:
         folder = base64.urlsafe_b64decode(token.encode("ascii"))
-    except (binascii.Error, ValueError, UnicodeEncodeError):
+    except (binascii.Error, ValueError):
         return None
-    if not hmac.compare_digest(_signature(folder), sig):
+    if not hmac.compare_digest(_signature(folder).encode("ascii"),
+                               sig.encode("ascii")):
         return None
     return os.fsdecode(folder)
 
@@ -79,13 +86,13 @@ def register_report_route(server) -> None:
 
     @server.route("/reports/<key>")
     def serve_pipeline_report(key):
-        folder = folder_for_request(request.args)
         known = reports_loader.report_label(key) is not None
+        folder, opened = None, None
         try:
+            folder = folder_for_request(request.args)
             opened = reports_loader.open_report_file(folder, key)
         except Exception as exc:
             logger.debug("Opening report %r failed: %s", key, exc)
-            opened = None
         if opened is None:
             sentence = (STALE_LINK if known and folder is None
                         else reports_loader.report_not_available(key))

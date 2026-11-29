@@ -63,11 +63,12 @@ def _latest_match(results_dir: Path, glob: str) -> Optional[Path]:
 
 
 def detect_reports(results_dir: Optional[str]) -> List[Dict[str, Any]]:
-    """Return one entry per report spec with presence + link URL.
+    """Return one entry per report spec with its presence.
 
-    Each entry: ``{key, label, desc, kind, exists, url}``. ``url`` is the
-    ``/reports/<key>`` serve route; ``exists`` is False when the file is absent
-    (MultiQC skipped/failed, batch run with no pipeline_info, etc.).
+    Each entry: ``{key, label, desc, kind, exists}``; ``exists`` is False when
+    the file is absent (MultiQC skipped/failed, batch run with no
+    pipeline_info, etc.). No link: a link must name its folder
+    (``app/utils/report_route.report_link``, the API's file route).
     """
     base = Path(results_dir) if results_dir else None
     out: List[Dict[str, Any]] = []
@@ -79,7 +80,6 @@ def detect_reports(results_dir: Optional[str]) -> List[Dict[str, Any]]:
             "desc": spec["desc"],
             "kind": spec["kind"],
             "exists": exists,
-            "url": f"/reports/{spec['key']}",
         })
     return out
 
@@ -162,20 +162,24 @@ def report_not_available(key: str) -> str:
     return f"The {spec['label']} is not available in the current results folder."
 
 
-def resolve_report_path(results_dir: Optional[str], key: str) -> Optional[Path]:
-    """The real path of report ``key`` under ``results_dir``, or None.
-
-    The key is mapped only through REPORT_SPECS; the newest match of its glob
-    is resolved (symbolic links followed) and refused unless its real path
-    lies inside the real results folder and is a regular file.
-    """
-    spec = _SPEC_BY_KEY.get(key)
-    if spec is None or not results_dir:
+def _real_folder(results_dir: Optional[str]) -> Optional[Path]:
+    """The real path of ``results_dir`` when it is a folder, else None."""
+    if not results_dir:
         return None
     try:
         base = Path(os.path.realpath(results_dir))
-        if not base.is_dir():
-            return None
+        return base if base.is_dir() else None
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def _resolve_beneath(base: Path, key: str) -> Optional[Path]:
+    """The real path of report ``key`` under the real folder ``base``."""
+    spec = _SPEC_BY_KEY.get(key)
+    if spec is None:
+        return None
+    match = None
+    try:
         match = _latest_match(base, spec["glob"])
         if match is None:
             return None
@@ -185,11 +189,24 @@ def resolve_report_path(results_dir: Optional[str], key: str) -> Optional[Path]:
             return None
     except ValueError:
         logger.warning("Report path escaped results dir: %s not under %s",
-                       match, results_dir)
+                       match, base)
         return None
     except (OSError, RuntimeError):
         return None
     return resolved
+
+
+def resolve_report_path(results_dir: Optional[str], key: str) -> Optional[Path]:
+    """The real path of report ``key`` under ``results_dir``, or None.
+
+    The key is mapped only through REPORT_SPECS; the newest match of its glob
+    is resolved (symbolic links followed) and refused unless its real path
+    lies inside the real results folder and is a regular file.
+    """
+    if key not in _SPEC_BY_KEY:
+        return None
+    base = _real_folder(results_dir)
+    return _resolve_beneath(base, key) if base is not None else None
 
 
 _DIR_FLAGS = (os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
@@ -199,13 +216,16 @@ _DIR_FLAGS = (os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
 def _open_beneath(base: str, parts: Sequence[str]) -> Optional[int]:
     """A descriptor of ``base/parts...`` opened from a handle on ``base``.
 
-    Each component is opened relative to its parent's descriptor with
-    ``O_NOFOLLOW``, so no symbolic link is followed below ``base`` whatever
-    the folder holds by now; the file is opened non-blocking (a FIFO would
-    otherwise wait for a writer) and refused unless it is a regular file.
+    ``base`` is a real path (no link in it); it is opened with
+    ``O_NOFOLLOW`` too, so a folder replaced by a link since it was resolved
+    is not followed. Each component is opened relative to its parent's
+    descriptor with ``O_NOFOLLOW``, so no symbolic link is followed below
+    ``base`` whatever the folder holds by now; the file is opened
+    non-blocking (a FIFO would otherwise wait for a writer) and refused
+    unless it is a regular file.
     """
     nofollow = getattr(os, "O_NOFOLLOW", 0)
-    parent = os.open(base, _DIR_FLAGS)
+    parent = os.open(base, _DIR_FLAGS | nofollow)
     try:
         for part in parts[:-1]:
             child = os.open(part, _DIR_FLAGS | nofollow, dir_fd=parent)
@@ -225,7 +245,8 @@ def _open_beneath(base: str, parts: Sequence[str]) -> Optional[int]:
 class OpenedReport:
     """An open report file and how to serve it. ``size`` is the file's size
     when it was opened; ``chunks`` serves at most that much (a trace that
-    grows meanwhile is served as it was) and closes the handle."""
+    grows meanwhile is served as it was) and closes the handle when it ends
+    or is closed early; ``close`` may be called any number of times."""
     key: str
     relpath: str
     size: int
@@ -252,7 +273,7 @@ class OpenedReport:
                     yield from self._last_chunk(data, sent)
                     return
                 yield data
-        except OSError as exc:
+        except (OSError, ValueError) as exc:  # ValueError: closed meanwhile
             logger.warning("Reading report %s failed: %s", self.relpath, exc)
         finally:
             self.close()
@@ -269,20 +290,23 @@ class OpenedReport:
 def open_report_file(results_dir: Optional[str], key: str) -> Optional[OpenedReport]:
     """Report ``key`` of ``results_dir`` opened for serving, or None.
 
-    ``resolve_report_path`` decides which file; the open then starts again
-    from the results folder's own descriptor (``_open_beneath``), so what is
+    The folder's real path is resolved once; ``_resolve_beneath`` decides
+    the file under it, and the open then starts again from that real path
+    (``_open_beneath``, no link followed, the folder included), so what is
     served is the file the check named or nothing, never a file a link
     swapped in between reaches.
     """
-    resolved = resolve_report_path(results_dir, key)
+    if key not in _SPEC_BY_KEY:
+        return None
+    base = _real_folder(results_dir)
+    if base is None:
+        return None
+    resolved = _resolve_beneath(base, key)
     if resolved is None:
         return None
     try:
-        base = os.path.realpath(results_dir)
-        rel = Path(os.path.relpath(resolved, base))
-        if rel.is_absolute() or ".." in rel.parts:
-            return None
-        fd = _open_beneath(base, rel.parts)
+        rel = resolved.relative_to(base)
+        fd = _open_beneath(str(base), rel.parts)
     except (OSError, ValueError):
         return None
     if fd is None:
@@ -292,8 +316,7 @@ def open_report_file(results_dir: Optional[str], key: str) -> Optional[OpenedRep
     except OSError:
         os.close(fd)
         return None
-    spec = _SPEC_BY_KEY[key]
     return OpenedReport(
         key=key, relpath=rel.as_posix(), size=os.fstat(handle.fileno()).st_size,
         media_type=media_type_for(resolved.name),
-        capped=spec["kind"] == "text", handle=handle)
+        capped=_SPEC_BY_KEY[key]["kind"] == "text", handle=handle)

@@ -19,7 +19,6 @@ import threading
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
-from starlette.background import BackgroundTask
 
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.models import ReportsResponse, ReportsViewModel
@@ -59,6 +58,30 @@ def _log_failure(exc: Exception) -> None:
     logger.debug("Reports response failure", exc_info=True)
 
 
+class _ReportFileResponse(StreamingResponse):
+    """Streams an open report and closes it however the response ends: a
+    client that disconnects ends ``StreamingResponse`` with
+    ``ClientDisconnect`` (ASGI 2.4) or a cancellation, past any background
+    task, with the body generator left suspended."""
+
+    def __init__(self, opened: reports_loader.OpenedReport):
+        super().__init__(opened.chunks(), media_type=opened.media_type,
+                         headers=dict(reports_loader.REPORT_FILE_HEADERS))
+        self._opened = opened
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._opened.close()
+
+
+def report_file_response(opened: reports_loader.OpenedReport
+                         ) -> StreamingResponse:
+    """The response that serves ``opened``."""
+    return _ReportFileResponse(opened)
+
+
 def add_reports_routes(router: APIRouter, hub: StateHub,
                        session: ActiveSession) -> None:
     @router.get("/reports", response_model=ReportsResponse)
@@ -95,8 +118,8 @@ def add_reports_routes(router: APIRouter, hub: StateHub,
             logger.debug("Opening report %r failed: %s", key, exc)
             opened = None
         if opened is None:
-            raise HTTPException(status_code=404, detail=reports_loader.report_not_available(key))
-        return StreamingResponse(
-            opened.chunks(), media_type=opened.media_type,
-            headers=dict(reports_loader.REPORT_FILE_HEADERS),
-            background=BackgroundTask(opened.close))
+            raise HTTPException(
+                status_code=404,
+                detail=reports_loader.report_not_available(key),
+                headers={"X-Content-Type-Options": "nosniff"})
+        return report_file_response(opened)

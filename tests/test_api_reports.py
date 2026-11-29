@@ -444,3 +444,134 @@ def test_a_signed_folder_cannot_escape_through_the_key(tmp_path, monkeypatch,
     assert client.get("/reports/exec_report" + suffix).get_data(
         as_text=True) == ("The Nextflow Execution Report is not available in "
                           "the current results folder.")
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 1
+# --------------------------------------------------------------------------- #
+
+def test_a_malformed_link_is_a_404_never_a_500(tmp_path, monkeypatch):
+    """Whatever a link carries, the Dash route answers 404 with a sentence
+    and nosniff: a non-ASCII signature (compare_digest raises TypeError on
+    such a str), a non-ASCII or malformed base64 folder, an over-long
+    folder, and a folder check that raises."""
+    import base64
+    from nanometa_live.app.utils import report_route
+    a = _folder(tmp_path / "a", "A")
+    client = _dash_client(monkeypatch)
+    q = _query(_render_links({"main_dir": str(a)})["multiqc"])
+    long_dir = base64.urlsafe_b64encode(b"/" + b"x" * 60000).decode()
+    for query in (f"dir={q['dir']}&sig=%C3%A9",
+                  f"dir={q['dir']}&sig={q['sig'][:-1]}%C3%A9",
+                  f"dir=%C3%A9%C3%A9%C3%A9%C3%A9&sig={q['sig']}",
+                  f"dir=abc&sig={q['sig']}",
+                  f"dir=%00%00%00%00&sig={q['sig']}",
+                  f"dir={long_dir}&sig={q['sig']}"):
+        r = client.get(f"/reports/multiqc?{query}")
+        assert r.status_code == 404, query
+        assert r.get_data(as_text=True) == report_route.STALE_LINK, query
+        assert r.headers["X-Content-Type-Options"] == "nosniff"
+    with patch.object(report_route, "folder_for_request",
+                      side_effect=RuntimeError("boom")):
+        r = client.get(f"/reports/multiqc?dir={q['dir']}&sig={q['sig']}")
+    assert r.status_code == 404 and r.get_data(as_text=True).endswith(".")
+
+
+def test_every_api_refusal_carries_nosniff(tmp_path):
+    client, _hub, _session = _build(_folder(tmp_path / "res", "R"))
+    for key in ("nope", "exec_timeline", "%2e%2e", "a%2Fb"):
+        r = client.get(f"/api/v1/reports/files/{key}")
+        assert r.status_code == 404, key
+        assert r.headers["x-content-type-options"] == "nosniff", key
+    with patch.object(reports_loader, "open_report_file",
+                      side_effect=OSError("disk")):
+        r = client.get("/api/v1/reports/files/multiqc")
+    assert r.status_code == 404
+    assert r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_the_folder_is_resolved_once(tmp_path, monkeypatch):
+    """open_report_file resolves the results folder's real path once and
+    opens the folder from that path, not from a second resolution."""
+    res = _folder(tmp_path / "res", "R")
+    real = os.path.realpath
+    folder_calls = []
+
+    def counting(path, *args, **kwargs):
+        if os.fspath(path) == str(res):
+            folder_calls.append(path)
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(reports_loader.os.path, "realpath", counting)
+    opened = reports_loader.open_report_file(str(res), "multiqc")
+    assert opened is not None
+    opened.close()
+    assert len(folder_calls) == 1
+
+
+def test_a_folder_swapped_for_a_link_after_resolution_is_refused(
+        tmp_path, outside):
+    """The folder itself is opened with O_NOFOLLOW from its resolved path:
+    replaced by a link between the resolution and the open, it is not
+    followed."""
+    res = _folder(Path(os.path.realpath(tmp_path)) / "res", "R")
+    (outside / "multiqc").mkdir()
+    (outside / "multiqc" / "multiqc_report.html").write_text("OUTSIDE-SECRET")
+    real_resolve = reports_loader._resolve_beneath
+
+    def resolve_then_swap(base, key):
+        found = real_resolve(base, key)
+        res.rename(res.with_name("res-moved"))
+        os.symlink(outside, res)
+        return found
+
+    with patch.object(reports_loader, "_resolve_beneath", resolve_then_swap):
+        assert reports_loader.open_report_file(str(res), "multiqc") is None
+
+
+def test_a_consumer_that_stops_early_leaves_the_file_closed(tmp_path):
+    res = _folder(tmp_path / "res", "R")
+    _big_trace(res, 3 * reports_loader.READ_CHUNK)
+    opened = reports_loader.open_report_file(str(res), "exec_trace")
+    gen = opened.chunks()
+    next(gen)
+    gen.close()
+    assert opened.handle.closed
+
+
+def test_a_client_that_disconnects_leaves_the_file_closed(tmp_path):
+    """ASGI 2.4: a send that fails mid-stream (the client went away) ends
+    the response with ClientDisconnect, past any BackgroundTask; the file
+    is closed all the same."""
+    import asyncio
+    from nanometa_live.api.reports import report_file_response
+    res = _folder(tmp_path / "res", "R")
+    _big_trace(res, 3 * reports_loader.READ_CHUNK)
+    opened = reports_loader.open_report_file(str(res), "exec_trace")
+    response = report_file_response(opened)
+    sent = []
+
+    async def receive():
+        await asyncio.sleep(3600)
+
+    async def send(message):
+        sent.append(message["type"])
+        if message.get("body"):
+            raise OSError("the client went away")
+
+    async def run():
+        scope = {"type": "http", "asgi": {"spec_version": "2.4"}}
+        try:
+            await response(scope, receive, send)
+        except Exception:
+            pass
+        return opened.handle.closed
+
+    assert asyncio.run(run()) is True
+    assert sent[:2] == ["http.response.start", "http.response.body"]
+
+
+def test_detect_reports_carries_no_link():
+    """A link must name its folder (the Dash route refuses any other), so
+    the detection gives none; the Reports tab adds the signed one."""
+    assert all("url" not in r for r in reports_loader.detect_reports(None))

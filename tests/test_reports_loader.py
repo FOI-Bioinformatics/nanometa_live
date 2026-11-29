@@ -16,6 +16,13 @@ from nanometa_live.core.utils.reports_loader import (
 from nanometa_live.app.tabs.reports_helpers import (
     build_pipeline_reports_card, build_multiqc_embed,
 )
+from nanometa_live.app.utils.report_route import report_link
+
+
+def _linked(results_dir):
+    """The entries as the Reports tab hands them to the builders."""
+    return [{**r, "url": report_link(r["key"], results_dir)}
+            for r in detect_reports(results_dir)]
 
 pytestmark = pytest.mark.unit
 
@@ -37,7 +44,7 @@ class TestDetect:
         assert rep["multiqc"]["exists"] is True
         assert rep["exec_report"]["exists"] is True
         assert rep["exec_timeline"]["exists"] is False
-        assert rep["multiqc"]["url"] == "/reports/multiqc"
+        assert all("url" not in r for r in rep.values())
 
     def test_empty_dir(self, tmp_path):
         assert all(not r["exists"] for r in detect_reports(str(tmp_path)))
@@ -82,19 +89,19 @@ class TestResolve:
 class TestHelpers:
     def test_card_links_present_reports(self, tmp_path):
         d = _results_with(tmp_path, multiqc=True)
-        card = build_pipeline_reports_card(detect_reports(d))
+        card = build_pipeline_reports_card(_linked(d))
         text = str(card)
         assert "MultiQC Report" in text and "/reports/multiqc" in text
         assert "Open" in text and "Not produced" in text  # exec reports absent
 
     def test_card_all_absent_message(self, tmp_path):
-        card = build_pipeline_reports_card(detect_reports(str(tmp_path)))
+        card = build_pipeline_reports_card(_linked(str(tmp_path)))
         assert "No pipeline reports found" in str(card)
 
     def test_multiqc_embed_present_and_absent(self, tmp_path):
-        present = build_multiqc_embed(detect_reports(_results_with(tmp_path, multiqc=True)))
+        present = build_multiqc_embed(_linked(_results_with(tmp_path, multiqc=True)))
         assert "iframe" in str(present).lower() or "Iframe" in str(present)
-        absent = build_multiqc_embed(detect_reports(str(tmp_path / "empty")))
+        absent = build_multiqc_embed(_linked(str(tmp_path / "empty")))
         assert absent == ""
 
 

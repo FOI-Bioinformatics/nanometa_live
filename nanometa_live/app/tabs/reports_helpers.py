@@ -53,7 +53,9 @@ def _kpi_tile(value: str, label: str, icon: str,
 def build_pipeline_reports_card(reports: List[Dict[str, Any]]) -> dbc.Card:
     """Card linking the MultiQC + Nextflow reports that exist for the run.
 
-    ``reports`` is the output of ``reports_loader.detect_reports``. Present
+    ``reports`` is the output of ``reports_loader.detect_reports``, each
+    entry given its ``url`` by the caller (``report_route.report_link``,
+    which names the tab's folder). Present
     reports get an "Open" link (new tab); absent ones are shown muted so the
     operator knows the artifact was not produced (e.g. MultiQC skipped/failed,
     or a batch run with no pipeline_info).
@@ -369,7 +371,8 @@ def build_taxpasta_panel(rows: List[Dict[str, Any]],
 
 
 def build_multiqc_embed(reports: List[Dict[str, Any]]) -> Any:
-    """Inline iframe of the MultiQC report when present, else empty."""
+    """Inline iframe of the MultiQC report when present, else empty;
+    ``reports`` as for ``build_pipeline_reports_card``."""
     mqc = next((r for r in reports if r["key"] == "multiqc" and r["exists"]), None)
     if not mqc:
         return ""
