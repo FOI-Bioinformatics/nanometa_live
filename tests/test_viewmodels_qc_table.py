@@ -6,13 +6,14 @@ states: the filtered reads and classification rate on both horizons
 bands of each cell. Dash (Task 10) and ``GET /qc/samples`` (Task 6) render
 the one table, built once per (results folder, loader freshness epoch).
 
-The oracle compares the view with what today's ``update_per_sample_table``
-(``app/tabs/qc_tab.py``) returns over the same generated trees, field by
-visible field: the text of each cell as AG Grid shows it (its
-``valueFormatter``) and the colour band of its ``cellStyle``. The expected
-side is kept apart (``dash_table``, ``dash_visible``): when Task 10 makes
-the callback render the view, these helpers are replaced by the values
-they record here.
+The oracle compares the view with what ``update_per_sample_table``
+(``app/tabs/qc_tab.py``) returned over the same generated trees before
+Task 10 made it render the view, field by visible field: the text of each
+cell as AG Grid showed it (its ``valueFormatter``) and the colour band of
+its ``cellStyle``. The expected side is kept apart (``dash_rows``): Task 10
+recorded those fields in ``tests/fixtures/qc_oracle/table.json`` before it
+changed the callback (ruling P2). The 96-sample tree is generated from a
+fixed specification, so its rows are the same on every build.
 
 The oracle excludes only C3 and C15, where they apply
 (``_c3_exclusions``, ``_c15_exclusions``). C3: a
@@ -27,17 +28,15 @@ newest one cannot be read or counts no reads has no latest figures in the
 view, where Dash shows the cumulative ones.
 """
 import dataclasses
-import itertools
 import json
 import os
 import threading
 import time
-from unittest.mock import MagicMock, patch
+from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
-from nanometa_live.app.tabs import qc_tab as qc_mod
-from nanometa_live.app.tabs.qc_tab import register_qc_callbacks
 from nanometa_live.core.utils import classification_loaders as cl
 from nanometa_live.core.utils import loader_utils
 from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
@@ -49,7 +48,6 @@ from nanometa_live.viewmodels.qc_cards import (
     LEVEL_NOT_MEASURED,
     LEVEL_POOR,
 )
-from dash_test_utils import get_callback_fn, make_callback_app
 
 pytestmark = pytest.mark.unit
 
@@ -209,11 +207,6 @@ def _fresh_loaders():
 
 
 @pytest.fixture(scope="module")
-def qc_app():
-    return make_callback_app(register_qc_callbacks)
-
-
-@pytest.fixture(scope="module")
 def trees(tmp_path_factory):
     built = {name: build_tree(tmp_path_factory.mktemp(f"qct_{name}"), name)
              for name in TREES}
@@ -222,67 +215,23 @@ def trees(tmp_path_factory):
 
 
 # --------------------------------------------------------------------------- #
-# the expected side: today's update_per_sample_table
+# the expected side: the Dash table as it was before Task 10
 # --------------------------------------------------------------------------- #
 
-_calls = itertools.count()
+#: What each row of Dash's ``update_per_sample_table`` showed over these
+#: trees, recorded before Task 10 made it render the view (ruling P2): each
+#: cell's text as AG Grid's ``valueFormatter`` printed it and the band of
+#: its ``cellStyle`` colour, per ``_qc_per_sample_table``'s column
+#: definitions (Dash's "N/A" latest-batch rate recorded as
+#: ``NO_VALUE_TEXT``, a null mean Q as "--").
+RECORDED = json.loads(
+    (Path(__file__).parent / "fixtures" / "qc_oracle" / "table.json")
+    .read_text(encoding="utf-8"))
 
 
-def dash_table(qc_app, config):
-    """The row dicts today's callback hands AG Grid."""
-    fake_ctx = MagicMock(triggered_id="results-fingerprint",
-                         triggered=[{"prop_id": "results-fingerprint.data"}])
-    fn = get_callback_fn(qc_app, "per-sample-table")
-    with patch.object(qc_mod, "ctx", fake_ctx):
-        return fn(f"fp-{next(_calls)}", "All Samples", 0, "qc-tab", config,
-                  {"running": False})
-
-
-def _js_number(value):
-    """A number as AG Grid prints it (JavaScript's ``String(n)``)."""
-    value = float(value)
-    return str(int(value)) if value.is_integer() else repr(value)
-
-
-def _band(value, good, fair, *, poor_above=None):
-    """The level of Dash's three-colour cell style."""
-    if value is None:
-        return LEVEL_NOT_MEASURED
-    if value >= good:
-        return LEVEL_GOOD
-    if value >= fair:
-        return LEVEL_FAIR
-    if poor_above is not None and not value > poor_above:
-        return LEVEL_NOT_MEASURED
-    return LEVEL_POOR
-
-
-_STATUS_LEVELS = {"Complete": LEVEL_GOOD, "Review": LEVEL_FAIR,
-                  "Issue": LEVEL_POOR}
-
-
-def dash_visible(row):
-    """What a row shows: each cell's text and the band of its colour,
-    per ``_qc_per_sample_table``'s column definitions."""
-    q = row["mean_quality"]
-    if q != q:   # NaN from the frame: AG Grid receives null
-        q = None
-    rate_latest = row["classified_rate_latest"]
-    return {
-        "sample": row["sample"],
-        "reads_cumul": row["reads_cumul"],
-        "rate_cumul": (row["classified_rate_cumul"],
-                       _band(row["classified_rate_cumul_num"], 80, 50)),
-        "reads_latest": row["reads_latest"],
-        "rate_latest": (NO_VALUE_TEXT if rate_latest == "N/A" else rate_latest,
-                        _band(row["classified_rate_latest_num"], 80, 50,
-                              poor_above=0)),
-        "mean_q": ("--" if q is None else _js_number(q),
-                   _band(q, 15, 10)),
-        "status": (row["status"],
-                   next((lvl for word, lvl in _STATUS_LEVELS.items()
-                         if word in row["status"]), LEVEL_NOT_MEASURED)),
-    }
+def dash_rows(tree):
+    """The visible fields of each row Dash's grid showed for ``tree``."""
+    return RECORDED["rows"][tree]
 
 
 # --------------------------------------------------------------------------- #
@@ -304,6 +253,11 @@ def view_visible(row):
     }
 
 
+def _plain(value):
+    """``value`` as JSON holds it (tuples become lists)."""
+    return json.loads(json.dumps(value))
+
+
 def _c3_exclusions(dash, view, row):
     """The fields where the two differ by C3 alone; each is checked to be
     Dash's zero form before it is left out."""
@@ -312,18 +266,18 @@ def _c3_exclusions(dash, view, row):
         assert dash["reads_cumul"] == 0
         out.add("reads_cumul")
     if row.rate_cumul.value is None:
-        assert dash["rate_cumul"] == ("0%", LEVEL_POOR)
+        assert dash["rate_cumul"] == ["0%", LEVEL_POOR]
         out.add("rate_cumul")
         if row.reads_cumul:
             # Status follows a rate Dash read as 0%.
-            assert dash["status"] == ("✗ Issue", LEVEL_POOR)
+            assert dash["status"] == ["✗ Issue", LEVEL_POOR]
             out.add("status")
     if row.reads_latest is None and dash["reads_latest"] == 0:
         out.add("reads_latest")
     if row.rate_latest.value == 0.0:
         # Measured 0%: Dash leaves 0 uncoloured (its "not measured").
-        assert dash["rate_latest"] == ("0.0%", LEVEL_NOT_MEASURED)
-        assert view["rate_latest"] == ("0.0%", LEVEL_POOR)
+        assert dash["rate_latest"] == ["0.0%", LEVEL_NOT_MEASURED]
+        assert view["rate_latest"] == ["0.0%", LEVEL_POOR]
         out.add("rate_latest")
     return out
 
@@ -342,14 +296,15 @@ def _c15_exclusions(dash, row):
 
 
 def compare(dash_rows, table):
-    """Assert the view states what Dash shows; return the C3 and C15
-    fields left out, as (sample, field)."""
+    """Assert the view states what Dash showed (``dash_rows``, the recorded
+    visible fields); return the C3 and C15 fields left out, as (sample,
+    field)."""
     assert table.state == "ok"
     assert [r.sample for r in table.rows] == [d["sample"] for d in dash_rows]
     assert [r.position for r in table.rows] == list(range(len(dash_rows)))
     excluded = set()
-    for d_row, row in zip(dash_rows, table.rows):
-        dash, view = dash_visible(d_row), view_visible(row)
+    for dash, row in zip(dash_rows, table.rows):
+        view = _plain(view_visible(row))
         skip = _c3_exclusions(dash, view, row) | _c15_exclusions(dash, row)
         excluded |= {(row.sample, key) for key in skip}
         for key in dash:
@@ -378,12 +333,10 @@ EXPECTED_C3 = {
 
 
 @pytest.mark.parametrize("tree", ORACLE)
-def test_the_table_states_what_dash_shows(qc_app, trees, tree):
+def test_the_table_states_what_dash_shows(trees, tree):
     config = trees[tree]
-    dash_rows = dash_table(qc_app, config)
-    clear_all_loader_caches()
     table = qt.gather_qc_table(config=config, main_dir=None)
-    assert compare(dash_rows, table) == EXPECTED_C3[tree]
+    assert compare(dash_rows(tree), table) == EXPECTED_C3[tree]
 
 
 def test_the_oracle_covers_every_status_and_band(trees):

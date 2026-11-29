@@ -5,37 +5,36 @@ cumulative sequences and cumulative base pairs against the samples' file
 times, sequences and base pairs per sample. Dash (Task 10) builds its
 figures from the view and ``GET /qc/charts`` (Task 6) sends it.
 
-The oracle runs today's ``update_qc_plots`` (``app/tabs/qc_tab.py``)
-through ``get_callback_fn`` and compares the x values, y values and titles
-of its four figures with the view, over generated fastp, SeqKit and
-Kraken2-only trees. The expected side is kept apart (``dash_series``):
-when Task 10 makes the callback render the view, it is replaced by the
-values it records here. The oracle excludes only the named corrections:
+The oracle compares the x values, y values and titles of the four figures
+that ``update_qc_plots`` (``app/tabs/qc_tab.py``) drew before Task 10 made
+it draw the view with the view, over generated fastp, SeqKit and
+Kraken2-only trees. The expected side is kept apart (``dash_figures``,
+``dash_series``): the figures were produced by running the callback through
+``get_callback_fn``, and Task 10 recorded them in
+``tests/fixtures/qc_oracle/charts.json`` before it changed the callback
+(ruling P2). The oracle excludes only the named corrections:
 C1 on the Kraken2-only tree, where Dash draws reads times 1500 as base
 pairs and the view draws none (checked to be exactly that before it is
 left out).
 """
 import dataclasses
 import inspect
-import itertools
 import json
 import os
 import sys
 import threading
 import time
 from datetime import datetime
-from unittest.mock import MagicMock, patch
+from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
 
-from nanometa_live.app.tabs import qc_tab as qc_mod
-from nanometa_live.app.tabs.qc_tab import register_qc_callbacks
 from nanometa_live.core.utils import loader_utils
 from nanometa_live.core.utils import qc_loaders
 from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
 from nanometa_live.viewmodels import qc_charts as qc
-from dash_test_utils import get_callback_fn, make_callback_app
 
 pytestmark = pytest.mark.unit
 
@@ -134,11 +133,6 @@ def _fresh_loaders():
 
 
 @pytest.fixture(scope="module")
-def qc_app():
-    return make_callback_app(register_qc_callbacks)
-
-
-@pytest.fixture(scope="module")
 def trees(tmp_path_factory):
     built = {}
     for name, make in TREES.items():
@@ -153,34 +147,54 @@ def _charts(config):
 
 
 # --------------------------------------------------------------------------- #
-# the expected side: today's update_qc_plots
+# the expected side: the Dash charts as they were before Task 10
 # --------------------------------------------------------------------------- #
 
-_calls = itertools.count()
+#: What Dash's ``update_qc_plots`` drew over these trees, recorded before
+#: Task 10 made it draw the view (ruling P2): each figure's title, the x and
+#: y values of its trace and its annotations. A time on the two charts over
+#: time is recorded as the file whose modification time Dash printed
+#: (``mtime:<path under the results folder>``), or ``request-time`` for a
+#: point Dash placed at the time of the request; ``dash_series`` prints the
+#: file's time again, so the record does not depend on when a tree was built.
+RECORDED = json.loads(
+    (Path(__file__).parent / "fixtures" / "qc_oracle" / "charts.json")
+    .read_text(encoding="utf-8"))
 
 
-def dash_figures(qc_app, config, selected="All Samples"):
-    """The four figures today's callback returns."""
-    fake_ctx = MagicMock(triggered_id="results-fingerprint",
-                         triggered=[{"prop_id": "results-fingerprint.data"}])
-    fn = get_callback_fn(qc_app, "cumul-reads-graph")
-    with patch.object(qc_mod, "ctx", fake_ctx):
-        return fn(f"fp-{next(_calls)}", selected, 0, "qc-tab", config,
-                  {"running": False})
+def dash_figures(key, selection=None):
+    """The recorded summary of Dash's four figures for ``key``."""
+    if selection is not None:
+        return RECORDED["selection"][f"{key}|{selection}"]
+    return RECORDED[key] if key in RECORDED else RECORDED["draw"][key]
 
 
-def _xy(fig):
-    trace = fig.data[0]
-    return ([str(x) for x in trace.x], [int(y) for y in trace.y])
+#: How Dash printed a time on the x axis (``build_qc_figures``), written
+#: out here so that the oracle does not read the view's own format.
+DASH_TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
-def dash_series(figures):
-    """What each of Dash's four figures draws: its title and its x and y
+def _time(token, root):
+    if token.startswith("mtime:"):
+        path = os.path.join(root, token[len("mtime:"):])
+        return datetime.fromtimestamp(os.path.getmtime(path)).strftime(
+            DASH_TIME_FORMAT)
+    return token
+
+
+def dash_series(figures, config):
+    """What each of Dash's four figures drew: its title and its x and y
     values, in the order cumulative reads, cumulative bases, reads per
-    sample, bases per sample."""
+    sample, bases per sample; times printed from the files of ``config``'s
+    results folder."""
+    root = config["results_output_directory"]
     keys = ("cumul_reads", "cumul_bases", "reads", "bases")
-    out = {"titles": tuple(f.layout.title.text for f in figures)}
-    out.update({k: _xy(f) for k, f in zip(keys, figures)})
+    out = {"titles": tuple(figures["titles"])}
+    for i, (key, xy) in enumerate(zip(keys, figures["xy"])):
+        xs, ys = xy
+        if i < 2:
+            xs = [_time(x, root) for x in xs]
+        out[key] = (list(xs), list(ys))
     return out
 
 
@@ -214,10 +228,10 @@ def _c1_exclusions(dash, view, charts):
     return {"cumul_bases", "bases"}
 
 
-def compare(figures, charts):
-    """Assert the view draws what Dash draws; return the fields left out."""
+def compare(figures, charts, config):
+    """Assert the view draws what Dash drew; return the fields left out."""
     assert charts.state == qc.STATE_OK
-    dash, view = dash_series(figures), view_series(charts)
+    dash, view = dash_series(figures, config), view_series(charts)
     skip = _c1_exclusions(dash, view, charts)
     for key in dash:
         if key not in skip:
@@ -235,19 +249,16 @@ EXPECTED = {
 
 
 @pytest.mark.parametrize("tree", sorted(EXPECTED))
-def test_the_charts_draw_what_dash_draws(qc_app, trees, tree):
-    figures = dash_figures(qc_app, trees[tree])
-    clear_all_loader_caches()
+def test_the_charts_draw_what_dash_draws(trees, tree):
     charts = _charts(trees[tree])
     source, excluded, order = EXPECTED[tree]
     assert charts.source == source
-    assert compare(figures, charts) == excluded
+    assert compare(dash_figures(tree), charts, trees[tree]) == excluded
     assert [b.sample for b in charts.bars] == order
 
 
-def test_an_empty_tree_states_dashs_message(qc_app, trees):
-    figures = dash_figures(qc_app, trees["empty"])
-    annotation = figures[0].layout.annotations[0].text
+def test_an_empty_tree_states_dashs_message(trees):
+    annotation = dash_figures("empty")["annotations"][0][0]
     charts = _charts(trees["empty"])
     assert (charts.state, charts.points, charts.bars) == ("empty", (), ())
     assert charts.message == annotation.replace("<br>", " ")
@@ -259,7 +270,7 @@ def test_an_empty_tree_states_dashs_message(qc_app, trees):
 # the corrections
 # --------------------------------------------------------------------------- #
 
-def test_kraken_only_base_pairs_are_not_measured(qc_app, trees):
+def test_kraken_only_base_pairs_are_not_measured(trees):
     """C1: a Kraken2 report counts reads; with nothing else on disk the base
     pairs are not measured, never reads times 1500 and never 0."""
     charts = _charts(trees["kraken2"])
@@ -273,8 +284,8 @@ def test_kraken_only_base_pairs_are_not_measured(qc_app, trees):
     # fastp and SeqKit measure bases: no note.
     assert _charts(trees["fastp"]).bases_note is None
     assert _charts(trees["seqkit"]).bases_note is None
-    # Dash draws the estimate.
-    dash = dash_series(dash_figures(qc_app, trees["kraken2"]))
+    # Dash drew the estimate before Task 10.
+    dash = dash_series(dash_figures("kraken_only"), trees["kraken2"])
     assert dash["bases"][1] == [150_000, 1_200_000, 600_000]
 
 
@@ -292,8 +303,7 @@ def test_seqkit_without_a_total_length_has_no_bases(tmp_path):
     assert charts.bases_note == qc.BASES_NOTE_SEQKIT
 
 
-def test_kraken_fallback_goes_through_the_loader(qc_app, tmp_path,
-                                                monkeypatch):
+def test_kraken_fallback_goes_through_the_loader(tmp_path, monkeypatch):
     """C5: the Kraken2 fallback loads each sample with ``load_kraken_data``.
     A report inside its stability window is not read (Dash's
     ``pd.read_csv`` read it), and the view itself never calls
@@ -304,13 +314,13 @@ def test_kraken_fallback_goes_through_the_loader(qc_app, tmp_path,
     moved it, and ``clear_all_loader_caches`` does not reset it, so the
     warm call would otherwise be a memo hit that reaches no loader. The
     report inside its window is dated 30 s in the future, so it cannot
-    settle while Dash's callback runs first."""
+    settle while the test runs."""
     monkeypatch.setattr(loader_utils, "_freshness_epoch", 0)
     root = str(tmp_path)
     write_kreport(root, "barcode01.kraken2.report.txt", 70, 30, age=120)
     write_kreport(root, "barcode02.kraken2.report.txt", 50, 50, age=-30)
     config = {"results_output_directory": root}
-    dash = dash_series(dash_figures(qc_app, config))
+    dash = dash_series(dash_figures("unsettled"), config)
     assert sorted(dash["reads"][0]) == ["barcode01", "barcode02"]
 
     clear_all_loader_caches()
@@ -337,7 +347,7 @@ def test_kraken_fallback_goes_through_the_loader(qc_app, tmp_path,
     assert warm == cold
 
 
-def test_kraken_fallback_counts_a_real_time_sample(qc_app, tmp_path):
+def test_kraken_fallback_counts_a_real_time_sample(tmp_path):
     """Through the loader the incremental layout's batch reports (deltas)
     count; Dash's glob of the top-level ``kraken2/`` folder found none and
     drew nothing."""
@@ -349,7 +359,7 @@ def test_kraken_fallback_counts_a_real_time_sample(qc_app, tmp_path):
                             f"batch_{batch}_report_stats.json"),
                json.dumps({"batch_id": batch}), 100)
     config = {"results_output_directory": root}
-    annotation = dash_figures(qc_app, config)[2].layout.annotations[0].text
+    annotation = dash_figures("real_time")["annotations"][2][0]
     assert annotation.startswith("No processed data available.")
     charts = _charts(config)
     assert [(b.sample, b.reads, b.bases) for b in charts.bars] == [
@@ -360,7 +370,7 @@ def test_kraken_fallback_counts_a_real_time_sample(qc_app, tmp_path):
     assert charts.points[0].at == pytest.approx(newest)
 
 
-def test_kraken_fallback_resolves_each_samples_tier(qc_app, tmp_path):
+def test_kraken_fallback_resolves_each_samples_tier(tmp_path):
     """Each sample is read from its own best report (CLAUDE.md, finding
     L1). Dash chose one tier for the whole folder: once any sample had a
     cumulative report, a sample with only a standard report was dropped."""
@@ -369,7 +379,7 @@ def test_kraken_fallback_resolves_each_samples_tier(qc_app, tmp_path):
                   age=200)
     write_kreport(root, "barcode02.kraken2.report.txt", 30, 20, age=100)
     config = {"results_output_directory": root}
-    assert dash_series(dash_figures(qc_app, config))["reads"] == (
+    assert dash_series(dash_figures("tiers"), config)["reads"] == (
         ["barcode01"], [100])
     charts = _charts(config)
     assert [(b.sample, b.reads) for b in charts.bars] == [
@@ -397,11 +407,10 @@ def test_a_sample_without_a_file_time_has_a_bar_and_no_point(tmp_path):
         "charts only.")
 
 
-def test_a_sample_without_a_file_time_has_no_point(qc_app, tmp_path,
-                                                   monkeypatch):
+def test_a_sample_without_a_file_time_has_no_point(tmp_path, monkeypatch):
     """A SeqKit sample with neither ``seqkit/<sample>.tsv`` nor a
     ``batch_stats`` folder has no file time. ``seqkit_plot_rows`` (Dash's
-    helper, unchanged until Task 10) dates it with the current time, which
+    helper until Task 10) dates it with the current time, which
     the memo would keep for the whole epoch; the view gives it a bar and
     no point, and the caption says so. Reached here by a frame whose file
     is gone (the loader's frame is patched in both namespaces)."""
@@ -414,10 +423,9 @@ def test_a_sample_without_a_file_time_has_no_point(qc_app, tmp_path,
         {"file": "barcode02.fastq.gz", "sample": "barcode02",
          "num_seqs": 40, "sum_len": 30_000},   # no file on disk
     ])
-    monkeypatch.setattr(qc_mod, "load_seqkit_stats", lambda *a, **k: frame)
     monkeypatch.setattr(qc, "load_seqkit_stats", lambda *a, **k: frame)
     config = {"results_output_directory": root}
-    dash = dash_series(dash_figures(qc_app, config))
+    dash = dash_series(dash_figures("undated"), config)
     charts = _charts(config)
     assert [(b.sample, b.reads, b.bases) for b in charts.bars] == [
         ("barcode01", 100, 100_000), ("barcode02", 40, 30_000)]
@@ -430,8 +438,9 @@ def test_a_sample_without_a_file_time_has_no_point(qc_app, tmp_path,
         "charts only.")
     assert charts.bases_note is None
     # Oracle, with this case excluded: Dash's bars agree; its over-time
-    # charts carry one more point, barcode02 placed at the request time,
+    # charts carried one more point, barcode02 placed at the request time,
     # which the view leaves out.
+    assert dash["cumul_reads"][0][1] == "request-time"
     view = view_series(charts)
     assert dash["reads"] == view["reads"] and dash["bases"] == view["bases"]
     for key in ("cumul_reads", "cumul_bases"):
@@ -484,13 +493,13 @@ def test_caption_names_the_source_and_says_all_samples(trees, tree, label,
     assert qc.charts_caption("none") == ""
 
 
-def test_the_selected_sample_does_not_change_the_charts(qc_app, trees):
-    """Dash takes the selected sample and does not use it; the view takes
+def test_the_selected_sample_does_not_change_the_charts(trees):
+    """Dash took the selected sample and did not use it; the view takes
     none, so one build serves every selection."""
     for tree in ("fastp", "kraken2"):
         config = trees[tree]
-        everyone = dash_series(dash_figures(qc_app, config))
-        one = dash_series(dash_figures(qc_app, config, selected="barcode01"))
+        everyone = dash_series(dash_figures(tree, "All Samples"), config)
+        one = dash_series(dash_figures(tree, "barcode01"), config)
         assert one == everyone
     assert list(inspect.signature(qc.gather_qc_charts).parameters) == [
         "config", "main_dir"]
@@ -502,7 +511,7 @@ def test_the_selected_sample_does_not_change_the_charts(qc_app, trees):
 # states and shape
 # --------------------------------------------------------------------------- #
 
-def test_states(qc_app, trees, tmp_path, monkeypatch):
+def test_states(trees, tmp_path, monkeypatch):
     monkeypatch.setattr(loader_utils, "_freshness_epoch", 0)
     missing = qc.gather_qc_charts(config={}, main_dir=str(tmp_path / "none"))
     assert (missing.state, missing.message, missing.source) == (
@@ -514,9 +523,8 @@ def test_states(qc_app, trees, tmp_path, monkeypatch):
 
     monkeypatch.setattr(qc_loaders, "load_fastp_per_sample", fail)
     monkeypatch.setattr(qc, "load_fastp_per_sample", fail)
-    titles = {f.layout.title.text
-              for f in dash_figures(qc_app, trees["fastp"])}
-    assert titles == {"Error: disk unreadable"}
+    # Dash titled four figures with the error before Task 10.
+    assert set(dash_figures("error")["titles"]) == {"Error: disk unreadable"}
     error = _charts(trees["fastp"])
     assert (error.state, error.points, error.bars) == ("error", (), ())
     assert error.message == qc.ERROR_PREFIX + "disk unreadable"

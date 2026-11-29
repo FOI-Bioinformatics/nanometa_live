@@ -3,14 +3,18 @@
 ``viewmodels/qc.py`` decides what the QC tab's stage strip, guidance
 banner, two quality cards and ten technical lines state about one sample,
 for the Dash tab and the API alike. The oracle below compares the view
-with what today's Dash callbacks (``update_stage_strip``,
-``update_qc_action_guidance`` and the body of ``update_qc_stats``) render
-over the same generated results trees.
+with what the Dash callbacks (``update_stage_strip``,
+``update_qc_action_guidance`` and the body of ``update_qc_stats``) rendered
+over the same generated results trees before Task 10 made them render the
+view.
 
 The expected side of the oracle is kept apart (``dash_strip``,
-``dash_guidance``, ``dash_lines``): each runs today's callback over a tree
-and extracts its visible texts. When Task 10 makes those callbacks render
-the view, these helpers are replaced by the values they record here.
+``dash_guidance``, ``dash_lines``). It was produced by running each
+callback over a tree and extracting its visible texts; Task 10 recorded
+those texts in ``tests/fixtures/qc_oracle/qc.json`` before it changed the
+callbacks (ruling P2), so the oracle still compares the view with Dash's
+former output and not with itself. The trees hold no time and no path that
+the recorded texts depend on.
 
 The oracle excludes only the corrections, each where it applies:
 
@@ -37,16 +41,14 @@ the view (Task 2's rule: one not-measured mark).
 import csv
 import dataclasses
 import io
-import itertools
 import json
 import os
 import time
-from unittest.mock import MagicMock, patch
+from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
-from nanometa_live.app.tabs import qc_tab as qc_mod
-from nanometa_live.app.tabs.qc_tab import register_qc_callbacks
 from nanometa_live.core.utils.loader_utils import (
     check_data_freshness,
     clear_all_loader_caches,
@@ -70,7 +72,6 @@ from nanometa_live.viewmodels.qc_inputs import (
     inbox_files_from_status,
     load_qc_inputs,
 )
-from dash_test_utils import get_callback_fn, make_callback_app
 
 pytestmark = pytest.mark.unit
 
@@ -238,11 +239,6 @@ def _fresh_loaders():
 
 
 @pytest.fixture(scope="module")
-def qc_app():
-    return make_callback_app(register_qc_callbacks)
-
-
-@pytest.fixture(scope="module")
 def trees(tmp_path_factory):
     built = {}
     for name in TREES:
@@ -251,75 +247,42 @@ def trees(tmp_path_factory):
 
 
 # --------------------------------------------------------------------------- #
-# the expected side: today's Dash callbacks
+# the expected side: the Dash tab as it was before Task 10
 # --------------------------------------------------------------------------- #
 
-_calls = itertools.count()
-_DELTA_LEVELS = {"stage-strip-delta--green": LEVEL_GOOD,
-                 "stage-strip-delta--amber": LEVEL_FAIR,
-                 "stage-strip-delta--red": LEVEL_POOR,
-                 "stage-strip-delta--muted": LEVEL_NOT_MEASURED}
-_GUIDANCE_TONES = {"bi-check-circle-fill": "good",
-                   "bi-exclamation-octagon-fill": "action",
-                   "bi-exclamation-triangle-fill": "review"}
+#: What Dash's ``update_stage_strip``, ``update_qc_action_guidance`` and
+#: ``update_qc_stats`` rendered over these trees, recorded before Task 10
+#: made them render the view (ruling P2). A strip is its slots
+#: (heading, count, note, subtitle), the share removed and the rate with the
+#: level its colour stood for (Dash's em dash recorded as ``NO_VALUE_TEXT``);
+#: the guidance is (tone, lead, items, body); the lines are the ten texts.
+RECORDED = json.loads(
+    (Path(__file__).parent / "fixtures" / "qc_oracle" / "qc.json")
+    .read_text(encoding="utf-8"))
 
 
-def _value(text):
-    return NO_VALUE_TEXT if text == "—" else text
+def _plain(value):
+    """``value`` as JSON holds it (tuples become lists)."""
+    return json.loads(json.dumps(value))
 
 
-def _run(qc_app, output_id, *args):
-    fake_ctx = MagicMock(triggered_id="results-fingerprint",
-                         triggered=[{"prop_id": "results-fingerprint.data"}])
-    fn = get_callback_fn(qc_app, output_id)
-    with patch.object(qc_mod, "ctx", fake_ctx):
-        return fn(*args)
+def _oracle_id(tree, sample, amplicon):
+    return f"{tree}-{sample}-{'amp' if amplicon else 'long'}"
 
 
-def _slot(div):
-    parts = div.children
-    note = parts[2].children if len(parts) == 4 else None
-    return (parts[0].children, _value(parts[1].children), note,
-            parts[-1].children)
+def dash_strip(case_id):
+    """Texts of Dash's stage strip; None for "Waiting for data..."."""
+    return RECORDED["oracle"][case_id]["strip"]
 
 
-def _delta(arrow):
-    div = arrow.children[1]
-    return _value(div.children), _DELTA_LEVELS[div.className.split()[-1]]
+def dash_guidance(case_id):
+    """(tone, lead, items, body) of Dash's guidance banner."""
+    return RECORDED["oracle"][case_id]["guidance"]
 
 
-def dash_strip(qc_app, config, sample):
-    """Texts of today's stage strip; None for "Waiting for data..."."""
-    out = _run(qc_app, "qc-stage-strip", f"fp-{next(_calls)}", sample, 0,
-               config)
-    if len(out.children) == 1:
-        return None
-    raw, arrow1, filtered, arrow2, classified = out.children[1].children
-    return {"raw": _slot(raw), "filtered": _slot(filtered),
-            "classified": _slot(classified),
-            "filter_delta": _delta(arrow1)[0], "rate": _delta(arrow2)}
-
-
-def dash_guidance(qc_app, config, sample):
-    """(tone, lead, items, body) of today's guidance banner."""
-    out = _run(qc_app, "qc-action-guidance-container", f"fp-{next(_calls)}",
-               sample, 0, config)
-    if out == "":
-        return ("none", None, (), None)
-    icon, strong, body = out.children
-    token = next(t for t in icon.className.split() if t.startswith("bi-"))
-    if isinstance(body.children, list):
-        return (_GUIDANCE_TONES[token], strong.children,
-                tuple(li.children for li in body.children), None)
-    return (_GUIDANCE_TONES[token], strong.children, (), body.children)
-
-
-def dash_lines(qc_app, config, sample, status=None):
-    """The ten technical lines of today's ``update_qc_stats``."""
-    out = _run(qc_app, "qc-reads-pre-filtering", {"n": 1},
-               f"fp-{next(_calls)}", sample, config,
-               status or {"running": False}, None)
-    return tuple(out[:10])
+def dash_lines(case_id):
+    """The ten technical lines of Dash's ``update_qc_stats``."""
+    return tuple(RECORDED["oracle"][case_id]["lines"])
 
 
 # --------------------------------------------------------------------------- #
@@ -380,12 +343,11 @@ ORACLE = [
 @pytest.mark.parametrize("tree,sample,amplicon,c12", ORACLE,
                          ids=[f"{t}-{s}-{'amp' if a else 'long'}"
                               for t, s, a, _ in ORACLE])
-def test_the_view_states_what_dash_shows(qc_app, trees, tree, sample,
-                                         amplicon, c12):
-    config = dict(trees[tree], **(AMPLICON if amplicon else LONG_READ))
+def test_the_view_states_what_dash_shows(trees, tree, sample, amplicon, c12):
+    case_id = _oracle_id(tree, sample, amplicon)
     view = _gather(trees[tree], sample, amplicon)
 
-    expected, got = dash_strip(qc_app, config, sample), view_strip(view)
+    expected, got = dash_strip(case_id), _plain(view_strip(view))
     if c12:
         # C12: Dash's fastp delta divides by the Kraken2 total; the view
         # by fastp's own kept count.
@@ -396,9 +358,9 @@ def test_the_view_states_what_dash_shows(qc_app, trees, tree, sample,
         expected["filtered"] = got["filtered"]
     assert got == expected
 
-    assert view_guidance(view) == dash_guidance(qc_app, config, sample)
+    assert _plain(view_guidance(view)) == dash_guidance(case_id)
 
-    dash = dash_lines(qc_app, config, sample)
+    dash = dash_lines(case_id)
     lines = tuple(line.text for line in view.technical)
     assert tuple(line.key for line in view.technical) == LINE_KEYS
     # C4: files awaiting processing has its own test.
@@ -406,7 +368,7 @@ def test_the_view_states_what_dash_shows(qc_app, trees, tree, sample,
         assert d == v or _c3(d, v), (key, d, v)
 
 
-def test_the_oracle_covers_every_tone_and_band(qc_app, trees):
+def test_the_oracle_covers_every_tone_and_band(trees):
     """The oracle cases reach each guidance tone and each rate level."""
     tones, levels = set(), set()
     for tree, sample, amplicon, _ in ORACLE:
@@ -439,7 +401,7 @@ def _line(view, key):
 
 @pytest.mark.parametrize("counts_file", ["absent", "incomplete"])
 def test_no_pre_filter_count_is_not_recorded_never_estimated(
-        qc_app, tmp_path, counts_file):
+        tmp_path, counts_file):
     """Review Focus 1, C2: a chopper run with no counts file, or an
     incomplete one, has no pre-filter count, whatever the batch stats
     estimate."""
@@ -454,8 +416,8 @@ def test_no_pre_filter_count_is_not_recorded_never_estimated(
         counts_file == "incomplete")
     config = {"results_output_directory": str(tmp_path),
               "main_dir": str(tmp_path)}
-    # Dash today states the estimate as the raw count.
-    assert dash_lines(qc_app, config, "barcode01")[0] == (
+    # Dash stated the estimate as the raw count before Task 10.
+    assert RECORDED["no_pre_filter_raw_line"][counts_file] == (
         "Raw reads (before filtering): 5,000")
 
     for sample in ("barcode01", "All Samples"):
@@ -476,7 +438,7 @@ def test_no_pre_filter_count_is_not_recorded_never_estimated(
         assert "5,000" not in qc_csv(view)
 
 
-def test_qc_without_classification_is_not_a_zero_rate(qc_app, trees):
+def test_qc_without_classification_is_not_a_zero_rate(trees):
     """Review Focus 2, C3: SeqKit output without a Kraken2 report, and the
     reverse, state only what was measured."""
     view = _gather(trees["seqkit_only"], "barcode01")
@@ -491,8 +453,8 @@ def test_qc_without_classification_is_not_a_zero_rate(qc_app, trees):
     assert view.base_quality.read_set.mismatch is None
     assert view.read_statistics.read_set.mismatch is None
     assert not any("identified" in item for item in view.guidance.items)
-    # Dash today states the absent counts as zero.
-    dash = dash_lines(qc_app, trees["seqkit_only"], "barcode01")
+    # Dash stated the absent counts as zero before Task 10.
+    dash = RECORDED["seqkit_only_barcode01_lines"]
     assert dash[6] == "Classified reads: 0 (0%)"
 
     view = _gather(trees["kraken_only"], "barcode02")
@@ -549,7 +511,7 @@ def test_new_chopper_counts_are_read_without_an_epoch_move(tmp_path):
     assert after.stage.filter_delta_text == "25.0% removed"
 
 
-def test_files_awaiting_counts_sample_folders(qc_app, tmp_path):
+def test_files_awaiting_counts_sample_folders(tmp_path):
     """C4: the inbox count is the backend's (sample folders included) less
     the files processed, and exists only for a run in this process."""
     root = str(tmp_path / "results")
@@ -562,8 +524,8 @@ def test_files_awaiting_counts_sample_folders(qc_app, tmp_path):
     _backdate(root)
     config = {"results_output_directory": root, "main_dir": root,
               "nanopore_output_directory": str(inbox)}
-    # Dash today lists only the inbox's top level.
-    assert dash_lines(qc_app, config, "All Samples")[9] == (
+    # Dash listed only the inbox's top level before Task 10.
+    assert RECORDED["by_barcode_inbox_lines"][9] == (
         "Files awaiting processing: 0")
 
     running = {"running": True, "files_waiting": 12}
@@ -607,11 +569,12 @@ def test_files_awaiting_needs_a_processed_count(tmp_path):
     assert _line(view, "qc-waiting-files").value is None
 
 
-def test_the_strip_dates_the_data_not_the_render(qc_app, trees):
-    """C8: the strip states when the results last changed."""
+def test_the_strip_dates_the_data_not_the_render(trees):
+    """C8: the strip states when the results last changed. Before Task 10
+    Dash's strip opened with "Last updated HH:MM:SS", the time of the
+    render."""
     config = trees["fastp"]
-    out = _run(qc_app, "qc-stage-strip", "fp-c8", "All Samples", 0, config)
-    assert out.children[0].children.startswith("Last updated ")
+    assert RECORDED["strip_time_line_prefix"] == "Last updated "
 
     stamp = 1_764_400_000.0
     first = _gather(config, "All Samples", data_changed_at=stamp)
@@ -688,11 +651,11 @@ def test_the_after_filtering_heading_names_the_cards_source(trees):
         assert _gather(trees[tree], "All Samples").after_filtering_heading is None
 
 
-def test_the_share_removed_uses_the_filters_own_kept_count(qc_app, trees):
+def test_the_share_removed_uses_the_filters_own_kept_count(trees):
     """C12: fastp's kept 800 of 1000 is 20% removed, not the 30% that the
-    Kraken2 total of 700 gives."""
+    Kraken2 total of 700 gives (Dash's share before Task 10)."""
     config = trees["fastp"]
-    assert dash_strip(qc_app, config, "barcode01")["filter_delta"] == (
+    assert RECORDED["fastp_barcode01_strip"]["filter_delta"] == (
         "30.0% removed")
     view = _gather(config, "barcode01")
     assert view.stage.filter_delta_text == "20.0% removed"
@@ -760,10 +723,10 @@ def test_the_view_is_plain_data(trees):
         view.state = "error"
 
 
-def test_the_filter_subtitle_names_the_filter_that_counted(qc_app, trees):
+def test_the_filter_subtitle_names_the_filter_that_counted(trees):
     """C14: the strip's first subtitle names the filter whose count it
-    shows; without a filter count, the configured QC tool. Dash names
-    Chopper whatever ran."""
+    shows; without a filter count, the configured QC tool. Dash named
+    Chopper whatever ran before Task 10."""
     def subtitle(tree, sample, **config):
         return _gather(dict(trees[tree], **config), sample).stage.raw.subtitle
 
@@ -772,8 +735,8 @@ def test_the_filter_subtitle_names_the_filter_that_counted(qc_app, trees):
     assert subtitle("fastp", "barcode01", qc_tool="chopper") == "(FASTP)"
     assert subtitle("chopper", "barcode01", qc_tool="fastp") == "(Chopper)"
     # No filter count was read: the configured tool.
-    seqkit = dict(trees["seqkit_only"], qc_tool="filtlong")
-    assert dash_strip(qc_app, seqkit, "barcode01")["raw"][3] == "(Chopper)"
+    assert RECORDED["seqkit_only_filtlong_barcode01_strip"]["raw"][3] == (
+        "(Chopper)")
     for tool, label in (("filtlong", "(Filtlong)"), ("Filtlong", "(Filtlong)"),
                         ("fastp", "(FASTP)"), ("chopper", "(Chopper)")):
         assert subtitle("seqkit_only", "barcode01", qc_tool=tool) == label

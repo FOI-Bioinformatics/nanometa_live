@@ -3,13 +3,16 @@
 The Base Quality and Read Statistics cards decided their bands, words and
 fallbacks inside the Dash component builders. ``viewmodels/qc_cards.py``
 now decides them for Dash and the API alike. The oracle below compares the
-views with what today's Dash callbacks render for the same measurements.
+views with what the Dash callbacks rendered for the same measurements
+before Task 10 made Dash render these views.
 
-The expected side of the oracle is kept apart (``dash_base_card`` and
-``dash_read_card``): each runs today's callback with its loaders replaced
-by the case's measurements and extracts the visible texts and the level
-each colour stands for. When the Dash builders are re-signed (Task 10),
-these two helpers are replaced by the values they record here.
+The expected side of the oracle is kept apart (``dash_base_card``,
+``dash_read_card`` and ``dash_band``). It was produced by running the
+callbacks with their loaders replaced by each case's measurements and
+extracting the visible texts and the level each colour stood for; Task 10
+recorded those values in ``tests/fixtures/qc_oracle/cards.json`` before it
+re-signed the builders (ruling P2), so the oracle still compares the views
+with Dash's former output and not with themselves.
 
 Two parts of C7 are deliberate differences and excluded from the oracle:
 the N50 word in amplicon mode, which Dash takes from the whole-genome bands
@@ -21,18 +24,13 @@ the card's own levels use each mode's Q20 and Q30 bands
 source, has no oracle case (``test_a_card_states_one_source``).
 """
 import dataclasses
-import itertools
 import json
 import math
-from contextlib import ExitStack
-from unittest.mock import MagicMock, patch
+from pathlib import Path
 
 import pandas as pd
 import pytest
-from dash import dcc
 
-from nanometa_live.app.tabs import qc_tab as qc_mod
-from nanometa_live.app.tabs.qc_tab import register_qc_callbacks
 from nanometa_live.core.utils.qc_loaders import summarize_seqkit_rows
 from nanometa_live.viewmodels.dashboard import NO_VALUE_TEXT
 from nanometa_live.viewmodels.qc_inputs import QcInputs
@@ -51,8 +49,6 @@ from nanometa_live.viewmodels.qc_cards import (
     q30_band,
     read_statistics_view,
 )
-from dash_test_utils import get_callback_fn, make_callback_app
-
 pytestmark = pytest.mark.unit
 
 AMPLICON_CONFIG = {"chopper_minlength": 200}
@@ -181,182 +177,38 @@ CASES = [
 
 
 # --------------------------------------------------------------------------- #
-# the expected side: today's Dash callbacks
+# the expected side: the Dash cards as they were before Task 10
 # --------------------------------------------------------------------------- #
 
-#: The colour each Dash band uses, by the level it stands for.
-_BAND_COLOURS = {"#dc3545": LEVEL_POOR, "#ffc107": LEVEL_FAIR,
-                 "#28a745": LEVEL_GOOD, "#6c757d": LEVEL_NOT_MEASURED}
-_ACCENT_COLOURS = {"#721c24": LEVEL_POOR, "#664d03": LEVEL_FAIR,
-                   "#155724": LEVEL_GOOD, "#6c757d": LEVEL_NOT_MEASURED}
-#: Dash's marks for a value that was not measured.
-_DASH_NO_VALUE = {"—", "N/A"}
+#: What Dash's two card callbacks and builders rendered for each case,
+#: recorded before Task 10 made them render these views (ruling P2):
+#: the visible texts, the level each colour stood for (the not-measured
+#: marks, an em dash and "N/A", recorded as ``NO_VALUE_TEXT``), the curve,
+#: the SeqKit note and the read-set caption and mismatch.
+RECORDED = json.loads(
+    (Path(__file__).parent / "fixtures" / "qc_oracle" / "cards.json")
+    .read_text(encoding="utf-8"))
 
 
-@pytest.fixture(scope="module")
-def qc_app():
-    return make_callback_app(register_qc_callbacks)
+def _plain(value):
+    """``value`` as JSON holds it (tuples become lists)."""
+    return json.loads(json.dumps(value))
 
 
-@pytest.fixture(scope="module")
-def results_dir(tmp_path_factory):
-    root = tmp_path_factory.mktemp("qc_cards")
-    (root / "fastp").mkdir()
-    return str(root)
+def dash_base_card(case):
+    """Texts and levels of Dash's Base Quality card; None: empty state."""
+    return RECORDED["base"][case.name]
 
 
-_calls = itertools.count()
+def dash_read_card(case):
+    """Texts and levels of Dash's Read Statistics card; None: empty state."""
+    return RECORDED["read"][case.name]
 
 
-def _run_callback(qc_app, results_dir, output_id, case):
-    """Today's card callback over the case's measurements."""
-    def kraken_total(_main_dir, _sample):
-        if case.classified is None or case.unclassified is None:
-            return 0
-        return case.classified + case.unclassified
-
-    seqkit_df = case.seqkit if case.seqkit is not None else pd.DataFrame()
-    fake_ctx = MagicMock(triggered_id="results-fingerprint",
-                         triggered=[{"prop_id": "results-fingerprint.data"}])
-    config = AMPLICON_CONFIG if case.amplicon else LONG_READ_CONFIG
-    fn = get_callback_fn(qc_app, output_id)
-    with ExitStack() as stack:
-        stack.enter_context(patch.object(qc_mod, "ctx", fake_ctx))
-        stack.enter_context(patch.object(
-            qc_mod, "resolve_outdir_for_fingerprint",
-            lambda _config: results_dir))
-        stack.enter_context(patch.object(
-            qc_mod, "load_fastp_card_payloads",
-            lambda _d, _s: [dict(p) for p in case.fastp]))
-        stack.enter_context(patch.object(
-            qc_mod, "load_seqkit_stats", lambda _d, _s: seqkit_df.copy()))
-        stack.enter_context(patch.object(qc_mod, "_kraken_total", kraken_total))
-        return fn(f"fp-{next(_calls)}", "All Samples", 0, "qc-tab", config, {})
-
-
-def _find(component, class_name):
-    if getattr(component, "className", None) == class_name:
-        return component
-    children = getattr(component, "children", None)
-    if isinstance(children, (list, tuple)):
-        for child in children:
-            found = _find(child, class_name)
-            if found is not None:
-                return found
-    elif children is not None and not isinstance(children, str):
-        return _find(children, class_name)
-    return None
-
-
-def _read_set(output, card):
-    """(caption, mismatch) under a card, or None without a caption."""
-    if output is card:
-        return None
-    lines = output.children[1:]
-    caption = lines[0].children
-    mismatch = lines[1].children if len(lines) > 1 else None
-    return caption, mismatch
-
-
-def _value(text):
-    return NO_VALUE_TEXT if text in _DASH_NO_VALUE else text
-
-
-def _q_column(column):
-    span = column.children[1].children[1]
-    label = column.children[3].children
-    return (_value(span.children), _BAND_COLOURS[span.style["color"]], label)
-
-
-def dash_base_card(qc_app, results_dir, case):
-    """Texts and levels of today's Base Quality card; None: empty state."""
-    output = _run_callback(qc_app, results_dir,
-                           "base-quality-card-container", case)
-    card = _find(output, "base-quality-card")
-    if card is None:
-        assert "No Quality Data" in str(output)
-        return None
-    metrics = card.children[1].children
-    bases = metrics[4].children
-    spark = card.children[2]
-    curve_values, note = (), None
-    if spark is not None:
-        graph = spark.children[-1]
-        if isinstance(graph, dcc.Graph):
-            curve_values = tuple(graph.figure.data[0].y)
-        else:
-            note = graph.children[1].children
-    return {
-        "q20": _q_column(metrics[0]),
-        "q30": _q_column(metrics[2]),
-        "accent": _ACCENT_COLOURS[card.style["borderLeft"].split()[-1]],
-        "total_bases_text": bases[1].children[0].children,
-        "total_bases_detail": bases[2].children,
-        "curve": curve_values,
-        "curve_note": note,
-        "read_set": _read_set(output, card),
-    }
-
-
-def _banded_column(column):
-    value = column.children[1].children
-    text = value[1].children
-    if value[2] is not None:
-        text += value[2].children
-    label = column.children[2]
-    colour = value[1].style["color"]
-    return (_value(text), _BAND_COLOURS[colour], label.children)
-
-
-def dash_read_card(qc_app, results_dir, case):
-    """Texts and levels of today's Read Statistics card; None: empty state."""
-    output = _run_callback(qc_app, results_dir,
-                           "read-statistics-card-container", case)
-    card = _find(output, "read-statistics-card")
-    if card is None:
-        assert "No Read Statistics" in str(output)
-        return None
-    metrics = card.children[1].children
-    mean = metrics[0].children
-    under = mean[2]
-    change = detail = None
-    if under.children and isinstance(under.children, list):
-        icon, small = under.children
-        direction = "up" if "arrow-up" in icon.className else "down"
-        change = (small.children.strip(), direction)
-    else:
-        detail = under.children
-    gc_value = metrics[4].children[1].children[1]
-    return {
-        "mean_length_text": mean[1].children[0].children + mean[1].children[1].children,
-        "mean_length_detail": detail,
-        "change": change,
-        "n50": _banded_column(metrics[2]),
-        "gc": (_value(gc_value.children), _BAND_COLOURS[gc_value.style["color"]],
-               metrics[4].children[2].children),
-        "read_set": _read_set(output, card),
-    }
-
-
-def dash_bands(*, q20, q30, n50, gc, amplicon):
-    """(text, level, word) of each band as today's two card builders render
-    them for the given values."""
-    from nanometa_live.app.components.organism_components import (
-        BaseQualityCard, ReadStatisticsCard)
-    base = BaseQualityCard(q20_rate=q20, q30_rate=q30, total_bases=1000,
-                           source="seqkit", amplicon_mode=amplicon)
-    read = ReadStatisticsCard(mean_length=1000.0, n50=n50, gc_content=gc,
-                              source="seqkit", amplicon_mode=amplicon)
-    base_metrics = base.children[1].children
-    read_metrics = read.children[1].children
-    gc_value = read_metrics[4].children[1].children[1]
-    return {
-        "q20": _q_column(base_metrics[0]),
-        "q30": _q_column(base_metrics[2]),
-        "n50": _banded_column(read_metrics[2]),
-        "gc": (_value(gc_value.children), _BAND_COLOURS[gc_value.style["color"]],
-               read_metrics[4].children[2].children),
-    }
+def dash_band(name, value, amplicon):
+    """(text, level, word) of one band as Dash's card builders rendered the
+    value, with the other bands at the sweep's defaults."""
+    return RECORDED["bands"][name][str(amplicon)][repr(value)]
 
 
 #: Dash's thresholds, written out here rather than read from the view, so
@@ -420,10 +272,10 @@ _WORST_FIRST = [LEVEL_POOR, LEVEL_FAIR, LEVEL_GOOD]
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
-def test_base_quality_view_matches_dash(qc_app, results_dir, case):
-    expected = dash_base_card(qc_app, results_dir, case)
-    actual = view_base_card(base_quality_view(case.inputs(),
-                                              amplicon=case.amplicon))
+def test_base_quality_view_matches_dash(case):
+    expected = dash_base_card(case)
+    actual = _plain(view_base_card(base_quality_view(case.inputs(),
+                                                     amplicon=case.amplicon)))
     if case.name in _ACCENT_DIFFERS:
         # C7: Dash's accent takes the lower rate against fixed 30/45 bands
         # in both modes, so in these cases it disagrees with the card's own
@@ -437,10 +289,10 @@ def test_base_quality_view_matches_dash(qc_app, results_dir, case):
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
-def test_read_statistics_view_matches_dash(qc_app, results_dir, case):
-    expected = dash_read_card(qc_app, results_dir, case)
-    actual = view_read_card(read_statistics_view(case.inputs(),
-                                                 amplicon=case.amplicon))
+def test_read_statistics_view_matches_dash(case):
+    expected = dash_read_card(case)
+    actual = _plain(view_read_card(read_statistics_view(case.inputs(),
+                                                        amplicon=case.amplicon)))
     if case.amplicon and expected is not None:
         # C7: Dash's N50 word follows the whole-genome bands here.
         expected["n50"] = expected["n50"][:2]
@@ -457,15 +309,15 @@ def test_bands_match_dash_at_every_threshold(name, amplicon):
     step = 1 if name == "n50" else 0.01
     values = sorted({t + d for t in _DASH_THRESHOLDS[name][amplicon]
                      for d in (-step, 0, step)} | {0})
-    defaults = {"q20": 70.0, "q30": 50.0, "n50": 2500, "gc": 50.0}
+    # Recorded with the other bands at q20 70.0, q30 50.0, N50 2500 and
+    # GC 50.0.
     for value in values:
-        given = dict(defaults, **{name: value})
-        expected = dash_bands(amplicon=amplicon, **given)[name]
+        expected = dash_band(name, value, amplicon)
         view = {"q20": lambda v: q20_band(v, amplicon),
                 "q30": lambda v: q30_band(v, amplicon),
                 "n50": lambda v: n50_band(v, amplicon),
                 "gc": gc_band}[name](value)
-        actual = _banded(view)
+        actual = _plain(_banded(view))
         if name == "n50" and amplicon:
             expected, actual = expected[:2], actual[:2]
         assert actual == expected, (name, amplicon, value)
