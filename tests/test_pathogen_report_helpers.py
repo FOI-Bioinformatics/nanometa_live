@@ -198,27 +198,37 @@ class TestReportCallback:
         register_dashboard_callbacks(app)
         return app
 
-    def test_view_report_builds_dynamic_links_and_meta(self):
+    def test_view_report_builds_dynamic_links_and_meta(self, tmp_path,
+                                                       monkeypatch):
+        """Opened from an Organisms row of 1392 on an NCBI database. (An
+        alert click on a taxid no card or entry shows opens no report since
+        the dialog renders the report view, whose alert gate refuses it.)"""
         from unittest.mock import MagicMock, patch
         from dash_test_utils import get_callback_fn
+        from nanometa_live.core.utils.loader_utils import (
+            clear_all_loader_caches)
+        from tests.organism_trees import WatchedTaxon, write_results_tree
 
+        monkeypatch.setenv("NANOMETA_DATA_DIR", str(tmp_path / "data"))
+        monkeypatch.setattr(
+            "nanometa_live.core.taxonomy.database_profile."
+            "loaded_database_taxids_are_ncbi", lambda: True)
+        results = write_results_tree(
+            tmp_path, ["barcode01"], 20, 5, 2,
+            watched=[WatchedTaxon(1392, "Bacillus anthracis", 50)])
+        clear_all_loader_caches()
         app = self._register()
         fn = get_callback_fn(app, "pathogen-modal-references")
 
-        empty_mgr = MagicMock()
-        empty_mgr.get_active_entries.return_value = {}
-
         with patch(
             "nanometa_live.app.tabs.dashboard_tab.ctx",
-            MagicMock(triggered_id={"type": "pathogen-view-report", "taxid": 1392}),
-        ), patch(
-            "nanometa_live.app.tabs.dashboard_tab.get_watchlist_manager",
-            return_value=empty_mgr,
-        ), patch(
-            "nanometa_live.core.utils.pathogen_database.get_pathogen_by_taxid",
-            return_value=None,  # exercise the Kraken-only (not-found) path
+            MagicMock(triggered_id={"type": "organism-view-report",
+                                    "taxid": 1392},
+                      triggered=[{"value": 1}]),
         ):
-            out = fn([1], [], None, None, False, {}, {}, "All Samples")
+            out = fn([], [1], None, None, False, {},
+                     {"results_output_directory": str(results)}, "barcode01")
+        clear_all_loader_caches()
 
         assert len(out) == 17
         assert out[0] is True  # modal opens

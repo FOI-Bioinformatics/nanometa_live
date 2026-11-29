@@ -15,6 +15,7 @@ DASH-54), and a run start that cannot be read gives no elapsed text (DASH-19).
 """
 
 import inspect
+import re
 import time
 import uuid
 from datetime import datetime, timedelta
@@ -31,7 +32,13 @@ from tests.organism_trees import backdate, scale_watchlist, write_results_tree
 from tests.test_api_dashboard import (  # noqa: F401
     _build, _get, _install_watchlist, _isolated,
 )
+from tests.test_organisms_watched_matches_verdict import (  # noqa: F401
+    more_trees, world,
+)
 from tests.test_reports_helpers import _all_text
+from tests.test_viewmodels_pathogen_report import (  # noqa: F401
+    ORACLE_CASES, _dash_texts, tree,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -54,7 +61,7 @@ def _nanostats(results, sample, mean_q):
 
 
 @pytest.fixture
-def tree(_isolated, monkeypatch, tmp_path):
+def dash_tree(_isolated, monkeypatch, tmp_path):
     """Three samples of 200 species carrying 3 watched organisms; NanoPlot
     figures for two of them; barcode03 a declared negative control."""
     watched = scale_watchlist(3)
@@ -112,8 +119,8 @@ def _shown(n, thousands=True):
 
 @pytest.mark.parametrize("sample", [None, "All Samples", "barcode01",
                                     "barcode03"])
-def test_the_tiles_show_what_the_api_states(app, tree, sample):
-    results, config = tree
+def test_the_tiles_show_what_the_api_states(app, dash_tree, sample):
+    results, config = dash_tree
     available = _available(results)
     cache = _cache(app, config, STATUS, available)
     seq, org = _dash_tiles(app, cache, sample, config, available)
@@ -130,8 +137,8 @@ def _quality(app, config, status=STATUS):
     return [_all_text(c).strip() for c in children]
 
 
-def test_the_quality_card_shows_what_the_api_states(app, tree):
-    results, config = tree
+def test_the_quality_card_shows_what_the_api_states(app, dash_tree):
+    results, config = dash_tree
     card = _api_view(config)["quality"]
     assert card["level"] == "good" and card["mean_q_text"].startswith("Q16.")
     assert _quality(app, config) == [
@@ -164,8 +171,8 @@ def _api_row_texts(row):
             row["bases_text"], row["n50_text"], row["match_rate_text"])
 
 
-def test_the_table_shows_what_the_api_states(app, tree):
-    results, config = tree
+def test_the_table_shows_what_the_api_states(app, dash_tree):
+    results, config = dash_tree
     available = _available(results)
     rows, count = _dash_table(app, _cache(app, config, STATUS, available),
                               config)
@@ -180,8 +187,8 @@ def test_the_table_shows_what_the_api_states(app, tree):
 # --------------------------------------------------------------------------- #
 
 def test_a_sample_not_measured_shows_the_mark_in_tiles_and_table(
-        app, tree):
-    results, config = tree
+        app, dash_tree):
+    results, config = dash_tree
     (Path(results) / "kraken2" / "barcode99").mkdir()
     available = _available(results) + ["barcode99"]
     cache = _cache(app, config, STATUS, available)
@@ -202,9 +209,9 @@ def test_without_results_the_tiles_show_the_mark(app, _isolated, tmp_path):
     assert _dash_table(app, None, config) == ([], "0 samples")
 
 
-def test_a_failed_load_shows_the_mark_not_zero(app, tree, monkeypatch):
+def test_a_failed_load_shows_the_mark_not_zero(app, dash_tree, monkeypatch):
     from nanometa_live.viewmodels import dashboard as dv
-    results, config = tree
+    results, config = dash_tree
     available = _available(results)
     cache = _cache(app, config, STATUS, available)
 
@@ -395,8 +402,8 @@ BADGE = {"critical": "danger", "warning": "warning", "info": "info",
          "success": "success", None: "secondary"}
 
 
-def test_the_alerts_list_shows_what_the_api_states(app, tree):
-    results, config = tree
+def test_the_alerts_list_shows_what_the_api_states(app, dash_tree):
+    results, config = dash_tree
     available = _available(results)
     client, _hub = _build(**config)
     body = _get(client, "/run/notices")
@@ -407,12 +414,12 @@ def test_the_alerts_list_shows_what_the_api_states(app, tree):
     assert colour == BADGE[body["level"]] == "danger"
 
 
-def test_dash_and_the_api_share_one_computation(app, tree, monkeypatch):
+def test_dash_and_the_api_share_one_computation(app, dash_tree, monkeypatch):
     """One computation per (folder, epoch, signature): Dash passes the
     sample list in the API's order and the status the cache was built
     with, so the engine runs once and its history advances once."""
     from nanometa_live.core.utils.alert_engine import AlertEngine
-    results, config = tree
+    results, config = dash_tree
     calls = []
     real = AlertEngine.generate_alerts
 
@@ -439,13 +446,13 @@ def test_without_a_list_dash_shows_no_active_alerts(app, _isolated):
     assert (count, colour) == ("0", "secondary")
 
 
-def test_a_failed_computation_is_the_views_critical_notice(app, tree,
+def test_a_failed_computation_is_the_views_critical_notice(app, dash_tree,
                                                            monkeypatch):
     """Correction (notices.py): Dash showed its idle "No Active Alerts" or
     "Error loading dashboard data" when the status computation failed; it
     renders the view's one critical notice that says why."""
     from nanometa_live.viewmodels import notices as nv
-    results, config = tree
+    results, config = dash_tree
     available = _available(results)
     cache = _cache(app, config, STATUS, available)
 
@@ -490,3 +497,205 @@ def test_the_alerts_callback_renders_the_notices_view():
     for name in ("_generate_alerts(", "create_alerts_list(",
                  "_get_alerts_badge_color(", "get_alert_engine("):
         assert name not in body, name
+
+
+# --------------------------------------------------------------------------- #
+# The Pathogen Report dialog: every opening renders the report view
+# --------------------------------------------------------------------------- #
+
+#: The dialog's colour of each report tone (Dash's palette): red only for
+#: the alarm tone (DASH-68).
+TONE = {"alarm": "danger", "warning": "warning", "neutral": "secondary"}
+_ROUTES = {"pathogen-view-report": "alerts",
+           "organism-view-report": "organisms"}
+_GENERATED = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
+
+
+def _click(app, ident, config, sample):
+    """The 17 outputs of ``handle_view_report`` for a click on ``ident``."""
+    fn = get_callback_fn(app, "pathogen-report-modal",
+                         input_contains="pathogen-view-report")
+    click = MagicMock(triggered_id=ident, triggered=[{"value": 1}])
+    alert = ident["type"] == "pathogen-view-report"
+    with patch.object(dash_mod, "ctx", click):
+        out = fn([1] if alert else [], [] if alert else [1], None, None,
+                 False, {}, config, sample)
+    assert len(out) == 17
+    return out
+
+
+def _api_report(config, route, key, sample, status=200):
+    client, _hub = _build(**config)
+    params = ({} if sample in (None, "All Samples")
+              else {"sample": sample})
+    r = client.get(f"/api/v1/{route}/{key}/report", params=params or None)
+    assert r.status_code == status, r.text
+    return r.json()["report"] if status == 200 else r.json()["detail"]
+
+
+def _api_texts(r):
+    """What the dialog must show for the API's report, as ``_dash_texts``
+    reads a Dash dialog."""
+    meta = {"Report generated": r["generated_at_text"]}
+    if r["taxid_validation_label"] is not None:
+        meta["Name check"] = r["taxid_validation_label"]
+    if r["detected_in_text"] is not None:
+        meta["Detected in"] = r["detected_in_text"]
+        meta["Across samples"] = r["across_samples_text"]
+    if r["lineage_text"] is not None:
+        meta["Lineage"] = r["lineage_text"]
+    elif r["gtdb_lineage_text"] is not None:
+        meta["GTDB lineage"] = r["gtdb_lineage_text"]
+    if r["state"] == "error":
+        meta = {}
+    colour = TONE[r["tone"]]
+    banner = (f"{r['threat_label']} {r['threat_meaning']}"
+              if r["threat_meaning"] else r["threat_label"])
+    return {
+        "name": r["name"], "common_name": r["common_name"],
+        "annotation": r["annotation"], "category": r["category"],
+        "bsl": r["bsl"],
+        "reads": "N/A" if r["reads"] is None else f"{r['reads']:,}",
+        "abundance": r["abundance_text"],
+        "read_support": r["read_support_label"],
+        "taxid": ("N/A" if r["shown_taxid"] is None
+                  else str(r["shown_taxid"])),
+        "action": r["action"], "action_level": colour,
+        "notes": " ".join(r["notes"]),
+        "references": [(x["label"], x["url"]) for x in r["references"]],
+        "banner": banner,
+        "banner_class": f"alert alert-{colour} text-center py-2"
+                        + (" mb-0" if r["state"] == "pathogen" else ""),
+        "meta": meta,
+    }
+
+
+def _same_minute(texts):
+    """The generated time is the moment each report was built; both are
+    checked for their form and compared without it."""
+    meta = dict(texts["meta"])
+    if "Report generated" in meta:
+        assert _GENERATED.fullmatch(meta.pop("Report generated"))
+    return {**texts, "meta": meta}
+
+
+@pytest.mark.parametrize("case", sorted(ORACLE_CASES))
+def test_the_dialog_states_what_the_api_states(app, tree, case):
+    from tests.test_viewmodels_pathogen_report import _config as report_config
+    taxid, sample, source, _watched = ORACLE_CASES[case]
+    config = report_config(tree)
+    out = _click(app, {"type": source, "taxid": taxid}, config, sample)
+    report = _api_report(config, _ROUTES[source], taxid, sample)
+    assert _same_minute(_dash_texts(out)) == _same_minute(_api_texts(report))
+    # One rule for the stored taxid: the Taxonomy ID the dialog states.
+    assert out[16] == {"taxid": report["shown_taxid"], "name": report["name"],
+                       "threat_level": report["threat_level"]}
+
+
+def test_red_only_for_the_alarm_tone(app, tree):
+    """Correction (DASH-68): the dialog's banner and action take the view's
+    tone; Dash coloured them by the threat level."""
+    from tests.test_viewmodels_pathogen_report import _config as report_config
+    config = report_config(tree)
+    seen = {}
+    for case, (taxid, sample, source, _w) in sorted(ORACLE_CASES.items()):
+        out = _click(app, {"type": source, "taxid": taxid}, config, sample)
+        tone = _api_report(config, _ROUTES[source], taxid, sample)["tone"]
+        seen[case] = (tone, out[11])
+        assert out[11] == TONE[tone]
+        assert ("alert-danger" in out[14].className) == (tone == "alarm")
+    assert {t for t, _c in seen.values()} == {"alarm", "warning", "neutral"}
+
+
+def _panel_ids(results, config):
+    """{card name: the View Report id its Dash card renders}."""
+    from nanometa_live.app.tabs.dashboard_helpers import render_alert_panel
+    from nanometa_live.app.tabs.dashboard_tab import _dash_alert_panel
+    panel = _dash_alert_panel(str(results), None, config)
+    rendered, _style = render_alert_panel(panel)
+    from tests.test_reports_helpers import _walk
+    ids = {}
+    buttons = [n for n in _walk(rendered)
+               if isinstance(getattr(n, "id", None), dict)
+               and n.id.get("type") == "pathogen-view-report"]
+    assert len(buttons) == len(panel.cards)
+    for card, button in zip(panel.cards, buttons):
+        ids[card.name] = button.id
+    return ids
+
+
+@pytest.mark.parametrize("profile", ["gtdb", "ncbi"])
+def test_each_fork_alert_card_opens_its_own_report(app, world, monkeypatch,
+                                                   profile):
+    """E. coli and E. coli_F share NCBI 562. Each alert card carries its own
+    report taxid, so its View Report opens its own entry's report, as the
+    API's alert route states; keyed on 562 both opened E. coli's."""
+    import tests.test_organisms_watched_matches_verdict as W
+    from nanometa_live.core.watchlist import watchlist_manager as wm
+    from tests.organism_trees import build_watchlist_manager
+    from tests.test_watched_card_details import FORK_ENTRIES, FORKS
+    monkeypatch.setitem(W.__dict__, "TREES", {**W.TREES, "forks": FORKS})
+    results = world("forks", profile)
+    monkeypatch.setattr(wm, "_watchlist_manager",
+                        build_watchlist_manager(FORK_ENTRIES))
+    config = W._config(results)
+    ids = _panel_ids(results, config)
+    seen = {}
+    for name, ident in ids.items():
+        out = _click(app, ident, config, "barcode01")
+        report = _api_report(config, "alerts", ident["taxid"], "barcode01")
+        assert _same_minute(_dash_texts(out)) == _same_minute(
+            _api_texts(report))
+        seen[name] = (out[1], out[6])
+    assert seen == {"Escherichia coli": ("Escherichia coli", "100"),
+                    "Escherichia coli_F": ("Escherichia coli_F", "11")}
+    assert len({i["taxid"] for i in ids.values()}) == 2
+
+
+@pytest.mark.parametrize("source, key", [
+    ("pathogen-view-report", 999999), ("organism-view-report", 999999),
+    ("organism-view-report", "entry:999999")])
+def test_a_number_no_longer_shown_states_the_apis_sentence(app, tree, source,
+                                                           key):
+    """A click whose card the current view no longer shows opens the
+    dialog with the sentence the API answers its 404 with (DASH-67)."""
+    from tests.test_viewmodels_pathogen_report import _config as report_config
+    config = report_config(tree)
+    out = _click(app, {"type": source, "taxid": key}, config, None)
+    watched = isinstance(key, str)
+    route = "watched" if watched else _ROUTES[source]
+    sentence = _api_report(config, route, 999999, None, status=404)
+    assert out[0] is True
+    assert sentence in out[12]
+    assert out[9] == ("N/A" if watched else "999999")
+    assert out[16]["taxid"] == (None if watched else 999999)
+
+
+def test_a_failed_watched_report_states_no_taxid(app, world, more_trees,
+                                                 monkeypatch):
+    """The error dialog of a watched card names the entry and states no
+    Taxonomy ID: its number is the manager's key, not a taxid."""
+    from nanometa_live.viewmodels import pathogen_report
+    from tests.test_watched_card_details import _details_ids
+    from tests.test_watched_card_controls import _view
+    import tests.test_organisms_watched_matches_verdict as W
+    results = world("graft_coll", "gtdb")
+    ident = _details_ids(_view(results))["Bacillus anthracis"]
+    monkeypatch.setattr(pathogen_report, "_build_report",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            RuntimeError("boom")))
+    out = _click(app, ident, W._config(results), "barcode01")
+    key = int(ident["taxid"].split(":")[1])
+    assert (out[1], out[9]) == (f"Watched entry {key}", "N/A")
+    assert out[16]["taxid"] is None
+    assert "could not be built: boom" in out[12]
+
+
+def test_the_dialog_renders_the_report_view():
+    source = inspect.getsource(dash_mod)
+    body = _body("handle_view_report")
+    assert "build_report_payload(" not in body
+    assert "_report_outputs(" in body
+    helper = source.split("def _report_outputs(")[1].split("\ndef ")[0]
+    assert "gather_pathogen_report(" in helper
+    assert "report_dialog_outputs(" in helper

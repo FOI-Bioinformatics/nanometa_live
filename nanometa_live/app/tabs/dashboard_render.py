@@ -128,25 +128,30 @@ def sample_table_rows(rows: Sequence[Any]) -> List[Dict[str, Any]]:
         "class_rate": r.match_rate_text,
     } for r in rows]
 
-#: The label of the time the report was built, the word Dash's own builder
-#: (``build_detection_meta``) uses for that moment, so that every path of
-#: the dialog says the same. The correction to "Report generated" (parity
-#: row DASH-28) is open; it is to be made on all paths together.
-REPORT_TIME_LABEL = "Reported"
+#: The label of the time the report was built (parity row DASH-28: Dash
+#: labelled the moment the dialog was opened "Reported").
+REPORT_TIME_LABEL = "Report generated"
+
+#: The dialog's colour of each report tone (``PathogenReport.tone``): red
+#: only for an entry among the hits that put the verdict in ACTION
+#: REQUIRED (parity row DASH-68); the threat level is stated in words.
+REPORT_TONE_COLOURS = {"alarm": "danger", "warning": "warning",
+                       "neutral": "secondary"}
 
 
 def _threat_banner(report: Any) -> Any:
-    """The banner above the dialog: the threat level of a pathogen
-    record, else the word of the state."""
+    """The banner above the dialog, in the colour of the report's tone:
+    the threat level of a pathogen record, else the word of the state."""
+    colour = REPORT_TONE_COLOURS[report.tone]
     if report.state == "error":
         return html.Div([
             html.I(className="bi bi-exclamation-triangle me-2"),
             report.threat_label,
-        ], className="alert alert-warning text-center py-2")
+        ], className=f"alert alert-{colour} text-center py-2")
     if report.state == "not_watched":
         return html.Div([
             html.I(className="bi bi-info-circle me-2"), report.threat_label,
-        ], className="alert alert-secondary text-center py-2")
+        ], className=f"alert alert-{colour} text-center py-2")
     info = threat_level_info(report.threat_level)
     return html.Div([
         html.I(className=f"bi {info['icon']} me-2",
@@ -154,8 +159,8 @@ def _threat_banner(report: Any) -> Any:
         html.Strong(report.threat_label, style={"fontSize": "16px"},
                     title=report.threat_meaning),
         html.Div(report.threat_meaning, className="small fw-normal mt-1"),
-    ], className=f"alert alert-{report.action_level} text-center py-2 mb-0",
-       style={"borderLeft": f"5px solid {info['hex']}"})
+    ], className=f"alert alert-{colour} text-center py-2 mb-0",
+       style={"borderLeft": f"5px solid var(--bs-{colour})"})
 
 
 def _references(report: Any) -> Any:
@@ -189,15 +194,12 @@ def _detection_meta(report: Any) -> Any:
 
 
 def _report_data(report: Any) -> Dict[str, Any]:
-    """The dialog's Store: the Taxonomy ID it states, which the
-    acknowledgement log names."""
-    if report.state == "pathogen":
-        return {"taxid": report.shown_taxid, "name": report.name,
-                "threat_level": report.threat_level}
-    if report.state == "not_watched":
-        return {"taxid": report.shown_taxid,
-                "ncbi_taxid": report.ncbi_taxid}
-    return {"taxid": report.shown_taxid}
+    """The dialog's Store, which the acknowledgement log reads: the
+    Taxonomy ID the dialog states (None when it states none, as from a
+    watched card's error report, whose number is the manager's key), on
+    every opening, with the name and threat level."""
+    return {"taxid": report.shown_taxid, "name": report.name,
+            "threat_level": report.threat_level}
 
 
 def report_dialog_outputs(report: Any) -> List[Any]:
@@ -208,7 +210,7 @@ def report_dialog_outputs(report: Any) -> List[Any]:
         "N/A" if report.reads is None else f"{report.reads:,}",
         report.abundance_text, report.read_support_label,
         "N/A" if report.shown_taxid is None else str(report.shown_taxid),
-        report.action, report.action_level,
+        report.action, REPORT_TONE_COLOURS[report.tone],
         " ".join(report.notes), _references(report),
         _threat_banner(report), _detection_meta(report),
         _report_data(report),

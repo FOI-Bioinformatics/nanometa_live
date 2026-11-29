@@ -234,10 +234,13 @@ def _dash_outputs(tree, taxid, sample, source="pathogen-view-report"):
     app = make_callback_app(dashboard_tab.register_dashboard_callbacks)
     fn = get_callback_fn(app, "pathogen-report-modal",
                          input_contains="pathogen-view-report")
+    from nanometa_live.viewmodels import pathogen_report
     click = MagicMock(triggered_id={"type": source, "taxid": taxid},
                       triggered=[{"value": 1}])
+    # The dialog renders the report view, built on the view's clock.
+    clock = MagicMock(time=lambda: FIXED_NOW)
     with patch.object(dashboard_tab, "ctx", click), \
-            patch.object(dashboard_helpers, "datetime", _FixedDatetime):
+            patch.object(pathogen_report, "time", clock):
         out = fn([1], [], None, None, False, {}, _config(tree), sample)
     assert len(out) == 17 and out[0] is True
     return out
@@ -277,13 +280,16 @@ def _dash_texts(out):
     }
 
 
-_BANNER_CLASS = {"error": "alert alert-warning text-center py-2",
-                 "not_watched": "alert alert-secondary text-center py-2"}
+#: The dialog's colour of each tone (parity row DASH-68: Dash coloured the
+#: dialog by the threat level until it rendered the view).
+_TONE_COLOUR = {"alarm": "danger", "warning": "warning",
+                "neutral": "secondary"}
 
 
 def _view_texts(report):
-    """The same fields, from the view, as a Dash renderer would state them."""
-    meta = {"Reported": report.generated_at_text}
+    """The same fields, from the view, as a Dash renderer would state them
+    (the time labelled "Report generated", parity row DASH-28)."""
+    meta = {"Report generated": report.generated_at_text}
     if report.taxid_validation_label is not None:
         meta["Name check"] = report.taxid_validation_label
     if report.detected_in_text is not None:
@@ -297,9 +303,9 @@ def _view_texts(report):
         meta = {}
     banner = (f"{report.threat_label} {report.threat_meaning}"
               if report.threat_meaning else report.threat_label)
-    banner_class = _BANNER_CLASS.get(
-        report.state,
-        f"alert alert-{report.action_level} text-center py-2 mb-0")
+    colour = _TONE_COLOUR[report.tone]
+    banner_class = f"alert alert-{colour} text-center py-2" + (
+        " mb-0" if report.state == "pathogen" else "")
     return {
         "name": report.name, "common_name": report.common_name,
         "annotation": report.annotation, "category": report.category,
@@ -308,7 +314,7 @@ def _view_texts(report):
         "abundance": report.abundance_text,
         "read_support": report.read_support_label,
         "taxid": str(report.shown_taxid), "action": report.action,
-        "action_level": report.action_level, "notes": " ".join(report.notes),
+        "action_level": colour, "notes": " ".join(report.notes),
         "references": [(r.label, r.url) for r in report.references],
         "banner": banner, "banner_class": banner_class, "meta": meta,
     }
@@ -383,7 +389,7 @@ def test_the_negative_control_is_in_the_breakdown_and_marked(tree):
 
 def test_a_failed_build_is_the_dash_error_report(tree):
     from nanometa_live.viewmodels import pathogen_report
-    with patch.object(dashboard_helpers, "_build_report_payload_inner",
+    with patch.object(pathogen_report, "_build_report",
                       side_effect=RuntimeError("boom")):
         dash = _dash_texts(_dash_outputs(tree, 263, None))
     with patch.object(pathogen_report, "_build_report",
@@ -487,16 +493,15 @@ def test_report_and_alert_card_agree(tree):
 @pytest.mark.parametrize("node,ncbi", [(4005020, 1392), (4007000, 900002)])
 def test_the_organisms_opening_of_a_grafted_organism_is_the_entrys_report(
         tree, node, ncbi):
-    """Dash's dialog opened by a grafted node without a taxid mapping keeps
-    the node as the NCBI taxid: it states "Taxonomy ID 4005020" and links
+    """Dash's dialog opened by a grafted node without a taxid mapping kept
+    the node as the NCBI taxid: it stated "Taxonomy ID 4005020" and linked
     NCBI Taxonomy to record 4005020, which is not B. anthracis. The view
     reports the node's entry, with a card (B. anthracis) and without one
-    (Testus graftus, below its threshold)."""
+    (Testus graftus, below its threshold), and Dash's dialog renders it."""
     dash = _dash_texts(_dash_outputs(tree, node, None,
                                      "organism-view-report"))
-    assert dash["taxid"] == str(node)
-    assert any(f"id={node}" in url for _label, url in dash["references"])
     report = _row_report(tree, node)
+    assert dash == _view_texts(report)
     assert (report.taxid, report.ncbi_taxid, report.shown_taxid) == (
         node, ncbi, ncbi)
     assert _view_texts(report) == _view_texts(_report(tree, ncbi))
@@ -505,13 +510,13 @@ def test_the_organisms_opening_of_a_grafted_organism_is_the_entrys_report(
 def test_the_organisms_opening_of_a_shared_node_is_the_cards_entry(tree):
     """B. mallei and B. pseudomallei share database node 4006000, and the
     matcher's card is B. pseudomallei's (ambiguous with B. mallei). Both
-    watched cards on the Organisms page carry 4006000; Dash's dialog opens
-    the first entry with that database taxid (B. mallei, NCBI 13373), the
-    view the card's entry."""
+    watched cards on the Organisms page carry 4006000; Dash's dialog opened
+    the first entry with that database taxid (B. mallei, NCBI 13373); the
+    view, which Dash's dialog renders, the card's entry."""
     dash = _dash_texts(_dash_outputs(tree, 4006000, None,
                                      "organism-view-report"))
-    assert dash["taxid"] == "4006000"
     report = _row_report(tree, 4006000)
+    assert dash == _view_texts(report)
     assert (report.ncbi_taxid, report.shown_taxid) == (28450, 28450)
     assert _view_texts(report) == _view_texts(_report(tree, 28450))
 
@@ -761,11 +766,12 @@ def test_on_a_gtdb_database_a_row_at_a_watched_ncbi_taxid_is_its_own(
         collision_tree):
     """Dash's dialog and the first view opened row 1392 as Bacillus
     anthracis (CRITICAL, B. anthracis's samples, NCBI record 1392) with the
-    row's 40 reads. A row's taxid is a database taxid."""
+    row's 40 reads. A row's taxid is a database taxid; Dash's dialog
+    renders the view."""
     dash = _dash_texts(_dash_outputs(collision_tree, 1392, "barcode03",
                                      "organism-view-report"))
-    assert dash["name"] == "Bacillus anthracis"
     report = _row_report(collision_tree, 1392, "barcode03")
+    assert dash["name"] == "Gtdbus otherus"
     assert (report.state, report.name, report.reads, report.threat_level) \
         == ("not_watched", "Gtdbus otherus", 40, None)
     assert [(s.name, s.reads) for s in report.samples] == [("barcode03", 40)]

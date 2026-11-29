@@ -37,6 +37,9 @@ export const WORDS = {
   /** The notes card and the rows of its detection metadata. */
   // dash: nanometa_live/app/app.py
   additionalInformation: 'Additional Information',
+  /** The time the report was built (parity row DASH-28: Dash labelled it "Reported"). */
+  // dash: nanometa_live/app/tabs/dashboard_render.py
+  reportGenerated: 'Report generated',
   // dash: nanometa_live/app/tabs/dashboard_render.py
   nameCheck: 'Name check',
   // dash: nanometa_live/app/tabs/dashboard_render.py
@@ -64,10 +67,6 @@ export const WORDS = {
 // reason. They sit outside WORDS so that the fence, which holds every entry
 // of WORDS to a Dash file, does not apply to them.
 export const OWN_WORDS = {
-  // The time the report was built. Dash labels the same moment "Reported",
-  // which reads as the time of the detection (parity row DASH-28, a
-  // correction of the plan).
-  reportGenerated: 'Report generated',
   // The confirmatory BLAST/minimap2 badge the alert card shows; Dash's dialog
   // shows no validation (the view carries it since plan 3b Task 5).
   validation: 'Confirmatory validation',

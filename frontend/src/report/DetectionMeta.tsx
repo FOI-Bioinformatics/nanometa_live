@@ -29,7 +29,7 @@ export function DetectionMeta({ report: r }: { report: Report }) {
   const controls = r.samples.filter((s) => s.negative_control)
   return (
     <dl className="nm-report-meta">
-      <Row term={OWN_WORDS.reportGenerated}>{r.generated_at_text}</Row>
+      <Row term={WORDS.reportGenerated}>{r.generated_at_text}</Row>
       {r.taxid_validation_label !== null ? (
         <Row term={WORDS.nameCheck}><span className="nm-report-chip">{r.taxid_validation_label}</span></Row>
       ) : null}

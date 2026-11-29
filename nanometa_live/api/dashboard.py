@@ -39,7 +39,7 @@ from nanometa_live.viewmodels.dashboard import (
 from nanometa_live.viewmodels.notices import error_notices, gather_notices
 from nanometa_live.viewmodels.organisms import ALL_SAMPLES
 from nanometa_live.viewmodels.pathogen_report import (
-    error_report, gather_pathogen_report)
+    NOT_SHOWN, error_report, gather_pathogen_report)
 from nanometa_live.viewmodels.samples import SampleInfo
 
 logger = logging.getLogger(__name__)
@@ -51,12 +51,6 @@ _LOGGED_FAILURES_MAX = 64
 
 _SAMPLE_404 = {404: {"description": "No such sample in the current results"}}
 
-#: The 404 sentence of each report opening, by the number the URL carries.
-_NOT_SHOWN = {
-    "alert": "No alert card or watched entry for taxid {key}.",
-    "organism": "No organism with taxid {key} is shown.",
-    "watched": "No watched entry with key {key} is shown.",
-}
 
 
 def _message(exc: Exception) -> str:
@@ -187,7 +181,7 @@ def add_report_routes(router: APIRouter, hub: StateHub,
             if built is None:
                 raise HTTPException(
                     status_code=404,
-                    detail=_NOT_SHOWN[opened_from].format(key=key))
+                    detail=NOT_SHOWN[opened_from].format(key=key))
             view = PathogenReportView.from_report(built)
         except HTTPException:
             raise

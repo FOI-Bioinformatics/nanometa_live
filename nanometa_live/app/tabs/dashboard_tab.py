@@ -62,8 +62,6 @@ from nanometa_live.app.tabs.dashboard_helpers import (
     render_alert_panel,
     build_reference_links,
     compute_detection_confidence,
-    build_detection_meta,
-    build_report_payload,
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.previous_run import format_duration
@@ -169,31 +167,38 @@ def _dash_alert_panel(main_dir, available_samples, config):
     return build_alert_panel(dangerous, taxid_to_samples, main_dir)
 
 
-def _watched_report_outputs(key, config, selected_sample):
-    """The dialog's 17 outputs for a watched card's Details: the report of
-    the entry the card carries, read from the row the card counts
-    (``gather_pathogen_report(opened_from="watched")``), with the alert
-    panel the Dashboard's cards show. Resolving the entry's NCBI taxid
-    again opened the first entry on that taxid and the report row numbered
-    with it (a GTDB B. anthracis card at 600 reads opened the 40 reads of
-    row 1392). No update when the sample's page shows no such card."""
+#: The report opening of each View Report id type: the Dashboard's alert
+#: cards and the Organisms tab's cards (a watched card's id carries
+#: "entry:<key>", the "watched" opening).
+_OPENED_FROM = {"pathogen-view-report": "alert",
+                "organism-view-report": "organism"}
+
+
+def _report_outputs(number, opened_from, config, selected_sample):
+    """The dialog's 17 outputs for a click: the report view
+    (``gather_pathogen_report``) of the number the control carries, read
+    with the alert panel the Dashboard's cards show, rendered by
+    ``report_dialog_outputs``. A number its control no longer shows (the
+    panel or the page changed after the card was drawn) opens the dialog
+    with the sentence the API answers that request with."""
     from nanometa_live.app.tabs.dashboard_render import report_dialog_outputs
     from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL
     from nanometa_live.viewmodels.pathogen_report import (
-        gather_pathogen_report,
+        gather_pathogen_report, not_shown_report,
     )
     main_dir = resolve_outdir_for_fingerprint(config) if config else ""
     try:
         panel = (_dash_alert_panel(main_dir, None, config) if main_dir
                  else None)
     except Exception as exc:  # noqa: BLE001 - the dialog opens without it
-        logger.debug("Alert panel for the watched report: %s", exc)
+        logger.debug("Alert panel for the pathogen report: %s", exc)
         panel = None
     report = gather_pathogen_report(
-        config=config, main_dir=main_dir, taxid=key, sample=selected_sample,
-        snapshot_alerts=panel or EMPTY_ALERT_PANEL, opened_from="watched")
+        config=config, main_dir=main_dir, taxid=number,
+        sample=selected_sample, snapshot_alerts=panel or EMPTY_ALERT_PANEL,
+        opened_from=opened_from)
     if report is None:
-        return [no_update] * 17
+        report = not_shown_report(number, opened_from)
     return report_dialog_outputs(report)
 
 
@@ -808,19 +813,19 @@ def register_dashboard_callbacks(app: Dash):
         if not triggered_value:
             return [no_update] * 17
 
+        # The id names the opening and its number: an alert card's report
+        # taxid, an Organisms row's taxid, or a watched card's entry key.
+        # The view decides the report; a genuine click always opens the
+        # dialog, with the report or a sentence that says why there is none.
         clicked = triggered.get("taxid", 0)
         key = _watched_entry_key(clicked)
         if key is not None:
-            return _watched_report_outputs(key, config, selected_sample)
+            return _report_outputs(key, "watched", config, selected_sample)
         taxid = _report_taxid(clicked)
-        if taxid is None:
+        opened_from = _OPENED_FROM.get(triggered.get("type"))
+        if taxid is None or opened_from is None:
             return [no_update] * 17
-
-        # All report-body assembly (Kraken lookup, pathogen/watchlist resolution,
-        # reference links, threat banner) lives in build_report_payload, which is
-        # wrapped in try/except so a genuine click always opens the modal -- with
-        # the full report or a legible error -- instead of failing to a 500.
-        return build_report_payload(taxid, config, selected_sample)
+        return _report_outputs(taxid, opened_from, config, selected_sample)
 
     @app.callback(
         Output("notification-trigger", "data", allow_duplicate=True),

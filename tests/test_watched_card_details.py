@@ -162,12 +162,17 @@ def _all_links(components):
 
 
 def test_a_key_the_page_does_not_show_opens_nothing(world, more_trees):
-    """A key that is no watched card of the sample's page opens nothing,
-    as an unreadable id did."""
+    """A key that is no watched card of the sample's page opens no report:
+    the dialog states the sentence the API answers with (parity row
+    DASH-67); an unreadable id opens nothing."""
     from dash import no_update
     results = world("graft_coll", "gtdb")
     out = _click_details(results, {"type": "organism-view-report",
                                    "taxid": "entry:999999"})
+    assert (out[0], out[1], out[9]) == (True, "Watched entry 999999", "N/A")
+    assert "No watched entry with key 999999 is shown." in out[12]
+    out = _click_details(results, {"type": "organism-view-report",
+                                   "taxid": "entry:x"})
     assert out == [no_update] * 17
 
 

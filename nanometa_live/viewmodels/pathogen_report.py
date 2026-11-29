@@ -9,8 +9,11 @@ API and the React dialog read the same ``PathogenReport``, so the three
 cannot state different things about one organism. Every word is decided
 here; integers are sent as numbers only.
 
-The rules are those of ``handle_view_report`` (``app/tabs/dashboard_tab.py``)
-and its builders in ``dashboard_helpers``, with the corrections below.
+The rules are those of Dash's earlier dialog builders in
+``dashboard_helpers`` (``build_report_payload``), with the corrections below;
+since plan 3b Task 11 Dash's ``handle_view_report`` renders this view on every
+opening (``dashboard_render.report_dialog_outputs``), and the differences
+below are differences from that earlier dialog.
 What was opened (the watched entry, its card, the report taxid of its
 reads) is decided in ``pathogen_report_opening`` from the taxid and the
 control that opened the report. Reads are ``cumul_reads`` of that report
@@ -25,8 +28,9 @@ disagree.
 
 Differences from the Dash dialog, each intended:
 
-- The time is the moment the report was generated (``generated_at``). Dash
-  labels the same moment "Reported", which reads as a detection time.
+- The time is the moment the report was generated (``generated_at``),
+  labelled "Report generated". Dash labelled the same moment "Reported",
+  which reads as a detection time.
 - The report knows which control opened it. An Organisms card hands over a
   report row's taxid, a database taxid: on a database whose taxids are not
   NCBI's, row 1392 is not *Bacillus anthracis*, and Dash opened its report
@@ -139,6 +143,13 @@ ERROR_BANNER = "Report unavailable"
 #: The note of a report that could not be built; the reason follows.
 ERROR_NOTE = "The full pathogen report could not be built: {reason}"
 #: The dialog's colour (``PathogenReport.tone``).
+#: The sentence of an opening whose number its control no longer shows,
+#: by ``opened_from`` (the API's 404 detail; the Dash dialog states it).
+NOT_SHOWN = {
+    "alert": "No alert card or watched entry for taxid {key}.",
+    "organism": "No organism with taxid {key} is shown.",
+    "watched": "No watched entry with key {key} is shown.",
+}
 TONE_ALARM = "alarm"
 TONE_WARNING = "warning"
 TONE_NEUTRAL = "neutral"
@@ -586,6 +597,16 @@ def error_report(taxid: Optional[int], reason: str, *,
     outside ``gather_pathogen_report``'s own); ``entry_key`` for a report
     opened from a watched card, whose number is not a taxid."""
     return _error_report(taxid, reason, time.time(), entry_key)
+
+
+def not_shown_report(key: int, opened_from: OpenedFrom) -> PathogenReport:
+    """The ``error`` report of a click whose number its control no longer
+    shows (``gather_pathogen_report`` returned None): it states
+    ``NOT_SHOWN``. From a watched card ``key`` is the entry key."""
+    watched = opened_from == "watched"
+    return error_report(None if watched else key,
+                        NOT_SHOWN[opened_from].format(key=key),
+                        entry_key=key if watched else None)
 
 
 def _opening(config: Dict[str, Any], main_dir: str, taxid: int,
