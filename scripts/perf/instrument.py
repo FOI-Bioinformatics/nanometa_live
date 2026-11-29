@@ -218,6 +218,9 @@ def reset_caches() -> None:
     from nanometa_live.core.utils.chopper_counts import clear_chopper_counts_cache
 
     clear_chopper_counts_cache()
+    from nanometa_live.core.utils.taxpasta_loader import clear_taxpasta_cache
+
+    clear_taxpasta_cache()
     with lu._parse_locks_lock:
         lu._parse_locks.clear()
 

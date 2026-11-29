@@ -33,6 +33,7 @@ WATCHED_MODULES = [
     "core/utils/sample_detector.py",
     "core/utils/read_length_probe.py",
     "core/utils/staleness.py",
+    "core/utils/taxpasta_loader.py",
     "core/parsers/paf_coverage_parser.py",
     "core/parsers/blast_validation_parser.py",
     "app/utils/organisms_memo.py",
@@ -78,6 +79,7 @@ COVERED_OR_EXEMPT = {
     "_progress_memo",    # batch_progress (clear_batch_progress_memo, both paths)
     "_freshness_memo",   # freshness (clear_freshness_memo, both paths)
     "_od_results_cache",  # on_demand_results (clear_on_demand_results_cache, both paths)
+    "_profile_cache", "_folder_memo",  # taxpasta_loader (clear_taxpasta_cache, both paths)
     "_notices_memo",     # viewmodels/notices (clear_notices_memo, both paths)
     "_sample_table_memo",  # viewmodels/dashboard (clear_sample_table_memo, both paths)
     # exempt: not caches

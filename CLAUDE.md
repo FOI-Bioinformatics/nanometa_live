@@ -916,7 +916,12 @@ realtime run plus failure drills:
   (`organisms_memo._sample_lists`) is outside the frame byte budget: about
   0.92 MB per 3,100-taxon sample, about 88 MB at 96 samples (follow-up B
   review's probe), bounded by its entry count and by the lifetime of the
-  frames it was derived from, not by bytes.
+  frames it was derived from, not by bytes. The taxpasta profiles
+  (`taxpasta_loader._profile_cache`, `_folder_memo`, 2026-11-29) are kept
+  on each file's `(realpath, st_mtime_ns, st_size)` within a row budget
+  (`NANOMETA_TAXPASTA_CACHE_ROWS`, 350,000 rows, about 0.3 kB each), and a
+  folder's answer on the tuple of those keys: the Reports page asks on every
+  run.status, and re-reading 96 profiles took about 130 ms per request.
 - **A saturated fingerprint degrades, never freezes.** Past
   `_MAX_FINGERPRINT_FILES` the stat pass stops but the TTL time-bucket
   is folded into the fingerprint, so both cache layers re-validate

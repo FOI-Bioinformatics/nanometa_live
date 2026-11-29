@@ -351,6 +351,19 @@ def clear_all_loader_caches():
     from nanometa_live.core.utils.chopper_counts import clear_chopper_counts_cache
 
     clear_chopper_counts_cache()
+    _clear_run_memos()
+    # Parser singletons carry per-run result caches; a run switch must not
+    # let the previous run's validation answer the new one's first tick.
+    reset_validation_parsers()
+    with _parse_locks_lock:
+        _parse_locks.clear()
+
+
+def _clear_run_memos():
+    """The memos of the pages and the loaders that read whole folders, each
+    belonging to the run that wrote its files (``clear_all_loader_caches``).
+    Imports are local: several live in app/ and viewmodels/, beside their
+    consumers."""
     # The batch-progress memo is keyed on the chunk plan and the per-batch
     # report directories of the run that wrote them; a new run into the same
     # output directory replaces both. Imported here (app from core) because
@@ -371,7 +384,7 @@ def clear_all_loader_caches():
     clear_sample_organisms()
     # The general alerts are computed once per (results folder, epoch); the
     # list belongs to the run whose tree it was computed from, and the alert
-    # history it advanced is cleared above.
+    # history it advanced is cleared by clear_all_loader_caches before this.
     from nanometa_live.viewmodels.notices import clear_notices_memo
 
     clear_notices_memo()
@@ -385,11 +398,10 @@ def clear_all_loader_caches():
     )
 
     clear_on_demand_results_cache()
-    # Parser singletons carry per-run result caches; a run switch must not
-    # let the previous run's validation answer the new one's first tick.
-    reset_validation_parsers()
-    with _parse_locks_lock:
-        _parse_locks.clear()
+    # The taxpasta profiles' rows belong to the run that wrote them.
+    from nanometa_live.core.utils.taxpasta_loader import clear_taxpasta_cache
+
+    clear_taxpasta_cache()
 
 
 _saturation_warned: set = set()
