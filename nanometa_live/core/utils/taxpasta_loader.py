@@ -32,7 +32,8 @@ samples, so whatever the profiles' size it holds about the size of the
 tables shown; the table is frozen and shared by every caller.
 ``clear_taxpasta_cache`` empties it; ``clear_all_loader_caches`` and
 ``scripts/perf/instrument.reset_caches`` call it. ``load_taxpasta_long``
-(the rows, uncached) remains for the Dash panel.
+returns the rows, uncached; no screen reads it since the Dash Reports tab
+renders the view (``gather_reports``), which reads this table.
 """
 
 from __future__ import annotations

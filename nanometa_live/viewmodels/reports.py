@@ -4,10 +4,9 @@ What the Reports page states about a run: the live performance figures of a
 real-time run, the standardized abundance table (taxpasta), the assembly
 card (``viewmodels.assembly``), the list of pipeline reports and which of
 them is embedded. The HTTP API serialises these objects and the Dash Reports
-tab is to render from them, so the two cannot state different things. The
-words, constants and decisions here were moved from
-``app/tabs/reports_helpers.py`` and ``app/tabs/reports_tab.py``, which
-import them from this module.
+tab renders them (``reports_helpers.render_reports``), so the two cannot
+state different things. The words, constants and decisions here were moved
+from ``app/tabs/reports_helpers.py`` and ``app/tabs/reports_tab.py``.
 
 Two distinctions are kept here:
 
@@ -17,10 +16,11 @@ Two distinctions are kept here:
   ``reports_loader.REPORT_SPECS`` (``PIPELINE_REPORT_KEYS``), never by a
   path; the file route maps a key to a file under the session's folder.
 
-Corrections of what the Dash tab states: the performance alerts it does not
-list are counted and stated (Dash drops them without saying so), and the
-chart's batches are numbered from the session's count (the pipeline keeps
-the last 100; Dash numbers them from 1). The assembly card's corrections are
+Corrections of what the Dash tab stated before it rendered this view: the
+performance alerts it does not list are counted and stated (Dash dropped
+them without saying so), and the chart's batches are numbered from the
+session's count (the pipeline keeps the last 100; Dash numbered them from
+1). The assembly card's corrections are
 listed in ``viewmodels.assembly``.
 No cache of its own: every load is the loaders' own.
 """
@@ -303,13 +303,30 @@ def taxpasta_view(rows: Sequence[Mapping[str, Any]],
 # The page
 # --------------------------------------------------------------------------- #
 
-def pipeline_reports(main_dir: Optional[str]) -> Tuple[PipelineReport, ...]:
-    """One entry per report of the fixed table, produced or not."""
+def pipeline_reports_of(detected: Sequence[Mapping[str, Any]]
+                        ) -> Tuple[PipelineReport, ...]:
+    """The entries of ``reports_loader.detect_reports``'s list."""
     return tuple(
         PipelineReport(key=r["key"], label=r["label"], description=r["desc"],
                        produced=bool(r["exists"]),
                        label_not_produced=NOT_PRODUCED)
-        for r in detect_reports(main_dir or None))
+        for r in detected)
+
+
+def pipeline_reports(main_dir: Optional[str]) -> Tuple[PipelineReport, ...]:
+    """One entry per report of the fixed table, produced or not."""
+    return pipeline_reports_of(detect_reports(main_dir or None))
+
+
+def pipeline_reports_note(reports: Sequence[PipelineReport]) -> str:
+    """"" when any report exists, else why none is listed as produced."""
+    return "" if any(r.produced for r in reports) else NO_PIPELINE_REPORTS
+
+
+def multiqc_key_of(reports: Sequence[PipelineReport]) -> Optional[str]:
+    """The MultiQC report's key when it exists, for the embed."""
+    return next((r.key for r in reports
+                 if r.key == "multiqc" and r.produced), None)
 
 
 def gather_reports(*, config: Optional[Mapping[str, Any]],
@@ -325,13 +342,10 @@ def gather_reports(*, config: Optional[Mapping[str, Any]],
     table = load_taxpasta_table(main_dir, TAXPASTA_TOP_N)
     names = name_by_taxid(main_dir) if table is not None else {}
     reports = pipeline_reports(main_dir)
-    multiqc = next((r.key for r in reports
-                    if r.key == "multiqc" and r.produced), None)
     return ReportsView(
         performance=performance_view(load_realtime_stats(main_dir)),
         taxpasta=taxpasta_view_of(table, names),
         assembly=assembly_view(main_dir, enabled),
         pipeline_reports=reports,
-        pipeline_reports_note="" if any(r.produced for r in reports)
-        else NO_PIPELINE_REPORTS,
-        multiqc_key=multiqc)
+        pipeline_reports_note=pipeline_reports_note(reports),
+        multiqc_key=multiqc_key_of(reports))

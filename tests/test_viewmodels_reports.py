@@ -13,8 +13,9 @@ are compared as well.
 Some cases are corrections rather than copies (checklist REP-16, REP-35 to
 REP-38): the low-depth override of a produced assembly, the declines beside
 a failed assembly, the performance alerts not listed, an unrecognised
-decision record and the batches the chart covers. Dash does not show them;
-each is asserted on its own.
+decision record and the batches the chart covers. Dash did not show them;
+it renders the view since plan 3b Task 11 and shows them, each in the
+expected texts below and asserted on its own.
 """
 
 import dataclasses
@@ -156,8 +157,7 @@ def _t(*texts):
 
 # What Dash shows, in its order, as a function of the view: each Dash text is
 # paired with the field it must equal. The fixed words are Dash's headings.
-# A correction the view carries and Dash does not show (REP-16, 35, 36, 37)
-# is left out here and asserted on its own.
+# The corrections the view carries (REP-16, 35 to 38) are Dash's too.
 
 def _expected_performance(p):
     if p is None:
@@ -165,10 +165,12 @@ def _expected_performance(p):
     out = ["Live Performance", "(realtime run)"]
     for k in p.kpis:
         out += _t(k.text, k.label)
-    if p.alerts:
+    out += _t(" ".join(_t(p.batch_reads_window, p.batch_reads_note)))
+    if p.alerts or p.alerts_hidden_note:
         out.append("Alerts")
         for a in p.alerts:
             out += _t(a.level_label, a.message)
+        out += _t(p.alerts_hidden_note)
     return out
 
 
@@ -193,7 +195,7 @@ def _expected_block(b):
     out = _t(b.target)
     for k in b.kpis:
         out += _t(k.text, k.label)
-    out += _t(b.depth_note)
+    out += _t(b.depth_note, b.override_note)
     if not b.contigs:
         return out + [b.contigs_note]
     out += ["Contig", "Length", "Depth", "Circular"]
@@ -214,8 +216,13 @@ def _expected_assembly(a):
     elif a.state == "declined":
         out += [a.title, a.message] + _expected_declined(a.declined)
     else:
-        # The failed state's declines are a correction (REP-35): Dash drops them.
+        # The failed state keeps its declines (REP-35).
         out += _t(a.title, a.message)
+        if a.declined:
+            out += _t(a.declined_title, a.declined_message)
+            out += _expected_declined(a.declined)
+    if a.unrecognised:
+        out += [a.unrecognised_title] + [u.text for u in a.unrecognised]
     return out
 
 
@@ -245,8 +252,7 @@ def _assert_non_text_pairs(view, perf, assembly, multiqc):
                 assert tuple(graph.figure.data[0].y) == view.performance.batch_reads
         else:
             assert not graphs
-    shown = (view.assembly.declined
-             if view.assembly.state in ("produced", "declined") else ())
+    shown = view.assembly.declined      # in every state that lists them
     assert [p.value for p in _of_class(assembly, "Progress")] == [
         d.depth_percent for d in shown if d.depth_percent is not None]
     frames = _of_class(multiqc, "Iframe") if multiqc != "" else []
@@ -368,7 +374,7 @@ def test_a_failure_outranks_not_enabled(tmp_path, loaders):
 
 
 def test_a_failed_assembly_keeps_its_declines(monkeypatch, tmp_path, loaders):
-    """A correction: Dash's failed card drops the declined targets, and a
+    """A correction: Dash's failed card dropped the declined targets, and a
     decline is a result (CLAUDE.md "Assembly, Stage 2")."""
     _marker(tmp_path, "FLYE", "barcode04")
     _decision(tmp_path, "barcode06", shortfall_bases=55679797)
@@ -379,7 +385,7 @@ def test_a_failed_assembly_keeps_its_declines(monkeypatch, tmp_path, loaders):
     assert [d.target for d in a.declined] == ["barcode06, taxid 4007169", "barcode07"]
     assert a.declined_title == "Declined: not enough sequence (2)"
     assert a.declined_message == av.ASSEMBLY_DECLINED_MESSAGE
-    assert "barcode06" not in _all_text(dash)
+    assert "barcode06" in _all_text(dash)
 
 
 def test_declined_message_is_said_once(tmp_path, loaders):
@@ -463,7 +469,7 @@ def test_missing_depth_is_not_zero(tmp_path, loaders):
 
 
 def test_a_low_depth_override_artifact_says_fragments(monkeypatch, tmp_path, loaders):
-    """A correction: Dash's produced block does not read the decision record."""
+    """A correction: Dash's produced block did not read the decision record."""
     _stats(tmp_path, "barcode05", coverage=40.0, taxid=263)
     _decision(tmp_path, "barcode05", taxid=263, decision="attempt",
               reason="low_depth_override",
@@ -476,7 +482,7 @@ def test_a_low_depth_override_artifact_says_fragments(monkeypatch, tmp_path, loa
     assert flagged.low_depth_override is True
     assert "fragments" in flagged.override_note
     assert plain.low_depth_override is False and plain.override_note == ""
-    assert "fragments" not in _all_text(dash)
+    assert flagged.override_note in _all_text(dash)
 
 
 def test_an_override_without_the_pipelines_text_still_says_fragments(tmp_path, loaders):
@@ -799,15 +805,19 @@ def test_the_view_is_json_safe(tmp_path, loaders):
 
 
 def test_dash_reads_the_one_definition():
-    """The constants and decisions moved here; Dash imports them."""
-    assert reports_helpers.ESTIMATE_NOTE is rv.ESTIMATE_NOTE
-    assert reports_helpers.assembly_coverage is av.assembly_coverage
-    assert reports_helpers.depth_note is av.depth_note
-    assert reports_helpers.READS_AXIS_LABEL is rv.READS_AXIS_LABEL
-    assert reports_helpers.BATCH_AXIS_LABEL is rv.BATCH_AXIS_LABEL
-    assert reports_helpers.declined_target is av.declined_target
-    assert reports_tab.assembly_failed_tasks is av.assembly_failed_tasks
-    assert reports_tab.name_by_taxid is rv.name_by_taxid
+    """The constants and decisions moved here. Dash renders the view (plan
+    3b, Task 11) and holds no copy: each name is absent from its modules
+    or is the view model's own object."""
+    for module, owner, names in (
+            (reports_helpers, rv, ("ESTIMATE_NOTE", "READS_AXIS_LABEL",
+                                   "BATCH_AXIS_LABEL")),
+            (reports_helpers, av, ("assembly_coverage", "depth_note",
+                                   "declined_target")),
+            (reports_tab, av, ("assembly_failed_tasks",)),
+            (reports_tab, rv, ("name_by_taxid",))):
+        for name in names:
+            own = getattr(owner, name)
+            assert getattr(module, name, own) is own, name
     for name in ("USABLE_ASSEMBLY_DEPTH", "LOW_COVERAGE_ASSEMBLY",
                  "_assembly_coverage", "_decision_target", "_fmt"):
         assert not hasattr(reports_helpers, name), name

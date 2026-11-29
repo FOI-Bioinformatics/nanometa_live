@@ -1,9 +1,10 @@
 """Assembly view model: the Reports page's assembly card.
 
 What the card states, decided once for Dash and the API (``AssemblyView``,
-built by ``assembly_view``). Moved with the Reports view from
-``app/tabs/reports_helpers.py`` and ``app/tabs/reports_tab.py``, which
-import these names from here.
+built by ``assembly_view`` from the loaders, or by ``assembly_view_of`` from
+records already loaded). Moved with the Reports view from
+``app/tabs/reports_helpers.py`` and ``app/tabs/reports_tab.py``, which render
+it.
 
 - An assembly below ``LOW_COVERAGE_ASSEMBLY`` median depth is a set of
   fragments, not a genome, and says so; one made with the low-depth
@@ -11,13 +12,14 @@ import these names from here.
 - Assembly off, failed, declined, awaiting, produced and unknown are
   different states with different words; none is an empty card.
 
-Corrections of what the Dash tab states: the low-depth override of a
-produced assembly is carried (Dash's block does not read the decision
-records); the declined targets beside a failed assembly are kept (Dash's
-failed card drops them); a decision record outside the closed vocabulary is
-stated as not recognised (Dash shows a raw reason word or nothing); per
-target only the latest attempt's record is listed and a produced target
-lists no decline (Dash lists every attempt).
+Corrections of what the Dash tab stated before it rendered this view: the
+low-depth override of a produced assembly is carried (Dash's block did not
+read the decision records); the declined targets beside a failed assembly
+are kept (Dash's failed card dropped them); a decision record outside the
+closed vocabulary is stated as not recognised (Dash showed a raw reason word
+or nothing); per target only the latest attempt's record is listed and a
+produced target lists no decline (Dash listed every attempt). The decline
+bar's tone is decided here (``depth_tone``); Dash draws it in its palette.
 """
 from __future__ import annotations
 
@@ -451,12 +453,17 @@ def _assembly_absent(enabled: Optional[bool], failed: Tuple[str, ...],
                         **common)
 
 
-def assembly_view(main_dir: Optional[str], enabled: Optional[bool]) -> AssemblyView:
-    """The assembly card of ``main_dir``; ``enabled`` None means the caller
-    cannot tell whether assembly was enabled."""
-    stats = load_assembly_stats(main_dir)
-    decisions = load_assembly_decisions(main_dir)
-    failed = tuple(assembly_failed_tasks(main_dir))
+def assembly_view_of(stats: Sequence[Mapping[str, Any]],
+                     decisions: Sequence[Mapping[str, Any]],
+                     failed: Sequence[str],
+                     enabled: Optional[bool]) -> AssemblyView:
+    """The assembly card of loaded records: the assembly statistics, the
+    decision records and the tasks the lost-input markers name (as
+    ``load_assembly_stats``, ``load_assembly_decisions`` and
+    ``assembly_failed_tasks`` return them)."""
+    stats = [a for a in (stats or ()) if isinstance(a, Mapping)]
+    decisions = [d for d in (decisions or ()) if isinstance(d, Mapping)]
+    failed = tuple(str(x) for x in (failed or ()))
     listed = latest_records(decisions, [_target_key(a) for a in stats])
     declined = tuple(declined_target(d) for d in listed
                      if is_recognised_decision(d) and d.get("decision") == "declined")
@@ -476,3 +483,11 @@ def assembly_view(main_dir: Optional[str], enabled: Optional[bool]) -> AssemblyV
         failed_message=failed_beside_message(failed) if failed else "",
         unrecognised=unrecognised,
         unrecognised_title=unrecognised_title(len(unrecognised)))
+
+
+def assembly_view(main_dir: Optional[str], enabled: Optional[bool]) -> AssemblyView:
+    """The assembly card of ``main_dir``; ``enabled`` None means the caller
+    cannot tell whether assembly was enabled."""
+    return assembly_view_of(load_assembly_stats(main_dir),
+                            load_assembly_decisions(main_dir),
+                            assembly_failed_tasks(main_dir), enabled)

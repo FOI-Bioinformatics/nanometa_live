@@ -49,7 +49,7 @@ export const WORDS = {
   // dash: nanometa_live/app/tabs/reports_helpers.py
   no: 'no',
   /** What a value the API sends as null reads in the chart's table. */
-  // dash: nanometa_live/app/tabs/reports_helpers.py
+  // dash: nanometa_live/viewmodels/report_tiles.py
   noValue: '--',
 
   /** The pipeline reports card, its link, and the embedded MultiQC report. */
