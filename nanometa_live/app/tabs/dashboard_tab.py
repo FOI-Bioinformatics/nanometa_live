@@ -504,13 +504,13 @@ def register_dashboard_callbacks(app: Dash):
             # pathogens above threshold (2026-08-19 multi-pathogen run).
             # Every other tab already follows this Store.
             Input("selected-sample", "data"),
-            # Backstop tick: it repairs the tile within one poll if the
-            # response for a cache update was dropped. Observed live
-            # (2026-08-19 banner audit): Sequences Analyzed sat at 12,798
-            # for ~5 minutes mid-run while the cache Store already carried
-            # 51,669. A tick with nothing new is skipped by the render memo
-            # (whose TTL still lets a refresh through), so a quiet tab does
-            # no load.
+            # Backstop tick: it repairs the tile if the response for a cache
+            # update was dropped. Observed live (2026-08-19 banner audit):
+            # Sequences Analyzed sat at 12,798 for ~5 minutes mid-run while
+            # the cache Store already carried 51,669. A tick with nothing
+            # new is skipped by the render memo, so a quiet tab does no
+            # load, and the repair comes when the memo's TTL (120 s) lets a
+            # tick through, not on the next poll.
             Input("update-interval", "n_intervals"),
         ],
         [

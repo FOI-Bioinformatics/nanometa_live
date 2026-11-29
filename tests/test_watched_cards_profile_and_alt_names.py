@@ -235,3 +235,43 @@ def test_a_row_another_entry_names_exactly_is_that_entrys(results,
     verdict = _verdict_found(results)
     assert verdict == {"Candidozyma auris": 40}
     assert _found(_cards(results)) == verdict
+
+
+def _gate(app_fn, ctx_kind, rendered_fp, due):
+    from unittest.mock import MagicMock, patch
+    from nanometa_live.app.tabs import main_tab
+    prop = {"interval": {"update-interval.n_intervals": "update-interval"},
+            "fingerprint": {"results-fingerprint.data": "results-fingerprint"}
+            }[ctx_kind]
+    fake_ctx = MagicMock(triggered_id=next(iter(prop.values())),
+                         triggered_prop_ids=prop)
+    with patch.object(main_tab, "ctx", fake_ctx):
+        return app_fn({"fp": "a"}, None, "barcode01", [], 2, rendered_fp, due)
+
+
+def test_a_profile_change_alone_reaches_an_idle_organisms_page(monkeypatch):
+    """Re-review minor 1: the gate bumped only on news or a changed
+    fingerprint, so a profile that changed after the first build (the
+    mappings loaded after the first render, a Scan Database, an override)
+    never reached a quiet page. An idle tick whose flags differ from the
+    ones the page was built with bumps the Store; one whose flags are the
+    same is still skipped."""
+    from dash.exceptions import PreventUpdate
+    from nanometa_live.app.tabs.main_tab import register_main_callbacks
+    from tests.dash_test_utils import get_callback_fn, make_callback_app
+    monkeypatch.setattr(taxid_mapping, "_mapping_collection", None)
+    app = make_callback_app(register_main_callbacks)
+    gate = get_callback_fn(app, "main-results-due")
+    built = _gate(gate, "fingerprint", None, None)
+    assert built["profile"] == {"taxids_are_ncbi": False,
+                                "generates_gtdb_variants": True}
+    with pytest.raises(PreventUpdate):
+        _gate(gate, "interval", "a", built)
+
+    monkeypatch.setattr(taxid_mapping, "_mapping_collection", NCBI)
+    bumped = _gate(gate, "interval", "a", built)
+    assert bumped["n"] == built["n"] + 1
+    assert bumped["profile"] == {"taxids_are_ncbi": True,
+                                 "generates_gtdb_variants": False}
+    with pytest.raises(PreventUpdate):
+        _gate(gate, "interval", "a", bumped)

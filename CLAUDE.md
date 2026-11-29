@@ -184,7 +184,11 @@ whatever database is loaded: the Organisms worker `update_main_results`
 takes the main process's flags from the `main-results-due` Store, which its
 main-process gate writes from `loaded_database_flags()`, and passes them as
 `profile=` to `gather_organisms`. Read in the worker, they made a watched
-card disagree with the verdict (final review of plan 3b, C1).
+card disagree with the verdict (final review of plan 3b, C1). The gate
+bumps the Store on an otherwise idle tick when the flags differ from the
+ones in its last value, so a profile that changes after the first build
+(mappings loaded after it, a Scan Database, an override) reaches a quiet
+page too (`test_a_profile_change_alone_reaches_an_idle_organisms_page`).
 
 **Update cadence and session writes.** A single global
 `dcc.Interval(id='update-interval')` drives all polling: 10 s while a

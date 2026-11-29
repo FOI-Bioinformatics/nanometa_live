@@ -726,6 +726,11 @@ each was fixed test first (RED and GREEN in `residual-fix-report.md`).
   intact. Dash states the error above the cards, as React does, and a
   Pathogen Report whose own read of the per-sample counts fails says so in
   its notes, in Dash and the API alike.
+- **Minors.** Dash's Organisms gate bumps `main-results-due` on an idle
+  tick when `loaded_database_flags()` differs from the flags the page was
+  built with, so a change of profile alone reaches a quiet page; the
+  comment on the Dashboard tiles' backstop states the repair bound as the
+  render memo's TTL (120 s), not one poll.
 
 ## Known limits
 

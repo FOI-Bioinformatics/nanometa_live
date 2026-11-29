@@ -200,14 +200,18 @@ def register_main_callbacks(app: Dash):
         The guard runs HERE, synchronously; the worker fires only when
         this Store bumps.
         """
-        if interval_tick_is_redundant_store(ctx, rendered_fp, _fingerprint):
-            raise PreventUpdate
         # The worker holds no taxid mapping collection, so the database's
         # profile flags travel with the request from this process; read in
         # the worker they were the no-profile default whatever database is
-        # loaded, and a watched card disagreed with the verdict.
-        return {"n": int((due or {}).get("n", 0)) + 1,
-                "profile": database_profile.loaded_database_flags()}
+        # loaded, and a watched card disagreed with the verdict. A change of
+        # the flags alone (mappings loaded after the first build, a Scan
+        # Database, an override) is news: an idle tick that sees one
+        # rebuilds, or a quiet page kept the flags it was first built with.
+        flags = database_profile.loaded_database_flags()
+        if (interval_tick_is_redundant_store(ctx, rendered_fp, _fingerprint)
+                and flags == (due or {}).get("profile")):
+            raise PreventUpdate
+        return {"n": int((due or {}).get("n", 0)) + 1, "profile": flags}
 
     @app.callback(
         [
