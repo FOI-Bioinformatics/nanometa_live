@@ -473,10 +473,15 @@ def test_report_and_alert_card_agree(tree):
     assert [s.sample for s in by_name["Yersinia pestis"].samples] == [
         "barcode03"]
     organisms_taxids = _watched_row_taxids(tree)
+    from nanometa_live.viewmodels.alerts import card_by_report_key
     for card in panel.cards:
         expected = _card_facts(card)
-        # Opened from the alert card.
-        from_card = _report(tree, card.taxid, None, panel)
+        # Opened from the alert card, by the number its control sends (its
+        # report_key, which differs from card.taxid for the grafted and the
+        # shared-node cards); the click is matched to this card.
+        assert card.report_key is not None, card.name
+        assert card_by_report_key(panel, card.report_key) is card, card.name
+        from_card = _report(tree, card.report_key, None, panel)
         assert _report_facts(from_card, card.tier) == expected, card.name
         # Opened from the Organisms page's watched card, which carries the
         # database taxid.
@@ -488,7 +493,7 @@ def test_report_and_alert_card_agree(tree):
         assert from_organisms.references == from_card.references
     # A detection in one barcode, opened with that barcode selected.
     card = by_name["Yersinia pestis"]
-    one = _report(tree, card.taxid, "barcode03", panel)
+    one = _report(tree, card.report_key, "barcode03", panel)
     assert _report_facts(one, card.tier) == _card_facts(card)
 
 
