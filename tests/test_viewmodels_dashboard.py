@@ -543,6 +543,35 @@ def test_waiting_cut_off_is_ten_minutes():
     assert dv.WAITING_SENTENCE == "Pipeline running. Waiting for first batch."
 
 
+
+def test_waiting_until_is_the_start_plus_the_cut_off(tmp_path):
+    """The sentence carries the moment it stops applying, so a client can
+    drop it at the cut-off without a new response."""
+    empty = tmp_path / "empty" / "results"
+    (empty / "kraken2").mkdir(parents=True)
+    _status_, started_at = _status(30)
+    view = _view(empty, "All Samples", running=True, run_started_at=started_at)
+    assert view.waiting == dv.WAITING_SENTENCE
+    assert view.waiting_until == started_at + dv.WAITING_MAX_S
+    # No start known: no cut-off, so no time at which it stops.
+    view = _view(empty, "All Samples", running=True, run_started_at=None)
+    assert view.waiting == dv.WAITING_SENTENCE and view.waiting_until is None
+    # No sentence: nothing to stop.
+    view = _view(empty, "All Samples", running=False, run_started_at=started_at)
+    assert view.waiting is None and view.waiting_until is None
+    assert dv.error_dashboard_view(None, "x").waiting_until is None
+
+
+def test_the_waiting_elapsed_text_is_dashs(dash_app, tmp_path):
+    empty = tmp_path / "empty" / "results"
+    (empty / "kraken2").mkdir(parents=True)
+    fn = get_callback_fn(dash_app, "waiting-banner-container")
+    status, _started = _status(65)
+    _style, elapsed = fn({"first_batch_seen": False}, status, 0)
+    assert elapsed == "elapsed: " + dv.waiting_elapsed_label(65) == "elapsed: 1m 05s"
+    for seconds, text in ((0, "0m 00s"), (59.9, "0m 59s"), (600, "10m 00s"), (-3, "0m 00s")):
+        assert dv.waiting_elapsed_label(seconds) == text, seconds
+
 # --------------------------------------------------------------------------- #
 # The data's age
 # --------------------------------------------------------------------------- #

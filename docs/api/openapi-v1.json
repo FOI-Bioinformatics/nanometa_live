@@ -555,7 +555,7 @@
         "type": "object"
       },
       "DashboardViewModel": {
-        "description": "The Dashboard's tiles of one sample or of all samples together. The\ntwo counts are null in every state but \"ok\" (not measured, never zero).\n``quality``, ``waiting`` (the waiting banner's sentence) and\n``data_changed_at`` (when this server last saw the results change, not\nthe age of the data) describe the results folder.",
+        "description": "The Dashboard's tiles of one sample or of all samples together. The\ntwo counts are null in every state but \"ok\" (not measured, never zero).\n``quality``, ``waiting`` (the waiting banner's sentence, with\n``waiting_until``, when it stops applying) and ``data_changed_at`` (when this server last saw the results change, not\nthe age of the data) describe the results folder.",
         "properties": {
           "data_changed_at": {
             "anyOf": [
@@ -626,6 +626,17 @@
               }
             ],
             "title": "Waiting"
+          },
+          "waiting_until": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Until"
           }
         },
         "required": [
@@ -637,7 +648,8 @@
           "organisms_found",
           "quality",
           "waiting",
-          "data_changed_at"
+          "data_changed_at",
+          "waiting_until"
         ],
         "title": "DashboardViewModel",
         "type": "object"
@@ -2300,6 +2312,17 @@
             "title": "Color",
             "type": "string"
           },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
           "from_previous_run": {
             "default": false,
             "title": "From Previous Run",
@@ -2326,6 +2349,17 @@
             ],
             "title": "Run State",
             "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
           }
         },
         "required": [

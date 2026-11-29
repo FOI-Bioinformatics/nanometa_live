@@ -682,8 +682,8 @@ export interface components {
          * DashboardViewModel
          * @description The Dashboard's tiles of one sample or of all samples together. The
          *     two counts are null in every state but "ok" (not measured, never zero).
-         *     ``quality``, ``waiting`` (the waiting banner's sentence) and
-         *     ``data_changed_at`` (when this server last saw the results change, not
+         *     ``quality``, ``waiting`` (the waiting banner's sentence, with
+         *     ``waiting_until``, when it stops applying) and ``data_changed_at`` (when this server last saw the results change, not
          *     the age of the data) describe the results folder.
          */
         DashboardViewModel: {
@@ -707,6 +707,8 @@ export interface components {
             title: string;
             /** Waiting */
             waiting: string | null;
+            /** Waiting Until */
+            waiting_until: number | null;
         };
         /** DeclinedTargetView */
         DeclinedTargetView: {
@@ -1324,6 +1326,8 @@ export interface components {
              * @enum {string}
              */
             color: "success" | "danger" | "info" | "warning" | "secondary";
+            /** Ended At */
+            ended_at?: number | null;
             /**
              * From Previous Run
              * @default false
@@ -1336,6 +1340,8 @@ export interface components {
              * @enum {string}
              */
             run_state: "ACTIVE" | "ERROR" | "COMPLETE" | "STOPPED" | "STANDBY";
+            /** Started At */
+            started_at?: number | null;
         };
         /**
          * RunStatus

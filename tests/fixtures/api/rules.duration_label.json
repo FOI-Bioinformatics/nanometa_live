@@ -1,0 +1,99 @@
+{
+  "cases": [
+    {
+      "clock": "--:--:--",
+      "elapsed": null,
+      "seconds": null
+    },
+    {
+      "clock": "00:00:00",
+      "elapsed": "0m 00s",
+      "seconds": 0
+    },
+    {
+      "clock": "00:00:00",
+      "elapsed": "0m 00s",
+      "seconds": 0.4
+    },
+    {
+      "clock": "00:00:01",
+      "elapsed": "0m 01s",
+      "seconds": 1
+    },
+    {
+      "clock": "00:00:59",
+      "elapsed": "0m 59s",
+      "seconds": 59
+    },
+    {
+      "clock": "00:00:59",
+      "elapsed": "0m 59s",
+      "seconds": 59.9
+    },
+    {
+      "clock": "00:01:00",
+      "elapsed": "1m 00s",
+      "seconds": 60
+    },
+    {
+      "clock": "00:01:05",
+      "elapsed": "1m 05s",
+      "seconds": 65
+    },
+    {
+      "clock": "00:09:59",
+      "elapsed": "9m 59s",
+      "seconds": 599.9
+    },
+    {
+      "clock": "00:10:00",
+      "elapsed": "10m 00s",
+      "seconds": 600
+    },
+    {
+      "clock": "00:59:59",
+      "elapsed": "59m 59s",
+      "seconds": 3599
+    },
+    {
+      "clock": "01:00:00",
+      "elapsed": "60m 00s",
+      "seconds": 3600
+    },
+    {
+      "clock": "01:01:01",
+      "elapsed": "61m 01s",
+      "seconds": 3661
+    },
+    {
+      "clock": "23:59:59",
+      "elapsed": "1439m 59s",
+      "seconds": 86399
+    },
+    {
+      "clock": "24:00:00",
+      "elapsed": "1440m 00s",
+      "seconds": 86400
+    },
+    {
+      "clock": "100:00:00",
+      "elapsed": "6000m 00s",
+      "seconds": 360000
+    },
+    {
+      "clock": "-1:59:59",
+      "elapsed": "0m 00s",
+      "seconds": -1
+    },
+    {
+      "clock": "-1:59:55",
+      "elapsed": "0m 00s",
+      "seconds": -5.5
+    },
+    {
+      "clock": "-1:00:00",
+      "elapsed": "0m 00s",
+      "seconds": -3600
+    }
+  ]
+}

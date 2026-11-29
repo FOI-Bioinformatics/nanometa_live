@@ -976,9 +976,27 @@ def age_label_rules() -> Dict[str, Any]:
          "band": _AGE_BANDS[_band_for_age(age)[0]]} for age in _AGES]}
 
 
+_DURATIONS = [None, 0, 0.4, 1, 59, 59.9, 60, 65, 599.9, 600, 3599, 3600,
+              3661, 86399, 86400, 360000, -1, -5.5, -3600]
+
+
+def duration_label_rules() -> Dict[str, Any]:
+    """Dash's two run-time texts for each duration: the Run Time figure
+    (``format_duration``, HH:MM:SS) and the waiting banner's elapsed time
+    (``waiting_elapsed_label``; null for an unknown duration, which the
+    banner does not show)."""
+    from nanometa_live.app.utils.previous_run import format_duration
+    from nanometa_live.viewmodels.dashboard import waiting_elapsed_label
+    return {"cases": [
+        {"seconds": s, "clock": format_duration(s),
+         "elapsed": None if s is None else waiting_elapsed_label(s)}
+        for s in _DURATIONS]}
+
+
 def rule_fixtures() -> Dict[str, dict]:
     return {"rules.organism_filter": organism_filter_rules(),
-            "rules.age_label": age_label_rules()}
+            "rules.age_label": age_label_rules(),
+            "rules.duration_label": duration_label_rules()}
 
 
 # --------------------------------------------------------------------------- #

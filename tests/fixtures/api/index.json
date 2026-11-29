@@ -80,6 +80,7 @@
   ],
   "rules": [
     "age_label",
+    "duration_label",
     "organism_filter"
   ],
   "run_status": [

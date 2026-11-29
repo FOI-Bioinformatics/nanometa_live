@@ -15,6 +15,7 @@
     "sequences_analysed": null,
     "state": "no_output",
     "title": "No Data",
-    "waiting": null
+    "waiting": null,
+    "waiting_until": null
   }
 }

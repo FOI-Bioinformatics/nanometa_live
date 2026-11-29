@@ -86,7 +86,8 @@ from nanometa_live.app.tabs.dashboard_helpers import (
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.previous_run import format_duration
 from nanometa_live.viewmodels.alerts import build_alert_panel
-from nanometa_live.viewmodels.dashboard import QUALITY_LEVEL_LABELS, mean_q_level
+from nanometa_live.viewmodels.dashboard import (
+    QUALITY_LEVEL_LABELS, mean_q_level, waiting_elapsed_label)
 from nanometa_live.viewmodels.run import resolve_run_state
 from nanometa_live.viewmodels.verdict import (
     batch_progress_verdict_clause as _batch_progress_verdict_clause,
@@ -1208,8 +1209,7 @@ def register_dashboard_callbacks(app: Dash):
                 elapsed_s = 0
             if elapsed_s >= 600:
                 return hidden, ""
-            minutes, seconds = divmod(max(0, elapsed_s), 60)
-            elapsed_text = f"elapsed: {minutes}m {seconds:02d}s"
+            elapsed_text = f"elapsed: {waiting_elapsed_label(elapsed_s)}"
 
         return {"display": "block"}, elapsed_text
 

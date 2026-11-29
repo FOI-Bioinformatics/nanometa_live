@@ -7,6 +7,7 @@ recorded in the results folder.
 import json
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Dict, Literal, Mapping, Optional
 
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
@@ -63,7 +64,26 @@ class RunStateView:
     run_state: RunState
     color: Literal["success", "danger", "info", "warning", "secondary"]
     from_previous_run: bool = False
+    #: The previous run's duration, which the Run Time figure shows when
+    #: the view adopted that run (``from_previous_run``).
     previous_duration_s: Optional[float] = None
+    #: The live run's start and, once it no longer runs, its end (epoch
+    #: seconds on the server's clock, from the status's ``start_time`` and
+    #: ``ended_at``): Dash's Run Time runs from the start and stops at the
+    #: end. None when the status has no such time, and for a previous run.
+    started_at: Optional[float] = None
+    ended_at: Optional[float] = None
+
+
+def status_time_seconds(value: Any) -> Optional[float]:
+    """A backend status time (a local ISO-8601 text, as the backend writes
+    it) as epoch seconds; None when it is absent or not a time."""
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value).timestamp()
+    except (TypeError, ValueError):
+        return None
 
 
 def resolve_run_state(config: Optional[Mapping[str, Any]],
@@ -83,7 +103,12 @@ def resolve_run_state(config: Optional[Mapping[str, Any]],
                 run_state=adopted, color=_COLORS[adopted],
                 from_previous_run=True,
                 previous_duration_s=prev.duration_s)
-    return RunStateView(run_state=state, color=_COLORS[state])
+    status = status or {}
+    running = bool(status.get("running"))
+    return RunStateView(
+        run_state=state, color=_COLORS[state],
+        started_at=status_time_seconds(status.get("start_time")),
+        ended_at=None if running else status_time_seconds(status.get("ended_at")))
 
 
 def _unprocessed_input_note(status: Mapping[str, Any], config: Optional[Mapping[str, Any]]) -> str:

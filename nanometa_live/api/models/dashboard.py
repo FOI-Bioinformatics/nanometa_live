@@ -32,8 +32,8 @@ class QualityCardView(BaseModel):
 class DashboardViewModel(BaseModel):
     """The Dashboard's tiles of one sample or of all samples together. The
     two counts are null in every state but "ok" (not measured, never zero).
-    ``quality``, ``waiting`` (the waiting banner's sentence) and
-    ``data_changed_at`` (when this server last saw the results change, not
+    ``quality``, ``waiting`` (the waiting banner's sentence, with
+    ``waiting_until``, when it stops applying) and ``data_changed_at`` (when this server last saw the results change, not
     the age of the data) describe the results folder."""
     sample: str
     state: DashboardState
@@ -44,6 +44,9 @@ class DashboardViewModel(BaseModel):
     quality: QualityCardView
     waiting: Optional[str]
     data_changed_at: Optional[float]
+    #: When ``waiting`` stops applying (epoch seconds, server clock); null
+    #: without a sentence or a known start.
+    waiting_until: Optional[float]
 
     @classmethod
     def from_view(cls, v: DashboardView) -> "DashboardViewModel":

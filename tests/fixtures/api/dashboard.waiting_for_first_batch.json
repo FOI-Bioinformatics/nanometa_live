@@ -15,6 +15,7 @@
     "sequences_analysed": null,
     "state": "not_measured",
     "title": "No Data",
-    "waiting": "Pipeline running. Waiting for first batch."
+    "waiting": "Pipeline running. Waiting for first batch.",
+    "waiting_until": null
   }
 }

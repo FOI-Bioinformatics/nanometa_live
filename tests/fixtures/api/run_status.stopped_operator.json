@@ -7,9 +7,11 @@
   },
   "run": {
     "color": "warning",
+    "ended_at": 1795771812.0,
     "from_previous_run": false,
     "previous_duration_s": null,
-    "run_state": "STOPPED"
+    "run_state": "STOPPED",
+    "started_at": null
   },
   "status": {
     "completed": false,

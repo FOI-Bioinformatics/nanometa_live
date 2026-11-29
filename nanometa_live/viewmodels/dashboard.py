@@ -33,7 +33,6 @@ import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 from nanometa_live.app.tabs.dashboard_helpers import (
@@ -57,6 +56,7 @@ from nanometa_live.core.utils.qc_loaders import get_qc_stats, load_nanoplot_stat
 from nanometa_live.viewmodels.organisms import (
     ALL_SAMPLES, NO_OUTPUT_MESSAGE, NOT_MEASURED_MESSAGE,
 )
+from nanometa_live.viewmodels.run import status_time_seconds
 from nanometa_live.viewmodels.samples import SampleInfo
 
 logger = logging.getLogger(__name__)
@@ -129,6 +129,11 @@ class DashboardView:
     quality: QualityCard
     waiting: Optional[str]
     data_changed_at: Optional[float]
+    #: When ``waiting`` stops applying (epoch seconds, the server's clock):
+    #: the run's start plus ``WAITING_MAX_S``, so a client drops the
+    #: sentence at the cut-off without a new response. None without a
+    #: sentence or without a known start (no cut-off then).
+    waiting_until: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -216,6 +221,22 @@ def waiting_sentence(*, running: bool, run_started_at: Optional[float],
     return WAITING_SENTENCE
 
 
+def waiting_until(sentence: Optional[str],
+                  run_started_at: Optional[float]) -> Optional[float]:
+    """When ``sentence`` stops being shown: the cut-off of
+    ``waiting_sentence``; None without a sentence or a start."""
+    if sentence is None or run_started_at is None:
+        return None
+    return float(run_started_at) + WAITING_MAX_S
+
+
+def waiting_elapsed_label(seconds: float) -> str:
+    """The waiting banner's time since the start, "1m 05s" (whole
+    seconds, truncated; a negative time reads 0m 00s)."""
+    minutes, secs = divmod(max(0, int(seconds)), 60)
+    return f"{minutes}m {secs:02d}s"
+
+
 def _sample_label(sample: Optional[str]) -> str:
     return ALL_SAMPLES if sample is None or sample == ALL_SAMPLES else str(sample)
 
@@ -249,11 +270,11 @@ def gather_dashboard(*, config: Optional[Mapping[str, Any]],
     label = _sample_label(sample)
     if main_dir is None:
         main_dir = resolve_outdir_for_fingerprint(config or {})
-    common = dict(
-        sample=label,
-        waiting=waiting_sentence(running=running,
-                                 run_started_at=run_started_at,
-                                 now=time.time(), main_dir=main_dir))
+    sentence = waiting_sentence(running=running,
+                                run_started_at=run_started_at,
+                                now=time.time(), main_dir=main_dir)
+    common = dict(sample=label, waiting=sentence,
+                  waiting_until=waiting_until(sentence, run_started_at))
     if not main_dir or not os.path.isdir(main_dir):
         return DashboardView(
             state="no_results", title=NO_DATA_TITLE,
@@ -417,13 +438,7 @@ def run_start_seconds(status: Optional[Mapping[str, Any]]) -> Optional[float]:
     """The run's start (epoch seconds) from the backend status's
     ``start_time``, read as ``toggle_waiting_banner`` reads it (a local
     ISO-8601 time); None when it is absent or not a time."""
-    start = (status or {}).get("start_time")
-    if not start:
-        return None
-    try:
-        return datetime.fromisoformat(start).timestamp()
-    except (TypeError, ValueError):
-        return None
+    return status_time_seconds((status or {}).get("start_time"))
 
 
 def error_dashboard_view(sample: Optional[str], message: str,

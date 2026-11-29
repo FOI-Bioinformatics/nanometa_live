@@ -196,3 +196,35 @@ class TestHeaderStatus:
                                 include_last_update=False)
         assert "Last update" in with_clock.details
         assert "Last update" not in without.details
+
+
+def test_the_run_view_carries_the_runs_times(monkeypatch):
+    """started_at and ended_at (epoch seconds) let a client show the run
+    time as Dash does: the clock runs from the start, and stops at the end
+    only once the run is no longer running."""
+    from datetime import datetime
+    from nanometa_live.viewmodels import run
+    monkeypatch.setattr(run, "previous_run_status", lambda d: None)
+    start, end = "2026-11-27T09:00:00", "2026-11-27T09:12:30"
+    at = lambda iso: datetime.fromisoformat(iso).timestamp()
+    running = run.resolve_run_state({}, {"running": True, "start_time": start,
+                                         "ended_at": end})
+    assert (running.started_at, running.ended_at) == (at(start), None)
+    stopped = run.resolve_run_state({}, {"running": False, "stopped_run": True,
+                                         "stop_reason": "operator",
+                                         "start_time": start, "ended_at": end})
+    assert (stopped.started_at, stopped.ended_at) == (at(start), at(end))
+    none = run.resolve_run_state({}, {"running": False})
+    assert (none.started_at, none.ended_at) == (None, None)
+    odd = run.resolve_run_state({}, {"running": True, "start_time": "not a time"})
+    assert odd.started_at is None
+
+
+def test_a_previous_run_carries_its_duration_and_no_live_times(monkeypatch):
+    from nanometa_live.viewmodels import run
+    monkeypatch.setattr(
+        run, "previous_run_status",
+        lambda d: SimpleNamespace(run_state="completed", duration_s=91.0))
+    view = run.resolve_run_state({"main_dir": "/x"}, {"start_time": "2026-11-27T09:00:00"})
+    assert view.from_previous_run and view.previous_duration_s == 91.0
+    assert view.started_at is None and view.ended_at is None
