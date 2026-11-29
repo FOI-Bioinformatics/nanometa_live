@@ -1780,6 +1780,7 @@ def qc_fixtures(root: Path) -> Dict[str, dict]:
     each state that states nothing."""
     import pandas as pd
 
+    from nanometa_live.api.qc import SERIALISE_FAILED
     from nanometa_live.viewmodels.qc import error_qc_view
     fastp = _qc_tree(root, "fastp")
     chopper = _qc_tree(root, "chopper")
@@ -1801,8 +1802,8 @@ def qc_fixtures(root: Path) -> Dict[str, dict]:
         "no_output": _qc_view(kraken, "barcode03", has_output=False),
         "error": _qc_view(kraken, "barcode02", load_kraken_data=refuse),
         "no_results": _qc_view("", None),
-        "response_failed": error_qc_view(
-            None, "the view could not be serialised"),
+        # What the routes answer for a view the model refuses.
+        "response_failed": error_qc_view(None, SERIALISE_FAILED),
     }
     return {f"qc.{name}": qc_body(view) for name, view in views.items()}
 

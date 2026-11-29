@@ -46,6 +46,11 @@ _CSV_MEDIA = "text/csv; charset=utf-8"
 #: The file name's sample part when the export covers all samples, or when
 #: nothing of the sample's name is safe to put in a header.
 ALL_SAMPLES_FILE_PART = "all_samples"
+#: The file name's sample part for a sample whose name has no safe character.
+SAMPLE_FILE_PART = "sample"
+#: The message of a view, table or chart set the response model refused,
+#: or whose CSV could not be written.
+SERIALISE_FAILED = "the view could not be serialised"
 
 
 def _message(exc: Exception) -> str:
@@ -69,9 +74,11 @@ def _log_failure(what: str, exc: Exception) -> None:
 def qc_export_filename(sample: Optional[str]) -> str:
     """``qc_report_<sample>.csv``, ``qc_report_all_samples.csv`` for all
     samples. Only letters, digits, dot, underscore, hyphen and space of the
-    name are kept (``safe_export_name``), as the name goes into a header."""
-    part = safe_export_name(sample) if sample else ""
-    return f"qc_report_{part or ALL_SAMPLES_FILE_PART}.csv"
+    name are kept (``safe_export_name``), as the name goes into a header;
+    a sample's name with none left gives ``qc_report_sample.csv``."""
+    if not sample:
+        return f"qc_report_{ALL_SAMPLES_FILE_PART}.csv"
+    return f"qc_report_{safe_export_name(sample) or SAMPLE_FILE_PART}.csv"
 
 
 def _view(snap, session: ActiveSession, sample: Optional[str],
@@ -90,29 +97,86 @@ def _view(snap, session: ActiveSession, sample: Optional[str],
 
 
 def _csv_response(view: QcView, sample: Optional[str]) -> Response:
-    return Response(content=qc_csv(view).encode("utf-8"),
+    """The view's CSV; a view whose CSV cannot be written gives the error
+    view's (its state and message), never a 500."""
+    try:
+        text = qc_csv(view)
+    except Exception as exc:
+        _log_failure("QC export", exc)
+        text = qc_csv(error_qc_view(sample, SERIALISE_FAILED))
+    return Response(content=text.encode("utf-8"),
                     media_type=_CSV_MEDIA, headers={
                         "Content-Disposition":
                             f'attachment; filename="{qc_export_filename(sample)}"'})
 
 
-def _failed_table(exc: Exception) -> QcTable:
+def _failed_table(message: str) -> QcTable:
     return QcTable(state=TABLE_STATE_ERROR,
-                   message=TABLE_ERROR_PREFIX + _message(exc), rows=())
+                   message=TABLE_ERROR_PREFIX + message, rows=())
 
 
-def _failed_charts(exc: Exception) -> QcCharts:
+def _failed_charts(message: str) -> QcCharts:
     return QcCharts(state=CHARTS_STATE_ERROR,
-                    message=CHARTS_ERROR_PREFIX + _message(exc),
+                    message=CHARTS_ERROR_PREFIX + message,
                     source=SOURCE_NONE, caption="", bases_note=None,
                     points=(), bars=())
+
+
+def _qc_response(snap, sample: Optional[str], view: QcView) -> QcResponse:
+    """The response for ``view``, the view of ``sample`` (None: all
+    samples); one the model refuses is the error view with
+    ``SERIALISE_FAILED``."""
+    try:
+        return QcResponse.from_view(snap.epoch, snap.results_dir, view)
+    except Exception as exc:  # a state the page can describe, not a 500
+        _log_failure("QC", exc)
+        return QcResponse.from_view(
+            snap.epoch, snap.results_dir,
+            error_qc_view(sample, SERIALISE_FAILED))
+
+
+def _table_response(snap, session: ActiveSession) -> QcTableResponse:
+    """The table of the snapshot's folder; a failed build, or a table the
+    model refuses, is the table's error state."""
+    try:
+        table = gather_qc_table(
+            config=session.effective_config(snap.status),
+            main_dir=snap.results_dir)
+    except Exception as exc:  # the table can say it could not be built
+        _log_failure("QC table", exc)
+        table = _failed_table(_message(exc))
+    try:
+        return QcTableResponse.from_view(snap.epoch, snap.results_dir, table)
+    except Exception as exc:  # a table the model refuses, not a 500
+        _log_failure("QC table", exc)
+        return QcTableResponse.from_view(
+            snap.epoch, snap.results_dir, _failed_table(SERIALISE_FAILED))
+
+
+def _charts_response(snap, session: ActiveSession) -> QcChartsResponse:
+    """The charts of the snapshot's folder; a failed build, or a chart set
+    the model refuses, is the charts' error state."""
+    try:
+        charts = gather_qc_charts(
+            config=session.effective_config(snap.status),
+            main_dir=snap.results_dir)
+    except Exception as exc:  # the charts can say they could not be built
+        _log_failure("QC charts", exc)
+        charts = _failed_charts(_message(exc))
+    try:
+        return QcChartsResponse.from_view(snap.epoch, snap.results_dir,
+                                          charts)
+    except Exception as exc:  # a chart set the model refuses, not a 500
+        _log_failure("QC charts", exc)
+        return QcChartsResponse.from_view(
+            snap.epoch, snap.results_dir, _failed_charts(SERIALISE_FAILED))
 
 
 def add_qc_routes(router: APIRouter, hub: StateHub,
                   session: ActiveSession) -> None:
     def respond(snap, sample: Optional[str], has_output: bool) -> QcResponse:
-        return QcResponse.from_view(snap.epoch, snap.results_dir,
-                                    _view(snap, session, sample, has_output))
+        return _qc_response(snap, sample,
+                            _view(snap, session, sample, has_output))
 
     @router.get("/qc", response_model=QcResponse)
     def qc() -> QcResponse:
@@ -135,30 +199,13 @@ def add_qc_routes(router: APIRouter, hub: StateHub,
     def qc_samples() -> QcTableResponse:
         """The Sample Breakdown table: one row per sample, whatever sample
         is selected. Built once per (results folder, loader epoch)."""
-        snap = hub.snapshot()
-        try:
-            table = gather_qc_table(
-                config=session.effective_config(snap.status),
-                main_dir=snap.results_dir)
-        except Exception as exc:  # the table can say it could not be built
-            _log_failure("QC table", exc)
-            table = _failed_table(exc)
-        return QcTableResponse.from_view(snap.epoch, snap.results_dir, table)
+        return _table_response(hub.snapshot(), session)
 
     @router.get("/qc/charts", response_model=QcChartsResponse)
     def qc_charts() -> QcChartsResponse:
         """The four processing charts' series, covering all samples. Built
         once per (results folder, loader epoch)."""
-        snap = hub.snapshot()
-        try:
-            charts = gather_qc_charts(
-                config=session.effective_config(snap.status),
-                main_dir=snap.results_dir)
-        except Exception as exc:  # the charts can say they could not be built
-            _log_failure("QC charts", exc)
-            charts = _failed_charts(exc)
-        return QcChartsResponse.from_view(snap.epoch, snap.results_dir,
-                                          charts)
+        return _charts_response(hub.snapshot(), session)
 
     csv_doc = {200: {"description": "The page's numbers as CSV",
                      "content": {"text/csv": {}}}}

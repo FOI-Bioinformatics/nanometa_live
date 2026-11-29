@@ -207,6 +207,50 @@ def test_an_unexpected_qc_failure_is_the_error_state(_isolated, tmp_path):
         assert client.get("/api/v1/samples/nope/qc").status_code == 404
 
 
+def test_a_view_that_cannot_be_serialised_is_the_error_state(_isolated,
+                                                            tmp_path):
+    """A view the response model refuses (here a state outside the
+    literal) is answered with the view's error state and the message of
+    the ``response_failed`` fixtures, never a 500: on each of the three view
+    routes and on an export whose CSV cannot be written."""
+    from nanometa_live.api.qc import SERIALISE_FAILED
+    from nanometa_live.viewmodels import qc_charts as qc
+    from nanometa_live.viewmodels import qc_table as qt
+    from nanometa_live.viewmodels.qc import (
+        ERROR_TITLE, StatLine, error_qc_view)
+    from nanometa_live.viewmodels.qc_table import QcTable
+    results = _tree(tmp_path, "fastp")
+    client, _hub = _build(results)
+    weird = dataclasses.replace(error_qc_view(None, "x"), state="weird")
+    with patch("nanometa_live.api.qc.gather_qc", return_value=weird):
+        for path, sample in (("/qc", "All Samples"),
+                             ("/samples/barcode01/qc", "barcode01")):
+            v = _get(client, path)["view"]
+            assert (v["state"], v["title"], v["message"], v["sample"]) == (
+                "error", ERROR_TITLE, SERIALISE_FAILED, sample), path
+    with patch("nanometa_live.api.qc.gather_qc_table",
+               return_value=QcTable(state="weird", message="", rows=())):
+        t = _get(client, "/qc/samples")["table"]
+    assert (t["state"], t["message"], t["rows"]) == (
+        "error", qt.ERROR_PREFIX + SERIALISE_FAILED, [])
+    broken = dataclasses.replace(
+        qc.build_qc_charts(results), state="weird")
+    with patch("nanometa_live.api.qc.gather_qc_charts", return_value=broken):
+        c = _get(client, "/qc/charts")["charts"]
+    assert (c["state"], c["message"], c["bars"]) == (
+        "error", qc.ERROR_PREFIX + SERIALISE_FAILED, [])
+    # A technical line the CSV writer has no label for: qc_csv raises.
+    unwritable = dataclasses.replace(
+        error_qc_view(None, "x"),
+        technical=(StatLine(key="no-such-line", text="x", value=1),))
+    with patch("nanometa_live.api.qc.gather_qc", return_value=unwritable):
+        r = client.get("/api/v1/samples/barcode01/qc/export")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/csv")
+    assert _csv_rows(r.text)[1] == [
+        "barcode01", "State", "error", f"{ERROR_TITLE}: {SERIALISE_FAILED}"]
+
+
 def test_files_awaiting_are_the_status_inbox_less_files_processed(
         _isolated, tmp_path):
     """C4 through the route: the inbox count of a run in this process less
@@ -362,7 +406,9 @@ def test_an_export_names_no_unsafe_character(_isolated, tmp_path):
     from nanometa_live.api.qc import qc_export_filename
     assert qc_export_filename(None) == "qc_report_all_samples.csv"
     assert qc_export_filename('bar"code\r\n01') == "qc_report_barcode01.csv"
-    assert qc_export_filename("..") == "qc_report_all_samples.csv"
+    # A sample's name with no safe character left is not "all samples".
+    assert qc_export_filename("..") == "qc_report_sample.csv"
+    assert qc_export_filename('"\r\n') == "qc_report_sample.csv"
 
 
 def test_an_unexpected_export_failure_is_the_error_views_csv(_isolated,
@@ -646,7 +692,8 @@ def test_warm_sample_view_does_bounded_work_at_96(_isolated, tmp_path):
     assert counts["pandas.read_csv"] == 0, counts   # no report parsed
     assert counts["json.load"] == 0, counts         # no snapshot parsed
     assert counts["builtins.open"] == 0, counts
-    assert counts["os.stat"] <= WARM_STAT_LIMIT, counts
+    # At least one stat per snapshot: the counter saw the request's work.
+    assert 96 <= counts["os.stat"] <= WARM_STAT_LIMIT, counts
 
 
 # --------------------------------------------------------------------------- #
