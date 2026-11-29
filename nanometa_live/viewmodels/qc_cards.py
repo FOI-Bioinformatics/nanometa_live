@@ -39,7 +39,7 @@ from nanometa_live.app.tabs.qc_tab_helpers import (
     read_set_note,
 )
 from nanometa_live.viewmodels.dashboard import NO_VALUE_TEXT
-from nanometa_live.viewmodels.qc import QcInputs
+from nanometa_live.viewmodels.qc_inputs import QcInputs
 
 LEVEL_GOOD = "good"
 LEVEL_FAIR = "fair"

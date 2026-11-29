@@ -35,7 +35,7 @@ from nanometa_live.app.tabs import qc_tab as qc_mod
 from nanometa_live.app.tabs.qc_tab import register_qc_callbacks
 from nanometa_live.core.utils.qc_loaders import summarize_seqkit_rows
 from nanometa_live.viewmodels.dashboard import NO_VALUE_TEXT
-from nanometa_live.viewmodels.qc import QcInputs
+from nanometa_live.viewmodels.qc_inputs import QcInputs
 from nanometa_live.viewmodels.qc_cards import (
     LEVEL_FAIR,
     LEVEL_GOOD,
