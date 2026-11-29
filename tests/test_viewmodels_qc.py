@@ -362,8 +362,8 @@ ORACLE = [
     ("fastp", "All Samples", False, True),
     ("fastp", "barcode01", False, True),
     ("fastp", "barcode02", False, True),
-    ("fastp_good", "barcode01", False, True),
-    ("fastp_small", "All Samples", False, True),
+    ("fastp_good", "barcode01", False, False),
+    ("fastp_small", "All Samples", False, False),
     ("chopper", "All Samples", False, False),
     ("chopper", "barcode01", False, False),
     ("chopper", "barcode02", True, False),
@@ -437,16 +437,21 @@ def _line(view, key):
     return next(line for line in view.technical if line.key == key)
 
 
-def test_no_pre_filter_count_is_not_recorded_never_estimated(qc_app, tmp_path):
+@pytest.mark.parametrize("counts_file", ["absent", "incomplete"])
+def test_no_pre_filter_count_is_not_recorded_never_estimated(
+        qc_app, tmp_path, counts_file):
     """Review Focus 1, C2: a chopper run with no counts file, or an
     incomplete one, has no pre-filter count, whatever the batch stats
     estimate."""
     write_kreport(str(tmp_path), "barcode01", 800, 200)
     write_batch_stats(str(tmp_path), 1, files=2, estimated_reads=5000)
-    _write(os.path.join(str(tmp_path), "chopper", "barcode01", "counts",
-                        "barcode01.1.chopper_counts.txt"),
-           "chopper: reading input\n")          # no "Kept" line yet
+    if counts_file == "incomplete":
+        _write(os.path.join(str(tmp_path), "chopper", "barcode01", "counts",
+                            "barcode01.1.chopper_counts.txt"),
+               "chopper: reading input\n")      # no "Kept" line yet
     _backdate(str(tmp_path))
+    assert os.path.isdir(os.path.join(str(tmp_path), "chopper")) == (
+        counts_file == "incomplete")
     config = {"results_output_directory": str(tmp_path),
               "main_dir": str(tmp_path)}
     # Dash today states the estimate as the raw count.
