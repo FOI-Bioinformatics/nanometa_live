@@ -20,6 +20,7 @@ from nanometa_live.core.utils.validation_levels import (
 import dash_bootstrap_components as dbc
 
 from nanometa_live.app.tabs.dashboard_helpers import DEFAULT_LOW_READ_FLOOR
+from nanometa_live.core.taxonomy.database_profile import profile_flags
 from nanometa_live.core.watchlist.watchlist_manager import (
     WatchlistManager,
     get_watchlist_manager,
@@ -111,7 +112,8 @@ def remove_species_from_watchlist(taxid: int, watchlist: list) -> list:
     return [s for s in watchlist if s.get("taxid") != taxid]
 
 
-def filter_detected_species(kraken_df, watchlist: list, entries_snapshot=None) -> list:
+def filter_detected_species(kraken_df, watchlist: list, entries_snapshot=None,
+                            profile=None) -> list:
     """
     Filter detected species from kraken data that are in the watchlist.
 
@@ -121,6 +123,10 @@ def filter_detected_species(kraken_df, watchlist: list, entries_snapshot=None) -
     Returns only SPECIES-level entries that are DETECTED (have reads > 0).
     Filters out higher taxonomic ranks (class, order, family, etc.) to avoid
     false positives from parent taxa.
+
+    ``profile`` is the database's flags as ``loaded_database_flags`` returns
+    them; None reads this process's loaded profile (a background worker
+    holds none, so its caller passes the main process's).
     """
     if kraken_df is None or kraken_df.empty:
         return []
@@ -174,6 +180,10 @@ def filter_detected_species(kraken_df, watchlist: list, entries_snapshot=None) -
 
     all_ncbi_taxids = ncbi_taxids | legacy_taxids
     all_names = active_names | legacy_names
+    # The entries' names and alternative names, compared as the verdict's
+    # matcher compares them (its normalised form).
+    alt_forms = _normalised_name_forms(active_entries.values())
+    trust_raw, gtdb_on = profile_flags(profile)
 
     # Prepare kraken data for matching
     kraken_df = kraken_df.copy()
@@ -206,10 +216,15 @@ def filter_detected_species(kraken_df, watchlist: list, entries_snapshot=None) -
     mapped = species_df['taxid_int'].map(lambda x: db_to_ncbi.get(x))
     mask = mapped.isin(all_ncbi_taxids) | species_df['name_lower'].isin(
         all_names)
-    if WatchlistManager._database_taxids_are_ncbi():
+    if trust_raw:
         mask = mask | species_df['taxid_int'].isin(all_ncbi_taxids)
+    # 3b. An entry's name or alternative name (``names_alt``) in the
+    #     verdict matcher's normalised form, as the cards match it.
+    if alt_forms:
+        mask = mask | species_df['name'].fillna('').map(
+            _normalised_name).isin(alt_forms)
     # 4. A GTDB genus-suffix form of a watched name, as the cards match it.
-    if _gtdb_bridge_on():
+    if gtdb_on:
         forms = {v for n in all_names for v in _gtdb_forms(n)}
         if forms:
             from nanometa_live.core.watchlist.taxonomy_matcher import (
@@ -275,13 +290,21 @@ def _entries_from_snapshot(entries_snapshot):
     return out
 
 
-def _gtdb_bridge_on() -> bool:
-    """Whether the GTDB genus-suffix forms are matched, as the verdict's
-    entry index matches them (``loaded_database_generates_gtdb_variants``)."""
-    from nanometa_live.core.taxonomy.database_profile import (
-        loaded_database_generates_gtdb_variants,
+def _normalised_name(name) -> str:
+    """A name in the verdict matcher's normalised form (its exact and
+    alternative-name tiers compare these)."""
+    from nanometa_live.core.watchlist.taxonomy_matcher import (
+        get_taxonomy_matcher,
     )
-    return loaded_database_generates_gtdb_variants()
+    return get_taxonomy_matcher().normalize_name(str(name or ""))
+
+
+def _normalised_name_forms(entries) -> set:
+    """The normalised forms of the entries' names and alternative names."""
+    return {form for entry in entries
+            for name in (getattr(entry, "name", None),
+                         *(getattr(entry, "names_alt", None) or ()))
+            for form in (_normalised_name(name),) if form}
 
 
 def _gtdb_forms(name: str) -> list:
@@ -351,7 +374,8 @@ def _shown_taxid(counted, db_taxid, ncbi_taxid, trust_raw):
 
 
 def get_all_watchlist_with_detection(kraken_df, watchlist: list,
-                                     entries_snapshot=None) -> list:
+                                     entries_snapshot=None,
+                                     profile=None) -> list:
     """
     Get ALL watchlist entries with their detection status from Kraken2 data.
 
@@ -362,6 +386,9 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
 
     ``entries_snapshot`` (the watchlist-entries-snapshot Store) stands in for
     the manager when its singleton is empty, as it is in a background worker.
+    ``profile`` is the database's flags (``loaded_database_flags``); None
+    reads this process's loaded profile. A background worker holds no taxid
+    mapping collection, so its caller passes the main process's flags.
     """
     # Get WatchlistManager and active entries
     manager = get_watchlist_manager()
@@ -416,7 +443,7 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
     alias_lookup = {}
     name_lookup = {}
     named_rows = []
-    trust_raw = WatchlistManager._database_taxids_are_ncbi()
+    trust_raw, gtdb_on = profile_flags(profile)
     if kraken_df is not None and not kraken_df.empty:
         kraken_df = kraken_df.copy()
         kraken_df['taxid_int'] = kraken_df['taxid'].fillna(0).astype(int)
@@ -448,13 +475,47 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
             if name_key:
                 name_lookup[name_key] = entry
 
+    # 4b. The entry's name and alternative names (``names_alt``) in the
+    #    verdict matcher's normalised form ("Candidozyma auris" for the
+    #    entry "Candida auris"; "Candida_auris" for "Candida auris"). The
+    #    verdict's exact tier outranks its alternative-name tier, so a row
+    #    whose form is an active entry's own name is that entry's, the
+    #    entry listed first where several share it (the verdict's tie
+    #    rule). Without this step the card read NOT DETECTED beside a
+    #    verdict that matched the row by an alternative name.
+    exact_owner = {}
+    for key, e in active_entries.items():
+        exact_owner.setdefault(_normalised_name(e.name), key)
+    alt_rows = {"lookup": None}
+
+    def by_normalised_name(entry_id, entry):
+        own = _normalised_name(entry.name)
+        forms = {own} | {_normalised_name(a)
+                         for a in (getattr(entry, "names_alt", None) or ())}
+        forms = {f for f in forms
+                 if f and exact_owner.get(f, entry_id) == entry_id}
+        if not forms or not named_rows:
+            return None
+        if alt_rows["lookup"] is None:
+            lookup = {}
+            for name, detection in named_rows:
+                form = _normalised_name(name)
+                held = lookup.get(form)
+                if form and (held is None
+                             or detection['reads'] > held['reads']):
+                    lookup[form] = detection
+            alt_rows["lookup"] = lookup
+        hits = [alt_rows["lookup"][f] for f in forms
+                if f in alt_rows["lookup"]]
+        return max(hits, key=lambda d: d['reads']) if hits else None
+
     # 5. A GTDB genus-suffix form of the entry's name ("Bacillus_A
     #    anthracis" for "Bacillus anthracis"), when the verdict's entry index
     #    generates them (GTDB, or no profile loaded). An exact name wins.
     #    Without it a watched B. anthracis read NOT DETECTED beside 600 reads
     #    of its grafted GTDB node under an ACTION REQUIRED verdict. The row
     #    variants are built once, and only when a name falls through.
-    gtdb_bridge = {"on": _gtdb_bridge_on(), "lookup": None}
+    gtdb_bridge = {"on": gtdb_on, "lookup": None}
 
     def by_gtdb_form(name):
         if not gtdb_bridge["on"]:
@@ -505,7 +566,8 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
             if name_key and name_key in name_lookup:
                 detection = name_lookup[name_key]
             else:
-                detection = by_gtdb_form(entry.name)
+                detection = (by_normalised_name(entry_id, entry)
+                             or by_gtdb_form(entry.name))
 
         counted = _counted_taxid(detection)
         result.append({

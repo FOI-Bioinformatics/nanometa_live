@@ -310,3 +310,29 @@ def loaded_database_taxids_are_ncbi() -> bool:
     collection = taxid_mapping.get_mapping_collection()
     profile = getattr(collection, "profile", None)
     return bool(getattr(profile, "taxids_are_ncbi", False))
+
+
+def loaded_database_flags() -> dict:
+    """The two flags the watched-organism matching reads, as plain data.
+
+    ``{"taxids_are_ncbi": ..., "generates_gtdb_variants": ...}`` from the
+    loaded database's profile, with the defaults of the two readers above
+    when none is loaded. A background worker holds no taxid mapping
+    collection, so the main process reads this and hands it over (Dash's
+    ``main-results-due`` Store); the worker's own reading would be the
+    no-profile default whatever database is loaded.
+    """
+    return {
+        "taxids_are_ncbi": loaded_database_taxids_are_ncbi(),
+        "generates_gtdb_variants": loaded_database_generates_gtdb_variants(),
+    }
+
+
+def profile_flags(flags) -> "tuple":
+    """``(taxids_are_ncbi, generates_gtdb_variants)`` from ``flags`` (the
+    mapping ``loaded_database_flags`` returns), or from this process's
+    loaded profile when ``flags`` is None."""
+    if flags is None:
+        flags = loaded_database_flags()
+    return (bool(flags.get("taxids_are_ncbi", False)),
+            bool(flags.get("generates_gtdb_variants", True)))

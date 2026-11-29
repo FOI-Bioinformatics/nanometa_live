@@ -202,7 +202,12 @@ def register_main_callbacks(app: Dash):
         """
         if interval_tick_is_redundant_store(ctx, rendered_fp, _fingerprint):
             raise PreventUpdate
-        return {"n": int((due or {}).get("n", 0)) + 1}
+        # The worker holds no taxid mapping collection, so the database's
+        # profile flags travel with the request from this process; read in
+        # the worker they were the no-profile default whatever database is
+        # loaded, and a watched card disagreed with the verdict.
+        return {"n": int((due or {}).get("n", 0)) + 1,
+                "profile": database_profile.loaded_database_flags()}
 
     @app.callback(
         [
@@ -304,6 +309,7 @@ def register_main_callbacks(app: Dash):
             view = gather_organisms(
                 config=config, sample=selected_sample, watchlist=watchlist,
                 entries_snapshot=entries_snapshot,
+                profile=(_due or {}).get("profile"),
                 has_output=_has_output(selected_sample, available_samples,
                                        file_mapping, config),
                 aggregate_total_reads=(overall_status_cache or {}).get(

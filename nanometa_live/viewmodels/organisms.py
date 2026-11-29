@@ -550,11 +550,12 @@ def _low_read_floor(config: Mapping[str, Any]) -> int:
     return int(config.get("min_reads_for_validation") or DEFAULT_LOW_READ_FLOOR)
 
 
-def _watched_count(watchlist, entries_snapshot) -> int:
+def _watched_count(watchlist, entries_snapshot, profile=None) -> int:
     """How many watchlist entries the page lists, without a report."""
     try:
         return len(get_all_watchlist_with_detection(
-            None, list(watchlist or ()), entries_snapshot=entries_snapshot))
+            None, list(watchlist or ()), entries_snapshot=entries_snapshot,
+            profile=profile))
     except Exception as exc:  # the count must not hide the state's words
         logger.warning("Organisms: could not count the watchlist: %s", exc)
         return 0
@@ -579,11 +580,12 @@ def _base_view(sample: str, state: str, title: str, message: str, *,
 
 def _state_view(sample: str, state: str, title: str, message: str, *,
                 config: Mapping[str, Any], watchlist, entries_snapshot,
-                frame: Optional[pd.DataFrame] = None) -> OrganismsView:
+                frame: Optional[pd.DataFrame] = None,
+                profile=None) -> OrganismsView:
     """A view without rows: every state but ``ok``."""
     return _base_view(
         sample, state, title, message, config=config, frame=frame,
-        watched_total=_watched_count(watchlist, entries_snapshot))
+        watched_total=_watched_count(watchlist, entries_snapshot, profile))
 
 
 def _total_reads(frame: pd.DataFrame, sample: str,
@@ -604,7 +606,8 @@ def _total_reads(frame: pd.DataFrame, sample: str,
 def build_organisms_view(frame: Optional[pd.DataFrame], *, sample: str,
                          config: Mapping[str, Any],
                          watchlist: Sequence[Mapping[str, Any]],
-                         entries_snapshot=None, validation=None,
+                         entries_snapshot=None, profile=None,
+                         validation=None,
                          has_output: bool = True,
                          aggregate_total_reads: Optional[int] = None,
                          ) -> OrganismsView:
@@ -616,12 +619,14 @@ def build_organisms_view(frame: Optional[pd.DataFrame], *, sample: str,
     ``load_blast_validation_data``'s answer (None when it was not loaded).
     ``watchlist`` is Dash's legacy store list (empty for the API); the
     entries come from the loaded watchlist manager, or from
-    ``entries_snapshot`` in a background worker.
+    ``entries_snapshot`` in a background worker. ``profile`` is the
+    database's flags (``loaded_database_flags``), None for this process's
+    loaded profile; a background worker is handed the main process's.
     """
     config = config or {}
     label = _sample_label(sample)
     common = dict(config=config, watchlist=watchlist,
-                  entries_snapshot=entries_snapshot)
+                  entries_snapshot=entries_snapshot, profile=profile)
     if frame is None:
         return _state_view(label, "no_results", NO_DATA_TITLE,
                            NO_RESULTS_MESSAGE, **common)
@@ -640,11 +645,11 @@ def build_organisms_view(frame: Optional[pd.DataFrame], *, sample: str,
 
 
 def _ok_view(frame: pd.DataFrame, sample: str, *, config: Mapping[str, Any],
-             watchlist, entries_snapshot, validation,
+             watchlist, entries_snapshot, validation, profile,
              aggregate_total_reads: Optional[int]) -> OrganismsView:
     legacy = list(watchlist or ())
     entries = get_all_watchlist_with_detection(
-        frame, legacy, entries_snapshot=entries_snapshot)
+        frame, legacy, entries_snapshot=entries_snapshot, profile=profile)
     validation_enabled = bool(config.get("blast_validation", False))
     watched = tuple(_watched_row(e, validation if validation_enabled else None)
                     for e in entries)
@@ -665,7 +670,8 @@ def _ok_view(frame: pd.DataFrame, sample: str, *, config: Mapping[str, Any],
             w.counted_taxid for w in watched if w.counted_taxid is not None)),
         watched=watched, watched_detected=detected,
         watched_banner=_watched_banner(filter_detected_species(
-            frame, legacy, entries_snapshot=entries_snapshot)),
+            frame, legacy, entries_snapshot=entries_snapshot,
+            profile=profile)),
         not_detected_caveat=caveat)
 
 
@@ -741,7 +747,8 @@ def error_organisms_view(sample: Optional[str], message: str, *,
 def gather_organisms(*, config: Mapping[str, Any], sample: Optional[str],
                      main_dir: Optional[str] = None,
                      watchlist: Sequence[Mapping[str, Any]] = (),
-                     entries_snapshot=None, has_output: bool = True,
+                     entries_snapshot=None, profile=None,
+                     has_output: bool = True,
                      aggregate_total_reads: Optional[int] = None,
                      ) -> OrganismsView:
     """Load the report of ``sample`` (None or "All Samples": the aggregate)
@@ -752,13 +759,16 @@ def gather_organisms(*, config: Mapping[str, Any], sample: Optional[str],
     otherwise it is resolved from ``config``. The API passes its snapshot's
     folder so that one response names and reads one folder.
     ``has_output`` and ``aggregate_total_reads`` come from the caller (the
-    hub's sample list and verdict; Dash's sample Stores and status cache). Runs in the caller's thread
+    hub's sample list and verdict; Dash's sample Stores and status cache).
+    ``profile`` is the database's flags; Dash's background worker passes
+    the main process's (``main-results-due``), None reads this process's.
+    Runs in the caller's thread
     and adds no cache of its own: the loaders' caches serve a repeat.
     """
     config = config or {}
     label = _sample_label(sample)
     common = dict(sample=label, config=config, watchlist=watchlist,
-                  entries_snapshot=entries_snapshot)
+                  entries_snapshot=entries_snapshot, profile=profile)
     failure = _ensure_watchlist_loaded(config, entries_snapshot)
     return _with_watchlist_failure(
         _gather_loaded(config, main_dir, label, watchlist, entries_snapshot,
@@ -791,4 +801,5 @@ def _gather_loaded(config, main_dir, label, watchlist, entries_snapshot,
         return _state_view(label, "error", ERROR_TITLE,
                            str(exc) or type(exc).__name__,
                            config=config, watchlist=watchlist,
-                           entries_snapshot=entries_snapshot)
+                           entries_snapshot=entries_snapshot,
+                           profile=common.get("profile"))
