@@ -12,6 +12,7 @@
     "category": "Custom",
     "common_name": "Anthrax",
     "detected_in_text": "barcode01 (600 reads)",
+    "entry_key": null,
     "generated_at": 1790000000.0,
     "generated_at_text": "2026-09-21 14:13",
     "gtdb_lineage_text": null,

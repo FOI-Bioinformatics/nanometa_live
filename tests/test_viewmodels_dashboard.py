@@ -759,3 +759,72 @@ def test_the_table_memo_is_reset_by_both_paths(tmp_path, table_memo):
         assert dv._sample_table_memo
         reset()
         assert not dv._sample_table_memo, reset
+
+
+def _slow_build(delay, counter):
+    real = dv.build_sample_table
+
+    def build(**kwargs):
+        counter.append(kwargs["main_dir"])
+        time.sleep(delay)
+        return real(**kwargs)
+    return build
+
+
+def test_concurrent_requests_in_one_epoch_build_once(tmp_path, table_memo,
+                                                     monkeypatch):
+    """Tabs learn of a change together and ask together: four concurrent
+    readers of one key build the table once and receive the same rows."""
+    import threading
+    results = write_tree(tmp_path, SAMPLES, qc="seqkit")
+    built = []
+    monkeypatch.setattr(dv, "build_sample_table", _slow_build(0.2, built))
+    barrier = threading.Barrier(4)
+    out = []
+
+    def read():
+        barrier.wait()
+        out.append(dv.gather_sample_table(config={}, main_dir=str(results),
+                                          samples=_infos(SAMPLES)))
+
+    threads = [threading.Thread(target=read) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(built) == 1
+    assert len(out) == 4 and all(rows is out[0] for rows in out)
+
+
+def test_two_keys_build_side_by_side_and_a_hit_never_waits(tmp_path,
+                                                           table_memo,
+                                                           monkeypatch):
+    import threading
+    a = write_tree(tmp_path / "a", SAMPLES, qc="seqkit")
+    b = write_tree(tmp_path / "b", SAMPLES, qc="seqkit")
+    c = write_tree(tmp_path / "c", SAMPLES, qc="seqkit")
+    dv.gather_sample_table(config={}, main_dir=str(c),
+                           samples=_infos(SAMPLES))  # c is held
+    built = []
+    monkeypatch.setattr(dv, "build_sample_table", _slow_build(0.4, built))
+    barrier = threading.Barrier(2)
+
+    def read(folder):
+        barrier.wait()
+        dv.gather_sample_table(config={}, main_dir=str(folder),
+                               samples=_infos(SAMPLES))
+
+    threads = [threading.Thread(target=read, args=(f,)) for f in (a, b)]
+    started = time.monotonic()
+    for t in threads:
+        t.start()
+    time.sleep(0.05)
+    hit_started = time.monotonic()
+    dv.gather_sample_table(config={}, main_dir=str(c), samples=_infos(SAMPLES))
+    hit_took = time.monotonic() - hit_started
+    for t in threads:
+        t.join()
+    took = time.monotonic() - started
+    assert sorted(built) == sorted([str(a), str(b)])
+    assert took < 0.75, took      # side by side, not 0.8 s one after the other
+    assert hit_took < 0.2, hit_took

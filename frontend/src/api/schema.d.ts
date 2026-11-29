@@ -866,10 +866,10 @@ export interface components {
         };
         /**
          * PathogenReportView
-         * @description The Pathogen Report of one organism. ``reads`` and ``abundance`` are
-         *     of the selected sample (null: no row for the organism); ``samples`` the
-         *     attribution over all samples; ``read_support`` a band of the reads, not
-         *     a statistical interval; ``generated_at`` when the report was built.
+         * @description The Pathogen Report of one organism; ``reads`` are of the selected
+         *     sample (null: no row), ``read_support`` a band of them, not an interval;
+         *     ``generated_at`` when it was built. From a watched card ``taxid`` is null
+         *     and ``entry_key`` holds the card's key.
          */
         PathogenReportView: {
             /** Abundance */
@@ -892,6 +892,8 @@ export interface components {
             common_name: string;
             /** Detected In Text */
             detected_in_text: string | null;
+            /** Entry Key */
+            entry_key?: number | null;
             /** Generated At */
             generated_at: number;
             /** Generated At Text */
@@ -903,7 +905,7 @@ export interface components {
             /** Name */
             name: string;
             /** Ncbi Taxid */
-            ncbi_taxid: number;
+            ncbi_taxid: number | null;
             /** Notes */
             notes: string[];
             /**
@@ -922,14 +924,14 @@ export interface components {
             /** Samples Total Reads */
             samples_total_reads: number;
             /** Shown Taxid */
-            shown_taxid: number;
+            shown_taxid: number | null;
             /**
              * State
              * @enum {string}
              */
             state: "pathogen" | "not_watched" | "error";
             /** Taxid */
-            taxid: number;
+            taxid: number | null;
             /** Taxid Validation Label */
             taxid_validation_label: string | null;
             /** Threat Label */

@@ -34,7 +34,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 from nanometa_live.app.tabs.dashboard_helpers import (
     SAMPLE_GRADE_LABELS,
@@ -345,6 +345,9 @@ def build_sample_table(*, config: Optional[Mapping[str, Any]],
 #: Tables kept; a few results folders at most are read at once.
 _TABLE_MEMO_MAX = 4
 _sample_table_memo: "OrderedDict[tuple, tuple]" = OrderedDict()
+#: Locks of the builds in flight, by key; an entry lives as long as its
+#: build, so concurrent readers of one key build once.
+_table_computing: Dict[tuple, threading.Lock] = {}
 _table_lock = threading.Lock()
 
 
@@ -363,7 +366,10 @@ def gather_sample_table(*, config: Optional[Mapping[str, Any]],
     negative control builds again without a new epoch. Epoch 0 (the
     freshness check never ran in this process) bypasses the memo, as the
     loaders' own epoch check does. A table with an Error row is not kept,
-    so a failure that clears is read again by the next request. Not in the
+    so a failure that clears is read again by the next request. A short
+    lock guards the memo and each key has its own lock for its build (as
+    ``gather_notices`` does): readers of one key that arrive together build
+    once, and a hit never waits behind another key's build. Not in the
     key: the per-sample ``nanoplot/`` folders, which the epoch does not
     watch (as for the general alerts). Treat the rows as read-only.
     """
@@ -380,14 +386,25 @@ def gather_sample_table(*, config: Optional[Mapping[str, Any]],
         if cached is not None:
             _sample_table_memo.move_to_end(key)
             return cached
-    rows = build_sample_table(config=config, main_dir=main_dir,
-                              samples=samples)
-    if all(row.status != "error" for row in rows):
-        with _table_lock:
-            _sample_table_memo[key] = rows
-            while len(_sample_table_memo) > _TABLE_MEMO_MAX:
-                _sample_table_memo.popitem(last=False)
-    return rows
+        key_lock = _table_computing.setdefault(key, threading.Lock())
+    with key_lock:
+        try:
+            with _table_lock:
+                cached = _sample_table_memo.get(key)
+            if cached is not None:
+                return cached
+            rows = build_sample_table(config=config, main_dir=main_dir,
+                                      samples=samples)
+            if all(row.status != "error" for row in rows):
+                with _table_lock:
+                    _sample_table_memo[key] = rows
+                    while len(_sample_table_memo) > _TABLE_MEMO_MAX:
+                        _sample_table_memo.popitem(last=False)
+            return rows
+        finally:
+            with _table_lock:
+                if _table_computing.get(key) is key_lock:
+                    del _table_computing[key]
 
 
 def clear_sample_table_memo() -> None:

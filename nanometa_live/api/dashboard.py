@@ -20,6 +20,7 @@ error state, logged once per message, never a 500.
 """
 
 import logging
+import threading
 from dataclasses import asdict
 from typing import List, Optional
 
@@ -44,6 +45,7 @@ from nanometa_live.viewmodels.samples import SampleInfo
 logger = logging.getLogger(__name__)
 
 _logged_failures: set = set()
+_logged_lock = threading.Lock()
 #: Distinct messages remembered; the set is emptied when it grows past this.
 _LOGGED_FAILURES_MAX = 64
 
@@ -64,10 +66,13 @@ def _message(exc: Exception) -> str:
 def _log_failure(what: str, exc: Exception) -> None:
     """Warn once per distinct message; the traceback goes to DEBUG."""
     message = f"{what}: {_message(exc)}"
-    if message not in _logged_failures:
-        if len(_logged_failures) >= _LOGGED_FAILURES_MAX:
-            _logged_failures.clear()
-        _logged_failures.add(message)
+    with _logged_lock:
+        first = message not in _logged_failures
+        if first:
+            if len(_logged_failures) >= _LOGGED_FAILURES_MAX:
+                _logged_failures.clear()
+            _logged_failures.add(message)
+    if first:
         logger.warning("%s response failed: %s", what, _message(exc))
     logger.debug("%s response failure", what, exc_info=True)
 
@@ -188,8 +193,11 @@ def add_report_routes(router: APIRouter, hub: StateHub,
             raise
         except Exception as exc:  # the dialog can say it could not be built
             _log_failure("Pathogen report", exc)
-            view = PathogenReportView.from_report(
-                error_report(key, _message(exc)))
+            # The watched route's number is an entry key, not a taxid.
+            watched = opened_from == "watched"
+            view = PathogenReportView.from_report(error_report(
+                None if watched else key, _message(exc),
+                entry_key=key if watched else None))
         return PathogenReportResponse(
             epoch=snap.epoch, results_dir=snap.results_dir,
             opened_from=opened_from, sample=name or ALL_SAMPLES,

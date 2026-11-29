@@ -154,8 +154,11 @@ class PathogenReport:
     ``state`` is ``pathogen`` (a watchlist entry or a built-in pathogen
     record), ``not_watched`` (neither) or ``error`` (the report could not
     be built; ``notes`` says why). ``taxid`` is the taxid the report was
-    asked for; ``ncbi_taxid`` the NCBI taxid the record and the references
-    use; ``shown_taxid`` the one the dialog states as "Taxonomy ID".
+    asked for, None when it was opened from a watched card, whose number
+    is the watchlist manager's key (``entry_key``); ``ncbi_taxid`` the NCBI
+    taxid the record and the references use; ``shown_taxid`` the one the
+    dialog states as "Taxonomy ID" (None in the error report of a watched
+    card, which knows no taxid).
 
     ``reads`` and ``abundance`` (Kraken2's ``%``) are of the selected
     sample, None when the sample's report has no row for the organism;
@@ -167,9 +170,9 @@ class PathogenReport:
     validation never ran. ``generated_at`` is when this report was built.
     """
     state: str
-    taxid: int
-    ncbi_taxid: int
-    shown_taxid: int
+    taxid: Optional[int]
+    ncbi_taxid: Optional[int]
+    shown_taxid: Optional[int]
     name: str
     common_name: str
     annotation: str
@@ -197,6 +200,7 @@ class PathogenReport:
     validation: Tuple[ValidationBadgeText, ...]
     generated_at: float
     generated_at_text: str
+    entry_key: Optional[int] = None
 
 
 def reference_links(ncbi_taxid: Optional[int] = None,
@@ -474,7 +478,8 @@ def _measured_fields(row: Mapping[str, Any]) -> Dict[str, Any]:
 
 def _build_report(config: Mapping[str, Any], main_dir: str,
                   opening: Opening, sample: Optional[str],
-                  generated_at: float) -> PathogenReport:
+                  generated_at: float,
+                  entry_key: Optional[int] = None) -> PathogenReport:
     """The report of ``opening`` (may raise)."""
     row = _report_row(main_dir, sample, opening.reads_taxids)
     card = opening.card if opening.card_samples else None
@@ -483,7 +488,8 @@ def _build_report(config: Mapping[str, Any], main_dir: str,
     samples = _report_samples(rows)
     detected_in, across, total = _sample_texts(samples)
     return PathogenReport(
-        taxid=opening.taxid, **_record(opening, row), **_measured_fields(row),
+        taxid=None if entry_key is not None else opening.taxid,
+        entry_key=entry_key, **_record(opening, row), **_measured_fields(row),
         samples=samples, samples_total_reads=total,
         detected_in_text=detected_in, across_samples_text=across,
         validation=_validation_badges(card, rows, opening.ncbi_taxid,
@@ -493,13 +499,18 @@ def _build_report(config: Mapping[str, Any], main_dir: str,
             GENERATED_AT_FORMAT))
 
 
-def _error_report(taxid: int, reason: str,
-                  generated_at: float) -> PathogenReport:
+def _error_report(taxid: Optional[int], reason: str, generated_at: float,
+                  entry_key: Optional[int] = None) -> PathogenReport:
     """The report of a build that raised: it names the organism and says
-    why, as Dash's dialog does."""
+    why, as Dash's dialog does. Opened from a watched card (``entry_key``)
+    it knows no taxid and names the watched entry."""
+    if entry_key is not None:
+        taxid, name = None, f"Watched entry {entry_key}"
+    else:
+        name = f"TaxID {taxid}"
     return PathogenReport(
         state="error", taxid=taxid, ncbi_taxid=taxid, shown_taxid=taxid,
-        name=f"TaxID {taxid}", common_name="", annotation="",
+        entry_key=entry_key, name=name, common_name="", annotation="",
         category="Unknown", bsl="Unknown", threat_level=None,
         threat_label=ERROR_BANNER, threat_meaning="", reads=None,
         abundance=None, abundance_text="N/A", read_support="none",
@@ -513,10 +524,12 @@ def _error_report(taxid: int, reason: str,
             GENERATED_AT_FORMAT))
 
 
-def error_report(taxid: int, reason: str) -> PathogenReport:
+def error_report(taxid: Optional[int], reason: str, *,
+                 entry_key: Optional[int] = None) -> PathogenReport:
     """The ``error`` report, generated now, for a caller's guard (a failure
-    outside ``gather_pathogen_report``'s own)."""
-    return _error_report(taxid, reason, time.time())
+    outside ``gather_pathogen_report``'s own); ``entry_key`` for a report
+    opened from a watched card, whose number is not a taxid."""
+    return _error_report(taxid, reason, time.time(), entry_key)
 
 
 def _opening(config: Dict[str, Any], main_dir: str, taxid: int,
@@ -573,13 +586,17 @@ def gather_pathogen_report(*, config: Optional[Mapping[str, Any]],
     if taxid is None or taxid <= 0:
         return None
     generated_at = time.time()
+    # A watched card's number is the manager's key, not a taxid.
+    entry_key = taxid if opened_from == "watched" else None
     try:
         opening = _opening(config, main_dir, taxid, sample, panel,
                            opened_from)
         if opening is None:
             return None
         return _build_report(config, main_dir, opening, sample,
-                             generated_at)
+                             generated_at, entry_key)
     except Exception as exc:
-        logger.exception("Pathogen report for taxid %s failed", taxid)
-        return _error_report(taxid, str(exc), generated_at)
+        logger.exception("Pathogen report for %s %s failed",
+                         "entry" if entry_key else "taxid", taxid)
+        return _error_report(None if entry_key else taxid, str(exc),
+                             generated_at, entry_key)

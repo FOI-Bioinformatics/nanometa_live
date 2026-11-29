@@ -82,6 +82,7 @@ COVERED_OR_EXEMPT = {
     "_sample_table_memo",  # viewmodels/dashboard (clear_sample_table_memo, both paths)
     # exempt: not caches
     "_computing",           # viewmodels/notices: locks of computations in flight, removed when each ends
+    "_table_computing",     # viewmodels/dashboard: locks of table builds in flight, removed when each ends
     "_logged_failures",     # viewmodels/notices: log dedup, at most 8, cleared with the memo
     "_saturation_warned",   # once-per-path warning dedup, tiny, harmless
     "_fallback_served_paths",  # classification_loaders: transience marker, cleared with the frame cache

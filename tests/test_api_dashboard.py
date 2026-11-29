@@ -395,6 +395,39 @@ def test_an_unexpected_report_failure_is_the_error_report(tree_client):
     assert report["notes"] == [pr.ERROR_NOTE.format(reason="boom")]
 
 
+def test_a_watched_report_carries_its_entry_key_not_a_taxid(tree_client):
+    """The watched route is opened by the manager's key, which is not a
+    taxid: the report's ``taxid`` is null and ``entry_key`` holds the key,
+    in the report and in the error report of a failed response."""
+    client, _hub, _ = tree_client
+    watched = _get(client, "/organisms")["view"]["watched"][0]
+    key = watched["entry_key"]
+    report = _get(client, _report_path("watched", key))["report"]
+    assert (report["taxid"], report["entry_key"]) == (None, key)
+    assert report["shown_taxid"] == watched["ncbi_taxid"]
+    from nanometa_live.api.models import PathogenReportView
+    real = PathogenReportView.from_report
+    calls = []
+
+    def fail_once(r):
+        calls.append(r.state)
+        if len(calls) == 1:
+            raise ValueError("bad conversion")
+        return real(r)
+
+    with patch("nanometa_live.api.dashboard.PathogenReportView.from_report",
+               side_effect=fail_once):
+        failed = _get(client, _report_path("watched", key))["report"]
+    assert failed["state"] == "error"
+    assert (failed["taxid"], failed["shown_taxid"], failed["entry_key"]) == (
+        None, None, key)
+    assert "TaxID" not in failed["name"]
+    # An alert's or a row's report names its taxid and no entry key.
+    card = _first_card(client)
+    alert = _get(client, _report_path("alerts", card["taxid"]))["report"]
+    assert (alert["taxid"], alert["entry_key"]) == (card["taxid"], None)
+
+
 def _loader_patches():
     """Recording mocks on every loader and gatherer a route could reach."""
     names = [
@@ -671,3 +704,55 @@ def test_payload_budgets_at_96(_isolated, monkeypatch, tmp_path):
     assert levels == sorted(levels)
     assert notices["count"] == 129 + sum(
         len(g["notices"]) for g in notices["groups"] if g["kind"] != "pathogen")
+
+
+def test_concurrent_identical_failures_are_logged_once(caplog):
+    """The dedup's check and add are one step: a set whose membership test
+    answers and then lingers lets every thread pass the check before any
+    adds, without the lock."""
+    import threading
+    from nanometa_live.api import dashboard as api_dashboard
+
+    class SlowSet(set):
+        def __contains__(self, item):
+            found = set.__contains__(self, item)
+            time.sleep(0.05)
+            return found
+
+    barrier = threading.Barrier(4)
+
+    def fail():
+        barrier.wait()
+        api_dashboard._log_failure("Dashboard", RuntimeError("together"))
+
+    with patch.object(api_dashboard, "_logged_failures", SlowSet()), \
+            caplog.at_level("WARNING", logger="nanometa_live.api.dashboard"):
+        threads = [threading.Thread(target=fail) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    assert len([r for r in caplog.records
+                if "together" in r.getMessage()]) == 1
+
+
+def test_the_capped_pathogen_notices_are_in_threat_order(_isolated,
+                                                         monkeypatch,
+                                                         tmp_path):
+    """34 hits whose threat levels cycle critical, high, moderate, low.
+    High and moderate notices share the level "warning", so a list kept in
+    the hits' own order would interleave them; the 30 listed run critical,
+    high, moderate, low, and the 4 hidden are the last low ones."""
+    watched = scale_watchlist(34)
+    results = write_results_tree(tmp_path / "t", ["barcode01"], 60, 8, 3,
+                                 watched=watched)
+    _install_watchlist(monkeypatch, _isolated, watched)
+    client, _hub = _build(results, min_reads_for_validation=10)
+    groups = _get(client, "/run/notices")["groups"]
+    pathogen = next(g for g in groups if g["kind"] == "pathogen")
+    rank = {"critical": 0, "high": 1, "moderate": 2, "low": 3}
+    threat = {w.name: rank[w.threat_level] for w in watched}
+    ranks = [threat[n["subject"]] for n in pathogen["notices"]]
+    assert len(ranks) == 30 and pathogen["hidden_count"] == 4
+    assert ranks == sorted(ranks), ranks
+    assert (ranks.count(1), ranks.count(2), ranks.count(3)) == (9, 8, 4), ranks

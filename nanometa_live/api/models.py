@@ -745,14 +745,14 @@ class ReportValidationView(BaseModel):
 
 
 class PathogenReportView(BaseModel):
-    """The Pathogen Report of one organism. ``reads`` and ``abundance`` are
-    of the selected sample (null: no row for the organism); ``samples`` the
-    attribution over all samples; ``read_support`` a band of the reads, not
-    a statistical interval; ``generated_at`` when the report was built."""
+    """The Pathogen Report of one organism; ``reads`` are of the selected
+    sample (null: no row), ``read_support`` a band of them, not an interval;
+    ``generated_at`` when it was built. From a watched card ``taxid`` is null
+    and ``entry_key`` holds the card's key."""
     state: ReportState
-    taxid: int
-    ncbi_taxid: int
-    shown_taxid: int
+    taxid: Optional[int]
+    ncbi_taxid: Optional[int]
+    shown_taxid: Optional[int]
     name: str
     common_name: str
     annotation: str
@@ -780,6 +780,7 @@ class PathogenReportView(BaseModel):
     validation: List[ReportValidationView]
     generated_at: float
     generated_at_text: str
+    entry_key: Optional[int] = None
 
     @classmethod
     def from_report(cls, r: PathogenReport) -> "PathogenReportView":

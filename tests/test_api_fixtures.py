@@ -617,3 +617,11 @@ def test_every_report_state_and_opening_has_a_fixture():
     assert reports["alert_one_sample"]["sample"] == "barcode02"
     for body in reports.values():
         assert body["report"]["generated_at_text"], body
+        # A watched card's number is an entry key, never stated as a taxid.
+        report = body["report"]
+        if body["opened_from"] == "watched":
+            assert report["taxid"] is None and report["entry_key"], body
+        else:
+            assert report["entry_key"] is None and report["taxid"], body
+    failed = reports["error_from_watched"]["report"]
+    assert (failed["state"], failed["shown_taxid"]) == ("error", None)

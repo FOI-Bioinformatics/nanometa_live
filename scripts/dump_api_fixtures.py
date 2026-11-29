@@ -1435,7 +1435,11 @@ def pathogen_report_fixtures(root: Path) -> Dict[str, dict]:
     with patch.object(pathogen_report.time, "time", lambda: MADE_AT):
         failed = pathogen_report.error_report(
             263, "the report of barcode01 could not be read")
+        failed_watched = pathogen_report.error_report(
+            None, "the report of barcode01 could not be read",
+            entry_key=4000553)
     out["error"] = report_body(failed, "alert")
+    out["error_from_watched"] = report_body(failed_watched, "watched")
     return {f"pathogen_report.{name}": body for name, body in out.items()}
 
 

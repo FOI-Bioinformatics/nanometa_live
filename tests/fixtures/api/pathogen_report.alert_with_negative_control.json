@@ -12,6 +12,7 @@
     "category": "Custom",
     "common_name": "Tularemia",
     "detected_in_text": "barcode01 (900 reads), barcode02 (60 reads), barcode04 (6 reads)",
+    "entry_key": null,
     "generated_at": 1790000000.0,
     "generated_at_text": "2026-09-21 14:13",
     "gtdb_lineage_text": null,

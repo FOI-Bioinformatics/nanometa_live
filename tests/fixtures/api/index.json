@@ -54,6 +54,7 @@
     "below_threshold_watched",
     "colliding_row_not_watched",
     "error",
+    "error_from_watched",
     "fork_e_coli",
     "fork_e_coli_e",
     "fork_e_coli_f",

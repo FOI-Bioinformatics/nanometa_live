@@ -1109,7 +1109,7 @@
         "type": "object"
       },
       "PathogenReportView": {
-        "description": "The Pathogen Report of one organism. ``reads`` and ``abundance`` are\nof the selected sample (null: no row for the organism); ``samples`` the\nattribution over all samples; ``read_support`` a band of the reads, not\na statistical interval; ``generated_at`` when the report was built.",
+        "description": "The Pathogen Report of one organism; ``reads`` are of the selected\nsample (null: no row), ``read_support`` a band of them, not an interval;\n``generated_at`` when it was built. From a watched card ``taxid`` is null\nand ``entry_key`` holds the card's key.",
         "properties": {
           "abundance": {
             "anyOf": [
@@ -1179,6 +1179,17 @@
             ],
             "title": "Detected In Text"
           },
+          "entry_key": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Key"
+          },
           "generated_at": {
             "title": "Generated At",
             "type": "number"
@@ -1214,8 +1225,15 @@
             "type": "string"
           },
           "ncbi_taxid": {
-            "title": "Ncbi Taxid",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ncbi Taxid"
           },
           "notes": {
             "items": {
@@ -1268,8 +1286,15 @@
             "type": "integer"
           },
           "shown_taxid": {
-            "title": "Shown Taxid",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Taxid"
           },
           "state": {
             "enum": [
@@ -1281,8 +1306,15 @@
             "type": "string"
           },
           "taxid": {
-            "title": "Taxid",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taxid"
           },
           "taxid_validation_label": {
             "anyOf": [

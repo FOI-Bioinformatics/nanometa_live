@@ -1,0 +1,42 @@
+{
+  "epoch": 7,
+  "opened_from": "watched",
+  "report": {
+    "abundance": null,
+    "abundance_text": "N/A",
+    "across_samples_text": null,
+    "action": "Review classification results manually.",
+    "action_level": "secondary",
+    "annotation": "",
+    "bsl": "Unknown",
+    "category": "Unknown",
+    "common_name": "",
+    "detected_in_text": null,
+    "entry_key": 4000553,
+    "generated_at": 1790000000.0,
+    "generated_at_text": "2026-09-21 14:13",
+    "gtdb_lineage_text": null,
+    "lineage_text": null,
+    "name": "Watched entry 4000553",
+    "ncbi_taxid": null,
+    "notes": [
+      "The full pathogen report could not be built: the report of barcode01 could not be read"
+    ],
+    "read_support": "none",
+    "read_support_label": "Unknown",
+    "reads": null,
+    "references": [],
+    "samples": [],
+    "samples_total_reads": 0,
+    "shown_taxid": null,
+    "state": "error",
+    "taxid": null,
+    "taxid_validation_label": null,
+    "threat_label": "Report unavailable",
+    "threat_level": null,
+    "threat_meaning": "",
+    "validation": []
+  },
+  "results_dir": "/results/demo",
+  "sample": "All Samples"
+}
