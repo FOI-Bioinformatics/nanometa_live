@@ -409,7 +409,10 @@ def alert_fixtures(root: Path) -> Dict[str, dict]:
 # Run status
 # --------------------------------------------------------------------------- #
 
-STARTED_AT = "2026-11-27T09:00:00"
+#: The start of the fixtures' runs: 1 h 13 min 20 s before ``SAMPLES_SERVER_TIME``
+#: (2026-09-21 14:13:20 UTC), the server time the run status fixtures carry, so
+#: that a running clock computed from the two is a duration of the run.
+STARTED_AT = "2026-09-21T13:00:00"
 
 
 def _write_chunk_plan(results: Path) -> None:
