@@ -44,6 +44,10 @@ def watchlist_entries_snapshot(
             # reported the entry "Not Found" while live detection
             # matched it (2026-08-17 reaudit, G1/G2).
             "db_taxid": e.get("db_taxid"),
+            # The key the manager stores the entry under (its identity
+            # key): watched cards carry it so their controls act on the
+            # entry, fork entries sharing an NCBI taxid included.
+            "manager_key": e.get("manager_key"),
             # What the Organisms tab's watched cards show; its builder
             # runs in a background worker whose singleton is empty, and
             # without these every card read threat "Unknown".

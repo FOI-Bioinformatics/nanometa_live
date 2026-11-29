@@ -85,6 +85,7 @@ def card_cols(card_dicts):
         read_count=card.get("reads", 0),
         confidence=card.get("confidence", "low"),
         taxid=card.get("taxid"),
+        entry_key=card.get("entry_key"),
         rank=card.get("rank", "S"),
         is_watched=card.get("is_watched", False),
         validation=card.get("validation") or (),
@@ -103,6 +104,7 @@ def not_detected_card_cols(species_dicts):
         read_count=species.get("reads", 0),
         confidence="none",
         taxid=species.get("taxid"),
+        entry_key=species.get("entry_key"),
         rank="S",
         is_watched=True,
         validation=species.get("validation") or (),
@@ -114,7 +116,8 @@ def not_detected_card_cols(species_dicts):
 def _watched_card_data(row: WatchedRow) -> Dict[str, Any]:
     """A watched row as the card dict the Stores carry (plain JSON)."""
     data = {"name": row.name, "abundance": row.abundance, "reads": row.reads,
-            "taxid": row.taxid, "annotation": row.annotation,
+            "taxid": row.taxid, "entry_key": row.entry_key,
+            "annotation": row.annotation,
             "threat_level": row.threat_level,
             "validation": [asdict(b) for b in row.validation]}
     if row.detected:

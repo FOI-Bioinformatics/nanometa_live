@@ -454,7 +454,9 @@ class WatchedRowView(BaseModel):
     watchlist carries operator-defined levels beside the built-in ones.
     ``counted_taxid`` is the report taxid of the row the card counts (null
     when not detected); ``taxid`` the one the card is shown and opened by,
-    null when no report taxid is known."""
+    null when no report taxid is known; ``entry_key`` the watchlist
+    manager's key of the entry (as ``manager_key`` elsewhere), null for an
+    entry the manager does not hold."""
     taxid: Optional[int]
     ncbi_taxid: int
     name: str
@@ -471,6 +473,7 @@ class WatchedRowView(BaseModel):
     annotation: str
     validation: List[ValidationBadgeView]
     counted_taxid: Optional[int] = None
+    entry_key: Optional[int] = None
 
     @classmethod
     def from_row(cls, w: WatchedRow) -> "WatchedRowView":

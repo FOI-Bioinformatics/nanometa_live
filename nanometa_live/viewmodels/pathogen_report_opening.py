@@ -5,7 +5,7 @@ A report is opened from an alert card ("alert"), from a watched card of the
 Organisms page ("watched") or from an organism row of that page
 ("organism"), and they hand over different taxids. An alert card gives a
 watched entry's identity (its NCBI taxid, or the report taxid its samples
-were found under); a watched card gives the entry's NCBI taxid; a row gives
+were found under); a watched card gives the entry's key (the manager's); a row gives
 a report row's taxid, a database taxid: on a database whose taxids are not
 NCBI's the number 1392 is whatever that database numbered 1392, not
 *Bacillus anthracis*.
@@ -195,18 +195,19 @@ def open_from_alert(taxid: int, panel: AlertPanel) -> Optional[Opening]:
                    None, False)
 
 
-def open_from_watched(taxid: int, panel: AlertPanel,
+def open_from_watched(key: int, panel: AlertPanel,
                       view: Any) -> Optional[Opening]:
-    """A watched card's taxid (the entry's NCBI taxid, as the card carries
-    it), read from the row the card counts. None when the sample's
-    Organisms view shows no watched card of that taxid."""
-    card = _watched_card(view, taxid)
-    if card is None:
+    """A watched card's entry key (the manager's key, ``entry_key``, as the
+    card carries it), read from the row the card counts. By the NCBI taxid
+    alone, fork entries sharing it (E. coli, E. coli_E, E. coli_F) all
+    opened the first fork's report. None when the sample's Organisms view
+    shows no watched card with that key or the manager holds no such
+    entry."""
+    card = next((w for w in view.watched if w.entry_key == key), None)
+    entry = dict(_active_entries()).get(key)
+    if card is None or entry is None:
         return None
-    found = _entry_by_ncbi(_active_entries(), taxid, card.taxid)
-    if found is None:
-        return None
-    return _counted_opening(taxid, panel, found, card.counted_taxid)
+    return _counted_opening(key, panel, (key, entry), card.counted_taxid)
 
 
 def open_from_organism(taxid: int, panel: AlertPanel,

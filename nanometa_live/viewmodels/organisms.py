@@ -169,6 +169,11 @@ class WatchedRow:
     annotation: str
     validation: Tuple[ValidationBadge, ...]
     counted_taxid: Optional[int] = None
+    #: The key the watchlist manager stores the entry under (its identity
+    #: key; fork entries sharing an NCBI taxid differ here). The card's
+    #: controls and the "watched" report opening use it. None for an entry
+    #: the manager does not hold (a legacy watchlist item).
+    entry_key: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -501,6 +506,8 @@ def _watched_row(entry: Mapping[str, Any],
     return WatchedRow(
         taxid=taxid, ncbi_taxid=int(entry.get("ncbi_taxid") or taxid or 0),
         counted_taxid=int(counted) if counted is not None else None,
+        entry_key=(int(entry["entry_key"])
+                   if entry.get("entry_key") is not None else None),
         name=str(entry.get("name") or ""), detected=detected,
         status_label="DETECTED" if detected else "NOT DETECTED",
         reads=reads, abundance=abundance,

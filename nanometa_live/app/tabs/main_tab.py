@@ -103,6 +103,13 @@ def _validation_unavailable_while_running():
     )
 
 
+def _watchlist_store_data(manager):
+    """The active entries in ``main-watchlist-store``'s format."""
+    return [{"name": entry.name, "taxid": entry.taxid,
+             "enabled": entry.enabled}
+            for entry in manager.get_active_entries().values()]
+
+
 def register_main_callbacks(app: Dash):
     """
     Register callbacks for the main results tab.
@@ -540,17 +547,46 @@ def register_main_callbacks(app: Dash):
             manager.add_custom_entry(entry_data)
             logging.info(f"Added custom watchlist entry: {species_name} (taxid: {taxid})")
 
-        # Return updated store data (for UI sync)
-        # Convert active entries to store format
-        updated_watchlist = []
-        for entry in manager.get_active_entries().values():
-            updated_watchlist.append({
-                "name": entry.name,
-                "taxid": entry.taxid,
-                "enabled": entry.enabled,
-            })
+        return _watchlist_store_data(manager)
 
-        return updated_watchlist
+    # The star of a WATCHED card: it names its entry by the manager's key
+    # and toggles that entry; it never adds one. Keyed by the card's taxid
+    # (the counted row's, on a database without a mapping a database node
+    # that is no entry), the star above added a "moderate" entry for the
+    # grafted B. anthracis row and the verdict fell from ACTION REQUIRED
+    # to MONITORING.
+    @app.callback(
+        Output("main-watchlist-store", "data", allow_duplicate=True),
+        Input({"type": "toggle-watch-entry", "key": dash.ALL}, "n_clicks"),
+        [
+            State({"type": "toggle-watch-entry", "key": dash.ALL}, "id"),
+            State("main-watchlist-store", "data"),
+            State("app-config", "data"),
+            State("selected-sample", "data"),
+        ],
+        prevent_initial_call=True,
+    )
+    def toggle_watched_entry(n_clicks_list, button_ids, watchlist, config,
+                             selected_sample):
+        """Enable or disable the watched entry whose star was clicked."""
+        triggered_id = ctx.triggered_id
+        # A card added later (the not-detected list opens) fires the ALL
+        # input with the other stars' current clicks: act only on a real
+        # click of the triggered star.
+        clicked = ctx.triggered[0].get("value") if ctx.triggered else None
+        if not isinstance(triggered_id, dict) or not clicked:
+            return no_update
+        manager = get_watchlist_manager()
+        if not manager._loaded and config:
+            manager.load_config(config)
+        key = triggered_id.get("key")
+        entry = manager._entries.get(key)
+        if entry is None:
+            return no_update
+        manager.toggle_entry(key, not entry.enabled)
+        logging.info(f"Toggled watchlist entry {entry.name} (key: {key}) "
+                     f"to enabled={entry.enabled}")
+        return _watchlist_store_data(manager)
 
     # Toggle collapse for "Not Detected" watchlist section. The cards are
     # rendered HERE, on open, from the species dicts the results callback

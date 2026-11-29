@@ -540,17 +540,19 @@ def gather_pathogen_report(*, config: Optional[Mapping[str, Any]],
     """The report of ``taxid`` in ``sample`` (None or "All Samples": the
     aggregate), read from ``main_dir`` as given.
 
-    ``opened_from`` says which control opened it, because the two hand
-    over different taxids (``pathogen_report_opening``). From ``"alert"``
-    (an alert card's View Report) the taxid is a card of
+    ``opened_from`` says which control opened it, because the controls
+    hand over different numbers (``pathogen_report_opening``). From
+    ``"alert"`` (an alert card's View Report) ``taxid`` is a card of
     ``snapshot_alerts`` (the hub's current panel) or a watched entry's,
     and the gate reads only the panel and the watchlist manager, no
-    loader. From ``"organism"`` (a card of the Organisms page) the taxid is
-    a report row's or a watched card's of the sample's Organisms view,
-    which the gate reads from the loaders' caches.
+    loader. From ``"watched"`` (a watched card's Details) ``taxid`` is the
+    entry's key, ``WatchedRow.entry_key``. From ``"organism"`` (an
+    organism row's card) it is a report row's taxid, or the taxid a
+    watched card shows. Those two gates read the sample's Organisms view
+    from the loaders' caches.
 
     Returns None when that control shows no card with ``taxid``. Raises
-    ValueError for an ``opened_from`` that is neither. Otherwise never
+    ValueError for an ``opened_from`` that is none of the three. Otherwise never
     raises: a gate or a build that fails is the ``error`` state with the
     reason in its notes. Holds no cache of its own.
     """

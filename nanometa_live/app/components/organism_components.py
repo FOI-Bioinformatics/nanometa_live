@@ -246,6 +246,7 @@ def OrganismCard(
     on_demand_validation: Optional[Dict] = None,
     annotation: Optional[str] = None,
     threat_level: Optional[str] = None,
+    entry_key: Optional[int] = None,
 ) -> dbc.Card:
     """
     Create a visual card for displaying organism information.
@@ -269,6 +270,13 @@ def OrganismCard(
             Rendered as a badge on watched cards -- without it a select
             agent and a commensal looked identical here (2026-08-17
             reaudit). Hover shows the level's meaning.
+        entry_key: The watchlist manager's key of a watched card's entry.
+            When given, the card's pattern ids are keyed by the entry
+            ("entry:<key>" as the ``taxid`` of the Details and badge ids),
+            so no two watched cards share an id (entries without a taxid,
+            and two entries on one database node, did), and its star is
+            ``toggle-watch-entry``, which toggles that entry and never
+            adds one.
 
     Returns:
         Organism card component
@@ -286,6 +294,16 @@ def OrganismCard(
         ...                  'detail': '85% verified (85 of 100 reads)'}]
         ... )
     """
+    # Pattern ids: a watched card is keyed by its entry, any other card by
+    # its taxid (0 without one, as before).
+    if entry_key is not None:
+        id_taxid = f"entry:{entry_key}"
+        star_id = {"type": "toggle-watch-entry", "key": entry_key}
+    else:
+        id_taxid = taxid or 0
+        star_id = ({"type": "toggle-watch", "taxid": taxid} if taxid
+                   else {"type": "toggle-watch", "name": name})
+
     # Read-support badge styling. Levels come from
     # core.utils.read_support; "medium" is the word older callers pass, and
     # "none" is a watchlist entry with 0 reads.
@@ -448,7 +466,7 @@ def OrganismCard(
                     ],
                         color=confidence_color,
                         className="me-2",
-                        id={"type": "confidence-badge", "taxid": taxid or 0},
+                        id={"type": "confidence-badge", "taxid": id_taxid},
                     ),
                     title=READ_SUPPORT_TOOLTIP,
                 ),
@@ -479,7 +497,7 @@ def OrganismCard(
                     # None triggered value and the modal callback's
                     # spurious-reopen guard swallowed it (2026-08-19
                     # bug-report reproduction).
-                    id={"type": "organism-view-report", "taxid": taxid or 0},
+                    id={"type": "organism-view-report", "taxid": id_taxid},
                     color="primary",
                     outline=True,
                     size="sm"
@@ -488,7 +506,7 @@ def OrganismCard(
                     html.I(className="bi bi-star" if not is_watched else "bi bi-star-fill"),
                     " Watch" if not is_watched else " Watching"
                 ],
-                    id={"type": "toggle-watch", "taxid": taxid} if taxid else {"type": "toggle-watch", "name": name},
+                    id=star_id,
                     color="warning" if is_watched else "secondary",
                     outline=not is_watched,
                     size="sm"

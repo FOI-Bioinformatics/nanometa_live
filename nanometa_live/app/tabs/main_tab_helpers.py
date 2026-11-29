@@ -258,7 +258,10 @@ def _entries_from_snapshot(entries_snapshot):
         if not e.get("enabled", True):
             continue
         level = e.get("threat_level")
-        out[(e.get("taxid"), e.get("db_taxid"))] = SimpleNamespace(
+        key = e.get("manager_key")
+        if key is None:
+            key = (e.get("taxid"), e.get("db_taxid"))
+        out[key] = SimpleNamespace(
             taxid=e.get("taxid"),
             db_taxid=e.get("db_taxid"),
             name=e.get("name", ""),
@@ -509,6 +512,7 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
             'taxid': _shown_taxid(counted, own_db_taxid or mapped_db_taxid,
                                   entry.taxid, trust_raw),
             'counted_taxid': counted,
+            'entry_key': entry_id if isinstance(entry_id, int) else None,
             'ncbi_taxid': entry.taxid,
             'name': entry.name,
             'reads': detection['reads'] if detection else 0,
@@ -543,6 +547,7 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
                 'taxid': _shown_taxid(counted, ncbi_to_db.get(taxid), taxid,
                                       trust_raw),
                 'counted_taxid': counted,
+                'entry_key': None,
                 'ncbi_taxid': taxid,
                 'name': s.get("name", "Unknown"),
                 'reads': detection['reads'] if detection else 0,

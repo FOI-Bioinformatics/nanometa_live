@@ -93,3 +93,40 @@ def test_a_watched_opening_needs_a_watched_card(world):
     results = world("grafted", "gtdb")
     assert _report(results, 4005020, "watched") is None
     assert _report(results, 999999, "watched") is None
+
+
+FORKS = [(4000549, "Escherichia coli", 100), (4000553, "Escherichia coli_F", 11)]
+FORK_ENTRIES = [
+    {"taxid": 562, "db_taxid": db, "name": name, "threat_level": "high",
+     "alert_threshold": 10, "enabled": True}
+    for name, db in (("Escherichia coli", 4000549),
+                     ("Escherichia coli_E", 4000558),
+                     ("Escherichia coli_F", 4000553))]
+
+
+@pytest.mark.parametrize("profile", ["gtdb", "ncbi"])
+def test_each_fork_entrys_watched_dialog_is_its_own(world, monkeypatch,
+                                                    profile):
+    """E. coli, E. coli_E and E. coli_F share NCBI 562. Opened by the NCBI
+    taxid, every watched dialog was the first fork's ("Escherichia coli,
+    100"), the undetected E. coli_E's included. Each watched card carries
+    its entry's key, and the dialog it opens is that entry's."""
+    import tests.test_organisms_watched_matches_verdict as W
+    from nanometa_live.core.watchlist import watchlist_manager as wm
+    from nanometa_live.viewmodels.organisms import gather_organisms
+    from tests.organism_trees import build_watchlist_manager
+    monkeypatch.setitem(W.__dict__, "TREES", {**W.TREES, "forks": FORKS})
+    results = world("forks", profile)
+    manager = build_watchlist_manager(FORK_ENTRIES)
+    monkeypatch.setattr(wm, "_watchlist_manager", manager)
+    view = gather_organisms(config=_config(results), sample="barcode01",
+                            main_dir=str(results))
+    seen = {}
+    for card in view.watched:
+        assert card.entry_key in manager._entries
+        report = _report(results, card.entry_key, "watched")
+        seen[card.name] = (report.name, report.reads)
+    assert seen == {
+        "Escherichia coli": ("Escherichia coli", 100),
+        "Escherichia coli_E": ("Escherichia coli_E", None),
+        "Escherichia coli_F": ("Escherichia coli_F", 11)}

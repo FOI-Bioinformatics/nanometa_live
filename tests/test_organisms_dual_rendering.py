@@ -247,7 +247,8 @@ def _card_fields(card):
     buttons = tuple(n.id for n in nodes if isinstance(n, dbc.Button)
                     and isinstance(getattr(n, "id", None), dict)
                     and n.id.get("type") in ("organism-view-report",
-                                             "toggle-watch"))
+                                             "toggle-watch",
+                                             "toggle-watch-entry"))
     return (name, status, reads, abundance, support, rank, badges, threat,
             buttons)
 
@@ -272,8 +273,15 @@ def _api_fields(row, view, watched):
     support = view["read_support_labels"][row["read_support"]]
     threat = ((row["threat_label"], row["threat_meaning"]) if watched
               else None)
-    buttons = ({"type": "organism-view-report", "taxid": row["taxid"]},
-               {"type": "toggle-watch", "taxid": row["taxid"]})
+    if watched and row.get("entry_key") is not None:
+        # A watched card is keyed by its watchlist entry (fix round 3 of
+        # plan 3b Task 5): its star toggles that entry.
+        buttons = ({"type": "organism-view-report",
+                    "taxid": f"entry:{row['entry_key']}"},
+                   {"type": "toggle-watch-entry", "key": row["entry_key"]})
+    else:
+        buttons = ({"type": "organism-view-report", "taxid": row["taxid"]},
+                   {"type": "toggle-watch", "taxid": row["taxid"]})
     return (row["name"], status, reads, abundance, support, rank, flat,
             threat, buttons)
 

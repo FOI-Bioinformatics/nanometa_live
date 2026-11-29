@@ -99,6 +99,27 @@ from nanometa_live.app.app import background_callback_manager
 logger = logging.getLogger(__name__)
 
 
+def _report_taxid(value):
+    """The taxid a View Report click names, or None when it names none.
+
+    A watched card's Details id carries "entry:<manager key>"; its entry's
+    own taxid is the one the report is built for. 0 (a card without a
+    taxid, as before entry keys) and anything unreadable open nothing,
+    where they opened a "TaxID 0" dialog."""
+    if isinstance(value, str) and value.startswith("entry:"):
+        try:
+            key = int(value.split(":", 1)[1])
+        except ValueError:
+            return None
+        entry = get_watchlist_manager()._entries.get(key)
+        return int(entry.taxid) if entry is not None and entry.taxid else None
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
 def register_dashboard_callbacks(app: Dash):
     """
     Register callbacks for the dashboard tab.
@@ -816,7 +837,9 @@ def register_dashboard_callbacks(app: Dash):
         if not triggered_value:
             return [no_update] * 17
 
-        taxid = triggered.get("taxid", 0)
+        taxid = _report_taxid(triggered.get("taxid", 0))
+        if taxid is None:
+            return [no_update] * 17
 
         # All report-body assembly (Kraken lookup, pathogen/watchlist resolution,
         # reference links, threat banner) lives in build_report_payload, which is

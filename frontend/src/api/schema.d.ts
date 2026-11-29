@@ -891,7 +891,9 @@ export interface components {
          *     watchlist carries operator-defined levels beside the built-in ones.
          *     ``counted_taxid`` is the report taxid of the row the card counts (null
          *     when not detected); ``taxid`` the one the card is shown and opened by,
-         *     null when no report taxid is known.
+         *     null when no report taxid is known; ``entry_key`` the watchlist
+         *     manager's key of the entry (as ``manager_key`` elsewhere), null for an
+         *     entry the manager does not hold.
          */
         WatchedRowView: {
             /** Abundance */
@@ -904,6 +906,8 @@ export interface components {
             counted_taxid?: number | null;
             /** Detected */
             detected: boolean;
+            /** Entry Key */
+            entry_key?: number | null;
             /** Name */
             name: string;
             /** Ncbi Taxid */
