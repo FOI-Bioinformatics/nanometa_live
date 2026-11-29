@@ -384,20 +384,6 @@ def _builtin_record(ncbi_taxid: Any) -> Any:
     return pathogen_database.get_pathogen_by_taxid(int(ncbi_taxid))
 
 
-def _stated_action(entry: Any) -> Optional[str]:
-    """The entry's own recommended action, or None when it states none.
-
-    ``WatchlistEntry.action_required`` is never empty: an entry that states
-    no action carries the field's default ("Follow laboratory biosafety
-    protocols"), which is how a defaulted action is known. An entry that
-    states that exact text is read as stating none (the two cannot be told
-    apart), and the built-in record's action fills it."""
-    from nanometa_live.core.watchlist.watchlist_manager import WatchlistEntry
-    action = getattr(entry, "action_required", None)
-    default = WatchlistEntry.__dataclass_fields__["action_required"].default
-    return action if action and action != default else None
-
-
 def _watched_fields(entry: Any, ncbi_taxid: int) -> Dict[str, Any]:
     """A watched entry's record. The entry decides the threat level, the
     biosafety level, the category, the recommended action and the notes,
@@ -416,9 +402,11 @@ def _watched_fields(entry: Any, ncbi_taxid: int) -> Dict[str, Any]:
                   or "Watchlist"),
         bsl=entry.bsl_level or getattr(builtin, "bsl", None),
         level=entry.threat_level,
-        action=(_stated_action(entry)
+        # The entry's action, as its alert card states it (a defaulted
+        # action included): the dialog and the card say the same.
+        action=(entry.action_required
                 or getattr(builtin, "action_required", None)
-                or entry.action_required or "Follow laboratory protocols"),
+                or "Follow laboratory protocols"),
         notes=entry.notes or getattr(builtin, "notes", "") or "")
 
 

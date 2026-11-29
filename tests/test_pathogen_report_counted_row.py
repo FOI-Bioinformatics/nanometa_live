@@ -93,17 +93,3 @@ def test_a_watched_opening_needs_a_watched_card(world):
     results = world("grafted", "gtdb")
     assert _report(results, 4005020, "watched") is None
     assert _report(results, 999999, "watched") is None
-
-
-def test_a_defaulted_action_is_filled_by_the_builtin_record(world):
-    """``WatchlistEntry.action_required`` defaults to "Follow laboratory
-    biosafety protocols"; an entry that states no action keeps that
-    default, which hid the built-in record's action."""
-    from nanometa_live.core.utils.pathogen_database import (
-        get_pathogen_by_taxid)
-    from nanometa_live.core.watchlist.watchlist_manager import WatchlistEntry
-    results = world("sub_threshold", "ncbi")
-    default = WatchlistEntry.__dataclass_fields__["action_required"].default
-    report = _report(results, 263, "alert")
-    assert report.action == get_pathogen_by_taxid(263).action_required
-    assert report.action != default

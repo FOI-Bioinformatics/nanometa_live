@@ -825,12 +825,7 @@ def test_the_watched_entry_decides_its_record(tree, ncbi):
     info = threat_level_info(entry_level)
     assert (report.threat_level, report.threat_label, report.action_level) \
         == (entry_level, f"{info['alias']} THREAT LEVEL", info["bootstrap"])
-    # An entry that states no action keeps the field's default, and the
-    # built-in record's action fills it.
-    default = type(entry).__dataclass_fields__["action_required"].default
-    assert report.action == (entry.action_required
-                             if entry.action_required != default
-                             else builtin.action_required)
+    assert report.action == entry.action_required
     stated_bsl = entry.bsl_level.value if entry.bsl_level else None
     assert report.bsl == f"BSL-{stated_bsl or builtin.bsl.value}"
     assert report.category == (entry.category or builtin.category)
@@ -892,3 +887,15 @@ def test_opened_from_is_required_and_checked(tree):
         pathogen_report.gather_pathogen_report(**common)
     with pytest.raises(ValueError):
         pathogen_report.gather_pathogen_report(**common, opened_from="card")
+
+
+def test_the_dialogs_action_is_the_alert_cards(tree):
+    """The alert card states the entry's action (its default when the entry
+    states none), as Dash's card does; the dialog states the same text
+    rather than the built-in record's."""
+    panel = _panel(tree)
+    cards = [c for c in panel.cards if c.recommendation is not None]
+    assert any(c.taxid == 263 for c in cards)   # F. tularensis: no action
+    for card in cards:
+        assert _report(tree, card.taxid, None, panel).action == \
+            card.recommendation, card.name
