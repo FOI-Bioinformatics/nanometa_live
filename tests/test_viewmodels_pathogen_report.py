@@ -167,7 +167,7 @@ def tree(monkeypatch, tmp_path):
     # The loaded database's profile as the alert path reads it: an NCBI
     # database (the GTDB tests below set it to False).
     monkeypatch.setattr(
-        "nanometa_live.core.utils.pathogen_database._database_taxids_are_ncbi",
+        "nanometa_live.core.taxonomy.database_profile.loaded_database_taxids_are_ncbi",
         lambda: True)
     _clear()
     manager = get_watchlist_manager()
@@ -631,7 +631,7 @@ NCBI_URL = "https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id={}"
 def _gtdb_database(monkeypatch):
     """The loaded database's profile says its taxids are not NCBI's."""
     monkeypatch.setattr(
-        "nanometa_live.core.utils.pathogen_database._database_taxids_are_ncbi",
+        "nanometa_live.core.taxonomy.database_profile.loaded_database_taxids_are_ncbi",
         lambda: False)
 
 
@@ -777,7 +777,7 @@ def test_on_an_ncbi_database_a_row_at_a_watched_ncbi_taxid_is_the_entry(
     """Where the profile says taxids are NCBI's, row 1392 is B. anthracis:
     the entry's record with the row's own reads."""
     monkeypatch.setattr(
-        "nanometa_live.core.utils.pathogen_database._database_taxids_are_ncbi",
+        "nanometa_live.core.taxonomy.database_profile.loaded_database_taxids_are_ncbi",
         lambda: True)
     report = _row_report(collision_tree, 1392, "barcode03")
     assert (report.state, report.name, report.reads) == (

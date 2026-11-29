@@ -298,3 +298,15 @@ def loaded_database_generates_gtdb_variants() -> bool:
     if profile is None:
         return True
     return bool(profile.generates_gtdb_variants)
+
+
+def loaded_database_taxids_are_ncbi() -> bool:
+    """``taxids_are_ncbi`` of the loaded database's profile (the taxid
+    mapping collection's); False when no profile is loaded, because
+    trusting an unverified taxid names the wrong organism while distrusting
+    a good one only skips a shortcut. The one reading the watchlist matcher,
+    the alert path and the views take."""
+    from nanometa_live.core.taxonomy import taxid_mapping
+    collection = taxid_mapping.get_mapping_collection()
+    profile = getattr(collection, "profile", None)
+    return bool(getattr(profile, "taxids_are_ncbi", False))

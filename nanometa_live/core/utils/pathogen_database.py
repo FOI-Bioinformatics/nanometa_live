@@ -174,14 +174,8 @@ def _database_taxids_are_ncbi() -> bool:
     remapped-taxid database a colliding taxid raised an alert for the wrong
     organism (2026-08-17 reaudit, G3).
     """
-    try:
-        from nanometa_live.core.taxonomy.taxid_mapping import (
-            get_mapping_collection,
-        )
-        collection = get_mapping_collection()
-        return bool(collection and collection.profile.taxids_are_ncbi)
-    except (ImportError, AttributeError):
-        return False
+    from nanometa_live.core.taxonomy import database_profile
+    return database_profile.loaded_database_taxids_are_ncbi()
 
 
 def _database_generates_gtdb_variants() -> bool:
@@ -193,10 +187,8 @@ def _database_generates_gtdb_variants() -> bool:
     generate, matching the unknown-nomenclature default. Mirrors
     WatchlistManager._database_generates_gtdb_variants.
     """
-    from nanometa_live.core.taxonomy.database_profile import (
-        loaded_database_generates_gtdb_variants,
-    )
-    return loaded_database_generates_gtdb_variants()
+    from nanometa_live.core.taxonomy import database_profile
+    return database_profile.loaded_database_generates_gtdb_variants()
 
 
 # (organisms digest, custom digest) -> detections. The alert engine calls
@@ -228,7 +220,11 @@ def check_for_dangerous_pathogens(
             _json.dumps(custom_watchlist, sort_keys=True, default=str)
             if custom_watchlist is not None else None
         )
-        key = (organisms_digest, custom_digest)
+        # The profile decides the matching (the raw-taxid shortcut and the
+        # GTDB name variants), and a profile loads after the first ticks.
+        key = (organisms_digest, custom_digest,
+               _database_taxids_are_ncbi(),
+               _database_generates_gtdb_variants())
     except TypeError:
         return _check_for_dangerous_pathogens_uncached(
             detected_organisms, custom_watchlist)

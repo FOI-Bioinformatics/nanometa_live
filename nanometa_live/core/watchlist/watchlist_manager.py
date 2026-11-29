@@ -1051,14 +1051,8 @@ class WatchlistManager:
         wrong organism on a pathogen dashboard; distrusting a good one only
         costs the shortcut, since name matching still runs.
         """
-        try:
-            from nanometa_live.core.taxonomy.taxid_mapping import (
-                get_mapping_collection,
-            )
-            collection = get_mapping_collection()
-            return bool(collection and collection.profile.taxids_are_ncbi)
-        except (ImportError, AttributeError):
-            return False
+        from nanometa_live.core.taxonomy import database_profile
+        return database_profile.loaded_database_taxids_are_ncbi()
 
     @staticmethod
     def _database_generates_gtdb_variants() -> bool:
@@ -1072,10 +1066,8 @@ class WatchlistManager:
         True. False on an NCBI database keeps the index cheap, since the
         suffixes are provably absent there.
         """
-        from nanometa_live.core.taxonomy.database_profile import (
-            loaded_database_generates_gtdb_variants,
-        )
-        return loaded_database_generates_gtdb_variants()
+        from nanometa_live.core.taxonomy import database_profile
+        return database_profile.loaded_database_generates_gtdb_variants()
 
     @staticmethod
     def _other_entries_on_node(

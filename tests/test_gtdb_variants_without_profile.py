@@ -131,3 +131,43 @@ def test_the_match_index_follows_a_profile_loaded_later(anthracis,
     _load(monkeypatch, "ncbi")
     above, _below = manager.check_organisms_split(row)
     assert above == []
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 2: one reader of the profile's taxid trust; the memo keys on it
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("profile,expected", [
+    ("none", False), ("unknown", False), ("gtdb", False), ("ncbi", True)])
+def test_one_reader_of_the_taxid_trust(monkeypatch, profile, expected):
+    """``database_profile.loaded_database_taxids_are_ncbi`` is the one
+    reading; the manager's and the alert path's readers follow it."""
+    from nanometa_live.core.taxonomy import database_profile
+    _load(monkeypatch, profile)
+    assert database_profile.loaded_database_taxids_are_ncbi() is expected
+    assert wm.WatchlistManager._database_taxids_are_ncbi() is expected
+    assert pathogen_database._database_taxids_are_ncbi() is expected
+    monkeypatch.setattr(database_profile, "loaded_database_taxids_are_ncbi",
+                        lambda: not expected)
+    assert wm.WatchlistManager._database_taxids_are_ncbi() is (not expected)
+    assert pathogen_database._database_taxids_are_ncbi() is (not expected)
+
+
+def test_the_alert_path_memo_follows_a_profile_loaded_later(monkeypatch):
+    """``pathogen_database._dangerous_check_memo`` was keyed on the rows and
+    the watchlist only, so the answer given before a profile loaded was
+    served after it: the GTDB variant match of "Bacillus_A anthracis"
+    survived the load of an NCBI profile."""
+    pathogen_database._dangerous_check_memo.clear()
+    rows = [{"taxid": 4005020, "name": "Bacillus_A anthracis", "reads": 600,
+             "abundance": 60.0}]
+    watchlist = [{"taxid": 1392, "name": "Bacillus anthracis",
+                  "threat_level": "high", "alert_threshold": 10,
+                  "enabled": True}]
+    _load(monkeypatch, "none")
+    first = pathogen_database.check_for_dangerous_pathogens(rows, watchlist)
+    assert [a["detected_taxid"] for a in first] == [4005020]
+    _load(monkeypatch, "ncbi")
+    assert pathogen_database.check_for_dangerous_pathogens(rows, watchlist) \
+        == []
+    pathogen_database._dangerous_check_memo.clear()
