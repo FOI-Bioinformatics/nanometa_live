@@ -601,546 +601,235 @@ def _rank_to_plain_language(rank: str) -> str:
     return rank_plain_label(rank)
 
 
-def BaseQualityCard(
-    q20_rate: Optional[float],
-    q30_rate: Optional[float],
-    total_bases: int,
-    quality_curve: Optional[List[float]] = None,
-    source: str = "unknown",
-    amplicon_mode: bool = False,
-) -> html.Div:
-    """
-    Create a base quality card showing Q20/Q30 rates with optional quality sparkline.
+# --------------------------------------------------------------------------- #
+# The Quality Control tab's two cards, rendered from their views
+# --------------------------------------------------------------------------- #
 
-    Displays base-level quality metrics (Q20/Q30 percentages) alongside total bases
-    processed. When FASTP data is available, shows per-position quality curve as
-    a sparkline.
+#: Colour and icon of each level of ``viewmodels/qc_cards.py`` (good, fair,
+#: poor, not_measured); the levels are decided there, the colours here.
+_GREY = "#6c757d"
+_LEVEL_STYLES = {
+    "poor": {"bg": "#dc3545", "icon": "x-circle-fill"},
+    "fair": {"bg": "#ffc107", "icon": "exclamation-triangle-fill"},
+    "good": {"bg": "#28a745", "icon": "check-circle-fill"},
+    "not_measured": {"bg": _GREY, "icon": "dash-circle"},
+}
+#: The Base Quality card's left accent by its level (C7: the worse of its
+#: Q20 and Q30 levels, each against its own mode's band).
+_ACCENTS = {"poor": "#721c24", "fair": "#664d03", "good": "#155724",
+            "not_measured": _GREY}
+#: The Read Statistics card states no severity: its accent is the
+#: Dashboard's info blue.
+_INFO_ACCENT = "#084298"
 
-    Args:
-        q20_rate: Percentage of bases with Q >= 20 (0-100), or None when the
-            QC output does not record it. None renders as "not recorded"
-            rather than 0.0% -- a missing measurement must not display as a
-            poor one (2026-08-17 audit, finding Q2).
-        q30_rate: Percentage of bases with Q >= 30 (0-100), or None (as above)
-        total_bases: Total base pairs processed
-        quality_curve: Per-position mean quality scores (FASTP only)
-        source: Data source ("fastp" or "seqkit") - affects sparkline availability
-        amplicon_mode: When True, use relaxed Q-score bands tuned for short
-            amplicon ONT reads (V3-V4, ITS, custom designs). Short reads
-            carry proportionally more end-of-read low-quality bases, so
-            Q30/Q20 sit lower on amplicons even when the data is good.
-            See docs/audit-2026-04-29-short-amplicons.md for the rationale.
+_CARD_STYLE = {"backgroundColor": "#ffffff", "borderRadius": "8px",
+               "padding": "16px 20px", "border": "1px solid #e9ecef"}
+_TITLE_STYLE = {"fontWeight": "600", "fontSize": "12px",
+                "color": "var(--text-label)"}
+_QUALIFIER_STYLE = {"fontSize": "10px", "color": "var(--text-muted-inline)",
+                    "fontWeight": "400"}
+_FIGURE_STYLE = {"fontSize": "28px", "fontWeight": "700",
+                 "letterSpacing": "-0.01em"}
+_UNIT_STYLE = {"fontSize": "12px", "color": "var(--text-muted-inline)"}
+_DIVIDER = {"width": "1px", "backgroundColor": "#dee2e6", "margin": "0 12px",
+            "alignSelf": "stretch"}
 
-    Returns:
-        Base quality card component
 
-    Color thresholds (long-read mode, default):
-        Q20: >= 65% (good), 50-65% (warning), < 50% (poor)
-        Q30: >= 45% (good), 25-44% (warning), < 25% (poor)
-
-    Color thresholds (amplicon mode):
-        Q20: >= 40% (good), 20-39% (warning), < 20% (poor)
-        Q30: >= 25% (good), 10-24% (warning), < 10% (poor)
-    """
-    # Color configuration
-    color_config = {
-        "danger": {"bg": "#dc3545", "bg_light": "rgba(220, 53, 69, 0.12)", "icon": "x-circle-fill"},
-        "warning": {"bg": "#ffc107", "bg_light": "rgba(255, 193, 7, 0.15)", "icon": "exclamation-triangle-fill"},
-        "success": {"bg": "#28a745", "bg_light": "rgba(40, 167, 69, 0.12)", "icon": "check-circle-fill"},
-    }
-
-    if amplicon_mode:
-        _q20_red, _q20_amber = 20, 40
-        _q30_red, _q30_amber = 10, 25
-    else:
-        _q20_red, _q20_amber = 50, 65
-        _q30_red, _q30_amber = 25, 45
-
-    def get_q20_color(value: float) -> dict:
-        """Get color for Q20 rate (nanopore-calibrated)."""
-        if value < _q20_red:
-            return color_config["danger"]
-        elif value < _q20_amber:
-            return color_config["warning"]
-        return color_config["success"]
-
-    def get_q30_color(value: float) -> dict:
-        """Get color for Q30 rate (nanopore-calibrated)."""
-        if value < _q30_red:
-            return color_config["danger"]
-        elif value < _q30_amber:
-            return color_config["warning"]
-        return color_config["success"]
-
-    def format_bases(bases: int) -> str:
-        """Format base count with appropriate unit."""
-        if bases >= 1_000_000_000:
-            return f"{bases / 1_000_000_000:.2f} Gb"
-        elif bases >= 1_000_000:
-            return f"{bases / 1_000_000:.1f} Mb"
-        elif bases >= 1_000:
-            return f"{bases / 1_000:.1f} Kb"
-        return f"{bases} bp"
-
-    _not_recorded = {
-        "bg": "#6c757d",
-        "bg_light": "rgba(108, 117, 125, 0.12)",
-        "icon": "dash-circle",
-    }
-    q20_colors = get_q20_color(q20_rate) if q20_rate is not None else _not_recorded
-    q30_colors = get_q30_color(q30_rate) if q30_rate is not None else _not_recorded
-
-    def _band_label(value, red, amber):
-        if value is None:
-            return "Not recorded"
-        return "Good" if value >= amber else "Fair" if value >= red else "Poor"
-
-    # Band labels use the SAME thresholds as the colors -- these were
-    # previously hardcoded to the long-read bands, so an amplicon run could
-    # show a green metric labelled "Poor".
-    q20_label = _band_label(q20_rate, _q20_red, _q20_amber)
-    q30_label = _band_label(q30_rate, _q30_red, _q30_amber)
-
-    # Card surface: white with neutral border + 6px left accent in the threshold
-    # color. Matches the Dashboard 8px radius / 6px accent design language.
-    _known = [v for v in (q20_rate, q30_rate) if v is not None]
-    overall_metric = min(_known) if _known else None
-    if overall_metric is None:
-        card_accent = "#6c757d"
-    elif overall_metric < 30:
-        card_accent = "#721c24"
-    elif overall_metric < 45:
-        card_accent = "#664d03"
-    else:
-        card_accent = "#155724"
-
-    # Build sparkline if quality curve is available
-    sparkline_section = None
-    if quality_curve and len(quality_curve) > 10:
-        # Create sparkline figure
-        fig = go.Figure()
-
-        # Limit to first 150 positions for readability
-        curve_data = quality_curve[:150]
-        x_values = list(range(len(curve_data)))
-
-        fig.add_trace(go.Scatter(
-            x=x_values,
-            y=curve_data,
-            mode='lines',
-            line=dict(color='#007bff', width=1.5),
-            fill='tozeroy',
-            fillcolor='rgba(0, 123, 255, 0.1)',
-            hovertemplate='Position %{x}: Q%{y:.1f}<extra></extra>'
-        ))
-
-        # Add Q20 and Q30 reference lines
-        fig.add_hline(y=20, line_dash="dash", line_color="#ffc107", line_width=1,
-                      annotation_text="Q20", annotation_position="right")
-        fig.add_hline(y=30, line_dash="dash", line_color="#28a745", line_width=1,
-                      annotation_text="Q30", annotation_position="right")
-
-        fig.update_layout(
-            height=60,
-            margin=dict(l=0, r=30, t=0, b=0),
-            paper_bgcolor='rgba(0,0,0,0)',
-            plot_bgcolor='rgba(0,0,0,0)',
-            font=dict(family="Arial, sans-serif"),
-            showlegend=False,
-            xaxis=dict(showticklabels=False, showgrid=False, zeroline=False),
-            yaxis=dict(showticklabels=False, showgrid=False, zeroline=False, range=[0, 45]),
-            hovermode="x",
-        )
-
-        sparkline_section = html.Div([
-            html.Div(style={
-                "height": "1px",
-                "backgroundColor": "#dee2e6",
-                "margin": "12px 0"
-            }),
-            html.Small(
-                "Per-Position Quality",
-                className="text-muted d-block mb-1",
-                style={"fontSize": "10px", "textTransform": "uppercase", "letterSpacing": "0.5px"}
-            ),
-            dcc.Graph(
-                figure=fig,
-                config={'displayModeBar': False},
-                style={'height': '60px'}
-            )
-        ])
-    elif source == "seqkit":
-        sparkline_section = html.Div([
-            html.Div(style={
-                "height": "1px",
-                "backgroundColor": "#dee2e6",
-                "margin": "12px 0"
-            }),
-            html.Div([
-                html.I(className="bi bi-info-circle me-1", style={"color": "var(--text-muted-inline)"}),
-                html.Small(
-                    "Per-position quality curve not available (Chopper QC)",
-                    className="text-muted",
-                    style={"fontSize": "11px"}
-                )
-            ], className="text-center py-2")
-        ])
-
+def _card_header(icon: str, title: str, question: str) -> html.Div:
     return html.Div([
-        # Header
-        html.Div([
-            html.I(className="bi bi-speedometer2 me-2", style={"color": "var(--text-label)"}),
-            html.Span("Base Quality", style={"fontWeight": "600", "fontSize": "14px"}),
-            html.Small(
-                " - How accurate is each letter of the DNA sequence?",
-                className="text-muted",
-                style={"fontSize": "11px", "fontWeight": "400"}
-            ),
-        ], className="mb-3"),
-
-        # Metrics row
-        html.Div([
-            # Q20 Rate
-            html.Div([
-                html.Div([
-                    html.Span("Q20+", style={"fontWeight": "600", "fontSize": "12px", "color": "var(--text-label)"}),
-                    html.Span(
-                        " (99% accurate)",
-                        style={"fontSize": "10px", "color": "var(--text-muted-inline)", "fontWeight": "400"}
-                    ),
-                ]),
-                html.Div([
-                    html.I(className=f"bi bi-{q20_colors['icon']} me-1",
-                           style={"color": q20_colors["bg"], "fontSize": "12px"}),
-                    html.Span(
-                        f"{q20_rate:.1f}%" if q20_rate is not None else "—",
-                        style={
-                            "fontSize": "28px", "fontWeight": "700",
-                            "letterSpacing": "-0.01em", "color": q20_colors["bg"]
-                        })
-                ]),
-                # Progress bar
-                html.Div([
-                    html.Div(style={
-                        "width": f"{min(100, max(0, q20_rate or 0))}%",
-                        "height": "6px",
-                        "backgroundColor": q20_colors["bg"],
-                        "borderRadius": "3px"
-                    })
-                ], style={
-                    "backgroundColor": "#e9ecef",
-                    "borderRadius": "3px",
-                    "height": "6px",
-                    "marginTop": "4px"
-                }),
-                html.Small(
-                    q20_label,
-                    style={
-                        "fontSize": "10px",
-                        "fontWeight": "600",
-                        "color": q20_colors["bg"]
-                    }
-                )
-            ], className="text-center", style={"flex": "1"}),
-
-            # Divider
-            html.Div(style={
-                "width": "1px",
-                "backgroundColor": "#dee2e6",
-                "margin": "0 12px",
-                "alignSelf": "stretch"
-            }),
-
-            # Q30 Rate
-            html.Div([
-                html.Div([
-                    html.Span("Q30+", style={"fontWeight": "600", "fontSize": "12px", "color": "var(--text-label)"}),
-                    html.Span(
-                        " (99.9% accurate)",
-                        style={"fontSize": "10px", "color": "var(--text-muted-inline)", "fontWeight": "400"}
-                    ),
-                ]),
-                html.Div([
-                    html.I(className=f"bi bi-{q30_colors['icon']} me-1",
-                           style={"color": q30_colors["bg"], "fontSize": "12px"}),
-                    html.Span(
-                        f"{q30_rate:.1f}%" if q30_rate is not None else "—",
-                        style={
-                            "fontSize": "28px", "fontWeight": "700",
-                            "letterSpacing": "-0.01em", "color": q30_colors["bg"]
-                        })
-                ]),
-                # Progress bar
-                html.Div([
-                    html.Div(style={
-                        "width": f"{min(100, max(0, q30_rate or 0))}%",
-                        "height": "6px",
-                        "backgroundColor": q30_colors["bg"],
-                        "borderRadius": "3px"
-                    })
-                ], style={
-                    "backgroundColor": "#e9ecef",
-                    "borderRadius": "3px",
-                    "height": "6px",
-                    "marginTop": "4px"
-                }),
-                html.Small(
-                    q30_label,
-                    style={
-                        "fontSize": "10px",
-                        "fontWeight": "600",
-                        "color": q30_colors["bg"]
-                    }
-                )
-            ], className="text-center", style={"flex": "1"}),
-
-            # Divider
-            html.Div(style={
-                "width": "1px",
-                "backgroundColor": "#dee2e6",
-                "margin": "0 12px",
-                "alignSelf": "stretch"
-            }),
-
-            # Total Bases
-            html.Div([
-                html.Div([
-                    html.Span("Total Bases", style={"fontWeight": "600", "fontSize": "12px", "color": "var(--text-label)"}),
-                ]),
-                html.Div([
-                    html.Span(format_bases(total_bases), style={
-                        "fontSize": "28px", "fontWeight": "700",
-                        "letterSpacing": "-0.01em", "color": "var(--text-strong)"
-                    })
-                ]),
-                html.Small(f"{total_bases:,} bp", className="text-muted", style={"fontSize": "10px"})
-            ], className="text-center", style={"flex": "1"}),
-
-        ], className="d-flex align-items-stretch"),
-
-        # Sparkline section (conditional)
-        sparkline_section
-
-    ], className="base-quality-card", style={
-        "backgroundColor": "#ffffff",
-        "borderRadius": "8px",
-        "padding": "16px 20px",
-        "border": "1px solid #e9ecef",
-        "borderLeft": f"6px solid {card_accent}",
-    })
+        html.I(className=f"bi bi-{icon} me-2", style={"color": "var(--text-label)"}),
+        html.Span(title, style={"fontWeight": "600", "fontSize": "14px"}),
+        html.Small(question, className="text-muted",
+                   style={"fontSize": "11px", "fontWeight": "400"}),
+    ], className="mb-3")
 
 
-def ReadStatisticsCard(
-    mean_length: float,
-    mean_length_before: Optional[float] = None,
-    n50: Optional[int] = None,
-    gc_content: Optional[float] = None,
-    source: str = "unknown",
-    amplicon_mode: bool = False,
-) -> html.Div:
-    """
-    Create a read statistics card showing length, N50, and GC content.
+def _metric_title(title: str, qualifier: Optional[str] = None) -> html.Div:
+    parts = [html.Span(title, style=_TITLE_STYLE)]
+    if qualifier:
+        parts.append(html.Span(qualifier, style=_QUALIFIER_STYLE))
+    return html.Div(parts)
 
-    Displays read-level statistics including mean length (with before/after comparison
-    when using FASTP), N50 (when using Chopper/Seqkit), and GC content percentage.
 
-    Args:
-        mean_length: Average read length after filtering (bp)
-        mean_length_before: Average read length before filtering (FASTP only)
-        n50: N50 statistic (Seqkit/Chopper only)
-        gc_content: GC content percentage (0-100)
-        source: Data source ("fastp" or "seqkit")
-        amplicon_mode: When True, use N50 bands tuned for short-amplicon
-            protocols. The whole-genome bands mark every amplicon run red
-            even when the N50 equals the amplicon length by design.
+def _split_unit(text: str):
+    """("1,234", " bp") from "1,234 bp"; a text without a unit stays whole."""
+    number, sep, unit = text.rpartition(" ")
+    return (number, f" {unit}") if sep and unit == "bp" else (text, None)
 
-    Returns:
-        Read statistics card component
 
-    Color thresholds:
-        GC Content: 40-60% (normal), 35-40% or 60-65% (warning), <35% or >65% (unusual)
-        N50 (whole-genome): >= 2000 bp (good), 1000-2000 bp (warning), < 1000 bp (poor)
-        N50 (amplicon): >= 200 bp (good), 100-200 bp (warning), < 100 bp (poor)
-    """
-    # Color configuration
-    color_config = {
-        "danger": {"bg": "#dc3545", "bg_light": "rgba(220, 53, 69, 0.12)", "icon": "x-circle-fill"},
-        "warning": {"bg": "#ffc107", "bg_light": "rgba(255, 193, 7, 0.15)", "icon": "exclamation-triangle-fill"},
-        "success": {"bg": "#28a745", "bg_light": "rgba(40, 167, 69, 0.12)", "icon": "check-circle-fill"},
-        "info": {"bg": "#007bff", "bg_light": "rgba(0, 123, 255, 0.10)", "icon": "info-circle-fill"},
-    }
+def _banded_figure(band, *, with_unit: bool = False) -> html.Div:
+    """A band's figure in its level's colour, with the level's icon when
+    measured; the figure of a value not measured is grey and has none."""
+    style = _LEVEL_STYLES[band.level]
+    measured = band.level != "not_measured"
+    number, unit = _split_unit(band.text) if with_unit else (band.text, None)
+    value = [number] + ([html.Span(unit, style=_UNIT_STYLE)] if unit else [])
+    icon = (html.I(className=f"bi bi-{style['icon']} me-1",
+                   style={"color": style["bg"], "fontSize": "12px"})
+            if measured else None)
+    return html.Div([icon, html.Span(
+        value, className="qc-metric-value",
+        style={**_FIGURE_STYLE, "color": style["bg"]})])
 
-    def get_gc_color(value: Optional[float]) -> dict:
-        """Get color for GC content."""
-        if value is None:
-            return color_config["info"]
-        if value < 35 or value > 65:
-            return color_config["danger"]
-        elif value < 40 or value > 60:
-            return color_config["warning"]
-        return color_config["success"]
 
-    def get_n50_color(value: Optional[int]) -> dict:
-        """Get color for N50 (bands depend on protocol; see docstring)."""
-        if value is None:
-            return color_config["info"]
-        danger_below, warning_below = (100, 200) if amplicon_mode else (1000, 2000)
-        if value < danger_below:
-            return color_config["danger"]
-        elif value < warning_below:
-            return color_config["warning"]
-        return color_config["success"]
-
-    def get_gc_status(value: Optional[float]) -> str:
-        """Get GC status label."""
-        if value is None:
-            return "N/A"
-        if 40 <= value <= 60:
-            return "Normal"
-        elif 35 <= value < 40 or 60 < value <= 65:
-            return "Unusual"
-        return "Atypical"
-
-    def format_length(length: float) -> str:
-        """Format read length."""
-        if length >= 10000:
-            return f"{length / 1000:.1f}K"
-        return f"{length:,.0f}"
-
-    gc_colors = get_gc_color(gc_content)
-    n50_colors = get_n50_color(n50)
-
-    # Card surface: white with neutral border + 6px left accent. Read statistics
-    # are informational (no severity), so accent uses the Dashboard info-blue token.
-    card_accent = "#084298"
-
-    # Build length comparison text
-    length_comparison = None
-    if mean_length_before is not None and mean_length_before > 0:
-        change = mean_length - mean_length_before
-        change_pct = (change / mean_length_before) * 100
-        if abs(change) > 1:
-            change_color = "#28a745" if change > 0 else "#dc3545"
-            change_icon = "arrow-up" if change > 0 else "arrow-down"
-            length_comparison = html.Div([
-                html.I(className=f"bi bi-{change_icon}", style={"color": change_color, "fontSize": "10px"}),
-                html.Small(f" {abs(change_pct):.1f}% vs raw", style={"color": change_color, "fontSize": "10px"})
-            ], className="mt-1")
-
+def _q_column(name: str, title: str, accuracy: str, band) -> html.Div:
+    colour = _LEVEL_STYLES[band.level]["bg"]
+    width = min(100, max(0, band.value or 0))
     return html.Div([
-        # Header
+        _metric_title(title, accuracy),
+        _banded_figure(band),
+        html.Div([html.Div(style={"width": f"{width}%", "height": "6px",
+                                  "backgroundColor": colour,
+                                  "borderRadius": "3px"})],
+                 style={"backgroundColor": "#e9ecef", "borderRadius": "3px",
+                        "height": "6px", "marginTop": "4px"}),
+        html.Small(band.label, className="qc-metric-label",
+                   style={"fontSize": "10px", "fontWeight": "600",
+                          "color": colour}),
+    ], className=f"text-center qc-metric-{name}", style={"flex": "1"})
+
+
+def _quality_sparkline(curve) -> html.Div:
+    """The mean quality per position, with the Q20 and Q30 reference lines."""
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(
+        x=list(range(len(curve))), y=list(curve), mode='lines',
+        line=dict(color='#007bff', width=1.5), fill='tozeroy',
+        fillcolor='rgba(0, 123, 255, 0.1)',
+        hovertemplate='Position %{x}: Q%{y:.1f}<extra></extra>'))
+    fig.add_hline(y=20, line_dash="dash", line_color="#ffc107", line_width=1,
+                  annotation_text="Q20", annotation_position="right")
+    fig.add_hline(y=30, line_dash="dash", line_color="#28a745", line_width=1,
+                  annotation_text="Q30", annotation_position="right")
+    fig.update_layout(
+        height=60, margin=dict(l=0, r=30, t=0, b=0),
+        paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
+        font=dict(family="Arial, sans-serif"), showlegend=False,
+        xaxis=dict(showticklabels=False, showgrid=False, zeroline=False),
+        yaxis=dict(showticklabels=False, showgrid=False, zeroline=False,
+                   range=[0, 45]),
+        hovermode="x")
+    return html.Div([
+        html.Div(style={"height": "1px", "backgroundColor": "#dee2e6",
+                        "margin": "12px 0"}),
+        html.Small("Per-Position Quality", className="text-muted d-block mb-1",
+                   style={"fontSize": "10px", "textTransform": "uppercase",
+                          "letterSpacing": "0.5px"}),
+        dcc.Graph(figure=fig, config={'displayModeBar': False},
+                  style={'height': '60px'}),
+    ])
+
+
+def _curve_note(note: str) -> html.Div:
+    return html.Div([
+        html.Div(style={"height": "1px", "backgroundColor": "#dee2e6",
+                        "margin": "12px 0"}),
         html.Div([
-            html.I(className="bi bi-rulers me-2", style={"color": "var(--text-label)"}),
-            html.Span("Read Statistics", style={"fontWeight": "600", "fontSize": "14px"}),
-            html.Small(
-                " - How long are the DNA sequences?",
-                className="text-muted",
-                style={"fontSize": "11px", "fontWeight": "400"}
-            ),
-        ], className="mb-3"),
+            html.I(className="bi bi-info-circle me-1",
+                   style={"color": "var(--text-muted-inline)"}),
+            html.Small(note, className="text-muted qc-curve-note",
+                       style={"fontSize": "11px"}),
+        ], className="text-center py-2"),
+    ])
 
-        # Metrics row
-        html.Div([
-            # Mean Length
-            html.Div([
-                html.Div([
-                    html.Span("Mean Length", style={"fontWeight": "600", "fontSize": "12px", "color": "var(--text-label)"}),
-                ]),
-                html.Div([
-                    html.Span(f"{format_length(mean_length)}", style={
-                        "fontSize": "28px", "fontWeight": "700",
-                        "letterSpacing": "-0.01em", "color": "var(--text-strong)"
-                    }),
-                    html.Span(" bp", style={"fontSize": "12px", "color": "var(--text-muted-inline)"})
-                ]),
-                length_comparison if length_comparison else html.Small(
-                    f"{mean_length:,.0f} bp",
-                    className="text-muted",
-                    style={"fontSize": "10px"}
-                )
-            ], className="text-center", style={"flex": "1"}),
 
-            # Divider
-            html.Div(style={
-                "width": "1px",
-                "backgroundColor": "#dee2e6",
-                "margin": "0 12px",
-                "alignSelf": "stretch"
-            }),
+def BaseQualityCard(view) -> html.Div:
+    """The Base Quality card of a ``BaseQualityView``
+    (``viewmodels/qc_cards.py``): the Q20+ and Q30+ rates with their band
+    word and a bar, the bases processed, and the per-position quality curve
+    when the view holds one (fastp) or the note that says why not (SeqKit).
+    Every text, word and level is the view's; the card gives each level its
+    colour."""
+    bases = html.Div([
+        _metric_title("Total Bases"),
+        html.Div([html.Span(view.total_bases_text, className="qc-metric-value",
+                            style={**_FIGURE_STYLE, "color": "var(--text-strong)"})]),
+        html.Small(view.total_bases_detail, className="text-muted qc-metric-label",
+                   style={"fontSize": "10px"}),
+    ], className="text-center qc-metric-bases", style={"flex": "1"})
+    metrics = html.Div([
+        _q_column("q20", "Q20+", " (99% accurate)", view.q20),
+        html.Div(style=_DIVIDER),
+        _q_column("q30", "Q30+", " (99.9% accurate)", view.q30),
+        html.Div(style=_DIVIDER),
+        bases,
+    ], className="d-flex align-items-stretch")
+    if view.curve:
+        curve = _quality_sparkline(view.curve)
+    elif view.curve_note:
+        curve = _curve_note(view.curve_note)
+    else:
+        curve = None
+    return html.Div([
+        _card_header("speedometer2", "Base Quality",
+                     " - How accurate is each letter of the DNA sequence?"),
+        metrics, curve,
+    ], className="base-quality-card",
+        style={**_CARD_STYLE, "borderLeft": f"6px solid {_ACCENTS[view.accent]}"})
 
-            # N50
-            html.Div([
-                html.Div([
-                    html.Span("N50", style={"fontWeight": "600", "fontSize": "12px", "color": "var(--text-label)"}),
-                    html.Span(
-                        " (length metric)",
-                        style={"fontSize": "10px", "color": "var(--text-muted-inline)", "fontWeight": "400"}
-                    ),
-                ]),
-                html.Div([
-                    html.I(className=f"bi bi-{n50_colors['icon']} me-1",
-                           style={"color": n50_colors["bg"], "fontSize": "12px"}) if n50 is not None else None,
-                    html.Span(
-                        f"{format_length(n50)}" if n50 is not None else "N/A",
-                        style={
-                            "fontSize": "28px",
-                            "fontWeight": "700",
-                            "letterSpacing": "-0.01em",
-                            "color": n50_colors["bg"] if n50 is not None else "#6c757d"
-                        }
-                    ),
-                    html.Span(" bp", style={"fontSize": "12px", "color": "var(--text-muted-inline)"}) if n50 is not None else None
-                ]),
-                html.Small(
-                    ("Good" if n50 >= 2000 else "Fair" if n50 >= 1000 else "Short")
-                    if n50 is not None else "Not measured for this selection",
-                    style={
-                        "fontSize": "10px",
-                        "fontWeight": "600" if n50 is not None else "400",
-                        "color": n50_colors["bg"] if n50 is not None else "#6c757d"
-                    }
-                )
-            ], className="text-center", style={"flex": "1"}),
 
-            # Divider
-            html.Div(style={
-                "width": "1px",
-                "backgroundColor": "#dee2e6",
-                "margin": "0 12px",
-                "alignSelf": "stretch"
-            }),
+def _mean_length_column(view) -> html.Div:
+    number, unit = _split_unit(view.mean_length_text)
+    if view.length_change_text is not None:
+        longer = view.length_change_pct > 0
+        colour = "#28a745" if longer else "#dc3545"
+        under = html.Div([
+            html.I(className=f"bi bi-arrow-{'up' if longer else 'down'}",
+                   style={"color": colour, "fontSize": "10px"}),
+            html.Small(f" {view.length_change_text}",
+                       style={"color": colour, "fontSize": "10px"}),
+        ], className="mt-1 qc-metric-change")
+    else:
+        under = html.Small(view.mean_length_detail,
+                           className="text-muted qc-metric-detail",
+                           style={"fontSize": "10px"})
+    return html.Div([
+        _metric_title("Mean Length"),
+        html.Div([html.Span(number, style={**_FIGURE_STYLE,
+                                           "color": "var(--text-strong)"}),
+                  html.Span(unit or "", style=_UNIT_STYLE)],
+                 className="qc-metric-value"),
+        under,
+    ], className="text-center qc-metric-mean", style={"flex": "1"})
 
-            # GC Content
-            html.Div([
-                html.Div([
-                    html.Span("GC Content", style={"fontWeight": "600", "fontSize": "12px", "color": "var(--text-label)"}),
-                ]),
-                html.Div([
-                    html.I(className=f"bi bi-{gc_colors['icon']} me-1",
-                           style={"color": gc_colors["bg"], "fontSize": "12px"}) if gc_content is not None else None,
-                    html.Span(
-                        f"{gc_content:.1f}%" if gc_content is not None else "N/A",
-                        style={
-                            "fontSize": "28px",
-                            "fontWeight": "700",
-                            "letterSpacing": "-0.01em",
-                            "color": gc_colors["bg"] if gc_content is not None else "#6c757d"
-                        }
-                    )
-                ]),
-                html.Small(
-                    get_gc_status(gc_content),
-                    className="text-muted",
-                    style={"fontSize": "10px"}
-                )
-            ], className="text-center", style={"flex": "1"}),
 
-        ], className="d-flex align-items-stretch"),
+def _read_band_column(name: str, title: str, qualifier: Optional[str], band,
+                      *, with_unit: bool, coloured_label: bool) -> html.Div:
+    """A Read Statistics figure with its word under it: the N50's word in
+    its level's colour (bold when measured), the GC word muted."""
+    if coloured_label:
+        measured = band.level != "not_measured"
+        label = html.Small(band.label, className="qc-metric-label", style={
+            "fontSize": "10px", "fontWeight": "600" if measured else "400",
+            "color": _LEVEL_STYLES[band.level]["bg"]})
+    else:
+        label = html.Small(band.label, className="text-muted qc-metric-label",
+                           style={"fontSize": "10px"})
+    return html.Div([
+        _metric_title(title, qualifier),
+        _banded_figure(band, with_unit=with_unit),
+        label,
+    ], className=f"text-center qc-metric-{name}", style={"flex": "1"})
 
-    ], className="read-statistics-card", style={
-        "backgroundColor": "#ffffff",
-        "borderRadius": "8px",
-        "padding": "16px 20px",
-        "border": "1px solid #e9ecef",
-        "borderLeft": f"6px solid {card_accent}",
-    })
+
+def ReadStatisticsCard(view) -> html.Div:
+    """The Read Statistics card of a ``ReadStatisticsView``
+    (``viewmodels/qc_cards.py``): the mean read length (with its change
+    against the raw reads when fastp measured both), the N50 and the GC
+    content. Every text, word and level is the view's; the card gives each
+    level its colour and keeps a fixed informational accent."""
+    metrics = html.Div([
+        _mean_length_column(view),
+        html.Div(style=_DIVIDER),
+        _read_band_column("n50", "N50", " (length metric)", view.n50,
+                          with_unit=True, coloured_label=True),
+        html.Div(style=_DIVIDER),
+        _read_band_column("gc", "GC Content", None, view.gc,
+                          with_unit=False, coloured_label=False),
+    ], className="d-flex align-items-stretch")
+    return html.Div([
+        _card_header("rulers", "Read Statistics",
+                     " - How long are the DNA sequences?"),
+        metrics,
+    ], className="read-statistics-card",
+        style={**_CARD_STYLE, "borderLeft": f"6px solid {_INFO_ACCENT}"})

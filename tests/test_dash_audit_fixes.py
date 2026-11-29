@@ -110,26 +110,10 @@ class TestWatchlistStoreHydratesAtBoot:
 class TestKreportSampleName:
     """Per-batch reports are cumulative snapshots of the same reads. Summing
     them beside the end-of-run report double-counted the cumulative charts and
-    invented phantom samples like "barcode01_batch2"."""
-
-    def test_strips_plain_report_suffix(self):
-        from nanometa_live.app.tabs.qc_tab_helpers import _kreport_sample_name
-        assert _kreport_sample_name("/x/barcode01.kraken2.report.txt") == "barcode01"
-
-    def test_strips_cumulative_suffix(self):
-        from nanometa_live.app.tabs.qc_tab_helpers import _kreport_sample_name
-        assert _kreport_sample_name(
-            "/x/barcode01.cumulative.kraken2.report.txt") == "barcode01"
-
-    def test_strips_batch_marker(self):
-        from nanometa_live.app.tabs.qc_tab_helpers import _kreport_sample_name
-        assert _kreport_sample_name(
-            "/x/barcode01_batch12.kraken2.report.txt") == "barcode01"
-
-    def test_does_not_eat_a_legitimate_underscore(self):
-        from nanometa_live.app.tabs.qc_tab_helpers import _kreport_sample_name
-        assert _kreport_sample_name(
-            "/x/sample_batch_control.kraken2.report.txt") == "sample_batch_control"
+    invented phantom samples like "barcode01_batch2". The charts' Kraken2
+    fallback now loads each sample of the sample list through
+    ``load_kraken_data`` (plan 3c C5), so the file-name helper the old
+    fallback used (``_kreport_sample_name``) is gone with it."""
 
     def test_qc_plots_exclude_batch_reports(self, tmp_path):
         """End-to-end through the callback: three batch files plus one real
@@ -144,6 +128,12 @@ class TestKreportSampleName:
                      "barcode01_batch2.kraken2.report.txt",
                      "barcode01_batch3.kraken2.report.txt"):
             (kraken / name).write_text(rows)
+        # Past the loaders' stability window: the fallback reads reports
+        # through the loader, which skips one still being written (C5).
+        import os, time
+        old = time.time() - 30
+        for path in kraken.iterdir():
+            os.utime(path, (old, old))
 
         app = make_callback_app(register_qc_callbacks)
         fn = get_callback_fn(app, "cumul-reads-graph.figure")

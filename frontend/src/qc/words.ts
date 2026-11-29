@@ -15,7 +15,7 @@ export const WORDS = {
   page: 'Quality Control',
 
   /** The stage strip before any data exists, or without a results folder. */
-  // dash: nanometa_live/app/tabs/qc_tab_helpers.py
+  // dash: nanometa_live/app/tabs/qc_render.py
   waitingForData: 'Waiting for data...',
 
   /** The heading above the two cards; the API names the source beside it. */
@@ -58,13 +58,13 @@ export const WORDS = {
   gcContent: 'GC Content',
 
   /** A card the view holds no data for (null), in an "ok" view. */
-  // dash: nanometa_live/app/tabs/qc_tab.py
+  // dash: nanometa_live/app/tabs/qc_render.py
   noBaseQualityTitle: 'No Quality Data',
-  // dash: nanometa_live/app/tabs/qc_tab.py
+  // dash: nanometa_live/app/tabs/qc_render.py
   noBaseQualityMessage: 'Base quality metrics will appear here once data is loaded',
-  // dash: nanometa_live/app/tabs/qc_tab.py
+  // dash: nanometa_live/app/tabs/qc_render.py
   noReadStatisticsTitle: 'No Read Statistics',
-  // dash: nanometa_live/app/tabs/qc_tab.py
+  // dash: nanometa_live/app/tabs/qc_render.py
   noReadStatisticsMessage: 'Read statistics will appear here once data is loaded',
 
   /** The export link beside the cards. */

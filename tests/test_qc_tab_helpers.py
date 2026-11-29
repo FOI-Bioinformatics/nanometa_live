@@ -1,29 +1,21 @@
 """
 Unit tests for app/tabs/qc_tab_helpers.py (extracted from qc_tab.py).
 
-Pure component/figure builders and the amplicon-mode heuristic. The Stage Strip
-builder encodes the read-funnel display + classification-rate colour bands
-(relaxed in amplicon mode), so tests assert the rendered text/structure.
+The measurement helpers, the amplicon-mode heuristic and the figure builder,
+which draws the charts view (``viewmodels/qc_charts.py``). The stage strip
+and the technical lines are rendered from the QC view since plan 3c Task 10;
+their tests are in tests/test_qc_render.py and tests/test_viewmodels_qc.py.
 """
 
 import plotly.graph_objects as go
 import pytest
-from dash import html
-
-from datetime import datetime
-
-import plotly.graph_objects as go
 
 from nanometa_live.app.tabs.qc_tab_helpers import (
-    _build_stage_strip,
-    _build_stage_strip_empty,
-    _build_stage_strip_slot,
-    _get_empty_qc_figures,
     _is_amplicon_mode,
     aggregate_fastp_read_stats,
     build_qc_figures,
-    compute_qc_stat_lines,
 )
+from nanometa_live.viewmodels import qc_charts as qcc
 
 pytestmark = pytest.mark.unit
 
@@ -87,96 +79,46 @@ class TestAggregateFastpReadStats:
         assert stats["gc_content"] is None
 
 
+def _charts(points, bars, *, state="ok", message="", bases_note=None):
+    return qcc.QcCharts(state=state, message=message, source="fastp",
+                        caption="", bases_note=bases_note,
+                        points=tuple(points), bars=tuple(bars))
+
+
 class TestBuildQcFigures:
-    def test_empty_returns_four_empty_state_figures(self):
-        figs = build_qc_figures([])
+    def test_a_view_without_series_states_its_message(self):
+        figs = build_qc_figures(_charts((), (), state="empty",
+                                        message=qcc.EMPTY_MESSAGE))
         assert len(figs) == 4
         assert all(isinstance(f, go.Figure) for f in figs)
-        # Each carries the empty-state annotation.
-        assert all(f.layout.annotations for f in figs)
+        assert [f.layout.title.text for f in figs] == list(qcc.CHART_TITLES)
+        assert all(f.layout.annotations[0].text.replace("<br>", " ")
+                   == qcc.EMPTY_MESSAGE for f in figs)
 
-    def test_builds_four_figures_from_samples(self):
-        sample_data = [
-            {"Sample": "bc01", "Time": datetime(2026, 5, 31, 10, 0, 0),
-             "Reads": 1000, "Bp": 1_500_000},
-            {"Sample": "bc02", "Time": datetime(2026, 5, 31, 10, 5, 0),
-             "Reads": 2000, "Bp": 3_000_000},
-        ]
-        figs = build_qc_figures(sample_data)
-        assert len(figs) == 4
-        cumul_reads, cumul_bp, reads_bar, bp_bar = figs
-        assert all(isinstance(f, go.Figure) for f in figs)
+    def test_builds_four_figures_from_the_series(self):
+        points = [qcc.QcPoint("bc01", 1.0, "2026-05-31 10:00:00", 1000, 1_500_000),
+                  qcc.QcPoint("bc02", 2.0, "2026-05-31 10:05:00", 3000, 4_500_000)]
+        bars = [qcc.QcBar("bc01", "bc01", 1000, 1_500_000),
+                qcc.QcBar("bc02", "bc02", 2000, 3_000_000)]
+        cumul_reads, cumul_bp, reads_bar, bp_bar = build_qc_figures(
+            _charts(points, bars))
         # Cumulative reads line ends at the running total (1000 + 2000).
-        assert cumul_reads.data[0].y[-1] == 3000
-        # Per-sample bar carries both samples.
-        assert set(reads_bar.data[0].x) == {"bc01", "bc02"}
+        assert list(cumul_reads.data[0].y) == [1000, 3000]
+        assert list(cumul_bp.data[0].y) == [1_500_000, 4_500_000]
+        # Per-sample bars carry both samples, in the view's order.
+        assert list(reads_bar.data[0].x) == ["bc01", "bc02"]
+        assert list(bp_bar.data[0].y) == [1_500_000, 3_000_000]
 
-    def test_sorted_by_time(self):
-        # Out-of-order input: cumulative should still be monotonic by Time.
-        sample_data = [
-            {"Sample": "late", "Time": datetime(2026, 5, 31, 11, 0, 0), "Reads": 500, "Bp": 1},
-            {"Sample": "early", "Time": datetime(2026, 5, 31, 9, 0, 0), "Reads": 100, "Bp": 1},
-        ]
-        cumul_reads = build_qc_figures(sample_data)[0]
-        # First cumulative point is the earliest sample's reads (100), not 500.
-        assert cumul_reads.data[0].y[0] == 100
-        assert cumul_reads.data[0].y[-1] == 600
-
-
-class TestComputeQcStatLines:
-    def _counts(self, **over):
-        base = dict(
-            tot_reads_pre_filt=1000, tot_passed_reads=900, tot_removed_reads=100,
-            tot_low_quality_reads=60, tot_too_short_reads=30, tot_too_many_N_reads=10,
-            classified_reads=800, unclassified_reads=100, processed_files=5,
-            waiting_files=2, chopper_estimated=False,
-        )
-        base.update(over)
-        return base
-
-    def test_returns_ten_lines(self):
-        lines = compute_qc_stat_lines(**self._counts())
-        assert len(lines) == 10
-
-    def test_percentages_and_separators(self):
-        lines = compute_qc_stat_lines(**self._counts())
-        assert "1,000" in lines[0]                 # raw reads, thousands sep
-        assert "900 (90.0%)" in lines[1]           # passed = 900/1000
-        assert "100 (10.0%)" in lines[2]           # removed = 100/1000
-        assert "60 (60.0%)" in lines[3]            # low quality = 60/100 removed
-        assert "Classified reads: 800 (88.9%)" in lines[6]  # 800/900
-        assert lines[8] == "Files processed: 5"
-        assert lines[9] == "Files awaiting processing: 2"
-
-    def test_chopper_estimated_marks_categories(self):
-        lines = compute_qc_stat_lines(**self._counts(chopper_estimated=True))
-        assert "(est.)" in lines[3]
-
-    def test_zero_prefilter_shows_unavailable(self):
-        """No pre-filter count (chopper and filtlong record none): no pass
-        rate and no removal breakdown, rather than 0% or a fabricated split
-        (live test 2026-11-24: "Raw reads (pre-Chopper): 1,660 / passed
-        filtering: 1,660 (100.0%)")."""
-        lines = compute_qc_stat_lines(**self._counts(
-            tot_reads_pre_filt=0, tot_removed_reads=0, tot_low_quality_reads=0,
-            tot_too_short_reads=0, tot_too_many_N_reads=0))
-        assert "not recorded" in lines[0]
-        assert lines[1] == "Reads that passed filtering: 900"
-        assert "not recorded" in lines[2]
-        for line in lines[3:6]:
-            assert "not recorded" in line
-
-    def test_label_names_no_tool(self):
-        lines = compute_qc_stat_lines(**self._counts())
-        assert lines[0].startswith("Raw reads (before filtering)")
-
-    def test_seqkit_overcount_adjusts_baseline(self):
-        # passed > pre_filt -> baseline bumped, removed zeroed, passed shows 100%.
-        lines = compute_qc_stat_lines(**self._counts(
-            tot_reads_pre_filt=500, tot_passed_reads=900, tot_removed_reads=100,
-        ))
-        assert "900 (100.0%)" in lines[1]
-        assert "0 (0.0%)" in lines[2]
+    def test_bases_not_measured_draw_no_bars(self):
+        """C1: the base-pair charts state the view's note instead."""
+        points = [qcc.QcPoint("bc01", 1.0, "2026-05-31 10:00:00", 100, None)]
+        bars = [qcc.QcBar("bc01", "bc01", 100, None)]
+        figs = build_qc_figures(_charts(points, bars,
+                                        bases_note=qcc.BASES_NOTE_KRAKEN2))
+        for fig in (figs[1], figs[3]):
+            assert all(trace.x is None and trace.y is None for trace in fig.data)
+            assert fig.layout.annotations[0].text.replace("<br>", " ") == (
+                qcc.BASES_NOTE_KRAKEN2)
 
 
 class TestIsAmpliconMode:
@@ -192,112 +134,6 @@ class TestIsAmpliconMode:
         assert _is_amplicon_mode(None) is False
         assert _is_amplicon_mode({"chopper_minlength": ""}) is False
         assert _is_amplicon_mode({"chopper_minlength": "abc"}) is False
-
-
-class TestStageStripSlot:
-    def test_slot_structure(self):
-        slot = _build_stage_strip_slot("RAW READS", "1,000", "(FASTP)")
-        assert isinstance(slot, html.Div)
-        text = str(slot.children)
-        assert "RAW READS" in text and "1,000" in text and "(FASTP)" in text
-
-    def test_unavailable_count_marks_class(self):
-        slot = _build_stage_strip_slot("RAW READS", "—", "(Chopper)")
-        # The em-dash count gets the --unavailable modifier class.
-        count_div = slot.children[1]
-        assert "stage-strip-count--unavailable" in count_div.className
-
-
-class TestBuildStageStrip:
-    def test_chopper_mode_repurposes_first_box_to_reads_processed(self):
-        # Chopper/seqkit has no pre-filter count, so the first box is repurposed
-        # to "Reads Processed" (the available post-filter count) instead of N/A.
-        strip = _build_stage_strip(
-            raw_reads=None, filtered_reads=900, classified_reads=800,
-            unclassified_reads=100, is_chopper=True, filter_tool="Chopper",
-            timestamp_str="12:00:00",
-        )
-        text = str(strip.children)
-        assert "READS PROCESSED" in text
-        assert "900" in text
-        assert "Not available (Chopper pipeline)" not in text
-
-    def test_chopper_mode_awaiting_output_when_no_counts(self):
-        # Before any QC output exists, the repurposed box shows an awaiting note
-        # rather than a misleading zero.
-        strip = _build_stage_strip(
-            raw_reads=None, filtered_reads=0, classified_reads=0,
-            unclassified_reads=0, is_chopper=True, filter_tool="Chopper",
-            timestamp_str="12:00:00",
-        )
-        text = str(strip.children)
-        assert "READS PROCESSED" in text
-        assert "Awaiting QC output" in text
-
-    def test_removed_percentage_computed(self):
-        strip = _build_stage_strip(
-            raw_reads=1000, filtered_reads=900, classified_reads=800,
-            unclassified_reads=100, is_chopper=False, filter_tool="FASTP",
-            timestamp_str="12:00:00",
-        )
-        assert "10.0% removed" in str(strip.children)
-
-    def test_classification_rate_green_band(self):
-        # 900/1000 = 90% >= long-read green floor (80).
-        strip = _build_stage_strip(
-            raw_reads=None, filtered_reads=1000, classified_reads=900,
-            unclassified_reads=100, is_chopper=True, filter_tool="Chopper",
-            timestamp_str="12:00:00",
-        )
-        assert "stage-strip-delta--green" in str(strip.children)
-        assert "90.0%" in str(strip.children)
-
-    def test_amplicon_mode_relaxes_band(self):
-        # 60% would be amber under long-read bands but green under amplicon (>=50).
-        strip = _build_stage_strip(
-            raw_reads=None, filtered_reads=1000, classified_reads=600,
-            unclassified_reads=400, is_chopper=True, filter_tool="Chopper",
-            timestamp_str="12:00:00", amplicon_mode=True,
-        )
-        assert "stage-strip-delta--green" in str(strip.children)
-
-
-class TestPlaceholders:
-    def test_empty_strip(self):
-        strip = _build_stage_strip_empty()
-        assert "Waiting for data" in str(strip.children)
-
-    def test_empty_figures(self):
-        figs = _get_empty_qc_figures()
-        assert len(figs) == 4
-        assert all(isinstance(f, go.Figure) for f in figs)
-
-
-# --------------------------------------------------------------------------- #
-# Read-filtering lines when the filter reports no per-reason breakdown
-# (Barcelona exercise feedback, 2026-11-24)
-# --------------------------------------------------------------------------- #
-
-def _chopper_counts_file(root, sample, text):
-    d = root / "chopper" / sample / "counts"
-    d.mkdir(parents=True, exist_ok=True)
-    (d / f"{sample}.1.chopper_counts.txt").write_text(text)
-
-
-def test_stat_lines_without_removal_breakdown_say_not_recorded():
-    from nanometa_live.app.tabs.qc_tab_helpers import compute_qc_stat_lines
-    lines = compute_qc_stat_lines(
-        tot_reads_pre_filt=150, tot_passed_reads=120, tot_removed_reads=30,
-        tot_low_quality_reads=0, tot_too_short_reads=0, tot_too_many_N_reads=0,
-        classified_reads=100, unclassified_reads=20,
-        processed_files=0, waiting_files=0, breakdown_recorded=False,
-    )
-    joined = " | ".join(lines)
-    assert "Raw reads (before filtering): 150" in joined
-    assert "Total reads removed: 30 (20.0%)" in joined
-    assert "Too short: not recorded by the read filter" in joined
-    assert "Too low quality: not recorded by the read filter" in joined
-    assert "Too low complexity: not recorded by the read filter" in joined
 
 
 # --------------------------------------------------------------------------- #

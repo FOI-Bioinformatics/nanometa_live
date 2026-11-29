@@ -82,10 +82,14 @@ class TestMinLengthZeroTrap:
 class TestN50AmpliconBands:
     def _card_str(self, n50, amplicon_mode):
         from nanometa_live.app.components.organism_components import ReadStatisticsCard
+        from nanometa_live.viewmodels.qc_cards import read_statistics_view
+        from nanometa_live.viewmodels.qc_inputs import QcInputs
+        # The card renders its view (plan 3c Task 10).
+        inputs = QcInputs(fastp_payloads=(), classified=None, unclassified=None,
+                          seqkit={"mean_length": 400.0, "n50": n50,
+                                  "gc_percent": 50.0, "total_reads": 10})
         return str(ReadStatisticsCard(
-            mean_length=400.0, n50=n50, gc_content=50.0,
-            source="seqkit", amplicon_mode=amplicon_mode,
-        ))
+            read_statistics_view(inputs, amplicon=amplicon_mode)))
 
     def test_amplicon_n50_not_red(self):
         # A 460 bp V3-V4 amplicon has N50 ~460 by design; the whole-genome

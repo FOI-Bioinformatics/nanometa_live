@@ -85,8 +85,10 @@ def test_update_qc_stats_empty_returns_defaults(qc_app):
     # callback is background=True, so the memo cannot be a module global).
     assert len(result) == 11
     joined = " ".join(result[:10])
-    assert "passed filtering: 0" in joined
-    assert "Files processed: 0" in joined
+    # C3: without a results folder nothing was measured; the lines read the
+    # not-measured mark, not 0 (plan 3c Task 10).
+    assert "passed filtering: --" in joined
+    assert "Files processed: --" in joined
 
 
 def test_update_qc_plots_empty_returns_four_figures(qc_app):
@@ -237,7 +239,7 @@ def test_guidance_receives_chopper_prefilter(qc_app, tmp_path, _fresh_loaders):
         seen["pre_filter"] = pre_filter
         return [], False
 
-    with patch.object(qc_mod, "qc_guidance_issues", spy), \
+    with patch("nanometa_live.viewmodels.qc.qc_guidance_issues", spy), \
             ctx_trigger("results-fingerprint"):
         fn("fp-guide", "barcode01", 0, config)
     assert seen["pre_filter"] == 150
@@ -303,7 +305,7 @@ def test_guidance_pairs_chopper_input_with_chopper_kept(qc_app, tmp_path, _fresh
         seen.update(pre_filter=pre_filter, passed=passed)
         return [], False
 
-    with patch.object(qc_mod, "qc_guidance_issues", spy), \
+    with patch("nanometa_live.viewmodels.qc.qc_guidance_issues", spy), \
             ctx_trigger("results-fingerprint"):
         fn("fp-guide-lag", "barcode01", 0, config)
     assert seen == {"pre_filter": 150, "passed": 120}
