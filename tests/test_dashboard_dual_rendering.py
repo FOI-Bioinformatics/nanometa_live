@@ -97,7 +97,13 @@ def _available(results):
 
 def _dash_tiles(app, cache, sample, config, available):
     fn = get_callback_fn(app, "dashboard-sequences-count")
-    seq, org, _data = fn(cache, sample, 0, config, available, None)
+    # Fired by the status cache (the tiles' gate reads the context).
+    fired = MagicMock(triggered_id="dashboard-overall-status-cache",
+                      triggered_prop_ids={
+                          "dashboard-overall-status-cache.data":
+                              "dashboard-overall-status-cache"})
+    with patch.object(dash_mod, "ctx", fired):
+        seq, org, _data = fn(cache, sample, 0, config, available, None)
     return seq, org
 
 

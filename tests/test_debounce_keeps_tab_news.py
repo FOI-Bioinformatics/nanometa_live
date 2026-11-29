@@ -276,6 +276,7 @@ class TestWhatCountsAsTheIntervalTick:
 #: the interval can be the one ``triggered_id`` names.
 NON_INTERVAL_INPUTS = [
     "results-fingerprint", "run-state", "watchlist-tab-state", "tabs",
+    "dashboard-overall-status-cache",
     "selected-sample", "apply-organism-filters", "main-watchlist-store",
     "apply-classification-settings", "classification-view-type",
     "classification-levels-input", "classification-level-preset",

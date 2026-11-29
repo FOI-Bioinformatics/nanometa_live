@@ -260,7 +260,8 @@ def gather_dashboard(*, config: Optional[Mapping[str, Any]],
                      sample: Optional[str], main_dir: Optional[str],
                      running: bool, run_started_at: Optional[float],
                      has_output: bool = True,
-                     data_changed_at: Optional[float] = None) -> DashboardView:
+                     data_changed_at: Optional[float] = None,
+                     with_quality: bool = True) -> DashboardView:
     """Load the report of ``sample`` (None or "All Samples": the aggregate)
     and build the view. Never raises: a failed load is the ``error`` state.
 
@@ -270,7 +271,10 @@ def gather_dashboard(*, config: Optional[Mapping[str, Any]],
     sample, as the caller's lists hold them; ``data_changed_at`` is the
     caller's time at which it last saw the results change (at first, when
     this server first observed them), carried as it is (no file is read
-    for it). No cache of its own.
+    for it). ``with_quality`` False leaves the Sample Quality card
+    uncomputed (``quality`` is its pending card), for a caller that renders
+    the counts only: Dash's two tiles, whose callback has its own quality
+    card. No cache of its own.
     """
     label = _sample_label(sample)
     if main_dir is None:
@@ -286,7 +290,8 @@ def gather_dashboard(*, config: Optional[Mapping[str, Any]],
             message=NO_RESULTS_MESSAGE, sequences_analysed=None,
             organisms_found=None, quality=_no_level("pending"),
             data_changed_at=None, **common)
-    common.update(quality=gather_quality(main_dir),
+    common.update(quality=(gather_quality(main_dir) if with_quality
+                           else _no_level("pending")),
                   data_changed_at=data_changed_at)
     try:
         frame = load_kraken_data(main_dir, label)

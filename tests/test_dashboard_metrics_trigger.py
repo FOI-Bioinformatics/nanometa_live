@@ -78,7 +78,7 @@ class TestRendersFromTheCache:
     Task 11); the view's numbers stand in for the cache's here."""
 
     def _call(self, app, selected, cache):
-        from unittest.mock import patch
+        from unittest.mock import MagicMock, patch
 
         import nanometa_live.app.tabs.dashboard_tab as dt
         from nanometa_live.viewmodels.dashboard import gather_dashboard
@@ -95,7 +95,13 @@ class TestRendersFromTheCache:
                                      "organisms_found": 85})
 
         fn = get_callback_fn(app, "dashboard-sequences-count")
-        with patch.object(dt, "gather_dashboard", view):
+        # Fired by the status cache (the tiles' gate reads the context).
+        fired = MagicMock(triggered_id="dashboard-overall-status-cache",
+                          triggered_prop_ids={
+                              "dashboard-overall-status-cache.data":
+                                  "dashboard-overall-status-cache"})
+        with patch.object(dt, "gather_dashboard", view), \
+                patch.object(dt, "ctx", fired):
             out = fn(cache, selected, 3, {"results_output_directory": "/nope"},
                      ["All Samples", "barcode01"], {})
         return out, asked

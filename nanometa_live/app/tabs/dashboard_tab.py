@@ -492,33 +492,42 @@ def register_dashboard_callbacks(app: Dash):
             # pathogens above threshold (2026-08-19 multi-pathogen run).
             # Every other tab already follows this Store.
             Input("selected-sample", "data"),
-            # Backstop tick: this callback's data is already in the browser
-            # (the cache Store), so re-deriving the two counters per tick is
-            # near-free -- and it repairs the tile within one poll if the
+            # Backstop tick: it repairs the tile within one poll if the
             # response for a cache update was dropped. Observed live
             # (2026-08-19 banner audit): Sequences Analyzed sat at 12,798
             # for ~5 minutes mid-run while the cache Store already carried
-            # 51,669.
+            # 51,669. A tick with nothing new is skipped by the render memo
+            # (whose TTL still lets a refresh through), so a quiet tab does
+            # no load.
             Input("update-interval", "n_intervals"),
         ],
         [
             State("app-config", "data"),
             State("available-samples", "data"),
-            State("dashboard-data-cache", "data"),
+            # What the memo keys on: the results this tab has seen.
+            State("results-fingerprint", "data"),
         ]
     )
     def update_dashboard_metrics(overall_status, selected_dashboard_sample,
                                  _n_intervals, config, available_samples,
-                                 prev_cache):
+                                 fingerprint=None):
         """The two tiles of the selected sample (or of all samples), from
         the Dashboard view. A count the view does not state is "--"."""
+        sample = selected_dashboard_sample or ALL_SAMPLES
+        fp = fingerprint.get("fp") if isinstance(fingerprint, dict) \
+            else fingerprint
+        rendered = {"fp": f"{fp}|{sample}"}
+        if interval_tick_is_redundant(ctx, "dashboard_metrics", rendered):
+            raise PreventUpdate
+        mark_rendered("dashboard_metrics", rendered)
         main_dir = (overall_status or {}).get("_main_dir") or (
             resolve_outdir_for_fingerprint(config) if config else "")
         # The tiles do not show the waiting banner, so the run is not
-        # described here (toggle_waiting_banner renders the sentence).
+        # described here (toggle_waiting_banner renders the sentence), and
+        # the quality card is rendered by update_quality_card.
         view = gather_dashboard(
-            config=config, sample=selected_dashboard_sample or ALL_SAMPLES,
-            main_dir=main_dir, running=False, run_started_at=None)
+            config=config, sample=sample, main_dir=main_dir, running=False,
+            run_started_at=None, with_quality=False)
         sequences_count, organisms_count = tile_texts(view)
         return sequences_count, organisms_count, {
             "reads": view.sequences_analysed,

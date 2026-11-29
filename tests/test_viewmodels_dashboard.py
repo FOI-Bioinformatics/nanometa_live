@@ -158,9 +158,16 @@ class Dash:
                                   self.status, self.available)
 
     def tiles(self, sample):
+        from nanometa_live.app.tabs import dashboard_tab
         fn = get_callback_fn(self.app, "dashboard-sequences-count")
-        seq, org, _ = fn(self.cache, sample, 0, self.config, self.available,
-                         None)
+        # Fired by the status cache (the tiles' gate reads the context).
+        fired = MagicMock(triggered_id="dashboard-overall-status-cache",
+                          triggered_prop_ids={
+                              "dashboard-overall-status-cache.data":
+                                  "dashboard-overall-status-cache"})
+        with patch.object(dashboard_tab, "ctx", fired):
+            seq, org, _ = fn(self.cache, sample, 0, self.config,
+                             self.available, None)
         return seq, org
 
     def quality(self):
