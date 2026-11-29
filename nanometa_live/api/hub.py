@@ -34,6 +34,7 @@ from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.viewmodels.alerts import (
     EMPTY_ALERT_PANEL,
     AlertPanel,
+    failed_alert_panel,
     gather_alert_panel,
 )
 from nanometa_live.viewmodels.readiness import (
@@ -619,9 +620,9 @@ class StateHub:
                                        error_log_level=logging.DEBUG)
         except Exception as exc:
             logger.debug("State hub: alert panel failed", exc_info=True)
-            panel = replace(
-                EMPTY_ALERT_PANEL,
-                error=f"Alert panel could not be built: {_error_detail(exc)}")
+            panel = failed_alert_panel(
+                result.dangerous,
+                f"Alert panel could not be built: {_error_detail(exc)}")
         if panel.error != self._logged_panel_error:
             if panel.error is None:
                 logger.info("State hub: alert panel recovered")

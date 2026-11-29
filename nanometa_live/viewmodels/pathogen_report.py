@@ -648,7 +648,9 @@ def gather_pathogen_report(*, config: Optional[Mapping[str, Any]],
     watched card shows. Those two gates read the sample's Organisms view
     from the loaders' caches.
 
-    Returns None when that control shows no card with ``taxid``. Raises
+    Returns None when that control shows no card with ``taxid``; from an
+    alert card while the panel holds an ``error`` (it could not be built)
+    that is the ``error`` report naming the failure instead. Raises
     ValueError for an ``opened_from`` that is none of the three. Otherwise never
     raises: a gate or a build that fails is the ``error`` state with the
     reason in its notes. Holds no cache of its own.
@@ -668,6 +670,11 @@ def gather_pathogen_report(*, config: Optional[Mapping[str, Any]],
     try:
         opening = _opening(config, main_dir, taxid, sample, panel,
                            opened_from)
+        if opening is None and opened_from == "alert" and panel.error:
+            # The panel the click is read against could not be built, so
+            # "no card shows this number" would be false: the card may be
+            # on screen from an earlier build. The report says why.
+            return _error_report(taxid, panel.error, generated_at)
         if opening is None:
             return None
         return _build_report(config, main_dir, opening, sample,

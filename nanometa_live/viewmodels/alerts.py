@@ -421,6 +421,32 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
     )
 
 
+def failed_alert_panel(dangerous: Sequence[Mapping[str, Any]],
+                       error: str) -> AlertPanel:
+    """The panel of a build that failed: no cards, ``error``, and the entry
+    identities of the verdict's hits (``action_required``,
+    ``above_threshold``), which the Pathogen Report's tone reads.
+
+    Without the identities the dialog of an entry the verdict calls ACTION
+    REQUIRED read amber or grey while the panel could not be built. They
+    come from ``_classify_dangerous`` on the hit dicts alone, so they hold
+    whenever the verdict's hits are known; if even that fails the panel
+    carries the error only.
+    """
+    from nanometa_live.app.tabs.dashboard_helpers import _classify_dangerous
+    try:
+        hits = list(dangerous)
+        critical, high_risk = _classify_dangerous(hits)
+        return replace(
+            EMPTY_ALERT_PANEL, error=error,
+            action_required=frozenset(_hit_identity(d)
+                                      for d in critical + high_risk),
+            above_threshold=frozenset(_hit_identity(d) for d in hits))
+    except Exception:  # noqa: BLE001 - the error is what the panel says
+        logger.debug("Alert panel identities unavailable", exc_info=True)
+        return replace(EMPTY_ALERT_PANEL, error=error)
+
+
 def _attribution_for_hits(main_dir: str,
                           available_samples: Optional[List[str]],
                           config: Optional[Mapping[str, Any]],
@@ -456,7 +482,8 @@ def gather_alert_panel(result: "VerdictResult",
     again. With no hit it returns ``EMPTY_ALERT_PANEL`` without touching the
     disk. Never raises: when the per-sample attribution fails the cards are
     built without samples, and when the build itself fails the panel has
-    no cards; either way ``error`` says why and one message is logged at
+    no cards but keeps the hits' identity sets (``failed_alert_panel``);
+    either way ``error`` says why and one message is logged at
     ``error_log_level``. The state hub passes DEBUG and logs the error
     itself once per distinct message, because it builds the panel again on
     every tick while the error lasts.
@@ -483,5 +510,5 @@ def gather_alert_panel(result: "VerdictResult",
                  f"{type(exc).__name__}: {str(exc)[:160]}")
         logger.log(error_log_level, "Alert panel: %s", error)
         logger.debug("Alert panel build failed", exc_info=True)
-        return replace(EMPTY_ALERT_PANEL, error=error)
+        return failed_alert_panel(dangerous, error)
     return replace(panel, error=error) if error else panel

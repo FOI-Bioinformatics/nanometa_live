@@ -64,7 +64,7 @@ from nanometa_live.app.tabs.dashboard_helpers import (
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.previous_run import format_duration
-from nanometa_live.viewmodels.alerts import build_alert_panel
+from nanometa_live.viewmodels.alerts import build_alert_panel, failed_alert_panel
 from nanometa_live.app.tabs.dashboard_render import (
     notice_list_component, notices_badge_colour, quality_card_children,
     sample_table_rows, tile_texts)
@@ -148,7 +148,9 @@ def _panel_attribution(main_dir, available_samples, config,
 
 def _dash_alert_panel(main_dir, available_samples, config):
     """The alert panel the Dashboard's cards render, or None when the
-    aggregate report has no rows. May raise."""
+    aggregate report has no rows. A failed card build is a panel with no
+    cards and an ``error`` (``failed_alert_panel``); the load and the
+    attribution may raise."""
     kraken_df = load_kraken_data(main_dir, "All Samples")
     if kraken_df.empty:
         return None
@@ -163,7 +165,16 @@ def _dash_alert_panel(main_dir, available_samples, config):
         main_dir, available_samples, config, dangerous, subthreshold)
     # main_dir lets the panel load validation_results.json so each card
     # can show whether the detection has been validated.
-    return build_alert_panel(dangerous, taxid_to_samples, main_dir)
+    try:
+        return build_alert_panel(dangerous, taxid_to_samples, main_dir)
+    except Exception as exc:  # noqa: BLE001 - the hits stay known
+        # A panel without cards that keeps the hits' identities, as the
+        # API's does: the Pathogen Report of an ACTION REQUIRED entry keeps
+        # its alarm tone and an alert click states this failure.
+        error = (f"Alert panel could not be built: "
+                 f"{type(exc).__name__}: {str(exc)[:160]}")
+        logger.error("Dashboard: %s", error)
+        return failed_alert_panel(dangerous, error)
 
 
 def _shown_card(key, config):
