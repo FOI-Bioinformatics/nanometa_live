@@ -156,10 +156,10 @@ def _fastp_samples(main_dir: str) -> List[_Sample]:
 
 
 def _seqkit_file_time(seqkit_dir: str, sample: str) -> Optional[float]:
-    """The time ``seqkit_plot_rows`` dates a sample by: its flat TSV, else
-    its ``batch_stats`` folder. None when neither exists; the helper then
-    uses the current time, which is not a file time (and the memo would
-    keep it for the whole epoch)."""
+    """A SeqKit sample's file time, from the candidates ``seqkit_plot_rows``
+    dates by: its flat TSV, else its ``batch_stats`` folder. None when
+    neither exists; the helper then uses the current time, which is not a
+    file time (and the memo would keep it for the whole epoch)."""
     for candidate in (os.path.join(seqkit_dir, f"{sample}.tsv"),
                       os.path.join(seqkit_dir, sample, "batch_stats")):
         try:
@@ -180,9 +180,10 @@ def _seqkit_samples(main_dir: str) -> Tuple[List[_Sample], bool]:
     has_bases = "sum_len" in frame.columns
     rows = []
     for row in seqkit_plot_rows(frame, seqkit_dir):
-        at = _seqkit_file_time(seqkit_dir, row["Sample"])
+        # The file's own time, read once here: the row's time may be the
+        # helper's request-time fallback if the file appeared in between.
         rows.append(_Sample(row["Sample"],
-                            None if at is None else row["Time"].timestamp(),
+                            _seqkit_file_time(seqkit_dir, row["Sample"]),
                             int(row["Reads"]),
                             int(row["Bp"]) if has_bases else None))
     return rows, has_bases

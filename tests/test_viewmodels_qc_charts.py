@@ -23,6 +23,7 @@ import os
 import sys
 import threading
 import time
+from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -291,15 +292,23 @@ def test_seqkit_without_a_total_length_has_no_bases(tmp_path):
     assert charts.bases_note == qc.BASES_NOTE_SEQKIT
 
 
-def test_kraken_fallback_goes_through_the_loader(qc_app, tmp_path):
+def test_kraken_fallback_goes_through_the_loader(qc_app, tmp_path,
+                                                monkeypatch):
     """C5: the Kraken2 fallback loads each sample with ``load_kraken_data``.
     A report inside its stability window is not read (Dash's
     ``pd.read_csv`` read it), and the view itself never calls
     ``pd.read_csv``: with the loader caches warm it builds the same charts
-    while ``pd.read_csv`` raises."""
+    while ``pd.read_csv`` raises.
+
+    The epoch is pinned to 0, the memo's bypass: an earlier test may have
+    moved it, and ``clear_all_loader_caches`` does not reset it, so the
+    warm call would otherwise be a memo hit that reaches no loader. The
+    report inside its window is dated 30 s in the future, so it cannot
+    settle while Dash's callback runs first."""
+    monkeypatch.setattr(loader_utils, "_freshness_epoch", 0)
     root = str(tmp_path)
     write_kreport(root, "barcode01.kraken2.report.txt", 70, 30, age=120)
-    write_kreport(root, "barcode02.kraken2.report.txt", 50, 50, age=0)
+    write_kreport(root, "barcode02.kraken2.report.txt", 50, 50, age=-30)
     config = {"results_output_directory": root}
     dash = dash_series(dash_figures(qc_app, config))
     assert sorted(dash["reads"][0]) == ["barcode01", "barcode02"]
@@ -320,8 +329,11 @@ def test_kraken_fallback_goes_through_the_loader(qc_app, tmp_path):
     def refuse(*args, **kwargs):
         raise AssertionError("pd.read_csv called")
 
-    with patch.object(pd, "read_csv", refuse):
+    with patch.object(pd, "read_csv", refuse), \
+            patch.object(qc, "load_kraken_data",
+                         wraps=qc.load_kraken_data) as loads:
         warm = _charts(config)
+    assert loads.call_count == 2   # the warm build reached the loader
     assert warm == cold
 
 
@@ -426,6 +438,30 @@ def test_a_sample_without_a_file_time_has_no_point(qc_app, tmp_path,
         assert (dash[key][0][:1], dash[key][1][:1]) == view[key]
         assert len(dash[key][0]) == 2
     assert dash["cumul_reads"][1] == [100, 140]
+
+
+def test_a_seqkit_point_is_dated_by_its_files_own_time(tmp_path,
+                                                       monkeypatch):
+    """The point's time is the time read from the sample's file, one stat
+    per sample, never the time ``seqkit_plot_rows`` attached to the row:
+    when the file appears between the helper's stat and the view's, the
+    helper's row carries the request time. Simulated by a helper whose
+    rows carry another time."""
+    root = str(tmp_path)
+    _write(os.path.join(root, "seqkit", "barcode01.tsv"),
+           _seqkit_text("barcode01", 100, 100_000), 300)
+    real = qc.seqkit_plot_rows
+
+    def request_time(frame, seqkit_dir):
+        rows = real(frame, seqkit_dir)
+        for row in rows:
+            row["Time"] = datetime.now()
+        return rows
+
+    monkeypatch.setattr(qc, "seqkit_plot_rows", request_time)
+    charts = _charts({"results_output_directory": root})
+    file_time = os.path.getmtime(os.path.join(root, "seqkit", "barcode01.tsv"))
+    assert charts.points[0].at == file_time
 
 
 @pytest.mark.parametrize("tree,label,timed_by", [
