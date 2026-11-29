@@ -1,5 +1,5 @@
 import { screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { axeViolations } from '../test/axe'
 import { fixture } from '../test/fixtures'
@@ -11,6 +11,16 @@ const viewOf = (name: string) => {
   if (view === null) throw new Error(`reports.${name} has no view`)
   return view
 }
+
+// axe draws the links' icons on a canvas to compare them with text; jsdom
+// has no canvas and prints "Not implemented" for each call. No canvas
+// context: axe skips that comparison, as it does in jsdom without the mock.
+beforeAll(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => null)
+})
+afterAll(() => {
+  vi.restoreAllMocks()
+})
 
 const card = () => screen.getByRole('region', { name: 'Pipeline Reports' })
 const itemOf = (label: string) => within(card()).getAllByRole('listitem').find((li) => li.textContent?.includes(label)) as HTMLElement

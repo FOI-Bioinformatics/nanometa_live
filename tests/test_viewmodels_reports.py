@@ -819,3 +819,18 @@ def test_estimate_tiles_in_dash_carry_the_views_note(monkeypatch, tmp_path, load
     _realtime(tmp_path)
     dash = _render_dash(monkeypatch, {"results_output_directory": str(tmp_path)})
     assert _all_titles(dash).count(rv.ESTIMATE_NOTE) == 2
+
+
+def test_the_depth_bar_tone_is_decided_here():
+    """Short of the depth needed is a caution; at or past it plain (Dash's
+    green is reserved); no bar, no tone. The browser maps the word."""
+    short = av.declined_target({"sample": "b1", "decision": "declined",
+                                "reason": "insufficient_depth",
+                                "estimated_depth": 1.9, "required_depth": 30.0})
+    met = av.declined_target({"sample": "b1", "decision": "declined",
+                              "reason": "insufficient_bases",
+                              "estimated_depth": 31.0, "required_depth": 30.0})
+    none = av.declined_target({"sample": "b1", "decision": "declined",
+                               "reason": "no_reads"})
+    assert (short.depth_tone, met.depth_tone, none.depth_tone) == ("caution", "neutral", None)
+    assert none.depth_percent is None

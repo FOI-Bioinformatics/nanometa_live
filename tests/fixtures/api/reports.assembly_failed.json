@@ -9,6 +9,7 @@
         {
           "depth": 0.4,
           "depth_percent": 1.3333333333333333,
+          "depth_tone": "caution",
           "detail": "Estimated depth 0.4x is below the 30x required.",
           "reason": "insufficient_depth",
           "reason_label": "insufficient depth",

@@ -332,11 +332,3 @@ export function perfAlertStyle(level: string): Styled<Plain> {
   const { tone, Icon } = PERF_LEVELS[level] ?? { tone: 'neutral', Icon: IconCircleDashed }
   return styled(tone, Icon)
 }
-
-/**
- * A declined target's depth bar: short of the depth needed is a caution; a
- * bar at the full depth is plain (Dash draws it green, which is reserved).
- */
-export function depthBarTone(percent: number): Plain {
-  return percent < 100 ? 'caution' : 'neutral'
-}

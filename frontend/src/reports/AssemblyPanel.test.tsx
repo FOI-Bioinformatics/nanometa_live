@@ -67,11 +67,21 @@ describe('AssemblyPanel', () => {
     const bar = first.querySelector('[data-depth-bar]') as HTMLElement
     expect(bar).not.toBeNull()
     expect((bar.querySelector('[data-depth-fill]') as HTMLElement).style.width).toBe(`${short.depth_percent}%`)
-    expect(bar.getAttribute('data-tone')).toBe('caution')
+    expect(short.depth_tone).toBe('caution')
+    expect(bar.getAttribute('data-tone')).toBe(short.depth_tone)
     // A record without a depth draws no bar and is not shown as 0.
     expect(empty.depth_percent).toBeNull()
     expect(rows[1].querySelector('[data-depth-bar]')).toBeNull()
     expect(within(rows[1]).getByText(empty.detail)).toBeInTheDocument()
+  })
+
+  it('the depth bar takes the tone the API decided, not one computed from the share', () => {
+    const assembly = assemblyOf('assembly_declined')
+    const decided = { ...assembly, declined: [{ ...assembly.declined[0], depth_percent: 50, depth_tone: 'neutral' as const }] }
+    renderWithProviders(<AssemblyPanel assembly={decided} />)
+    const bar = card().querySelector('[data-depth-bar]') as HTMLElement
+    expect(bar.getAttribute('data-tone')).toBe('neutral')
+    expect((bar.querySelector('[data-depth-fill]') as HTMLElement).style.width).toBe('50%')
   })
 
   it('a failed assembly names its tasks and keeps the targets the pipeline declined', () => {

@@ -716,6 +716,8 @@ export interface components {
             depth: number | null;
             /** Depth Percent */
             depth_percent: number | null;
+            /** Depth Tone */
+            depth_tone: ("caution" | "neutral") | null;
             /** Detail */
             detail: string;
             /** Reason */

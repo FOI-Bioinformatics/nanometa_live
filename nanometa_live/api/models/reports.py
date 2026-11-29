@@ -6,7 +6,7 @@ it (null when it was not produced).
 """
 
 from dataclasses import asdict
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel
 
@@ -95,6 +95,8 @@ class DeclinedTargetView(BaseModel):
     required_depth: Optional[float]
     depth_percent: Optional[float]
     shortfall_bases: Optional[int]
+    #: The bar's colour: short of the depth needed, or at it; null without a bar.
+    depth_tone: Optional[Literal["caution", "neutral"]]
 
 
 class UnrecognisedRecordView(BaseModel):

@@ -3,7 +3,7 @@ import { useId } from 'react'
 
 import type { components } from '../api/schema'
 import { formatCount } from '../components/format'
-import { assemblyStateStyle, depthBarTone, toneStyle } from '../theme/tone'
+import { assemblyStateStyle, toneStyle } from '../theme/tone'
 import { KpiRow } from './Kpis'
 import { WORDS } from './words'
 
@@ -94,7 +94,7 @@ function DeclinedList({ title, message, rows }: { title: string; message: string
               <strong>{d.target}</strong>
               <span className="nm-rep-badge">{d.reason_label}</span>
             </div>
-            {d.depth_percent !== null ? <DepthBar percent={d.depth_percent} /> : null}
+            {d.depth_percent !== null && d.depth_tone !== null ? <DepthBar percent={d.depth_percent} tone={d.depth_tone} /> : null}
             <p className="nm-rep-detail">{d.detail}</p>
           </li>
         ))}
@@ -103,8 +103,8 @@ function DeclinedList({ title, message, rows }: { title: string; message: string
   )
 }
 
-function DepthBar({ percent }: { percent: number }) {
-  const tone = depthBarTone(percent)
+/** The depth reached as a bar, in the tone the API decided (short of the depth needed, or at it). */
+function DepthBar({ percent, tone }: { percent: number; tone: NonNullable<Declined['depth_tone']> }) {
   const s = toneStyle(tone)
   return (
     <div className="nm-rep-bar" data-depth-bar="" data-tone={tone} aria-hidden="true" style={{ background: s.bg, borderColor: s.border }}>

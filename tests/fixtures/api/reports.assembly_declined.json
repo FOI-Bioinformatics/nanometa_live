@@ -9,6 +9,7 @@
         {
           "depth": 1.9,
           "depth_percent": 6.333333333333333,
+          "depth_tone": "caution",
           "detail": "Estimated depth 1.9x is below the 30x required. About 56 Mb more sequence is needed.",
           "reason": "insufficient_depth",
           "reason_label": "insufficient depth",
@@ -21,6 +22,7 @@
         {
           "depth": null,
           "depth_percent": null,
+          "depth_tone": null,
           "detail": "No reads were assigned to this target.",
           "reason": "no_reads",
           "reason_label": "no reads",

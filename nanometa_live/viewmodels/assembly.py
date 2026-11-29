@@ -105,7 +105,10 @@ class DeclinedTarget:
     ``reason`` is the decision record's closed vocabulary, ``detail`` the
     pipeline's own text (with the shortfall when that text does not state
     it). ``depth_percent`` is the depth reached as a share of the depth
-    needed (0 to 100), None when the record states neither.
+    needed (0 to 100), None when the record states neither. ``depth_tone``
+    is how its bar is coloured: "caution" short of the depth needed,
+    "neutral" at it (Dash draws that green, which is reserved for an earned
+    ALL CLEAR), None without a bar.
     """
     target: str
     sample: str
@@ -117,6 +120,7 @@ class DeclinedTarget:
     required_depth: Optional[float]
     depth_percent: Optional[float]
     shortfall_bases: Optional[int]
+    depth_tone: Optional[str]
 
 
 @dataclass(frozen=True)
@@ -236,7 +240,9 @@ def declined_target(d: Mapping[str, Any]) -> DeclinedTarget:
         taxid=_taxid(d.get("taxid")), reason=reason,
         reason_label=reason.replace("_", " "), detail=str(detail),
         depth=depth, required_depth=required,
-        depth_percent=percent, shortfall_bases=int_or_none(shortfall))
+        depth_percent=percent, shortfall_bases=int_or_none(shortfall),
+        depth_tone=None if percent is None
+        else "caution" if percent < 100 else "neutral")
 
 
 def failed_tasks_phrase(failed: Sequence[str]) -> str:

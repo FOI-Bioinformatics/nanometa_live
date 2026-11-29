@@ -6,13 +6,16 @@ import { OWN_WORDS, WORDS } from './words'
 
 type Performance = components['schemas']['PerformanceViewModel']
 
-// The chart's box, in viewBox units; the SVG scales to its container's width.
+// The chart's box, in viewBox units. The SVG is stretched to its box
+// (preserveAspectRatio none), so it holds only strokes of fixed width
+// (non-scaling-stroke): the tick labels are page text beside it, and a lone
+// value is a zero-length round-capped stroke, not a circle that would stretch.
 const W = 600
 const H = 180
-const LEFT = 56
-const RIGHT = 8
-const TOP = 8
-const BOTTOM = 24
+const LEFT = 4
+const RIGHT = 4
+const TOP = 4
+const BOTTOM = 4
 const PLOT_W = W - LEFT - RIGHT
 const PLOT_H = H - TOP - BOTTOM
 
@@ -67,6 +70,10 @@ export function ReadTrend({ performance: p }: { performance: Performance }) {
         </figcaption>
         <div className="nm-rep-trend-plot">
           <span className="nm-rep-axis-label nm-rep-axis-y">{p.reads_axis_label}</span>
+          <div className="nm-rep-ticks nm-rep-ticks-y" aria-hidden="true">
+            <span data-tick="y-max">{formatCount(top)}</span>
+            <span data-tick="y-min">{formatCount(0)}</span>
+          </div>
           <svg
             className="nm-rep-trend-chart"
             viewBox={`0 0 ${W} ${H}`}
@@ -74,16 +81,34 @@ export function ReadTrend({ performance: p }: { performance: Performance }) {
             aria-hidden="true"
             focusable="false"
           >
-            <line className="nm-rep-axis" x1={LEFT} y1={TOP} x2={LEFT} y2={TOP + PLOT_H} />
-            <line className="nm-rep-axis" x1={LEFT} y1={TOP + PLOT_H} x2={W - RIGHT} y2={TOP + PLOT_H} />
-            <text className="nm-rep-tick" x={LEFT - 6} y={TOP + 10} textAnchor="end">{formatCount(top)}</text>
-            <text className="nm-rep-tick" x={LEFT - 6} y={TOP + PLOT_H} textAnchor="end">{formatCount(0)}</text>
-            <text className="nm-rep-tick" x={LEFT} y={H - 6} textAnchor="start">{formatCount(p.first_batch)}</text>
-            <text className="nm-rep-tick" x={W - RIGHT} y={H - 6} textAnchor="end">{formatCount(last)}</text>
+            <line className="nm-rep-axis" vectorEffect="non-scaling-stroke" x1={LEFT} y1={TOP} x2={LEFT} y2={TOP + PLOT_H} />
+            <line className="nm-rep-axis" vectorEffect="non-scaling-stroke" x1={LEFT} y1={TOP + PLOT_H} x2={W - RIGHT} y2={TOP + PLOT_H} />
             {runs(values, top).map((run) => (run.length === 1
-              ? <circle key={`${run[0].x}`} className="nm-rep-trend-point" cx={run[0].x} cy={run[0].y} r={3} />
-              : <polyline key={`${run[0].x}`} className="nm-rep-trend-line" points={run.map((q) => `${q.x},${q.y}`).join(' ')} />))}
+              ? (
+                <line
+                  key={`${run[0].x}`}
+                  className="nm-rep-trend-point"
+                  data-lone-point=""
+                  vectorEffect="non-scaling-stroke"
+                  x1={run[0].x}
+                  y1={run[0].y}
+                  x2={run[0].x}
+                  y2={run[0].y}
+                />
+              )
+              : (
+                <polyline
+                  key={`${run[0].x}`}
+                  className="nm-rep-trend-line"
+                  vectorEffect="non-scaling-stroke"
+                  points={run.map((q) => `${q.x},${q.y}`).join(' ')}
+                />
+              )))}
           </svg>
+          <div className="nm-rep-ticks nm-rep-ticks-x" aria-hidden="true">
+            <span data-tick="x-first">{formatCount(p.first_batch)}</span>
+            <span data-tick="x-last">{formatCount(last)}</span>
+          </div>
           <span className="nm-rep-axis-label nm-rep-axis-x">{p.batch_axis_label}</span>
         </div>
       </figure>

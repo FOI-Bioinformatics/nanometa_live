@@ -678,6 +678,21 @@
             ],
             "title": "Depth Percent"
           },
+          "depth_tone": {
+            "anyOf": [
+              {
+                "enum": [
+                  "caution",
+                  "neutral"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth Tone"
+          },
           "detail": {
             "title": "Detail",
             "type": "string"
@@ -742,7 +757,8 @@
           "depth",
           "required_depth",
           "depth_percent",
-          "shortfall_bases"
+          "shortfall_bases",
+          "depth_tone"
         ],
         "title": "DeclinedTargetView",
         "type": "object"

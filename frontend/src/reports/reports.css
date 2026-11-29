@@ -109,9 +109,9 @@
 
 .nm-rep-trend-plot {
   display: grid;
-  grid-template-columns: auto 1fr;
-  grid-template-rows: 1fr auto;
-  gap: 4px;
+  grid-template-columns: auto auto 1fr;
+  grid-template-rows: 180px auto auto;
+  column-gap: 4px;
 }
 
 .nm-rep-axis-label {
@@ -120,14 +120,34 @@
 }
 
 .nm-rep-axis-y {
+  grid-row: 1;
   writing-mode: vertical-rl;
   transform: rotate(180deg);
   align-self: center;
 }
 
 .nm-rep-axis-x {
-  grid-column: 2;
+  grid-column: 3;
   justify-self: center;
+}
+
+/* Tick labels are page text, so they keep their size whatever the chart's width. */
+.nm-rep-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-rep-ticks-y {
+  grid-row: 1;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.nm-rep-ticks-x {
+  grid-column: 3;
 }
 
 .nm-rep-trend-chart {
@@ -140,11 +160,6 @@
   stroke-width: 1;
 }
 
-.nm-rep-tick {
-  fill: var(--nm-text-muted);
-  font-size: 12px;
-}
-
 .nm-rep-trend-line {
   fill: none;
   stroke: var(--nm-tone-info-border);
@@ -153,7 +168,9 @@
 }
 
 .nm-rep-trend-point {
-  fill: var(--nm-tone-info-border);
+  stroke: var(--nm-tone-info-border);
+  stroke-width: 6;
+  stroke-linecap: round;
 }
 
 .nm-rep-toggle {

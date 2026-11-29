@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { tokens } from './tokens'
 import {
-  alertTierStyle, assemblyStateStyle, depthBarTone, headerColor, perfAlertStyle, readinessStyle, runColor, readSupportStyle, toneStyle,
+  alertTierStyle, assemblyStateStyle, headerColor, perfAlertStyle, readinessStyle, runColor, readSupportStyle, toneStyle,
   validationStyle, type Tone,
 } from './tone'
 
@@ -245,7 +245,7 @@ describe('read support and validation levels of the Organisms page', () => {
 })
 
 describe('the Reports page', () => {
-  it('colours the assembly states, the alert levels and the depth bar without red or green, with an icon per state', () => {
+  it('colours the assembly states and the alert levels without red or green, with an icon per state', () => {
     const states = ['off', 'unknown', 'awaiting', 'failed', 'declined', 'produced']
     for (const s of [...states, 'a state not yet known']) expect(['neutral', 'caution', 'info']).toContain(assemblyStateStyle(s).tone)
     expect(assemblyStateStyle('failed').tone).toBe('caution')
@@ -255,7 +255,5 @@ describe('the Reports page', () => {
     expect(new Set(states.map((s) => assemblyStateStyle(s).Icon)).size).toBe(states.length)
     for (const l of ['error', 'warning', 'info', 'notice']) expect(['neutral', 'caution', 'info']).toContain(perfAlertStyle(l).tone)
     expect(perfAlertStyle('error').Icon).not.toBe(perfAlertStyle('warning').Icon)
-    expect(depthBarTone(6.3)).toBe('caution')
-    expect(depthBarTone(100)).toBe('neutral')
   })
 })

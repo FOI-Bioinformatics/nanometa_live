@@ -68,7 +68,25 @@ describe('ReadTrend', () => {
     renderWithProviders(<ReadTrend performance={p} />)
     const svg = document.querySelector('svg.nm-rep-trend-chart') as SVGElement
     expect(svg.querySelectorAll('polyline')).toHaveLength(1)
-    expect(svg.querySelectorAll('circle')).toHaveLength(1)
+    const points = svg.querySelectorAll('[data-lone-point]')
+    expect(points).toHaveLength(1)
+    // A zero-length round-capped stroke of fixed width: it does not stretch with the chart.
+    expect(points[0].getAttribute('vector-effect')).toBe('non-scaling-stroke')
+  })
+
+  it('nothing in the stretched chart is text or a circle: the tick labels are page text', () => {
+    const p = performanceOf('realtime_window')
+    const { container } = renderWithProviders(<ReadTrend performance={p} />)
+    const svg = container.querySelector('svg.nm-rep-trend-chart') as SVGElement
+    expect(svg.getAttribute('preserveAspectRatio')).toBe('none')
+    expect(svg.querySelectorAll('text, circle')).toHaveLength(0)
+    for (const el of svg.querySelectorAll('polyline, line')) {
+      expect(el.getAttribute('vector-effect')).toBe('non-scaling-stroke')
+    }
+    const ticks = [...container.querySelectorAll('[data-tick]')].map((t) => [t.getAttribute('data-tick'), t.textContent])
+    expect(ticks).toEqual([['y-max', '199'], ['y-min', '0'], ['x-first', '151'], ['x-last', '250']])
+    // The ticks repeat numbers the table carries: hidden from assistive technology with the chart.
+    for (const t of container.querySelectorAll('[data-tick]')) expect(t.closest('[aria-hidden="true"]')).not.toBeNull()
   })
 
   it('draws nothing without batch reads', () => {
