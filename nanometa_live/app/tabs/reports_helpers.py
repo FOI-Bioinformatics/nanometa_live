@@ -13,12 +13,28 @@ from dash import html, dcc
 import dash_bootstrap_components as dbc
 import plotly.graph_objects as go
 
-
-# nanometanf estimates a batch's reads from its file size; the panel must not
-# present that figure as a count (Barcelona exercise feedback, 2026-11-24).
-ESTIMATE_NOTE = (
-    "Estimated by the pipeline from file size, not counted. "
-    "Counted reads are on the Quality Control tab."
+from nanometa_live.viewmodels.reports import (
+    ASSEMBLY_AWAITING_MESSAGE,
+    ASSEMBLY_DECLINED_MESSAGE,
+    ASSEMBLY_DECLINED_TITLE,
+    ASSEMBLY_FAILED_TITLE,
+    ASSEMBLY_OFF_TITLE,
+    CONTIG_CAP,
+    ESTIMATE_NOTE,
+    NO_CONTIG_DETAIL,
+    NO_PIPELINE_REPORTS,
+    NOT_PRODUCED,
+    PERF_ALERT_CAP,
+    TAXPASTA_TOP_N,
+    assembly_coverage,
+    decision_target,
+    declined_section_title,
+    declined_target,
+    depth_note,
+    failed_alone_message,
+    failed_beside_message,
+    format_quantity,
+    taxpasta_summary,
 )
 
 
@@ -29,16 +45,6 @@ def _kpi_tile(value: str, label: str, icon: str,
         html.H4(value, className="mb-0 mt-1"),
         html.Small(label, className="text-muted"),
     ], className="text-center", title=title), md=True)
-
-
-def _fmt(value: Any, suffix: str = "", nd: int = 1) -> str:
-    try:
-        v = float(value)
-    except (TypeError, ValueError):
-        return "--"
-    if v >= 1000:
-        return f"{v:,.0f}{suffix}"
-    return f"{v:.{nd}f}{suffix}"
 
 
 def build_pipeline_reports_card(reports: List[Dict[str, Any]]) -> dbc.Card:
@@ -58,7 +64,7 @@ def build_pipeline_reports_card(reports: List[Dict[str, Any]]) -> dbc.Card:
                 color="primary", size="sm", outline=True,
             )
         else:
-            action = dbc.Badge("Not produced", color="light", text_color="muted",
+            action = dbc.Badge(NOT_PRODUCED, color="light", text_color="muted",
                                 className="border")
         items.append(
             dbc.ListGroupItem([
@@ -75,11 +81,7 @@ def build_pipeline_reports_card(reports: List[Dict[str, Any]]) -> dbc.Card:
     body: List[Any] = [dbc.ListGroup(items, flush=True)]
     if not any_present:
         body.append(
-            html.Small(
-                "No pipeline reports found in this results directory. MultiQC and "
-                "the Nextflow execution report appear here after a run completes.",
-                className="text-muted d-block mt-2",
-            )
+            html.Small(NO_PIPELINE_REPORTS, className="text-muted d-block mt-2")
         )
 
     return dbc.Card([
@@ -107,13 +109,13 @@ def build_realtime_performance_panel(stats: Optional[Dict[str, Any]]) -> Any:
     alerts = stats.get("alerts", [])
 
     kpis = dbc.Row([
-        _kpi_tile(_fmt(perf.get("reads_per_second"), "/s"), "Est. reads/sec",
+        _kpi_tile(format_quantity(perf.get("reads_per_second"), "/s"), "Est. reads/sec",
                   "bi-speedometer2", title=ESTIMATE_NOTE),
-        _kpi_tile(_fmt(perf.get("files_per_second"), "/s"), "Files/sec", "bi-files"),
-        _kpi_tile(_fmt(perf.get("batches_per_minute"), "/min"), "Batches/min", "bi-collection"),
-        _kpi_tile(_fmt(totals.get("total_estimated_reads"), nd=0), "Reads (estimated)",
+        _kpi_tile(format_quantity(perf.get("files_per_second"), "/s"), "Files/sec", "bi-files"),
+        _kpi_tile(format_quantity(perf.get("batches_per_minute"), "/min"), "Batches/min", "bi-collection"),
+        _kpi_tile(format_quantity(totals.get("total_estimated_reads"), nd=0), "Reads (estimated)",
                   "bi-bar-chart", title=ESTIMATE_NOTE),
-        _kpi_tile(_fmt(session.get("total_batches"), nd=0), "Batches", "bi-stack"),
+        _kpi_tile(format_quantity(session.get("total_batches"), nd=0), "Batches", "bi-stack"),
     ], className="g-2 mb-3")
 
     # Per-batch read trend (if available).
@@ -134,7 +136,7 @@ def build_realtime_performance_panel(stats: Optional[Dict[str, Any]]) -> Any:
     # Alerts.
     alert_items = []
     _level_color = {"error": "danger", "warning": "warning", "info": "info"}
-    for a in alerts[:25]:
+    for a in alerts[:PERF_ALERT_CAP]:
         lvl = str(a.get("level", "info"))
         alert_items.append(dbc.ListGroupItem(
             [dbc.Badge(lvl.upper(), color=_level_color.get(lvl, "secondary"), className="me-2"),
@@ -157,35 +159,6 @@ def build_realtime_performance_panel(stats: Optional[Dict[str, Any]]) -> Any:
     ], className="mb-4")
 
 
-# A usable draft assembly of a bacterial genome needs roughly this depth;
-# below LOW_COVERAGE_ASSEMBLY the contigs are fragments and the panel says so.
-# Measured on the demo corpus: nothing in it reaches 2x (assembly audit,
-# 2026-09-03), so this threshold is what makes the output honest rather than
-# a tuning knob.
-USABLE_ASSEMBLY_DEPTH = 30.0
-LOW_COVERAGE_ASSEMBLY = 10.0
-
-
-def _assembly_coverage(a: Dict[str, Any]) -> Optional[float]:
-    """Median per-contig coverage, the number that says whether the rest mean
-    anything.
-
-    Flye states its mean coverage plainly in its own log and
-    ``assembly_to_canonical.py`` keeps it per contig, but the summary block
-    carries only contigs/length/N50/L50/circular/GC -- so the KPI row, which
-    renders exactly the summary, never showed it. Measured on a real run: 63
-    contigs at an N50 of 12,368 looked like a draft genome and was built at a
-    median coverage of 4 (assembly audit, 2026-09-03).
-    """
-    values = [c.get("coverage") for c in (a.get("contigs") or [])
-              if isinstance(c.get("coverage"), (int, float))]
-    if not values:
-        return None
-    values.sort()
-    mid = len(values) // 2
-    return values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2.0
-
-
 def _assembly_absent_card(body: Any) -> Any:
     """The Assembly card with an explanation instead of statistics."""
     return dbc.Card([
@@ -197,45 +170,24 @@ def _assembly_absent_card(body: Any) -> Any:
     ], className="mb-4")
 
 
-def _decision_target(d: Dict[str, Any]) -> str:
-    sample = d.get("sample") or d.get("sample_id") or "?"
-    taxid = d.get("taxid")
-    return f"{sample}, taxid {taxid}" if taxid else str(sample)
-
-
 def _declined_rows(declined: List[Dict[str, Any]]) -> Any:
-    """One row per declined candidate: the reason and how far short it fell.
-
-    The depth bar is the point. A bare "declined" is not actionable; "1.9x of
-    the 30x needed" tells an operator to keep sequencing, and the shortfall in
-    megabases tells them how much longer.
-    """
+    """One row per declined candidate (``viewmodels.reports.declined_target``
+    decides the words and the share of the depth needed)."""
     rows = []
-    for d in declined:
-        depth = d.get("estimated_depth")
-        required = d.get("required_depth")
+    for d in map(declined_target, declined):
         bar = None
-        if isinstance(depth, (int, float)) and isinstance(required, (int, float)) and required:
-            pct = max(0.0, min(100.0, 100.0 * depth / required))
-            bar = dbc.Progress(value=pct, style={"height": "6px"},
-                               color="warning" if pct < 100 else "success",
+        if d.depth_percent is not None:
+            bar = dbc.Progress(value=d.depth_percent, style={"height": "6px"},
+                               color="warning" if d.depth_percent < 100 else "success",
                                className="mb-1")
-        shortfall = d.get("shortfall_bases")
-        detail = d.get("reason_text") or d.get("reason") or ""
-        # The pipeline's own text usually states the shortfall; only add it
-        # when the record does not, so the panel never says it twice.
-        if (isinstance(shortfall, (int, float)) and shortfall > 0
-                and "more" not in detail.lower()):
-            detail += f" About {shortfall / 1e6:.0f} Mb more sequence is needed."
         rows.append(html.Div([
             html.Div([
-                html.Strong(_decision_target(d)),
-                dbc.Badge(str(d.get("reason", "declined")).replace("_", " "),
-                          color="light", text_color="muted",
+                html.Strong(d.target),
+                dbc.Badge(d.reason_label, color="light", text_color="muted",
                           className="border ms-2"),
             ], className="d-flex align-items-center mb-1"),
         ] + ([bar] if bar is not None else []) + [
-            html.Small(detail, className="text-muted"),
+            html.Small(d.detail, className="text-muted"),
         ], className="mb-3"))
     return rows
 
@@ -249,53 +201,43 @@ def _assembly_absent_panel(enabled: Optional[bool],
     if declined and not failed:
         # The pipeline measured and said no. That is a result, not an absence.
         return _assembly_absent_card([
-            dbc.Badge("Not enough sequence to assemble", color="warning",
-                      className="mb-2"),
-            html.P("The pipeline measured the reads available for each target "
-                   "and declined rather than publishing contigs that would "
-                   "read as a genome.", className="small text-muted mb-3"),
+            dbc.Badge(ASSEMBLY_DECLINED_TITLE, color="warning", className="mb-2"),
+            html.P(ASSEMBLY_DECLINED_MESSAGE, className="small text-muted mb-3"),
         ] + _declined_rows(declined))
     if failed:
-        more = f" +{len(failed) - 3} more" if len(failed) > 3 else ""
         return _assembly_absent_card([
-            dbc.Badge("Assembly failed", color="danger", className="me-2"),
-            html.Span(
-                f"No assembly was produced. The pipeline isolated "
-                f"{len(failed)} assembly task{'s' if len(failed) != 1 else ''} "
-                f"({', '.join(failed[:3])}{more}), so the run continued "
-                "without it. See the run log.",
-                className="small"),
+            dbc.Badge(ASSEMBLY_FAILED_TITLE, color="danger", className="me-2"),
+            html.Span(failed_alone_message(failed), className="small"),
         ])
     # A recorded failure outranks "not enabled": the caller may not know
     # whether assembly was on, but a marker proves a task ran and failed.
     if enabled is False:
         return _assembly_absent_card(
-            dbc.Badge("Assembly not enabled", color="light",
+            dbc.Badge(ASSEMBLY_OFF_TITLE, color="light",
                       text_color="muted", className="border"))
     if enabled:
         return _assembly_absent_card(
-            html.Span("Assembly is enabled; no results yet.",
-                      className="small text-muted"))
+            html.Span(ASSEMBLY_AWAITING_MESSAGE, className="small text-muted"))
     return _assembly_absent_card(
-        dbc.Badge("Not produced", color="light", text_color="muted",
+        dbc.Badge(NOT_PRODUCED, color="light", text_color="muted",
                   className="border"))
 
 
 def _assembly_block(a: Dict[str, Any]) -> Any:
     """One assembly: KPI row, depth caveat and its longest contigs."""
     s = a.get("summary", {})
-    coverage = _assembly_coverage(a)
+    coverage = assembly_coverage(a)
     kpis = dbc.Row([
-        _kpi_tile(_fmt(s.get("total_contigs"), nd=0), "Contigs", "bi-diagram-2"),
-        _kpi_tile(_fmt(s.get("total_length"), nd=0), "Total bp", "bi-rulers"),
-        _kpi_tile(_fmt(s.get("largest_contig"), nd=0), "Largest bp", "bi-arrows-expand"),
-        _kpi_tile(_fmt(s.get("n50"), nd=0), "N50", "bi-bullseye"),
-        _kpi_tile(_fmt(s.get("circular_contigs"), nd=0), "Circular", "bi-arrow-repeat"),
+        _kpi_tile(format_quantity(s.get("total_contigs"), nd=0), "Contigs", "bi-diagram-2"),
+        _kpi_tile(format_quantity(s.get("total_length"), nd=0), "Total bp", "bi-rulers"),
+        _kpi_tile(format_quantity(s.get("largest_contig"), nd=0), "Largest bp", "bi-arrows-expand"),
+        _kpi_tile(format_quantity(s.get("n50"), nd=0), "N50", "bi-bullseye"),
+        _kpi_tile(format_quantity(s.get("circular_contigs"), nd=0), "Circular", "bi-arrow-repeat"),
         _kpi_tile(f"{coverage:.0f}x" if coverage is not None else "--",
                   "Median depth", "bi-layers"),
     ], className="g-2 mb-2")
     # Top contigs by length.
-    contigs = sorted(a.get("contigs", []), key=lambda c: c.get("length", 0), reverse=True)[:10]
+    contigs = sorted(a.get("contigs", []), key=lambda c: c.get("length", 0), reverse=True)[:CONTIG_CAP]
     rows = [
         html.Tr([
             html.Td(c.get("name", "")),
@@ -310,23 +252,18 @@ def _assembly_block(a: Dict[str, Any]) -> Any:
                                 html.Th("Depth"), html.Th("Circular")])),
             html.Tbody(rows),
         ], size="sm", striped=True, className="mb-0")
-        if rows else html.Small("No contig detail.", className="text-muted")
+        if rows else html.Small(NO_CONTIG_DETAIL, className="text-muted")
     )
     # An assembly built at low coverage is a set of fragments, not a
     # genome, and the contig count and N50 read as though it were one.
-    depth_note = None
-    if coverage is not None and coverage < LOW_COVERAGE_ASSEMBLY:
-        depth_note = dbc.Alert(
-            f"Median contig depth {coverage:.0f}x. A usable draft of a "
-            f"bacterial genome needs roughly "
-            f"{USABLE_ASSEMBLY_DEPTH:.0f}x, so these contigs are "
-            "fragments rather than a genome.",
-            color="warning", className="py-2 px-3 small mb-2")
+    note = depth_note(coverage)
+    depth_alert = (dbc.Alert(note, color="warning", className="py-2 px-3 small mb-2")
+                   if note else None)
     return html.Div([
-        html.Strong(_decision_target(a) if a.get("taxid") else a.get("sample", ""),
+        html.Strong(decision_target(a) if a.get("taxid") else a.get("sample", ""),
                     className="d-block mb-2"),
         kpis,
-    ] + ([depth_note] if depth_note else []) + [table], className="mb-3")
+    ] + ([depth_alert] if depth_alert else []) + [table], className="mb-3")
 
 
 def _assembly_outcome_blocks(decisions, failed_samples) -> List[Any]:
@@ -338,18 +275,14 @@ def _assembly_outcome_blocks(decisions, failed_samples) -> List[Any]:
     if declined:
         blocks.append(html.Div([
             html.Hr(className="my-3"),
-            dbc.Badge(f"Declined: not enough sequence ({len(declined)})",
+            dbc.Badge(declined_section_title(len(declined)),
                       color="warning", className="mb-2"),
         ] + _declined_rows(declined)))
     failed = [str(x) for x in (failed_samples or [])]
     if failed:
-        more = f" +{len(failed) - 3} more" if len(failed) > 3 else ""
         blocks.append(html.Div([
-            dbc.Badge("Assembly failed", color="danger", className="me-2"),
-            html.Span(
-                f"{len(failed)} assembly task{'s' if len(failed) != 1 else ''} "
-                f"({', '.join(failed[:3])}{more}) produced no assembly. See "
-                "the run log.", className="small"),
+            dbc.Badge(ASSEMBLY_FAILED_TITLE, color="danger", className="me-2"),
+            html.Span(failed_beside_message(failed), className="small"),
         ], className="mt-2"))
 
     return blocks
@@ -387,7 +320,7 @@ def build_assembly_panel(assemblies: List[Dict[str, Any]],
 
 def build_taxpasta_panel(rows: List[Dict[str, Any]],
                          name_by_taxid: Optional[Dict[int, str]] = None,
-                         top_n: int = 25) -> Any:
+                         top_n: int = TAXPASTA_TOP_N) -> Any:
     """Cross-sample standardized abundance (taxpasta), or empty when none.
 
     ``rows`` are ``{sample, taxid, count}`` from ``taxpasta_loader``. Pivots to a
@@ -425,7 +358,7 @@ def build_taxpasta_panel(rows: List[Dict[str, Any]],
         dbc.CardHeader([
             html.I(className="bi bi-table me-2"),
             html.Strong("Standardized abundance (taxpasta)"),
-            html.Small(f" - top {len(top)} taxa across {len(samples)} sample(s)",
+            html.Small(f" - {taxpasta_summary(len(top), len(samples))}",
                        className="text-muted ms-1"),
         ]),
         dbc.CardBody(table),
