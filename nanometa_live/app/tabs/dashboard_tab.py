@@ -102,22 +102,92 @@ logger = logging.getLogger(__name__)
 def _report_taxid(value):
     """The taxid a View Report click names, or None when it names none.
 
-    A watched card's Details id carries "entry:<manager key>"; its entry's
-    own taxid is the one the report is built for. 0 (a card without a
-    taxid, as before entry keys) and anything unreadable open nothing,
-    where they opened a "TaxID 0" dialog."""
-    if isinstance(value, str) and value.startswith("entry:"):
-        try:
-            key = int(value.split(":", 1)[1])
-        except ValueError:
-            return None
-        entry = get_watchlist_manager()._entries.get(key)
-        return int(entry.taxid) if entry is not None and entry.taxid else None
+    0 (a card without a taxid) and anything unreadable open nothing,
+    where they opened a "TaxID 0" dialog. A watched card's Details id
+    ("entry:<manager key>") is no taxid: see ``_watched_entry_key``."""
     try:
         value = int(value)
     except (TypeError, ValueError):
         return None
     return value if value > 0 else None
+
+
+def _watched_entry_key(value):
+    """The manager key a watched card's Details id carries
+    ("entry:<key>"), or None for any other id."""
+    if not (isinstance(value, str) and value.startswith("entry:")):
+        return None
+    try:
+        return int(value.split(":", 1)[1])
+    except ValueError:
+        return None
+
+
+def _panel_attribution(main_dir, available_samples, config,
+                       dangerous, subthreshold):
+    """Per-sample attribution for the alert cards, or {} when nothing hit.
+
+    Applies the same second look the verdict banner does, so a card and
+    the banner above it cannot disagree about which barcodes carry a
+    detection.
+    """
+    if not (dangerous or subthreshold):
+        return {}
+    panel_samples = resolve_samples(main_dir, available_samples)
+    taxid_to_samples = get_per_sample_organisms_cached(
+        main_dir, panel_samples, config)
+    return augment_attribution_for_unresolved(
+        main_dir, panel_samples, dangerous + subthreshold,
+        taxid_to_samples, config,
+    )
+
+
+def _dash_alert_panel(main_dir, available_samples, config):
+    """The alert panel the Dashboard's cards render, or None when the
+    aggregate report has no rows. May raise."""
+    kraken_df = load_kraken_data(main_dir, "All Samples")
+    if kraken_df.empty:
+        return None
+    detected_organisms = _species_df_to_organisms(
+        _species_discovery_df(kraken_df))
+    # Attribution only when something is hit (the memoized check answers
+    # that for free); an all-clear tick used to pay S kraken loads here
+    # unconditionally.
+    dangerous, subthreshold = _check_pathogens_both(detected_organisms,
+                                                    config)
+    taxid_to_samples = _panel_attribution(
+        main_dir, available_samples, config, dangerous, subthreshold)
+    # main_dir lets the panel load validation_results.json so each card
+    # can show whether the detection has been validated.
+    return build_alert_panel(dangerous, taxid_to_samples, main_dir)
+
+
+def _watched_report_outputs(key, config, selected_sample):
+    """The dialog's 17 outputs for a watched card's Details: the report of
+    the entry the card carries, read from the row the card counts
+    (``gather_pathogen_report(opened_from="watched")``), with the alert
+    panel the Dashboard's cards show. Resolving the entry's NCBI taxid
+    again opened the first entry on that taxid and the report row numbered
+    with it (a GTDB B. anthracis card at 600 reads opened the 40 reads of
+    row 1392). No update when the sample's page shows no such card."""
+    from nanometa_live.app.tabs.dashboard_render import report_dialog_outputs
+    from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL
+    from nanometa_live.viewmodels.pathogen_report import (
+        gather_pathogen_report,
+    )
+    main_dir = resolve_outdir_for_fingerprint(config) if config else ""
+    try:
+        panel = (_dash_alert_panel(main_dir, None, config) if main_dir
+                 else None)
+    except Exception as exc:  # noqa: BLE001 - the dialog opens without it
+        logger.debug("Alert panel for the watched report: %s", exc)
+        panel = None
+    report = gather_pathogen_report(
+        config=config, main_dir=main_dir, taxid=key, sample=selected_sample,
+        snapshot_alerts=panel or EMPTY_ALERT_PANEL, opened_from="watched")
+    if report is None:
+        return [no_update] * 17
+    return report_dialog_outputs(report)
 
 
 def register_dashboard_callbacks(app: Dash):
@@ -149,24 +219,6 @@ def register_dashboard_callbacks(app: Dash):
     def _resolve_samples(main_dir, available_samples):
         """Resolve available_samples, detecting directly if needed."""
         return resolve_samples(main_dir, available_samples)
-
-    def _panel_attribution(main_dir, available_samples, config,
-                           dangerous, subthreshold):
-        """Per-sample attribution for the alert cards, or {} when nothing hit.
-
-        Applies the same second look the verdict banner does, so a card and
-        the banner above it cannot disagree about which barcodes carry a
-        detection.
-        """
-        if not (dangerous or subthreshold):
-            return {}
-        panel_samples = _resolve_samples(main_dir, available_samples)
-        taxid_to_samples = get_per_sample_organisms_cached(
-            main_dir, panel_samples, config)
-        return augment_attribution_for_unresolved(
-            main_dir, panel_samples, dangerous + subthreshold,
-            taxid_to_samples, config,
-        )
 
     # ================================================================
     # D3-pre: Compute overall status once, cache in dcc.Store
@@ -682,30 +734,10 @@ def register_dashboard_callbacks(app: Dash):
                 return html.Div(), {"display": "none"}
 
         try:
-            # Load aggregated Kraken2 data for pathogen detection
-            kraken_df = load_kraken_data(main_dir, "All Samples")
-
-            if kraken_df.empty:
+            panel = _dash_alert_panel(main_dir, available_samples, config)
+            if panel is None:
                 return html.Div(), {"display": "none"}
-
-            # Extract species-level detections (vectorized)
-            species_df = _species_discovery_df(kraken_df)
-            detected_organisms = _species_df_to_organisms(species_df)
-
-            # Attribution only when something is hit (the memoized check
-            # answers that for free); an all-clear tick used to pay S
-            # kraken loads here unconditionally.
-            dangerous, subthreshold = _check_pathogens_both(
-                detected_organisms, config)
-            taxid_to_samples = _panel_attribution(
-                main_dir, available_samples, config, dangerous, subthreshold)
-
-            # The panel is built as data (the view model the API also
-            # serves), then rendered. main_dir lets it load
-            # validation_results.json so each card can show whether the
-            # detection has been validated and at what confidence.
-            return render_alert_panel(
-                build_alert_panel(dangerous, taxid_to_samples, main_dir))
+            return render_alert_panel(panel)
 
         except Exception as e:
             logger.error(f"Error updating pathogen alert panel: {e}")
@@ -837,7 +869,11 @@ def register_dashboard_callbacks(app: Dash):
         if not triggered_value:
             return [no_update] * 17
 
-        taxid = _report_taxid(triggered.get("taxid", 0))
+        clicked = triggered.get("taxid", 0)
+        key = _watched_entry_key(clicked)
+        if key is not None:
+            return _watched_report_outputs(key, config, selected_sample)
+        taxid = _report_taxid(clicked)
         if taxid is None:
             return [no_update] * 17
 
