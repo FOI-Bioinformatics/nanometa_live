@@ -149,7 +149,10 @@ class TestSampleSummaryHorizons:
         row = df.iloc[0]
         assert row["classified_rate_cumul_num"] == 90.0
         assert row["classified_rate_latest_num"] == 20.0
-        assert "Complete" in row["status"]
+        # The status words moved to the view (plan 3c, Task 4).
+        from nanometa_live.viewmodels.qc_table import gather_qc_table
+        table = gather_qc_table(config={}, main_dir=str(tmp_path))
+        assert table.rows[0].status_label == "Complete"
 
 
 class TestLatestBatchEqualsCumulative:

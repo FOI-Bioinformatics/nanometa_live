@@ -22,10 +22,10 @@ from nanometa_live.core.utils.chopper_counts import load_chopper_counts
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 from nanometa_live.core.utils.qc_loaders import (
     get_qc_stats,
-    get_sample_statistics_summary,
     load_fastp_card_payloads,
     load_fastp_data,
     load_seqkit_stats,
+    sample_statistics_records,
     summarize_seqkit_rows,
 )
 from nanometa_live.app.components.organism_components import (
@@ -101,6 +101,36 @@ def _seqkit_card_note(card, source, seqkit_reads, main_dir, sample):
     if source != "seqkit" or not seqkit_reads:
         return card
     return with_read_set_note(card, seqkit_reads, _kraken_total(main_dir, sample))
+
+
+#: Measures the table's view reads that today's grid rows do not carry.
+_VIEW_ONLY_MEASURES = ("qc_reads", "kraken_reads_cumul", "kraken_reads_latest")
+
+
+def _dash_table_records(main_dir):
+    """Today's per-sample grid rows, built from the loader's measures.
+
+    The status words and symbols are ``viewmodels/qc_table``'s, applied to
+    the zero-filled measures the grid has always shown (a rate without
+    Kraken2 reads counts as 0% here: C3, corrected in the view). Task 10
+    renders the view instead.
+    """
+    from nanometa_live.viewmodels import qc_table
+
+    rows = []
+    for rec in sample_statistics_records(main_dir):
+        row = {k: v for k, v in rec.items() if k not in _VIEW_ONLY_MEASURES}
+        code = qc_table.table_status(rec["classified_rate_cumul_num"],
+                                     rec["reads_cumul"])
+        row["status"] = (f"{qc_table.STATUS_GLYPHS[code]} "
+                         f"{qc_table.STATUS_LABELS[code]}")
+        row["classified_rate_cumul"] = f"{rec['classified_rate_cumul_num']}%"
+        row["classified_rate"] = row["classified_rate_cumul"]
+        row["classified_rate_latest"] = (
+            f"{rec['classified_rate_latest_num']}%" if rec["reads_latest"] > 0
+            else "N/A")
+        rows.append(row)
+    return pd.DataFrame(rows).to_dict("records") if rows else []
 
 
 def register_qc_callbacks(app: Dash):
@@ -635,14 +665,7 @@ def register_qc_callbacks(app: Dash):
 
         try:
 
-            # Get per-sample statistics summary
-            summary_df = get_sample_statistics_summary(main_dir)
-
-            if summary_df.empty:
-                return []
-
-            # Convert to records for DataTable
-            return summary_df.to_dict('records')
+            return _dash_table_records(main_dir)
 
         except Exception as e:
             logging.error(f"Error updating per-sample table: {e}")

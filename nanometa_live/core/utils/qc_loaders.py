@@ -1057,10 +1057,12 @@ def _kraken_classification_counts(kraken_df: pd.DataFrame) -> tuple:
 
     Uses the root and unclassified rows' ``cumul_reads`` values, matching the
     Stage Strip's ``get_classification_stats`` logic so every QC surface
-    reports the same read total for the same report.
+    reports the same read total for the same report. ``total`` is None when
+    no report was read (no frame, or an empty one): a count of 0 then is not
+    a measurement. The two other counts are 0 in that case.
     """
     if kraken_df is None or kraken_df.empty or 'name' not in kraken_df.columns:
-        return 0, 0, 0
+        return 0, 0, None
 
     names = kraken_df['name'].astype(str).str.strip()
     root_mask = names == 'root'
@@ -1077,207 +1079,161 @@ def _kraken_classification_counts(kraken_df: pd.DataFrame) -> tuple:
     return classified, unclassified, classified + unclassified
 
 
-def get_sample_statistics_summary(main_dir: str) -> pd.DataFrame:
+def _rate(part: int, total: Optional[int]) -> float:
+    """``part`` as a percentage of ``total``, one decimal; 0 without reads."""
+    return round(part / total * 100, 1) if total else 0
+
+
+def _qc_tool_measures(main_dir: str, sample: str, single_sample: bool,
+                      aggregate_nanoplot) -> Dict[str, Any]:
+    """The QC tool's figures for one sample: fastp's, else NanoPlot's (with
+    its SeqKit fallback). ``qc_reads`` is None when neither counted reads;
+    ``mean_quality`` is None when not measured."""
+    out = {'qc_reads': None, 'total_bases': 0, 'pass_rate': None,
+           'mean_quality': None, 'n50': 0}
+    fastp_stats = load_fastp_data(main_dir, sample)
+    reads_before = fastp_stats.get('total_reads_before', 0)
+    reads_after = fastp_stats.get('total_reads_after', 0)
+    if reads_after > 0:
+        out.update(qc_reads=reads_after,
+                   total_bases=fastp_stats.get('total_bases_after', 0),
+                   pass_rate=(round(reads_after / reads_before * 100, 1)
+                              if reads_before > 0 else 0))
+        # fastp reports no mean read quality. The cell used to show
+        # 10 + 25 * q30_rate, a formula labelled as a measurement; it
+        # stays blank for a fastp run (live test 2026-11-24).
+        return out
+    # NanoPlot stats (used when chopper is the QC tool). Single-sample mode
+    # only: NanoPlot output is not per-sample there, so the aggregate IS
+    # this sample's stats. With more than one sample the substitution
+    # showed the whole run's combined reads/bases/N50 as one zero-read
+    # barcode's own row -- a failed barcode, or a negative control,
+    # rendered with the run totals (audit 2026-08-16, finding L11).
+    nanoplot_stats = load_nanoplot_stats(main_dir, sample)
+    if nanoplot_stats.get('number_of_reads', 0) == 0 and single_sample:
+        nanoplot_stats = aggregate_nanoplot()
+    if nanoplot_stats.get('number_of_reads', 0) > 0:
+        quality = nanoplot_stats.get('mean_read_quality', 0) or 0
+        out.update(qc_reads=nanoplot_stats['number_of_reads'],
+                   total_bases=nanoplot_stats.get('total_bases', 0),
+                   # None, not "N/A": the grid types the column as numeric
+                   # and rendered the string as "Invalid Number".
+                   mean_quality=round(quality, 1) if quality > 0 else None,
+                   n50=nanoplot_stats.get('read_length_n50') or 0)
+    return out
+
+
+def _horizon_counts(main_dir: str, sample: str) -> Dict[str, Any]:
+    """Kraken2 counts of one sample on its two horizons.
+
+    Cumulative: the cumulative report, else the standard per-sample report,
+    else the highest-numbered batch (``load_kraken_data``). Latest batch:
+    the highest-numbered batch report (``load_kraken_latest_batch``, which
+    builds no unreadable-reports list); it takes the cumulative counts when
+    it gives no reads and the cumulative horizon has some (batch-mode runs,
+    or runs that have only emitted a single consolidated report).
     """
-    Get summary statistics for all samples (for per-barcode breakdown table).
+    from nanometa_live.core.utils import classification_loaders as cl
 
-    Supports both FASTP (when using fastp QC tool) and NanoPlot/Kraken2
-    fallback (when using chopper QC tool).
+    cumul_df = cl.load_kraken_data(main_dir, sample)
+    c_cumul, u_cumul, t_cumul = _kraken_classification_counts(cumul_df)
+    # When the sample has no batch reports and no cumulative report, both
+    # horizons resolve to the same standard report: reuse the parsed frame.
+    if cl.latest_batch_equals_cumulative(main_dir, sample):
+        latest_df = cumul_df
+    else:
+        latest_df = cl.load_kraken_latest_batch(main_dir, sample)
+    c_latest, u_latest, t_latest = _kraken_classification_counts(latest_df)
+    if not t_latest and t_cumul:
+        c_latest, u_latest, t_latest = c_cumul, u_cumul, t_cumul
+    return {'classified_cumul': c_cumul, 'unclassified_cumul': u_cumul,
+            'kraken_reads_cumul': t_cumul,
+            'classified_latest': c_latest, 'unclassified_latest': u_latest,
+            'kraken_reads_latest': t_latest}
 
-    Every Kraken2-derived count is reported on two time horizons:
 
-    - ``*_cumul``  : cumulative since run start (matches Stage Strip, Dashboard,
-      Organism tab). Sourced from the cumulative report when present, else
-      the standard per-sample report, else the highest-numbered batch.
-    - ``*_latest`` : latest batch only. Sourced from the highest-numbered
-      ``*_batch*`` report; falls back to the cumulative value when no batch
-      files exist (e.g. completed batch-mode runs).
+def _sample_statistics(main_dir: str, sample: str, single_sample: bool,
+                       aggregate_nanoplot) -> Dict[str, Any]:
+    """The measures of one sample; see ``sample_statistics_records``."""
+    qc = _qc_tool_measures(main_dir, sample, single_sample, aggregate_nanoplot)
+    k = _horizon_counts(main_dir, sample)
+    t_cumul, t_latest = k['kraken_reads_cumul'], k['kraken_reads_latest']
+    # The filtered reads: the Kraken2 total when it has reads, else the QC
+    # tool's count (the filter feeds Kraken2 in the pipeline order).
+    reads_cumul = t_cumul if t_cumul else (qc['qc_reads'] or t_cumul or 0)
+    rate_cumul = _rate(k['classified_cumul'], t_cumul)
+    return {
+        'sample': sample,
+        'base_pairs': qc['total_bases'],
+        'pass_rate': qc['pass_rate'] if qc['pass_rate'] is not None else "N/A",
+        'mean_quality': qc['mean_quality'],
+        'n50': qc['n50'] if qc['n50'] > 0 else "N/A",
+        'qc_reads': qc['qc_reads'],
+        **k,
+        # Cumulative horizon (since run start)
+        'reads_cumul': reads_cumul,
+        'classified_rate_cumul_num': rate_cumul,
+        # Latest batch horizon
+        'reads_latest': t_latest or 0,
+        'classified_rate_latest_num': _rate(k['classified_latest'], t_latest),
+        # Delta = reads added since the previous batch; equal to the latest
+        # batch total (the whole run when the horizons coincide).
+        'reads_delta': t_latest or 0,
+        # Flat names (cumulative), read by CSV exports and older tests.
+        'reads': reads_cumul,
+        'classified': k['classified_cumul'],
+        'unclassified': k['unclassified_cumul'],
+        'classified_rate_num': rate_cumul,
+        'unclassified_rate': _rate(k['unclassified_cumul'], t_cumul),
+    }
 
-    Returns:
-        DataFrame with columns:
-            sample, base_pairs, pass_rate, mean_quality, n50, status,
-            reads_cumul, classified_cumul, unclassified_cumul,
-            classified_rate_cumul, classified_rate_cumul_num,
-            reads_latest, classified_latest, unclassified_latest,
-            classified_rate_latest, classified_rate_latest_num,
-            reads_delta,
-            reads, classified, unclassified, classified_rate,
-            classified_rate_num, unclassified_rate   # legacy aliases (cumulative)
+
+def sample_statistics_records(main_dir: str) -> List[Dict[str, Any]]:
+    """The measures of every sample of ``get_available_samples``, in its
+    order ("All Samples" skipped), for the per-sample QC table.
+
+    Measures only: the table's status, bands and texts are decided in
+    ``viewmodels/qc_table.py``. A count that was not measured is None in
+    ``qc_reads`` (no fastp or NanoPlot count), ``kraken_reads_cumul`` and
+    ``kraken_reads_latest`` (no Kraken2 report read); the older columns
+    keep their 0 for it, and a rate without Kraken2 reads is 0 there.
+    ``reads_latest`` and the latest rate fall back to the cumulative counts
+    when the latest batch gives no reads (``_horizon_counts``).
     """
-    # Import here to avoid circular imports (classification_loaders uses loader_utils too)
-    from nanometa_live.core.utils.classification_loaders import (
-        load_kraken_data,
-        load_kraken_latest_batch,
-        latest_batch_equals_cumulative,
-    )
-
     # Auto-resolve to analysis directory if needed
     main_dir = resolve_analysis_directory(main_dir)
-
-    samples = get_available_samples(main_dir)
-    summary_data = []
-    real_sample_count = sum(1 for s in samples if s != "All Samples")
+    samples = [s for s in get_available_samples(main_dir) if s != "All Samples"]
 
     # Aggregate NanoPlot/seqkit fallback, resolved lazily and at most once.
     # This used to be called from inside the per-sample loop, where each call
     # re-read every sample's stats files -- quadratic in the sample count on
     # the seqkit path, which has no loader cache of its own.
-    _aggregate_nanoplot: Optional[Dict[str, Any]] = None
+    _aggregate: List[Dict[str, Any]] = []
 
     def aggregate_nanoplot_stats() -> Dict[str, Any]:
-        nonlocal _aggregate_nanoplot
-        if _aggregate_nanoplot is None:
-            _aggregate_nanoplot = load_nanoplot_stats(main_dir, None)
-        return _aggregate_nanoplot
+        if not _aggregate:
+            _aggregate.append(load_nanoplot_stats(main_dir, None))
+        return _aggregate[0]
 
-    for sample in samples:
-        if sample == "All Samples":
-            continue
+    single_sample = len(samples) == 1
+    return [_sample_statistics(main_dir, s, single_sample,
+                               aggregate_nanoplot_stats) for s in samples]
 
-        # Initialize variables
-        total_reads = 0
-        total_bases = 0
-        pass_rate = None  # N/A when using chopper
-        mean_quality = 0
-        n50 = 0
 
-        # Try FASTP stats first
-        fastp_stats = load_fastp_data(main_dir, sample)
-        reads_before = fastp_stats.get('total_reads_before', 0)
-        reads_after = fastp_stats.get('total_reads_after', 0)
-        bases_after = fastp_stats.get('total_bases_after', 0)
+def get_sample_statistics_summary(main_dir: str) -> pd.DataFrame:
+    """``sample_statistics_records`` as a DataFrame, one row per sample.
 
-        if reads_after > 0:
-            # FASTP data is available
-            total_reads = reads_after
-            total_bases = bases_after
-            pass_rate = round((reads_after / reads_before * 100), 1) if reads_before > 0 else 0
-            # fastp reports no mean read quality. The cell used to show
-            # 10 + 25 * q30_rate, a formula labelled as a measurement; it
-            # stays blank for a fastp run (live test 2026-11-24).
-        else:
-            # Fall back to NanoPlot stats (used when chopper is the QC tool)
-            nanoplot_stats = load_nanoplot_stats(main_dir, sample)
-            # Single-sample mode only: NanoPlot output is not per-sample
-            # there, so the aggregate IS this sample's stats. With more
-            # than one sample the substitution showed the whole run's
-            # combined reads/bases/N50 as one zero-read barcode's own row
-            # -- a failed barcode, or a negative control, rendered with the
-            # run totals (audit 2026-08-16, finding L11).
-            if (
-                nanoplot_stats.get('number_of_reads', 0) == 0
-                and real_sample_count == 1
-            ):
-                nanoplot_stats = aggregate_nanoplot_stats()
-
-            if nanoplot_stats.get('number_of_reads', 0) > 0:
-                total_reads = nanoplot_stats['number_of_reads']
-                total_bases = nanoplot_stats.get('total_bases', 0)
-                mean_quality = nanoplot_stats.get('mean_read_quality', 0)
-                n50 = nanoplot_stats.get('read_length_n50') or 0
-
-        # --- Cumulative horizon (matches Stage Strip / Dashboard / Organism) ---
-        cumul_df = load_kraken_data(main_dir, sample)
-        classified_cumul, unclassified_cumul, kraken_total_cumul = (
-            _kraken_classification_counts(cumul_df)
-        )
-
-        classified_rate_cumul = (
-            round((classified_cumul / kraken_total_cumul * 100), 1)
-            if kraken_total_cumul > 0 else 0
-        )
-        unclassified_rate_cumul = (
-            round((unclassified_cumul / kraken_total_cumul * 100), 1)
-            if kraken_total_cumul > 0 else 0
-        )
-
-        # If FASTP/NanoPlot did not supply a filtered count, use the Kraken2
-        # cumulative total (= reads that passed the quality filter, since the
-        # filter feeds Kraken2 in the pipeline order).
-        if total_reads == 0:
-            total_reads = kraken_total_cumul
-
-        # --- Latest-batch horizon ---
-        # When the sample has no batch reports and no cumulative report, the
-        # latest-batch horizon is byte-identical to the cumulative one (both
-        # resolve to the same standard <sample>.kraken2.report.txt). Reuse the
-        # already-parsed cumul_df instead of parsing the same file again.
-        if latest_batch_equals_cumulative(main_dir, sample):
-            latest_df = cumul_df
-        else:
-            latest_df = load_kraken_latest_batch(main_dir, sample)
-        classified_latest, unclassified_latest, kraken_total_latest = (
-            _kraken_classification_counts(latest_df)
-        )
-
-        # If no batch files exist, latest collapses to cumulative (batch-mode
-        # runs, or runs that have only emitted a single consolidated report).
-        if kraken_total_latest == 0 and kraken_total_cumul > 0:
-            classified_latest = classified_cumul
-            unclassified_latest = unclassified_cumul
-            kraken_total_latest = kraken_total_cumul
-
-        classified_rate_latest = (
-            round((classified_latest / kraken_total_latest * 100), 1)
-            if kraken_total_latest > 0 else 0
-        )
-
-        # Delta = reads added since the previous batch. When latest == cumulative
-        # (no batch files, or only one batch exists) the delta equals the
-        # latest-batch total — operators see the full run as a single batch.
-        reads_delta = kraken_total_latest
-
-        # Status follows the cumulative classification rate.
-        if total_reads == 0:
-            status = "\u25cb No Data"
-        elif classified_rate_cumul >= 70:
-            status = "\u2713 Complete"
-        elif classified_rate_cumul >= 50:
-            status = "\u26a0 Review"
-        else:
-            status = "\u2717 Issue"
-
-        pass_rate_display = pass_rate if pass_rate is not None else "N/A"
-
-        summary_data.append({
-            'sample': sample,
-            'base_pairs': total_bases,
-            'pass_rate': pass_rate_display,
-            # None, not "N/A": the grid types the column as numeric and
-            # rendered the string as "Invalid Number".
-            'mean_quality': round(mean_quality, 1) if mean_quality > 0 else None,
-            'n50': n50 if n50 > 0 else "N/A",
-            'status': status,
-
-            # Cumulative horizon (since run start)
-            'reads_cumul': kraken_total_cumul if kraken_total_cumul > 0 else total_reads,
-            'classified_cumul': classified_cumul,
-            'unclassified_cumul': unclassified_cumul,
-            'classified_rate_cumul': f"{classified_rate_cumul}%",
-            'classified_rate_cumul_num': classified_rate_cumul,
-
-            # Latest batch horizon
-            'reads_latest': kraken_total_latest,
-            'classified_latest': classified_latest,
-            'unclassified_latest': unclassified_latest,
-            'classified_rate_latest': (
-                f"{classified_rate_latest}%" if kraken_total_latest > 0 else "N/A"
-            ),
-            'classified_rate_latest_num': classified_rate_latest,
-            'reads_delta': reads_delta,
-
-            # Legacy aliases (cumulative) — kept so downstream consumers that
-            # still reference the flat schema (CSV exports, older tests) keep
-            # working without a breaking change.
-            'reads': kraken_total_cumul if kraken_total_cumul > 0 else total_reads,
-            'classified': classified_cumul,
-            'unclassified': unclassified_cumul,
-            'classified_rate': f"{classified_rate_cumul}%",
-            'classified_rate_num': classified_rate_cumul,
-            'unclassified_rate': unclassified_rate_cumul,
-        })
-
-    return pd.DataFrame(summary_data)
+    Every Kraken2-derived count is reported on two time horizons:
+    ``*_cumul`` (since run start; matches the Stage Strip, Dashboard and
+    Organism tab) and ``*_latest`` (the latest batch only). Columns:
+    sample, base_pairs, pass_rate, mean_quality, n50, qc_reads,
+    classified_cumul, unclassified_cumul, kraken_reads_cumul, reads_cumul,
+    classified_rate_cumul_num, classified_latest, unclassified_latest,
+    kraken_reads_latest, reads_latest, classified_rate_latest_num,
+    reads_delta, and the flat cumulative names reads, classified,
+    unclassified, classified_rate_num, unclassified_rate.
+    """
+    return pd.DataFrame(sample_statistics_records(main_dir))
 
 
 def get_qc_stats(main_dir: str, sample: Optional[str] = None) -> Dict[str, Any]:
