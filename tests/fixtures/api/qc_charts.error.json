@@ -1,0 +1,13 @@
+{
+  "charts": {
+    "bars": [],
+    "bases_note": null,
+    "caption": "",
+    "message": "The processing charts could not be read: the fastp report of barcode02 could not be read",
+    "points": [],
+    "source": "none",
+    "state": "error"
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo"
+}

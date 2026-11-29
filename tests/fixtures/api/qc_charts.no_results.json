@@ -1,0 +1,13 @@
+{
+  "charts": {
+    "bars": [],
+    "bases_note": null,
+    "caption": "",
+    "message": "Start an analysis to view the processing charts.",
+    "points": [],
+    "source": "none",
+    "state": "no_results"
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo"
+}

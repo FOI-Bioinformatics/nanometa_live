@@ -28,8 +28,8 @@ from dump_api_fixtures import (  # noqa: E402
 from nanometa_live.api.models import (  # noqa: E402
     AlertsResponse, DashboardResponse, DashboardState, NoticeLevel,
     NoticesResponse, OrganismsResponse, OrganismsState,
-    PathogenReportResponse, QualityLevel, ReadinessResponse, ReportState,
-    ReportsResponse,
+    PathogenReportResponse, QcChartsResponse, QcResponse, QcTableResponse,
+    QualityLevel, ReadinessResponse, ReportState, ReportsResponse,
     RunStatusResponse, SampleGrade, SampleStatus, SampleTableResponse,
     SamplesResponse, VerdictResponse)
 from nanometa_live.viewmodels.pathogen_report_opening import (  # noqa: E402
@@ -45,7 +45,8 @@ MODELS = {"verdict": VerdictResponse, "alerts": AlertsResponse,
           "dashboard_samples": SampleTableResponse,
           "notices": NoticesResponse,
           "pathogen_report": PathogenReportResponse,
-          "reports": ReportsResponse}
+          "reports": ReportsResponse, "qc": QcResponse,
+          "qc_samples": QcTableResponse, "qc_charts": QcChartsResponse}
 
 VERDICT_NAMES = {
     "standby", "screening", "all_clear", "all_clear_stopped_run",
@@ -133,7 +134,7 @@ def test_index_lists_exactly_the_files():
 #: ``results_dir`` field.
 _WITH_RESULTS_DIR = {"verdict", "alerts", "organisms", "dashboard",
                      "dashboard_samples", "notices", "pathogen_report",
-                     "reports"}
+                     "reports", "qc", "qc_samples", "qc_charts"}
 
 #: Case files of the shared rules: not responses, so no epoch.
 _RULE_GROUP = "rules"

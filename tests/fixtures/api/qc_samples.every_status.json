@@ -1,0 +1,126 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "table": {
+    "message": "",
+    "rows": [
+      {
+        "display_name": "barcode01",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 0,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "reads_cumul": 1000,
+        "reads_latest": 1000,
+        "sample": "barcode01",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode02",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 1,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "reads_cumul": 1000,
+        "reads_latest": 1000,
+        "sample": "barcode02",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode03",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 2,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "20.0%",
+          "value": 20.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "20.0%",
+          "value": 20.0
+        },
+        "reads_cumul": 1000,
+        "reads_latest": 1000,
+        "sample": "barcode03",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode04",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": true,
+        "position": 3,
+        "rate_cumul": {
+          "label": "Not measured",
+          "level": "not_measured",
+          "text": "--",
+          "value": null
+        },
+        "rate_latest": {
+          "label": "Not measured",
+          "level": "not_measured",
+          "text": "--",
+          "value": null
+        },
+        "reads_cumul": 700,
+        "reads_latest": null,
+        "sample": "barcode04",
+        "status": "no_data",
+        "status_label": "No Data",
+        "status_rank": 3
+      }
+    ],
+    "state": "ok"
+  }
+}

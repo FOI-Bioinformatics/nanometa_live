@@ -1,0 +1,150 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "view": {
+    "after_filtering_heading": "(SeqKit \u00b7 chopped.fastq.gz)",
+    "amplicon_mode": true,
+    "base_quality": {
+      "accent": "good",
+      "curve": [],
+      "curve_note": "Per-position quality curve not available (Chopper QC)",
+      "q20": {
+        "label": "Good",
+        "level": "good",
+        "text": "55.0%",
+        "value": 55.0
+      },
+      "q30": {
+        "label": "Good",
+        "level": "good",
+        "text": "30.0%",
+        "value": 30.0
+      },
+      "read_set": {
+        "caption": "Based on 1,900 reads measured by SeqKit",
+        "mismatch": null
+      },
+      "source": "seqkit",
+      "total_bases": 570000,
+      "total_bases_detail": "570,000 bp",
+      "total_bases_text": "570.0 Kb"
+    },
+    "guidance": {
+      "body": "Proceed to the Organisms or Validation tabs to review findings.",
+      "items": [],
+      "lead": "Data quality looks good. ",
+      "tone": "good"
+    },
+    "message": "",
+    "read_statistics": {
+      "gc": {
+        "label": "Normal",
+        "level": "good",
+        "text": "49.0%",
+        "value": 49.0
+      },
+      "length_change_pct": null,
+      "length_change_text": null,
+      "mean_length": 300.0,
+      "mean_length_detail": "300 bp",
+      "mean_length_text": "300 bp",
+      "n50": {
+        "label": "Not measured for this selection",
+        "level": "not_measured",
+        "text": "--",
+        "value": null
+      },
+      "read_set": {
+        "caption": "Based on 1,900 reads measured by SeqKit",
+        "mismatch": null
+      },
+      "source": "seqkit"
+    },
+    "sample": "All Samples",
+    "stage": {
+      "classification_rate": {
+        "label": "Fair",
+        "level": "fair",
+        "text": "42.1%",
+        "value": 42.10526315789473
+      },
+      "classified": {
+        "count": 800,
+        "count_text": "800",
+        "heading": "CLASSIFIED",
+        "note": null,
+        "subtitle": "(Kraken2)"
+      },
+      "data_changed_at": 1789999940.0,
+      "filter_delta_text": "9.5% removed",
+      "filtered": {
+        "count": 1900,
+        "count_text": "1,900",
+        "heading": "QUALITY-FILTERED",
+        "note": null,
+        "subtitle": "(entered classification)"
+      },
+      "raw": {
+        "count": 2100,
+        "count_text": "2,100",
+        "heading": "RAW READS",
+        "note": null,
+        "subtitle": "(Chopper)"
+      }
+    },
+    "state": "ok",
+    "technical": [
+      {
+        "key": "qc-reads-pre-filtering",
+        "text": "Raw reads (before filtering): 2,100",
+        "value": 2100
+      },
+      {
+        "key": "qc-reads-passed",
+        "text": "Reads that passed filtering: 1,900 (90.5%)",
+        "value": 1900
+      },
+      {
+        "key": "qc-reads-removed",
+        "text": "Total reads removed: 200 (9.5%)",
+        "value": 200
+      },
+      {
+        "key": "qc-low-quality",
+        "text": "Too low quality: not recorded by the read filter",
+        "value": null
+      },
+      {
+        "key": "qc-too-short",
+        "text": "Too short: not recorded by the read filter",
+        "value": null
+      },
+      {
+        "key": "qc-low-complexity",
+        "text": "Too low complexity: not recorded by the read filter",
+        "value": null
+      },
+      {
+        "key": "qc-classified-reads",
+        "text": "Classified reads: 800 (42.1%)",
+        "value": 800
+      },
+      {
+        "key": "qc-unclassified-reads",
+        "text": "Unclassified reads: 1,100 (57.9%)",
+        "value": 1100
+      },
+      {
+        "key": "qc-processed-files",
+        "text": "Files processed: --",
+        "value": null
+      },
+      {
+        "key": "qc-waiting-files",
+        "text": "Files awaiting processing: --",
+        "value": null
+      }
+    ],
+    "title": ""
+  }
+}

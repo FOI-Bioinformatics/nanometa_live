@@ -1949,6 +1949,835 @@
         "title": "PipelineReportView",
         "type": "object"
       },
+      "QcBandedView": {
+        "description": "A measured value with its band: ``value`` null when not measured\n(``text`` is then the not-measured mark), ``level`` and its word\n``label``.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "good",
+              "fair",
+              "poor",
+              "not_measured"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "text",
+          "level",
+          "label"
+        ],
+        "title": "QcBandedView",
+        "type": "object"
+      },
+      "QcBarView": {
+        "description": "One sample on the per-sample charts; ``bases`` null when not\nmeasured.",
+        "properties": {
+          "bases": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bases"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "reads": {
+            "title": "Reads",
+            "type": "integer"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sample",
+          "display_name",
+          "reads",
+          "bases"
+        ],
+        "title": "QcBarView",
+        "type": "object"
+      },
+      "QcBaseQualityView": {
+        "description": "The Base Quality card. ``curve`` holds at most 150 mean qualities\nper position, empty unless the source is fastp.",
+        "properties": {
+          "accent": {
+            "enum": [
+              "good",
+              "fair",
+              "poor",
+              "not_measured"
+            ],
+            "title": "Accent",
+            "type": "string"
+          },
+          "curve": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Curve",
+            "type": "array"
+          },
+          "curve_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Curve Note"
+          },
+          "q20": {
+            "$ref": "#/components/schemas/QcBandedView"
+          },
+          "q30": {
+            "$ref": "#/components/schemas/QcBandedView"
+          },
+          "read_set": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QcReadSetNoteView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "enum": [
+              "fastp",
+              "seqkit"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "total_bases": {
+            "title": "Total Bases",
+            "type": "integer"
+          },
+          "total_bases_detail": {
+            "title": "Total Bases Detail",
+            "type": "string"
+          },
+          "total_bases_text": {
+            "title": "Total Bases Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "q20",
+          "q30",
+          "accent",
+          "total_bases",
+          "total_bases_text",
+          "total_bases_detail",
+          "curve",
+          "curve_note",
+          "read_set"
+        ],
+        "title": "QcBaseQualityView",
+        "type": "object"
+      },
+      "QcChartsResponse": {
+        "properties": {
+          "charts": {
+            "$ref": "#/components/schemas/QcChartsView"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "charts"
+        ],
+        "title": "QcChartsResponse",
+        "type": "object"
+      },
+      "QcChartsView": {
+        "description": "The four processing charts' series. ``caption`` names the source\nand what a point is (empty when nothing is drawn); ``bases_note`` says\nwhy the base pairs were not measured.",
+        "properties": {
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/QcBarView"
+            },
+            "title": "Bars",
+            "type": "array"
+          },
+          "bases_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bases Note"
+          },
+          "caption": {
+            "title": "Caption",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/QcPointView"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "fastp",
+              "seqkit",
+              "kraken2",
+              "none"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "no_results",
+              "empty",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "message",
+          "source",
+          "caption",
+          "bases_note",
+          "points",
+          "bars"
+        ],
+        "title": "QcChartsView",
+        "type": "object"
+      },
+      "QcGuidanceView": {
+        "description": "The guidance banner; ``tone`` \"none\" means no banner.",
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "lead": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead"
+          },
+          "tone": {
+            "enum": [
+              "none",
+              "good",
+              "review",
+              "action"
+            ],
+            "title": "Tone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tone",
+          "lead",
+          "items",
+          "body"
+        ],
+        "title": "QcGuidanceView",
+        "type": "object"
+      },
+      "QcPointView": {
+        "description": "One sample on the charts over time, at its file time ``at`` (epoch\nseconds; ``at_text`` in the server's local time), with the reads and\nbases of it and every sample before it; bases null when not\nmeasured.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "at_text": {
+            "title": "At Text",
+            "type": "string"
+          },
+          "cumul_bases": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cumul Bases"
+          },
+          "cumul_reads": {
+            "title": "Cumul Reads",
+            "type": "integer"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sample",
+          "at",
+          "at_text",
+          "cumul_reads",
+          "cumul_bases"
+        ],
+        "title": "QcPointView",
+        "type": "object"
+      },
+      "QcReadSetNoteView": {
+        "description": "The reads a SeqKit-fed card describes; ``mismatch`` the sentence\nstating that Kraken2 counted another set, null when the two agree or\none count is absent.",
+        "properties": {
+          "caption": {
+            "title": "Caption",
+            "type": "string"
+          },
+          "mismatch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mismatch"
+          }
+        },
+        "required": [
+          "caption",
+          "mismatch"
+        ],
+        "title": "QcReadSetNoteView",
+        "type": "object"
+      },
+      "QcReadStatisticsView": {
+        "description": "The Read Statistics card. ``length_change_pct`` (with its text) is\nthe signed change of the mean length against fastp's raw mean, null\nwhen there is none or it is at most 1 bp.",
+        "properties": {
+          "gc": {
+            "$ref": "#/components/schemas/QcBandedView"
+          },
+          "length_change_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length Change Pct"
+          },
+          "length_change_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length Change Text"
+          },
+          "mean_length": {
+            "title": "Mean Length",
+            "type": "number"
+          },
+          "mean_length_detail": {
+            "title": "Mean Length Detail",
+            "type": "string"
+          },
+          "mean_length_text": {
+            "title": "Mean Length Text",
+            "type": "string"
+          },
+          "n50": {
+            "$ref": "#/components/schemas/QcBandedView"
+          },
+          "read_set": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QcReadSetNoteView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "enum": [
+              "fastp",
+              "seqkit"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "mean_length",
+          "mean_length_text",
+          "mean_length_detail",
+          "length_change_pct",
+          "length_change_text",
+          "n50",
+          "gc",
+          "read_set"
+        ],
+        "title": "QcReadStatisticsView",
+        "type": "object"
+      },
+      "QcResponse": {
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          },
+          "view": {
+            "$ref": "#/components/schemas/QcViewModel"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "view"
+        ],
+        "title": "QcResponse",
+        "type": "object"
+      },
+      "QcStageSlotView": {
+        "description": "One slot of the stage strip; ``count`` null when not measured.",
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "count_text": {
+            "title": "Count Text",
+            "type": "string"
+          },
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "subtitle": {
+            "title": "Subtitle",
+            "type": "string"
+          }
+        },
+        "required": [
+          "heading",
+          "count",
+          "count_text",
+          "note",
+          "subtitle"
+        ],
+        "title": "QcStageSlotView",
+        "type": "object"
+      },
+      "QcStageStripView": {
+        "description": "Raw, quality-filtered and classified reads. ``data_changed_at`` is\nwhen this server last saw the results change (epoch seconds), not the\nage of the data; null without a time.",
+        "properties": {
+          "classification_rate": {
+            "$ref": "#/components/schemas/QcBandedView"
+          },
+          "classified": {
+            "$ref": "#/components/schemas/QcStageSlotView"
+          },
+          "data_changed_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Changed At"
+          },
+          "filter_delta_text": {
+            "title": "Filter Delta Text",
+            "type": "string"
+          },
+          "filtered": {
+            "$ref": "#/components/schemas/QcStageSlotView"
+          },
+          "raw": {
+            "$ref": "#/components/schemas/QcStageSlotView"
+          }
+        },
+        "required": [
+          "raw",
+          "filtered",
+          "classified",
+          "filter_delta_text",
+          "classification_rate",
+          "data_changed_at"
+        ],
+        "title": "QcStageStripView",
+        "type": "object"
+      },
+      "QcStatLineView": {
+        "description": "One technical line: ``key`` the Dash output id, ``text`` the whole\nline, ``value`` the count it states (null when it states none).",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "text",
+          "value"
+        ],
+        "title": "QcStatLineView",
+        "type": "object"
+      },
+      "QcTableResponse": {
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          },
+          "table": {
+            "$ref": "#/components/schemas/QcTableView"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "table"
+        ],
+        "title": "QcTableResponse",
+        "type": "object"
+      },
+      "QcTableRowView": {
+        "description": "One sample's row. ``position`` is its place in the sample list\n(Dash's order); ``status_rank`` orders a sort by status, Issue first.\nA count that was not measured is null.",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "mean_q": {
+            "$ref": "#/components/schemas/QcBandedView"
+          },
+          "negative_control": {
+            "title": "Negative Control",
+            "type": "boolean"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "rate_cumul": {
+            "$ref": "#/components/schemas/QcBandedView"
+          },
+          "rate_latest": {
+            "$ref": "#/components/schemas/QcBandedView"
+          },
+          "reads_cumul": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reads Cumul"
+          },
+          "reads_latest": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reads Latest"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "complete",
+              "review",
+              "issue",
+              "no_data"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          },
+          "status_rank": {
+            "title": "Status Rank",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sample",
+          "display_name",
+          "position",
+          "reads_cumul",
+          "rate_cumul",
+          "reads_latest",
+          "rate_latest",
+          "mean_q",
+          "status",
+          "status_label",
+          "status_rank",
+          "negative_control"
+        ],
+        "title": "QcTableRowView",
+        "type": "object"
+      },
+      "QcTableView": {
+        "description": "The Sample Breakdown table; ``message`` says why there are no rows.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/QcTableRowView"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "no_results",
+              "empty",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "message",
+          "rows"
+        ],
+        "title": "QcTableView",
+        "type": "object"
+      },
+      "QcViewModel": {
+        "description": "The QC page of one sample or of all samples together.\n\n``state`` is \"ok\" or the reason nothing is stated; outside \"ok\",\n``title`` and ``message`` say why. ``stage`` is null without a results\nfolder or after a failed load; a card is null in its empty state.",
+        "properties": {
+          "after_filtering_heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Filtering Heading"
+          },
+          "amplicon_mode": {
+            "title": "Amplicon Mode",
+            "type": "boolean"
+          },
+          "base_quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QcBaseQualityView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "guidance": {
+            "$ref": "#/components/schemas/QcGuidanceView"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "read_statistics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QcReadStatisticsView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QcStageStripView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "no_results",
+              "no_output",
+              "not_measured",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "technical": {
+            "items": {
+              "$ref": "#/components/schemas/QcStatLineView"
+            },
+            "title": "Technical",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sample",
+          "state",
+          "title",
+          "message",
+          "amplicon_mode",
+          "stage",
+          "guidance",
+          "base_quality",
+          "read_statistics",
+          "after_filtering_heading",
+          "technical"
+        ],
+        "title": "QcViewModel",
+        "type": "object"
+      },
       "QualityCardView": {
         "description": "The Sample Quality card: the results folder's mean read quality.\n``mean_q`` is a number (null: not measured) and ``mean_q_text`` its\ntext (\"Q17.3\", empty without a value); ``label`` the word shown.",
         "properties": {
@@ -3720,6 +4549,78 @@
         "summary": "Organism Report"
       }
     },
+    "/api/v1/qc": {
+      "get": {
+        "description": "The Quality Control page for all samples together.\n\nA missing results folder, a sample without output and a failed load\nare states of ``view``, not HTTP errors.",
+        "operationId": "qc_api_v1_qc_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QcResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Qc"
+      }
+    },
+    "/api/v1/qc/charts": {
+      "get": {
+        "description": "The four processing charts' series, covering all samples. Built\nonce per (results folder, loader epoch).",
+        "operationId": "qc_charts_api_v1_qc_charts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QcChartsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Qc Charts"
+      }
+    },
+    "/api/v1/qc/export": {
+      "get": {
+        "description": "The numbers of ``GET /qc`` as CSV, one row per measured technical\nline and card value, with the text the page shows beside each.",
+        "operationId": "qc_export_api_v1_qc_export_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "The page's numbers as CSV"
+          }
+        },
+        "summary": "Qc Export"
+      }
+    },
+    "/api/v1/qc/samples": {
+      "get": {
+        "description": "The Sample Breakdown table: one row per sample, whatever sample\nis selected. Built once per (results folder, loader epoch).",
+        "operationId": "qc_samples_api_v1_qc_samples_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QcTableResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Qc Samples"
+      }
+    },
     "/api/v1/reports": {
       "get": {
         "description": "The Reports page of the current results folder.\n\nNo results folder is a state of the view (no report produced); a\nfailure to build it is ``error``, not an HTTP error.",
@@ -4056,6 +4957,88 @@
           }
         },
         "summary": "Sample Organisms Export"
+      }
+    },
+    "/api/v1/samples/{sample}/qc": {
+      "get": {
+        "description": "The Quality Control page for one sample of the current results.",
+        "operationId": "sample_qc_api_v1_samples__sample__qc_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QcResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such sample in the current results"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sample Qc"
+      }
+    },
+    "/api/v1/samples/{sample}/qc/export": {
+      "get": {
+        "description": "The numbers of ``GET /samples/{sample}/qc`` as CSV.",
+        "operationId": "sample_qc_export_api_v1_samples__sample__qc_export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "The page's numbers as CSV"
+          },
+          "404": {
+            "description": "No such sample in the current results"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sample Qc Export"
       }
     },
     "/api/v1/verdict": {

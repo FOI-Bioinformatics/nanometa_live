@@ -600,12 +600,22 @@ def _card_rows(view: QcView) -> Iterator[Tuple[str, Any, str]]:
             yield metric, band.value, band.text
 
 
+#: The metric of the row that states a view's state when it is not ok.
+CSV_STATE_METRIC = "State"
+
+
 def qc_csv(view: QcView) -> str:
     """The page's numbers as CSV: one row per measured technical line and
-    card value, with the text the page shows beside the number (C10)."""
+    card value, with the text the page shows beside the number (C10).
+
+    A view that is not ``ok`` first states its state, with its title and
+    message as the text, so the file says why it holds no numbers."""
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(("sample", "metric", "value", "text"))
+    if view.state != "ok":
+        text = f"{view.title}: {view.message}" if view.title else view.message
+        writer.writerow((view.sample, CSV_STATE_METRIC, view.state, text))
     for line in view.technical:
         if line.value is None:
             continue

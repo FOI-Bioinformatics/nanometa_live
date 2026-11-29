@@ -722,8 +722,13 @@ def test_csv_states_the_page_numbers(trees):
             assert by_metric["Mean read length (bp)"]["text"] == (
                 view.read_statistics.mean_length_text)
         assert set(by_metric) == expected
+    # A view that states no numbers says why (Task 6 ruling 2).
     view = _gather(trees["nanoplot_only"], "All Samples")
-    assert qc_csv(view).splitlines() == ["sample,metric,value,text"]
+    assert view.state == "not_measured"
+    assert qc_csv(view).splitlines() == [
+        "sample,metric,value,text",
+        "All Samples,State,not_measured,No Quality Data: No quality output "
+        "could be read for this sample yet."]
 
 
 def test_the_view_is_plain_data(trees):

@@ -1,0 +1,73 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "view": {
+    "after_filtering_heading": null,
+    "amplicon_mode": false,
+    "base_quality": null,
+    "guidance": {
+      "body": null,
+      "items": [],
+      "lead": null,
+      "tone": "none"
+    },
+    "message": "the view could not be serialised",
+    "read_statistics": null,
+    "sample": "All Samples",
+    "stage": null,
+    "state": "error",
+    "technical": [
+      {
+        "key": "qc-reads-pre-filtering",
+        "text": "Raw reads (before filtering): error (the view could not be serialised)",
+        "value": null
+      },
+      {
+        "key": "qc-reads-passed",
+        "text": "Reads that passed filtering: --",
+        "value": null
+      },
+      {
+        "key": "qc-reads-removed",
+        "text": "Total reads removed: --",
+        "value": null
+      },
+      {
+        "key": "qc-low-quality",
+        "text": "Too low quality: --",
+        "value": null
+      },
+      {
+        "key": "qc-too-short",
+        "text": "Too short: --",
+        "value": null
+      },
+      {
+        "key": "qc-low-complexity",
+        "text": "Too low complexity: --",
+        "value": null
+      },
+      {
+        "key": "qc-classified-reads",
+        "text": "Classified reads: --",
+        "value": null
+      },
+      {
+        "key": "qc-unclassified-reads",
+        "text": "Unclassified reads: --",
+        "value": null
+      },
+      {
+        "key": "qc-processed-files",
+        "text": "Files processed: --",
+        "value": null
+      },
+      {
+        "key": "qc-waiting-files",
+        "text": "Files awaiting processing: --",
+        "value": null
+      }
+    ],
+    "title": "Quality data could not be read"
+  }
+}

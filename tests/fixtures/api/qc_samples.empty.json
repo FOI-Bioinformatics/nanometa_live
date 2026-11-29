@@ -1,0 +1,9 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "table": {
+    "message": "No samples have been found in the results folder yet.",
+    "rows": [],
+    "state": "empty"
+  }
+}

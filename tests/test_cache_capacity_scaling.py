@@ -25,6 +25,11 @@ def _restore_caps():
     lu_cap = loader_utils.CACHE_MAX_ENTRIES
     cl_cap = classification_loaders._REPORT_FRAME_CACHE_MAX
     cleanup_stamp = loader_utils._last_cache_cleanup
+    # Start from the floors: the caps only grow within a process, and an
+    # earlier test in the same worker that detected 96 samples leaves them
+    # raised (plan 3c, Task 6: an order-dependent failure under xdist).
+    loader_utils.CACHE_MAX_ENTRIES = 100
+    classification_loaders._REPORT_FRAME_CACHE_MAX = 512
     yield
     loader_utils.CACHE_MAX_ENTRIES = lu_cap
     classification_loaders._REPORT_FRAME_CACHE_MAX = cl_cap

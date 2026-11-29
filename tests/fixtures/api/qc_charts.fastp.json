@@ -1,0 +1,41 @@
+{
+  "charts": {
+    "bars": [
+      {
+        "bases": 1040000,
+        "display_name": "barcode01",
+        "reads": 800,
+        "sample": "barcode01"
+      },
+      {
+        "bases": 1300000,
+        "display_name": "barcode02",
+        "reads": 1000,
+        "sample": "barcode02"
+      }
+    ],
+    "bases_note": null,
+    "caption": "Source: fastp, the reads and base pairs that passed fastp's filter. The charts cover all samples, whatever sample is selected. In the two charts over time each point is one sample, placed at the time of its fastp report; they do not show a sample's progress batch by batch.",
+    "message": "",
+    "points": [
+      {
+        "at": 1789990060.0,
+        "at_text": "2026-09-21 11:27:40",
+        "cumul_bases": 1040000,
+        "cumul_reads": 800,
+        "sample": "barcode01"
+      },
+      {
+        "at": 1789990120.0,
+        "at_text": "2026-09-21 11:28:40",
+        "cumul_bases": 2340000,
+        "cumul_reads": 1800,
+        "sample": "barcode02"
+      }
+    ],
+    "source": "fastp",
+    "state": "ok"
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo"
+}

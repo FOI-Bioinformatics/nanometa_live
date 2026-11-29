@@ -66,6 +66,34 @@
     "not_watched",
     "watched_not_detected"
   ],
+  "qc": [
+    "all_samples",
+    "amplicon",
+    "chopper",
+    "error",
+    "fastp",
+    "no_output",
+    "no_results",
+    "not_measured",
+    "read_set_mismatch",
+    "response_failed",
+    "seqkit_only"
+  ],
+  "qc_charts": [
+    "empty",
+    "error",
+    "fastp",
+    "kraken2_only",
+    "no_results",
+    "seqkit"
+  ],
+  "qc_samples": [
+    "empty",
+    "error",
+    "every_status",
+    "ninety_six",
+    "no_results"
+  ],
   "readiness": [
     "check_error",
     "critical_failure",

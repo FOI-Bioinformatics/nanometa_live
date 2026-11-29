@@ -1,0 +1,41 @@
+{
+  "charts": {
+    "bars": [
+      {
+        "bases": null,
+        "display_name": "barcode01",
+        "reads": 200,
+        "sample": "barcode01"
+      },
+      {
+        "bases": null,
+        "display_name": "barcode02",
+        "reads": 1000,
+        "sample": "barcode02"
+      }
+    ],
+    "bases_note": "Base pairs were not measured: only Kraken2 reports were found, and a Kraken2 report counts reads, not bases.",
+    "caption": "Source: Kraken2, the reads Kraken2 counted (classified plus unclassified). The charts cover all samples, whatever sample is selected. In the two charts over time each point is one sample, placed at the time of its newest Kraken2 output; they do not show a sample's progress batch by batch.",
+    "message": "",
+    "points": [
+      {
+        "at": 1789990060.0,
+        "at_text": "2026-09-21 11:27:40",
+        "cumul_bases": null,
+        "cumul_reads": 200,
+        "sample": "barcode01"
+      },
+      {
+        "at": 1789990120.0,
+        "at_text": "2026-09-21 11:28:40",
+        "cumul_bases": null,
+        "cumul_reads": 1200,
+        "sample": "barcode02"
+      }
+    ],
+    "source": "kraken2",
+    "state": "ok"
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo"
+}

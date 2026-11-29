@@ -1,0 +1,205 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "view": {
+    "after_filtering_heading": "(fastp)",
+    "amplicon_mode": false,
+    "base_quality": {
+      "accent": "good",
+      "curve": [
+        20.0,
+        21.0,
+        22.0,
+        23.0,
+        24.0,
+        25.0,
+        26.0,
+        20.0,
+        21.0,
+        22.0,
+        23.0,
+        24.0,
+        25.0,
+        26.0,
+        20.0,
+        21.0,
+        22.0,
+        23.0,
+        24.0,
+        25.0,
+        26.0,
+        20.0,
+        21.0,
+        22.0,
+        23.0,
+        24.0,
+        25.0,
+        26.0,
+        20.0,
+        21.0,
+        22.0,
+        23.0,
+        24.0,
+        25.0,
+        26.0,
+        20.0,
+        21.0,
+        22.0,
+        23.0,
+        24.0,
+        25.0,
+        26.0,
+        20.0,
+        21.0,
+        22.0,
+        23.0,
+        24.0,
+        25.0,
+        26.0,
+        20.0,
+        21.0,
+        22.0,
+        23.0,
+        24.0,
+        25.0,
+        26.0,
+        20.0,
+        21.0,
+        22.0,
+        23.0
+      ],
+      "curve_note": null,
+      "q20": {
+        "label": "Good",
+        "level": "good",
+        "text": "85.0%",
+        "value": 85.0
+      },
+      "q30": {
+        "label": "Good",
+        "level": "good",
+        "text": "65.0%",
+        "value": 65.0
+      },
+      "read_set": null,
+      "source": "fastp",
+      "total_bases": 1040000,
+      "total_bases_detail": "1,040,000 bp",
+      "total_bases_text": "1.0 Mb"
+    },
+    "guidance": {
+      "body": "Proceed to the Organisms or Validation tabs to review findings.",
+      "items": [],
+      "lead": "Data quality looks good. ",
+      "tone": "good"
+    },
+    "message": "",
+    "read_statistics": {
+      "gc": {
+        "label": "Normal",
+        "level": "good",
+        "text": "47.0%",
+        "value": 47.0
+      },
+      "length_change_pct": -7.142857142857142,
+      "length_change_text": "7.1% vs raw",
+      "mean_length": 1300.0,
+      "mean_length_detail": "1,300 bp",
+      "mean_length_text": "1,300 bp",
+      "n50": {
+        "label": "Not measured for this selection",
+        "level": "not_measured",
+        "text": "--",
+        "value": null
+      },
+      "read_set": null,
+      "source": "fastp"
+    },
+    "sample": "barcode01",
+    "stage": {
+      "classification_rate": {
+        "label": "Good",
+        "level": "good",
+        "text": "85.7%",
+        "value": 85.71428571428571
+      },
+      "classified": {
+        "count": 600,
+        "count_text": "600",
+        "heading": "CLASSIFIED",
+        "note": null,
+        "subtitle": "(Kraken2)"
+      },
+      "data_changed_at": 1789999940.0,
+      "filter_delta_text": "20.0% removed",
+      "filtered": {
+        "count": 700,
+        "count_text": "700",
+        "heading": "QUALITY-FILTERED",
+        "note": null,
+        "subtitle": "(entered classification)"
+      },
+      "raw": {
+        "count": 1000,
+        "count_text": "1,000",
+        "heading": "RAW READS",
+        "note": null,
+        "subtitle": "(FASTP)"
+      }
+    },
+    "state": "ok",
+    "technical": [
+      {
+        "key": "qc-reads-pre-filtering",
+        "text": "Raw reads (before filtering): 1,000",
+        "value": 1000
+      },
+      {
+        "key": "qc-reads-passed",
+        "text": "Reads that passed filtering: 800 (80.0%)",
+        "value": 800
+      },
+      {
+        "key": "qc-reads-removed",
+        "text": "Total reads removed: 200 (20.0%)",
+        "value": 200
+      },
+      {
+        "key": "qc-low-quality",
+        "text": "Too low quality: 120 (60.0%)",
+        "value": 120
+      },
+      {
+        "key": "qc-too-short",
+        "text": "Too short: 60 (30.0%)",
+        "value": 60
+      },
+      {
+        "key": "qc-low-complexity",
+        "text": "Too low complexity: 20 (10.0%)",
+        "value": 20
+      },
+      {
+        "key": "qc-classified-reads",
+        "text": "Classified reads: 600 (85.7%)",
+        "value": 600
+      },
+      {
+        "key": "qc-unclassified-reads",
+        "text": "Unclassified reads: 100 (14.3%)",
+        "value": 100
+      },
+      {
+        "key": "qc-processed-files",
+        "text": "Files processed: --",
+        "value": null
+      },
+      {
+        "key": "qc-waiting-files",
+        "text": "Files awaiting processing: --",
+        "value": null
+      }
+    ],
+    "title": ""
+  }
+}

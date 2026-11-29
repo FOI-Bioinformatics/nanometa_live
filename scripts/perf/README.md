@@ -96,3 +96,14 @@ determinism check and a fidelity check that the real dashboard helper sweeps
 every sample the way `simulate_poll` assumes. It is skipped unless
 `NANOMETA_PERF=1` is set, and must be run with `-n 0`: the counters patch
 `os.stat` process-globally, which is not safe under `pytest-xdist`.
+
+## The QC request-time check
+
+`python -m scripts.perf.qc_request_time [--check] [--batches N]` measures
+the wall time of a warm `GET /samples/{sample}/qc` on the 96-barcode tree of
+the browser tests (median of 20 requests through a TestClient) and prints it
+with the 1-minute load average; `--check` exits 1 above the plan 3c budget
+of 5 ms. It is run serially among the gates, since under `pytest-xdist` the
+other workers inflate both wall time and CPU time; the suite asserts the
+request's work instead
+(`tests/test_api_qc.py::test_warm_sample_view_does_bounded_work_at_96`).

@@ -1,0 +1,41 @@
+{
+  "charts": {
+    "bars": [
+      {
+        "bases": 400000,
+        "display_name": "barcode01",
+        "reads": 400,
+        "sample": "barcode01"
+      },
+      {
+        "bases": 1200000,
+        "display_name": "barcode02",
+        "reads": 1500,
+        "sample": "barcode02"
+      }
+    ],
+    "bases_note": null,
+    "caption": "Source: SeqKit, the reads and base pairs in SeqKit's statistics. The charts cover all samples, whatever sample is selected. In the two charts over time each point is one sample, placed at the time of its SeqKit statistics; they do not show a sample's progress batch by batch.",
+    "message": "",
+    "points": [
+      {
+        "at": 1789990060.0,
+        "at_text": "2026-09-21 11:27:40",
+        "cumul_bases": 400000,
+        "cumul_reads": 400,
+        "sample": "barcode01"
+      },
+      {
+        "at": 1789990120.0,
+        "at_text": "2026-09-21 11:28:40",
+        "cumul_bases": 1600000,
+        "cumul_reads": 1900,
+        "sample": "barcode02"
+      }
+    ],
+    "source": "seqkit",
+    "state": "ok"
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo"
+}

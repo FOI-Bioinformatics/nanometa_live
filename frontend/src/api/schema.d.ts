@@ -232,6 +232,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/qc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Qc
+         * @description The Quality Control page for all samples together.
+         *
+         *     A missing results folder, a sample without output and a failed load
+         *     are states of ``view``, not HTTP errors.
+         */
+        get: operations["qc_api_v1_qc_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/qc/charts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Qc Charts
+         * @description The four processing charts' series, covering all samples. Built
+         *     once per (results folder, loader epoch).
+         */
+        get: operations["qc_charts_api_v1_qc_charts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/qc/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Qc Export
+         * @description The numbers of ``GET /qc`` as CSV, one row per measured technical
+         *     line and card value, with the text the page shows beside each.
+         */
+        get: operations["qc_export_api_v1_qc_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/qc/samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Qc Samples
+         * @description The Sample Breakdown table: one row per sample, whatever sample
+         *     is selected. Built once per (results folder, loader epoch).
+         */
+        get: operations["qc_samples_api_v1_qc_samples_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports": {
         parameters: {
             query?: never;
@@ -419,6 +505,46 @@ export interface paths {
          * @description The organism table of one sample as a file (see ``/organisms/export``).
          */
         get: operations["sample_organisms_export_api_v1_samples__sample__organisms_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/samples/{sample}/qc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sample Qc
+         * @description The Quality Control page for one sample of the current results.
+         */
+        get: operations["sample_qc_api_v1_samples__sample__qc_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/samples/{sample}/qc/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sample Qc Export
+         * @description The numbers of ``GET /samples/{sample}/qc`` as CSV.
+         */
+        get: operations["sample_qc_export_api_v1_samples__sample__qc_export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1181,6 +1307,319 @@ export interface components {
             produced: boolean;
             /** Url */
             url: string | null;
+        };
+        /**
+         * QcBandedView
+         * @description A measured value with its band: ``value`` null when not measured
+         *     (``text`` is then the not-measured mark), ``level`` and its word
+         *     ``label``.
+         */
+        QcBandedView: {
+            /** Label */
+            label: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "good" | "fair" | "poor" | "not_measured";
+            /** Text */
+            text: string;
+            /** Value */
+            value: number | null;
+        };
+        /**
+         * QcBarView
+         * @description One sample on the per-sample charts; ``bases`` null when not
+         *     measured.
+         */
+        QcBarView: {
+            /** Bases */
+            bases: number | null;
+            /** Display Name */
+            display_name: string;
+            /** Reads */
+            reads: number;
+            /** Sample */
+            sample: string;
+        };
+        /**
+         * QcBaseQualityView
+         * @description The Base Quality card. ``curve`` holds at most 150 mean qualities
+         *     per position, empty unless the source is fastp.
+         */
+        QcBaseQualityView: {
+            /**
+             * Accent
+             * @enum {string}
+             */
+            accent: "good" | "fair" | "poor" | "not_measured";
+            /** Curve */
+            curve: number[];
+            /** Curve Note */
+            curve_note: string | null;
+            q20: components["schemas"]["QcBandedView"];
+            q30: components["schemas"]["QcBandedView"];
+            read_set: components["schemas"]["QcReadSetNoteView"] | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "fastp" | "seqkit";
+            /** Total Bases */
+            total_bases: number;
+            /** Total Bases Detail */
+            total_bases_detail: string;
+            /** Total Bases Text */
+            total_bases_text: string;
+        };
+        /** QcChartsResponse */
+        QcChartsResponse: {
+            charts: components["schemas"]["QcChartsView"];
+            /** Epoch */
+            epoch: number;
+            /** Results Dir */
+            results_dir: string;
+        };
+        /**
+         * QcChartsView
+         * @description The four processing charts' series. ``caption`` names the source
+         *     and what a point is (empty when nothing is drawn); ``bases_note`` says
+         *     why the base pairs were not measured.
+         */
+        QcChartsView: {
+            /** Bars */
+            bars: components["schemas"]["QcBarView"][];
+            /** Bases Note */
+            bases_note: string | null;
+            /** Caption */
+            caption: string;
+            /** Message */
+            message: string;
+            /** Points */
+            points: components["schemas"]["QcPointView"][];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "fastp" | "seqkit" | "kraken2" | "none";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "no_results" | "empty" | "error";
+        };
+        /**
+         * QcGuidanceView
+         * @description The guidance banner; ``tone`` "none" means no banner.
+         */
+        QcGuidanceView: {
+            /** Body */
+            body: string | null;
+            /** Items */
+            items: string[];
+            /** Lead */
+            lead: string | null;
+            /**
+             * Tone
+             * @enum {string}
+             */
+            tone: "none" | "good" | "review" | "action";
+        };
+        /**
+         * QcPointView
+         * @description One sample on the charts over time, at its file time ``at`` (epoch
+         *     seconds; ``at_text`` in the server's local time), with the reads and
+         *     bases of it and every sample before it; bases null when not
+         *     measured.
+         */
+        QcPointView: {
+            /** At */
+            at: number;
+            /** At Text */
+            at_text: string;
+            /** Cumul Bases */
+            cumul_bases: number | null;
+            /** Cumul Reads */
+            cumul_reads: number;
+            /** Sample */
+            sample: string;
+        };
+        /**
+         * QcReadSetNoteView
+         * @description The reads a SeqKit-fed card describes; ``mismatch`` the sentence
+         *     stating that Kraken2 counted another set, null when the two agree or
+         *     one count is absent.
+         */
+        QcReadSetNoteView: {
+            /** Caption */
+            caption: string;
+            /** Mismatch */
+            mismatch: string | null;
+        };
+        /**
+         * QcReadStatisticsView
+         * @description The Read Statistics card. ``length_change_pct`` (with its text) is
+         *     the signed change of the mean length against fastp's raw mean, null
+         *     when there is none or it is at most 1 bp.
+         */
+        QcReadStatisticsView: {
+            gc: components["schemas"]["QcBandedView"];
+            /** Length Change Pct */
+            length_change_pct: number | null;
+            /** Length Change Text */
+            length_change_text: string | null;
+            /** Mean Length */
+            mean_length: number;
+            /** Mean Length Detail */
+            mean_length_detail: string;
+            /** Mean Length Text */
+            mean_length_text: string;
+            n50: components["schemas"]["QcBandedView"];
+            read_set: components["schemas"]["QcReadSetNoteView"] | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "fastp" | "seqkit";
+        };
+        /** QcResponse */
+        QcResponse: {
+            /** Epoch */
+            epoch: number;
+            /** Results Dir */
+            results_dir: string;
+            view: components["schemas"]["QcViewModel"];
+        };
+        /**
+         * QcStageSlotView
+         * @description One slot of the stage strip; ``count`` null when not measured.
+         */
+        QcStageSlotView: {
+            /** Count */
+            count: number | null;
+            /** Count Text */
+            count_text: string;
+            /** Heading */
+            heading: string;
+            /** Note */
+            note: string | null;
+            /** Subtitle */
+            subtitle: string;
+        };
+        /**
+         * QcStageStripView
+         * @description Raw, quality-filtered and classified reads. ``data_changed_at`` is
+         *     when this server last saw the results change (epoch seconds), not the
+         *     age of the data; null without a time.
+         */
+        QcStageStripView: {
+            classification_rate: components["schemas"]["QcBandedView"];
+            classified: components["schemas"]["QcStageSlotView"];
+            /** Data Changed At */
+            data_changed_at: number | null;
+            /** Filter Delta Text */
+            filter_delta_text: string;
+            filtered: components["schemas"]["QcStageSlotView"];
+            raw: components["schemas"]["QcStageSlotView"];
+        };
+        /**
+         * QcStatLineView
+         * @description One technical line: ``key`` the Dash output id, ``text`` the whole
+         *     line, ``value`` the count it states (null when it states none).
+         */
+        QcStatLineView: {
+            /** Key */
+            key: string;
+            /** Text */
+            text: string;
+            /** Value */
+            value: number | null;
+        };
+        /** QcTableResponse */
+        QcTableResponse: {
+            /** Epoch */
+            epoch: number;
+            /** Results Dir */
+            results_dir: string;
+            table: components["schemas"]["QcTableView"];
+        };
+        /**
+         * QcTableRowView
+         * @description One sample's row. ``position`` is its place in the sample list
+         *     (Dash's order); ``status_rank`` orders a sort by status, Issue first.
+         *     A count that was not measured is null.
+         */
+        QcTableRowView: {
+            /** Display Name */
+            display_name: string;
+            mean_q: components["schemas"]["QcBandedView"];
+            /** Negative Control */
+            negative_control: boolean;
+            /** Position */
+            position: number;
+            rate_cumul: components["schemas"]["QcBandedView"];
+            rate_latest: components["schemas"]["QcBandedView"];
+            /** Reads Cumul */
+            reads_cumul: number | null;
+            /** Reads Latest */
+            reads_latest: number | null;
+            /** Sample */
+            sample: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "complete" | "review" | "issue" | "no_data";
+            /** Status Label */
+            status_label: string;
+            /** Status Rank */
+            status_rank: number;
+        };
+        /**
+         * QcTableView
+         * @description The Sample Breakdown table; ``message`` says why there are no rows.
+         */
+        QcTableView: {
+            /** Message */
+            message: string;
+            /** Rows */
+            rows: components["schemas"]["QcTableRowView"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "no_results" | "empty" | "error";
+        };
+        /**
+         * QcViewModel
+         * @description The QC page of one sample or of all samples together.
+         *
+         *     ``state`` is "ok" or the reason nothing is stated; outside "ok",
+         *     ``title`` and ``message`` say why. ``stage`` is null without a results
+         *     folder or after a failed load; a card is null in its empty state.
+         */
+        QcViewModel: {
+            /** After Filtering Heading */
+            after_filtering_heading: string | null;
+            /** Amplicon Mode */
+            amplicon_mode: boolean;
+            base_quality: components["schemas"]["QcBaseQualityView"] | null;
+            guidance: components["schemas"]["QcGuidanceView"];
+            /** Message */
+            message: string;
+            read_statistics: components["schemas"]["QcReadStatisticsView"] | null;
+            /** Sample */
+            sample: string;
+            stage: components["schemas"]["QcStageStripView"] | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "no_results" | "no_output" | "not_measured" | "error";
+            /** Technical */
+            technical: components["schemas"]["QcStatLineView"][];
+            /** Title */
+            title: string;
         };
         /**
          * QualityCardView
@@ -1997,6 +2436,86 @@ export interface operations {
             };
         };
     };
+    qc_api_v1_qc_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QcResponse"];
+                };
+            };
+        };
+    };
+    qc_charts_api_v1_qc_charts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QcChartsResponse"];
+                };
+            };
+        };
+    };
+    qc_export_api_v1_qc_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page's numbers as CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                };
+            };
+        };
+    };
+    qc_samples_api_v1_qc_samples_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QcTableResponse"];
+                };
+            };
+        };
+    };
     reports_api_v1_reports_get: {
         parameters: {
             query?: never;
@@ -2260,6 +2779,82 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    sample_qc_api_v1_samples__sample__qc_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sample: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QcResponse"];
+                };
+            };
+            /** @description No such sample in the current results */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sample_qc_export_api_v1_samples__sample__qc_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sample: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page's numbers as CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                };
+            };
+            /** @description No such sample in the current results */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

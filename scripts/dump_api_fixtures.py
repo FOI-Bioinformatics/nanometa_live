@@ -50,7 +50,8 @@ READINESS_COMPUTED_AT = 1790000000.0
 SAMPLES_SERVER_TIME = 1790000000.0
 GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "organisms", "dashboard", "dashboard_samples", "notices",
-          "pathogen_report", "reports", "rules")
+          "pathogen_report", "reports", "qc", "qc_samples", "qc_charts",
+          "rules")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -1705,6 +1706,172 @@ def reports_fixtures(root: Path) -> Dict[str, dict]:
     return {f"reports.{name}": body for name, body in out.items()}
 
 
+# The Quality Control page -----------------------------------------------------
+
+#: The time every file of a QC tree is dated at; each sample's own files
+#: are a minute apart after it (``_qc_tree``), so a chart over time has a
+#: point per minute.
+QC_FILE_TIME = 1789990000.0
+
+
+def qc_body(view) -> Dict[str, Any]:
+    from nanometa_live.api.models import QcResponse
+    return QcResponse.from_view(EPOCH, RESULTS_DIR, view).model_dump(
+        mode="json")
+
+
+def qc_table_body(table) -> Dict[str, Any]:
+    from nanometa_live.api.models import QcTableResponse
+    return QcTableResponse.from_view(EPOCH, RESULTS_DIR, table).model_dump(
+        mode="json")
+
+
+def qc_charts_body(charts) -> Dict[str, Any]:
+    from nanometa_live.api.models import QcChartsResponse
+    return QcChartsResponse.from_view(EPOCH, RESULTS_DIR, charts).model_dump(
+        mode="json")
+
+
+def _qc_dated(results: str) -> str:
+    """Date the tree at ``QC_FILE_TIME`` and each sample's own files (named
+    after it) a minute apart after it, in name order."""
+    from tests.qc_trees import backdate
+    backdate(results, QC_FILE_TIME)
+    names: List[str] = []
+    for dirpath, _dirs, files in os.walk(results):
+        names += [f.split(".")[0] for f in files
+                  if f.startswith("barcode")]
+    order = {n: i for i, n in enumerate(sorted(set(names)))}
+    for dirpath, _dirs, files in os.walk(results):
+        for f in files:
+            stem = f.split(".")[0]
+            if stem in order:
+                at = QC_FILE_TIME + 60 * (order[stem] + 1)
+                os.utime(os.path.join(dirpath, f), (at, at))
+    return results
+
+
+def _qc_tree(root: Path, name: str, group: str = "qc") -> str:
+    from tests.qc_trees import build_tree
+    return _qc_dated(build_tree(root / f"{group}_{name}" / "results", name,
+                                QC_FILE_TIME))
+
+
+def _qc_view(main_dir: str, sample: Optional[str], *, config=None,
+             inbox_files: Optional[int] = None, has_output: bool = True,
+             **patches: Any):
+    """``gather_qc`` on the tree, the loaders of ``qc_inputs`` patched by
+    name where given."""
+    from nanometa_live.viewmodels import qc, qc_inputs
+    _clear_loader_state()
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(patch.object(qc.logger, "disabled", True))
+        for name, value in patches.items():
+            stack.enter_context(patch.object(qc_inputs, name, value))
+        return qc.gather_qc(config=config or CONFIG, main_dir=main_dir,
+                            sample=sample, has_output=has_output,
+                            data_changed_at=DATA_CHANGED_AT,
+                            inbox_files=inbox_files)
+
+
+def qc_fixtures(root: Path) -> Dict[str, dict]:
+    """The page of all samples on a chopper run with an inbox count, of one
+    sample per QC tool, in amplicon mode, with a read-set mismatch, and in
+    each state that states nothing."""
+    import pandas as pd
+
+    from nanometa_live.viewmodels.qc import error_qc_view
+    fastp = _qc_tree(root, "fastp")
+    chopper = _qc_tree(root, "chopper")
+    kraken = _qc_tree(root, "kraken_only")
+
+    def refuse(main_dir, sample):
+        raise OSError("the report of barcode02 could not be read")
+
+    views = {
+        "all_samples": _qc_view(chopper, None, inbox_files=12),
+        "fastp": _qc_view(fastp, "barcode01"),
+        "chopper": _qc_view(chopper, "barcode02"),
+        "seqkit_only": _qc_view(_qc_tree(root, "seqkit_only"), "barcode01"),
+        "amplicon": _qc_view(_qc_tree(root, "amplicon"), None,
+                             config=dict(CONFIG, chopper_minlength=200)),
+        "read_set_mismatch": _qc_view(chopper, "barcode01"),
+        "not_measured": _qc_view(kraken, "barcode01",
+                                 load_kraken_data=lambda d, s: pd.DataFrame()),
+        "no_output": _qc_view(kraken, "barcode03", has_output=False),
+        "error": _qc_view(kraken, "barcode02", load_kraken_data=refuse),
+        "no_results": _qc_view("", None),
+        "response_failed": error_qc_view(
+            None, "the view could not be serialised"),
+    }
+    return {f"qc.{name}": qc_body(view) for name, view in views.items()}
+
+
+def qc_samples_fixtures(root: Path) -> Dict[str, dict]:
+    """Every status with a declared negative control, 96 barcodes, and each
+    state without rows."""
+    from nanometa_live.viewmodels import qc_table
+    from tests.qc_trees import tree_96
+    every = _qc_tree(root, "every_status")
+    big = _qc_dated(tree_96(root / "qc96" / "results", at=QC_FILE_TIME))
+    empty = root / "qc_samples_empty" / "results"
+    empty.mkdir(parents=True)
+
+    def refuse(main_dir):
+        raise OSError("the QC statistics of barcode02 could not be read")
+
+    def table(main_dir: str, controls=(), **patches: Any):
+        _clear_loader_state()
+        config = dict(CONFIG, negative_control_samples=list(controls))
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(qc_table.logger, "disabled",
+                                             True))
+            for name, value in patches.items():
+                stack.enter_context(patch.object(qc_table, name, value))
+            return qc_table.gather_qc_table(config=config, main_dir=main_dir)
+
+    tables = {
+        "every_status": table(every, ("barcode04",)),
+        "ninety_six": table(big, ("barcode96",)),
+        "empty": table(str(empty)),
+        "no_results": table(""),
+        "error": table(every, sample_statistics_records=refuse),
+    }
+    return {f"qc_samples.{name}": qc_table_body(t)
+            for name, t in tables.items()}
+
+
+def qc_charts_fixtures(root: Path) -> Dict[str, dict]:
+    """The charts of each source, and each state without series."""
+    from nanometa_live.viewmodels import qc_charts
+    empty = root / "qc_charts_empty" / "results"
+    empty.mkdir(parents=True)
+
+    def refuse(main_dir):
+        raise OSError("the fastp report of barcode02 could not be read")
+
+    def charts(main_dir: str, **patches: Any):
+        _clear_loader_state()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(qc_charts.logger, "disabled",
+                                             True))
+            for name, value in patches.items():
+                stack.enter_context(patch.object(qc_charts, name, value))
+            return qc_charts.gather_qc_charts(config=CONFIG,
+                                              main_dir=main_dir)
+
+    fastp = _qc_tree(root, "fastp", "qc_charts")
+    out = {
+        "fastp": charts(fastp),
+        "seqkit": charts(_qc_tree(root, "seqkit_only", "qc_charts")),
+        "kraken2_only": charts(_qc_tree(root, "kraken_only", "qc_charts")),
+        "empty": charts(str(empty)),
+        "no_results": charts(""),
+        "error": charts(fastp, load_fastp_per_sample=refuse),
+    }
+    return {f"qc_charts.{name}": qc_charts_body(c) for name, c in out.items()}
+
+
 # --------------------------------------------------------------------------- #
 # Build
 # --------------------------------------------------------------------------- #
@@ -1732,10 +1899,26 @@ def _isolated_environment() -> Iterator[Path]:
         time.tzset()
 
 
+@contextlib.contextmanager
+def _loader_caps_kept() -> Iterator[None]:
+    """Restore the loaders' cache caps on exit. Sample detection on the
+    96-sample QC tree raises them, and they only grow
+    (``set_cache_capacity``), so a build inside a test process would leave
+    them raised for the tests after it."""
+    from nanometa_live.core.utils import classification_loaders, loader_utils
+    caps = (loader_utils.CACHE_MAX_ENTRIES,
+            classification_loaders._REPORT_FRAME_CACHE_MAX)
+    try:
+        yield
+    finally:
+        (loader_utils.CACHE_MAX_ENTRIES,
+         classification_loaders._REPORT_FRAME_CACHE_MAX) = caps
+
+
 def build_fixtures() -> Dict[str, dict]:
     """Fixture name (``<group>.<name>``) to response body."""
     _ensure_path()
-    with _isolated_environment() as root:
+    with _isolated_environment() as root, _loader_caps_kept():
         fixtures: Dict[str, dict] = {}
         fixtures.update(verdict_fixtures(root))
         fixtures.update(alert_fixtures(root))
@@ -1748,6 +1931,9 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(notice_fixtures(root))
         fixtures.update(pathogen_report_fixtures(root))
         fixtures.update(reports_fixtures(root))
+        fixtures.update(qc_fixtures(root))
+        fixtures.update(qc_samples_fixtures(root))
+        fixtures.update(qc_charts_fixtures(root))
         fixtures.update(rule_fixtures())
     return fixtures
 

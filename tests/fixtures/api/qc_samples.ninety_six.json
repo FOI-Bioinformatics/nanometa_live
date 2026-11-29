@@ -1,0 +1,2794 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "table": {
+    "message": "",
+    "rows": [
+      {
+        "display_name": "barcode01",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 0,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "reads_cumul": 4037,
+        "reads_latest": 4037,
+        "sample": "barcode01",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode02",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 1,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "reads_cumul": 4074,
+        "reads_latest": 4074,
+        "sample": "barcode02",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode03",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 2,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "reads_cumul": 4111,
+        "reads_latest": 4111,
+        "sample": "barcode03",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode04",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 3,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "reads_cumul": 4148,
+        "reads_latest": 4148,
+        "sample": "barcode04",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode05",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 4,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "reads_cumul": 4185,
+        "reads_latest": 4185,
+        "sample": "barcode05",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode06",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 5,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "65.0%",
+          "value": 65.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "65.0%",
+          "value": 65.0
+        },
+        "reads_cumul": 4222,
+        "reads_latest": 4222,
+        "sample": "barcode06",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode07",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 6,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "70.0%",
+          "value": 70.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "70.0%",
+          "value": 70.0
+        },
+        "reads_cumul": 4259,
+        "reads_latest": 4259,
+        "sample": "barcode07",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode08",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 7,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "75.0%",
+          "value": 75.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "75.0%",
+          "value": 75.0
+        },
+        "reads_cumul": 4296,
+        "reads_latest": 4296,
+        "sample": "barcode08",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode09",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 8,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "80.0%",
+          "value": 80.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "80.0%",
+          "value": 80.0
+        },
+        "reads_cumul": 4333,
+        "reads_latest": 4333,
+        "sample": "barcode09",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode10",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 9,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "85.0%",
+          "value": 85.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "85.0%",
+          "value": 85.0
+        },
+        "reads_cumul": 4370,
+        "reads_latest": 4370,
+        "sample": "barcode10",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode11",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 10,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "reads_cumul": 4407,
+        "reads_latest": 4407,
+        "sample": "barcode11",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode12",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 11,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "95.0%",
+          "value": 95.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "95.0%",
+          "value": 95.0
+        },
+        "reads_cumul": 4444,
+        "reads_latest": 4444,
+        "sample": "barcode12",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode13",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 12,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "35.0%",
+          "value": 35.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "35.0%",
+          "value": 35.0
+        },
+        "reads_cumul": 4481,
+        "reads_latest": 4481,
+        "sample": "barcode13",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode14",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 13,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "reads_cumul": 4518,
+        "reads_latest": 4518,
+        "sample": "barcode14",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode15",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 14,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "reads_cumul": 4555,
+        "reads_latest": 4555,
+        "sample": "barcode15",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode16",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 15,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "reads_cumul": 4592,
+        "reads_latest": 4592,
+        "sample": "barcode16",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode17",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 16,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "reads_cumul": 4629,
+        "reads_latest": 4629,
+        "sample": "barcode17",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode18",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 17,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "reads_cumul": 4666,
+        "reads_latest": 4666,
+        "sample": "barcode18",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode19",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 18,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "65.0%",
+          "value": 65.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "65.0%",
+          "value": 65.0
+        },
+        "reads_cumul": 4703,
+        "reads_latest": 4703,
+        "sample": "barcode19",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode20",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 19,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "70.0%",
+          "value": 70.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "70.0%",
+          "value": 70.0
+        },
+        "reads_cumul": 4740,
+        "reads_latest": 4740,
+        "sample": "barcode20",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode21",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 20,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "75.0%",
+          "value": 75.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "75.0%",
+          "value": 75.0
+        },
+        "reads_cumul": 4777,
+        "reads_latest": 4777,
+        "sample": "barcode21",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode22",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 21,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "80.0%",
+          "value": 80.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "80.0%",
+          "value": 80.0
+        },
+        "reads_cumul": 4814,
+        "reads_latest": 4814,
+        "sample": "barcode22",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode23",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 22,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "85.0%",
+          "value": 85.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "85.0%",
+          "value": 85.0
+        },
+        "reads_cumul": 4851,
+        "reads_latest": 4851,
+        "sample": "barcode23",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode24",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 23,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "reads_cumul": 4888,
+        "reads_latest": 4888,
+        "sample": "barcode24",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode25",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 24,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "95.0%",
+          "value": 95.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "95.0%",
+          "value": 95.0
+        },
+        "reads_cumul": 4925,
+        "reads_latest": 4925,
+        "sample": "barcode25",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode26",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 25,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "35.0%",
+          "value": 35.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "35.0%",
+          "value": 35.0
+        },
+        "reads_cumul": 4962,
+        "reads_latest": 4962,
+        "sample": "barcode26",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode27",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 26,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "reads_cumul": 4999,
+        "reads_latest": 4999,
+        "sample": "barcode27",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode28",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 27,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "reads_cumul": 5036,
+        "reads_latest": 5036,
+        "sample": "barcode28",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode29",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 28,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "reads_cumul": 5073,
+        "reads_latest": 5073,
+        "sample": "barcode29",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode30",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 29,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "reads_cumul": 5110,
+        "reads_latest": 5110,
+        "sample": "barcode30",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode31",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 30,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "reads_cumul": 5147,
+        "reads_latest": 5147,
+        "sample": "barcode31",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode32",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 31,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "65.0%",
+          "value": 65.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "65.0%",
+          "value": 65.0
+        },
+        "reads_cumul": 5184,
+        "reads_latest": 5184,
+        "sample": "barcode32",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode33",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 32,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "70.0%",
+          "value": 70.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "70.0%",
+          "value": 70.0
+        },
+        "reads_cumul": 5221,
+        "reads_latest": 5221,
+        "sample": "barcode33",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode34",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 33,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "75.0%",
+          "value": 75.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "75.0%",
+          "value": 75.0
+        },
+        "reads_cumul": 5258,
+        "reads_latest": 5258,
+        "sample": "barcode34",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode35",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 34,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "80.0%",
+          "value": 80.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "80.0%",
+          "value": 80.0
+        },
+        "reads_cumul": 5295,
+        "reads_latest": 5295,
+        "sample": "barcode35",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode36",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 35,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "85.0%",
+          "value": 85.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "85.0%",
+          "value": 85.0
+        },
+        "reads_cumul": 5332,
+        "reads_latest": 5332,
+        "sample": "barcode36",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode37",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 36,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "reads_cumul": 5369,
+        "reads_latest": 5369,
+        "sample": "barcode37",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode38",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 37,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "95.0%",
+          "value": 95.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "95.0%",
+          "value": 95.0
+        },
+        "reads_cumul": 5406,
+        "reads_latest": 5406,
+        "sample": "barcode38",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode39",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 38,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "35.0%",
+          "value": 35.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "35.0%",
+          "value": 35.0
+        },
+        "reads_cumul": 5443,
+        "reads_latest": 5443,
+        "sample": "barcode39",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode40",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 39,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "reads_cumul": 5480,
+        "reads_latest": 5480,
+        "sample": "barcode40",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode41",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 40,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "reads_cumul": 5517,
+        "reads_latest": 5517,
+        "sample": "barcode41",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode42",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 41,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "reads_cumul": 5554,
+        "reads_latest": 5554,
+        "sample": "barcode42",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode43",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 42,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "reads_cumul": 5591,
+        "reads_latest": 5591,
+        "sample": "barcode43",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode44",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 43,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "reads_cumul": 5628,
+        "reads_latest": 5628,
+        "sample": "barcode44",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode45",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 44,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "65.0%",
+          "value": 65.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "65.0%",
+          "value": 65.0
+        },
+        "reads_cumul": 5665,
+        "reads_latest": 5665,
+        "sample": "barcode45",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode46",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 45,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "70.0%",
+          "value": 70.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "70.0%",
+          "value": 70.0
+        },
+        "reads_cumul": 5702,
+        "reads_latest": 5702,
+        "sample": "barcode46",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode47",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 46,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "75.0%",
+          "value": 75.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "75.0%",
+          "value": 75.0
+        },
+        "reads_cumul": 5739,
+        "reads_latest": 5739,
+        "sample": "barcode47",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode48",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 47,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "80.0%",
+          "value": 80.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "80.0%",
+          "value": 80.0
+        },
+        "reads_cumul": 5776,
+        "reads_latest": 5776,
+        "sample": "barcode48",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode49",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 48,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "85.0%",
+          "value": 85.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "85.0%",
+          "value": 85.0
+        },
+        "reads_cumul": 5813,
+        "reads_latest": 5813,
+        "sample": "barcode49",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode50",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 49,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "reads_cumul": 5850,
+        "reads_latest": 5850,
+        "sample": "barcode50",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode51",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 50,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "95.0%",
+          "value": 95.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "95.0%",
+          "value": 95.0
+        },
+        "reads_cumul": 5887,
+        "reads_latest": 5887,
+        "sample": "barcode51",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode52",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 51,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "35.0%",
+          "value": 35.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "35.0%",
+          "value": 35.0
+        },
+        "reads_cumul": 5924,
+        "reads_latest": 5924,
+        "sample": "barcode52",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode53",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 52,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "reads_cumul": 5961,
+        "reads_latest": 5961,
+        "sample": "barcode53",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode54",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 53,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "reads_cumul": 5998,
+        "reads_latest": 5998,
+        "sample": "barcode54",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode55",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 54,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "reads_cumul": 6035,
+        "reads_latest": 6035,
+        "sample": "barcode55",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode56",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 55,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "reads_cumul": 6072,
+        "reads_latest": 6072,
+        "sample": "barcode56",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode57",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 56,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "reads_cumul": 6109,
+        "reads_latest": 6109,
+        "sample": "barcode57",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode58",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 57,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "65.0%",
+          "value": 65.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "65.0%",
+          "value": 65.0
+        },
+        "reads_cumul": 6146,
+        "reads_latest": 6146,
+        "sample": "barcode58",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode59",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 58,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "70.0%",
+          "value": 70.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "70.0%",
+          "value": 70.0
+        },
+        "reads_cumul": 6183,
+        "reads_latest": 6183,
+        "sample": "barcode59",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode60",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 59,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "75.0%",
+          "value": 75.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "75.0%",
+          "value": 75.0
+        },
+        "reads_cumul": 6220,
+        "reads_latest": 6220,
+        "sample": "barcode60",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode61",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 60,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "80.0%",
+          "value": 80.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "80.0%",
+          "value": 80.0
+        },
+        "reads_cumul": 6257,
+        "reads_latest": 6257,
+        "sample": "barcode61",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode62",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 61,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "85.0%",
+          "value": 85.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "85.0%",
+          "value": 85.0
+        },
+        "reads_cumul": 6294,
+        "reads_latest": 6294,
+        "sample": "barcode62",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode63",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 62,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "reads_cumul": 6331,
+        "reads_latest": 6331,
+        "sample": "barcode63",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode64",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 63,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "95.0%",
+          "value": 95.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "95.0%",
+          "value": 95.0
+        },
+        "reads_cumul": 6368,
+        "reads_latest": 6368,
+        "sample": "barcode64",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode65",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 64,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "35.0%",
+          "value": 35.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "35.0%",
+          "value": 35.0
+        },
+        "reads_cumul": 6405,
+        "reads_latest": 6405,
+        "sample": "barcode65",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode66",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 65,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "reads_cumul": 6442,
+        "reads_latest": 6442,
+        "sample": "barcode66",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode67",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 66,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "reads_cumul": 6479,
+        "reads_latest": 6479,
+        "sample": "barcode67",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode68",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 67,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "reads_cumul": 6516,
+        "reads_latest": 6516,
+        "sample": "barcode68",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode69",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 68,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "reads_cumul": 6553,
+        "reads_latest": 6553,
+        "sample": "barcode69",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode70",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 69,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "reads_cumul": 6590,
+        "reads_latest": 6590,
+        "sample": "barcode70",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode71",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 70,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "65.0%",
+          "value": 65.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "65.0%",
+          "value": 65.0
+        },
+        "reads_cumul": 6627,
+        "reads_latest": 6627,
+        "sample": "barcode71",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode72",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 71,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "70.0%",
+          "value": 70.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "70.0%",
+          "value": 70.0
+        },
+        "reads_cumul": 6664,
+        "reads_latest": 6664,
+        "sample": "barcode72",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode73",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 72,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "75.0%",
+          "value": 75.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "75.0%",
+          "value": 75.0
+        },
+        "reads_cumul": 6701,
+        "reads_latest": 6701,
+        "sample": "barcode73",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode74",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 73,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "80.0%",
+          "value": 80.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "80.0%",
+          "value": 80.0
+        },
+        "reads_cumul": 6738,
+        "reads_latest": 6738,
+        "sample": "barcode74",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode75",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 74,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "85.0%",
+          "value": 85.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "85.0%",
+          "value": 85.0
+        },
+        "reads_cumul": 6775,
+        "reads_latest": 6775,
+        "sample": "barcode75",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode76",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 75,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "reads_cumul": 6812,
+        "reads_latest": 6812,
+        "sample": "barcode76",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode77",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 76,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "95.0%",
+          "value": 95.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "95.0%",
+          "value": 95.0
+        },
+        "reads_cumul": 6849,
+        "reads_latest": 6849,
+        "sample": "barcode77",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode78",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 77,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "35.0%",
+          "value": 35.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "35.0%",
+          "value": 35.0
+        },
+        "reads_cumul": 6886,
+        "reads_latest": 6886,
+        "sample": "barcode78",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode79",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 78,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "reads_cumul": 6923,
+        "reads_latest": 6923,
+        "sample": "barcode79",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode80",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 79,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "reads_cumul": 6960,
+        "reads_latest": 6960,
+        "sample": "barcode80",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode81",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 80,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "reads_cumul": 6997,
+        "reads_latest": 6997,
+        "sample": "barcode81",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode82",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 81,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "reads_cumul": 7034,
+        "reads_latest": 7034,
+        "sample": "barcode82",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode83",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 82,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "reads_cumul": 7071,
+        "reads_latest": 7071,
+        "sample": "barcode83",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode84",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 83,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "65.0%",
+          "value": 65.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "65.0%",
+          "value": 65.0
+        },
+        "reads_cumul": 7108,
+        "reads_latest": 7108,
+        "sample": "barcode84",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode85",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 84,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "70.0%",
+          "value": 70.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "70.0%",
+          "value": 70.0
+        },
+        "reads_cumul": 7145,
+        "reads_latest": 7145,
+        "sample": "barcode85",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode86",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 85,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "75.0%",
+          "value": 75.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "75.0%",
+          "value": 75.0
+        },
+        "reads_cumul": 7182,
+        "reads_latest": 7182,
+        "sample": "barcode86",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode87",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 86,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "80.0%",
+          "value": 80.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "80.0%",
+          "value": 80.0
+        },
+        "reads_cumul": 7219,
+        "reads_latest": 7219,
+        "sample": "barcode87",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode88",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 87,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "85.0%",
+          "value": 85.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "85.0%",
+          "value": 85.0
+        },
+        "reads_cumul": 7256,
+        "reads_latest": 7256,
+        "sample": "barcode88",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode89",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 88,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "90.0%",
+          "value": 90.0
+        },
+        "reads_cumul": 7293,
+        "reads_latest": 7293,
+        "sample": "barcode89",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode90",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 89,
+        "rate_cumul": {
+          "label": "Good",
+          "level": "good",
+          "text": "95.0%",
+          "value": 95.0
+        },
+        "rate_latest": {
+          "label": "Good",
+          "level": "good",
+          "text": "95.0%",
+          "value": 95.0
+        },
+        "reads_cumul": 7330,
+        "reads_latest": 7330,
+        "sample": "barcode90",
+        "status": "complete",
+        "status_label": "Complete",
+        "status_rank": 2
+      },
+      {
+        "display_name": "barcode91",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 90,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "35.0%",
+          "value": 35.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "35.0%",
+          "value": 35.0
+        },
+        "reads_cumul": 7367,
+        "reads_latest": 7367,
+        "sample": "barcode91",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode92",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 91,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "40.0%",
+          "value": 40.0
+        },
+        "reads_cumul": 7404,
+        "reads_latest": 7404,
+        "sample": "barcode92",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode93",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 92,
+        "rate_cumul": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "rate_latest": {
+          "label": "Poor",
+          "level": "poor",
+          "text": "45.0%",
+          "value": 45.0
+        },
+        "reads_cumul": 7441,
+        "reads_latest": 7441,
+        "sample": "barcode93",
+        "status": "issue",
+        "status_label": "Issue",
+        "status_rank": 0
+      },
+      {
+        "display_name": "barcode94",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 93,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "50.0%",
+          "value": 50.0
+        },
+        "reads_cumul": 7478,
+        "reads_latest": 7478,
+        "sample": "barcode94",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode95",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": false,
+        "position": 94,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "55.0%",
+          "value": 55.0
+        },
+        "reads_cumul": 7515,
+        "reads_latest": 7515,
+        "sample": "barcode95",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      },
+      {
+        "display_name": "barcode96",
+        "mean_q": {
+          "label": "Good",
+          "level": "good",
+          "text": "15",
+          "value": 15.0
+        },
+        "negative_control": true,
+        "position": 95,
+        "rate_cumul": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "rate_latest": {
+          "label": "Fair",
+          "level": "fair",
+          "text": "60.0%",
+          "value": 60.0
+        },
+        "reads_cumul": 7552,
+        "reads_latest": 7552,
+        "sample": "barcode96",
+        "status": "review",
+        "status_label": "Review",
+        "status_rank": 1
+      }
+    ],
+    "state": "ok"
+  }
+}
