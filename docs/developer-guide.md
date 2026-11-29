@@ -346,13 +346,20 @@ Other rules the code relies on:
   (`StateFrame`, `QueryFrame`); "no data yet" and "measured, nothing found"
   never share wording.
 - No request leaves the origin: fonts and icons are bundled, and `/v2` is
-  served with `Content-Security-Policy: default-src 'self'; ...`.
+  served with `Content-Security-Policy: default-src 'self'; ...;
+  frame-src 'self'`. The last source is for the Reports page's embedded
+  MultiQC report, an `iframe` with `sandbox="allow-scripts"` only; every
+  pipeline report the API serves carries its own sandboxing policy
+  (`REPORT_FILE_HEADERS` in `core/utils/reports_loader.py`), so it runs in a
+  unique origin, cannot call the API with the operator's cookies and loads
+  nothing from outside.
 
 ### How a new field reaches the screen
 
 1. Add the field to the view model in `nanometa_live/viewmodels/` (a plain
    dataclass or function; no pydantic there) and to the response model in
-   `nanometa_live/api/models.py`. Additions only: v1 never removes or
+   `nanometa_live/api/models/<page>.py` (one module per page since plan 3b;
+   the package re-exports them). Additions only: v1 never removes or
    renames a field.
 2. `python scripts/dump_openapi.py` rewrites `docs/api/openapi-v1.json`
    (`tests/test_api_openapi_snapshot.py` fails until it is run).
@@ -405,8 +412,18 @@ has five parts, each with a fence.
    `tests/test_api_organisms.py::test_the_hub_tick_is_not_touched` fails when
    a tick calls the view model. An unexpected exception is the view's
    `error` state, logged once per message, never HTTP 500. Response models
-   go in `api/models.py` with a test that they carry exactly the
+   go in `api/models/<page>.py` with a test that they carry exactly the
    dataclasses' fields (`test_models_carry_exactly_the_dataclass_fields`).
+   A number from the URL (a taxid, an entry key) is used only after it is
+   found in the view it belongs to, as a sample name is
+   (`tests/test_api_dashboard.py::test_unknown_taxid_is_404_and_calls_no_loader`).
+   A computation that has a history or costs more than a few milliseconds
+   per request is memoised per (results folder, freshness epoch, inputs) in
+   one module-level memo with a lock per key, wired into
+   `clear_all_loader_caches` and `scripts/perf/instrument.reset_caches`
+   (`tests/test_cache_inventory.py` is the fence): plan 3b's general alerts
+   (`viewmodels/notices.py`), sample table (`viewmodels/dashboard.py`) and
+   taxpasta table (`core/utils/taxpasta_loader.py`) are the examples.
 3. **Fixtures and rule case files.** Add the page's responses to
    `scripts/dump_api_fixtures.py` (see "Adding a fixture"). Whatever the
    browser computes itself (for this page: which loaded rows pass the
@@ -442,9 +459,13 @@ quantities travel as a number and as text (`abundance`, `abundance_text`).
 results tree): verdict, latency from disk to screen, shared stream, lost
 connection, deep links, no external request, no content-security-policy
 violation, bundled fonts, axe accessibility checks, keyboard reach, the
-DOM, payload and request budgets at 96 barcodes, and the Organisms page's
+DOM, payload and request budgets at 96 barcodes, the Organisms page's
 payload, DOM, filter-redraw and latency budgets on a tree of about 3,100
-species per report (`tests/e2e/test_v2_organisms.py`). They need the build, the
+species per report (`tests/e2e/test_v2_organisms.py`), the Dashboard
+remainder's DOM, payload, request and latency budgets, the Pathogen Report
+from both surfaces and in print (`tests/e2e/test_v2_dashboard_remainder.py`),
+and a probe report that tries external requests, the API and the page
+around it, opened in a tab and embedded (`tests/e2e/test_v2_reports.py`). They need the build, the
 `e2e` extra, Chromium and `frontend/node_modules/axe-core`:
 
 ```bash

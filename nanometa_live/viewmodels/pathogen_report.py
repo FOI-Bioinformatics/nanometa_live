@@ -142,7 +142,6 @@ ERROR_ACTION = "Review classification results manually."
 ERROR_BANNER = "Report unavailable"
 #: The note of a report that could not be built; the reason follows.
 ERROR_NOTE = "The full pathogen report could not be built: {reason}"
-#: The dialog's colour (``PathogenReport.tone``).
 #: The sentence of an opening whose number its control no longer shows,
 #: by ``opened_from`` (the API's 404 detail; the Dash dialog states it).
 NOT_SHOWN = {
@@ -150,6 +149,7 @@ NOT_SHOWN = {
     "organism": "No organism with taxid {key} is shown.",
     "watched": "No watched entry with key {key} is shown.",
 }
+#: The dialog's colour (``PathogenReport.tone``).
 TONE_ALARM = "alarm"
 TONE_WARNING = "warning"
 TONE_NEUTRAL = "neutral"

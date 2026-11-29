@@ -431,10 +431,10 @@ class StateHub:
         analysed: no file is read and nothing is parsed. A failure keeps
         the previous view. Runs after the verdict step, whose total it
         uses. A change of the tile's state or rate texts (not the growing
-        age of a stall) publishes run.status
-        (no event type of its own), so a client that refetches on events
-        learns of a stall that appears by time alone, with the status
-        unchanged; a run.status already pending covers it.
+        age of a stall) publishes run.status, which has no event type of
+        its own, so a client that refetches on events learns of a stall
+        that appears by time alone, with the status unchanged; a run.status
+        already pending covers it.
         """
         try:
             self._throughput_buffer.advance(

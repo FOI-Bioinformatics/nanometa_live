@@ -919,10 +919,19 @@ realtime run plus failure drills:
   frames it was derived from, not by bytes. The taxpasta table
   (`taxpasta_loader._table_memo`, 2026-11-29) holds the COMPUTED table (top
   taxa x samples) per (folder, top_n) on the tuple of its profiles' keys
-  (listed path, realpath, inode, mtime_ns, size), at most `_MEMO_MAX` tables,
-  and no raw row: a first version kept the rows (about 90 MB at 96 profiles
-  of 3,100 taxa) and still pivoted them on every request (65 ms); the
-  Reports page asks on every run.status.
+  (listed path, realpath, inode, mtime_ns, size, ctime_ns), at most
+  `_MEMO_MAX` (8) tables, and no raw row: a first version kept the rows
+  (about 90 MB at 96 profiles of 3,100 taxa) and still pivoted them on every
+  request (65 ms); the Reports page asks on every run.status. A table built
+  while a profile could not be read is kept too, without that profile (a
+  rebuild on every call cost about 0.85 s at 96 profiles): a change of
+  permissions moves the ctime in the key, so a profile made readable is read
+  on the next call, and a transient read failure is remembered until a
+  profile of the folder changes
+  (`tests/test_taxpasta_cache.py::test_a_never_readable_profile_is_read_once_per_change`,
+  `::test_an_unreadable_profile_is_read_again_when_it_changes`). Dash's
+  Reports tab reads the same memo since plan 3b (it re-read and pivoted
+  every profile per render, `load_taxpasta_long`, now removed).
 - **A saturated fingerprint degrades, never freezes.** Past
   `_MAX_FINGERPRINT_FILES` the stat pass stops but the TTL time-bucket
   is folded into the fingerprint, so both cache layers re-validate
@@ -2361,7 +2370,8 @@ open, and produced three fixes:
 succeed, report no failures and publish a number that was not a result. The
 repair claims nothing untrue:
 
-- **Depth is shown beside the shape.** `_assembly_coverage` takes the median
+- **Depth is shown beside the shape.** `assembly_coverage`
+  (`viewmodels/assembly.py`, since plan 3b) takes the median
   per-contig coverage and the Reports panel renders it as a KPI; below
   `LOW_COVERAGE_ASSEMBLY` (10x) it says the contigs are fragments rather than a
   genome, against the `USABLE_ASSEMBLY_DEPTH` of 30x. Flye states its coverage
@@ -2370,7 +2380,10 @@ repair claims nothing untrue:
   showed 63 contigs at an N50 of 12,368 built at a median coverage of 4.
 - **`build_assembly_panel` never returns `""`.** Off, failed, awaiting and
   produced are four distinguishable cards; the failed state is derived from
-  nanometanf's lost-input markers via `_assembly_failed_tasks`. Returning the
+  nanometanf's lost-input markers via `assembly_failed_tasks`
+  (`viewmodels/assembly.py`; since plan 3b the Dash card and the React page
+  render one view, whose states are off, awaiting, unknown, failed, declined
+  and produced). Returning the
   empty string made a failed assembly and a disabled one the same blank space.
 - **Miniasm is withdrawn from the GUI**, as fastp was from the QC select: it
   writes no canonical output, so choosing it left the Reports tab the form
@@ -2476,16 +2489,20 @@ control only)". Regression-covered in `tests/test_attribution.py`,
 **Pathogen Report modal references are built dynamically.** The report's
 external links come from `build_reference_links()` in `dashboard_helpers.py`,
 which never emits a link to a wrong or nonexistent record: NCBI Taxonomy only
-for a real NCBI taxid (`_is_real_ncbi_taxid`) or a resolved `ncbi_link`; GTDB
+for a real NCBI taxid (`is_real_ncbi_taxid`, `core/taxonomy/pseudo_taxid.py`) or a resolved `ncbi_link`; GTDB
 only when a resolved `gtdb_link` exists (never reconstructed from a name);
 Federal Select Agent Program (`SELECT_AGENTS_URL`,
 `https://www.selectagents.gov/sat/list.htm`) always. The old CDC
 `niosh/topics/emres/chemagent.html` link was dead (404) and topically wrong
 (chemical agents) — do not reintroduce a CDC bioterrorism-category URL; CDC
 retired that tree in 2024. Confidence in the report is `compute_detection_confidence`
-(read-support bands, not a statistical CI), and `build_detection_meta` labels
+(read-support bands, not a statistical CI), and the report view's
+`taxid_validation_label` (`viewmodels/pathogen_report.py`; `build_detection_meta`
+was removed with the Dash builder in plan 3b) labels
 the watchlist `validated` flag as "Taxonomy ID" validation so it is not
 confused with the confirmatory BLAST/minimap2 results on the Validation tab.
+Every opening of the dialog, in Dash and in React, renders that one view
+(see "API and state hub", plan 3b).
 
 **Export Results report generator** (`core/export/report_generator.py`). The
 report's decision banner and Watched Organisms table are driven entirely by
@@ -2535,17 +2552,26 @@ Reference: `docs/api-reference.md` ("HTTP API (v1)"), schema
 `docs/api/openapi-v1.json`; frontend: `docs/developer-guide.md`.
 
 Layout: `nanometa_live/viewmodels/` (`run.py`, `verdict.py`, `samples.py`,
-`alerts.py`, `readiness.py`, `organisms.py`), `nanometa_live/api/` (`session.py`,
-`hub.py`, `events.py`, `app.py`, `models.py`, `organisms.py`, `frontend.py`,
-`server.py`, `server_choice.py`), `nanometa_live/web/` (stdlib only: Dash imports it),
-`frontend/` and `nanometa_live/app/assets/sse_client.js`. The pydantic response models live
-in `api/models.py`, which only `api/` imports; `viewmodels/` holds plain
+`alerts.py`, `readiness.py`, `organisms.py`; plan 3b: `dashboard.py`,
+`notices.py`, `throughput.py`, `pathogen_report.py`,
+`pathogen_report_opening.py`, `reports.py`, `assembly.py`, `report_tiles.py`),
+`nanometa_live/api/` (`session.py`, `hub.py`, `events.py`, `app.py`,
+`models/` (one module per page since plan 3b), `organisms.py`, `dashboard.py`,
+`reports.py`, `frontend.py`, `server.py`, `server_choice.py`),
+`nanometa_live/web/` (stdlib only: Dash imports it), `frontend/` and
+`nanometa_live/app/assets/sse_client.js`. Dash renders the plan 3b views
+through `app/tabs/dashboard_render.py` and `app/tabs/reports_helpers.py`. The
+pydantic response models live in `api/models/`, which only `api/` imports;
+`viewmodels/` holds plain
 functions and dataclasses, because the Dash app imports it and must still
 start on the old server where pydantic is absent.
 Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
 `/verdict`, `/samples`, `/alerts`, `/alerts/{taxid}/samples`, `/organisms`,
 `/samples/{sample}/organisms`, `/organisms/export`,
-`/samples/{sample}/organisms/export`, `/events`.
+`/samples/{sample}/organisms/export`, `/dashboard`,
+`/samples/{sample}/dashboard`, `/dashboard/samples`, `/run/notices`,
+`/alerts/{taxid}/report`, `/organisms/{taxid}/report`,
+`/watched/{entry_key}/report`, `/reports`, `/reports/files/{key}`, `/events`.
 Phase 2 added the three routes, the fields `RunStatusResponse.header`,
 `VerdictView.tone`, `attribution_label` and `attribution_failed_note`, and
 the event `readiness.changed`. Phase 3a (2026-11-28, the Organisms page) added
@@ -2562,6 +2588,15 @@ It exists because a change that leaves the verdict unchanged (an undetected
 entry toggled under BELOW ALERT THRESHOLD, a declared negative control) sent
 no event, and an open Organisms page kept its watched list until the results
 next changed (`tests/test_state_hub.py::TestConfigChanged`).
+Phase 3b (2026-11-29; the Dashboard remainder, the Pathogen Report and the
+Reports page; note `docs/audit/react-dashboard-reports-phase3b-2026-11-28.md`)
+added the nine routes from `/dashboard` to `/reports/files/{key}`, the fields
+`RunStatusResponse.throughput` and `server_time`, `RunStateView.started_at`
+and `ended_at`, `AlertCardView.report_key`, `WatchedRowView.counted_taxid`
+and `entry_key`, and no event type. One field was retyped:
+`WatchedRowView.taxid` became nullable (a required number named a wrong row
+on a database whose taxids are not NCBI's; the route had not left the local
+branch, ruling of Task 5).
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -2848,6 +2883,177 @@ The API changes only by addition within v1.
   and no tick work added), so the figure and the depth caveat near the
   floor agree with the Dashboard
   (`tests/test_api_organisms.py::test_the_all_samples_total_follows_the_hubs_verdict`).
+- **The Dashboard remainder, the Pathogen Report and the Reports page
+  follow the data-page rules of plan 3a** (plan 3b, 2026-11-29). Each route
+  reads one `hub.snapshot()` and hands its `results_dir` to the view; a
+  sample name is found in the hub's list and a taxid or entry key in the
+  view it belongs to before any loader, otherwise 404 with a sentence; an
+  unexpected failure is the view's error state, logged once per message;
+  nothing is added to a hub tick
+  (`tests/test_api_dashboard.py::test_unknown_sample_is_404_and_calls_no_loader`,
+  `::test_unknown_taxid_is_404_and_calls_no_loader`,
+  `::test_unknown_row_is_404_and_makes_no_uncached_load`,
+  `::test_one_snapshot_per_response`, `::test_routes_add_nothing_to_the_tick`).
+  Dash renders the same views (`app/tabs/dashboard_render.py`,
+  `app/tabs/reports_helpers.py`), and the dual-rendering tests compare the
+  two (`tests/test_dashboard_dual_rendering.py`,
+  `tests/test_reports_dual_rendering.py`); no Dash renderer of these parts
+  loads a report itself
+  (`tests/test_dashboard_dual_rendering.py::test_each_renderer_calls_its_view_model_and_no_loader`).
+- **One general-alerts computation per (results folder, epoch, input
+  signature), shared by Dash and the API** (`viewmodels/notices.py`,
+  `gather_notices`). The alert engine keeps a history, so computed once per
+  reader it advanced once per tab, tick and request. The signature holds
+  what changes a notice without moving the epoch: completion, the error
+  count and the backlog only above its threshold, the active watchlist with
+  its thresholds, the negative controls and the sample list (Dash passes it
+  in the API's order). At most 4 entries, one lock per key (concurrent first
+  readers compute once; a hit never waits behind another key), wired into
+  both reset paths and the cache inventory. A failed computation is one
+  critical notice ("The alerts could not be computed: <reason>"), not kept;
+  Dash used to say "No Active Alerts / System is operating normally" then.
+  The pathogen group lists at most `ALERT_PANEL_CARD_CAP` (30) notices in
+  threat order and states the rest in the panel's overflow sentence
+  (`viewmodels/alerts.overflow_sentence`). The exported report keeps its own
+  engine call (a measured QC share, not the estimate) and that call still
+  appends to the engine's history, which no screen reads
+  (`tests/test_viewmodels_notices.py::test_one_computation_per_epoch_whatever_the_readers`,
+  `::test_concurrent_first_readers_compute_once`,
+  `::test_memo_is_reset_by_both_paths`,
+  `tests/test_dashboard_dual_rendering.py::test_dash_and_the_api_share_one_computation`).
+  The quality figures it states are worded as estimates with their source
+  (`tests/test_viewmodels_notices.py::test_quality_message_says_estimated`).
+- **The sample table is built once per (results folder, epoch, sample
+  records)** (`viewmodels/dashboard.py`, `gather_sample_table`, about
+  136 ms at 96 samples, Task 2 report): at most 4 entries, one lock per
+  key, a table with an error row not kept, both reset paths
+  (`tests/test_viewmodels_dashboard.py::test_concurrent_requests_in_one_epoch_build_once`,
+  `::test_the_table_memo_is_reset_by_both_paths`). The key holds each
+  sample's whole record, so a newly declared negative control rebuilds it.
+  `data_changed_at` (the freshness badge) is handed in by the caller: the
+  hub records when its epoch last moved and Dash passes its fingerprint
+  Store's time; walking the watched folders per request cost 61.6 ms at 96
+  samples of 60 batches (`::test_the_view_walks_no_watched_folder`).
+- **The throughput buffer lives on the server and is advanced in the hub's
+  run step from values the tick already holds** (the backend status and the
+  verdict's sequences analysed; `viewmodels/throughput.py`). No file is
+  read and nothing parsed, and a quiet tick costs what it did
+  (`tests/test_throughput_view.py::test_the_step_does_no_file_access`,
+  `tests/test_state_hub.py::test_quiet_tick_cost_unchanged_with_throughput`).
+  The rate is averaged over a fixed time window, `RATE_WINDOW_S` = 40 s
+  (five samples of Dash's 10 s poll are four intervals apart), never over a
+  number of ticks, because the hub's spacing varies from 1 to 10 s; the
+  span is floored at one poll interval so a start cannot inflate it
+  (`tests/test_throughput_view.py::test_tick_spacings_of_1_2_and_10_seconds_give_the_same_rate`,
+  `::test_the_rate_window_is_dashs_averaging_span`,
+  `::test_the_first_sample_cannot_inflate_the_rate`). A change of the
+  tile's state or rate texts publishes `run.status`, so a stall that
+  appears by time alone reaches an open client once
+  (`tests/test_state_hub.py::test_a_stall_that_appears_by_time_alone_is_announced_once`);
+  `last_data_at` lets the client age the stall with Python's stall-age rule
+  (`rules.duration_label.json`). The Dash tile keeps the same buffer per
+  browser tab in its `throughput-buffer` Store, so its rate is the 40 s
+  window too (DASH-20, a correction: it averaged over the last five ticks).
+- **Report files come from the session's folder, sandboxed**
+  (`core/utils/reports_loader.py`, `api/reports.py`). A file is named only
+  by a key of `REPORT_SPECS` (the newest match of its glob by name; the GUI
+  and nanometanf stamp `_<YYYY-MM-DD_HH-MM-SS>`). `open_report_file`
+  resolves the folder's real path once, opens it `O_DIRECTORY|O_NOFOLLOW`
+  and walks from that descriptor one component at a time without following
+  a link, refuses anything but a regular file inside it, and streams up to
+  the size at open; a trace beyond `TRACE_CAP_BYTES` (5 MiB) is cut at a
+  line end with a stated last line. Every served file carries
+  `Content-Security-Policy: sandbox allow-scripts; default-src 'self'
+  'unsafe-inline' 'unsafe-eval' data: blob:`, `X-Content-Type-Options:
+  nosniff` and `Cache-Control: no-store`: the report's own scripts run in a
+  unique origin (no cookie reaches the API from it) and nothing external is
+  fetched (`tests/test_api_reports.py::test_report_file_comes_from_the_sessions_folder`,
+  `::test_report_key_cannot_escape_the_folder`,
+  `::test_a_folder_swapped_for_a_link_after_resolution_is_refused`,
+  `::test_report_response_headers`, `::test_large_trace_is_capped`,
+  `::test_the_newest_timestamped_copy_is_the_one_served`;
+  `tests/e2e/test_v2_reports.py::test_report_page_makes_no_external_request`).
+  Every refusal is a 404 with a sentence and nosniff. The process global
+  `set_reports_dir` is gone: the last Dash render no longer decides which
+  folder another tab's link serves.
+- **The Dash `/reports/<key>` route serves the folder its signed link
+  names** (`app/utils/report_route.py`): the Reports tab renders each link
+  with `?dir=<base64url of the folder>&sig=<HMAC-SHA256 under a key made
+  once per process>`, verified as bytes with `hmac.compare_digest`; a
+  missing, altered, non-ASCII or over-long (8,192 characters) token is 404
+  with the sentence `STALE_LINK`, also after a restart. Trust: the signed
+  folder is the one the tab's render resolved from the browser-held
+  app-config, so a crafted callback POST can obtain a signed link for any
+  folder; what it can read there is limited to the five `REPORT_SPECS`
+  patterns, which is the trust the route had before
+  (`tests/test_api_reports.py::test_dash_route_has_no_process_global`,
+  `::test_dash_route_refuses_a_folder_no_tab_resolved`,
+  `::test_a_malformed_link_is_a_404_never_a_500`).
+- **`/v2` allows exactly one more source: `frame-src 'self'`**, for the
+  embedded MultiQC report, an `iframe` whose `sandbox` is `allow-scripts`
+  and nothing else; inside it the report runs in origin `null` and cannot
+  read the page around it
+  (`tests/test_frontend_serving.py::test_v2_csp_allows_same_origin_frames_only`,
+  `tests/e2e/test_v2_reports.py::test_multiqc_embed_loads_sandboxed`).
+- **The Pathogen Report has three openings, each with its route and its
+  gate** (`viewmodels/pathogen_report_opening.py`): `alert`
+  (`/alerts/{taxid}/report`, the card's `report_key`), `organism`
+  (`/organisms/{taxid}/report`, a report row's database taxid shown in the
+  sample's Organisms view) and `watched` (`/watched/{entry_key}/report`,
+  the manager's key of the entry). React carries the opening in the URL
+  parameter `report` (`alert:<n>`, `organism:<n>`, `watched:<n>`); Dash
+  picks it by the control's id type. A bare taxid cannot tell a card's NCBI
+  taxid from a row's database taxid: on a GTDB database a row at 1392 had
+  opened *B. anthracis*'s report. From a row, a number reaches a watched
+  entry only as its database taxid, or as its NCBI taxid on a database
+  whose taxids are NCBI's. The watched entry decides the threat level, BSL,
+  action, category and notes (the built-in record fills only what the entry
+  lacks); reads, abundance and samples come from the row the card counts
+  (`counted_taxid`). The dialog's colour is `PathogenReport.tone`, decided
+  from the verdict's own ACTION REQUIRED hits (uncapped), never from the
+  capped card list
+  (`tests/test_api_dashboard.py::test_a_grafted_organism_opened_three_ways`,
+  `::test_each_fork_entry_is_opened_by_its_key`,
+  `tests/test_viewmodels_pathogen_report.py::test_report_and_alert_card_agree`,
+  `::test_on_a_gtdb_database_a_row_at_a_watched_ncbi_taxid_is_its_own`,
+  `tests/test_watched_card_details.py::test_each_fork_card_opens_its_own_entry`).
+- **An alert card is opened by its `report_key` and by nothing else**
+  (`viewmodels/alerts.py`, `_with_report_keys`, `card_by_report_key`). The
+  key is decided in Python from the card's (`detected_taxid`, `taxid`): the
+  first that no other shown card lists among its own, else null, and a card
+  without a key draws no View Report, Acknowledge or Dismiss in either
+  interface. It is unique across the shown cards and does not depend on
+  their order. A number no shown card carries opens a watched entry only
+  when `taxids_are_ncbi()`; elsewhere it is 404 (an earlier fallback opened
+  another select agent's report from an alarm card on a GTDB database)
+  (`tests/test_dashboard_dual_rendering.py::test_each_card_has_one_report_key_unique_across_the_panel`,
+  `::test_a_cards_key_does_not_depend_on_the_order_of_the_cards`,
+  `::test_a_card_whose_numbers_another_card_lists_has_no_control`,
+  `::test_a_stale_number_opens_no_entry_on_a_gtdb_database`,
+  `::test_on_an_ncbi_database_a_number_still_opens_its_watched_entry`).
+  Dash's Acknowledge and Dismiss carry the same key and name the card's
+  organism (`::test_each_fork_card_acknowledges_and_dismisses_its_own_entry`).
+- **A raw taxid is trusted only where the database profile says taxids are
+  NCBI's** (plan 3b Task 5; `DatabaseProfile.taxids_are_ncbi`, read through
+  one function). This now holds for the Organisms watched list, the watched
+  banner, the built-in record of the report, the report's NCBI link for an
+  unwatched organism, the row star, and `samples_for_detection`'s NCBI
+  fallback on a map keyed by report taxid. With no profile loaded the GTDB
+  name variants are generated (`loaded_database_generates_gtdb_variants`):
+  an unindexed GTDB database had read ALL CLEAR for a grafted select agent
+  (`tests/test_gtdb_variants_without_profile.py::test_with_no_profile_the_grafted_select_agent_is_detected`,
+  `tests/test_attribution_profile_fallback.py::test_a_colliding_row_is_not_named_on_a_non_ncbi_database`).
+- **The built-in pathogen list is cross-checked against the shipped
+  watchlists** (`tests/test_pathogen_database_taxids.py`): an entry whose
+  name, alternative name or common name appears in a watchlist must carry
+  that watchlist's NCBI taxid. Ten entries of
+  `core/config/data/pathogens.yaml` were wrong (for example rabies virus
+  named Variola, Serratia marcescens named *B. mallei*; the ten are in
+  `tests/test_pathogen_database_taxids.py::test_the_corrected_entries`). The three entries no watchlist names
+  (HIV-1, SARS-related and MERS-related coronavirus, whose taxids were
+  checked by hand against a database's taxonomy) are listed in
+  `::test_the_entries_no_watchlist_names_are_known`, so a new unpaired
+  entry fails the test.
 
 Known limits of Phase 1:
 
@@ -2925,9 +3131,52 @@ Known limits of Phase 3a (2026-11-28, the Organisms page):
 - The sample selector and `/samples` still mark a barcode "no output" when
   the manifest lists it as failed, also after a Continue gave it reports;
   the page itself shows the reports.
-- Not on the page: Watch, Validate and the on-demand dialog (Phase 4);
-  Details, the help card and the operator guide (plan 3b). Nothing was
-  measured in a browser at 24 or 96 barcodes for this page.
+- Not on the page: Watch, Validate and the on-demand dialog (Phase 4).
+  Details, the help card and the operator guide were added in plan 3b.
+  Nothing was measured in a browser at 24 or 96 barcodes for this page.
+
+Known limits of Phase 3b (2026-11-29, the Dashboard remainder, the Pathogen
+Report and the Reports page):
+
+- Two sample-table builds per epoch: Dash's sample records carry
+  `has_output=True` and no unreadable count, the API's the hub's, so the
+  memo keys differ (about 136 ms at 96 samples each). Whether a
+  manifest-failed sample's label then differs between the two is not
+  tested.
+- The exported report keeps its own alert computation and appends to the
+  engine's history, which no screen reads.
+- A taxpasta read failure that is not a change of permissions is remembered
+  until a profile of the folder changes (a write moves its mtime).
+- DOM headroom at 96 samples with the dialog closed is 152 elements (2,848
+  of 3,000, browser test): an always-drawn element per alert card (30) or
+  per table row (25) uses it quickly.
+- Each `run.status` refetches 3 routes on the Dashboard (`/run/status`,
+  `/dashboard`, `/run/notices`); during a run that is up to once per hub
+  tick per open tab. The first-load budget is 8 routes, each read once
+  (`tests/e2e/test_v2_scale.py`, raised from 6 in Task 12).
+- Assembly attempt numbers restart at 1 in each run, so after a real-time
+  Continue an earlier run's higher attempt outranks the new run's records
+  and its depth is shown (REP-39).
+- A card's `report_key` depends on the set of shown cards (the cap of 30),
+  not their order: a card can lose its key when a newly shown card lists
+  its numbers (no wrong report is opened; the card offers none).
+- `samples_for_detection` looks a detection that carries no report taxid
+  (`detected_taxid`) up by its NCBI taxid on a map keyed by report taxid,
+  whatever the database profile (`resolve_attribution_taxids`). On a
+  database whose taxids are not NCBI's that number can be another
+  organism's node, and the card would name that organism's samples. Every
+  verdict alert carries `detected_taxid` today (Task 5 re-review), so no
+  screen is known to reach it; found in the Task 11b review, pre-existing,
+  not changed.
+- The Reports page goes stale on `results.changed`, `config.changed` and
+  `run.status`; `realtime_stats/`, `pipeline_info/` and `multiqc/` are not
+  among the hub's watched folders, so a live statistic written mid-run
+  waits for the next of those events (a question for the project owner:
+  watching them changes the fingerprint walk for every page).
+- Acknowledge, Dismiss, Refresh, Export Results and the Validation page
+  link are not on the React pages (Phase 4; plan 3e for Validation).
+- Nothing was measured in a live run with these pages open, on a field
+  laptop, on Linux, or in Firefox or Safari.
 
 ## Testing
 
@@ -2971,8 +3220,9 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-5857 tests passed on 2026-11-27 (142 skipped by default; coverage was
-~77% when last measured, 2026-09-05). The frontend's own suite is
+6961 tests passed on 2026-11-29 (163 skipped by default, 4 strict xfails
+recording open findings; coverage was ~77% when last measured,
+2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.
 `pytest.ini` enforces a
 `fail_under = 76` floor on coverage runs only (the default `pytest` dev loop

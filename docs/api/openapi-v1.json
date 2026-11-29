@@ -3334,7 +3334,7 @@
     },
     "/api/v1/alerts/{taxid}/report": {
       "get": {
-        "description": "The Pathogen Report opened from an alert card: ``taxid`` is a\ncard's taxid or report taxid of the current panel, or a watched\nentry's. ``sample`` (absent: all samples) is the sample whose reads\nthe report states.",
+        "description": "The Pathogen Report opened from an alert card: ``taxid`` is a\ncard's ``report_key`` in the current panel, the only field a card is\nmatched by. On a database whose taxids are NCBI's, a number no card\ncarries may name a watched entry (its NCBI taxid, else its database\ntaxid); elsewhere it is 404. ``sample`` (absent: all samples) is the\nsample whose reads the report states.",
         "operationId": "alert_report_api_v1_alerts__taxid__report_get",
         "parameters": [
           {

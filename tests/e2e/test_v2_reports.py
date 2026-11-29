@@ -161,7 +161,10 @@ def test_report_page_makes_no_external_request(live_server, context, reports_dat
         assert outcome["parent"] == "top", outcome
         assert outcome["storage"] == "blocked", outcome
         _assert_probe_refused(outcome, requests)
-    # The page itself still has its session: the cookie is set for this origin.
+    # The cookie is still set for the server's origin, so its absence from the
+    # probe's requests above is the browser withholding it from the unique
+    # origin, not a cookie that was never there. (This assertion only shows
+    # the precondition; the meaningful part is that browser property.)
     assert any(c["name"] == COOKIE["name"] for c in context.cookies(server.origin))
     # The report's script, style sheet and image were refused before they were sent.
     assert {u.split("/")[2] for u in watch.attempted} >= {

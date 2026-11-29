@@ -7,11 +7,68 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 Fixes from the feedback on the October 2026 Barcelona exercise (run on
-v0.18.0), the typed HTTP API, and a first read-only preview of a new
-interface at `/v2`.
+v0.18.0), the typed HTTP API, and a read-only preview of a new interface at
+`/v2` (its shell, Dashboard, Organisms and Reports pages).
 
 ### Fixed
 
+- **Ten taxids of the built-in pathogen list were wrong.**
+  `core/config/data/pathogens.yaml`, which the Dashboard's built-in
+  pathogen check and the Pathogen Report read, named Serratia marcescens
+  (615) as *Burkholderia mallei*, *B. mallei* (13373) as *B. pseudomallei*,
+  any *E. coli* (562) as O157:H7, *Rickettsia prowazekii* (782) as
+  *Brucella melitensis*, the genus *Rickettsia* (780) as *Brucella abortus*,
+  the genus *Salmonella* (590) as *S. enterica*, Dengue virus (12637) as
+  Lassa virus, the family *Filoviridae* (11266) as Ebolavirus, the
+  pre-2023 Marburg taxid (11269), and rabies virus (11292) as Variola virus,
+  threat level critical. Each now carries the shipped watchlists' NCBI
+  taxid, and a test cross-checks every entry a watchlist names
+  (`tests/test_pathogen_database_taxids.py`).
+- **A database whose taxids are not NCBI's no longer borrows an NCBI
+  taxid.** On a GTDB or grafted database a report row whose number equals a
+  watched entry's NCBI taxid had opened that entry's Pathogen Report
+  (B. anthracis, critical, for an unrelated organism at 1392), shown the
+  watched card as detected with that row's reads, named that row's samples
+  for the detection, and its star switched the select agent's entry off. A
+  raw taxid is now trusted only where the database profile says taxids are
+  NCBI's. With no profile loaded (before the Preparation scan) the GTDB
+  name variants are generated, so a grafted select agent is no longer read
+  as ALL CLEAR, and the Organisms page no longer reads "not detected" for
+  what the banner announces.
+- **The star of a watched card toggles its own entry.** It had added a
+  second, "moderate" entry for the card's row, which took the row and
+  turned ACTION REQUIRED into MONITORING at the same reads. Watched cards
+  key their controls by their entry, so not-detected cards without a taxid
+  no longer share control ids (a duplicate id had broken the Dash renderer
+  before, 2026-08-19).
+- **Each fork of a watchlist entry opens its own report.** The three
+  *E. coli* fork cards (one NCBI taxid, 562) opened the first fork's
+  report, and their Acknowledge and Dismiss controls shared one id;
+  Dismiss now names the organism ("Alert for TaxID 562 dismissed" did not
+  say which). On a GTDB database two cards could share a number; each card
+  now has one report key, unique across the shown cards, and a card
+  without one offers no report control.
+- **Under NanoPlot QC each sample's statistics were read twice**, so the
+  Dashboard's sample table, the QC tab's summary and the exported report's
+  per-sample QC showed a doubled Data Size and no N50.
+- **The Dashboard's general alerts.** When the alerts could not be
+  computed the list said "System is operating normally"; it now says the
+  alerts could not be computed and why. The overall quality figure, an
+  estimate, read "Overall quality is 80% (target >55%)" as if measured; it
+  now says "estimated" and names its source. The pathogen group lists at
+  most 30 organisms and states the rest, as the alert panel does.
+- **The Pathogen Report.** The time it showed as "Reported" is when the
+  dialog was opened; it reads "Report generated". The dialog is red only
+  for an entry behind ACTION REQUIRED (it was red for every critical
+  record, including an organism not detected), and the watched entry
+  decides its threat level and action.
+- **The Reports tab.** A failed assembly hides no declined target; a
+  produced assembly keeps its low-depth "fragments" note; only the latest
+  attempt of a target is listed; the Live Performance alerts beyond 25 and
+  unreadable entries are counted; the reads-per-batch chart numbers its
+  batches from the session's count. The taxpasta table is computed once
+  per change of the profiles (each render re-read and pivoted all of them,
+  about 75 ms at 96 profiles).
 - **The Reports tab labels the pipeline's read figure as an estimate.**
   nanometanf estimates each batch's reads from its file size, and the
   Live Performance panel showed that figure as "Total reads" and
@@ -93,6 +150,24 @@ interface at `/v2`.
 
 ### Added
 
+- **The rest of the Dashboard, the Pathogen Report and a Reports page in
+  the `/v2` preview** (read-only): the figures with the run time, the
+  Sample Quality card, the sample table, the general alerts, the waiting
+  banner, the freshness badge, the help dialog and the header's throughput
+  tile; the Pathogen Report dialog, opened from an alert card, an Organisms
+  card ("Details") or a watched card, with print; and `/v2/reports` with
+  the live performance figures, the abundance table, the assembly card,
+  the pipeline reports and the embedded MultiQC report. Acknowledge,
+  Dismiss, Refresh and Export Results are not on them yet. Parity with the
+  Dash tabs is recorded in `docs/parity/dashboard.md` and `reports.md`.
+- **HTTP API additions for those pages:** `GET /dashboard`,
+  `GET /samples/{sample}/dashboard`, `GET /dashboard/samples`,
+  `GET /run/notices`, `GET /alerts/{taxid}/report`,
+  `GET /organisms/{taxid}/report`, `GET /watched/{entry_key}/report`,
+  `GET /reports` and `GET /reports/files/{key}`; `throughput` and
+  `server_time` on `/run/status`, the run's `started_at` and `ended_at`,
+  `report_key` on each alert card, and `counted_taxid` and `entry_key` on
+  each watched entry, whose `taxid` may now be null.
 - **A preview of a new interface at `/v2`** (React, read-only), served by
   the same server when the package was built with its frontend; the Dash
   header links to it only then. It shows the run state, header status,
@@ -149,6 +224,22 @@ interface at `/v2`.
 
 ### Changed
 
+- **The Dash Dashboard, Pathogen Report and Reports tab render from the
+  same view models as the API** (`viewmodels/dashboard.py`, `notices.py`,
+  `throughput.py`, `pathogen_report.py`, `reports.py`), so the two
+  interfaces state the same figures and words. The general alerts are
+  computed once per results folder and change, for every tab and the API
+  together, so the alert engine's history no longer advances once per
+  reader. A figure that was not measured shows "--" where it showed "0".
+  The throughput tile's rate is averaged over 40 s whatever the polling
+  cadence.
+- **Pipeline report files are served from the session's results folder,
+  sandboxed.** A report opens in a unique origin with a content security
+  policy that allows no external request, from the folder's own handle
+  without following a symbolic link; a trace beyond 5 MiB is cut with a
+  stated last line. The Dash tab's report links name their folder in a
+  signed parameter, so a link opened in one tab no longer serves the
+  folder another tab rendered last.
 - **The BLAST badge thresholds (80 and 50 percent) have one definition**
   (`core/utils/validation_levels.py`), which the Organisms tooltip, its
   help line, the validation results card and the badges read. No wording

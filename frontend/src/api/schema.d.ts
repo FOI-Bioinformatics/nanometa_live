@@ -37,9 +37,11 @@ export interface paths {
         /**
          * Alert Report
          * @description The Pathogen Report opened from an alert card: ``taxid`` is a
-         *     card's taxid or report taxid of the current panel, or a watched
-         *     entry's. ``sample`` (absent: all samples) is the sample whose reads
-         *     the report states.
+         *     card's ``report_key`` in the current panel, the only field a card is
+         *     matched by. On a database whose taxids are NCBI's, a number no card
+         *     carries may name a watched entry (its NCBI taxid, else its database
+         *     taxid); elsewhere it is 404. ``sample`` (absent: all samples) is the
+         *     sample whose reads the report states.
          */
         get: operations["alert_report_api_v1_alerts__taxid__report_get"];
         put?: never;

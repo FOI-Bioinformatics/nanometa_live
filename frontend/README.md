@@ -58,18 +58,25 @@ the build command and the Dash interface is unaffected.
   error states.
 - No request leaves the origin: fonts and icons are bundled.
 - The browser computes only what a page cannot ask the server for on every
-  keystroke. That is two rules, each defined once in Python: which loaded
-  rows of the Organisms page pass the filters (`src/organisms/filter.ts`)
-  how old a timestamp is (`src/components/age.ts`, used by the Organisms
-  page, the Dashboard's freshness badge and the throughput tile) and how a
-  run time is written (`src/components/duration.ts`, the Run Time figure and
-  the waiting banner), plus sorting a table by a number the API sent. Their
+  keystroke or every second. That is three rules, each defined once in
+  Python: which loaded rows of the Organisms page pass the filters
+  (`src/organisms/filter.ts`), how old a timestamp is
+  (`src/components/age.ts`, used by the Organisms page and the Dashboard's
+  freshness badge) and how a duration is written
+  (`src/components/duration.ts`: the Run Time figure, the waiting banner's
+  elapsed time and the throughput tile's stall age), plus sorting a table by
+  a number the API sent and comparing the server clock with a time the API
+  sent (the waiting banner's `waiting_until`). Their
   tests reproduce every case of `tests/fixtures/api/rules.organism_filter.json`,
   `rules.age_label.json` and `rules.duration_label.json`, which
   `scripts/dump_api_fixtures.py` writes.
 - A pipeline report opens in a new tab through the URL the API sends
   (`/api/v1/reports/files/{key}`); the embedded MultiQC report is an
-  `iframe` whose `sandbox` allows scripts and nothing else.
+  `iframe` whose `sandbox` allows scripts and nothing else, which the `/v2`
+  policy's one frame source (`frame-src 'self'`) permits. The served file
+  carries its own sandboxing policy, so it runs in a unique origin.
+- An alert card opens its report by the `report_key` the API sends and by
+  nothing else; a card without one shows no report control.
 - Fixed words a page needs that the API does not send live in its
   `words.ts`; each word Dash writes cites the Dash file, and
   `tests/test_frontend_words_match_dash.py` checks it is there.

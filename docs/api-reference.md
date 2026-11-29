@@ -339,7 +339,7 @@ The API is served only by the default server. With `--debug` or
 | Route | Returns | Refetch on |
 |-------|---------|------------|
 | `GET /api/v1/health` | `{status: "ok", version, api: "v1"}` | (a liveness probe) |
-| `GET /api/v1/run/status` | `{epoch, run, header, status}` | `run.status` |
+| `GET /api/v1/run/status` | `{epoch, run, header, status, throughput, server_time}` | `run.status` |
 | `GET /api/v1/verdict` | `{epoch, results_dir, verdict}` | `verdict.changed`, `results.changed` |
 | `GET /api/v1/samples` | `{epoch, samples}` | `samples.changed` (the browser interface also on `results.changed`) |
 | `GET /api/v1/alerts` | `{epoch, results_dir, panel}` | `verdict.changed`, `results.changed` |
@@ -349,6 +349,15 @@ The API is served only by the default server. With `--debug` or
 | `GET /api/v1/samples/{sample}/organisms` | The same for one sample; HTTP 404 when `sample` is not in the hub's current sample list | as `/organisms` |
 | `GET /api/v1/organisms/export` | The organism table as a file (below); HTTP 409 when there is nothing to export, 422 for an invalid `format` | (downloaded on request) |
 | `GET /api/v1/samples/{sample}/organisms/export` | The same for one sample; HTTP 404 as above | (downloaded on request) |
+| `GET /api/v1/dashboard` | `{epoch, results_dir, view}`: figures, Sample Quality card, waiting banner (below) | `run.status`, `results.changed`, `config.changed`, `samples.changed` |
+| `GET /api/v1/samples/{sample}/dashboard` | The same for one sample; HTTP 404 when `sample` is not in the hub's list | as `/dashboard` |
+| `GET /api/v1/dashboard/samples` | `{epoch, results_dir, rows, error}`: the sample table | `results.changed`, `config.changed`, `samples.changed` |
+| `GET /api/v1/run/notices` | `{epoch, results_dir, computed_at, count, level, groups}`: the general alerts | `run.status`, `results.changed`, `config.changed`, `samples.changed` |
+| `GET /api/v1/alerts/{taxid}/report` | `{epoch, results_dir, opened_from, sample, report}`: the Pathogen Report from an alert card (below); `sample` optional | `results.changed`, `config.changed`, `samples.changed`, `verdict.changed` |
+| `GET /api/v1/organisms/{taxid}/report` | The same from an Organisms row | as above |
+| `GET /api/v1/watched/{entry_key}/report` | The same from a watched card | as above |
+| `GET /api/v1/reports` | `{epoch, results_dir, view, error}`: the Reports page (below) | `run.status`, `results.changed`, `config.changed` |
+| `GET /api/v1/reports/files/{key}` | One pipeline report file, streamed and sandboxed (below) | (opened on request) |
 | `GET /api/v1/events` | Server-sent events (below) | |
 
 Every route is also refetched on `hello` and `resync`. `epoch` counts the
@@ -375,6 +384,21 @@ typed field is answered with that field's default and a warning is logged
 once per process. The header is built from the fields that could be read
 (a field of the wrong type takes the header's own default), so a malformed
 status never makes this route answer HTTP 500.
+
+`run` also carries `started_at` and `ended_at`, the live run's start and,
+once it no longer runs, its end (seconds since the epoch on the server's
+clock; null when the status has none, and for a previous run, whose figure
+is `previous_duration_s`). `server_time` is the server's clock when the
+response was built, so a client ages the run time and a stall without
+trusting its own clock. `throughput` is the header's throughput tile,
+computed by the state hub from the backend status and the verdict's
+sequences analysed (no file is read): `state` (`idle`, `normal`,
+`stalled`), `text`, `reads_per_min` and `files_per_min` (averaged over
+40 s, whatever the hub's tick spacing) with `reads_text` and `files_text`,
+and for a stall `last_data_age_s`, `last_data_text` and `last_data_at`
+(when reads last advanced), from which a client ages the stall by the rule
+in `tests/fixtures/api/rules.duration_label.json`. A change of the tile's
+state or rate texts is published as `run.status`.
 
 ### Verdict
 
@@ -434,7 +458,12 @@ support"; the Dash high-risk card writes it in lower case) and
 shows the rest fetches `/alerts/{attribution_taxid}/samples`, which returns
 every row of that card sorted by reads (descending). `attribution_taxid` is
 null for a card without samples and for a second card on the same database
-node. Every sample row carries `sample` (the folder name, a key),
+node. `report_key` is the number the card's report is opened by
+(`/alerts/{report_key}/report`), the only field that route matches a card
+by: the card's report taxid (`detected_taxid`) or else its `taxid`,
+whichever no other shown card lists, so it is unique across the shown
+cards and does not depend on their order; null when both are listed by
+another card, and then the card offers no report control. Every sample row carries `sample` (the folder name, a key),
 `display_name`, `reads`, `abundance` and `is_negative_control`.
 
 A card's `validation` is the cross-sample validation summary (`status`,
@@ -498,8 +527,15 @@ descendants), `abundance` (the report's percentage, a number) and
 `abundance_text` (the same with one decimal, as text), `read_support`
 (`high`, `moderate`, `low`, `none`) and `watched`. `watched` lists every
 active watchlist entry once (keyed by NCBI taxid and database taxid),
-detected ones first, with `taxid` (the taxid the entry is matched by in
-the report), `ncbi_taxid` (its NCBI taxid, the same number when it has no
+detected ones first, with `taxid` (the taxid the card is shown and its
+report is opened by; null when no report taxid is known, for example an
+undetected entry on a database whose taxids are not NCBI's: changed from a
+required number by plan 3b, before the route left development, because a
+stand-in NCBI taxid named another organism's row there), `counted_taxid`
+(the report taxid of the row the card counts, null when not detected),
+`entry_key` (the watchlist manager's key of the entry, the number
+`/watched/{entry_key}/report` takes; null for an entry the manager does
+not hold), `ncbi_taxid` (its NCBI taxid, the same number when it has no
 other), `name`, `detected` (the entry has reads in this report; the
 badge counts these), `status_label`, `reads`, `abundance` and its
 text, `read_support`, `rank_label`, `threat_level`, `threat_label`,
@@ -540,6 +576,124 @@ that a rank's reads include those of the ranks below it; CSV; or an Excel
 workbook, which falls back to CSV when openpyxl is absent. HTTP 409 with
 `detail` as the sentence when the view is not `ok` (its message), when no
 row passes the filters (`no_rows_to_export`), or when the export failed.
+
+### Dashboard
+
+The Dashboard's figures, Sample Quality card and waiting banner for all
+samples together (`/dashboard`) or one sample (`/samples/{sample}/dashboard`;
+HTTP 404 with the organisms routes' sentence for a name not in the hub's
+current sample list), built by `gather_dashboard`
+(`viewmodels/dashboard.py`), which the Dash tab renders from. `view.state`
+is `ok`, `no_results` (no results folder), `no_output`, `not_measured` or
+`error`, with `title` and `message` (the states and words of the Organisms
+view; `error` reads "Dashboard data could not be read" with the reason).
+`sequences_analysed` is root plus unclassified reads
+(`get_classification_stats`) and `organisms_found` follows
+`count_organisms_found`; both are null when nothing was measured, never 0.
+`quality` is the Sample Quality card of the whole results folder, whatever
+the sample: `level` (`excellent` at a mean read quality of Q20 or more,
+`good` Q15, `fair` Q10, else `poor`; `pending`, `no_reads` or `error`
+without a value), `label`, `mean_q` and `mean_q_text`. `waiting` is the
+waiting banner's sentence while a run is active, before its first batch
+and within 600 s of its start, else null; `waiting_until` is the server
+time at which it stops applying, so a client drops it then without a
+request. `data_changed_at` is when the server first observed the results'
+last change (seconds since the epoch; no file is read for it).
+
+`/dashboard/samples` is the sample table: one row per sample of the hub's
+list (`rows`), each with `status` (`processing`, `no_reads`, `complete`,
+`needs_review`, `issue`, `error`) and `grade` (`pending`, `no_reads`,
+`good`, `fair`, `poor`, `error`) and their labels, `reads`, `bases`,
+`n50`, `species` and `match_rate` (numbers, null where not measured) with
+the texts Dash shows, `negative_control` and `has_output`. The grade is
+the sample's unclassified share (Good below 30 percent, Fair below 50,
+else Poor), not a read quality. The table is built once per results
+folder, epoch and sample list; a failure is `error` with no rows.
+
+### General alerts
+
+`/run/notices` is the Dashboard's general alerts, computed once per results
+folder, epoch and input signature for Dash and the API together
+(`gather_notices`, `viewmodels/notices.py`), so the alert engine's history
+advances once. `groups` are Dash's: "Pathogen Alerts", "Quality Alerts",
+"Pipeline Alerts", then every other category of the engine as
+"<Category> Alerts", each with its `notices` (`kind`, `level` one of
+`critical`, `warning`, `info`, `success`, `icon`, `message`, `at` and
+`at_text`, the time the list was computed, `resolved`, always false, and
+`subject`). The pathogen group lists at most 30 notices in threat order;
+`hidden_count` and `hidden_text` state the rest in the alert panel's
+overflow sentence. `count` and `level` summarise every notice;
+`computed_at` is null when no list could be computed (no results folder).
+A failed computation is one critical notice that says why. The quality
+messages state estimates and their source ("Overall quality is estimated at
+50.0% (from the seqkit Q20 share or the NanoPlot mean quality, adjusted for
+read length (N50) and the unclassified share; target: >55%)").
+
+### Pathogen Report
+
+The Pathogen Report dialog, opened from an alert card
+(`/alerts/{taxid}/report`), an Organisms row (`/organisms/{taxid}/report`)
+or a watched card (`/watched/{entry_key}/report`), each with an optional
+`sample` (absent: all samples). The response names the opening
+(`opened_from` is `alert`, `organism` or `watched`) and the `sample`. The
+number is used only after it is found in what the opening shows:
+
+- `alert`: a card's `report_key` in the current alert panel, the only
+  field a card is matched by. On a database whose taxids are NCBI's, a
+  number no card carries may name a watched entry (its NCBI taxid, else its
+  database taxid). No loader is called for an unknown number.
+- `organism`: a report row's taxid (a database taxid) or a watched card's
+  `taxid` in the sample's Organisms view. From a row, the number reaches a
+  watched entry only as its database taxid, or as its NCBI taxid where the
+  database's taxids are NCBI's; otherwise the report is the row's own.
+- `watched`: a watched card's `entry_key` in the sample's Organisms view.
+
+Otherwise HTTP 404 with `detail` "No alert card or watched entry for taxid
+<n>.", "No organism with taxid <n> is shown." or "No watched entry with key
+<n> is shown."; an unknown `sample` is 404 with the organisms routes'
+sentence. `report.state` is `pathogen` (a watchlist entry or a built-in
+record), `not_watched` or `error` (the reason in `notes`). The watched entry
+decides `threat_level`, `bsl`, `action`, `category` and `notes`; reads,
+`abundance` (with `abundance_text`) and `samples` come from the row the
+card counts. `taxid` is the number asked for (null from a watched card,
+whose number is `entry_key`), `ncbi_taxid` the NCBI taxid the references
+use, `shown_taxid` the "Taxonomy ID" the dialog states (null where none is
+known). `tone` is `alarm` only for an entry among the detections that put
+the verdict in ACTION REQUIRED, `warning` for any other watched detection,
+`neutral` otherwise; a client takes colour from `tone`, never from the
+threat level. `references` are only links to records that exist (NCBI for
+an NCBI taxid, GTDB when resolved, the Federal Select Agent Program).
+`generated_at` and `generated_at_text` are when the report was built,
+labelled "Report generated".
+
+### Reports
+
+`/reports` is the Reports page of the snapshot's results folder
+(`gather_reports`, `viewmodels/reports.py`): `performance` (real-time runs
+only, else null: figures with `estimated` marked and the estimate note,
+the reads per batch with the batches they cover, at most 25 alerts and the
+count of those not listed or unreadable), `taxpasta` (the top 25 taxa by
+name with a column per sample, or null), `assembly` (`state` one of
+`off`, `awaiting`, `unknown`, `failed`, `declined`, `produced`, never an
+empty card; declined targets with `depth_tone` `caution` or `neutral`
+decided here; a produced block keeps its low-depth `override_note`),
+`pipeline_reports` (the Run Report, MultiQC, the Nextflow execution report,
+timeline and trace: `produced` and `url`, null when not produced) and
+`multiqc_key`. A failure to build the page is `error` with `view` null.
+
+`/reports/files/{key}` serves one of those files, named by its key only
+(`operator_report`, `multiqc`, `exec_report`, `exec_timeline`,
+`exec_trace`), from the snapshot's results folder; of several timestamped
+copies the newest by name. It is opened from the folder's own handle
+without following a symbolic link, must be a regular file inside the
+folder, and is streamed with `Content-Security-Policy: sandbox
+allow-scripts; default-src 'self' 'unsafe-inline' 'unsafe-eval' data:
+blob:`, `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`:
+the report's scripts run in a unique origin and nothing outside the server
+is fetched. A trace beyond 5 MiB is cut at a line end with a last line that
+says so. Anything else is HTTP 404 (with nosniff) and `detail` "No report
+named "<key>"." or "The <label> is not available in the current results
+folder.".
 
 ### Readiness
 
@@ -586,9 +740,9 @@ change events, and a `heartbeat` when nothing else was sent for 15 s:
 | Event | Payload | Meaning |
 |-------|---------|---------|
 | `hello` | `{epoch, api: "v1"}` | Connected; refetch what is shown |
-| `run.status` | `{status, run}` | The backend status or run state changed; the header is in `/run/status` |
+| `run.status` | `{status, run}` | The backend status or run state changed, or the throughput tile's state or rate text; the header and the tile are in `/run/status` |
 | `results.changed` | `{epoch, results_dir}` | The results tree or the results directory changed |
-| `config.changed` | `{epoch}` | The configuration or the active watchlist changed; refetch every route that depends on them (`/verdict`, `/alerts`, `/samples`, `/run/readiness`, the organisms routes). Also sent on the hub's first tick, as the other change events are |
+| `config.changed` | `{epoch}` | The configuration or the active watchlist changed; refetch every route that depends on them (`/verdict`, `/alerts`, `/samples`, `/run/readiness`, the organisms, Dashboard, notices, report and Reports routes). Also sent on the hub's first tick, as the other change events are |
 | `samples.changed` | `{epoch, samples}` | The sample list changed; also sent on every switch of results directory |
 | `verdict.changed` | `{epoch, verdict}` | The verdict or the alert panel changed |
 | `readiness.changed` | `{}` | The readiness result changed (apart from `computed_at`) |
@@ -639,7 +793,10 @@ under `/v2/assets/` have hashed names and are sent with `Cache-Control:
 public, max-age=31536000, immutable`; every other file, `index.html`
 included, with `no-cache`. A missing file under `/v2/assets/` is 404. Every
 `/v2` response carries `Content-Security-Policy: default-src 'self';
-style-src 'self' 'unsafe-inline'; img-src 'self' data:`. Without a build
+style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self'`
+(the last source, added in plan 3b, lets the Reports page embed the MultiQC
+report from `/api/v1/reports/files/multiqc` in an `iframe` whose `sandbox`
+allows scripts only). Without a build
 (`nanometa_live/web/dist/index.html` absent) `/v2` answers 404 with a page
 naming the build command; the Dash interface at `/` is unaffected.
 
