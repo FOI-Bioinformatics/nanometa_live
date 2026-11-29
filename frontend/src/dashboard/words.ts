@@ -70,6 +70,8 @@ export const WORDS = {
   sampleQuality: 'Sample Quality',
   // dash: nanometa_live/app/layouts/dashboard_layout.py
   organismsFound: 'Organisms Found',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  runTime: 'Run Time',
   /** What a tile shows in place of a number that was not measured. */
   // dash: nanometa_live/app/layouts/dashboard_layout.py
   noValue: '--',
@@ -80,9 +82,11 @@ export const WORDS = {
   // dash: nanometa_live/app/components/modern_components.py
   updated: (time: string) => `Updated: ${time}`,
 
-  /** The waiting banner's second line; the sentence itself is sent. */
+  /** The waiting banner's second line and its time since the start; the sentence itself is sent. */
   // dash: nanometa_live/app/components/waiting_banner.py
   waitingDetail: 'Typically 30 to 90 seconds; depends on input throughput and Kraken2 database load.',
+  // dash: nanometa_live/app/tabs/dashboard_tab.py
+  elapsed: (time: string) => `elapsed: ${time}`,
 
   /** The sample table: its section title, count, hint and columns with their tooltips. */
   // dash: nanometa_live/app/layouts/dashboard_layout.py
@@ -169,6 +173,7 @@ export const OWN_WORDS = {
   alertSamplesError: 'The samples of this detection could not be loaded',
   tilesError: 'The Dashboard figures could not be loaded',
   sampleTableError: 'The sample table could not be loaded',
+  runTimeError: 'The run time could not be loaded',
   noticesError: 'The system alerts could not be loaded',
   // The answer to a 404 from GET /alerts/{taxid}/samples.
   alertSamplesGone: 'This list is no longer available: the detection has changed since the page was loaded.',

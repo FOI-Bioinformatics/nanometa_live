@@ -3,9 +3,9 @@
 A React interface served at `/v2` beside the Dash app, by the same server.
 It reads the read-only HTTP API under `/api/v1` and holds no authoritative
 state. As of 2026-11-29 it covers the application shell (with the
-throughput tile), the Dashboard apart from its run time, help, export and
-refresh controls (verdict banner, waiting banner, alert panel, freshness
-badge, figures, sample table, general alerts, sample list) and the Organisms page
+throughput tile), the Dashboard apart from its help, export and refresh
+controls (verdict banner, waiting banner, alert panel, freshness badge,
+figures with the run time, sample table, general alerts, sample list) and the Organisms page
 at `/v2/organisms` (`src/organisms/`), plus a component catalogue at
 `/v2/catalogue`. The Dash interface at `/` remains the one to
 operate from.
@@ -53,11 +53,13 @@ the build command and the Dash interface is unaffected.
 - The browser computes only what a page cannot ask the server for on every
   keystroke. That is two rules, each defined once in Python: which loaded
   rows of the Organisms page pass the filters (`src/organisms/filter.ts`)
-  and how old a timestamp is (`src/components/age.ts`, used by the Organisms
-  page, the Dashboard's freshness badge and the throughput tile), plus
-  sorting a table by a number the API sent. Their tests reproduce
-  every case of `tests/fixtures/api/rules.organism_filter.json` and
-  `rules.age_label.json`, which `scripts/dump_api_fixtures.py` writes.
+  how old a timestamp is (`src/components/age.ts`, used by the Organisms
+  page, the Dashboard's freshness badge and the throughput tile) and how a
+  run time is written (`src/components/duration.ts`, the Run Time figure and
+  the waiting banner), plus sorting a table by a number the API sent. Their
+  tests reproduce every case of `tests/fixtures/api/rules.organism_filter.json`,
+  `rules.age_label.json` and `rules.duration_label.json`, which
+  `scripts/dump_api_fixtures.py` writes.
 - Fixed words a page needs that the API does not send live in its
   `words.ts`; each word Dash writes cites the Dash file, and
   `tests/test_frontend_words_match_dash.py` checks it is there.

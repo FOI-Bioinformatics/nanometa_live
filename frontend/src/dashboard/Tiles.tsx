@@ -8,6 +8,7 @@ import { QueryFrame } from '../components/QueryFrame'
 import { useSelectedSample } from '../shell/useSelectedSample'
 import { dashboardStateStyle, TILE_ICONS } from '../theme/tone'
 import { QualityCard } from './QualityCard'
+import { DashboardRunTime } from './RunTimeTile'
 import { OWN_WORDS, WORDS } from './words'
 
 type View = DashboardResponse['view']
@@ -45,18 +46,20 @@ function StateLine({ view }: { view: View }) {
 
 /**
  * The Dashboard's figures, in the order of the current interface:
- * Sequences Analyzed, the Sample Quality card and Organisms Found. A count is
+ * Sequences Analyzed, the Sample Quality card and Organisms Found, then
+ * `children` (the Run Time figure, from its own query). A count is
  * shown as the number the API sent; a count the API sends as null (any state
  * but "ok") is "--", never 0, and the state's title and message are shown
  * below the figures.
  */
-export function Tiles({ view }: { view: View }) {
+export function Tiles({ view, children }: { view: View; children?: ReactNode }) {
   return (
     <div className="nm-tiles-block">
       <div className="nm-tiles">
         <Tile icon={TILE_ICONS.sequences} label={WORDS.sequencesAnalyzed} value={view.sequences_analysed} />
         <QualityCard quality={view.quality} />
         <Tile icon={TILE_ICONS.organisms} label={WORDS.organismsFound} value={view.organisms_found} />
+        {children}
       </div>
       <StateLine view={view} />
     </div>
@@ -75,7 +78,7 @@ export function DashboardTiles(): ReactNode {
   return (
     <section aria-label={OWN_WORDS.figures} className="nm-section">
       <QueryFrame query={query} errorText={dashboardErrorText(query.error)}>
-        {({ view }) => <Tiles view={view} />}
+        {({ view }) => <Tiles view={view}><DashboardRunTime /></Tiles>}
       </QueryFrame>
     </section>
   )

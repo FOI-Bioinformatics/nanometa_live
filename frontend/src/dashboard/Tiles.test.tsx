@@ -63,6 +63,17 @@ describe('DashboardTiles', () => {
     expect(value('Sequences Analyzed')).toBe((one.view.sequences_analysed as number).toLocaleString('en-US'))
   })
 
+  it('places the Run Time figure fourth, as the current interface does', async () => {
+    await renderWithData(<DashboardTiles />, {
+      seed: { runStatus: fixture('run_status', 'viewing_previous_run') },
+      answers: { '/dashboard': () => Response.json(fixture('dashboard', 'all_samples')) },
+    })
+    await screen.findByText('Run Time')
+    const labels = [...document.querySelectorAll('.nm-tile-label')].map((el) => el.textContent)
+    expect(labels).toEqual(['Sequences Analyzed', 'Sample Quality', 'Organisms Found', 'Run Time'])
+    expect(value('Run Time')).toBe('01:12:00')
+  })
+
   it("shows the server's sentence for an unknown sample", async () => {
     const detail = 'No sample named "nope" in the current results.'
     await renderWithData(<DashboardTiles />, {

@@ -392,7 +392,8 @@
   border-radius: var(--mantine-radius-sm);
 }
 
-.nm-waiting-detail {
+.nm-waiting-detail,
+.nm-waiting-elapsed {
   margin: 4px 0 0;
   font-size: 12px;
 }

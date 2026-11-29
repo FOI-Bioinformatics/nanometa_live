@@ -246,9 +246,9 @@ by the same server, reads the HTTP API under `/api/v1` (see
 `docs/api-reference.md`, "HTTP API (v1)") and is read-only. As of
 2026-11-29 it covers the application shell (run state, throughput tile,
 verdict strip, readiness, sample selector), the Dashboard tab apart from its
-run time, help, export and refresh controls (verdict banner, waiting banner,
-alert panel, freshness badge, figures, sample table, general alerts, sample
-list; plan 3b) and the Organisms page (`/v2/organisms`, plan 3a),
+help, export and refresh controls (verdict banner, waiting banner, alert
+panel, freshness badge, figures with the run time, sample table, general
+alerts, sample list; plan 3b) and the Organisms page (`/v2/organisms`, plan 3a),
 plus a component catalogue at `/v2/catalogue`.
 The Dash interface at `/` remains the one to operate from.
 

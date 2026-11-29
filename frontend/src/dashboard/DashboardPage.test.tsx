@@ -187,8 +187,9 @@ describe('DashboardPage', () => {
           : region(/System Alerts/).contains(m) ? 'notices' : 'elsewhere'
       }
       expect(marks.map((m) => [part(m), m.getAttribute('data-size')])).toEqual([
-        ['banner', 'lg'], ['alerts', 'md'], ['freshness', 'compact'], ['figures', 'md'], ['table', 'md'],
-        ['notices', 'md'], ['samples', 'compact']])
+        // The Run Time figure reads the run status, a query of its own, and marks itself compact.
+        ['banner', 'lg'], ['alerts', 'md'], ['freshness', 'compact'], ['figures', 'md'], ['figures', 'compact'],
+        ['table', 'md'], ['notices', 'md'], ['samples', 'compact']])
       // The panel's mark sits above its cards, not on any of them.
       const firstCard = within(panel()).getAllByRole('listitem', { name: /./ })[0]
       expect(marks[1].compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
