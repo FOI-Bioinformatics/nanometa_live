@@ -338,9 +338,8 @@ def create_app(
         return response
 
     # Serve pipeline report artifacts (MultiQC, Nextflow execution report /
-    # timeline / trace, the Run Report) at /reports/<key>. The folder is
-    # decided per request (the active session's, or the tab's own signed
-    # folder on the Werkzeug server); see app/utils/report_route.py.
+    # timeline / trace, the Run Report) at /reports/<key>, from the folder the
+    # Reports tab's signed link names; see app/utils/report_route.py.
     register_report_route(app.server)
 
     # Create app layout with tabs

@@ -9,7 +9,7 @@ Dash server's /reports/<key>), so the Reports pages can link to them.
 Security model: only the fixed REPORT_SPECS globs can ever be resolved (no
 path is accepted from the client), and the caller names the results folder:
 the HTTP API passes the folder of its hub snapshot (the session's), the Dash
-route the active session's or the tab's own (``app/utils/report_route.py``).
+route the folder the tab's signed link names (``app/utils/report_route.py``).
 Nothing here holds a "current" folder, so two tabs on two folders cannot
 overwrite each other's. ``open_report_file`` opens the resolved file from a
 handle on the results folder, one component at a time without following a
@@ -112,8 +112,8 @@ def export_report_links(results_dir: Optional[str]) -> List[Dict[str, str]]:
 #: Headers of every response that serves a pipeline report file. The report's
 #: own inline scripts run, but in a unique origin (``sandbox`` without
 #: ``allow-same-origin``), so it cannot call the API with the operator's
-#: session, and ``default-src`` allows no external request. The URL serves
-#: whichever folder the session holds, so no response is cached.
+#: session, and ``default-src`` allows no external request. The API's URL
+#: serves whichever folder the session holds, so no response is cached.
 REPORT_FILE_CSP = ("sandbox allow-scripts; default-src 'self' 'unsafe-inline' "
                    "'unsafe-eval' data: blob:")
 REPORT_FILE_HEADERS: Dict[str, str] = {
@@ -144,6 +144,12 @@ def truncation_line(shown: int, size: int, relpath: str) -> str:
     """The last line of a capped trace."""
     return (f"[Truncated: the first {shown:,} of {size:,} bytes are shown. "
             f"The whole trace is {relpath} in the results folder.]")
+
+
+def report_label(key: str) -> Optional[str]:
+    """The label of a key of REPORT_SPECS, None for any other text."""
+    spec = _SPEC_BY_KEY.get(key)
+    return spec["label"] if spec else None
 
 
 def report_not_available(key: str) -> str:

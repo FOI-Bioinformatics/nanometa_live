@@ -298,16 +298,21 @@ def test_concurrent_requests_do_not_share_a_handle(tmp_path):
 # The Dash route /reports/<key>
 # --------------------------------------------------------------------------- #
 
-@pytest.fixture
-def dash_server(monkeypatch):
-    """A bare Flask server with the Dash report route, no active session."""
+def _dash_client(monkeypatch, session=None):
+    """A bare Flask server with the Dash report route; ``session`` is the
+    registered ActiveSession (None: the Werkzeug server, no API)."""
     from flask import Flask
     from nanometa_live.api import session as session_mod
     from nanometa_live.app.utils.report_route import register_report_route
-    monkeypatch.setattr(session_mod, "_active_session", None)
+    monkeypatch.setattr(session_mod, "_active_session", session)
     server = Flask("t")
     register_report_route(server)
     return server.test_client()
+
+
+@pytest.fixture
+def dash_server(monkeypatch):
+    return _dash_client(monkeypatch)
 
 
 def _render_links(config):
@@ -336,71 +341,106 @@ def _render_links(config):
     return hrefs
 
 
-def test_dash_route_has_no_process_global(tmp_path, dash_server, monkeypatch):
-    """Two tabs on two folders: each tab's links serve its own folder,
-    whichever rendered last; nothing in the loader holds a folder."""
-    assert not hasattr(reports_loader, "set_reports_dir")
-    assert not hasattr(reports_loader, "_current_dir")
-    a = _folder(tmp_path / "a", "A")
-    b = _folder(tmp_path / "b", "B")
-    links_a = _render_links({"main_dir": str(a)})
-    links_b = _render_links({"main_dir": str(b)})
+def _query(link):
+    return dict(p.split("=", 1) for p in link.split("?", 1)[1].split("&"))
+
+
+def _assert_each_serves_its_own(client, links_a, links_b):
     for key, text in (("multiqc", "MQC-"), ("exec_report", "ER-"),
                       ("exec_trace", "TRACE-")):
-        ra = dash_server.get(links_a[key])
-        rb = dash_server.get(links_b[key])
+        ra, rb = client.get(links_a[key]), client.get(links_b[key])
         assert ra.status_code == rb.status_code == 200, key
         assert (text + "A") in ra.get_data(as_text=True)
         assert (text + "B") in rb.get_data(as_text=True)
         for r in (ra, rb):
             assert r.headers["Content-Security-Policy"] == REPORT_CSP
             assert r.headers["X-Content-Type-Options"] == "nosniff"
-    assert dash_server.get(links_a["multiqc"]).headers["Content-Type"] == (
+    assert client.get(links_a["multiqc"]).headers["Content-Type"] == (
         "text/html; charset=utf-8")
-    assert dash_server.get(links_a["exec_trace"]).headers["Content-Type"] == (
+    assert client.get(links_a["exec_trace"]).headers["Content-Type"] == (
         "text/plain; charset=utf-8")
 
 
-def test_dash_route_refuses_a_folder_no_tab_resolved(tmp_path, dash_server,
-                                                     outside):
-    """Without a session a link names its folder under a signature of this
-    process; a folder the client names itself, or an altered link, is 404."""
-    import base64
-    a = _folder(tmp_path / "a", "A")
-    link = _render_links({"main_dir": str(a)})["multiqc"]
-    forged = base64.urlsafe_b64encode(os.fsencode(str(outside))).decode()
-    query = dict(p.split("=", 1) for p in link.split("?", 1)[1].split("&"))
-    for url in ("/reports/multiqc",
-                f"/reports/multiqc?dir={forged}&sig={query['sig']}",
-                f"/reports/multiqc?dir={query['dir']}&sig={'0' * 64}",
-                f"/reports/multiqc?dir={query['dir']}",
-                "/reports/nope?" + link.split("?", 1)[1],
-                f"/reports/multiqc?dir=%%%&sig={query['sig']}"):
-        r = dash_server.get(url)
-        assert r.status_code == 404, url
-        assert "OUTSIDE-SECRET" not in r.get_data(as_text=True)
-        assert r.get_data(as_text=True).endswith(".")
-
-
-def test_dash_route_serves_the_sessions_folder(tmp_path, monkeypatch):
-    """With the API running the route serves the session's folder, as the
-    API's own file route does; a tab rendering another folder changes
-    nothing."""
-    from flask import Flask
-    from nanometa_live.api import session as session_mod
+def test_dash_route_has_no_process_global(tmp_path, monkeypatch):
+    """Two tabs on two folders: each tab's links serve its own folder,
+    whichever rendered last, without a session and with one (whose folder
+    is a third); nothing in the loader holds a folder."""
     from nanometa_live.api.session import ActiveSession
-    from nanometa_live.app.utils.report_route import register_report_route
+    assert not hasattr(reports_loader, "set_reports_dir")
+    assert not hasattr(reports_loader, "_current_dir")
     a = _folder(tmp_path / "a", "A")
     b = _folder(tmp_path / "b", "B")
-    session = ActiveSession(Backend(), {"main_dir": str(a)})
-    monkeypatch.setattr(session_mod, "_active_session", session)
-    server = Flask("t")
-    register_report_route(server)
-    client = server.test_client()
-    assert _render_links({"main_dir": str(b)})["multiqc"] == "/reports/multiqc"
-    assert "MQC-A" in client.get("/reports/multiqc").get_data(as_text=True)
-    session.set_config({"main_dir": str(b)})
-    r = client.get("/reports/multiqc")
-    assert "MQC-B" in r.get_data(as_text=True)
-    assert r.headers["Content-Security-Policy"] == REPORT_CSP
-    assert client.get("/reports/nope").status_code == 404
+    c = _folder(tmp_path / "c", "C")
+    client = _dash_client(monkeypatch)
+    links_a = _render_links({"main_dir": str(a)})
+    links_b = _render_links({"main_dir": str(b)})
+    _assert_each_serves_its_own(client, links_a, links_b)
+
+    session = ActiveSession(Backend(), {"main_dir": str(c)})
+    client = _dash_client(monkeypatch, session)
+    links_a = _render_links({"main_dir": str(a)})
+    session.set_config({"main_dir": str(b)})  # tab B writes the session last
+    links_b = _render_links({"main_dir": str(b)})
+    _assert_each_serves_its_own(client, links_a, links_b)
+    assert "MQC-A" in client.get(links_a["multiqc"]).get_data(as_text=True)
+
+
+@pytest.mark.parametrize("with_session", [False, True])
+def test_dash_route_refuses_a_folder_no_tab_resolved(tmp_path, monkeypatch,
+                                                     outside, with_session):
+    """A folder the client names itself, an altered or missing signature and
+    a link signed by another process (a restarted server) are each 404 with
+    a sentence; the session's folder is never a fallback."""
+    import base64
+    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.app.utils import report_route
+    a = _folder(tmp_path / "a", "A")
+    session = (ActiveSession(Backend(), {"main_dir": str(a)})
+               if with_session else None)
+    client = _dash_client(monkeypatch, session)
+    link = _render_links({"main_dir": str(a)})["multiqc"]
+    q = _query(link)
+    forged = base64.urlsafe_b64encode(os.fsencode(str(outside))).decode()
+    monkeypatch.setattr(report_route, "_LINK_KEY", b"another process" * 2)
+    restarted = _render_links({"main_dir": str(a)})["multiqc"]
+    monkeypatch.undo()
+    monkeypatch.setattr(
+        __import__("nanometa_live.api.session", fromlist=["x"]),
+        "_active_session", session)
+    assert client.get(link).status_code == 200
+    stale = report_route.STALE_LINK
+    cases = {
+        "/reports/multiqc": stale,
+        f"/reports/multiqc?dir={forged}&sig={q['sig']}": stale,
+        f"/reports/multiqc?dir={q['dir']}&sig={'0' * 64}": stale,
+        f"/reports/multiqc?dir={q['dir']}": stale,
+        f"/reports/multiqc?sig={q['sig']}": stale,
+        f"/reports/multiqc?dir=%%%&sig={q['sig']}": stale,
+        restarted: stale,
+        "/reports/nope?" + link.split("?", 1)[1]: 'No report named "nope".',
+    }
+    for url, sentence in cases.items():
+        r = client.get(url)
+        assert r.status_code == 404, url
+        body = r.get_data(as_text=True)
+        assert "OUTSIDE-SECRET" not in body and "MQC-A" not in body, url
+        assert body == sentence, url
+
+
+def test_a_signed_folder_cannot_escape_through_the_key(tmp_path, monkeypatch,
+                                                       outside):
+    a = _folder(tmp_path / "a", "A")
+    info = a / "pipeline_info"
+    os.symlink(outside / "secret.html", info / "execution_report_2026-12-01.html")
+    client = _dash_client(monkeypatch)
+    links = _render_links({"main_dir": str(a)})
+    suffix = "?" + links["multiqc"].split("?", 1)[1]
+    for path in ("/reports/exec_report", "/reports/%2e%2e",
+                 "/reports/..%2foutside%2fsecret.html",
+                 "/reports/multiqc%2f..%2f..%2foutside"):
+        r = client.get(path + suffix)
+        assert r.status_code == 404, path
+        assert "OUTSIDE-SECRET" not in r.get_data(as_text=True), path
+    assert client.get("/reports/exec_report" + suffix).get_data(
+        as_text=True) == ("The Nextflow Execution Report is not available in "
+                          "the current results folder.")

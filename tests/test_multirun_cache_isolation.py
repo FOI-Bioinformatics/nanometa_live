@@ -233,41 +233,57 @@ class TestOnDemandStoreSync:
 
 
 class TestReportsRouteFollowsRun:
-    """C8: the /reports serve route must track the viewed outdir every
-    poll, not only when the Reports tab is visited."""
+    """C8: after a run switch a report link must serve the new run's
+    folder. The Reports tab renders its links from the folder it resolves,
+    and each link names that folder, so a link rendered after the switch
+    serves the new folder and the previous link still names the old one."""
 
-    def test_route_follows_the_switched_folder_without_the_reports_tab(
+    def test_links_name_the_folder_they_were_rendered_for(
             self, tmp_path, monkeypatch):
-        """The route reads the folder per request from the session, which
-        the results-dir callback updates on a switch; the Reports tab need
-        not have rendered."""
-        from unittest.mock import MagicMock
+        from unittest.mock import MagicMock, patch
 
         from flask import Flask
 
         from dash_test_utils import get_callback_fn, make_callback_app
         from nanometa_live.api import session as session_mod
-        from nanometa_live.api.session import ActiveSession
-        from nanometa_live.app.callbacks.status import register_status
+        from nanometa_live.app.tabs.reports_tab import (
+            register_reports_callbacks)
         from nanometa_live.app.utils.report_route import register_report_route
 
         for name in ("a", "b"):
             (tmp_path / name / "multiqc").mkdir(parents=True)
             (tmp_path / name / "multiqc" / "multiqc_report.html").write_text(
                 f"<html>run-{name}</html>")
-        backend = MagicMock()
-        backend.get_status.return_value = {}
-        session = ActiveSession(backend, {"main_dir": str(tmp_path / "a")})
-        monkeypatch.setattr(session_mod, "_active_session", session)
+        monkeypatch.setattr(session_mod, "_active_session", None)
         server = Flask("t")
         register_report_route(server)
         client = server.test_client()
-        assert "run-a" in client.get("/reports/multiqc").get_data(as_text=True)
+        app = make_callback_app(
+            lambda a: register_reports_callbacks(a, MagicMock()))
+        render = get_callback_fn(app, "reports-content.children")
 
-        app = make_callback_app(lambda a: register_status(a, MagicMock()))
-        derive = get_callback_fn(app, "results-dir-path.data")
-        derive({"main_dir": str(tmp_path / "b")}, str(tmp_path / "a"))
-        assert "run-b" in client.get("/reports/multiqc").get_data(as_text=True)
+        def iframe_src(config):
+            with patch("nanometa_live.app.tabs.reports_tab.ctx") as ctx:
+                ctx.triggered_id = "tabs"
+                tree = render("reports-tab", None, 0, config)
+            found = []
+
+            def walk(node):
+                src = getattr(node, "src", None)
+                if isinstance(src, str) and src.startswith("/reports/"):
+                    found.append(src)
+                kids = getattr(node, "children", None)
+                for kid in kids if isinstance(kids, list) else [kids]:
+                    if kid is not None and not isinstance(kid, str):
+                        walk(kid)
+            walk(tree)
+            (src,) = found
+            return src
+
+        old = iframe_src({"main_dir": str(tmp_path / "a")})
+        new = iframe_src({"main_dir": str(tmp_path / "b")})
+        assert "run-b" in client.get(new).get_data(as_text=True)
+        assert "run-a" in client.get(old).get_data(as_text=True)
 
 
 class TestThroughputBufferScopedToRun:
