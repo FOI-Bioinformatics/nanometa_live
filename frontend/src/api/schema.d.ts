@@ -1098,6 +1098,11 @@ export interface components {
             threat_level: string | null;
             /** Threat Meaning */
             threat_meaning: string;
+            /**
+             * Tone
+             * @enum {string}
+             */
+            tone: "alarm" | "warning" | "neutral";
             /** Validation */
             validation: components["schemas"]["ReportValidationView"][];
         };

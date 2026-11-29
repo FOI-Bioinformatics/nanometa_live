@@ -45,6 +45,7 @@
     "threat_label": "CRITICAL THREAT LEVEL",
     "threat_level": "critical",
     "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+    "tone": "neutral",
     "validation": [
       {
         "detail": "Validation has run for other detections in this run, but this one has not been confirmed yet. Click Validate on the Organisms tab to add it.",

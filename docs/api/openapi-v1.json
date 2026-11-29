@@ -1695,6 +1695,15 @@
             "title": "Threat Meaning",
             "type": "string"
           },
+          "tone": {
+            "enum": [
+              "alarm",
+              "warning",
+              "neutral"
+            ],
+            "title": "Tone",
+            "type": "string"
+          },
           "validation": {
             "items": {
               "$ref": "#/components/schemas/ReportValidationView"
@@ -1724,6 +1733,7 @@
           "taxid_validation_label",
           "action",
           "action_level",
+          "tone",
           "notes",
           "references",
           "samples",

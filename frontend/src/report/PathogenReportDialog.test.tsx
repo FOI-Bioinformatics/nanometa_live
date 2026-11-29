@@ -154,6 +154,30 @@ describe('PathogenReportDialog', () => {
     expect(within(dialog).queryByText('Lineage')).toBeNull()
   })
 
+  it('is red only for the alarm tone the API sends, never for a threat level alone', async () => {
+    const cases = [
+      ['alert_one_sample', 'danger'],          // alarm: critical, at its threshold
+      ['below_threshold_watched', 'caution'],  // warning: detected below it
+      ['watched_not_detected', 'neutral'],     // neutral: critical, no reads
+      ['not_watched', 'neutral'],
+      ['error', 'neutral'],
+    ] as const
+    const answers: Answers = { ...base }
+    cases.forEach(([name], i) => { answers[`/organisms/${i + 1}/report`] = () => Response.json(fixture('pathogen_report', name)) })
+    const view = await renderWithData(<ReportHost />, { url: '/?report=organism:1', answers })
+    for (const [i, [name, tone]] of cases.entries()) {
+      await act(async () => { await view.router.navigate({ to: '/', search: { report: `organism:${i + 1}` } }) })
+      const r = fixture('pathogen_report', name).report
+      const dialog = await loadedDialog(r.threat_label)
+      const toned = [...dialog.querySelectorAll('[data-tone]')].filter((el) =>
+        el.classList.contains('nm-report-threat') || el.classList.contains('nm-report-action'))
+      expect(toned.length, name).toBeGreaterThan(0)
+      for (const el of toned) expect(el.getAttribute('data-tone'), name).toBe(tone)
+      // The threat level stays in words.
+      expect(within(dialog).getByText(r.threat_label)).toBeInTheDocument()
+    }
+  })
+
   it("a 404 for a taxid shows the server's sentence", async () => {
     const sentence = 'No alert card or watched entry for taxid 999.'
     let asked = 0

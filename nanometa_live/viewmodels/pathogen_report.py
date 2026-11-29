@@ -49,6 +49,12 @@ Differences from the Dash dialog, each intended:
   from the built-in record, so the dialog said CRITICAL beside a HIGH card
   for *B. anthracis* and HIGH beside a CRITICAL card for five shipped
   watchlist entries.
+- The dialog's colour is ``tone``, decided here: "alarm" for a watched
+  entry with a card in the alert panel (detected at or above its alert
+  threshold, over all samples), "warning" for a watched entry detected
+  below it, "neutral" otherwise. Dash coloured the banner by the threat
+  level, so a critical entry with no reads, or the built-in record of an
+  organism on no watchlist, read in the colour of a detection.
 - An organism on no watchlist links NCBI Taxonomy only when the loaded
   database's profile says its taxids are NCBI's. Dash linked every report
   taxid, so on a GTDB database the button opened an unrelated record. A
@@ -130,6 +136,11 @@ ERROR_ACTION = "Review classification results manually."
 ERROR_BANNER = "Report unavailable"
 #: The note of a report that could not be built; the reason follows.
 ERROR_NOTE = "The full pathogen report could not be built: {reason}"
+#: The dialog's colour (``PathogenReport.tone``).
+TONE_ALARM = "alarm"
+TONE_WARNING = "warning"
+TONE_NEUTRAL = "neutral"
+REPORT_TONES = (TONE_ALARM, TONE_WARNING, TONE_NEUTRAL)
 NAME_FOUND = "Name found in NCBI/GTDB"
 NAME_NOT_LOOKED_UP = "Not looked up"
 
@@ -172,7 +183,9 @@ class PathogenReport:
     report). ``taxid_validation_label`` states the watchlist's
     name lookup in NCBI/GTDB (None when the organism is on no watchlist);
     ``validation`` holds the confirmatory BLAST/minimap2 badge, empty when
-    validation never ran. ``generated_at`` is when this report was built.
+    validation never ran. ``tone`` is the dialog's colour (``_tone``):
+    ``alarm``, ``warning`` or ``neutral``; the threat level is stated in
+    words only. ``generated_at`` is when this report was built.
     """
     state: str
     taxid: Optional[int]
@@ -194,6 +207,7 @@ class PathogenReport:
     taxid_validation_label: Optional[str]
     action: Optional[str]
     action_level: str
+    tone: str
     notes: Tuple[str, ...]
     references: Tuple[ReferenceLink, ...]
     samples: Tuple[ReportSample, ...]
@@ -482,6 +496,23 @@ def _measured_fields(row: Mapping[str, Any]) -> Dict[str, Any]:
     )
 
 
+def _tone(opening: Opening, reads: Optional[int],
+          samples_total: int) -> str:
+    """"alarm" for a watched entry with a card in the alert panel (at or
+    above its alert threshold over all samples, whichever sample the
+    report is of: the detection is not the selected sample's), "warning"
+    for a watched entry with reads in the sample or in any sample's
+    breakdown, "neutral" for anything else (an entry with no reads, an
+    organism on no watchlist, a built-in record of one)."""
+    if opening.entry is None:
+        return TONE_NEUTRAL
+    if opening.card is not None:
+        return TONE_ALARM
+    if (reads or 0) > 0 or samples_total > 0:
+        return TONE_WARNING
+    return TONE_NEUTRAL
+
+
 def _build_report(config: Mapping[str, Any], main_dir: str,
                   opening: Opening, sample: Optional[str],
                   generated_at: float,
@@ -496,6 +527,7 @@ def _build_report(config: Mapping[str, Any], main_dir: str,
     return PathogenReport(
         taxid=None if entry_key is not None else opening.taxid,
         entry_key=entry_key, **_record(opening, row), **_measured_fields(row),
+        tone=_tone(opening, row.get("reads"), total),
         samples=samples, samples_total_reads=total,
         detected_in_text=detected_in, across_samples_text=across,
         validation=_validation_badges(card, rows, opening.ncbi_taxid,
@@ -521,7 +553,7 @@ def _error_report(taxid: Optional[int], reason: str, generated_at: float,
         threat_label=ERROR_BANNER, threat_meaning="", reads=None,
         abundance=None, abundance_text="N/A", read_support="none",
         read_support_label="Unknown", taxid_validation_label=None,
-        action=ERROR_ACTION, action_level="secondary",
+        action=ERROR_ACTION, action_level="secondary", tone=TONE_NEUTRAL,
         notes=(ERROR_NOTE.format(reason=reason),), references=(),
         samples=(), samples_total_reads=0, detected_in_text=None,
         across_samples_text=None, lineage_text=None, gtdb_lineage_text=None,

@@ -899,3 +899,80 @@ def test_the_dialogs_action_is_the_alert_cards(tree):
     for card in cards:
         assert _report(tree, card.taxid, None, panel).action == \
             card.recommendation, card.name
+
+
+# --------------------------------------------------------------------------- #
+# Before review (Task 10): the dialog's tone is decided here
+# --------------------------------------------------------------------------- #
+
+def _watched_key(tree, name):
+    """The entry key a watched card of the all-samples Organisms view carries."""
+    from nanometa_live.viewmodels.organisms import gather_organisms
+    view = gather_organisms(config=_config(tree), sample=None,
+                            main_dir=str(tree))
+    return next(w.entry_key for w in view.watched if w.name == name)
+
+
+@pytest.fixture
+def tone_tree(monkeypatch, request):
+    """The tree with a critical watched entry that has no reads anywhere
+    (Orthoebolavirus zairense) and an unwatched organism whose NCBI taxid is
+    a critical built-in pathogen record (Clostridium botulinum, 1491)."""
+    reads = {sample: dict(counts) for sample, counts in READS.items()}
+    reads["barcode02"][1491] = 30
+    monkeypatch.setitem(globals(), "READS", reads)
+    monkeypatch.setitem(globals(), "NAMES",
+                        {**NAMES, 1491: "Clostridium botulinum"})
+    monkeypatch.setitem(globals(), "ENTRIES", ENTRIES + [
+        {"taxid": 3052462, "name": "Orthoebolavirus zairense",
+         "threat_level": "critical", "alert_threshold": 10}])
+    return request.getfixturevalue("tree")
+
+
+def test_the_tone_is_alarm_only_for_a_watched_entry_at_its_threshold(tone_tree):
+    """An entry with a card in the alert panel (detected at or above its
+    alert threshold) is "alarm", from its card and from its watched card,
+    in every sample (the detection is decided over all samples)."""
+    tree = tone_tree
+    for report in (_report(tree, 263), _report(tree, 263, "barcode03"),
+                   _report(tree, _watched_key(tree, "Francisella tularensis"),
+                           opened_from="watched"),
+                   _row_report(tree, 4005020)):
+        assert (report.state, report.tone) == ("pathogen", "alarm"), \
+            report.name
+
+
+def test_the_tone_is_warning_for_a_watched_entry_below_its_threshold(tone_tree):
+    """Testus rarus: 20 reads, threshold 1000, no card."""
+    tree = tone_tree
+    for report in (_row_report(tree, 900001),
+                   _report(tree, _watched_key(tree, "Testus rarus"),
+                           opened_from="watched")):
+        assert (report.state, report.reads, report.tone) == (
+            "pathogen", 20, "warning")
+
+
+def test_the_tone_is_neutral_where_nothing_watched_was_detected(tone_tree):
+    """A critical entry with no reads, an unwatched organism with a critical
+    built-in record, an unwatched organism and an error report: neutral,
+    whatever the threat level."""
+    tree = tone_tree
+    absent = _report(tree, _watched_key(tree, "Orthoebolavirus zairense"),
+                     opened_from="watched")
+    assert (absent.state, absent.threat_level, absent.reads, absent.tone) \
+        == ("pathogen", "critical", None, "neutral")
+    builtin = _row_report(tree, 1491)
+    assert (builtin.state, builtin.threat_level, builtin.tone) == (
+        "pathogen", "critical", "neutral")
+    plain = _row_report(tree, 1234567)
+    assert (plain.state, plain.tone) == ("not_watched", "neutral")
+    from nanometa_live.viewmodels.pathogen_report import error_report
+    assert error_report(263, "boom").tone == "neutral"
+
+
+def test_the_api_names_the_tones_the_view_decides():
+    from typing import get_args
+
+    from nanometa_live.api.models.dashboard import ReportTone
+    from nanometa_live.viewmodels.pathogen_report import REPORT_TONES
+    assert get_args(ReportTone) == REPORT_TONES

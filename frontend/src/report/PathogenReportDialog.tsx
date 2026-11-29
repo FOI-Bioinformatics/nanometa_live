@@ -7,7 +7,7 @@ import { isGone, usePathogenReport } from '../api/queries'
 import { formatCount } from '../components/format'
 import { QueryFrame } from '../components/QueryFrame'
 import { StateFrame } from '../components/StateFrame'
-import { readSupportStyle, reportLevelStyle } from '../theme/tone'
+import { readSupportStyle, reportToneStyle } from '../theme/tone'
 import { DetectionMeta } from './DetectionMeta'
 import type { Opening } from './opening'
 import { ReferenceLinks } from './ReferenceLinks'
@@ -71,7 +71,7 @@ function ReportBody({ opening, sample }: { opening: Opening; sample: string | un
 
 function ReportContent({ data }: { data: PathogenReportResponse }) {
   const r = data.report
-  const level = reportLevelStyle(r.action_level)
+  const level = reportToneStyle(r.tone)
   const support = readSupportStyle(r.read_support)
   const detailsId = useId()
   const actionId = useId()

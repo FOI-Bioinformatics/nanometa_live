@@ -48,6 +48,7 @@
     "threat_label": "Not on watchlist",
     "threat_level": null,
     "threat_meaning": "",
+    "tone": "neutral",
     "validation": []
   },
   "results_dir": "/results/demo",

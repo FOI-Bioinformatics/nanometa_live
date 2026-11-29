@@ -171,6 +171,12 @@ class ReportValidationView(BaseModel):
     detail: str
 
 
+#: The dialog's colour, decided in ``viewmodels/pathogen_report.py``: alarm
+#: (a watched entry at or above its alert threshold), warning (detected
+#: below it), neutral (anything else).
+ReportTone = Literal["alarm", "warning", "neutral"]
+
+
 class PathogenReportView(BaseModel):
     """The Pathogen Report of one organism; ``reads`` are of the selected
     sample (null: no row), ``read_support`` a band of them, not an interval,
@@ -198,6 +204,7 @@ class PathogenReportView(BaseModel):
     taxid_validation_label: Optional[str]
     action: Optional[str]
     action_level: str
+    tone: ReportTone
     notes: List[str]
     references: List[ReferenceLinkView]
     samples: List[ReportSampleView]

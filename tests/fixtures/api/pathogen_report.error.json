@@ -36,6 +36,7 @@
     "threat_label": "Report unavailable",
     "threat_level": null,
     "threat_meaning": "",
+    "tone": "neutral",
     "validation": []
   },
   "results_dir": "/results/demo",

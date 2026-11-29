@@ -62,6 +62,7 @@
     "threat_label": "HIGH RISK THREAT LEVEL",
     "threat_level": "high",
     "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+    "tone": "warning",
     "validation": [
       {
         "detail": "Validation has run for other detections in this run, but this one has not been confirmed yet. Click Validate on the Organisms tab to add it. . 0 of 2 samples have validation results",
