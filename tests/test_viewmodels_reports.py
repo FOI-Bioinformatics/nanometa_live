@@ -3,15 +3,18 @@
 ``gather_reports`` builds the ``ReportsView`` that the API serialises and
 that the Dash Reports tab is to render from (plan 3b, Task 11). The oracle
 for every case below is the Dash tab itself: ``render_reports_content`` is
-called on the same results tree and every text it shows must be a text the
-view carries, apart from the fixed headings and column names listed in
-``DASH_FIXED_WORDS`` (the page's fixed vocabulary, which the React page
-reproduces from Dash in its words file).
+called on the same results tree, and each section of what it shows must
+equal, text for text in Dash's reading order, what ``_expected_*`` derives
+from the view's fields (Dash's headings and column names are the page's
+fixed vocabulary, which the React page reproduces in its words file). Tile
+titles, the chart's axes and numbers, the decline bars and the MultiQC frame
+are compared as well.
 
-One case is a correction rather than a copy: an assembly made with the
-low-depth override. The decision record says so, and Dash's produced block
-does not read the decision records, so the tab drops the flag the gate
-exists to carry (CLAUDE.md "Assembly, Stage 2"). The view carries it.
+Some cases are corrections rather than copies (checklist REP-16, REP-35 to
+REP-38): the low-depth override of a produced assembly, the declines beside
+a failed assembly, the performance alerts not listed, an unrecognised
+decision record and the batches the chart covers. Dash does not show them;
+each is asserted on its own.
 """
 
 import dataclasses
@@ -21,6 +24,7 @@ import time
 from unittest.mock import MagicMock
 
 import pytest
+from dash.development.base_component import Component
 
 from nanometa_live.app.tabs import reports_helpers, reports_tab
 from nanometa_live.core.utils.reports_loader import REPORT_SPECS, set_reports_dir
@@ -29,14 +33,6 @@ from tests.dash_test_utils import get_callback_fn, make_callback_app
 from tests.test_reports_helpers import _all_text, _all_titles, _walk
 
 pytestmark = pytest.mark.unit
-
-#: Headings, column names and button words Dash shows whatever the data.
-DASH_FIXED_WORDS = {
-    "Live Performance", "(realtime run)", "Alerts",
-    "Standardized abundance (taxpasta)", "Taxon", "Total",
-    "Assembly", "Contig", "Length", "Depth", "Circular",
-    "Pipeline Reports", "Open", "MultiQC (embedded)", "yes", "no",
-}
 
 DECLINE_REASONS = ("insufficient_depth", "insufficient_bases", "no_reads",
                    "no_reference")
@@ -80,8 +76,8 @@ def _stats(root, sample, *, coverage=40.0, n=3, taxid=None):
 
 
 def _decision(root, sample, *, decision="declined", reason="insufficient_depth",
-              taxid=4007169, **extra):
-    name = sample + (f".taxid{taxid}" if taxid else "")
+              taxid=4007169, suffix="", **extra):
+    name = sample + (f".taxid{taxid}" if taxid else "") + suffix
     record = {"sample_id": sample, "taxid": taxid, "decision": decision,
               "reason": reason,
               "reason_text": f"Pipeline text for {reason} in {sample}.",
@@ -139,46 +135,135 @@ def _render_dash(monkeypatch, config):
     return fn("reports-tab", "fp", 0, config)
 
 
-def _dash_texts(component):
-    texts = set()
-    for node in _walk(component):
-        children = getattr(node, "children", None)
-        parts = [children] if isinstance(children, str) else (
-            [c for c in children if isinstance(c, str)]
-            if isinstance(children, (list, tuple)) else [])
-        for part in parts:
-            part = part.strip()
-            if part.startswith("- "):
-                part = part[2:]
-            if part:
-                texts.add(part)
-    return texts
-
-
-def _view_texts(obj):
-    """Every text the view carries, integers in the form Dash prints them."""
-    out = set()
-    if isinstance(obj, str):
-        if obj.strip():
-            out.add(obj.strip())
-    elif isinstance(obj, bool) or obj is None:
-        pass
-    elif isinstance(obj, int):
-        out.add(f"{obj:,}")
-    elif dataclasses.is_dataclass(obj):
-        for f in dataclasses.fields(obj):
-            out |= _view_texts(getattr(obj, f.name))
-    elif isinstance(obj, (tuple, list)):
-        for item in obj:
-            out |= _view_texts(item)
+def _ordered(node):
+    """The texts of a Dash component in reading order (depth first)."""
+    if isinstance(node, str):
+        return [node.strip()] if node.strip() else []
+    if not isinstance(node, Component):
+        return []
+    children = getattr(node, "children", None)
+    if children is None:
+        return []
+    out = []
+    for child in children if isinstance(children, (list, tuple)) else [children]:
+        out += _ordered(child)
     return out
+
+
+def _t(*texts):
+    return [t.strip() for t in texts if t and t.strip()]
+
+
+# What Dash shows, in its order, as a function of the view: each Dash text is
+# paired with the field it must equal. The fixed words are Dash's headings.
+# A correction the view carries and Dash does not show (REP-16, 35, 36, 37)
+# is left out here and asserted on its own.
+
+def _expected_performance(p):
+    if p is None:
+        return []
+    out = ["Live Performance", "(realtime run)"]
+    for k in p.kpis:
+        out += _t(k.text, k.label)
+    if p.alerts:
+        out.append("Alerts")
+        for a in p.alerts:
+            out += _t(a.level_label, a.message)
+    return out
+
+
+def _expected_taxpasta(t):
+    if t is None:
+        return []
+    out = ["Standardized abundance (taxpasta)", f"- {t.summary}", "Taxon", "Total",
+           *t.samples]
+    for r in t.taxa:
+        out += [r.name, f"{r.total:,}", *(f"{c:,}" for c in r.counts)]
+    return out
+
+
+def _expected_declined(rows):
+    out = []
+    for d in rows:
+        out += _t(d.target, d.reason_label, d.detail)
+    return out
+
+
+def _expected_block(b):
+    out = _t(b.target)
+    for k in b.kpis:
+        out += _t(k.text, k.label)
+    out += _t(b.depth_note)
+    if not b.contigs:
+        return out + [b.contigs_note]
+    out += ["Contig", "Length", "Depth", "Circular"]
+    for c in b.contigs:
+        out += _t(c.name, f"{c.length:,}", c.depth_text, "yes" if c.circular else "no")
+    return out
+
+
+def _expected_assembly(a):
+    out = ["Assembly"]
+    if a.state == "produced":
+        for b in a.assemblies:
+            out += _expected_block(b)
+        if a.declined:
+            out += [a.declined_title] + _expected_declined(a.declined)
+        if a.failed_tasks:
+            out += [a.failed_title, a.failed_message]
+    elif a.state == "declined":
+        out += [a.title, a.message] + _expected_declined(a.declined)
+    else:
+        # The failed state's declines are a correction (REP-35): Dash drops them.
+        out += _t(a.title, a.message)
+    return out
+
+
+def _expected_reports(view):
+    out = ["Pipeline Reports"]
+    for r in view.pipeline_reports:
+        out += [r.label, r.description, "Open" if r.produced else r.label_not_produced]
+    return out + _t(view.pipeline_reports_note)
+
+
+def _of_class(node, name):
+    return [n for n in _walk(node) if n.__class__.__name__ == name]
+
+
+def _assert_non_text_pairs(view, perf, assembly, multiqc):
+    if view.performance is not None:
+        titles = [getattr(col.children, "title", None) for col in _of_class(perf, "Col")]
+        assert [t == rv.ESTIMATE_NOTE for t in titles] == [
+            k.estimated for k in view.performance.kpis]
+        graphs = _of_class(perf, "Graph")
+        if view.performance.batch_reads:
+            (graph,) = graphs
+            layout = graph.figure.layout
+            assert layout.xaxis.title.text == view.performance.batch_axis_label
+            assert layout.yaxis.title.text == view.performance.reads_axis_label
+            if None not in view.performance.batch_reads:
+                assert tuple(graph.figure.data[0].y) == view.performance.batch_reads
+        else:
+            assert not graphs
+    shown = (view.assembly.declined
+             if view.assembly.state in ("produced", "declined") else ())
+    assert [p.value for p in _of_class(assembly, "Progress")] == [
+        d.depth_percent for d in shown if d.depth_percent is not None]
+    frames = _of_class(multiqc, "Iframe") if multiqc != "" else []
+    assert [f.src for f in frames] == (
+        [f"/reports/{view.multiqc_key}"] if view.multiqc_key else [])
 
 
 def _assert_dash_is_carried(monkeypatch, root, config):
     view = rv.gather_reports(config=config, main_dir=str(root))
     dash = _render_dash(monkeypatch, {**config, "results_output_directory": str(root)})
-    missing = _dash_texts(dash) - DASH_FIXED_WORDS - _view_texts(view)
-    assert not missing, missing
+    perf, taxpasta, assembly, reports, multiqc = dash.children
+    assert _ordered(perf) == _expected_performance(view.performance)
+    assert _ordered(taxpasta) == _expected_taxpasta(view.taxpasta)
+    assert _ordered(assembly) == _expected_assembly(view.assembly)
+    assert _ordered(reports) == _expected_reports(view)
+    assert _ordered(multiqc) == (["MultiQC (embedded)"] if view.multiqc_key else [])
+    _assert_non_text_pairs(view, perf, assembly, multiqc)
     return view, dash
 
 
@@ -203,8 +288,8 @@ def test_realtime_mode_with_stats(monkeypatch, tmp_path, loaders):
                                            "596,019", "3"]
     assert perf.kpis[0].value == 168.25
     assert perf.batch_reads == (120, 340, 290)
-    graph = next(n for n in _walk(dash) if n.__class__.__name__ == "Graph")
-    assert tuple(graph.figure.data[0].y) == perf.batch_reads
+    assert perf.batch_reads_window == "Batches 1 to 3 of 3"
+    assert (perf.batch_axis_label, perf.reads_axis_label) == ("Batch", "Reads (estimated)")
     assert [(a.level, a.level_label) for a in perf.alerts] == [
         ("warning", "WARNING"), ("error", "ERROR"), ("notice", "NOTICE")]
 
@@ -215,8 +300,23 @@ def test_hidden_performance_alerts_are_counted_and_stated(tmp_path, loaders):
     perf = rv.gather_reports(config={}, main_dir=str(tmp_path)).performance
     assert len(perf.alerts) == rv.PERF_ALERT_CAP == 25
     assert [a.message for a in perf.alerts][-1] == "m24"
-    assert perf.alerts_hidden == 5
+    assert perf.alerts_hidden == 5 and perf.alerts_unreadable == 0
     assert perf.alerts_hidden_note == "...and 5 more alerts are not listed."
+
+
+def test_unreadable_performance_alerts_are_counted_and_stated(tmp_path, loaders):
+    _realtime(tmp_path, alerts=[{"level": "info", "message": f"m{i}"} for i in range(30)]
+              + ["junk", 7])
+    perf = rv.gather_reports(config={}, main_dir=str(tmp_path)).performance
+    assert (perf.alerts_hidden, perf.alerts_unreadable) == (5, 2)
+    assert perf.alerts_hidden_note == (
+        "...and 5 more alerts are not listed. 2 entries of the pipeline's "
+        "alert file could not be read.")
+    _realtime(tmp_path, alerts=["junk"])
+    perf = rv.gather_reports(config={}, main_dir=str(tmp_path)).performance
+    assert perf.alerts == () and perf.alerts_unreadable == 1
+    assert perf.alerts_hidden_note == (
+        "1 entry of the pipeline's alert file could not be read.")
 
 
 def test_no_alert_hidden_states_nothing(tmp_path, loaders):
@@ -337,6 +437,8 @@ def test_assembly_produced(monkeypatch, tmp_path, loaders, coverage, low):
     assert block.kpis[-1].text == f"{coverage:.0f}x"
     assert len(block.contigs) == rv.CONTIG_CAP == 10
     assert block.contigs[0].length == 6500
+    assert not any(c.circular for c in block.contigs)  # the circular one is the 12th
+    assert [c.circular for c in a.assemblies[1].contigs] == [False, False, True]
     assert ("fragments rather than a genome" in block.depth_note) is low
     assert a.declined_title == "Declined: not enough sequence (1)"
     assert a.failed_tasks == ("barcode08",)
@@ -382,6 +484,68 @@ def test_an_override_without_the_pipelines_text_still_says_fragments(tmp_path, l
     (block,) = rv.gather_reports(config={"enable_assembly": True},
                                  main_dir=str(tmp_path)).assembly.assemblies
     assert block.low_depth_override and "fragments" in block.override_note
+
+
+@pytest.mark.parametrize("decision,reason", [
+    ("maybe", "attempt"), ("declined", "too_cold"), ("attempt", "insufficient_depth"),
+    ("declined", None)])
+def test_an_unrecognised_record_is_stated_never_dropped(tmp_path, loaders, decision, reason):
+    """A record outside the closed vocabulary is stated as such, with its
+    text, never dropped and never shown as a bare code word."""
+    _decision(tmp_path, "barcode06", decision=decision, reason=reason,
+              reason_text="Text the pipeline wrote.")
+    _decision(tmp_path, "barcode07", reason="no_reads", taxid=None)
+    a = rv.gather_reports(config={"enable_assembly": True}, main_dir=str(tmp_path)).assembly
+    assert [d.target for d in a.declined] == ["barcode07"]
+    (u,) = a.unrecognised
+    assert u.target == "barcode06, taxid 4007169" and u.sample == "barcode06"
+    assert u.text == (
+        "The assembly record for barcode06, taxid 4007169 is not recognised by "
+        f"this version (decision \"{decision}\", reason \"{reason or ''}\"). "
+        "Text the pipeline wrote.")
+    assert a.unrecognised_title == "Assembly records not recognised (1)"
+
+
+def test_an_unrecognised_record_without_text_is_still_a_sentence(tmp_path, loaders):
+    _decision(tmp_path, "b1", decision="queued", reason="", reason_text="")
+    a = rv.gather_reports(config={"enable_assembly": True}, main_dir=str(tmp_path)).assembly
+    assert a.state == "awaiting"
+    (u,) = a.unrecognised
+    assert u.text.startswith("The assembly record for b1, taxid 4007169 is not recognised")
+    assert u.text.endswith(").")
+
+
+def test_no_unrecognised_record_states_nothing(tmp_path, loaders):
+    _decision(tmp_path, "b1")
+    a = rv.gather_reports(config={"enable_assembly": True}, main_dir=str(tmp_path)).assembly
+    assert a.unrecognised == () and a.unrecognised_title == ""
+
+
+def test_an_override_survives_a_later_attempts_record(tmp_path, loaders):
+    """In real time each attempt writes its own record
+    (``<target>.attempt<N>.assembly_decision.json``) and the stats name no
+    attempt: a later non-override record must not remove the note."""
+    _stats(tmp_path, "barcode05", coverage=40.0, taxid=263)
+    for attempt, reason in ((1, "low_depth_override"), (2, "attempt"), (10, "attempt")):
+        _decision(tmp_path, "barcode05", taxid=263, decision="attempt", reason=reason,
+                  attempt=attempt, suffix=f".attempt{attempt}",
+                  reason_text=f"Attempt {attempt}: contigs will be fragments.")
+    (block,) = rv.gather_reports(config={"enable_assembly": True},
+                                 main_dir=str(tmp_path)).assembly.assemblies
+    assert block.low_depth_override is True
+    assert block.override_note == "Attempt 1: contigs will be fragments."
+
+
+def test_the_latest_override_record_gives_the_note(tmp_path, loaders):
+    _stats(tmp_path, "barcode05", coverage=40.0)
+    for attempt in (2, 10):
+        _decision(tmp_path, "barcode05", taxid=None, decision="attempt",
+                  reason="low_depth_override", attempt=attempt,
+                  suffix=f".attempt{attempt}",
+                  reason_text=f"Attempt {attempt}: fragments, not a genome.")
+    (block,) = rv.gather_reports(config={"enable_assembly": True},
+                                 main_dir=str(tmp_path)).assembly.assemblies
+    assert block.override_note == "Attempt 10: fragments, not a genome."
 
 
 def test_taxpasta_present(monkeypatch, tmp_path, loaders):
@@ -485,8 +649,34 @@ def test_batch_reads_are_capped_and_the_cap_is_stated(tmp_path, loaders):
     assert perf.batch_reads[0] == 346 and perf.batch_reads[-1] == 2345
     assert all(type(n) is int for n in perf.batch_reads)
     assert perf.batch_reads_dropped == 345 and perf.first_batch == 346
-    assert "2,000" in perf.batch_reads_note and "2,345" in perf.batch_reads_note
-    assert "345" in perf.batch_reads_note
+    assert perf.batch_reads_window == "Batches 346 to 2,345 of 2,345"
+    assert perf.batch_reads_note == "At most 2,000 batches are drawn."
+
+
+def test_the_chart_window_follows_the_sessions_batches(tmp_path, loaders):
+    """nanometanf keeps the last 100 trend points (update_cumulative_stats,
+    ``max_trend_points = 100``) while ``total_batches`` counts every batch:
+    after 250 batches the chart covers batches 151 to 250."""
+    _write_json(tmp_path / "realtime_stats" / "cumulative_stats.json", {
+        "session_info": {"total_batches": 250}, "totals": {}, "performance": {},
+        "trends": {"batch_read_counts": list(range(151, 251))}})
+    perf = rv.gather_reports(config={}, main_dir=str(tmp_path)).performance
+    assert [k.text for k in perf.kpis if k.key == "batches"] == ["250"]
+    assert perf.first_batch == 151 and perf.batch_reads_dropped == 150
+    assert perf.batch_reads_window == "Batches 151 to 250 of 250"
+    assert perf.batch_reads_note == (
+        "The pipeline's statistics keep the estimated reads of the last "
+        "100 batches only.")
+
+
+@pytest.mark.parametrize("total", [None, "x", 1])
+def test_without_a_usable_session_count_the_trend_is_the_window(tmp_path, loaders, total):
+    _write_json(tmp_path / "realtime_stats" / "cumulative_stats.json", {
+        "session_info": {"total_batches": total}, "trends": {"batch_read_counts": [4, 5]}})
+    perf = rv.gather_reports(config={}, main_dir=str(tmp_path)).performance
+    assert perf.first_batch == 1 and perf.batch_reads_dropped == 0
+    assert perf.batch_reads_window == "Batches 1 to 2 of 2"
+    assert perf.batch_reads_note == ""
 
 
 def test_batch_reads_under_the_cap_state_nothing(tmp_path, loaders):
@@ -494,6 +684,14 @@ def test_batch_reads_under_the_cap_state_nothing(tmp_path, loaders):
     perf = rv.gather_reports(config={}, main_dir=str(tmp_path)).performance
     assert perf.batch_reads == (5, 6) and perf.first_batch == 1
     assert perf.batch_reads_dropped == 0 and perf.batch_reads_note == ""
+    assert perf.batch_reads_window == "Batches 1 to 2 of 2"
+
+
+def test_no_batch_reads_state_no_window(tmp_path, loaders):
+    _realtime(tmp_path, batch_reads=[])
+    perf = rv.gather_reports(config={}, main_dir=str(tmp_path)).performance
+    assert perf.batch_reads == () and perf.batch_reads_window == ""
+    assert perf.batch_reads_note == "" and perf.batch_reads_dropped == 0
 
 
 def test_malformed_realtime_stats_do_not_raise(tmp_path, loaders):
@@ -504,8 +702,10 @@ def test_malformed_realtime_stats_do_not_raise(tmp_path, loaders):
     perf = rv.gather_reports(config={}, main_dir=str(tmp_path)).performance
     assert [k.text for k in perf.kpis] == ["--"] * 5
     assert all(k.value is None for k in perf.kpis)
-    assert perf.batch_reads == (1, 4)
+    assert perf.batch_reads == (1, None, None, 4)
+    assert perf.batch_reads_window == "Batches 1 to 4 of 4"
     assert [(a.level, a.message) for a in perf.alerts] == [("3", "")]
+    assert perf.alerts_unreadable == 1
 
 
 def test_odd_numbers_in_records_do_not_raise(tmp_path, loaders):
@@ -555,6 +755,8 @@ def test_dash_reads_the_one_definition():
     assert reports_helpers.ESTIMATE_NOTE is rv.ESTIMATE_NOTE
     assert reports_helpers.assembly_coverage is rv.assembly_coverage
     assert reports_helpers.depth_note is rv.depth_note
+    assert reports_helpers.READS_AXIS_LABEL is rv.READS_AXIS_LABEL
+    assert reports_helpers.BATCH_AXIS_LABEL is rv.BATCH_AXIS_LABEL
     assert reports_helpers.declined_target is rv.declined_target
     assert reports_tab.assembly_failed_tasks is rv.assembly_failed_tasks
     assert reports_tab.name_by_taxid is rv.name_by_taxid

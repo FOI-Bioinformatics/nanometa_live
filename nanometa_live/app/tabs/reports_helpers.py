@@ -19,12 +19,14 @@ from nanometa_live.viewmodels.reports import (
     ASSEMBLY_DECLINED_TITLE,
     ASSEMBLY_FAILED_TITLE,
     ASSEMBLY_OFF_TITLE,
+    BATCH_AXIS_LABEL,
     CONTIG_CAP,
     ESTIMATE_NOTE,
     NO_CONTIG_DETAIL,
     NO_PIPELINE_REPORTS,
     NOT_PRODUCED,
     PERF_ALERT_CAP,
+    READS_AXIS_LABEL,
     TAXPASTA_TOP_N,
     assembly_coverage,
     decision_target,
@@ -128,7 +130,7 @@ def build_realtime_performance_panel(stats: Optional[Dict[str, Any]]) -> Any:
         ))
         fig.update_layout(
             height=220, margin=dict(l=40, r=10, t=10, b=30),
-            xaxis_title="Batch", yaxis_title="Reads (estimated)", paper_bgcolor="white",
+            xaxis_title=BATCH_AXIS_LABEL, yaxis_title=READS_AXIS_LABEL, paper_bgcolor="white",
             plot_bgcolor="white",
         )
         trend = dcc.Graph(figure=fig, config={"displayModeBar": False})

@@ -21,11 +21,14 @@ Four distinctions are the point of the page and are kept here:
   ``reports_loader.REPORT_SPECS`` (``PIPELINE_REPORT_KEYS``), never by a
   path; the file route maps a key to a file under the session's folder.
 
-Three corrections of what the Dash tab states: the view carries the
-low-depth override of a produced assembly (Dash's block does not read the
-decision records), keeps the declined targets beside a failed assembly
-(Dash's failed card drops them), and counts and states the performance
-alerts past ``PERF_ALERT_CAP`` (Dash drops them without saying so).
+Corrections of what the Dash tab states: the view carries the low-depth
+override of a produced assembly (Dash's block does not read the decision
+records), keeps the declined targets beside a failed assembly (Dash's failed
+card drops them), counts and states the performance alerts it does not list
+(Dash drops them without saying so), states a decision record outside the
+closed vocabulary as not recognised (Dash shows a raw reason word or
+nothing), and numbers the chart's batches from the session's count (the
+pipeline keeps the last 100; Dash numbers them from 1).
 No cache of its own: every load is the loaders' own.
 """
 from __future__ import annotations
@@ -66,6 +69,17 @@ BATCH_READS_CAP = 2000
 CONTIG_CAP = 10
 TAXPASTA_TOP_N = 25
 FAILED_TASKS_NAMED = 3
+
+#: The decision record's closed vocabulary (nanometanf
+#: ``bin/assembly_depth_gate.py``, ``REASONS``): which reasons go with which
+#: decision. A record outside it is stated as not recognised.
+DECLINE_REASONS = ("insufficient_depth", "insufficient_bases", "no_reads",
+                   "no_reference")
+ATTEMPT_REASONS = ("attempt", "low_depth_override")
+
+#: The axes of the reads-per-batch chart.
+BATCH_AXIS_LABEL = "Batch"
+READS_AXIS_LABEL = "Reads (estimated)"
 
 #: The keys of the pipeline reports, in the order the page lists them: the
 #: one table is ``reports_loader.REPORT_SPECS``.
@@ -114,21 +128,35 @@ class PerfAlert:
 class PerformanceView:
     """The Live Performance card of a real-time run.
 
-    ``batch_reads`` are the pipeline's estimated reads of each batch, the
-    last ``BATCH_READS_CAP`` of them; ``first_batch`` is the number of the
-    first one shown, ``batch_reads_dropped`` how many earlier batches are
-    left out and ``batch_reads_note`` the sentence that says so ("" when
-    none is). At most ``PERF_ALERT_CAP`` alerts are listed; ``alerts_hidden``
-    counts the rest and ``alerts_hidden_note`` says so ("" when none is).
+    ``batch_reads`` are the pipeline's estimated reads of consecutive
+    batches ending with the session's last; an entry the statistics do not
+    hold as a number is None, so every value keeps its batch. The pipeline
+    keeps the last 100 of them (``update_cumulative_stats``,
+    ``max_trend_points``) and at most ``BATCH_READS_CAP`` are drawn.
+    ``first_batch`` is the session's number of the first one shown,
+    counted back from the session's total batches (the Batches tile) when
+    that is a number at least the trend's length, else from the trend
+    itself (0 without reads); ``batch_reads_dropped`` is how many earlier batches are not
+    shown, ``batch_reads_window`` the batches covered ("Batches 151 to 250
+    of 250"; "" without reads) and ``batch_reads_note`` why earlier ones
+    are missing ("" when none is).
+
+    At most ``PERF_ALERT_CAP`` alerts are listed; ``alerts_hidden`` counts
+    the rest, ``alerts_unreadable`` the entries of the alert file that are
+    not alerts, and ``alerts_hidden_note`` states both ("" when neither).
     """
     kpis: Tuple[Kpi, ...]
     estimate_note: str
-    batch_reads: Tuple[int, ...]
+    batch_reads: Tuple[Optional[int], ...]
     batch_reads_dropped: int
     first_batch: int
+    batch_reads_window: str
     batch_reads_note: str
+    batch_axis_label: str
+    reads_axis_label: str
     alerts: Tuple[PerfAlert, ...]
     alerts_hidden: int
+    alerts_unreadable: int
     alerts_hidden_note: str
 
 
@@ -202,6 +230,17 @@ class DeclinedTarget:
 
 
 @dataclass(frozen=True)
+class UnrecognisedRecord:
+    """A decision record outside the closed vocabulary, stated as such:
+    ``text`` names the target and the record's words, then the pipeline's
+    own text when it has one."""
+    target: str
+    sample: str
+    taxid: Optional[int]
+    text: str
+
+
+@dataclass(frozen=True)
 class AssemblyView:
     """The assembly card. Never without words.
 
@@ -214,7 +253,9 @@ class AssemblyView:
     state the declined targets and failed tasks ("" when there are none);
     in the failed state the declined targets are kept, introduced by
     ``declined_title`` and ``declined_message`` (a decline is a result; the
-    Dash tab dropped them, a correction).
+    Dash tab dropped them, a correction). ``unrecognised`` lists, in every
+    state, the decision records outside the closed vocabulary, under
+    ``unrecognised_title`` ("" when there are none).
     """
     state: str
     title: str
@@ -226,6 +267,8 @@ class AssemblyView:
     failed_tasks: Tuple[str, ...]
     failed_title: str
     failed_message: str
+    unrecognised: Tuple[UnrecognisedRecord, ...]
+    unrecognised_title: str
 
 
 @dataclass(frozen=True)
@@ -297,41 +340,69 @@ def _mapping(value: Any) -> Mapping[str, Any]:
 # Live performance
 # --------------------------------------------------------------------------- #
 
-def _batch_reads(counts: Any) -> Tuple[Tuple[int, ...], int, str]:
-    """(the last ``BATCH_READS_CAP`` counts, the number left out, the
-    sentence that says so)."""
-    values = [n for n in (_int_or_none(v) for v in (
-        counts if isinstance(counts, (list, tuple)) else ())) if n is not None]
-    dropped = max(0, len(values) - BATCH_READS_CAP)
+def _session_total(total: Any, points: int) -> int:
+    """The session's batch count when it is a whole number at least the
+    trend's length; else the trend's length (the trend is all there is)."""
+    v = quantity_value(total)
+    if v is None or v != int(v) or v < points:
+        return points
+    return int(v)
+
+
+def _batch_reads(counts: Any, total_batches: Any) -> Dict[str, Any]:
+    """The chart's fields: the counts in batch order, the last
+    ``BATCH_READS_CAP`` of them, and the window they cover."""
+    raw = [_int_or_none(v) for v in (
+        counts if isinstance(counts, (list, tuple)) else ())]
+    total = _session_total(total_batches, len(raw))
+    shown = raw[-BATCH_READS_CAP:] if raw else []
+    if not shown:
+        return dict(batch_reads=(), batch_reads_dropped=0, first_batch=0,
+                    batch_reads_window="", batch_reads_note="")
+    first = total - len(shown) + 1
     note = ""
-    if dropped:
-        note = (f"The chart shows the last {BATCH_READS_CAP:,} of "
-                f"{len(values):,} batches; the {dropped:,} earlier batches "
-                "are not shown.")
-    return tuple(values[dropped:]), dropped, note
+    if len(raw) > BATCH_READS_CAP:
+        note = f"At most {BATCH_READS_CAP:,} batches are drawn."
+    elif len(raw) < total:
+        note = ("The pipeline's statistics keep the estimated reads of the "
+                f"last {len(raw):,} batches only.")
+    return dict(batch_reads=tuple(shown), batch_reads_dropped=first - 1,
+                first_batch=first,
+                batch_reads_window=f"Batches {first:,} to {total:,} of {total:,}",
+                batch_reads_note=note)
 
 
-def alerts_hidden_note(count: int) -> str:
-    """What the capped alert list says of the alerts it does not list.
+def alerts_hidden_note(count: int, unreadable: int = 0) -> str:
+    """What the capped alert list says of the alerts it does not list, and
+    of the entries of the alert file that are not alerts.
     (``viewmodels.alerts.overflow_sentence`` names watched organisms and the
     exported report, which lists none of these alerts.)"""
-    if count <= 0:
-        return ""
+    parts = []
     if count == 1:
-        return "...and 1 more alert is not listed."
-    return f"...and {count} more alerts are not listed."
+        parts.append("...and 1 more alert is not listed.")
+    elif count > 1:
+        parts.append(f"...and {count} more alerts are not listed.")
+    if unreadable == 1:
+        parts.append("1 entry of the pipeline's alert file could not be read.")
+    elif unreadable > 1:
+        parts.append(f"{unreadable} entries of the pipeline's alert file "
+                     "could not be read.")
+    return " ".join(parts)
 
 
-def _perf_alerts(alerts: Any) -> Tuple[Tuple[PerfAlert, ...], int]:
-    """(the first ``PERF_ALERT_CAP`` alerts, the number not listed)."""
-    entries = [a for a in (alerts or []) if isinstance(a, Mapping)]
+def _perf_alerts(alerts: Any) -> Tuple[Tuple[PerfAlert, ...], int, int]:
+    """(the first ``PERF_ALERT_CAP`` alerts, the number not listed, the
+    number of entries that are not alerts)."""
+    alerts = alerts or []
+    entries = [a for a in alerts if isinstance(a, Mapping)]
     out = []
     for a in entries[:PERF_ALERT_CAP]:
         level = str(a.get("level", "info"))
         message = a.get("message", "")
         out.append(PerfAlert(level=level, level_label=level.upper(),
                              message="" if message is None else str(message)))
-    return tuple(out), max(0, len(entries) - PERF_ALERT_CAP)
+    return (tuple(out), max(0, len(entries) - PERF_ALERT_CAP),
+            len(alerts) - len(entries))
 
 
 def performance_view(stats: Optional[Mapping[str, Any]]) -> Optional[PerformanceView]:
@@ -351,15 +422,16 @@ def performance_view(stats: Optional[Mapping[str, Any]]) -> Optional[Performance
              totals.get("total_estimated_reads"), nd=0, estimated=True),
         _kpi("batches", "Batches", session.get("total_batches"), nd=0),
     )
-    reads, dropped, note = _batch_reads(
-        _mapping(stats.get("trends")).get("batch_read_counts"))
+    chart = _batch_reads(_mapping(stats.get("trends")).get("batch_read_counts"),
+                         session.get("total_batches"))
     alerts = stats.get("alerts")
-    listed, hidden = _perf_alerts(alerts if isinstance(alerts, list) else [])
+    listed, hidden, unreadable = _perf_alerts(
+        alerts if isinstance(alerts, list) else [])
     return PerformanceView(
-        kpis=kpis, estimate_note=ESTIMATE_NOTE, batch_reads=reads,
-        batch_reads_dropped=dropped, first_batch=dropped + 1,
-        batch_reads_note=note, alerts=listed, alerts_hidden=hidden,
-        alerts_hidden_note=alerts_hidden_note(hidden))
+        kpis=kpis, estimate_note=ESTIMATE_NOTE, **chart,
+        batch_axis_label=BATCH_AXIS_LABEL, reads_axis_label=READS_AXIS_LABEL,
+        alerts=listed, alerts_hidden=hidden, alerts_unreadable=unreadable,
+        alerts_hidden_note=alerts_hidden_note(hidden, unreadable))
 
 
 # --------------------------------------------------------------------------- #
@@ -538,9 +610,21 @@ def assembly_failed_tasks(results_dir: Optional[str]) -> List[str]:
         return []
 
 
+def _attempt_number(d: Mapping[str, Any]) -> int:
+    v = quantity_value(d.get("attempt"))
+    return int(v) if v is not None else 0
+
+
 def _override_notes(decisions: Sequence[Mapping[str, Any]]) -> Dict[Tuple[str, Optional[int]], str]:
-    """(sample, taxid) -> the note of each target the override assembled."""
-    notes = {}
+    """(sample, taxid) -> the note of each target the override assembled.
+
+    The stats artifact names no attempt, so the attempt behind a produced
+    assembly cannot be identified; in real time each attempt writes its own
+    record. The note is therefore kept when ANY record of the target
+    carries the override (a later record that does not cannot remove it),
+    with the text of the latest such attempt.
+    """
+    notes: Dict[Tuple[str, Optional[int]], Tuple[int, str]] = {}
     for d in decisions:
         if d.get("decision") != "attempt" or not (
                 d.get("low_depth_override") is True
@@ -548,8 +632,35 @@ def _override_notes(decisions: Sequence[Mapping[str, Any]]) -> Dict[Tuple[str, O
             continue
         text = str(d.get("reason_text") or "")
         key = (str(d.get("sample") or ""), _taxid(d.get("taxid")))
-        notes[key] = text if "fragments" in text.lower() else OVERRIDE_NOTE
-    return notes
+        note = text if "fragments" in text.lower() else OVERRIDE_NOTE
+        attempt = _attempt_number(d)
+        if key not in notes or attempt >= notes[key][0]:
+            notes[key] = (attempt, note)
+    return {key: note for key, (_attempt, note) in notes.items()}
+
+
+def is_recognised_decision(d: Mapping[str, Any]) -> bool:
+    """Whether a record's decision and reason are in the closed vocabulary."""
+    decision, reason = d.get("decision"), d.get("reason")
+    return ((decision == "declined" and reason in DECLINE_REASONS)
+            or (decision == "attempt" and reason in ATTEMPT_REASONS))
+
+
+def unrecognised_record(d: Mapping[str, Any]) -> UnrecognisedRecord:
+    target = decision_target(d)
+    decision = "" if d.get("decision") is None else str(d.get("decision"))
+    reason = "" if d.get("reason") is None else str(d.get("reason"))
+    text = (f"The assembly record for {target} is not recognised by this "
+            f"version (decision \"{decision}\", reason \"{reason}\").")
+    detail = str(d.get("reason_text") or "").strip()
+    return UnrecognisedRecord(
+        target=target, sample=str(d.get("sample") or ""),
+        taxid=_taxid(d.get("taxid")),
+        text=f"{text} {detail}" if detail else text)
+
+
+def unrecognised_title(n: int) -> str:
+    return f"Assembly records not recognised ({n})" if n else ""
 
 
 def _contig_row(c: Mapping[str, Any]) -> ContigRow:
@@ -588,10 +699,12 @@ def assembly_block(a: Mapping[str, Any], override_note: str = "") -> AssemblyBlo
 
 
 def _assembly_absent(enabled: Optional[bool], failed: Tuple[str, ...],
-                     declined: Tuple[DeclinedTarget, ...]) -> AssemblyView:
+                     declined: Tuple[DeclinedTarget, ...],
+                     unrecognised: Tuple[UnrecognisedRecord, ...] = ()) -> AssemblyView:
     """Why there is no assembly, in words."""
     common = dict(assemblies=(), failed_tasks=failed, failed_title="",
-                  failed_message="")
+                  failed_message="", unrecognised=unrecognised,
+                  unrecognised_title=unrecognised_title(len(unrecognised)))
     if declined and not failed:
         # The pipeline measured and said no. That is a result, not an absence.
         return AssemblyView(state="declined", title=ASSEMBLY_DECLINED_TITLE,
@@ -625,9 +738,11 @@ def assembly_view(main_dir: Optional[str], enabled: Optional[bool]) -> AssemblyV
     decisions = load_assembly_decisions(main_dir)
     failed = tuple(assembly_failed_tasks(main_dir))
     declined = tuple(declined_target(d) for d in decisions
-                     if d.get("decision") == "declined")
+                     if is_recognised_decision(d) and d.get("decision") == "declined")
+    unrecognised = tuple(unrecognised_record(d) for d in decisions
+                         if not is_recognised_decision(d))
     if not stats:
-        return _assembly_absent(enabled, failed, declined)
+        return _assembly_absent(enabled, failed, declined, unrecognised)
     notes = _override_notes(decisions)
     blocks = tuple(
         assembly_block(a, notes.get((str(a.get("sample", "")),
@@ -639,7 +754,9 @@ def assembly_view(main_dir: Optional[str], enabled: Optional[bool]) -> AssemblyV
         declined_title=declined_section_title(len(declined)) if declined else "",
         declined_message="", failed_tasks=failed,
         failed_title=ASSEMBLY_FAILED_TITLE if failed else "",
-        failed_message=failed_beside_message(failed) if failed else "")
+        failed_message=failed_beside_message(failed) if failed else "",
+        unrecognised=unrecognised,
+        unrecognised_title=unrecognised_title(len(unrecognised)))
 
 
 # --------------------------------------------------------------------------- #
