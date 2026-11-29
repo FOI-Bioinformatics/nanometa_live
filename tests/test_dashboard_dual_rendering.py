@@ -348,3 +348,145 @@ def test_each_renderer_calls_its_view_model_and_no_loader(name):
     assert RENDERERS[name] in body
     for loader in LOADERS:
         assert f"{loader}(" not in body, (name, loader)
+
+
+# --------------------------------------------------------------------------- #
+# The general alerts list
+# --------------------------------------------------------------------------- #
+
+def _dash_alerts(app, cache, config, available):
+    fn = get_callback_fn(app, "dashboard-alerts-panel")
+    return fn(cache, config, available)
+
+
+def _dash_items(panel):
+    """(heading, icon, message, time) of each listed notice, and the
+    hidden-count sentence of each group, in order."""
+    items, heading = [], None
+    for item in panel.children:
+        child = item.children
+        if not isinstance(child, list):
+            text = _all_text(child).strip()
+            if "more watched organisms" in text:
+                items.append((heading, "hidden", text, ""))
+            else:
+                heading = text
+            continue
+        icon_el, span = child[0].children
+        icon = [c for c in icon_el.className.split()
+                if c.startswith("bi-")][0]
+        items.append((heading, icon, span.children, child[1].children))
+    return items
+
+
+def _api_items(groups):
+    items = []
+    for g in groups:
+        for n in g["notices"]:
+            items.append((g["heading"], n["icon"], n["message"],
+                          n["at_text"]))
+        if g["hidden_text"]:
+            items.append((g["heading"], "hidden", g["hidden_text"], ""))
+    return items
+
+
+#: The badge colour of each most severe level (Dash's palette).
+BADGE = {"critical": "danger", "warning": "warning", "info": "info",
+         "success": "success", None: "secondary"}
+
+
+def test_the_alerts_list_shows_what_the_api_states(app, tree):
+    results, config = tree
+    available = _available(results)
+    client, _hub = _build(**config)
+    body = _get(client, "/run/notices")
+    panel, count, colour = _dash_alerts(
+        app, _cache(app, config, STATUS, available), config, available)
+    assert _dash_items(panel) == _api_items(body["groups"])
+    assert count == str(body["count"]) and body["count"] > 0
+    assert colour == BADGE[body["level"]] == "danger"
+
+
+def test_dash_and_the_api_share_one_computation(app, tree, monkeypatch):
+    """One computation per (folder, epoch, signature): Dash passes the
+    sample list in the API's order and the status the cache was built
+    with, so the engine runs once and its history advances once."""
+    from nanometa_live.core.utils.alert_engine import AlertEngine
+    results, config = tree
+    calls = []
+    real = AlertEngine.generate_alerts
+
+    def counting(self, *args, **kwargs):
+        calls.append(1)
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(AlertEngine, "generate_alerts", counting)
+    client, _hub = _build(**config)
+    body = _get(client, "/run/notices")       # the hub's tick sets the epoch
+    available = _available(results)
+    panel, _count, _colour = _dash_alerts(
+        app, _cache(app, config, STATUS, available), config, available)
+    assert _dash_items(panel) == _api_items(body["groups"])
+    assert len(calls) == 1
+
+
+def test_without_a_list_dash_shows_no_active_alerts(app, _isolated):
+    client, _hub = _build()
+    body = _get(client, "/run/notices")
+    assert (body["groups"], body["count"]) == ([], 0)
+    panel, count, colour = _dash_alerts(app, None, None, ["All Samples"])
+    assert "No Active Alerts" in _all_text(panel)
+    assert (count, colour) == ("0", "secondary")
+
+
+def test_a_failed_computation_is_the_views_critical_notice(app, tree,
+                                                           monkeypatch):
+    """Correction (notices.py): Dash showed its idle "No Active Alerts" or
+    "Error loading dashboard data" when the status computation failed; it
+    renders the view's one critical notice that says why."""
+    from nanometa_live.viewmodels import notices as nv
+    results, config = tree
+    available = _available(results)
+    cache = _cache(app, config, STATUS, available)
+
+    def boom(*_a, **_k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(nv, "_compute", boom)
+    panel, count, colour = _dash_alerts(app, cache, config, available)
+    [(heading, icon, message, _time)] = _dash_items(panel)
+    assert (heading, icon) == ("Pipeline Alerts", nv.LEVEL_ICONS["critical"])
+    assert message == nv.ERROR_MESSAGE.format(error="boom")
+    assert (count, colour) == ("1", "danger")
+
+
+def test_the_pathogen_group_is_capped_with_the_panels_sentence(
+        app, _isolated, monkeypatch, tmp_path):
+    """Correction (DASH-62): Dash listed every pathogen notice; it lists
+    the alert panel's 30 and states the rest in the panel's words, while
+    the badge counts every notice."""
+    watched = scale_watchlist(34)
+    results = write_results_tree(tmp_path / "t", ["barcode01"], 60, 8, 3,
+                                 watched=watched)
+    _install_watchlist(monkeypatch, _isolated, watched)
+    config = {"results_output_directory": str(results),
+              "min_reads_for_validation": 10}
+    client, _hub = _build(**config)
+    body = _get(client, "/run/notices")
+    available = _available(results)
+    panel, count, _colour = _dash_alerts(
+        app, _cache(app, config, STATUS, available), config, available)
+    items = _dash_items(panel)
+    assert items == _api_items(body["groups"])
+    pathogen = [i for i in items if i[0] == "Pathogen Alerts"]
+    assert len(pathogen) == 31 and pathogen[-1][1] == "hidden"
+    assert pathogen[-1][2].startswith("...and 4 more watched organisms")
+    assert count == str(body["count"])
+
+
+def test_the_alerts_callback_renders_the_notices_view():
+    body = _body("update_dashboard_alerts")
+    assert "gather_notices(" in body
+    for name in ("_generate_alerts(", "create_alerts_list(",
+                 "_get_alerts_badge_color(", "get_alert_engine("):
+        assert name not in body, name

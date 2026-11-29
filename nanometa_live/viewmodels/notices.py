@@ -47,8 +47,8 @@ carries it, as Dash's error alert (which has no category) does. One
 correction: the pathogen group lists at most the alert panel's
 ``ALERT_PANEL_CARD_CAP`` notices, in threat order, and states the rest in the
 panel's overflow sentence (``hidden_count``, ``hidden_text``); ``notices`` and
-``counts`` keep every notice. Dash's list renders every pathogen notice until
-it renders these groups (plan 3b, Task 11).
+``counts`` keep every notice. Dash's list renders these groups
+(``dashboard_render.notice_list_component``).
 
 The memo lives in the main process. Every reader today is synchronous
 (``update_dashboard_alerts`` is not a background callback); a background

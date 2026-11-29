@@ -13,8 +13,10 @@ available" mark, ``NO_VALUE_TEXT``, never as 0.
 """
 from typing import Any, Dict, List, Sequence, Tuple
 
+import dash_bootstrap_components as dbc
 from dash import html
 
+from nanometa_live.app.layouts.dashboard_layout import create_alerts_list
 from nanometa_live.app.tabs.dashboard_helpers import _meta_row, _ref_button
 from nanometa_live.core.config.threat_levels import threat_level_info
 from nanometa_live.viewmodels.dashboard import NO_VALUE_TEXT
@@ -56,6 +58,60 @@ def quality_card_children(card: Any) -> List[Any]:
                     style={"color": colour}),
             html.P(card.mean_q_text, className="text-muted small mb-0"),
             label]
+
+
+#: The Bootstrap colour of each notice level (Dash's palette).
+NOTICE_COLOURS = {"critical": "danger", "warning": "warning", "info": "info",
+                  "success": "success"}
+
+
+def _group_heading(heading: str) -> Any:
+    return dbc.ListGroupItem(
+        html.Small(heading, className="fw-bold text-uppercase"),
+        className="py-1 bg-light", style={"letterSpacing": "0.05em"})
+
+
+def _notice_item(notice: Any) -> Any:
+    colour = NOTICE_COLOURS.get(notice.level, "info")
+    item_class = "py-2"
+    if notice.level == "critical":
+        item_class += " critical-alert-item"
+    if notice.resolved:
+        item_class += " resolved-alert-item"
+    return dbc.ListGroupItem([
+        html.Div([
+            html.I(className=f"bi {notice.icon} me-2",
+                   style={"color": f"var(--bs-{colour})"}),
+            html.Span(notice.message),
+        ]),
+        html.Small(notice.at_text, className="text-muted d-block mt-1"),
+    ], className=item_class)
+
+
+def notice_list_component(notices: Any) -> Any:
+    """The general alerts list for a ``NoticeList``: its groups in the
+    view's order, each under its heading, and the sentence of the notices
+    a group's cap hides. An empty list is the "No Active Alerts" block."""
+    if not notices.groups:
+        return create_alerts_list([])
+    items: List[Any] = []
+    for group in notices.groups:
+        items.append(_group_heading(group.heading))
+        items.extend(_notice_item(n) for n in group.notices)
+        if group.hidden_text:
+            items.append(dbc.ListGroupItem(
+                html.Small(group.hidden_text, className="text-muted"),
+                className="py-2"))
+    return dbc.ListGroup(items, flush=True)
+
+
+def notices_badge_colour(notices: Any) -> str:
+    """The count badge's colour: that of the most severe level present,
+    "secondary" without a notice."""
+    for level in ("critical", "warning", "info", "success"):
+        if notices.counts.get(level):
+            return NOTICE_COLOURS[level]
+    return "secondary"
 
 
 def sample_table_rows(rows: Sequence[Any]) -> List[Dict[str, Any]]:

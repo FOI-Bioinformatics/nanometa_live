@@ -34,7 +34,6 @@ from nanometa_live.app.utils.debounce import (
     interval_tick_debounced, interval_tick_is_redundant,
     mark_rendered, triggered_by,
 )
-from nanometa_live.app.layouts.dashboard_layout import create_alerts_list
 from nanometa_live.app.components.modern_components import (
     LastUpdatedBadge,
 )
@@ -51,19 +50,15 @@ from nanometa_live.app.tabs.dashboard_helpers import (
     _make_banner_content,
     _verdict_banner_style,
     augment_attribution_for_unresolved,
-    _get_idle_alerts,
-    _get_error_alerts,
     _calculate_overall_status,
+    _collect_samples_data,
     _estimate_quality_score,
     _count_processed_samples,
     _generate_status_display,
     _format_time_elapsed,
-    _collect_samples_data,
-    _generate_alerts,
     run_status_for_alerts,
     _estimate_pass_rate_from_quality,
     _estimate_classified_rate,
-    _get_alerts_badge_color,
     render_alert_panel,
     build_reference_links,
     compute_detection_confidence,
@@ -74,7 +69,9 @@ from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerp
 from nanometa_live.app.utils.previous_run import format_duration
 from nanometa_live.viewmodels.alerts import build_alert_panel
 from nanometa_live.app.tabs.dashboard_render import (
-    quality_card_children, sample_table_rows, tile_texts)
+    notice_list_component, notices_badge_colour, quality_card_children,
+    sample_table_rows, tile_texts)
+from nanometa_live.viewmodels.notices import EMPTY_NOTICES, gather_notices
 from nanometa_live.viewmodels.dashboard import (
     gather_dashboard, gather_quality, gather_sample_table, run_start_seconds,
     waiting_elapsed_label, waiting_sentence)
@@ -104,6 +101,11 @@ def _report_taxid(value):
     except (TypeError, ValueError):
         return None
     return value if value > 0 else None
+
+
+#: The backend-status keys the general alerts read (run_status_for_alerts).
+_ALERT_STATUS_KEYS = ("running", "completed", "files_waiting",
+                      "files_processed", "errors")
 
 
 def _table_samples(config, names):
@@ -269,12 +271,20 @@ def register_dashboard_callbacks(app: Dash):
             overall_status = _calculate_overall_status(main_dir, config, available_samples, pipeline_running)
             # The alert engine's run-state inputs (completion, error and
             # backlog alerts) come from the backend status this callback
-            # already holds; _generate_alerts reads them off this dict.
+            # already holds; the general alerts' view reads them.
             overall_status.update(run_status_for_alerts(status))
-            # Include main_dir and samples_data so downstream callbacks don't recompute
+            # The folder and the sample list the tiles, the table and the
+            # general alerts read; the backend status the alerts' view takes
+            # (the keys run_status_for_alerts reads), as the cache saw it.
             overall_status["_main_dir"] = main_dir
-            overall_status["_samples_data"] = _collect_samples_data(main_dir, available_samples)
             overall_status["_available_samples"] = available_samples
+            overall_status["_status"] = {k: status.get(k)
+                                         for k in _ALERT_STATUS_KEYS}
+            # The table's rows as dicts; the Dashboard renders the sample
+            # table from its view (gather_sample_table) and reads none of
+            # them, tests of the cache do.
+            overall_status["_samples_data"] = _collect_samples_data(
+                main_dir, available_samples)
             return overall_status
         except Exception as e:
             logger.error(f"Error computing overall status cache: {e}", exc_info=True)
@@ -522,23 +532,23 @@ def register_dashboard_callbacks(app: Dash):
         ]
     )
     def update_dashboard_alerts(overall_status, config, available_samples):
-        """Update the dashboard alerts panel using cached overall status."""
+        """The general alerts list: ``gather_notices``, computed once per
+        (results folder, epoch, signature) for Dash and the API alike. The
+        sample list is passed as the API passes it ("All Samples" first,
+        then the samples in the cache's order), so the two share one
+        computation; without a status cache there is no list."""
         if not overall_status:
-            return _get_idle_alerts()
-
-        try:
-            main_dir = overall_status.get("_main_dir", "")
-
-            samples_data = overall_status.get("_samples_data", [])
-            alerts_data = _generate_alerts(overall_status, main_dir, config, samples_data)
-
-            alerts_panel = create_alerts_list(alerts_data)
-            alerts_badge_color = _get_alerts_badge_color(alerts_data)
-
-            return alerts_panel, str(len(alerts_data)), alerts_badge_color
-        except Exception as e:
-            logger.error(f"Error updating dashboard alerts: {e}", exc_info=True)
-            return _get_error_alerts(str(e))
+            notices = EMPTY_NOTICES
+        else:
+            samples = [s for s in overall_status.get("_available_samples")
+                       or available_samples or () if s != ALL_SAMPLES]
+            notices = gather_notices(
+                config=config, main_dir=overall_status.get("_main_dir", ""),
+                status=overall_status.get("_status"),
+                available_samples=[ALL_SAMPLES] + samples)
+        return (notice_list_component(notices),
+                str(notices.counts.get("total", 0)),
+                notices_badge_colour(notices))
 
     @app.callback(
         Output("sample-selector", "value", allow_duplicate=True),
