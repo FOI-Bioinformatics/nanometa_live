@@ -698,6 +698,42 @@ def test_concurrent_first_readers_build_once(trees, table_memo, monkeypatch):
     assert len(out) == 4 and all(t is out[0] for t in out)
 
 
+def test_a_hit_does_not_wait_behind_another_keys_build(trees, table_memo,
+                                                       monkeypatch):
+    """A hit on folder A returns while folder B's build is held (review of
+    Task 4: the per-key lock was not pinned)."""
+    config_a, config_b = trees["nanoplot"], trees["seqkit"]
+    held = os.path.realpath(config_b["results_output_directory"])
+    first = qt.gather_qc_table(config=config_a, main_dir=None)
+    entered, release = threading.Event(), threading.Event()
+    real = qt.build_qc_table
+
+    def build(main_dir):
+        if os.path.realpath(main_dir) == held:
+            entered.set()
+            release.wait(10)
+        return real(main_dir)
+
+    monkeypatch.setattr(qt, "build_qc_table", build)
+    builder = threading.Thread(
+        target=lambda: qt.gather_qc_table(config=config_b, main_dir=None))
+    builder.start()
+    out = []
+    reader = threading.Thread(target=lambda: out.append(
+        qt.gather_qc_table(config=config_a, main_dir=None)))
+    try:
+        assert entered.wait(5)
+        reader.start()
+        reader.join(2)
+        assert not reader.is_alive(), "the hit waited behind B's build"
+        assert out[0] is first
+    finally:
+        release.set()
+        builder.join()
+        if reader.ident is not None:
+            reader.join()
+
+
 def test_memo_is_reset_by_both_paths(trees, table_memo):
     from scripts.perf import instrument
     for reset in (clear_all_loader_caches, instrument.reset_caches):
