@@ -32,7 +32,9 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 from nanometa_live.core.utils.realtime_stats_loader import load_realtime_stats
 from nanometa_live.core.utils.reports_loader import REPORT_SPECS, detect_reports
-from nanometa_live.core.utils.taxpasta_loader import load_taxpasta_long
+from nanometa_live.core.utils.taxpasta_loader import (
+    TaxpastaTable, load_taxpasta_table, pivot_taxpasta,
+)
 from nanometa_live.viewmodels.assembly import AssemblyView, assembly_view
 from nanometa_live.viewmodels.report_tiles import (
     NOT_PRODUCED, Kpi, as_mapping, int_or_none, kpi, quantity_value,
@@ -272,31 +274,29 @@ def taxpasta_summary(n_taxa: int, n_samples: int) -> str:
     return f"top {n_taxa} taxa across {n_samples} sample(s)"
 
 
+def taxpasta_view_of(table: Optional[TaxpastaTable],
+                     names: Optional[Mapping[int, str]] = None
+                     ) -> Optional[TaxpastaView]:
+    """The card of a computed table (``taxpasta_loader.load_taxpasta_table``);
+    None without one. A taxon without a name in ``names`` reads "taxid N"."""
+    if table is None:
+        return None
+    names = names or {}
+    taxa = tuple(
+        TaxpastaRow(taxid=t.taxid, name=names.get(t.taxid) or f"taxid {t.taxid}",
+                    total=t.total, counts=t.counts)
+        for t in table.taxa)
+    return TaxpastaView(samples=table.samples, taxa=taxa,
+                        summary=taxpasta_summary(len(taxa), len(table.samples)))
+
+
 def taxpasta_view(rows: Sequence[Mapping[str, Any]],
                   names: Optional[Mapping[int, str]] = None,
                   top_n: int = TAXPASTA_TOP_N) -> Optional[TaxpastaView]:
     """Pivot ``{sample, taxid, count}`` rows to the top ``top_n`` taxa by
-    total count; None without rows. A taxon without a name in ``names``
-    reads "taxid N"."""
-    if not rows:
-        return None
-    names = names or {}
-    samples = sorted({str(r["sample"]) for r in rows})
-    by_taxid: Dict[int, Dict[str, int]] = {}
-    totals: Dict[int, int] = {}
-    for r in rows:
-        tid, s, c = r["taxid"], str(r["sample"]), r["count"]
-        cells = by_taxid.setdefault(tid, {})
-        cells[s] = cells.get(s, 0) + c
-        totals[tid] = totals.get(tid, 0) + c
-    top = sorted(totals, key=totals.get, reverse=True)[:top_n]
-    taxa = tuple(
-        TaxpastaRow(taxid=int(tid), name=names.get(tid) or f"taxid {tid}",
-                    total=int(totals[tid]),
-                    counts=tuple(int(by_taxid[tid].get(s, 0)) for s in samples))
-        for tid in top)
-    return TaxpastaView(samples=tuple(samples), taxa=taxa,
-                        summary=taxpasta_summary(len(top), len(samples)))
+    total count (``taxpasta_loader.pivot_taxpasta``, the one pivot); None
+    without rows."""
+    return taxpasta_view_of(pivot_taxpasta(rows, top_n), names)
 
 
 # --------------------------------------------------------------------------- #
@@ -319,14 +319,17 @@ def gather_reports(*, config: Optional[Mapping[str, Any]],
     whether assembly was enabled; an empty one does not say."""
     main_dir = main_dir or ""
     enabled = bool(config.get("enable_assembly")) if config else None
-    taxpasta_rows = load_taxpasta_long(main_dir)
-    names = name_by_taxid(main_dir) if taxpasta_rows else {}
+    # The computed table is memoised on the profiles' keys (no re-read and no
+    # re-pivot per request); the names follow the Kraken2 data, whose loader
+    # caches it.
+    table = load_taxpasta_table(main_dir, TAXPASTA_TOP_N)
+    names = name_by_taxid(main_dir) if table is not None else {}
     reports = pipeline_reports(main_dir)
     multiqc = next((r.key for r in reports
                     if r.key == "multiqc" and r.produced), None)
     return ReportsView(
         performance=performance_view(load_realtime_stats(main_dir)),
-        taxpasta=taxpasta_view(taxpasta_rows, names),
+        taxpasta=taxpasta_view_of(table, names),
         assembly=assembly_view(main_dir, enabled),
         pipeline_reports=reports,
         pipeline_reports_note="" if any(r.produced for r in reports)
