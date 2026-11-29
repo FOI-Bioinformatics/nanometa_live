@@ -247,3 +247,58 @@ def test_axe_and_no_external_requests_in_both_schemes(live_server, browser, run_
             or "no violations"))
     assert found == {"dashboard": [], "dialog": [], "reports": []}, "\n".join(
         f"{name}: {_describe(v)}" for name, v in found.items() if v)
+
+
+def test_multiqc_frame_follows_its_file_not_the_results(live_server, context, reports_dataset):
+    """Re-review of plan 3b, I1: a change of the watched results refetches
+    the page but neither replaces the frame nor downloads the report again;
+    a rewrite of the report itself (which moves no epoch: multiqc/ is not
+    watched) is loaded when the page next refetches, here on the run.status
+    of the run's end, which is when nanometanf writes MultiQC."""
+    import os
+    import time
+    from .test_v2_dashboard import wait_until
+    server = live_server(reports_dataset, running=True)
+    page = context.new_page()
+    seen = {"reports": 0, "multiqc": 0}
+
+    def count(r):
+        path = re.sub(r"^https?://[^/]+", "", r.url).split("?")[0]
+        if path == "/api/v1/reports":
+            seen["reports"] += 1
+        elif path == "/api/v1/reports/files/multiqc":
+            seen["multiqc"] += 1
+    page.on("request", count)
+    page.goto(server + "/v2/reports")
+    expect = _expect()
+    probe = page.frame_locator("iframe.nm-rep-frame").locator("#probe")
+    expect(probe).to_have_text(re.compile(r"^\{"))
+    page.wait_for_timeout(2000)            # the first events' refetches are over
+    page.evaluate("document.querySelector('iframe.nm-rep-frame').dataset.mark = 'first'")
+    assert seen["multiqc"] == 1, seen
+    epoch = server.get_json("/api/v1/reports")["epoch"]
+
+    # A new report in a watched folder: a new epoch, a refetch, the same frame.
+    # (The request handler runs only inside a Playwright call, so the refetch
+    # is awaited with expect_request rather than by polling the counter.)
+    results = reports_dataset.results_dir
+    report = next((results / "kraken2").glob("*.kraken2.report.txt"))
+    then = time.time() - 60
+    with page.expect_request(lambda r: r.url.endswith("/api/v1/reports"), timeout=20_000):
+        os.utime(report, (then, then))
+        server.hub.wake()
+    wait_until(lambda: server.get_json("/api/v1/reports")["epoch"] != epoch, 20, "a new epoch")
+    page.wait_for_timeout(1000)
+    assert page.evaluate("document.querySelector('iframe.nm-rep-frame').dataset.mark") == "first"
+    assert seen["multiqc"] == 1, seen
+
+    # MultiQC rewrites its report, then the run ends.
+    page_report = results / "multiqc" / "multiqc_report.html"
+    page_report.write_text(PROBE_REPORT.replace("<h1>Probe report</h1>", "<h1>Final report</h1>"))
+    os.utime(page_report, (then + 30, then + 30))
+    server.backend.status = {"running": False, "completed": True}
+    server.hub.wake()
+    final = page.frame_locator("iframe.nm-rep-frame").locator("h1")
+    expect(final).to_have_text("Final report")
+    assert page.evaluate("document.querySelector('iframe.nm-rep-frame').dataset.mark ?? null") is None
+    assert seen["multiqc"] == 2, seen

@@ -3030,9 +3030,10 @@ The API changes only by addition within v1.
   on-demand validation, every 30 s past `_MAX_FINGERPRINT_FILES`). Do not
   add `multiqc/` to `RESULTS_WATCHED_SUBDIRS` for this: it would change the
   fingerprint walk for every page (an open owner question). Pinned in
-  `tests/test_multiqc_content_stamp.py` and
+  `tests/test_multiqc_content_stamp.py`,
   `frontend/src/reports/ReportsPage.test.tsx` ("the embedded MultiQC
-  frame").
+  frame") and, in Chromium,
+  `tests/e2e/test_v2_reports.py::test_multiqc_frame_follows_its_file_not_the_results`.
 - **The Pathogen Report has three openings, each with its route and its
   gate** (`viewmodels/pathogen_report_opening.py`): `alert`
   (`/alerts/{taxid}/report`, the card's `report_key`), `organism`

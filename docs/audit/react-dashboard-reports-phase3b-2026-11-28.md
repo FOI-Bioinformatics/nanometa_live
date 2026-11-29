@@ -715,8 +715,14 @@ each was fixed test first (RED and GREEN in `residual-fix-report.md`).
   again; a change elsewhere in the results no longer does (no re-download,
   the reader keeps the place). The Dash Reports tab had the first half of
   the same defect (its `src` was the same before and after a rewrite) and
-  now carries the stamp in the `src`; it never had the second, since an
-  unchanged `src` is not loaded again.
+  now carries the stamp in the `src`; it never had the second: Dash keeps
+  the frame element across a render with the same structure, and an
+  unchanged `src` is not loaded again (checked in Chromium on a minimal
+  Dash app, not on the Reports tab itself). In Chromium against a live
+  server, the React frame kept its element and was not downloaded again
+  across a results change, and loaded the rewritten report at the run's
+  end (`test_multiqc_frame_follows_its_file_not_the_results`, which fails
+  on the epoch key).
 - **I2, the Dash half.** `_dash_alert_panel` let a failure of the
   per-sample attribution raise, and the dialog was then read against an
   empty panel: under ACTION REQUIRED the *F. tularensis* dialog read amber
