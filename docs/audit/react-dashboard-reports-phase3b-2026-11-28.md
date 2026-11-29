@@ -214,14 +214,21 @@ Each is stated with what it measures; none is answered here.
    (CLAUDE.md, "A quiet hub tick ..."; open since Gate B). Plan 3b adds 3
    requests per `run.status` on the Dashboard, measured at about 1.5 to
    3 ms each at 96 samples.
-7. **Sending the operator catalogue.** The catalogue holds 259 entries;
+7. **Older virus names in the built-in list.** The `pathogens.yaml`
+   corrections renamed entries to the current ICTV species names
+   (*Orthoebolavirus zairense* and others) and dropped the older names, and
+   the built-in list carries no `names_alt`. On a database that still uses
+   the older ICTV names and whose taxids are not NCBI's (no exact-taxid
+   match), a built-in notice for such an organism therefore no longer
+   matches by name. The watchlists are not affected (their entries carry
+   `names_alt`). Whether the built-in list should carry the older names as
+   `names_alt` is open (ruling ledger line 85; final review M4).
+8. **Sending the operator catalogue.** The catalogue holds 259 entries;
    Task 12 captured it as 520 PNG images and one PDF in a temporary folder
    and deleted them after looking. No package was prepared or sent.
 
-Further items reported for the owner during the plan and not changed: the
-older virus names (the built-in list now carries the current ICTV species
-names, and an older name no longer matches by substring; ruling ledger line
-85); on a GTDB database without a mapping, switching *B. anthracis* off and
+Further items reported for the owner during the plan and not changed: on a
+GTDB database without a mapping, switching *B. anthracis* off and
 then starring its row adds a moderate "Bacillus_A anthracis" entry, and the
 verdict then reads MONITORING (ledger line 117); an unwatched organism on a
 grafted node of a database whose profile reads NCBI is still linked to the
@@ -659,6 +666,41 @@ The rest are open:
 - Task 12: minor (deferred): `assert r.failure != "csp"` in _assert_probe_refused is dead (Playwright failure strings are net::ERR_*), and its comment overstates what it proves.  [ledger line 261]
 - Task 12: minor (deferred): the DOM-budget wait hard-codes 25 rows (coupled to DEFAULT_PAGE_SIZE).  [ledger line 262]
 
+## Fixes after the whole-branch review (2026-11-29)
+
+The whole-branch review asked for six fixes before merge; each was made
+test first (the failing run before the fix is in the fix report).
+
+- **C1, a regression on this branch** (`cb36569`). The Organisms watched
+  cards read the database profile from the process's taxid mapping
+  collection, which is None in Dash's background worker and in the main
+  process before a collection loads, and their name step tried the entry's
+  own name only. A row "Candidozyma auris" (40 reads) against the shipped
+  entry "Candida auris", whose `names_alt` holds that name, read NOT
+  DETECTED while the verdict put it above threshold. The gate that bumps
+  `main-results-due` now carries the main process's flags
+  (`loaded_database_flags`) to the worker, and the name step tries the
+  entry's name and `names_alt` in the verdict matcher's normalised form,
+  a row whose form is an active entry's own name staying with that entry.
+  The API's Organisms page had the same name-step gap through the shared
+  helper and is fixed by the same change.
+- **I2** (`f14f463`). A failed alert-panel build keeps the identity sets of
+  the verdict's hits (`failed_alert_panel`), so the Pathogen Report of an
+  ACTION REQUIRED entry keeps its alarm tone; an alert click while the panel
+  could not be built is an error report naming the failure, not the
+  not-shown sentence (ledger line 221).
+- **I3** (`3c87eb0`). The Review Focus 1 pin opens alert cards by
+  `report_key`; a deliberate break of the card path fails it and passed the
+  old pin.
+- **M1** (`a5373ab`). A rate not yet measured reads "--- reads/min", not
+  "0 reads/min".
+- **M2** (`4ae9fef`). Dash's two Dashboard tiles skip an idle interval tick
+  through the render memo and compute no quality card.
+- **I1** (`15cc961`). The embedded MultiQC frame is keyed on the response's
+  `results_dir` and `epoch`, so it is loaded again after a folder switch or
+  a new run. During a run whose folder already holds a MultiQC report (a
+  Continue) the frame is loaded again on every epoch.
+
 ## Known limits
 
 - **Two sample-table builds per epoch.** Dash's sample records carry
@@ -689,6 +731,12 @@ The rest are open:
   carries `detected_taxid` today, so no screen is known to reach it (found
   in the Task 11b review, ledger line 237; pre-existing, not changed).
 - **The Reports page's live statistics wait for an event** (question 5).
+- **`/reports` and `/reports/files/{key}` serve the hub snapshot's folder**,
+  the session's folder as of the last hub tick, not `ActiveSession.results_dir`
+  read at request time as the plan's constraint named it. One snapshot per
+  response keeps its `results_dir`, `epoch` and files in agreement; the bound
+  is one hub tick after a session change, which wakes the hub (final review
+  M5; `docs/api-reference.md`, "Reports").
 - **Left out.** Acknowledge, Dismiss, Refresh and Export Results (Phase 4);
   the Validation page link (plan 3e).
 
@@ -700,7 +748,7 @@ section "Gate B decision, 2026-11-28").
 1. Operator review: nothing gained. The catalogue now holds 259 entries and
    was captured once (520 PNG images and one PDF, Task 12 report) to a
    temporary folder, looked at and deleted; no package was prepared or sent
-   (question 7).
+   (question 8).
 2. Field laptop: nothing gained; every figure is from the development
    machine.
 3. Latency at 96 barcodes and the figures at 24 and 96 barcodes in a

@@ -681,6 +681,16 @@ decided here; a produced block keeps its low-depth `override_note`),
 timeline and trace: `produced` and `url`, null when not produced) and
 `multiqc_key`. A failure to build the page is `error` with `view` null.
 
+Both routes read the results folder of the hub snapshot (`hub.snapshot()`),
+which is the session's folder as of the hub's last tick, and each response
+is built from one snapshot: its `results_dir` and `epoch` and the files it
+lists or serves describe that one folder. They do not read
+`ActiveSession.results_dir` at request time, so for at most one hub tick
+after the session moves to another folder (the hub is woken on a session
+change) a response still describes the previous folder, and says so in
+`results_dir`. The React page keys its embedded MultiQC frame on
+`results_dir` and `epoch`, so the frame is loaded again when either moves.
+
 `/reports/files/{key}` serves one of those files, named by its key only
 (`operator_report`, `multiqc`, `exec_report`, `exec_timeline`,
 `exec_trace`), from the snapshot's results folder; of several timestamped

@@ -554,8 +554,7 @@ def _watched_count(watchlist, entries_snapshot, profile=None) -> int:
     """How many watchlist entries the page lists, without a report."""
     try:
         return len(get_all_watchlist_with_detection(
-            None, list(watchlist or ()), entries_snapshot=entries_snapshot,
-            profile=profile))
+            None, list(watchlist or ()), entries_snapshot, profile))
     except Exception as exc:  # the count must not hide the state's words
         logger.warning("Organisms: could not count the watchlist: %s", exc)
         return 0
@@ -606,8 +605,7 @@ def _total_reads(frame: pd.DataFrame, sample: str,
 def build_organisms_view(frame: Optional[pd.DataFrame], *, sample: str,
                          config: Mapping[str, Any],
                          watchlist: Sequence[Mapping[str, Any]],
-                         entries_snapshot=None, profile=None,
-                         validation=None,
+                         entries_snapshot=None, profile=None, validation=None,
                          has_output: bool = True,
                          aggregate_total_reads: Optional[int] = None,
                          ) -> OrganismsView:
@@ -619,9 +617,8 @@ def build_organisms_view(frame: Optional[pd.DataFrame], *, sample: str,
     ``load_blast_validation_data``'s answer (None when it was not loaded).
     ``watchlist`` is Dash's legacy store list (empty for the API); the
     entries come from the loaded watchlist manager, or from
-    ``entries_snapshot`` in a background worker. ``profile`` is the
-    database's flags (``loaded_database_flags``), None for this process's
-    loaded profile; a background worker is handed the main process's.
+    ``entries_snapshot`` in a background worker; ``profile`` as in
+    ``gather_organisms``.
     """
     config = config or {}
     label = _sample_label(sample)
@@ -670,8 +667,7 @@ def _ok_view(frame: pd.DataFrame, sample: str, *, config: Mapping[str, Any],
             w.counted_taxid for w in watched if w.counted_taxid is not None)),
         watched=watched, watched_detected=detected,
         watched_banner=_watched_banner(filter_detected_species(
-            frame, legacy, entries_snapshot=entries_snapshot,
-            profile=profile)),
+            frame, legacy, entries_snapshot, profile)),
         not_detected_caveat=caveat)
 
 
@@ -758,12 +754,10 @@ def gather_organisms(*, config: Mapping[str, Any], sample: Optional[str],
     ``main_dir``, when given, is the results folder (empty: there is none);
     otherwise it is resolved from ``config``. The API passes its snapshot's
     folder so that one response names and reads one folder.
-    ``has_output`` and ``aggregate_total_reads`` come from the caller (the
-    hub's sample list and verdict; Dash's sample Stores and status cache).
-    ``profile`` is the database's flags; Dash's background worker passes
-    the main process's (``main-results-due``), None reads this process's.
-    Runs in the caller's thread
-    and adds no cache of its own: the loaders' caches serve a repeat.
+    ``has_output``, ``aggregate_total_reads`` and ``profile`` (database
+    flags) come from the caller: the hub's sample list and verdict, Dash's
+    Stores (``main-results-due`` for the flags); None flags: this process's.
+    Runs in the caller's thread and holds no cache of its own.
     """
     config = config or {}
     label = _sample_label(sample)

@@ -177,7 +177,14 @@ worker's empty singleton makes every watchlist check report "not enabled". The
 snapshot carries `enabled` per entry (set in `watchlist_entries_snapshot`,
 `core/watchlist/snapshot.py`, which the Store's callback
 `hydrate_watchlist_entries_snapshot` and the readiness service both call) so
-the checks can filter to the active set.
+the checks can filter to the active set. The taxid mapping collection is a
+singleton too, so the database profile (`taxids_are_ncbi`,
+`generates_gtdb_variants`) read in a worker is the no-profile default
+whatever database is loaded: the Organisms worker `update_main_results`
+takes the main process's flags from the `main-results-due` Store, which its
+main-process gate writes from `loaded_database_flags()`, and passes them as
+`profile=` to `gather_organisms`. Read in the worker, they made a watched
+card disagree with the verdict (final review of plan 3b, C1).
 
 **Update cadence and session writes.** A single global
 `dcc.Interval(id='update-interval')` drives all polling: 10 s while a
@@ -2759,7 +2766,12 @@ The API changes only by addition within v1.
   (`tests/test_alert_panel_dual_rendering.py::test_the_dash_callback_and_the_hub_hold_the_same_panel`).
   A failed build is data
   (`panel.error`; under RESULTS UNREADABLE the verdict's subtitle), retried
-  each tick, logged once. An empty panel without an error says nothing
+  each tick, logged once. A failed card build keeps the identity sets of the
+  verdict's hits (`failed_alert_panel`, in the view, the hub and Dash's
+  `_dash_alert_panel`), so the Pathogen Report of an ACTION REQUIRED entry
+  keeps its alarm tone, and an alert click while the panel holds an error is
+  the error report naming it, not the not-shown sentence
+  (`tests/test_alert_panel_failed_build.py`). An empty panel without an error says nothing
   about why (also empty under NOT SCREENED, INSUFFICIENT READS, PIPELINE
   ERROR, RESULTS UNAVAILABLE), so React renders nothing for a current one,
   as Dash; one that is not current shows the ALERTS heading and its mark.
@@ -3043,6 +3055,17 @@ The API changes only by addition within v1.
   an unindexed GTDB database had read ALL CLEAR for a grafted select agent
   (`tests/test_gtdb_variants_without_profile.py::test_with_no_profile_the_grafted_select_agent_is_detected`,
   `tests/test_attribution_profile_fallback.py::test_a_colliding_row_is_not_named_on_a_non_ncbi_database`).
+  The watched cards and the watched banner read the profile they are handed
+  (`profile=` of `get_all_watchlist_with_detection` and
+  `filter_detected_species`; None reads this process's), and their name
+  step tries the entry's name and its `names_alt` in the verdict matcher's
+  normalised form, as the verdict's exact and alternative-name tiers do; a
+  row whose form is an active entry's own name stays with that entry (the
+  first listed where several share it). Without the alternative names a row
+  "Candidozyma auris" read NOT DETECTED on the shipped "Candida auris" card
+  under the verdict's alarm
+  (`tests/test_watched_cards_profile_and_alt_names.py`, which patches no
+  profile reader).
 - **The built-in pathogen list is cross-checked against the shipped
   watchlists** (`tests/test_pathogen_database_taxids.py`): an entry whose
   name, alternative name or common name appears in a watchlist must carry
