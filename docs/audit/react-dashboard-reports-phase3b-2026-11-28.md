@@ -124,30 +124,31 @@ Conditions:
 The scale tree is `dataset_96x129` (`tests/e2e/conftest.py`): 96 barcodes
 and 129 watched hits. The latency test uses a small tree with a run active.
 
-| Budget | Bound | Measured | How measured | Source |
-|---|---|---|---|---|
-| `GET /dashboard/samples` at 96 samples | at most 64 kB | 30,634 bytes (test client); 30,642 (browser); 30,653 (browser, this task) | `tests/test_api_dashboard.py::test_payload_budgets_at_96`; `tests/e2e/test_v2_dashboard_remainder.py::test_payload_budgets_in_the_browser` (resource timing, decoded; the API sends no compression) | Task 6 report, Task 12 report, this task |
-| `GET /run/notices` at 96 samples | at most 16 kB | 33,988 bytes before the cap, 10,106 after (test client); 9,811 to 9,813 (browser); 9,823 (this task) | as above | Task 6 report, Task 12 report, this task |
-| `GET /alerts/{key}/report` | at most 32 kB | 9,561 (test client); 9,683 (browser); 9,695 (this task) | as above, the report of the first card | Task 6 report, Task 12 report, this task |
-| DOM elements, Dashboard at 96 samples, dialog closed | at most 3,000 | 2,734 (jsdom, Task 9), 2,792 (jsdom, Task 10), 2,848 (browser, three runs in Task 12; 2,848 this task), with 30 alert cards and 25 table rows | `test_dashboard_dom_budget_at_96`: no skeleton left, the cards and rows drawn, then the element count unchanged over 1 s | Task 9, 10 and 12 reports, this task |
-| Report change to the figures, small tree | within 3 s | 0.884 and 0.907 s (Task 12); 0.756 s (this task) | `test_a_report_change_reaches_the_tiles_within_3_s`: a settled report written during a run; the time the new Sequences Analyzed number appears, from a MutationObserver | Task 12 report, this task |
-| Initial bundle | at most 250 kB JavaScript, 60 kB CSS, gzip | 182.5 kB and 40.3 kB (Task 12 and this task); 171.3 and 39.7 kB at Task 9, 182.1 and 40.3 kB at Task 10, 182.4 kB at Task 11a; 166.9 and 39.2 kB at the end of plan 3a | `npm run size` | reports, this task |
-| The Reports chunk | lazy, not in the initial bundle | 3.81 kB gzip JavaScript and 1.16 kB CSS | Vite's build output | this task |
-| Requests per `run.status` on the Dashboard | (no bound) | 3 in each of 3 rounds: `/run/status`, `/dashboard`, `/run/notices`, one read each | `test_requests_per_run_status_event` | Task 12 report, this task |
-| First load at 96 | 8 routes, each once (`MAX_ROUTES` raised from 6 in Task 12, ruling ledger line 247) | 8 routes, each read once, one event stream | `tests/e2e/test_v2_scale.py::test_first_load_requests_at_scale` | Task 12 report, this task |
-| Request cost at 96 samples (no bound; the plan's limit for keeping `run.status` invalidating a route was 5 ms) | | warm medians `/dashboard` 2.41 to 2.86 ms, `/run/notices` 1.54 to 1.65 ms, `/dashboard/samples` 1.80 to 2.10 ms (96 x 150 species x 20 batches, 129 watched, load 6.9 to 7.6); `/run/status` about 1.25 ms | test client, three runs of 20 | Task 9 report; Task 3 re-review (ledger line 53) |
-| `/reports` at 96 profiles of 3,100 taxa | (5 ms, ruling ledger line 199) | 131.4 to 134.0 ms warm before any cache; 74.8 to 75.0 ms and 90.0 MB held with the row cache; 3.5 to 3.6 ms and 0.2 MB with the table memo | test client, medians of 20, three runs; tracemalloc | Task 11a report |
-| View model costs | | `gather_dashboard` 1.30 ms at 96 x 60 batches (61.6 ms while it walked the watched folders); `build_sample_table` about 136 ms at 96 samples, built once per epoch | scripts | Task 2 report (ledger lines 34, 39) |
-| Hub tick | nothing added beyond the throughput step | a quiet tick is one `check_data_freshness` call and no report parse with the throughput step in place; a real tick calls none of the routes' view builders | `tests/test_state_hub.py::test_quiet_tick_cost_unchanged_with_throughput`; `tests/test_api_dashboard.py::test_routes_add_nothing_to_the_tick` | every suite run |
+| Budget | Bound | Measured | How measured | Date, load average (1 min) | Repetitions | Source |
+|---|---|---|---|---|---|---|
+| `GET /dashboard/samples` at 96 samples | at most 64 kB | 30,634 bytes (test client); 30,642 (browser); 30,653 (browser, this task) | `tests/test_api_dashboard.py::test_payload_budgets_at_96`; `tests/e2e/test_v2_dashboard_remainder.py::test_payload_budgets_in_the_browser` (resource timing, decoded; the API sends no compression) | test client: 2026-11-29, not recorded; Task 12: 2026-11-29, 15 to 82 (the report gives one range for all its runs); this task: 2026-11-29, 31.76 | one request per run; Task 12 gives one figure for its runs; this task 1 run | Task 6 report, Task 12 report, this task |
+| `GET /run/notices` at 96 samples | at most 16 kB | 33,988 bytes before the cap, 10,106 after (test client); 9,811 to 9,813 (browser); 9,823 (this task) | as above | test client: not recorded; Task 12: 15 to 82; this task: 31.76 | as above | Task 6 report, Task 12 report, this task |
+| `GET /alerts/{key}/report` | at most 32 kB | 9,561 (test client, ledger line 128) or 9,562 (the Task 6 report's table); 9,683 (browser); 9,695 (this task) | as above, the report of the first card | test client: not recorded; Task 12: 15 to 82; this task: 31.76 | as above | Task 6 report and ledger, Task 12 report, this task |
+| DOM elements, Dashboard at 96 samples, dialog closed | at most 3,000 | 2,734 (jsdom, Task 9), 2,792 (jsdom, Task 10), 2,848 (browser, Task 12, and this task), with 30 alert cards and 25 table rows | jsdom: the page test; browser: `test_dashboard_dom_budget_at_96`, no skeleton left, the cards and rows drawn, then the element count unchanged over 1 s | jsdom: 2026-11-29, not recorded; Task 12: 2026-11-29, 15 to 82 (fix round: 22 to 23); this task: 2026-11-29, 31.76 | jsdom 1 each; Task 12: three runs, the same count, and once more serially in its fix round; this task 1 | Task 9, 10 and 12 reports, this task |
+| Report change to the figures, small tree | within 3 s | 0.884 and 0.907 s (Task 12); 0.756 s (this task) | `test_a_report_change_reaches_the_tiles_within_3_s`: a settled report written during a run; the time the new Sequences Analyzed number appears, from a MutationObserver | Task 12: 15 to 82 (no load per run); this task: 30.00 | Task 12: 2 runs; this task 1 | Task 12 report, this task |
+| Initial bundle | at most 250 kB JavaScript, 60 kB CSS, gzip | 182.5 kB and 40.3 kB (Task 12 and this task); 171.3 and 39.7 kB at Task 9, 182.1 and 40.3 kB at Task 10, 182.4 kB at Task 11a; 166.9 and 39.2 kB at the end of plan 3a | `npm run size` | not applicable (sizes) | one build each | reports, this task |
+| The Reports chunk | lazy, not in the initial bundle | 3.81 kB gzip JavaScript and 1.16 kB CSS | Vite's build output | not applicable (sizes) | one build | this task |
+| Requests per `run.status` on the Dashboard | (no bound) | 3 in each of 3 rounds: `/run/status`, `/dashboard`, `/run/notices`, one read each | `test_requests_per_run_status_event` | Task 12: 15 to 82; this task: 27.6 to 29.9 (start and end of the browser suite) | 3 rounds per run | Task 12 report, this task |
+| First load at 96 | 8 routes, each once (`MAX_ROUTES` raised from 6 in Task 12, ruling ledger line 247) | 8 routes, each read once, one event stream | `tests/e2e/test_v2_scale.py::test_first_load_requests_at_scale` | Task 12: 15 to 82; this task: 27.6 to 29.9 | 1 per run | Task 12 report, this task |
+| Request cost at 96 samples (no bound; the plan's limit for keeping `run.status` invalidating a route was 5 ms) | | warm medians `/dashboard` 2.41 to 2.86 ms, `/run/notices` 1.54 to 1.65 ms, `/dashboard/samples` 1.80 to 2.10 ms (96 x 150 species x 20 batches, 129 watched); `/run/status` about 1.25 ms | test client | Task 9: 2026-11-29, 6.9 to 7.6; `/run/status`: 2026-11-28, not recorded | Task 9: three runs of 20 requests; `/run/status`: 200 requests | Task 9 report; Task 3 re-review (ledger line 53) |
+| `/reports` at 96 profiles of 3,100 taxa | (5 ms, ruling ledger line 199) | 131.4 to 134.0 ms warm before any cache; 74.8 to 75.0 ms and 90.0 MB held with the row cache; 3.5 to 3.6 ms and 0.2 MB with the table memo | test client, warm; tracemalloc for memory | 2026-11-29: 2.95 (before any cache); 7.3 (row cache); 6.1 (table memo) | median of 20 requests, three processes, each | Task 11a report |
+| View model costs | | `gather_dashboard` 61.6 ms at 96 x 60 batches while it walked the watched folders, 1.30 ms after; `build_sample_table` 136.2 to 136.8 ms at 96 samples (138 to 141 ms in the second measurement), built once per epoch | a script, warm caches | 2026-11-28: 3.29 to 3.66 (first measurement); 5.26 to 5.47 (second, the 1.30 ms) | median of 10 calls | Task 2 report (ledger lines 34, 39) |
+| Hub tick | nothing added beyond the throughput step | a quiet tick is one `check_data_freshness` call and no report parse with the throughput step in place; a real tick calls none of the routes' view builders | `tests/test_state_hub.py::test_quiet_tick_cost_unchanged_with_throughput`; `tests/test_api_dashboard.py::test_routes_add_nothing_to_the_tick` | not applicable (call counts) | every suite run | the tests |
 
-The per-poll cost gate (CI arguments) on this task's tree passed. Its
-informational wall times at n=24 (load 26 to 28): batch quiet 99.9 ms,
-batch incremental 118.0 ms, real-time quiet 131.9 ms, real-time incremental
-193.3 ms; at the end of plan 3a (load 2.24) they were 44.8, 51.2, 61.1 and
-103.1 ms. The gated quantities (`stat`, `glob`, file counts) were equal to
-the base (ratio 1.00x in every cell printed); the wall times are not gated,
-and the difference follows the load more than the code (not separated
-here).
+The per-poll cost gate (CI arguments) on this task's tree passed in two
+runs. Its gated quantities (`stat`, `glob`, file counts) were equal to the
+base (ratio 1.00x in every cell printed). Its informational wall times at
+n=24 (batch quiet, batch incremental, real-time quiet, real-time
+incremental) were 99.9, 118.0, 131.9 and 193.3 ms at 15:41 (load 26 to 28)
+and 55.8, 60.7, 90.0 and 125.9 ms at 16:00 (load 5.15 before, 5.13 after);
+at the end of plan 3a (load 2.24) they were 44.8, 51.2, 61.1 and 103.1 ms.
+The wall times are not gated, and how much of the difference from plan 3a
+is load and how much is code was not separated.
 
 Also measured in this task's browser run, outside the plan's budgets: the
 Organisms page at about 3,100 taxa held 927 elements with the lists closed
@@ -155,7 +156,9 @@ and 3,424 with the not-detected list open (858 and 3,251 in plan 3a's note;
 the bound of 3,500 is for the lists closed); `/samples/<sample>/organisms`
 was 110,442 to 112,078 bytes (bound 128,000; 104,677 to 106,315 in plan
 3a's note). The increase of about 7 percent in both was not traced in this
-task. axe reported `landmark-unique` (moderate, 25 nodes) on the catalogue
+task; untested candidates are the plan 3b changes to that page: the Details
+controls (`e9dc9f1`), the `entry_key` and `counted_taxid` fields
+(`1efbe5b`, `fd2fbc8`) and the nullable `taxid`. axe reported `landmark-unique` (moderate, 25 nodes) on the catalogue
 page in both schemes; the test bounds serious and critical findings only,
 and whether the finding predates plan 3b was not checked.
 
@@ -489,6 +492,7 @@ other before execution.
 - Task 2: Ruling: data_changed_at is handed in by the caller, not walked per request: the hub records the time its freshness epoch last moved (O(1) in the tick, no file access) and the API passes it; Dash passes the timestamp its fingerprint Store already carries — a 61 ms walk per request, per open tab, per refetch, is the per-poll cost CLAUDE.md's cache rules exist to bound — cost if wrong: the badge dates the last detected change, as Dash's does today.  [ledger line 36]
 - Task 2: Ruling: the NanoPlot double listing is fixed now, test first, in its own commit (a doubled Data Size and a missing N50 are false figures in today's Dash table) — cost if wrong: none.  [ledger line 37]
 - Task 3: Ruling: the buffer keeps the samples of a fixed time window equal to Dash's (five polls of the active interval, 50 s), not a number of ticks, so the rate means the same in both interfaces whatever the hub's spacing — the brief asked for rates independent of the tick spacing and a count-based buffer is not — cost if wrong: a slower-moving rate, as Dash shows today. Sent before review.  [ledger line 43]
+  (Superseded in part by the next Task 3 ruling, ledger line 50: the window is Dash's actual 40 s, four intervals between five samples, not 50 s.)
 - Task 3: Ruling: the fix round takes Important 1 (publish run.status when the throughput view's state or text changes; no new event type) and Minors 1, 2, 3, 5 and 6: the window equal to Dash's actual 40 s, the rate's span floored at one active interval so a start does not inflate it (as Dash's first sample is one poll apart), a text for every number, a failure-path test and endpoint tests for normal and stalled; Minor 4 (an age up to one tick old on a tile that counts minutes) deferred — cost if wrong: a stall announced up to one tick late.  [ledger line 50]
 - Task 3: Ruling: the frozen stalled age (an open client keeps "last data 2m10s" while the stall grows) is fixed in Task 9: ThroughputView gains `last_data_at` (a timestamp) and the React tile ages it with the shared age rule, as the freshness row does — an understated stall duration is the class of statement this project corrects — cost if wrong: one field.  [ledger line 55]
 - Task 4: Ruling: Notice.kind is the engine's category verbatim and the group heading the text Dash renders for it, in Dash's order (pathogen, quality, then the rest as Dash appends them), so the grouping is Dash's and not a new one; the checklist's DASH-14 and DASH-17 are corrected to what Dash does — the plan's three kinds came from an inventory error — cost if wrong: none.  [ledger line 58]
@@ -731,7 +735,7 @@ and comment changes in place, 2026-11-29 15:36 to 15:50, this machine
 |---|---|
 | Full suite, `nf-core`: `python -m pytest -q -p no:cacheprovider --basetemp=/private/tmp/claude-501/p3b-task13-pt` | 6961 passed, 163 skipped, 4 xfailed (120.9 s); the 163 include the browser tests, skipped without `NANOMETA_E2E=1` |
 | `scripts/check_code_size.py` | OK, no new violation (192 baselined) |
-| Per-poll cost gate, CI arguments | OK (load 26 to 28) |
+| Per-poll cost gate, CI arguments | OK at 15:41 (load 26 to 28) and again at 16:00 (load 5.1, fix round 1 of this task) |
 | `scripts/dump_api_fixtures.py --check` | exit 0, no difference |
 | `npm --prefix frontend run typecheck`, `lint` | exit 0, no warning printed |
 | `npm --prefix frontend test` | 64 files, 525 tests passed |
