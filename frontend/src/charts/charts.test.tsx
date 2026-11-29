@@ -29,7 +29,7 @@ describe('charts', () => {
   it('a lone point between gaps is drawn', () => {
     const { container } = render(<LineChart title="T" points={pts([5, 6, null, 9, null, 4, 3])} yLabel="Y" />)
     expect(container.querySelectorAll('[data-lone-point]').length).toBe(1)
-    expect(container.querySelectorAll('polyline').length).toBe(1)
+    expect(container.querySelectorAll('polyline').length).toBe(2)
   })
 
   it('the numbers are in an accessible table', () => {

@@ -1,7 +1,8 @@
 import './charts.css'
 
 import { formatCount } from '../components/format'
-import { ChartTable, NO_VALUE } from './table'
+import { ChartTable } from './table'
+import { NO_VALUE } from './text'
 
 const W = 600
 const H = 180

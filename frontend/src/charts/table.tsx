@@ -1,10 +1,4 @@
-import { formatCount } from '../components/format'
-
-export const NO_VALUE = 'No value'
-
-export function valueText(v: number | null): string {
-  return v === null ? NO_VALUE : formatCount(v)
-}
+import { valueText } from './text'
 
 /** The chart's numbers as a table, visually hidden but read by assistive technology. */
 export function ChartTable({ title, head, rows }: {
