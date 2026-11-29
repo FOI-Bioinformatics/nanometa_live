@@ -127,8 +127,14 @@ def _assert_probe_refused(outcome: dict, requests: list) -> None:
     assert outcome["api"] == "refused", outcome
     assert outcome["api_credentials"] == "refused", outcome
     assert outcome["external"] == "refused", outcome
-    # A request that reached the server came from the unique origin and carried no cookie.
+    # Both API fetches were sent: the policy's default-src 'self' lets them
+    # reach the server, where the answer is refused to the page by CORS (a
+    # fetch the policy blocked would fail with "csp" and never be sent). Each
+    # came from the unique origin and carried no cookie.
+    sent = sorted(r.url.split("from=")[1] for r in requests)
+    assert sent == ["api", "api_credentials"], [r.url for r in requests]
     for r in requests:
+        assert r.failure != "csp", (r.url, r.failure)
         headers = r.all_headers()
         assert "cookie" not in headers, headers
         assert headers.get("origin") == "null", headers
@@ -142,6 +148,7 @@ def test_report_page_makes_no_external_request(live_server, context, reports_dat
     requests = _probe_requests(page)
     for key in ("multiqc", "exec_report"):
         url = _report_url(server, key)
+        requests.clear()        # this report's fetches only
         response = page.goto(server + url)
         assert response is not None and response.status == 200
         assert response.headers["content-security-policy"].startswith("sandbox allow-scripts;")

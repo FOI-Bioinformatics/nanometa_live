@@ -81,13 +81,32 @@ def scale_server(live_server, dataset_96x129):
     return server
 
 
+# The element count once it has been the same over one second (sampled every
+# 100 ms); null while it still changes.
+STABLE_COUNT = """async () => {
+    const count = () => document.querySelectorAll('*').length
+    const first = count()
+    for (let i = 0; i < 10; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        if (count() !== first) return null
+    }
+    return first
+}"""
+
+
 def test_dashboard_dom_budget_at_96(scale_server, page):
     open_dashboard(page, scale_server)
     expect = _expect()
-    expect(page.locator(".nm-dashboard li.nm-card").first).to_be_visible()
+    # Settled: every part drawn from its answer (no skeleton left), the alert
+    # panel at its cap, the sample table's first page full and counting all
+    # 96 samples; then the count must hold still for one second.
+    expect(page.locator("[data-skeleton]")).to_have_count(0)
+    expect(page.locator(".nm-dashboard li.nm-card")).to_have_count(
+        len(scale_server.get_json("/api/v1/alerts")["panel"]["cards"]))
+    expect(page.locator(".nm-dashboard .nm-st-table tbody tr")).to_have_count(25)
+    expect(page.locator(".nm-dashboard .nm-st-count")).to_have_text(f"{SCALE_SAMPLES} samples")
     assert page.locator("[role=dialog]").count() == 0
-    page.wait_for_timeout(1500)       # the first events' refetches are over
-    count = page.evaluate("document.querySelectorAll('*').length")
+    count = wait_until(lambda: page.evaluate(STABLE_COUNT), 15, "the element count to hold still")
     rows = page.locator(".nm-dashboard .nm-st-table tbody tr").count()
     cards = page.locator(".nm-dashboard li.nm-card").count()
     print(f"\nDOM elements on the Dashboard, 96 samples, 129 hits, dialog closed: {count} "
@@ -335,6 +354,7 @@ def test_catalogue_prints_its_example_marks(live_server, page, dataset_with_dete
     page.emulate_media(media="print")
     printed = page.evaluate("""() => {
         const shown = (el) => {
+            if (el === null) return false
             for (let e = el; e !== null; e = e.parentElement) {
                 if (getComputedStyle(e).display === 'none' || getComputedStyle(e).visibility === 'hidden') return false
             }
