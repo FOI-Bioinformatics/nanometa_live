@@ -1,7 +1,7 @@
 ---
 page: Organisms
 dash_tab: main-tab
-state: in progress
+state: complete
 ---
 
 # Organisms page parity checklist

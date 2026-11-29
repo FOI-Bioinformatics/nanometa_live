@@ -844,3 +844,23 @@ def test_the_depth_bar_tone_is_decided_here():
                                "reason": "no_reads"})
     assert (short.depth_tone, met.depth_tone, none.depth_tone) == ("caution", "neutral", None)
     assert none.depth_percent is None
+
+
+@pytest.mark.parametrize("assembler", ["flye", "miniasm", None])
+def test_the_assemblies_shown_are_what_the_pipeline_wrote_whatever_the_assembler(
+        tmp_path, loaders, assembler):
+    """REP-34: the card reads the canonical records on disk; the assembler a
+    configuration file names (miniasm is no longer offered in the form)
+    changes nothing it shows."""
+    _stats(tmp_path, "barcode05")
+    _decision(tmp_path, "barcode07")
+    config = {"enable_assembly": True}
+    if assembler:
+        config["assembler"] = assembler
+    a = rv.gather_reports(config=config, main_dir=str(tmp_path)).assembly
+    baseline = rv.gather_reports(config={"enable_assembly": True},
+                                 main_dir=str(tmp_path)).assembly
+    assert a.state == "produced"
+    assert [b.target for b in a.assemblies] == ["barcode05"]
+    assert [d.target for d in a.declined] == [d.target for d in baseline.declined]
+    assert a == baseline

@@ -84,6 +84,27 @@ def test_report_file_comes_from_the_sessions_folder(tmp_path):
     assert produced["exec_timeline"]["url"] is None
 
 
+def test_the_newest_timestamped_copy_is_the_one_served(tmp_path):
+    """REP-21: with reports of three launches in ``pipeline_info/`` (the
+    GUI and nanometanf name them ``_<YYYY-MM-DD_HH-MM-SS>``), the latest
+    launch's copy is resolved and served, by the API and by the loader."""
+    res = _folder(tmp_path / "res", "R")
+    info = res / "pipeline_info"
+    for stamp in ("2026-11-28_09-00-00", "2026-11-29_23-59-59",
+                  "2026-11-29_08-30-00"):
+        (info / f"execution_report_{stamp}.html").write_text(
+            f"<html>ER-{stamp}</html>")
+        (info / f"execution_trace_{stamp}.txt").write_text(
+            f"task_id\tname\n1\tTRACE-{stamp}\n")
+    assert reports_loader.resolve_report_path(str(res), "exec_report").name \
+        == "execution_report_2026-11-29_23-59-59.html"
+    client, _hub, _session = _build(res)
+    for key, text in (("exec_report", "ER-2026-11-29_23-59-59"),
+                      ("exec_trace", "TRACE-2026-11-29_23-59-59")):
+        r = client.get(f"/api/v1/reports/files/{key}")
+        assert r.status_code == 200 and text in r.text, key
+
+
 def test_report_key_cannot_escape_the_folder(tmp_path, outside):
     res = _folder(tmp_path / "res", "R")
     info = res / "pipeline_info"
