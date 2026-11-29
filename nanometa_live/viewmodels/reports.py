@@ -21,8 +21,11 @@ Four distinctions are the point of the page and are kept here:
   ``reports_loader.REPORT_SPECS`` (``PIPELINE_REPORT_KEYS``), never by a
   path; the file route maps a key to a file under the session's folder.
 
-The Dash tab drops the low-depth override of a produced assembly (its block
-does not read the decision records); the view carries it, a correction.
+Three corrections of what the Dash tab states: the view carries the
+low-depth override of a produced assembly (Dash's block does not read the
+decision records), keeps the declined targets beside a failed assembly
+(Dash's failed card drops them), and counts and states the performance
+alerts past ``PERF_ALERT_CAP`` (Dash drops them without saying so).
 No cache of its own: every load is the loaders' own.
 """
 from __future__ import annotations
@@ -115,7 +118,8 @@ class PerformanceView:
     last ``BATCH_READS_CAP`` of them; ``first_batch`` is the number of the
     first one shown, ``batch_reads_dropped`` how many earlier batches are
     left out and ``batch_reads_note`` the sentence that says so ("" when
-    none is). At most ``PERF_ALERT_CAP`` alerts are listed.
+    none is). At most ``PERF_ALERT_CAP`` alerts are listed; ``alerts_hidden``
+    counts the rest and ``alerts_hidden_note`` says so ("" when none is).
     """
     kpis: Tuple[Kpi, ...]
     estimate_note: str
@@ -124,6 +128,8 @@ class PerformanceView:
     first_batch: int
     batch_reads_note: str
     alerts: Tuple[PerfAlert, ...]
+    alerts_hidden: int
+    alerts_hidden_note: str
 
 
 @dataclass(frozen=True)
@@ -205,7 +211,10 @@ class AssemblyView:
     configuration does not say whether assembly was enabled, and nothing was
     produced). A recorded failure outranks "not enabled". Beside produced
     assemblies, ``declined_title``, ``failed_title`` and ``failed_message``
-    state the declined targets and failed tasks ("" when there are none).
+    state the declined targets and failed tasks ("" when there are none);
+    in the failed state the declined targets are kept, introduced by
+    ``declined_title`` and ``declined_message`` (a decline is a result; the
+    Dash tab dropped them, a correction).
     """
     state: str
     title: str
@@ -213,6 +222,7 @@ class AssemblyView:
     assemblies: Tuple[AssemblyBlock, ...]
     declined: Tuple[DeclinedTarget, ...]
     declined_title: str
+    declined_message: str
     failed_tasks: Tuple[str, ...]
     failed_title: str
     failed_message: str
@@ -301,14 +311,27 @@ def _batch_reads(counts: Any) -> Tuple[Tuple[int, ...], int, str]:
     return tuple(values[dropped:]), dropped, note
 
 
-def _perf_alerts(alerts: Any) -> Tuple[PerfAlert, ...]:
+def alerts_hidden_note(count: int) -> str:
+    """What the capped alert list says of the alerts it does not list.
+    (``viewmodels.alerts.overflow_sentence`` names watched organisms and the
+    exported report, which lists none of these alerts.)"""
+    if count <= 0:
+        return ""
+    if count == 1:
+        return "...and 1 more alert is not listed."
+    return f"...and {count} more alerts are not listed."
+
+
+def _perf_alerts(alerts: Any) -> Tuple[Tuple[PerfAlert, ...], int]:
+    """(the first ``PERF_ALERT_CAP`` alerts, the number not listed)."""
+    entries = [a for a in (alerts or []) if isinstance(a, Mapping)]
     out = []
-    for a in [a for a in (alerts or []) if isinstance(a, Mapping)][:PERF_ALERT_CAP]:
+    for a in entries[:PERF_ALERT_CAP]:
         level = str(a.get("level", "info"))
         message = a.get("message", "")
         out.append(PerfAlert(level=level, level_label=level.upper(),
                              message="" if message is None else str(message)))
-    return tuple(out)
+    return tuple(out), max(0, len(entries) - PERF_ALERT_CAP)
 
 
 def performance_view(stats: Optional[Mapping[str, Any]]) -> Optional[PerformanceView]:
@@ -331,11 +354,12 @@ def performance_view(stats: Optional[Mapping[str, Any]]) -> Optional[Performance
     reads, dropped, note = _batch_reads(
         _mapping(stats.get("trends")).get("batch_read_counts"))
     alerts = stats.get("alerts")
+    listed, hidden = _perf_alerts(alerts if isinstance(alerts, list) else [])
     return PerformanceView(
         kpis=kpis, estimate_note=ESTIMATE_NOTE, batch_reads=reads,
         batch_reads_dropped=dropped, first_batch=dropped + 1,
-        batch_reads_note=note,
-        alerts=_perf_alerts(alerts if isinstance(alerts, list) else []))
+        batch_reads_note=note, alerts=listed, alerts_hidden=hidden,
+        alerts_hidden_note=alerts_hidden_note(hidden))
 
 
 # --------------------------------------------------------------------------- #
@@ -566,19 +590,23 @@ def assembly_block(a: Mapping[str, Any], override_note: str = "") -> AssemblyBlo
 def _assembly_absent(enabled: Optional[bool], failed: Tuple[str, ...],
                      declined: Tuple[DeclinedTarget, ...]) -> AssemblyView:
     """Why there is no assembly, in words."""
-    common = dict(assemblies=(), declined_title="", failed_tasks=failed,
-                  failed_title="", failed_message="")
+    common = dict(assemblies=(), failed_tasks=failed, failed_title="",
+                  failed_message="")
     if declined and not failed:
         # The pipeline measured and said no. That is a result, not an absence.
         return AssemblyView(state="declined", title=ASSEMBLY_DECLINED_TITLE,
-                            message=ASSEMBLY_DECLINED_MESSAGE,
-                            declined=declined, **common)
+                            message=ASSEMBLY_DECLINED_MESSAGE, declined=declined,
+                            declined_title="", declined_message="", **common)
     if failed:
         # A recorded failure outranks "not enabled": the caller may not know
         # whether assembly was on, but a marker proves a task ran and failed.
-        return AssemblyView(state="failed", title=ASSEMBLY_FAILED_TITLE,
-                            message=failed_alone_message(failed),
-                            declined=(), **common)
+        # Its declined targets stay: each is a measurement of its own.
+        return AssemblyView(
+            state="failed", title=ASSEMBLY_FAILED_TITLE,
+            message=failed_alone_message(failed), declined=declined,
+            declined_title=declined_section_title(len(declined)) if declined else "",
+            declined_message=ASSEMBLY_DECLINED_MESSAGE if declined else "",
+            **common)
     if enabled is False:
         state, title, message = "off", ASSEMBLY_OFF_TITLE, ""
     elif enabled:
@@ -586,7 +614,8 @@ def _assembly_absent(enabled: Optional[bool], failed: Tuple[str, ...],
     else:
         state, title, message = "unknown", NOT_PRODUCED, ""
     return AssemblyView(state=state, title=title, message=message,
-                        declined=(), **common)
+                        declined=(), declined_title="", declined_message="",
+                        **common)
 
 
 def assembly_view(main_dir: Optional[str], enabled: Optional[bool]) -> AssemblyView:
@@ -608,7 +637,7 @@ def assembly_view(main_dir: Optional[str], enabled: Optional[bool]) -> AssemblyV
         state="produced", title="", message="", assemblies=blocks,
         declined=declined,
         declined_title=declined_section_title(len(declined)) if declined else "",
-        failed_tasks=failed,
+        declined_message="", failed_tasks=failed,
         failed_title=ASSEMBLY_FAILED_TITLE if failed else "",
         failed_message=failed_beside_message(failed) if failed else "")
 

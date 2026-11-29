@@ -209,10 +209,24 @@ def test_realtime_mode_with_stats(monkeypatch, tmp_path, loaders):
         ("warning", "WARNING"), ("error", "ERROR"), ("notice", "NOTICE")]
 
 
-def test_realtime_alerts_are_capped_as_dash_caps_them(tmp_path, loaders):
-    _realtime(tmp_path, alerts=[{"level": "info", "message": f"m{i}"} for i in range(40)])
-    view = rv.gather_reports(config={}, main_dir=str(tmp_path))
-    assert len(view.performance.alerts) == rv.PERF_ALERT_CAP == 25
+def test_hidden_performance_alerts_are_counted_and_stated(tmp_path, loaders):
+    """A correction: Dash drops the alerts past 25 without saying so."""
+    _realtime(tmp_path, alerts=[{"level": "info", "message": f"m{i}"} for i in range(30)])
+    perf = rv.gather_reports(config={}, main_dir=str(tmp_path)).performance
+    assert len(perf.alerts) == rv.PERF_ALERT_CAP == 25
+    assert [a.message for a in perf.alerts][-1] == "m24"
+    assert perf.alerts_hidden == 5
+    assert perf.alerts_hidden_note == "...and 5 more alerts are not listed."
+
+
+def test_no_alert_hidden_states_nothing(tmp_path, loaders):
+    _realtime(tmp_path, alerts=[{"level": "info", "message": f"m{i}"} for i in range(26)])
+    perf = rv.gather_reports(config={}, main_dir=str(tmp_path)).performance
+    assert perf.alerts_hidden == 1
+    assert perf.alerts_hidden_note == "...and 1 more alert is not listed."
+    _realtime(tmp_path, alerts=[{"level": "info", "message": "m"}] * 25)
+    perf = rv.gather_reports(config={}, main_dir=str(tmp_path)).performance
+    assert perf.alerts_hidden == 0 and perf.alerts_hidden_note == ""
 
 
 def test_assembly_off(monkeypatch, tmp_path, loaders):
@@ -249,6 +263,28 @@ def test_a_failure_outranks_not_enabled(tmp_path, loaders):
     _marker(tmp_path, "FLYE", "barcode04")
     view = rv.gather_reports(config={"enable_assembly": False}, main_dir=str(tmp_path))
     assert view.assembly.state == "failed"
+
+
+def test_a_failed_assembly_keeps_its_declines(monkeypatch, tmp_path, loaders):
+    """A correction: Dash's failed card drops the declined targets, and a
+    decline is a result (CLAUDE.md "Assembly, Stage 2")."""
+    _marker(tmp_path, "FLYE", "barcode04")
+    _decision(tmp_path, "barcode06", shortfall_bases=55679797)
+    _decision(tmp_path, "barcode07", reason="no_reads", taxid=None)
+    view, dash = _assert_dash_is_carried(monkeypatch, tmp_path, {"enable_assembly": True})
+    a = view.assembly
+    assert a.state == "failed" and a.title == "Assembly failed"
+    assert [d.target for d in a.declined] == ["barcode06, taxid 4007169", "barcode07"]
+    assert a.declined_title == "Declined: not enough sequence (2)"
+    assert a.declined_message == rv.ASSEMBLY_DECLINED_MESSAGE
+    assert "barcode06" not in _all_text(dash)
+
+
+def test_declined_message_is_said_once(tmp_path, loaders):
+    _decision(tmp_path, "barcode06")
+    a = rv.gather_reports(config={"enable_assembly": True}, main_dir=str(tmp_path)).assembly
+    assert a.state == "declined" and a.message == rv.ASSEMBLY_DECLINED_MESSAGE
+    assert a.declined_title == "" and a.declined_message == ""
 
 
 @pytest.mark.parametrize("reason", DECLINE_REASONS)
