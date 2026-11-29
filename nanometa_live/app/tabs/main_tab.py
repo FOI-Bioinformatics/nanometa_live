@@ -28,6 +28,7 @@ import dash_bootstrap_components as dbc
 
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 # Chart functionality moved to Taxonomy tab - no chart builders needed here
+from nanometa_live.core.taxonomy import database_profile
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.app.app import background_callback_manager
 from nanometa_live.app.utils.callback_helpers import (
@@ -101,6 +102,26 @@ def _validation_unavailable_while_running():
         [], {"display": "none"},
         {"display": "none"}, {"display": "none"}, {"display": "inline-block"},
     )
+
+
+def _entry_key_of_row(manager, row_taxid):
+    """The manager key of the entry a report row is, or None: an entry
+    whose database taxid (its own, else the taxid mapping's) is the row's,
+    else, on a database whose profile says taxids are NCBI's, the entry
+    keyed by that taxid. Disabled entries count, so a star re-enables."""
+    from nanometa_live.core.taxonomy.taxid_mapping import get_mapping_collection
+    collection = get_mapping_collection()
+    for key, entry in manager._entries.items():
+        db_taxid = getattr(entry, "db_taxid", None)
+        if not db_taxid and collection is not None:
+            mapping = collection.mappings.get(entry.taxid)
+            db_taxid = getattr(mapping, "db_taxid", None)
+        if db_taxid and int(db_taxid) == row_taxid:
+            return key
+    if (database_profile.loaded_database_taxids_are_ncbi()
+            and row_taxid in manager._entries):
+        return row_taxid
+    return None
 
 
 def _watchlist_store_data(manager):
@@ -512,15 +533,18 @@ def register_main_callbacks(app: Dash):
         if not manager._loaded and config:
             manager.load_config(config)
 
-        # Check if species is already in WatchlistManager
-        is_in_manager = taxid in manager._entries
+        # The entry this row IS, if any: its own database node, or on an
+        # NCBI database the entry's NCBI taxid. Looked up among the keys
+        # whatever the database, the star of "Gtdbus otherus" (GTDB row
+        # 1392) toggled B. anthracis (NCBI 1392) off.
+        entry_key = _entry_key_of_row(manager, taxid)
 
-        if is_in_manager:
+        if entry_key is not None:
             # Toggle the entry (disable if enabled, enable if disabled)
-            entry = manager._entries[taxid]
+            entry = manager._entries[entry_key]
             new_state = not entry.enabled
-            manager.toggle_entry(taxid, new_state)
-            logging.info(f"Toggled watchlist entry {entry.name} (taxid: {taxid}) to enabled={new_state}")
+            manager.toggle_entry(entry_key, new_state)
+            logging.info(f"Toggled watchlist entry {entry.name} (key: {entry_key}) to enabled={new_state}")
         else:
             # Add new custom entry to watchlist
             main_dir = resolve_outdir_for_fingerprint(config)
@@ -536,14 +560,19 @@ def register_main_callbacks(app: Dash):
             except Exception as e:
                 logging.warning(f"Could not load species name for taxid {taxid}: {e}")
 
-            # Add as custom entry to WatchlistManager
+            # Add as custom entry to WatchlistManager. The row's taxid is a
+            # database taxid; it is the entry's NCBI taxid only on an NCBI
+            # database, and elsewhere the entry names the row by db_taxid.
             entry_data = {
                 "name": species_name,
-                "taxid": taxid,
                 "threat_level": "moderate",  # Default for user-added species
                 "alert_threshold": 10,
                 "enabled": True,
             }
+            if database_profile.loaded_database_taxids_are_ncbi():
+                entry_data["taxid"] = taxid
+            else:
+                entry_data["db_taxid"] = taxid
             manager.add_custom_entry(entry_data)
             logging.info(f"Added custom watchlist entry: {species_name} (taxid: {taxid})")
 

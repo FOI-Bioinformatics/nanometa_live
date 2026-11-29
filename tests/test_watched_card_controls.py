@@ -119,19 +119,30 @@ def test_the_star_of_a_watched_card_toggles_its_entry(world, monkeypatch,
     assert _verdict_found(results) == {}
 
 
+@pytest.mark.parametrize("profile", ["gtdb", "ncbi"])
 def test_the_star_of_an_unwatched_row_adds_an_entry(world, unwatched_tree,
-                                                    monkeypatch):
+                                                    monkeypatch, profile):
+    """The added entry names the row by its database taxid, and by its
+    NCBI taxid only on an NCBI database."""
     from nanometa_live.app.tabs.organisms_render import (
         _organism_card_data, card_cols)
     from nanometa_live.core.watchlist import watchlist_manager as wm
-    results = world("unwatched", "gtdb")
+    results = world("unwatched", profile)
     monkeypatch.setattr(wm.WatchlistManager, "_save_toggle_state",
                         lambda self: None)
     manager = wm.get_watchlist_manager()
     [row] = [r for r in _view(results).rows if r.taxid == 1234567]
     [col] = card_cols([_organism_card_data(row, False)])
     _click(_star_of(col), _config(results))
-    assert manager._entries[1234567].name == "Testus commensalis"
+    [added] = [e for e in manager._entries.values()
+               if e.name == "Testus commensalis"]
+    from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
+    if profile == "ncbi":
+        assert (added.taxid, added.db_taxid) == (1234567, None)
+    else:
+        # No NCBI taxid is known: the manager keys it in the pseudo band.
+        assert added.db_taxid == 1234567
+        assert not is_real_ncbi_taxid(added.taxid)
 
 
 @pytest.mark.parametrize("profile", ["gtdb", "none"])
@@ -144,3 +155,68 @@ def test_no_two_watched_cards_share_an_id(world, profile):
            for i in _dict_ids(_watched_cards(_view(results)))]
     assert ids and len(ids) == len(set(ids)), sorted(
         i for i in ids if ids.count(i) > 1)
+
+
+# --------------------------------------------------------------------------- #
+# A row's star toggles an entry only when the row is that entry
+# --------------------------------------------------------------------------- #
+
+@pytest.fixture
+def graft_coll_tree(monkeypatch):
+    import tests.test_organisms_watched_matches_verdict as W
+    monkeypatch.setitem(W.__dict__, "TREES", {
+        **W.TREES, "graft_coll": [(4005020, "Bacillus_A anthracis", 600),
+                                  (1392, "Gtdbus otherus", 40)]})
+
+
+def _row_star(results, taxid):
+    from nanometa_live.app.tabs.organisms_render import (
+        _organism_card_data, card_cols)
+    [row] = [r for r in _view(results).rows if r.taxid == taxid]
+    [col] = card_cols([_organism_card_data(row, False)])
+    return _star_of(col)
+
+
+@pytest.mark.parametrize("mapping", [False, True])
+def test_on_gtdb_a_rows_star_adds_the_row_not_a_colliding_entry(
+        world, graft_coll_tree, monkeypatch, mapping):
+    """The star of "Gtdbus otherus" (row 1392) on a GTDB database looked
+    1392 up among the manager's keys and toggled B. anthracis (NCBI 1392)
+    instead of adding the row; the select agent's alarm went with it."""
+    from nanometa_live.app.tabs import dashboard_helpers
+    from nanometa_live.core.watchlist import watchlist_manager as wm
+    results = world("graft_coll", "gtdb")
+    if mapping:
+        collection = _mapping_collection("gtdb")
+        monkeypatch.setattr(
+            "nanometa_live.core.taxonomy.taxid_mapping."
+            "get_mapping_collection", lambda: collection)
+    monkeypatch.setattr(wm.WatchlistManager, "_save_toggle_state",
+                        lambda self: None)
+    manager = wm.get_watchlist_manager()
+    assert _verdict_found(results)["Bacillus anthracis"] == 600
+    _click(_row_star(results, 1392), _config(results))
+    assert manager._entries[1392].enabled is True
+    [added] = [e for e in manager._entries.values()
+               if e.name == "Gtdbus otherus"]
+    assert (added.db_taxid, added.enabled) == (1392, True)
+    dashboard_helpers._pathogen_check_memo.clear()
+    found = _verdict_found(results)
+    assert found["Bacillus anthracis"] == 600
+    assert found["Gtdbus otherus"] == 40
+
+
+def test_on_ncbi_a_rows_star_re_enables_the_entry_it_is(world, monkeypatch):
+    """On an NCBI database row 1392 is B. anthracis: with the entry
+    disabled its row is unwatched, and the row's star enables the entry
+    again, adding none."""
+    from nanometa_live.core.watchlist import watchlist_manager as wm
+    results = world("collision", "ncbi")
+    monkeypatch.setattr(wm.WatchlistManager, "_save_toggle_state",
+                        lambda self: None)
+    manager = wm.get_watchlist_manager()
+    manager.toggle_entry(1392, False)
+    keys = set(manager._entries)
+    _click(_row_star(results, 1392), _config(results))
+    assert set(manager._entries) == keys
+    assert manager._entries[1392].enabled is True
