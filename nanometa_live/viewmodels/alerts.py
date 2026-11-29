@@ -70,6 +70,12 @@ class AlertCard:
     ambiguous_with: Tuple[str, ...]
     #: The watchlist entry the hit is of, as ``entry_identity`` keys it.
     identity: EntryIdentity = (None, None)
+    #: The number the card's View Report, Acknowledge and Dismiss carry, and
+    #: the only field a click is matched against (``card_by_report_key``):
+    #: its ``attribution_taxid``, else its report taxid (``detected_taxid``),
+    #: else its taxid, whichever no earlier card holds; unique across the
+    #: panel. None (no control) only when all three are held or absent.
+    report_key: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -272,6 +278,49 @@ def _validation(rows: List[Dict[str, Any]], taxid: Any,
     return summary
 
 
+def _int_or_none(value: Any) -> Optional[int]:
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _with_report_keys(cards: List[AlertCard],
+                      detections: Sequence[Mapping[str, Any]]
+                      ) -> List[AlertCard]:
+    """Each card with its ``report_key``, unique across the panel. The
+    attribution keys are unique already (``used_keys``) and are taken
+    first; a card without one takes its report taxid, else its taxid, when
+    no other card holds that number. A number is never matched against a
+    second field, so a GTDB node equal to another card's NCBI taxid names
+    its own card only."""
+    held = {c.attribution_taxid for c in cards
+            if c.attribution_taxid is not None}
+    out = []
+    for card, detection in zip(cards, detections):
+        key = card.attribution_taxid
+        if key is None:
+            for candidate in (_int_or_none(detection.get("detected_taxid")),
+                              _int_or_none(card.taxid)):
+                if candidate is not None and candidate > 0 \
+                        and candidate not in held:
+                    key = candidate
+                    break
+            if key is not None:
+                held.add(key)
+        out.append(replace(card, report_key=key))
+    return out
+
+
+def card_by_report_key(panel: "AlertPanel", key: Any) -> Optional[AlertCard]:
+    """The shown card a control's number names: the card whose
+    ``report_key`` it is, else None. No other field is compared."""
+    key = _int_or_none(key)
+    if key is None:
+        return None
+    return next((c for c in panel.cards if c.report_key == key), None)
+
+
 def _card(detection: Mapping[str, Any], rows: List[Dict[str, Any]],
           attribution_taxid: Optional[int],
           validation: Optional[Dict[str, Any]]) -> AlertCard:
@@ -350,6 +399,7 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
         validation = _validation(rows, detection.get("taxid"),
                                  validation_lookup)
         cards.append(_card(detection, rows, attribution_taxid, validation))
+    cards = _with_report_keys(cards, shown)
 
     return AlertPanel(
         cards=tuple(cards),

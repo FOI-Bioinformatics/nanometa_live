@@ -166,18 +166,28 @@ def _dash_alert_panel(main_dir, available_samples, config):
     return build_alert_panel(dangerous, taxid_to_samples, main_dir)
 
 
-def _alert_card_name(key):
-    """The name an alert card's Acknowledge and Dismiss record: the
-    watchlist entry its number names, else the built-in pathogen record of
-    that taxid, else "TaxID N"."""
-    from nanometa_live.core.utils.pathogen_database import get_pathogen_by_taxid
-    from nanometa_live.viewmodels.pathogen_report_opening import (
-        alert_entry_name)
-    name = alert_entry_name(key)
-    if name:
-        return name
-    pathogen = get_pathogen_by_taxid(key) if key else None
-    return pathogen.name if pathogen else f"TaxID {key}"
+def _shown_card(key, config):
+    """The alert card a control's number names on the panel the Dashboard
+    shows (``card_by_report_key``: its ``report_key``, no other field), or
+    None when no shown card carries it."""
+    from nanometa_live.viewmodels.alerts import card_by_report_key
+    main_dir = resolve_outdir_for_fingerprint(config) if config else ""
+    try:
+        panel = (_dash_alert_panel(main_dir, None, config) if main_dir
+                 else None)
+    except Exception as exc:  # noqa: BLE001 - the click is answered anyway
+        logger.debug("Alert panel for an alert card's control: %s", exc)
+        panel = None
+    return card_by_report_key(panel, key) if panel is not None else None
+
+
+def _card_not_shown(key):
+    """The notification of a control whose card the panel no longer shows:
+    the sentence the API answers an alert report request for it with."""
+    from nanometa_live.viewmodels.pathogen_report import NOT_SHOWN
+    logger.info("Alert card control for %s: no shown card carries it", key)
+    return {"message": NOT_SHOWN["alert"].format(key=key), "type": "warning",
+            "timestamp": datetime.now().isoformat()}
 
 
 #: The report opening of each View Report id type: the Dashboard's alert
@@ -838,9 +848,11 @@ def register_dashboard_callbacks(app: Dash):
     @app.callback(
         Output("notification-trigger", "data", allow_duplicate=True),
         Input({"type": "pathogen-acknowledge", "taxid": ALL}, "n_clicks"),
+        State("app-config", "data"),
         prevent_initial_call=True
     )
-    def handle_acknowledge_pathogen(n_clicks_list: List[Optional[int]]):
+    def handle_acknowledge_pathogen(n_clicks_list: List[Optional[int]],
+                                    config=None):
         """
         Handle 'Acknowledge' button clicks on critical pathogen alerts.
 
@@ -853,14 +865,18 @@ def register_dashboard_callbacks(app: Dash):
         if not triggered_id:
             return no_update
 
-        # The card's number: its report taxid (fork entries share an NCBI
-        # taxid), naming the card's own entry.
+        # The card's number is its report_key; the card it names gives the
+        # name (fork entries share an NCBI taxid, and a database node can
+        # equal another card's NCBI taxid).
         taxid = triggered_id.get("taxid", 0)
-        pathogen_name = _alert_card_name(taxid)
+        card = _shown_card(taxid, config)
+        if card is None:
+            return _card_not_shown(taxid)
+        pathogen_name = card.name
 
         # Log the acknowledgment
         logger.warning(f"PATHOGEN ALERT ACKNOWLEDGED: {pathogen_name} "
-                       f"(TaxID {taxid}) at {datetime.now().isoformat()}")
+                       f"(card {taxid}) at {datetime.now().isoformat()}")
 
         return {
             "message": f"Alert acknowledged for {pathogen_name}. This action has been logged for audit purposes.",
@@ -871,9 +887,11 @@ def register_dashboard_callbacks(app: Dash):
     @app.callback(
         Output("notification-trigger", "data", allow_duplicate=True),
         Input({"type": "pathogen-dismiss", "taxid": ALL}, "n_clicks"),
+        State("app-config", "data"),
         prevent_initial_call=True
     )
-    def handle_dismiss_pathogen(n_clicks_list: List[Optional[int]]):
+    def handle_dismiss_pathogen(n_clicks_list: List[Optional[int]],
+                                config=None):
         """
         Handle 'Dismiss' button clicks on high-risk pathogen alerts.
 
@@ -887,10 +905,13 @@ def register_dashboard_callbacks(app: Dash):
             return no_update
 
         taxid = triggered_id.get("taxid", 0)
-        pathogen_name = _alert_card_name(taxid)
+        card = _shown_card(taxid, config)
+        if card is None:
+            return _card_not_shown(taxid)
+        pathogen_name = card.name
 
         # Log the dismissal
-        logger.info(f"Pathogen alert dismissed: {pathogen_name} (TaxID {taxid}) "
+        logger.info(f"Pathogen alert dismissed: {pathogen_name} (card {taxid}) "
                     f"at {datetime.now().isoformat()}")
 
         return {

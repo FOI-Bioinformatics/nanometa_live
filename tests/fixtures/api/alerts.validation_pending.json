@@ -13,6 +13,7 @@
         "name": "Francisella tularensis",
         "reads": 5400,
         "recommendation": "Contact your safety officer immediately",
+        "report_key": 100001,
         "sample_count": 2,
         "samples": [
           {

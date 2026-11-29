@@ -67,7 +67,11 @@ class AlertCardView(BaseModel):
     attribution order (reads, descending); ``sample_count`` counts all of
     them. ``attribution_taxid`` is the key of ``GET /alerts/{taxid}/samples``
     and is null when the card has no samples or shares its key with an
-    earlier card. ``validation`` is null when the card shows no validation
+    earlier card. ``report_key`` is the number the card's report and its
+    other controls are opened by (``GET /alerts/{taxid}/report``): unique
+    across the panel and the only field that request matches a card by;
+    null when the card offers no report control. ``validation`` is null
+    when the card shows no validation
     badge: validation never ran, or its status has none ("no_data").
     ``confidence_label`` and ``confidence_detail`` are the read-support
     words of the Dash cards (``read_support_label`` and
@@ -89,6 +93,7 @@ class AlertCardView(BaseModel):
     attribution_taxid: Optional[int]
     validation: Optional[AlertValidationView]
     ambiguous_with: List[str]
+    report_key: Optional[int]
 
     @classmethod
     def from_card(cls, c: AlertCard) -> "AlertCardView":
@@ -107,6 +112,7 @@ class AlertCardView(BaseModel):
             attribution_taxid=c.attribution_taxid,
             validation=AlertValidationView.from_summary(c.validation),
             ambiguous_with=list(c.ambiguous_with),
+            report_key=c.report_key,
         )
 
 

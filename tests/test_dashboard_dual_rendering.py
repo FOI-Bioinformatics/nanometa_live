@@ -736,12 +736,13 @@ def _rendered_panel(results, config):
     return panel, ids
 
 
-def _press(app, output_type, ident):
+def _press_with(app, output_type, ident, config):
+    """The notification an Acknowledge or Dismiss click on ``ident`` gives."""
     fn = get_callback_fn(app, "notification-trigger",
                          input_contains=output_type)
     click = MagicMock(triggered_id=ident, triggered=[{"value": 1}])
     with patch.object(dash_mod, "ctx", click):
-        return fn([1])
+        return fn([1], config)
 
 
 @pytest.mark.parametrize("profile", ["gtdb", "ncbi"])
@@ -758,10 +759,10 @@ def test_each_fork_card_acknowledges_and_dismisses_its_own_entry(
     assert sorted(c.name for c in panel.cards) == [
         "Escherichia coli", "Escherichia coli_E", "Escherichia coli_F"]
     assert len({(i["type"], str(i["taxid"])) for i in ids}) == len(ids)
-    by_card = {c.name: {"type": control, "taxid": c.attribution_taxid}
+    by_card = {c.name: {"type": control, "taxid": c.report_key}
                for c in panel.cards}
     assert all(i in ids for i in by_card.values())
-    out = _press(app, control, by_card["Escherichia coli_F"])
+    out = _press_with(app, control, by_card["Escherichia coli_F"], config)
     assert "Escherichia coli_F" in out["message"]
     for other in ("Escherichia coli ", "Escherichia coli_E"):
         assert other not in out["message"] + " "
@@ -799,3 +800,136 @@ def test_the_count_badge_takes_the_most_severe_levels_colour(levels, colour):
         Notice(kind="system", level=lv, icon="bi-x", message=f"m{i}",
                at=0.0, at_text="") for i, lv in enumerate(levels)))
     assert notices_badge_colour(notices) == colour
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 1: a card is named by the key it was rendered with, never by a
+# second identity (a GTDB node equal to another card's NCBI taxid)
+# --------------------------------------------------------------------------- #
+
+#: On a GTDB-style database Y. pestis (NCBI 632) is matched on node 263,
+#: and F. tularensis (NCBI 263) on node 5000; node 1392 is no watched one.
+COLLIDING = [(263, "Yersinia pestis", 50), (5000, "Francisella tularensis", 900),
+             (1392, "Gtdbus otherus", 30)]
+COLLIDING_ENTRIES = [
+    {"taxid": 632, "db_taxid": 263, "name": "Yersinia pestis",
+     "threat_level": "critical", "alert_threshold": 10, "enabled": True},
+    {"taxid": 263, "db_taxid": 5000, "name": "Francisella tularensis",
+     "threat_level": "critical", "alert_threshold": 10, "enabled": True}]
+
+
+@pytest.fixture
+def colliding(world, monkeypatch):
+    import tests.test_organisms_watched_matches_verdict as W
+    from nanometa_live.core.watchlist import watchlist_manager as wm
+    from tests.organism_trees import build_watchlist_manager
+    monkeypatch.setitem(W.__dict__, "TREES", {**W.TREES,
+                                              "colliding": COLLIDING})
+    results = world("colliding", "gtdb")
+    monkeypatch.setattr(wm, "_watchlist_manager",
+                        build_watchlist_manager(COLLIDING_ENTRIES))
+    return results, W._config(results)
+
+
+def _colliding_panel(results, config):
+    from nanometa_live.app.tabs.dashboard_tab import _dash_alert_panel
+    panel = _dash_alert_panel(str(results), None, config)
+    return {c.name: c for c in panel.cards}, panel
+
+
+def test_each_card_has_one_report_key_unique_across_the_panel(colliding):
+    results, config = colliding
+    cards, panel = _colliding_panel(results, config)
+    keys = [c.report_key for c in panel.cards]
+    assert None not in keys and len(set(keys)) == len(keys)
+    assert (cards["Yersinia pestis"].report_key,
+            cards["Francisella tularensis"].report_key) == (263, 5000)
+
+
+def test_the_view_opens_the_card_its_key_names(colliding):
+    from nanometa_live.viewmodels.pathogen_report import gather_pathogen_report
+    results, config = colliding
+    _cards, panel = _colliding_panel(results, config)
+
+    def report(key):
+        return gather_pathogen_report(
+            config=config, main_dir=str(results), taxid=key,
+            sample="barcode01", snapshot_alerts=panel, opened_from="alert")
+
+    assert (report(263).name, report(263).reads) == ("Yersinia pestis", 50)
+    assert (report(5000).name, report(5000).reads) == (
+        "Francisella tularensis", 900)
+    # A node no card shows opens nothing, whatever an NCBI taxid it equals.
+    assert report(1392) is None
+
+
+def test_the_dash_controls_name_the_card_their_key_names(app, colliding):
+    from tests.test_reports_helpers import _walk
+    from nanometa_live.app.tabs.dashboard_helpers import render_alert_panel
+    from nanometa_live.viewmodels.pathogen_report import NOT_SHOWN
+    results, config = colliding
+    _cards, panel = _colliding_panel(results, config)
+    rendered, _style = render_alert_panel(panel)
+    ids = [n.id for n in _walk(rendered)
+           if isinstance(getattr(n, "id", None), dict)]
+    yp = {"type": "pathogen-view-report", "taxid": 263}
+    assert yp in ids and len({(i["type"], i["taxid"]) for i in ids}) == len(ids)
+    out = _click(app, yp, config, "barcode01")
+    assert (out[1], out[6]) == ("Yersinia pestis", "50")
+    for control in ("pathogen-acknowledge",):
+        notice = _press_with(app, control, {"type": control, "taxid": 263},
+                             config)
+        assert "Yersinia pestis" in notice["message"]
+        assert "Francisella" not in notice["message"]
+    unknown = _click(app, {"type": "pathogen-view-report", "taxid": 1392},
+                     config, "barcode01")
+    assert NOT_SHOWN["alert"].format(key=1392) in unknown[12]
+    assert "anthracis" not in str(unknown)
+    for control in ("pathogen-acknowledge", "pathogen-dismiss"):
+        notice = _press_with(app, control, {"type": control, "taxid": 1392},
+                             config)
+        assert NOT_SHOWN["alert"].format(key=1392) in notice["message"]
+        assert "anthracis" not in notice["message"]
+
+
+def test_a_high_card_dismisses_the_card_its_key_names(app, colliding,
+                                                      monkeypatch):
+    from nanometa_live.core.watchlist import watchlist_manager as wm
+    from tests.organism_trees import build_watchlist_manager
+    results, config = colliding
+    monkeypatch.setattr(wm, "_watchlist_manager", build_watchlist_manager(
+        [dict(e, threat_level="high") for e in COLLIDING_ENTRIES]))
+    notice = _press_with(app, "pathogen-dismiss",
+                         {"type": "pathogen-dismiss", "taxid": 263}, config)
+    assert "Yersinia pestis" in notice["message"]
+    assert "Francisella" not in notice["message"]
+
+
+def test_the_api_opens_the_card_its_key_names(colliding):
+    from nanometa_live.viewmodels.pathogen_report import NOT_SHOWN
+    results, config = colliding
+    report = _api_report(config, "alerts", 263, "barcode01")
+    assert (report["name"], report["reads"]) == ("Yersinia pestis", 50)
+    assert _api_report(config, "alerts", 1392, "barcode01",
+                       status=404) == NOT_SHOWN["alert"].format(key=1392)
+    client, _hub = _build(**config)
+    cards = _get(client, "/alerts")["panel"]["cards"]
+    assert {c["name"]: c["report_key"] for c in cards} == {
+        "Yersinia pestis": 263, "Francisella tularensis": 5000}
+
+
+def test_report_keys_are_unique_on_a_capped_panel(_isolated, monkeypatch,
+                                                  tmp_path):
+    """30 shown cards of 34 hits: every card has a report key, and no two
+    share one."""
+    from nanometa_live.app.tabs.dashboard_tab import _dash_alert_panel
+    watched = scale_watchlist(34)
+    results = write_results_tree(tmp_path / "t", ["barcode01", "barcode02"],
+                                 60, 8, 3, watched=watched)
+    _install_watchlist(monkeypatch, _isolated, watched)
+    panel = _dash_alert_panel(str(results), None,
+                              {"results_output_directory": str(results),
+                               "min_reads_for_validation": 10})
+    keys = [c.report_key for c in panel.cards]
+    assert len(keys) == 30 and None not in keys
+    assert len(set(keys)) == len(keys)

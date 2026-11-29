@@ -35,7 +35,7 @@ function recording(bodies: Record<string, unknown>, calls: string[]): Answers {
 
 const orgs = fixture('organisms', 'watched_detected_and_not').view
 // The grafted B. anthracis card: NCBI taxid 1392, report taxid 4005020, which is what it opens by.
-const alertCard = { ...fixture('alerts', 'one_critical').panel.cards[0], taxid: 1392, attribution_taxid: 4005020, name: 'Bacillus anthracis' }
+const alertCard = { ...fixture('alerts', 'one_critical').panel.cards[0], taxid: 1392, attribution_taxid: 4005020, report_key: 4005020, name: 'Bacillus anthracis' }
 const watchedCard = { ...orgs.watched[1], entry_key: 1392 }
 const unwatchedRow = { ...orgs.rows[0], taxid: 1234567 }
 
@@ -113,7 +113,7 @@ describe('PathogenReportDialog', () => {
         {forks.map((f) => (
           <div key={f.name}>
             <ul data-testid={`alert-${f.key}`}>
-              <AlertCard card={{ ...alertCard, name: f.name, taxid: 562, attribution_taxid: f.node }} />
+              <AlertCard card={{ ...alertCard, name: f.name, taxid: 562, attribution_taxid: f.node, report_key: f.node }} />
             </ul>
             <ul data-testid={`watched-${f.key}`}>
               <OrganismCard row={{ ...watchedCard, name: f.name, entry_key: f.key }} view={orgs} />
@@ -138,13 +138,13 @@ describe('PathogenReportDialog', () => {
 
   it("words each card's report control as the current interface does, and shows none without a number to open", async () => {
     const mixed = fixture('alerts', 'mixed_tiers').panel.cards
-    const byTier = (tier: string) => ({ ...(mixed.find((c) => c.tier === tier) as typeof alertCard), taxid: 1, attribution_taxid: null })
+    const byTier = (tier: string) => ({ ...(mixed.find((c) => c.tier === tier) as typeof alertCard), taxid: 1, attribution_taxid: null, report_key: 1 })
     await renderWithData(
       <ReportHost>
         <ul data-testid="critical"><AlertCard card={byTier('critical')} /></ul>
         <ul data-testid="high"><AlertCard card={byTier('high')} /></ul>
         <ul data-testid="watched"><AlertCard card={byTier('watched')} /></ul>
-        <ul data-testid="no-taxid"><AlertCard card={{ ...alertCard, taxid: null, attribution_taxid: null }} /></ul>
+        <ul data-testid="no-taxid"><AlertCard card={{ ...alertCard, taxid: null, attribution_taxid: null, report_key: null }} /></ul>
         <ul data-testid="no-key"><OrganismCard row={{ ...watchedCard, entry_key: null }} view={orgs} /></ul>
       </ReportHost>, { answers: base })
     const control = (id: string) => within(screen.getByTestId(id)).queryAllByRole('button').map((b) => b.textContent)

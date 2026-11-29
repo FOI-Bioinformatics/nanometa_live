@@ -1638,6 +1638,9 @@ def _alert_card_component(card: AlertCard):
         samples=samples,
         validation=card.validation,
         attribution_taxid=card.attribution_taxid,
+        # The number its View Report, Acknowledge and Dismiss carry: the
+        # card's own key, unique across the panel (AlertCard.report_key).
+        report_key=card.report_key,
     )
     if card.tier == "critical":
         return CriticalPathogenAlert(

@@ -2,7 +2,7 @@
   "components": {
     "schemas": {
       "AlertCardView": {
-        "description": "One alert card.\n\n``samples`` holds the first ``ALERT_CARD_SAMPLES_INLINE`` rows in the\nattribution order (reads, descending); ``sample_count`` counts all of\nthem. ``attribution_taxid`` is the key of ``GET /alerts/{taxid}/samples``\nand is null when the card has no samples or shares its key with an\nearlier card. ``validation`` is null when the card shows no validation\nbadge: validation never ran, or its status has none (\"no_data\").\n``confidence_label`` and ``confidence_detail`` are the read-support\nwords of the Dash cards (``read_support_label`` and\n``READ_SUPPORT_TOOLTIP``; the Dash high-risk card writes the label in\nlower case), null where ``confidence`` is null.",
+        "description": "One alert card.\n\n``samples`` holds the first ``ALERT_CARD_SAMPLES_INLINE`` rows in the\nattribution order (reads, descending); ``sample_count`` counts all of\nthem. ``attribution_taxid`` is the key of ``GET /alerts/{taxid}/samples``\nand is null when the card has no samples or shares its key with an\nearlier card. ``report_key`` is the number the card's report and its\nother controls are opened by (``GET /alerts/{taxid}/report``): unique\nacross the panel and the only field that request matches a card by;\nnull when the card offers no report control. ``validation`` is null\nwhen the card shows no validation\nbadge: validation never ran, or its status has none (\"no_data\").\n``confidence_label`` and ``confidence_detail`` are the read-support\nwords of the Dash cards (``read_support_label`` and\n``READ_SUPPORT_TOOLTIP``; the Dash high-risk card writes the label in\nlower case), null where ``confidence`` is null.",
         "properties": {
           "abundance_pct": {
             "title": "Abundance Pct",
@@ -82,6 +82,17 @@
             ],
             "title": "Recommendation"
           },
+          "report_key": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Key"
+          },
           "sample_count": {
             "title": "Sample Count",
             "type": "integer"
@@ -139,7 +150,8 @@
           "sample_count",
           "attribution_taxid",
           "validation",
-          "ambiguous_with"
+          "ambiguous_with",
+          "report_key"
         ],
         "title": "AlertCardView",
         "type": "object"

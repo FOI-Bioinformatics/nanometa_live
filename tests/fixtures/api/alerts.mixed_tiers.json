@@ -13,6 +13,7 @@
         "name": "Francisella tularensis",
         "reads": 5400,
         "recommendation": "Contact your safety officer immediately",
+        "report_key": 100001,
         "sample_count": 3,
         "samples": [
           {
@@ -54,6 +55,7 @@
         "name": "Burkholderia mallei",
         "reads": 800,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100002,
         "sample_count": 1,
         "samples": [
           {
@@ -79,6 +81,7 @@
         "name": "Escherichia coli",
         "reads": 310,
         "recommendation": null,
+        "report_key": 100003,
         "sample_count": 2,
         "samples": [
           {

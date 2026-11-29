@@ -13,6 +13,7 @@
         "name": "Organism 000",
         "reads": 6000,
         "recommendation": "Contact your safety officer immediately",
+        "report_key": 100000,
         "sample_count": 96,
         "samples": [
           {
@@ -66,6 +67,7 @@
         "name": "Organism 001",
         "reads": 5960,
         "recommendation": "Contact your safety officer immediately",
+        "report_key": 100001,
         "sample_count": 96,
         "samples": [
           {
@@ -119,6 +121,7 @@
         "name": "Organism 002",
         "reads": 5920,
         "recommendation": "Contact your safety officer immediately",
+        "report_key": 100002,
         "sample_count": 96,
         "samples": [
           {
@@ -172,6 +175,7 @@
         "name": "Organism 003",
         "reads": 5880,
         "recommendation": "Contact your safety officer immediately",
+        "report_key": 100003,
         "sample_count": 96,
         "samples": [
           {
@@ -225,6 +229,7 @@
         "name": "Organism 004",
         "reads": 5840,
         "recommendation": "Contact your safety officer immediately",
+        "report_key": 100004,
         "sample_count": 96,
         "samples": [
           {
@@ -278,6 +283,7 @@
         "name": "Organism 005",
         "reads": 5800,
         "recommendation": "Contact your safety officer immediately",
+        "report_key": 100005,
         "sample_count": 96,
         "samples": [
           {
@@ -331,6 +337,7 @@
         "name": "Organism 006",
         "reads": 5760,
         "recommendation": "Contact your safety officer immediately",
+        "report_key": 100006,
         "sample_count": 96,
         "samples": [
           {
@@ -384,6 +391,7 @@
         "name": "Organism 007",
         "reads": 5720,
         "recommendation": "Contact your safety officer immediately",
+        "report_key": 100007,
         "sample_count": 96,
         "samples": [
           {
@@ -437,6 +445,7 @@
         "name": "Organism 008",
         "reads": 5680,
         "recommendation": "Contact your safety officer immediately",
+        "report_key": 100008,
         "sample_count": 96,
         "samples": [
           {
@@ -490,6 +499,7 @@
         "name": "Organism 009",
         "reads": 5640,
         "recommendation": "Contact your safety officer immediately",
+        "report_key": 100009,
         "sample_count": 96,
         "samples": [
           {
@@ -543,6 +553,7 @@
         "name": "Organism 010",
         "reads": 5600,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100010,
         "sample_count": 96,
         "samples": [
           {
@@ -596,6 +607,7 @@
         "name": "Organism 011",
         "reads": 5560,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100011,
         "sample_count": 96,
         "samples": [
           {
@@ -649,6 +661,7 @@
         "name": "Organism 012",
         "reads": 5520,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100012,
         "sample_count": 96,
         "samples": [
           {
@@ -702,6 +715,7 @@
         "name": "Organism 013",
         "reads": 5480,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100013,
         "sample_count": 96,
         "samples": [
           {
@@ -755,6 +769,7 @@
         "name": "Organism 014",
         "reads": 5440,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100014,
         "sample_count": 96,
         "samples": [
           {
@@ -808,6 +823,7 @@
         "name": "Organism 015",
         "reads": 5400,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100015,
         "sample_count": 96,
         "samples": [
           {
@@ -861,6 +877,7 @@
         "name": "Organism 016",
         "reads": 5360,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100016,
         "sample_count": 96,
         "samples": [
           {
@@ -914,6 +931,7 @@
         "name": "Organism 017",
         "reads": 5320,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100017,
         "sample_count": 96,
         "samples": [
           {
@@ -967,6 +985,7 @@
         "name": "Organism 018",
         "reads": 5280,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100018,
         "sample_count": 96,
         "samples": [
           {
@@ -1020,6 +1039,7 @@
         "name": "Organism 019",
         "reads": 5240,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100019,
         "sample_count": 96,
         "samples": [
           {
@@ -1073,6 +1093,7 @@
         "name": "Organism 020",
         "reads": 5200,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100020,
         "sample_count": 96,
         "samples": [
           {
@@ -1126,6 +1147,7 @@
         "name": "Organism 021",
         "reads": 5160,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100021,
         "sample_count": 96,
         "samples": [
           {
@@ -1179,6 +1201,7 @@
         "name": "Organism 022",
         "reads": 5120,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100022,
         "sample_count": 96,
         "samples": [
           {
@@ -1232,6 +1255,7 @@
         "name": "Organism 023",
         "reads": 5080,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100023,
         "sample_count": 96,
         "samples": [
           {
@@ -1285,6 +1309,7 @@
         "name": "Organism 024",
         "reads": 5040,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100024,
         "sample_count": 96,
         "samples": [
           {
@@ -1338,6 +1363,7 @@
         "name": "Organism 025",
         "reads": 5000,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100025,
         "sample_count": 96,
         "samples": [
           {
@@ -1391,6 +1417,7 @@
         "name": "Organism 026",
         "reads": 4960,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100026,
         "sample_count": 96,
         "samples": [
           {
@@ -1444,6 +1471,7 @@
         "name": "Organism 027",
         "reads": 4920,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100027,
         "sample_count": 96,
         "samples": [
           {
@@ -1497,6 +1525,7 @@
         "name": "Organism 028",
         "reads": 4880,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100028,
         "sample_count": 96,
         "samples": [
           {
@@ -1550,6 +1579,7 @@
         "name": "Organism 029",
         "reads": 4840,
         "recommendation": "Follow your safety protocols",
+        "report_key": 100029,
         "sample_count": 96,
         "samples": [
           {

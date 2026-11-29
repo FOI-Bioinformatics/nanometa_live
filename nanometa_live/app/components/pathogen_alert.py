@@ -73,17 +73,6 @@ _VALIDATION_BADGE_STYLES = {
 _MID_CONFIDENCE = ("MODERATE", "MEDIUM")
 
 
-def _report_key(taxid: Optional[int],
-                attribution_taxid: Optional[int]) -> int:
-    """The number a card's View Report, Acknowledge and Dismiss carry: its
-    report taxid, the database node its samples were counted on, else its
-    taxid (0: none).
-    Fork entries share an NCBI taxid (E. coli, E. coli_E, E. coli_F, all
-    562), so keyed on the taxid each fork's card opened the first fork's
-    report; the report taxid names the card's own entry."""
-    return attribution_taxid or taxid or 0
-
-
 def _validation_badge(
     validation: Optional[Dict[str, Any]],
     *,
@@ -153,6 +142,7 @@ def CriticalPathogenAlert(
     samples: Optional[List[Dict[str, Any]]] = None,
     validation: Optional[Dict[str, Any]] = None,
     attribution_taxid: Optional[int] = None,
+    report_key: Optional[int] = None,
 ) -> html.Div:
     """
     Full-width critical pathogen alert banner.
@@ -334,14 +324,14 @@ def CriticalPathogenAlert(
                     size="lg",
                     style={"padding": "10px 24px", "fontWeight": "bold"},
                     id={"type": "pathogen-view-report",
-                        "taxid": _report_key(taxid, attribution_taxid)}
+                        "taxid": report_key or 0}
                 ),
                 dbc.Button(
                     [html.I(className="bi bi-check-lg me-2"), "Acknowledge"],
                     color="outline-danger",
                     className="w-100",
                     id={"type": "pathogen-acknowledge",
-                        "taxid": _report_key(taxid, attribution_taxid)}
+                        "taxid": report_key or 0}
                 )
             ], style={"minWidth": "150px"})
 
@@ -360,6 +350,7 @@ def HighRiskPathogenAlert(
     samples: Optional[List[Dict[str, Any]]] = None,
     validation: Optional[Dict[str, Any]] = None,
     attribution_taxid: Optional[int] = None,
+    report_key: Optional[int] = None,
 ) -> html.Div:
     """
     High-risk pathogen alert (less severe than critical).
@@ -429,14 +420,14 @@ def HighRiskPathogenAlert(
                     size="sm",
                     className="me-2",
                     id={"type": "pathogen-view-report",
-                        "taxid": _report_key(taxid, attribution_taxid)}
+                        "taxid": report_key or 0}
                 ),
                 dbc.Button(
                     html.I(className="bi bi-x-lg"),
                     color="link",
                     className="text-muted",
                     id={"type": "pathogen-dismiss",
-                        "taxid": _report_key(taxid, attribution_taxid)},
+                        "taxid": report_key or 0},
                     title="Dismiss alert"
                 )
             ], className="d-flex align-items-center")
@@ -462,6 +453,7 @@ def WatchedSpeciesAlert(
     samples: Optional[List[Dict[str, Any]]] = None,
     validation: Optional[Dict[str, Any]] = None,
     attribution_taxid: Optional[int] = None,
+    report_key: Optional[int] = None,
 ) -> html.Div:
     """
     Alert for monitored/watched species (informational level).
@@ -507,7 +499,7 @@ def WatchedSpeciesAlert(
             outline=True,
             size="sm",
             id={"type": "pathogen-view-report",
-                        "taxid": _report_key(taxid, attribution_taxid)}
+                        "taxid": report_key or 0}
         )
     ]
 
