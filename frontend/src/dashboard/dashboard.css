@@ -380,3 +380,246 @@
 .nm-verdict-attribution li {
   break-inside: avoid;
 }
+
+/* The waiting-for-first-batch banner: information, lighter than the verdict. */
+.nm-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid;
+  border-left-width: 6px;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.nm-waiting-detail {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+/* When the results last changed, right-aligned above the figures. */
+.nm-freshness-row {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-freshness {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--nm-text-muted);
+}
+
+.nm-freshness-age {
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--mantine-radius-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The figures: three equal cards. */
+.nm-tiles-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.nm-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 16px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  text-align: center;
+}
+
+.nm-tile-icon {
+  color: var(--nm-text-muted);
+}
+
+.nm-tile-value {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-tile-label {
+  margin: 0;
+  font-size: 14px;
+  color: var(--nm-text-muted);
+}
+
+.nm-quality-q {
+  margin-left: 8px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--nm-text-muted);
+}
+
+.nm-tiles-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.nm-tiles-message {
+  margin: 2px 0 0;
+}
+
+/* The sample table. */
+.nm-st {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-st-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-st-count,
+.nm-notice-count {
+  padding: 0 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.nm-notice-count {
+  margin-left: 8px;
+}
+
+.nm-st-scroll {
+  overflow-x: auto;
+}
+
+.nm-st-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.nm-st-table th,
+.nm-st-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--nm-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.nm-st-table [data-numeric] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-st-table tbody tr {
+  cursor: pointer;
+}
+
+.nm-st-table tbody tr[aria-current='true'],
+.nm-st-table tbody tr[aria-current='true'] .nm-st-sticky {
+  background: var(--nm-tone-info-bg);
+}
+
+/* The Sample column stays in view when the table scrolls sideways. */
+.nm-st-sticky {
+  position: sticky;
+  left: 0;
+  background: var(--nm-bg);
+}
+
+.nm-st-select,
+.nm-st-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nm-st-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.nm-st-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-st-pager {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+
+/* The general alerts. */
+.nm-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-notice-heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.nm-notice-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--nm-border);
+  border-left: 4px solid;
+}
+
+.nm-notice-at {
+  display: block;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-notice-hidden,
+.nm-notice-empty {
+  margin: 0;
+  font-size: 14px;
+  color: var(--nm-text-muted);
+}

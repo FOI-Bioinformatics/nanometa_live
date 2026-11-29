@@ -6,7 +6,7 @@ import { QueryFrame } from '../components/QueryFrame'
 import { StaleMark, type Stale } from '../components/StateFrame'
 import { useFlashOnChange } from '../components/useFlashOnChange'
 import { toneStyle } from '../theme/tone'
-import { WORDS } from './words'
+import { OWN_WORDS, WORDS } from './words'
 
 type Verdict = VerdictResponse['verdict']
 
@@ -39,7 +39,7 @@ export function VerdictBanner({ verdict, stale }: { verdict: Verdict; stale: Sta
   } as CSSProperties
   return (
     <section
-      aria-label={WORDS.banner}
+      aria-label={OWN_WORDS.banner}
       className="nm-verdict"
       data-tone={verdict.tone}
       data-flash={flash ? 'true' : undefined}
@@ -88,7 +88,7 @@ function FailedAttribution({ text }: { text: string }) {
 export function DashboardVerdict() {
   const query = useVerdict()
   return (
-    <QueryFrame query={query} marksStale retry={false} errorText={WORDS.verdictError}>
+    <QueryFrame query={query} marksStale retry={false} errorText={OWN_WORDS.verdictError}>
       {({ verdict }, stale) => <VerdictBanner verdict={verdict} stale={stale} />}
     </QueryFrame>
   )

@@ -8,7 +8,8 @@ import {
   type StreamFakes,
   uninstallStreamFakes,
 } from '../test/streamFakes'
-import { EVENT_TYPES, openStream, POLL_INTERVAL_MS, STREAM_NAME, STREAM_URL } from './events'
+import { keys } from './keys'
+import { EVENT_TYPES, INVALIDATES, openStream, POLL_INTERVAL_MS, STREAM_NAME, STREAM_URL } from './events'
 
 describe('openStream', () => {
   let fakes: StreamFakes
@@ -208,5 +209,36 @@ describe('openStream', () => {
       expect(FakeEventSource.instances).toHaveLength(1)
       expect(fakes.locks.isHeld(STREAM_NAME)).toBe(false)
     })
+  })
+})
+
+describe('INVALIDATES', () => {
+  const marks = (type: keyof typeof INVALIDATES, key: readonly unknown[]) => {
+    const mapped = INVALIDATES[type]
+    return mapped === 'all' || mapped.some((k) => JSON.stringify(k) === JSON.stringify(key))
+  }
+
+  it('results.changed and config.changed mark every Dashboard query stale', () => {
+    for (const type of ['results.changed', 'config.changed'] as const) {
+      for (const key of [keys.dashboardAll, keys.sampleTable, keys.notices]) {
+        expect(marks(type, key), `${type} ${JSON.stringify(key)}`).toBe(true)
+      }
+    }
+  })
+
+  it('the Dashboard tiles and the general alerts follow the run status, the table follows the sample list', () => {
+    // The waiting banner and the backlog, completion and error notices change with the run.
+    expect(marks('run.status', keys.dashboardAll)).toBe(true)
+    expect(marks('run.status', keys.notices)).toBe(true)
+    expect(marks('run.status', keys.sampleTable)).toBe(false)
+    for (const key of [keys.dashboardAll, keys.sampleTable, keys.notices]) expect(marks('samples.changed', key)).toBe(true)
+  })
+
+  it('one prefix covers the tiles of All Samples and of every sample, apart from the table', () => {
+    const prefix = JSON.stringify(keys.dashboardAll).slice(0, -1)
+    expect(JSON.stringify(keys.dashboard(undefined)).startsWith(prefix)).toBe(true)
+    expect(JSON.stringify(keys.dashboard('table')).startsWith(prefix)).toBe(true)
+    expect(keys.dashboard('table')).not.toEqual(keys.sampleTable)
+    expect(keys.dashboard('all')).not.toEqual(keys.dashboard(undefined))
   })
 })

@@ -10,6 +10,9 @@ type Bodies = {
   samples: Schemas['SamplesResponse']
   readiness: Schemas['ReadinessResponse']
   organisms: Schemas['OrganismsResponse']
+  dashboard: Schemas['DashboardResponse']
+  dashboard_samples: Schemas['SampleTableResponse']
+  notices: Schemas['NoticesResponse']
 }
 type Index = Record<keyof Bodies, string[]>
 export type BodyOf<G extends keyof Bodies> = Bodies[G]

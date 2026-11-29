@@ -1,10 +1,15 @@
 import {
   IconAlertOctagon,
   IconAlertTriangle,
+  IconBan,
+  IconBug,
+  IconChartBar,
   IconCircleCheck,
   IconCircleDashed,
   IconCircleMinus,
+  IconClock,
   IconEye,
+  IconGauge,
   IconHelpCircle,
   IconHourglass,
   IconInfoCircle,
@@ -13,6 +18,7 @@ import {
   IconShieldOff,
   IconShieldQuestion,
   IconShieldX,
+  IconStar,
   type Icon,
 } from '@tabler/icons-react'
 
@@ -155,3 +161,122 @@ export function readSupportStyle(level: ReadSupport):
   const { tone, Icon } = READ_SUPPORT[level]
   return { tone, bg: v(tone, 'bg'), border: v(tone, 'border'), fg: v(tone, 'fg'), Icon }
 }
+
+type Styled<T extends Tone> = { tone: T; bg: string; border: string; fg: string; Icon: Icon }
+type Plain = Exclude<Tone, 'danger' | 'ok'>
+
+function styled<T extends Tone>(tone: T, Icon: Icon): Styled<T> {
+  return { tone, bg: v(tone, 'bg'), border: v(tone, 'border'), fg: v(tone, 'fg'), Icon }
+}
+
+type QualityLevel = components['schemas']['QualityCardView']['level']
+
+// The Sample Quality card's colour and icon, from the level Python sends. A
+// quality grade is told by its word and icon, never by green or red: the
+// measured levels are plain except Poor, a caution, as are no reads and a
+// failed read; a level not yet measured is plain.
+const QUALITY: Record<QualityLevel, { tone: Plain; Icon: Icon }> = {
+  excellent: { tone: 'neutral', Icon: IconStar },
+  good: { tone: 'neutral', Icon: IconCircleCheck },
+  fair: { tone: 'neutral', Icon: IconCircleMinus },
+  poor: { tone: 'caution', Icon: IconAlertTriangle },
+  pending: { tone: 'neutral', Icon: IconHourglass },
+  no_reads: { tone: 'caution', Icon: IconBan },
+  error: { tone: 'caution', Icon: IconAlertTriangle },
+}
+
+export function qualityStyle(level: QualityLevel): Styled<Plain> {
+  const { tone, Icon } = QUALITY[level]
+  return styled(tone, Icon)
+}
+
+type DashboardState = components['schemas']['DashboardViewModel']['state']
+
+// The tiles' state line, as the Organisms page draws the same states: not
+// measured and a failed read are cautions; a sample without output and no
+// results at all are plain.
+const DASHBOARD_STATE: Record<Exclude<DashboardState, 'ok'>, { tone: Plain; Icon: Icon }> = {
+  no_results: { tone: 'neutral', Icon: IconCircleDashed },
+  no_output: { tone: 'neutral', Icon: IconCircleDashed },
+  not_measured: { tone: 'caution', Icon: IconHourglass },
+  error: { tone: 'caution', Icon: IconAlertTriangle },
+}
+
+export function dashboardStateStyle(state: Exclude<DashboardState, 'ok'>): Styled<Plain> {
+  const { tone, Icon } = DASHBOARD_STATE[state]
+  return styled(tone, Icon)
+}
+
+type SampleStatus = components['schemas']['SampleTableRowView']['status']
+type SampleGrade = components['schemas']['SampleTableRowView']['grade']
+
+// The sample table's Status and Sample Quality columns, from the values
+// Python sends. Dash colours Complete green and Issue Detected red; here both
+// are told by word and icon: complete and a good or fair grade are plain,
+// processing is info, and the rest are cautions.
+const SAMPLE_STATUS: Record<SampleStatus, { tone: Plain; Icon: Icon }> = {
+  processing: { tone: 'info', Icon: IconHourglass },
+  no_reads: { tone: 'caution', Icon: IconBan },
+  complete: { tone: 'neutral', Icon: IconCircleCheck },
+  needs_review: { tone: 'caution', Icon: IconEye },
+  issue: { tone: 'caution', Icon: IconAlertTriangle },
+  error: { tone: 'caution', Icon: IconAlertOctagon },
+}
+
+const SAMPLE_GRADE: Record<SampleGrade, { tone: Plain; Icon: Icon }> = {
+  pending: { tone: 'neutral', Icon: IconHourglass },
+  no_reads: { tone: 'caution', Icon: IconBan },
+  good: { tone: 'neutral', Icon: IconCircleCheck },
+  fair: { tone: 'neutral', Icon: IconCircleMinus },
+  poor: { tone: 'caution', Icon: IconAlertTriangle },
+  error: { tone: 'caution', Icon: IconAlertOctagon },
+}
+
+export function sampleStatusStyle(status: SampleStatus): Styled<Plain> {
+  const { tone, Icon } = SAMPLE_STATUS[status]
+  return styled(tone, Icon)
+}
+
+export function sampleGradeStyle(grade: SampleGrade): Styled<Plain> {
+  const { tone, Icon } = SAMPLE_GRADE[grade]
+  return styled(tone, Icon)
+}
+
+type NoticeLevel = components['schemas']['NoticeView']['level']
+
+// A general alert's colour and icon, from its level and kind as sent. Red is
+// for watched organisms, so only a critical notice of the pathogen kind is
+// danger; any other critical notice, and every warning, is a caution. Info
+// is info, and success is plain: green is reserved for an earned ALL CLEAR.
+const NOTICE: Record<NoticeLevel, { tone: Plain; Icon: Icon }> = {
+  critical: { tone: 'caution', Icon: IconAlertOctagon },
+  warning: { tone: 'caution', Icon: IconAlertTriangle },
+  info: { tone: 'info', Icon: IconInfoCircle },
+  success: { tone: 'neutral', Icon: IconCircleCheck },
+}
+
+export const PATHOGEN_NOTICE_KIND = 'pathogen'
+
+export function noticeStyle(kind: string, level: NoticeLevel): Styled<Tone> {
+  if (kind === PATHOGEN_NOTICE_KIND && level === 'critical') return styled('danger', IconAlertOctagon)
+  const { tone, Icon } = NOTICE[level]
+  return styled(tone, Icon)
+}
+
+type ThroughputState = components['schemas']['ThroughputViewModel']['state']
+
+// The throughput tile: idle and normal are plain (the rates say how fast),
+// a stall is a caution.
+const THROUGHPUT: Record<ThroughputState, { tone: Plain; Icon: Icon }> = {
+  idle: { tone: 'neutral', Icon: IconGauge },
+  normal: { tone: 'neutral', Icon: IconGauge },
+  stalled: { tone: 'caution', Icon: IconAlertTriangle },
+}
+
+export function throughputStyle(state: ThroughputState): Styled<Plain> {
+  const { tone, Icon } = THROUGHPUT[state]
+  return styled(tone, Icon)
+}
+
+/** The icons of the Dashboard's two figure tiles and its freshness badge. */
+export const TILE_ICONS = { sequences: IconChartBar, organisms: IconBug, updated: IconClock } as const

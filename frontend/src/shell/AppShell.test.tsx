@@ -56,10 +56,11 @@ describe('AppShell', () => {
     const mark = strip.querySelector('[data-stale-mark]') as HTMLElement
     expect(mark).toHaveTextContent(/^Not current, received 16:40:02$/)
     expect(mark.compareDocumentPosition(screen.getByText('ACTION REQUIRED', { selector: '.nm-strip-title' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // Each top-bar item has an icon-only mark named with the same words, which are also its tooltip.
+    // Each top-bar item (run state, throughput, readiness, sample) has an
+    // icon-only mark named with the same words, which are also its tooltip.
     const bar = container.querySelector('.nm-topbar') as HTMLElement
     const compact = within(bar).getAllByRole('img', { name: 'Not current, received 16:40:02' })
-    expect(compact).toHaveLength(3)
+    expect(compact).toHaveLength(4)
     for (const m of compact) {
       expect(m.textContent).toBe('')
       expect(m.getAttribute('title')).toBe('Not current, received 16:40:02')
@@ -83,6 +84,9 @@ describe('AppShell', () => {
         '/run/status': ok(seed.runStatus), '/verdict': ok(seed.verdict),
         '/samples': ok(seed.samples), '/run/readiness': ok(seed.readiness),
         '/alerts': ok(seed.alerts),
+        '/dashboard': ok(fixture('dashboard', 'waiting_for_first_batch')),
+        '/dashboard/samples': ok(fixture('dashboard_samples', 'every_status')),
+        '/run/notices': ok(fixture('notices', 'running_with_backlog')),
       },
     })
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
@@ -93,9 +97,9 @@ describe('AppShell', () => {
     healthy = false
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
     expect(screen.getByText(/Connection to the server lost/)).toBeInTheDocument()
-    // The strip and three bar items; the page below (the Dashboard) marks its own.
+    // The strip and four bar items; the page below (the Dashboard) marks its own.
     const header = container.querySelector('.nm-banner') as HTMLElement
-    expect(header.querySelectorAll('[data-stale-mark]')).toHaveLength(4)
+    expect(header.querySelectorAll('[data-stale-mark]')).toHaveLength(5)
     const changed = liveRegions().filter((el) => before.get(el) !== el.textContent)
     expect(changed).toHaveLength(1)
     expect(changed[0]).toHaveTextContent('Connection to the server lost')

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 
 import type { SamplesResponse } from '../api/client'
 import { toneStyle } from '../theme/tone'
-import { ageBand, ageLabel, type AgeBand } from './age'
+import { ageBand, ageLabel, type AgeBand } from '../components/age'
 import { OWN_WORDS, WORDS } from './words'
 import './organisms.css'
 
@@ -38,7 +38,7 @@ function useNow(): number {
  * How long ago each sample last had data, for two or more samples. The age is
  * the server's (`server_time - last_data_at`, both from one response) plus the
  * time that has passed here since the response arrived, recomputed every
- * second with no request. Label and band follow the shared rule (age.ts).
+ * second with no request. Label and band follow the shared rule (components/age.ts).
  * Each entry also carries Dash's per-sample sentence and the band's word as
  * text for assistive technology: the short label alone says neither what it
  * counts nor whether it is old.

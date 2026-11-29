@@ -5,7 +5,7 @@ import { Count } from '../components/Count'
 import { ValidationBadge } from '../components/ValidationBadge'
 import { alertTierStyle } from '../theme/tone'
 import { SampleAttribution } from './SampleAttribution'
-import { percentText, WORDS } from './words'
+import { MATCHES_WORDS, TIER_WORDS, WORDS, percentText } from './words'
 
 type Card = AlertsResponse['panel']['cards'][number]
 
@@ -33,7 +33,7 @@ export function AlertCard({ card, headingLevel = 4 }: { card: Card; headingLevel
       <div className="nm-card-head">
         <span className="nm-card-tier" data-tier={card.tier} style={{ background: tier.bg, color: tier.fg, borderColor: tier.border }}>
           <tier.Icon size={16} aria-hidden="true" />
-          {WORDS.tier[card.tier]}
+          {TIER_WORDS[card.tier]}
         </span>
         {card.validation ? (
           <ValidationBadge status={card.validation.status} label={card.validation.label} detail={card.validation.detail} />
@@ -44,7 +44,7 @@ export function AlertCard({ card, headingLevel = 4 }: { card: Card; headingLevel
         {card.common_name ? <span className="nm-card-common">({card.common_name})</span> : null}
       </div>
       <p className="nm-card-metrics">
-        <span><Count value={card.reads} /> {WORDS.matches[card.tier]}</span>
+        <span><Count value={card.reads} /> {MATCHES_WORDS[card.tier]}</span>
         <span>{percentText(card.abundance_pct)}{WORDS.ofSample}</span>
         {card.confidence_label !== null ? (
           <span title={card.confidence_detail ?? undefined}>{card.confidence_label}</span>

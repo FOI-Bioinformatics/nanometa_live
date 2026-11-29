@@ -69,3 +69,26 @@ export function useOrganisms(sample: string | undefined) {
     queryFn: () => api.organisms(sample),
   })
 }
+
+/**
+ * The Dashboard's tiles (and the quality card, the waiting banner and the
+ * time the results last changed) of one sample, or of All Samples when
+ * `sample` is undefined; a 404 (no such sample) is not retried, as for the
+ * Organisms page.
+ */
+export function useDashboard(sample: string | undefined) {
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    queryKey: keys.dashboard(sample),
+    queryFn: () => api.dashboard(sample),
+  })
+}
+
+export function useSampleTable() {
+  return useQuery({ ...shared, queryKey: keys.sampleTable, queryFn: api.sampleTable })
+}
+
+export function useNotices() {
+  return useQuery({ ...shared, queryKey: keys.notices, queryFn: api.notices })
+}

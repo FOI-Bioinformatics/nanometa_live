@@ -26,13 +26,18 @@ export type StreamEventType = (typeof EVENT_TYPES)[number]
 export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unknown[])[]> = {
   'hello': 'all',
   'resync': 'all',
-  'run.status': [keys.runStatus],
-  'results.changed': [keys.verdict, keys.alerts, keys.samples, keys.organismsAll],
+  // The Dashboard's tiles carry the waiting banner and the general alerts the
+  // backlog, completion and error notices, which change with the run before
+  // the results do.
+  'run.status': [keys.runStatus, keys.dashboardAll, keys.notices],
+  'results.changed': [keys.verdict, keys.alerts, keys.samples, keys.organismsAll,
+    keys.dashboardAll, keys.sampleTable, keys.notices],
   // Every query whose answer depends on the configuration or the watchlist.
   // Run status is left out: when the configuration changes the run view, the
   // hub publishes run.status for it.
-  'config.changed': [keys.verdict, keys.alerts, keys.samples, keys.readiness, keys.organismsAll],
-  'samples.changed': [keys.samples, keys.organismsAll],
+  'config.changed': [keys.verdict, keys.alerts, keys.samples, keys.readiness, keys.organismsAll,
+    keys.dashboardAll, keys.sampleTable, keys.notices],
+  'samples.changed': [keys.samples, keys.organismsAll, keys.dashboardAll, keys.sampleTable, keys.notices],
   'verdict.changed': [keys.verdict, keys.alerts, keys.organismsAll],
   'readiness.changed': [keys.readiness],
   'heartbeat': [],

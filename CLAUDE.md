@@ -2802,7 +2802,7 @@ The API changes only by addition within v1.
 - **What the browser computes has one definition in Python, a stated
   grammar and a case file.** The organism filter (`normalise_organism_filters`,
   `select_organism_rows`) and the age label (`freshness_pill`) are reproduced
-  by `frontend/src/organisms/filter.ts` and `age.ts` against
+  by `frontend/src/organisms/filter.ts` and `frontend/src/components/age.ts` against
   `tests/fixtures/api/rules.organism_filter.json` and `rules.age_label.json`.
   A number is a text that, stripped of the six ASCII whitespace characters,
   is an optional sign, ASCII digits with an optional point and an optional

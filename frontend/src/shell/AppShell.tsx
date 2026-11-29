@@ -7,12 +7,13 @@ import { Navigation } from './Navigation'
 import { ReadinessBadge } from './ReadinessBadge'
 import { RunStateBadge } from './RunStateBadge'
 import { SampleSelect } from './SampleSelect'
+import { ShellThroughput } from './ThroughputTile'
 import { ThemeToggle } from './ThemeToggle'
 import { VerdictStrip } from './VerdictStrip'
 
 /**
  * The frame every page sits in. The banner holds, from the top: the bar of
- * run state and controls (one row), the connection notice when the page is
+ * run state, throughput and controls (one row), the connection notice when the page is
  * not receiving events (directly above the strip it qualifies), the verdict
  * strip, and the run details, which wrap freely on their own line. The banner does not scroll; the navigation and
  * the page below it do, each on its own.
@@ -24,6 +25,7 @@ export function AppShell() {
         <div className="nm-topbar">
           <span className="nm-title">Nanometa Live</span>
           <RunStateBadge />
+          <ShellThroughput />
           <span className="nm-spacer" />
           <ReadinessBadge />
           <SampleSelect />

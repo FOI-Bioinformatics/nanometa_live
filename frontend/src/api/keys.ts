@@ -15,4 +15,12 @@ export const keys = {
   organismsAll: ['organisms'],
   organisms: (sample: string | undefined) =>
     (sample === undefined ? ['organisms', 'all'] : ['organisms', 'sample', sample]) as readonly unknown[],
+  // The Dashboard's tiles, one prefix for All Samples and every sample, tagged
+  // as the organisms keys are. The sample table and the general alerts have
+  // keys of their own: they do not follow the run status as the tiles do.
+  dashboardAll: ['dashboard'],
+  dashboard: (sample: string | undefined) =>
+    (sample === undefined ? ['dashboard', 'all'] : ['dashboard', 'sample', sample]) as readonly unknown[],
+  sampleTable: ['sample-table'],
+  notices: ['notices'],
 } as const

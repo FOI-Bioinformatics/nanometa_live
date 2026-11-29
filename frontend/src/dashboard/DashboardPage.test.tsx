@@ -6,7 +6,8 @@ import { fixture, index } from '../test/fixtures'
 import { renderApp, type Answers } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 
-function answers(alerts = 'mixed_tiers', samples = 'ninety_six', verdict = 'action_required'): Answers {
+function answers(alerts = 'mixed_tiers', samples = 'ninety_six', verdict = 'action_required',
+  table = 'ninety_six', notices = 'pathogens_capped'): Answers {
   return {
     '/run/status': () => Response.json(fixture('run_status', 'running_batch')),
     '/verdict': () => Response.json(fixture('verdict', verdict)),
@@ -14,6 +15,10 @@ function answers(alerts = 'mixed_tiers', samples = 'ninety_six', verdict = 'acti
     '/alerts': () => Response.json(fixture('alerts', alerts)),
     '/run/readiness': () => Response.json(fixture('readiness', 'ready')),
     '/health': () => Response.json({ status: 'ok', version: 'test', api: 'v1' }),
+    '/dashboard': () => Response.json(fixture('dashboard', 'all_samples')),
+    '/samples/barcode05/dashboard': () => Response.json(fixture('dashboard', 'no_output')),
+    '/dashboard/samples': () => Response.json(fixture('dashboard_samples', table)),
+    '/run/notices': () => Response.json(fixture('notices', notices)),
   }
 }
 
@@ -32,14 +37,37 @@ describe('DashboardPage', () => {
   beforeEach(() => installStreamFakes())
   afterEach(() => uninstallStreamFakes())
 
-  it('makes at most 6 API requests on first load', async () => {
+  it('makes one request per route on first load, eight routes in all', async () => {
     await renderApp({ answers: answers() })
     await screen.findByRole('heading', { level: 2, name: 'ACTION REQUIRED' })
     await screen.findByRole('listbox', { name: 'Samples' })
     await screen.findByRole('region', { name: 'Alerts' })
+    await screen.findByText('Sequences Analyzed', { selector: '.nm-tile-label' })
+    await screen.findByRole('table')
     await settle()
-    expect(requested().length).toBeLessThanOrEqual(6)
+    expect(requested().length).toBeLessThanOrEqual(8)
     expect(new Set(requested()).size).toBe(requested().length)    // nothing asked twice
+  })
+
+  it('places the parts in the order of the current interface', async () => {
+    const page = answers()
+    await renderApp({ answers: { ...page, '/dashboard': () => Response.json(fixture('dashboard', 'waiting_for_first_batch')) } })
+    await screen.findByRole('table')
+    const waiting = await screen.findByText('Pipeline running. Waiting for first batch.')
+    const order = [
+      banner(),
+      waiting,
+      panel(),
+      main().querySelector('[data-freshness]') as Element,
+      screen.getByRole('region', { name: 'Figures' }),
+      screen.getByRole('region', { name: 'Sample Details' }),
+      screen.getByRole('region', { name: /System Alerts/ }),
+      screen.getByRole('region', { name: 'Samples' }),
+    ]
+    order.forEach((el, i) => expect(el, `part ${i}`).not.toBeNull())
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING, `part ${i}`).toBeTruthy()
+    }
   })
 
   it('puts the banner, the alert panel and the sample list in the main landmark, headings in order', async () => {
@@ -87,7 +115,7 @@ describe('DashboardPage', () => {
     }
   })
 
-  it('does not change the banner or the alert panel when a sample is selected', async () => {
+  it('does not change the banner or the alert panel when a sample is selected, and the figures follow it', async () => {
     const { router } = await renderApp({ answers: answers() })
     await screen.findByRole('heading', { level: 2, name: 'ACTION REQUIRED' })
     const list = await screen.findByRole('listbox', { name: 'Samples' })
@@ -99,7 +127,9 @@ describe('DashboardPage', () => {
     expect(router.state.location.search).toEqual({ sample: 'barcode05' })
     expect(banner().textContent).toBe(before.banner)
     expect(panel().textContent).toBe(before.panel)
-    expect(requested().length).toBe(before.requests)
+    // The one new request is the selected sample's figures.
+    expect(requested().slice(before.requests)).toEqual(['/api/v1/samples/barcode05/dashboard'])
+    expect(await screen.findByText(fixture('dashboard', 'no_output').view.message)).toBeInTheDocument()
   })
 
   it('says more of the dashboard is in the current interface, with a link to /', async () => {
@@ -115,6 +145,8 @@ describe('DashboardPage', () => {
     await screen.findByRole('heading', { level: 2, name: 'ACTION REQUIRED' })
     await screen.findByRole('listbox', { name: 'Samples' })
     await screen.findByTestId('alert-overflow')
+    await screen.findByRole('table')
+    await screen.findByTestId('notices-hidden')
     await settle()
     const count = document.body.querySelectorAll('*').length
     expect(count).toBeLessThanOrEqual(3000)
@@ -146,8 +178,17 @@ describe('DashboardPage', () => {
       const where = (m: HTMLElement) =>
         banner().contains(m) ? 'banner' : panel().contains(m) ? 'alerts'
           : screen.getByRole('region', { name: 'Samples' }).contains(m) ? 'samples' : 'elsewhere'
-      expect(marks.map((m) => [where(m), m.getAttribute('data-size')])).toEqual([
-        ['banner', 'lg'], ['alerts', 'md'], ['samples', 'compact']])
+      const region = (name: string | RegExp) => screen.getByRole('region', { name })
+      const part = (m: HTMLElement) => {
+        const w = where(m)
+        if (w !== 'elsewhere') return w
+        if (main().querySelector('.nm-freshness-row')?.contains(m)) return 'freshness'
+        return region('Figures').contains(m) ? 'figures' : region('Sample Details').contains(m) ? 'table'
+          : region(/System Alerts/).contains(m) ? 'notices' : 'elsewhere'
+      }
+      expect(marks.map((m) => [part(m), m.getAttribute('data-size')])).toEqual([
+        ['banner', 'lg'], ['alerts', 'md'], ['freshness', 'compact'], ['figures', 'md'], ['table', 'md'],
+        ['notices', 'md'], ['samples', 'compact']])
       // The panel's mark sits above its cards, not on any of them.
       const firstCard = within(panel()).getAllByRole('listitem', { name: /./ })[0]
       expect(marks[1].compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

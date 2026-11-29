@@ -7,7 +7,7 @@ import { QueryFrame } from '../components/QueryFrame'
 import { SampleMark } from '../components/SampleMark'
 import { SAMPLE_WORDS, sampleMarks } from '../components/sampleWords'
 import { useSelectedSample } from '../shell/useSelectedSample'
-import { WORDS } from './words'
+import { OWN_WORDS } from './words'
 
 type Sample = SamplesResponse['samples'][number]
 
@@ -62,7 +62,7 @@ export function SampleList({ samples, selected, onSelect }:
   return (
     <ul
       role="listbox"
-      aria-label={WORDS.samples}
+      aria-label={OWN_WORDS.samples}
       className="nm-samples"
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setCursor(null)
@@ -105,11 +105,11 @@ export function DashboardSamples() {
   const headingId = useId()
   return (
     <section aria-labelledby={headingId} className="nm-section">
-      <h2 id={headingId} className="nm-section-heading">{WORDS.samples}</h2>
+      <h2 id={headingId} className="nm-section-heading">{OWN_WORDS.samples}</h2>
       <QueryFrame
         query={query}
         retry={false}
-        errorText={WORDS.samplesError}
+        errorText={OWN_WORDS.samplesError}
         // The banner and the alert panel carry the prominent marks; the list
         // takes the compact one.
         staleMark="compact"

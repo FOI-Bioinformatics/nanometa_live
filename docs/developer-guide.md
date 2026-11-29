@@ -244,9 +244,11 @@ A second interface is being built in React beside the Dash app
 (decision records 0011 to 0013 in `docs/decisions/`). It is served at `/v2`
 by the same server, reads the HTTP API under `/api/v1` (see
 `docs/api-reference.md`, "HTTP API (v1)") and is read-only. As of
-2026-11-28 it covers the application shell (run state, verdict strip,
-readiness, sample selector), part of the Dashboard tab (verdict banner,
-alert panel, sample list) and the Organisms page (`/v2/organisms`, plan 3a),
+2026-11-29 it covers the application shell (run state, throughput tile,
+verdict strip, readiness, sample selector), the Dashboard tab apart from its
+run time, help, export and refresh controls (verdict banner, waiting banner,
+alert panel, freshness badge, figures, sample table, general alerts, sample
+list; plan 3b) and the Organisms page (`/v2/organisms`, plan 3a),
 plus a component catalogue at `/v2/catalogue`.
 The Dash interface at `/` remains the one to operate from.
 
@@ -262,7 +264,7 @@ frontend/
     |-- api/          # typed client, query keys and hooks, shared event stream, connection state
     |   `-- schema.d.ts   # generated from docs/api/openapi-v1.json; never edited by hand
     |-- shell/        # top bar: run state, header status, verdict strip, readiness, sample selector
-    |-- dashboard/    # Dashboard page: verdict banner, alert panel and cards, sample list
+    |-- dashboard/    # Dashboard page: verdict, alert panel, figures, sample table, general alerts; words.ts
     |-- organisms/    # Organisms page: summary, watched section, cards, filters, table, export; words.ts
     |-- components/   # StateFrame / QueryFrame (loading, empty, stale, error), Count, marks
     |-- theme/        # design tokens (one file for both themes), tone -> colour and icon

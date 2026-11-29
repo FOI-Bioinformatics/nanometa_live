@@ -11,6 +11,9 @@ export type AlertsResponse = Schemas['AlertsResponse']
 export type AlertSamplesResponse = Schemas['AlertSamplesResponse']
 export type ReadinessResponse = Schemas['ReadinessResponse']
 export type OrganismsResponse = Schemas['OrganismsResponse']
+export type DashboardResponse = Schemas['DashboardResponse']
+export type SampleTableResponse = Schemas['SampleTableResponse']
+export type NoticesResponse = Schemas['NoticesResponse']
 export type Health = Schemas['Health']
 
 /** The server answered, with a status outside 200-299. */
@@ -65,4 +68,9 @@ export const api = {
   /** Undefined sample means All Samples. */
   organisms: (sample: string | undefined) =>
     get<OrganismsResponse>(sample === undefined ? '/organisms' : `/samples/${encodeURIComponent(sample)}/organisms`),
+  /** Undefined sample means All Samples. */
+  dashboard: (sample: string | undefined) =>
+    get<DashboardResponse>(sample === undefined ? '/dashboard' : `/samples/${encodeURIComponent(sample)}/dashboard`),
+  sampleTable: () => get<SampleTableResponse>('/dashboard/samples'),
+  notices: () => get<NoticesResponse>('/run/notices'),
 }

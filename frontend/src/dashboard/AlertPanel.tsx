@@ -8,7 +8,7 @@ import { StaleMark, type Stale } from '../components/StateFrame'
 import { toneStyle } from '../theme/tone'
 import { AlertCard } from './AlertCard'
 import { cardKeys } from './cardKeys'
-import { WORDS } from './words'
+import { OWN_WORDS, WORDS } from './words'
 
 type Panel = AlertsResponse['panel']
 
@@ -35,7 +35,7 @@ export function AlertPanel({ panel, stale = null }: { panel: Panel; stale?: Stal
   const caution = toneStyle('caution')
   return (
     <section aria-labelledby={headingId} className="nm-section nm-alerts">
-      <h2 id={headingId} className="nm-section-heading">{WORDS.alerts}</h2>
+      <h2 id={headingId} className="nm-section-heading">{OWN_WORDS.alerts}</h2>
       {stale !== null ? <div><StaleMark receivedAt={stale.receivedAt} /></div> : null}
       {panel.error !== null ? <PanelError text={panel.error} /> : null}
       {panel.total > 1 ? (
@@ -86,7 +86,7 @@ function PanelError({ text }: { text: string }) {
       <div>
         <strong>{word}</strong>{' '}
         <span>{text}</span>
-        <div>{WORDS.panelErrorNote}</div>
+        <div>{OWN_WORDS.panelErrorNote}</div>
       </div>
     </div>
   )
@@ -96,7 +96,7 @@ function PanelError({ text }: { text: string }) {
 export function DashboardAlerts() {
   const query = useAlerts()
   return (
-    <QueryFrame query={query} marksStale errorText={WORDS.alertsError}>
+    <QueryFrame query={query} marksStale errorText={OWN_WORDS.alertsError}>
       {(d, stale) => <AlertPanel panel={d.panel} stale={stale} />}
     </QueryFrame>
   )

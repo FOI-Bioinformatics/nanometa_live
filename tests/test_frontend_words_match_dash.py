@@ -1,6 +1,7 @@
-"""The fixed words of the React Organisms page are the words Dash writes.
+"""The fixed words of the React pages are the words Dash writes.
 
-`frontend/src/organisms/words.ts` holds the page's fixed vocabulary. Every
+Each page's `frontend/src/<page>/words.ts` (``WORDS_FILES``: the Organisms
+page, the Dashboard and the shell) holds its fixed vocabulary. Every
 entry is preceded by a line `// dash: <path under the repository root>` naming
 the Python file that writes the same text; the line applies to the one entry
 below it. The text of each entry must appear verbatim in that file; a template
@@ -19,8 +20,13 @@ import re
 import tokenize
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 WORDS = ROOT / "frontend" / "src" / "organisms" / "words.ts"
+DASHBOARD_WORDS = ROOT / "frontend" / "src" / "dashboard" / "words.ts"
+SHELL_WORDS = ROOT / "frontend" / "src" / "shell" / "words.ts"
+WORDS_FILES = (WORDS, DASHBOARD_WORDS, SHELL_WORDS)
 
 _DASH = re.compile(r"^\s*//\s*dash:\s*(\S+)\s*$")
 _STRING = re.compile(r"^  (\w+): '((?:[^'\\]|\\.)*)',$")
@@ -133,10 +139,22 @@ def missing_parts(source: str, root: Path = ROOT) -> list[str]:
 def test_words_file_exists_and_has_entries():
     assert WORDS.is_file(), "frontend/src/organisms/words.ts is missing"
     assert len(parse_entries(WORDS.read_text(encoding="utf-8"))) >= 15
+    assert len(parse_entries(DASHBOARD_WORDS.read_text(encoding="utf-8"))) >= 15
+    assert len(parse_entries(SHELL_WORDS.read_text(encoding="utf-8"))) >= 2
 
 
-def test_every_entry_cites_a_dash_file_and_its_text_is_there():
-    assert missing_parts(WORDS.read_text(encoding="utf-8")) == []
+@pytest.mark.parametrize("path", WORDS_FILES, ids=lambda p: p.parent.name)
+def test_every_entry_cites_a_dash_file_and_its_text_is_there(path):
+    assert missing_parts(path.read_text(encoding="utf-8")) == []
+
+
+def test_the_fence_detects_a_planted_uncited_entry_in_the_dashboard_words():
+    source = DASHBOARD_WORDS.read_text(encoding="utf-8")
+    assert missing_parts(source) == []
+    head = "export const WORDS = {\n"
+    assert head in source
+    planted = source.replace(head, head + "  planted: 'Sequences Analyzed',\n", 1)
+    assert [p.split(":")[0] for p in missing_parts(planted)] == ["planted"]
 
 
 def test_the_fence_detects_a_misspelt_entry():
@@ -269,9 +287,31 @@ def own_problems(source: str, root: Path = ROOT, files=DASH_ORGANISM_FILES) -> l
     return problems
 
 
-def test_own_words_carry_a_reason_and_are_not_dash_text():
-    assert len(own_entries(WORDS.read_text(encoding="utf-8"))) >= 5
-    assert own_problems(WORDS.read_text(encoding="utf-8")) == []
+DASH_DASHBOARD_FILES = (
+    "nanometa_live/app/tabs/dashboard_tab.py",
+    "nanometa_live/app/tabs/dashboard_helpers.py",
+    "nanometa_live/app/layouts/dashboard_layout.py",
+    "nanometa_live/app/components/waiting_banner.py",
+    "nanometa_live/app/components/pathogen_alert.py",
+    "nanometa_live/app/components/attribution.py",
+    "nanometa_live/app/components/modern_components.py",
+)
+
+DASH_SHELL_FILES = (
+    "nanometa_live/app/components/header.py",
+    "nanometa_live/app/tabs/dashboard_tab.py",
+)
+
+#: Each words file and the Dash files its OWN_WORDS must not repeat.
+OWN_FILES = {WORDS: DASH_ORGANISM_FILES, DASHBOARD_WORDS: DASH_DASHBOARD_FILES,
+             SHELL_WORDS: DASH_SHELL_FILES}
+
+
+@pytest.mark.parametrize("path", WORDS_FILES, ids=lambda p: p.parent.name)
+def test_own_words_carry_a_reason_and_are_not_dash_text(path):
+    source = path.read_text(encoding="utf-8")
+    assert len(own_entries(source)) >= 1
+    assert own_problems(source, files=OWN_FILES[path]) == []
 
 
 def test_the_own_words_fence_detects_a_planted_entry(tmp_path):
