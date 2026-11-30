@@ -72,9 +72,18 @@ function CheckboxField<V extends string>({ legend, hint, value, options, onChang
   onChange: (next: V[]) => void
 }) {
   const hintId = useId()
+  // The list last requested, and the answer it was requested on. While that
+  // answer is still the one shown (the chart of the request is loading), a
+  // second click builds on the requested list, not on the applied one, so no
+  // click is dropped, and the boxes show it. A new answer (a new `value`
+  // array) ends it: the boxes then show what the server applied (C6).
+  const [pending, setPending] = useState<{ on: readonly V[]; list: V[] } | null>(null)
+  const shown = pending !== null && pending.on === value ? pending.list : value
   const toggle = (v: V, on: boolean) => {
     // In the options' order, so that the URL reads broadest first.
-    onChange(options.map((o) => o.value).filter((o) => (o === v ? on : value.includes(o))))
+    const next = options.map((o) => o.value).filter((o) => (o === v ? on : shown.includes(o)))
+    setPending({ on: value, list: next })
+    onChange(next)
   }
   return (
     <fieldset className="nm-tax-fieldset" aria-describedby={hint === undefined ? undefined : hintId}>
@@ -85,7 +94,7 @@ function CheckboxField<V extends string>({ legend, hint, value, options, onChang
             key={o.value}
             value={o.value}
             label={o.label}
-            checked={value.includes(o.value)}
+            checked={shown.includes(o.value)}
             onChange={(e) => toggle(o.value, e.currentTarget.checked)}
           />
         ))}

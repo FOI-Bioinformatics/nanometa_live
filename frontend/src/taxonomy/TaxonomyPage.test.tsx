@@ -89,20 +89,63 @@ describe('TaxonomyPage', () => {
   })
 
   it("shows the applied settings, not the URL's", async () => {
-    const url = '/taxonomy?view=pie&max_taxa=7&min_reads=-3&color=pink&height=9&preset=nope&domains=Mars'
-    const path = '/taxonomy?view=pie&preset=nope&domains=Mars&min_reads=-3&max_taxa=7&color=pink&height=9'
-    await renderApp({ url, answers: answers({ [path]: () => Response.json(sankey) }) })
+    // The URL asks for other values than the server applied, valid ones and
+    // malformed ones; none of the applied values is a select's first option,
+    // which a browser would show for a value that matches no option.
+    const applied = withSettings(sankey, {
+      view: 'sunburst', color: 'tableau', height: '800', preset: 'clinical', levels: ['F', 'G', 'S'],
+      max_taxa: 30, min_reads: 42, domains: ['Archaea', 'Viruses'],
+    })
+    for (const [url, path] of [
+      ['/taxonomy?view=sankey&max_taxa=5&min_reads=7&color=dark&height=1500&preset=overview&domains=Bacteria',
+        '/taxonomy?view=sankey&preset=overview&domains=Bacteria&min_reads=7&max_taxa=5&color=dark&height=1500'],
+      ['/taxonomy?view=pie&max_taxa=7&min_reads=-3&color=pink&height=9&preset=nope&domains=Mars',
+        '/taxonomy?view=pie&preset=nope&domains=Mars&min_reads=-3&max_taxa=7&color=pink&height=9'],
+    ]) {
+      plotly.react.mockClear()
+      const { unmount } = await renderApp({ url, answers: answers({ [path]: () => Response.json(applied) }) })
+      await drawn()
+      const s = applied.view.settings
+      expect(within(main()).getByRole('radio', { name: WORDS.viewSunburst }), url).toBeChecked()
+      expect(within(main()).getByRole('combobox', { name: WORDS.colorBy }), url).toHaveValue(s.color)
+      expect(within(main()).getByRole('combobox', { name: WORDS.maxTaxa }), url).toHaveValue(String(s.max_taxa))
+      expect(within(main()).getByRole('combobox', { name: WORDS.height }), url).toHaveValue(s.height)
+      expect(within(main()).getByRole('textbox', { name: WORDS.minReads }), url).toHaveValue(String(s.min_reads))
+      expect(within(main()).getByRole('textbox', { name: WORDS.minReads })).toHaveAttribute('placeholder', applied.view.min_reads_hint)
+      await userEvent.click(within(main()).getByRole('button', { name: WORDS.advanced }))
+      expect(within(main()).getByRole('combobox', { name: WORDS.presetViews }), url).toHaveValue(s.preset)
+      const domains = within(main()).getByRole('group', { name: WORDS.domains })
+      expect(within(domains).getAllByRole('checkbox').filter((b) => (b as HTMLInputElement).checked)
+        .map((b) => (b as HTMLInputElement).value), url).toEqual(s.domains)
+      expect(within(within(main()).getByRole('list', { name: WORDS.individualLevels })).getAllByRole('listitem')
+        .map((li) => li.textContent), url).toEqual(s.levels.map((c) => LEVEL_OPTIONS.find((o) => o.value === c)!.label))
+      unmount()
+    }
+  })
+
+  it('a second checkbox click while the first is requested keeps both', async () => {
+    // Every answer after the first is pending: the controls show the first answer meanwhile.
+    const custom = withSettings(sankey, { preset: 'custom', levels: ['P', 'G', 'S'] })
+    const base = answers({ '/taxonomy?preset=custom&levels=P%2CG%2CS': () => Response.json(custom) })
+    const any = new Proxy(base, {
+      get: (target, path: string) => target[path] ?? (path.startsWith('/taxonomy') ? pending : undefined),
+    })
+    const { router } = await renderApp({ url: '/taxonomy?preset=custom&levels=P%2CG%2CS', answers: any })
     await drawn()
-    const s = sankey.view.settings
-    expect(within(main()).getByRole('radio', { name: WORDS.viewSankey })).toBeChecked()
-    expect(within(main()).getByRole('combobox', { name: WORDS.colorBy })).toHaveValue(s.color)
-    expect(within(main()).getByRole('combobox', { name: WORDS.maxTaxa })).toHaveValue(String(s.max_taxa))
-    expect(within(main()).getByRole('combobox', { name: WORDS.height })).toHaveValue(s.height)
-    expect(within(main()).getByRole('textbox', { name: WORDS.minReads })).toHaveValue(String(s.min_reads))
-    expect(within(main()).getByRole('textbox', { name: WORDS.minReads })).toHaveAttribute('placeholder', sankey.view.min_reads_hint)
     await userEvent.click(within(main()).getByRole('button', { name: WORDS.advanced }))
-    expect(within(main()).getByRole('combobox', { name: WORDS.presetViews })).toHaveValue(s.preset)
-    for (const d of within(main()).getAllByRole('checkbox')) expect(d).toBeChecked()
+    const label = (code: string) => LEVEL_OPTIONS.find((o) => o.value === code)!.label
+    const levels = within(main()).getByRole('group', { name: WORDS.individualLevels })
+    await userEvent.click(within(levels).getByRole('checkbox', { name: label('C') }))
+    expect(router.state.location.search).toMatchObject({ levels: 'P,C,G,S' })
+    await userEvent.click(within(levels).getByRole('checkbox', { name: label('O') }))
+    expect(router.state.location.search).toMatchObject({ levels: 'P,C,O,G,S' })
+    // The boxes show the clicks while the chart is requested.
+    for (const c of ['P', 'C', 'O', 'G', 'S']) expect(within(levels).getByRole('checkbox', { name: label(c) })).toBeChecked()
+    const domains = within(main()).getByRole('group', { name: WORDS.domains })
+    await userEvent.click(within(domains).getByRole('checkbox', { name: WORDS.domainViruses }))
+    await userEvent.click(within(domains).getByRole('checkbox', { name: WORDS.domainArchaea }))
+    expect(router.state.location.search).toMatchObject({ domains: 'Bacteria,Eukaryota', levels: 'P,C,O,G,S' })
+    expect(within(main()).getByRole('status')).toHaveTextContent(OWN_WORDS.updating)
   })
 
   it('a watched legend item is marked by its glyph and word, not colour alone', async () => {
