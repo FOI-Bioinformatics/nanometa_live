@@ -47,6 +47,7 @@ from nanometa_live.viewmodels.validation import (
     MethodSummary,
     ValidationRow,
     ValidationView,
+    _rows,
     gather_validation,
     sort_rows,
 )
@@ -77,12 +78,6 @@ def _plain(value: Any) -> Any:
     return value
 
 
-#: The fields of a stored row, in the order its list holds them: a row is
-#: stored as a list, not a mapping, because the Store travels with every
-#: callback that reads it and the field names were most of its bytes.
-_ROW_FIELDS = tuple(f.name for f in dataclasses.fields(ValidationRow) if f.name != "store")
-
-
 def view_store(view: ValidationView, selected_sample: Any) -> Dict[str, Any]:
     """The Store's payload of ``view``.
 
@@ -90,18 +85,24 @@ def view_store(view: ValidationView, selected_sample: Any) -> Dict[str, Any]:
     Coverage callbacks read: the rows' slim dicts, the sentence of a view
     without results (the diagnosis, the error, or correction V5's sentence
     for a sample without results) and the diagnosis. ``view`` holds the
-    view's fields for the BLAST callbacks."""
+    view's other fields for the BLAST callbacks. Each row is stored once,
+    as its slim dict: ``view_from_store`` rebuilds the view's rows from
+    them (``validation._rows``) with ``row_names``, the names the view gave
+    results whose dict has none (V7: decided when the view was built). Up
+    to nine callbacks upload the Store per change."""
     if view.state != "ok":
         message = view.message
     elif not view.rows:
         message = view.blast_message
     else:
         message = None
+    plain = _plain(view)
+    del plain["rows"]
+    plain["row_names"] = {str(r.taxid): r.species for r in view.rows
+                          if not r.store.get("species") and r.species != f"taxid {r.taxid}"}
     store: Dict[str, Any] = {
         "results": [dict(r.store) for r in view.rows], "message": message,
-        "selected_sample": selected_sample,
-        "view": {**_plain(view), "rows": [[_plain(getattr(r, name)) for name in _ROW_FIELDS]
-                                          for r in view.rows]}}
+        "selected_sample": selected_sample, "view": plain}
     if view.diagnosis is not None:
         d = view.diagnosis
         store["status"] = {"code": d.code, "severity": d.severity, "headline": d.headline,
@@ -118,27 +119,24 @@ def view_from_store(data: Any) -> Optional[ValidationView]:
     payload (the empty Store of a page that has not loaded yet)."""
     if not isinstance(data, Mapping) or not isinstance(data.get("view"), Mapping):
         return None
-    v = data["view"]
+    v = dict(data["view"])
     try:
-        rows = []
-        for values, store in zip(v["rows"], data.get("results") or []):
-            row = dict(zip(_ROW_FIELDS, values), store=store)
-            row["errors"] = tuple(row["errors"] or ())
-            rows.append(ValidationRow(**row))
+        names = {int(taxid): name for taxid, name in v.pop("row_names").items()}
+        rows = _rows(data.get("results") or [], names)
         b = v["batch"]
         return ValidationView(**{
             **v,
             "batch": BatchState(b["available"], b["mode"], b["batch"],
                                 _pairs(b["options"]), b["overflow_text"]),
             "diagnosis": None if v["diagnosis"] is None else Diagnosis(**v["diagnosis"]),
-            "rows": tuple(rows),
+            "rows": rows,
             "blast": MethodSummary(**v["blast"]),
             "minimap2": MethodSummary(**v["minimap2"]),
             "status_filters": _pairs(v["status_filters"]),
             "sort_options": _pairs(v["sort_options"]),
             "read_groups": tuple(ReadGroup(**g) for g in v["read_groups"]),
         })
-    except (KeyError, TypeError) as exc:
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
         logger.debug("validation store holds no view: %s", exc)
         return None
 
@@ -156,12 +154,25 @@ def _note(text: str, color: str = "info") -> dbc.Alert:
                      color=color, className="text-center")
 
 
-def summary(view: Optional[ValidationView]) -> Any:
-    """The summary above the cards: the diagnosis, the error, the sentence
+def shown_state(data: Any) -> Any:
+    """What the summary and the empty state draw from a Store payload: its
+    view, else the message of a Store written when the load failed
+    (``load_validation_data``), else None (nothing loaded yet)."""
+    view = view_from_store(data)
+    if view is None and isinstance(data, Mapping) and data.get("message"):
+        return str(data["message"])
+    return view
+
+
+def summary(view: Any) -> Any:
+    """The summary above the cards (``shown_state``): a load failure's
+    message, the diagnosis, the error, the sentence
     of a sample without results, or the "Validation Summary" card of the
     BLAST-class results (V1: checks and species; V10: the reads line)."""
     if view is None:
         return ""
+    if isinstance(view, str):
+        return _note(view)
     if view.state == STATE_DIAGNOSTIC:
         d = view.diagnosis
         children = [html.I(className="bi bi-info-circle me-2"), html.Strong(d.headline)]
@@ -179,12 +190,16 @@ def summary(view: Optional[ValidationView]) -> Any:
         html.Small(s.reads_text, className="d-block"))
 
 
-def empty_state(view: Optional[ValidationView]):
-    """(empty-state style, its children, results-section style)."""
+def empty_state(view: Any):
+    """(empty-state style, its children, results-section style) of
+    ``shown_state``'s answer."""
     if view is None:
         return _VISIBLE, EmptyStateMessage(
             title="No Validation Results", message="Waiting for validation data...",
             icon="bi-shield-check"), _HIDDEN
+    if isinstance(view, str):
+        title, icon = empty_state_view({}, view)
+        return _VISIBLE, EmptyStateMessage(title=title, message=view, icon=icon), _HIDDEN
     if view.state == STATE_DIAGNOSTIC:
         _title, icon = empty_state_view({"code": view.diagnosis.code}, view.message)
         return _VISIBLE, EmptyStateMessage(
@@ -357,7 +372,8 @@ def detail_outputs(reads: vr.ReadsView):
             [dict(r) for r in reads.page.rows], [html.Div(t) for t in notes if t])
 
 
-def detail(selected_key: Optional[str], data: Any, config: Optional[dict]):
+def detail(selected_key: Optional[str], data: Any, config: Optional[dict],
+           backend_status: Optional[dict] = None):
     """The detail of the result ``selected_key`` of the stored view. It
     describes the run so far (``run_so_far_target``); Dash's grid holds the
     whole table of 5,000 rows and pages itself."""
@@ -367,8 +383,11 @@ def detail(selected_key: Optional[str], data: Any, config: Optional[dict]):
     if shown is None:
         return _blank_detail()
     main_dir = resolve_outdir_for_fingerprint(config) if config else None
+    # The backend status the page holds, as load_validation_data passes it,
+    # so the run-so-far view is the memo's when the page loaded it.
     target = vr.run_so_far_target(view, shown, lambda: gather_validation(
-        config=config, backend_status=None, sample=view.sample, main_dir=main_dir))
+        config=config, backend_status=backend_status, sample=view.sample,
+        main_dir=main_dir))
     return detail_outputs(vr.target_reads(target, main_dir, limit=vr.TABLE_MAX_ROWS))
 
 
@@ -380,7 +399,8 @@ def _toast(title: str, message: str, color: str = "warning") -> Dict[str, str]:
     return {"title": title, "message": message, "color": color}
 
 
-def reads_export(selected_key: Optional[str], config: Optional[dict]):
+def reads_export(selected_key: Optional[str], config: Optional[dict],
+                 backend_status: Optional[dict] = None):
     """(download, toast) of the per-read export of ``selected_key``: every
     read's best hit (V4), from the run-so-far result of its sample and
     organism; a toast when there is nothing to export."""
@@ -389,8 +409,8 @@ def reads_export(selected_key: Optional[str], config: Optional[dict]):
     if parts is None or not main_dir:
         return None, _toast("Nothing to Export", "Select a species first.")
     sample, taxid = parts
-    run = gather_validation(config=config, backend_status=None, sample=sample,
-                            main_dir=main_dir)
+    run = gather_validation(config=config, backend_status=backend_status,
+                            sample=sample, main_dir=main_dir)
     row = vr.blast_row(run, sample, taxid)
     if row is None:
         return None, _toast("Nothing to Export", run.message if run.state == STATE_ERROR

@@ -260,3 +260,31 @@ class TestValidationStoreEntrySlim:
         })
         assert slim == {"sample_id": "bc01", "taxid": 5,
                         "hit_rate": 0.0, "validated_reads": 0}
+
+
+class TestValidationStoreHoldsOneCopy:
+    """The Validation Store holds each result once (plan 3e Task 8, fix
+    round 1): the slim dicts under ``results``, and beside them only the
+    view's own fields and the names of nameless results, never a second,
+    derived copy of every row. Up to nine callbacks upload the Store per
+    change, so a per-row copy was +70% of its bytes at 129 x 24."""
+
+    #: What the view may add to the results: texts, summaries, the batch
+    #: choice (at most 100 batches), the read groups and the names map.
+    OVERHEAD_BYTES = 16_384
+
+    def test_the_view_adds_a_bounded_amount(self, tmp_path):
+        from scripts.perf.fixtures import FixtureSpec, build_fixture
+        from nanometa_live.app.tabs.validation_tab_helpers import build_validation_store
+        from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+        clear_all_loader_caches()
+        root = build_fixture(FixtureSpec(n_samples=24, validation_pairs=24 * 10,
+                                         validation_batches=2), tmp_path)
+        store = build_validation_store(
+            {"blast_validation": True, "results_output_directory": str(root),
+             "validation_method": "both"}, None, None, None)
+        clear_all_loader_caches()
+        assert len(store["results"]) >= 240
+        total = len(json.dumps(store))
+        results = len(json.dumps(store["results"]))
+        assert total <= results + self.OVERHEAD_BYTES, (total, results)

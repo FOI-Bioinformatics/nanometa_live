@@ -196,7 +196,7 @@ def register_validation_callbacks(app: Dash):
     def update_blast_summary(data):
         """The summary of the stored view's BLAST-class results, or why
         there are none."""
-        return render.summary(render.view_from_store(data))
+        return render.summary(render.shown_state(data))
 
     @app.callback(
         [
@@ -211,7 +211,7 @@ def register_validation_callbacks(app: Dash):
         """Show or hide the BLAST empty state with the view's words: the
         diagnosis, "BLAST Not Run", "No BLAST Results" or the sentence of a
         sample without results."""
-        return render.empty_state(render.view_from_store(data))
+        return render.empty_state(render.shown_state(data))
 
     @app.callback(
         Output("blast-results-container", "children"),
@@ -637,16 +637,17 @@ def register_validation_callbacks(app: Dash):
         [
             State("validation-data-store", "data"),
             State("app-config", "data"),
+            State("backend-status", "data"),
         ],
     )
-    def update_blast_detail(selected_key, data, config):
+    def update_blast_detail(selected_key, data, config, backend_status):
         """The per-read detail of the chosen result (``gather_reads``).
 
         Gated on an explicit selector inside a collapsed accordion, never on
         the poll path; the parse is kept per file version by the view.
         """
         try:
-            return render.detail(selected_key, data, config)
+            return render.detail(selected_key, data, config, backend_status)
         except Exception as e:
             log_callback_error("update_blast_detail", e)
             return render.detail(None, None, None)
@@ -657,14 +658,15 @@ def register_validation_callbacks(app: Dash):
         Input("export-perread-button", "n_clicks"),
         State("blast-detail-selector", "value"),
         State("app-config", "data"),
+        State("backend-status", "data"),
         prevent_initial_call=True,
     )
-    def export_perread_tsv(n_clicks, selected_key, config):
+    def export_perread_tsv(n_clicks, selected_key, config, backend_status):
         """Export every read's best hit of the chosen result as TSV."""
         if not n_clicks:
             return no_update, no_update
         try:
-            download, toast = render.reads_export(selected_key, config)
+            download, toast = render.reads_export(selected_key, config, backend_status)
             if download is None:
                 return no_update, toast
             return download, no_update

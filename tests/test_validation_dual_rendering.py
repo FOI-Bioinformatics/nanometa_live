@@ -317,7 +317,7 @@ def test_dash_and_the_api_agree_through_http(app, trees, monkeypatch):
     sample, taxid = key.split("|")[:2]
     reads = client.get(f"/api/v1/samples/{sample}/validation/{taxid}/reads").json()["reads"]
     detail = _fn(app, "blast-confidence-container", input_contains="blast-detail-selector")(
-        key, store, config)
+        key, store, config, None)
     confidence = texts(detail[0])
     assert reads["confidence_level_text"] in confidence
     for reason in reads["confidence_reasons"]:
@@ -331,7 +331,7 @@ def test_dash_and_the_api_agree_through_http(app, trees, monkeypatch):
 
 def _detail(app, store, key, config):
     return _fn(app, "blast-confidence-container", input_contains="blast-detail-selector")(
-        key, store, config)
+        key, store, config, None)
 
 
 def test_the_corrections_reach_dash(app, trees, tmp_path, monkeypatch):
@@ -389,7 +389,7 @@ def test_the_corrections_reach_dash(app, trees, tmp_path, monkeypatch):
     assert len(out[7]) == vr.TABLE_MAX_ROWS
     assert vr.sampled_note(vr.TABLE_MAX_ROWS, 6000) in texts(out[8])
     export = _fn(app, "download-perread-tsv")
-    download, toast = export(1, row.key, big_config)
+    download, toast = export(1, row.key, big_config, None)
     assert toast is validation_tab.no_update
     assert download["content"].count("\n") == 6001
     assert download["content"] == vr.reads_tsv(row=row, main_dir=str(big))
@@ -541,7 +541,7 @@ def test_the_blast_callbacks_call_the_view_and_no_parser(app, trees, monkeypatch
     monkeypatch.setattr(vv, "get_validation_parser", real_factory)
     monkeypatch.setattr(bvp.ValidationParser, "get_validation_results", real_results)
     _detail(app, store, value, config)
-    download, toast = _fn(app, "download-perread-tsv")(1, value, config)
+    download, toast = _fn(app, "download-perread-tsv")(1, value, config, None)
     assert toast is validation_tab.no_update, toast
     assert "gather_reads" in calls and "reads_tsv" in calls
 
@@ -593,3 +593,94 @@ def test_an_absent_blast_validation_key_reads_as_the_view_reads_it(app, trees):
     store = _store(app, config)
     assert store["view"]["state"] == _view(config).state == "ok"
     assert "status" not in store and store["results"]
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 1: one copy of each row; a load failure; the run-so-far memo
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("case", sorted(ORACLE))
+def test_the_store_holds_one_copy_of_each_row(app, trees, case):
+    """The Store holds each row once, as its slim dict under ``results``;
+    the view's rows are rebuilt from them, equal to the view's own."""
+    from nanometa_live.app.tabs.validation_render import view_from_store
+    config, sample, batch = _case(case, trees)
+    store = _store(app, config, sample, batch)
+    assert "rows" not in store["view"]
+    view = _view(config, sample, batch)
+    rebuilt = view_from_store(store)
+    assert rebuilt.rows == view.rows
+    assert [dict(r.store) for r in rebuilt.rows] == store["results"]
+    assert rebuilt == view
+
+
+def test_a_rebuilt_row_keeps_its_name_on_a_non_ncbi_database(app, tmp_path, monkeypatch):
+    """V7 survives the round trip: a nameless result is named as the view
+    named it (its database taxid's entry), and one at an NCBI taxid of
+    another organism stays "taxid N"."""
+    from nanometa_live.app.tabs.validation_render import view_from_store
+    gtdb = tmp_path / "gtdb" / "results"
+    write_gtdb(gtdb)
+    monkeypatch.setattr(wm_module, "_watchlist_manager", build_watchlist_manager(GTDB_ENTRIES))
+    monkeypatch.setattr("nanometa_live.viewmodels.validation.loaded_database_flags",
+                        lambda: dict(NOT_NCBI))
+    vv.clear_validation_memo()
+    config = config_for(gtdb, "blast")
+    store = _store(app, config)
+    # The rebuild reads no watchlist: the names travel with the Store.
+    monkeypatch.setattr(wm_module, "_watchlist_manager", build_watchlist_manager([]))
+    rows = {r.taxid: r.species for r in view_from_store(store).rows}
+    assert rows == {GTDB_ANTHRACIS: "Bacillus anthracis",
+                    NCBI_ANTHRACIS: f"taxid {NCBI_ANTHRACIS}"}
+
+
+def test_a_load_failure_says_so(app, trees):
+    """A Store written by the failure branch of ``load_validation_data``
+    (no view, a message) shows the message in the summary and the empty
+    state, never "Waiting for validation data..."."""
+    load = _fn(app, "validation-data-store", input_contains="results-fingerprint")
+    config = config_for(trees["synthetic"], "both")
+    with patch.object(validation_tab, "build_validation_store",
+                      side_effect=RuntimeError("disk gone")), _ctx("results-fingerprint"):
+        store, stamp = load({"fp": "x"}, None, 0, "cumulative", None, None, config, None)
+    assert stamp is validation_tab.no_update
+    store = json.loads(json.dumps(store))
+    message = "Error loading data: disk gone"
+    assert message in texts(_fn(app, "blast-summary-container")(store))
+    style, children, section = _fn(app, "blast-empty-message")(store, config)
+    shown = texts(children)
+    assert message in shown and "Waiting for validation data..." not in shown
+    assert style["display"] == "block" and section["display"] == "none"
+
+
+def test_the_run_so_far_view_is_the_memo_load_filled(app, trees, monkeypatch):
+    """The per-read detail and its export ask for the run-so-far view with
+    the backend status the page holds, so they reuse the view
+    ``load_validation_data`` built (the memo key holds the running flag)."""
+    from nanometa_live.core.utils import loader_utils
+    monkeypatch.setattr(loader_utils, "_freshness_epoch", 5)
+    builds = []
+    real = vv._build_view
+    monkeypatch.setattr(vv, "_build_view",
+                        lambda *a: builds.append(a[1]) or real(*a))
+    config = config_for(trees["synthetic"], "both")
+    running = {"running": True}
+    load = _fn(app, "validation-data-store", input_contains="results-fingerprint")
+    with _ctx("results-fingerprint"):
+        cumulative, _s = load({"fp": "x"}, "barcode01", 0, "cumulative", None, None,
+                              config, running)
+        batch, _s = load({"fp": "x"}, "barcode01", 0, "batch", "1", None, config, running)
+    batch = json.loads(json.dumps(batch))
+    assert len(builds) == 2
+    key = next(r["key"] for r in _blast_rows_of(batch))
+    detail = _fn(app, "blast-confidence-container", input_contains="blast-detail-selector")
+    out = detail(key, batch, config, running)
+    assert vr.RUN_SO_FAR_NOTE in texts(out[8])
+    download, toast = _fn(app, "download-perread-tsv")(1, key, config, running)
+    assert toast is validation_tab.no_update
+    assert len(builds) == 2, builds
+
+
+def _blast_rows_of(store):
+    from nanometa_live.app.tabs.validation_render import view_from_store
+    return [{"key": r.key} for r in view_from_store(store).rows if r.method_class == "blast"]
