@@ -4324,7 +4324,7 @@
         "type": "object"
       },
       "ValidationReadRowView": {
-        "description": "One read's best hit; a value that could not be read is null and its\ntext \"--\". Identity, bitscore and query coverage are written to one\ndecimal, the E-value as Dash's grid shows it.",
+        "description": "One read's best hit; a value that could not be read is null and its\ntext \"--\". Identity, bitscore and query coverage are written to one\ndecimal, the E-value with two significant digits in scientific\nnotation (correction V12).",
         "properties": {
           "bitscore": {
             "anyOf": [

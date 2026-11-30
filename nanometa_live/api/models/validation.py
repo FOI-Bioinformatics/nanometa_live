@@ -288,7 +288,8 @@ class ValidationHistogramView(BaseModel):
 class ValidationReadRowView(BaseModel):
     """One read's best hit; a value that could not be read is null and its
     text "--". Identity, bitscore and query coverage are written to one
-    decimal, the E-value as Dash's grid shows it."""
+    decimal, the E-value with two significant digits in scientific
+    notation (correction V12)."""
     qseqid: str
     sseqid: str
     pident: Optional[float]

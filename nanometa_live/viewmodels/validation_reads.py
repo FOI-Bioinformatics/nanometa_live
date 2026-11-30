@@ -31,7 +31,6 @@ from collections import OrderedDict
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple, Union
 
-
 import numpy as np
 
 from nanometa_live.core.parsers.blast_confidence import classification_confidence

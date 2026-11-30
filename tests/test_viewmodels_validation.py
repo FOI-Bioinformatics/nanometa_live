@@ -869,7 +869,6 @@ def test_the_view_carries_the_line_its_label_and_the_below_text(trees):
     assert view.identity_below_reference_text == vv.identity_below_reference_text(blast)
 
 
-
 # --------------------------------------------------------------------------- #
 # Rulings T9-a and T9-b (plan 3e Task 9): the per-read sample label, the
 # chart's selection
@@ -905,21 +904,26 @@ def test_the_chart_shows_every_measured_result_up_to_100():
 def test_the_chart_shows_the_100_lowest_identities_and_says_so():
     """T9-b: past 100 measured results the chart draws the 100 with the
     lowest mean identity, ties by status rank and then key, in the results'
-    order, and says how many it leaves to the table."""
-    rows = _numbered(150)
-    tie_low_rank = _a_row(taxid=2001, percent_identity_mean=80.1, status="confirmed")
-    tie_key = _a_row(taxid=2000, percent_identity_mean=80.1)
-    rows = [tie_low_rank, tie_key] + rows + [_a_row(taxid=3000)]
+    order, and says how many it leaves to the table. Three results share
+    the identity at the boundary (slots 99 to 101): the Confirmed one is
+    kept by its rank, then the lower key; the third is left out. They come
+    in the order an identity-only or an identity-and-rank sort would get
+    wrong."""
+    below = [_a_row(taxid=i, percent_identity_mean=80.0 + i / 10) for i in range(1, 99)]
+    above = [_a_row(taxid=i, percent_identity_mean=80.0 + i / 10) for i in range(101, 151)]
+    left_out = _a_row(taxid=3000, percent_identity_mean=90.0)
+    by_key = _a_row(taxid=2999, percent_identity_mean=90.0)
+    by_rank = _a_row(taxid=3001, percent_identity_mean=90.0, status="confirmed")
+    assert by_rank.status_rank < by_key.status_rank == left_out.status_rank
+    rows = [left_out, by_key, by_rank] + below + above + [_a_row(taxid=4000)]
     keys, text = vv.chart_selection(rows)
     assert len(keys) == vv.CHART_CAP == 100
-    chosen = sorted((r for r in rows if r.identity_mean is not None),
-                    key=lambda r: (r.identity_mean, r.status_rank, r.key))[:100]
-    assert set(keys) == {r.key for r in chosen}
+    assert set(keys) == {r.key for r in below} | {by_rank.key, by_key.key}
+    assert left_out.key not in keys
+    # The highest mean identity is left to the table.
+    assert "barcode01|150|blast" not in keys
     assert keys == tuple(r.key for r in rows if r.key in set(keys))
-    assert tie_low_rank.key in keys and tie_key.key in keys
-    # The highest identities are left to the table.
-    assert "barcode01|230|blast" not in keys and "barcode01|1|blast" in keys
-    assert text == ("Showing the 100 results with the lowest mean identity of 152; "
+    assert text == ("Showing the 100 results with the lowest mean identity of 151; "
                     "the table lists all.")
     many = _numbered(3096 // 3)
     assert vv.chart_selection(many)[1] == (
