@@ -133,7 +133,7 @@ def test_subspecies_level_is_drawn():
 
 
 def test_subspecies_is_in_the_callback_level_order():
-    from nanometa_live.app.tabs.classification_tab import CHART_LEVEL_ORDER
+    from nanometa_live.viewmodels.taxonomy import CHART_LEVEL_ORDER
     assert CHART_LEVEL_ORDER.index("S1") == CHART_LEVEL_ORDER.index("S") + 1
 
 

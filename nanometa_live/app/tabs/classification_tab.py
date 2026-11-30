@@ -35,13 +35,7 @@ from nanometa_live.app.tabs.classification_helpers import (
     create_sunburst_data,
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
-
-
-#: Levels the charts can draw, broadest first. "S1" (subspecies / strain)
-#: is offered by the level checklist and the Subspecies Focus preset; the
-#: order the callback filtered against had no "S1", so selecting it did
-#: nothing (live test 2026-11-24).
-CHART_LEVEL_ORDER = ["D", "K", "P", "C", "O", "F", "G", "S", "S1"]
+from nanometa_live.viewmodels import taxonomy as taxonomy_vm
 
 
 def _watched_taxa(kraken_df):
@@ -118,24 +112,10 @@ def register_classification_callbacks(app: Dash):
         real_samples = [s for s in (available_samples or []) if s != "All Samples"]
         n = len(real_samples)
 
-        # The operator's configured floor, which the layout cannot apply
-        # itself (it is built without config). `default_reads_per_level` is
-        # documented as "minimum reads to display at each level" and was read
-        # by nothing at all: the layout hardcoded 10 and so did this callback,
-        # so setting it in config.yaml had no effect anywhere.
-        try:
-            configured = int((config or {}).get("default_reads_per_level") or 10)
-        except (TypeError, ValueError):
-            configured = 10
-        configured = max(1, configured)
-
-        # Recommended floor is independent of which view is selected --
-        # operator can see it in the placeholder even when looking at a
-        # single sample. max() so a configured floor is never lowered by the
-        # heuristic; it is a floor, not a suggestion.
-        floor = max(configured, 5 * n) if n >= 12 else configured
-        placeholder = f"min reads ({floor} recommended at {n} samples)" if n >= 12 \
-            else f"min reads ({configured} default)"
+        # The floor and its hint are decided in the view model
+        # (viewmodels/taxonomy.py), which the API shares.
+        floor, placeholder = taxonomy_vm.min_reads_default(config, n, is_aggregate)
+        configured = taxonomy_vm.min_reads_default(config, 0, False)[0]
 
         # "Untouched" now means the layout default OR the configured value --
         # otherwise seeding the control from config would immediately look
@@ -173,19 +153,10 @@ def register_classification_callbacks(app: Dash):
         Returns:
             List of taxonomy levels corresponding to the preset
         """
-        presets = {
-            'standard': ['P', 'C', 'O', 'F', 'G', 'S'],
-            'overview': ['D', 'K', 'P', 'C'],
-            'species_focus': ['F', 'G', 'S'],
-            'clinical': ['F', 'G', 'S'],
-            'full': ['D', 'K', 'P', 'C', 'O', 'F', 'G', 'S'],
-            # Subspecies below species, for databases that resolve them
-            # (e.g. F. tularensis holarctica vs tularensis -- Type B vs A).
-            'subspecies_focus': ['G', 'S', 'S1'],
-        }
         if preset == 'custom':
             return no_update
-        return presets.get(preset, ['P', 'C', 'O', 'F', 'G', 'S'])
+        presets = taxonomy_vm.TAXONOMY_PRESETS
+        return list(presets.get(preset, presets['standard']))
 
     @app.callback(
         [
@@ -307,7 +278,7 @@ def register_classification_callbacks(app: Dash):
             tax_levels = config.get("default_hierarchy_letters", ["D", "C", "G", "S"])
 
         # Keep only valid taxonomy levels, broadest first
-        tax_levels = [level for level in CHART_LEVEL_ORDER if level in tax_levels]
+        tax_levels = [level for level in taxonomy_vm.CHART_LEVEL_ORDER if level in tax_levels]
 
         try:
             # Load Kraken2 data (per-sample or aggregated)
