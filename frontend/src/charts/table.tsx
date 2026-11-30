@@ -1,26 +1,31 @@
-import { valueText } from './text'
+import { formatCount } from '../components/format'
+import { NO_VALUE, valueText } from './text'
 
 /** The chart's numbers as a table, visually hidden but read by assistive technology. */
-export function ChartTable({ title, head, xLabel, rows }: {
+export function ChartTable({ title, head, xLabel, rows, ranges, reference }: {
   title: string
   head: string
   xLabel: string
   rows: { key: string; label: string; value: number | null }[]
+  ranges?: readonly ({ low: number; high: number } | null)[]
+  reference?: { value: number; label: string }
 }) {
   return (
     <table className="nm-chart-table">
-      <caption>{title}</caption>
+      <caption>{title}{reference ? `. ${reference.label}: ${formatCount(reference.value)}` : ''}</caption>
       <thead>
         <tr>
           <th scope="col">{xLabel}</th>
           <th scope="col">{head}</th>
+          {ranges ? <th scope="col">Range</th> : null}
         </tr>
       </thead>
       <tbody>
-        {rows.map((r) => (
+        {rows.map((r, i) => (
           <tr key={r.key}>
             <th scope="row">{r.label}</th>
             <td>{valueText(r.value)}</td>
+            {ranges ? <td>{ranges[i] ? `${formatCount(ranges[i]!.low)}-${formatCount(ranges[i]!.high)}` : NO_VALUE}</td> : null}
           </tr>
         ))}
       </tbody>

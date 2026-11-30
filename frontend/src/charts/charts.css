@@ -107,3 +107,13 @@
   fill: none;
   pointer-events: all;
 }
+
+.nm-chart-bar[data-tone="caution"] {
+  fill: var(--nm-tone-caution-border);
+}
+
+.nm-chart-range {
+  stroke: var(--nm-text-muted);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}

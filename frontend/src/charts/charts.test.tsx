@@ -79,6 +79,8 @@ describe('charts', () => {
       <div>
         <LineChart title="T" points={pts([1, 2, 3])} yLabel="Y" filled />
         <BarChart title="B" bars={[{ key: 'a', label: 'a', value: 3 }]} yLabel="Y" />
+        <BarChart title="B2" bars={[{ key: 'a', label: 'a', value: 3, tone: 'caution' }]} yLabel="Y"
+          ranges={[{ low: 1, high: 4 }]} reference={{ value: 2, label: 'ref' }} />
         <Sparkline values={[1, 2, 3]} refs={[{ y: 2, label: 'Q10' }]} max={10} />
       </div>,
     )
@@ -86,13 +88,63 @@ describe('charts', () => {
     expect(html).not.toMatch(/red|green|#[0-9a-f]{3,6}|rgb\(/)
     expect(html).not.toMatch(/tone-(danger|error|ok|success|alert)/)
     // jsdom applies no CSS, so the stylesheet is read as text.
-    const allowed = ['--nm-border', '--nm-text-muted', '--nm-tone-info-border']
+    const allowed = ['--nm-border', '--nm-text-muted', '--nm-tone-info-border', '--nm-tone-caution-border']
     const tokens = [...css.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1])
     expect(tokens.length).toBeGreaterThan(0)
     expect(tokens.filter((tk) => !allowed.includes(tk))).toEqual([])
     const noComments = css.replace(/\/\*[\s\S]*?\*\//g, '')
     expect(noComments).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/)
     expect(noComments).not.toMatch(/:\s*(red|green|lime|crimson|maroon|tomato|firebrick|darkred|darkgreen|olive|teal)\b/i)
+  })
+
+  it('draws a range for each bar that has one and none for null', () => {
+    const bars = [
+      { key: 'a', label: 'A', value: 90 },
+      { key: 'b', label: 'B', value: 80 },
+      { key: 'c', label: 'C', value: null },
+    ]
+    const { container } = render(
+      <BarChart title="Q" bars={bars} yLabel="Identity" ranges={[{ low: 85, high: 95 }, null, null]} />,
+    )
+    expect(container.querySelectorAll('line[data-range]').length).toBe(1)
+    expect(container.querySelector('line[data-range="a"]')).not.toBeNull()
+    expect(container.querySelector('line[data-range="b"]')).toBeNull()
+    expect(container.querySelector('rect[data-bar="a"] title')?.textContent).toContain('85')
+    expect(container.querySelector('rect[data-bar="b"] title')?.textContent).not.toContain('range')
+  })
+
+  it('draws the reference line with its label', () => {
+    const { container } = render(
+      <BarChart title="Q" bars={[{ key: 'a', label: 'A', value: 90 }]} yLabel="Y" reference={{ value: 95, label: 'Cut-off 95' }} />,
+    )
+    expect(container.querySelectorAll('line[data-reference]').length).toBe(1)
+    expect(container.querySelector('line[data-reference] title')?.textContent).toContain('Cut-off 95')
+    expect(screen.getAllByText(/Cut-off 95/).length).toBeGreaterThan(0)
+  })
+
+  it('a caution bar is amber and states its value', () => {
+    const { container } = render(
+      <BarChart title="Q" bars={[
+        { key: 'a', label: 'A', value: 1200, tone: 'caution' },
+        { key: 'b', label: 'B', value: 10 },
+      ]} yLabel="Y" />,
+    )
+    const a = container.querySelector('rect[data-bar="a"]')!
+    expect(a.getAttribute('data-tone')).toBe('caution')
+    expect(container.querySelector('rect[data-bar="b"]')!.getAttribute('data-tone')).toBe('neutral')
+    expect(a.querySelector('title')?.textContent).toContain('1,200')
+    expect(css).toMatch(/\[data-tone="caution"\][^}]*--nm-tone-caution-border/)
+  })
+
+  it('the ranges are in the accessible table', () => {
+    render(
+      <BarChart title="Q" bars={[{ key: 'a', label: 'A', value: 90 }, { key: 'b', label: 'B', value: 80 }]}
+        yLabel="Identity" ranges={[{ low: 85, high: 95 }, null]} reference={{ value: 95, label: 'Cut-off' }} />,
+    )
+    const t = within(screen.getByRole('table'))
+    expect(t.getByText('85-95')).toBeInTheDocument()
+    expect(t.getByRole('columnheader', { name: 'Range' })).toBeInTheDocument()
+    expect(t.getByText(/Cut-off: 95/)).toBeInTheDocument()
   })
 
   it('the sparkline draws its reference lines with their labels', () => {
