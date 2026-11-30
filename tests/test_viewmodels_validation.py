@@ -934,3 +934,115 @@ def test_the_view_carries_the_chart_selection(trees):
     view = _view(trees["synthetic"])
     assert (view.chart_keys, view.chart_remainder_text) == vv.chart_selection(_blast_rows(view))
     assert view.chart_keys and view.chart_remainder_text is None
+
+
+# --------------------------------------------------------------------------- #
+# The parser's rules, as the view states them (plan 3e Task 10: VAL-09, VAL-13,
+# VAL-27 to VAL-32). The rules are the parser's and this plan does not change
+# them; these tests pin that the view carries them through unchanged.
+# --------------------------------------------------------------------------- #
+
+def _blast_row(i: int) -> str:
+    return f"read{i}\tref1\t98.5\t1500\t2\t0\t1\t1500\t1\t1500\t1e-80\t2700\n"
+
+
+def test_a_batch_result_reads_its_batch_denominator_and_name(tmp_path):
+    """VAL-09, VAL-13: in the single-batch view a BLAST result takes its
+    read total from the batch's statistics file (40 of 42, never "40 of --"
+    or "40 of 0") and its name from the run-so-far result of the same
+    organism, with no watchlist to name it."""
+    results = tmp_path / "results"
+    blast = results / "validation" / "blast"
+    batch = blast / "batch"
+    batch.mkdir(parents=True)
+    (blast / "barcode01_taxid263.blast.tsv").write_text(
+        "".join(_blast_row(i) for i in range(90)))
+    (blast / "barcode01_taxid263.blast_stats.json").write_text(json.dumps({
+        "sample_id": "barcode01", "taxid": 263, "species": "Francisella tularensis",
+        "total_reads": 100, "avg_identity": 98.5}))
+    (batch / "barcode01_taxid263_3.blast.tsv").write_text(
+        "".join(_blast_row(i) for i in range(40)))
+    (batch / "barcode01_taxid263_3.blast_stats.json").write_text(json.dumps({
+        "sample_id": "barcode01", "taxid": 263, "total_reads": 42, "avg_identity": 98.5}))
+    from tests.validation_trees import _backdate
+    _backdate(results)
+    view = _view(results, view_mode="batch", batch="3")
+    assert view.batch.batch == "3"
+    [row] = _blast_rows(view)
+    assert (row.species, row.validated_reads, row.total_reads, row.reads_text) == (
+        "Francisella tularensis", 40, 42, "40 of 42")
+    assert (row.status, row.badge) == ("confirmed", "Confirmed")
+    assert row.percent_validated == pytest.approx(40 / 42 * 100)
+
+
+def _status_rule_tree(results: Path) -> None:
+    """One BLAST aggregate entry per rule, and three coverage results: one
+    without a PAF (breadth not measured), one whose PAF covers 0.1% of the
+    reference at depth 2, one whose PAF covers 1,500 bp at depth 50."""
+    vdir = results / "validation"
+    mm2 = vdir / "minimap2"
+    mm2.mkdir(parents=True)
+
+    def entry(total, hits, identity):
+        return {"species": f"Organism {total}-{hits}-{identity}", "validation_method": "blast",
+                "kraken_reads": total, "blast_hits": hits,
+                "hit_rate": hits / total if total else 0.0, "avg_identity": identity}
+
+    (vdir / "validation_results.json").write_text(json.dumps({
+        "validation_method": "blast", "results": {"barcode01": {
+            "101": entry(100, 90, 99.0),   # Confirmed
+            "102": entry(9, 9, 99.0),      # every read, but fewer than 10: Partial
+            "103": entry(100, 85, 89.0),   # 85% below 90% identity: Partial
+            "104": entry(100, 60, 99.0),   # 60%: Partial
+            "105": entry(100, 30, 99.0),   # 30%: Low Confidence
+            "106": entry(120, 0, 0.0),     # examined, none validated: Low Confidence
+            "107": entry(0, 0, 0.0),       # nothing examined: No Data
+        }}}))
+    from tests.validation.generate_synthetic_data import _minimap2_stats_dict
+    for taxid in (201, 202, 203):
+        (mm2 / f"barcode02_taxid{taxid}.minimap2_stats.json").write_text(json.dumps(
+            _minimap2_stats_dict("barcode02", taxid, f"Organism {taxid}", 50, 50,
+                                 99.0, 0.9, 60.0, ref_name="ref")))
+
+    def paf(start, end, ref_len, depth):
+        return "".join(
+            f"r{i}\t1500\t0\t{end - start}\t+\tref\t{ref_len}\t{start}\t{end}\t"
+            f"{end - start}\t{end - start}\t60\n" for i in range(depth))
+
+    (mm2 / "barcode02_taxid202.paf").write_text(paf(500_000, 501_000, 1_000_000, 2))
+    (mm2 / "barcode02_taxid203.paf").write_text(paf(943_350, 944_850, 1_870_206, 50))
+    from tests.validation_trees import _backdate
+    _backdate(results)
+
+
+def test_the_view_states_the_parsers_status_rule(tmp_path):
+    """VAL-27, VAL-28, VAL-29, VAL-31, VAL-32: each status is the parser's
+    (``ValidationResult.determine_status``), carried by the view with its
+    words. Confirmed needs a hit rate of 80%, a mean identity of 90% and 10
+    validated reads, and a coverage result whose breadth was measured must
+    cover 5% of the reference unless its coverage is focused; a coverage
+    result whose breadth was not measured is not held to that rule; reads
+    examined and none validated are Low Confidence; nothing examined is No
+    Data, never Failed."""
+    results = tmp_path / "results"
+    _status_rule_tree(results)
+    rows = {(r.taxid, r.method_class): r for r in _view(results).rows}
+    statuses = {key[0]: (r.status, r.badge) for key, r in rows.items()}
+    assert statuses == {
+        101: ("confirmed", "Confirmed"),
+        102: ("partial", "Partial"),
+        103: ("partial", "Partial"),
+        104: ("partial", "Partial"),
+        105: ("low", "Low Confidence"),
+        106: ("low", "Low Confidence"),
+        107: ("no_data", "No Data"),
+        201: ("confirmed", "Confirmed"),
+        202: ("partial", "Partial"),
+        203: ("confirmed", "Confirmed"),
+    }
+    assert rows[(201, "minimap2")].genome_breadth is None
+    assert rows[(202, "minimap2")].genome_breadth == pytest.approx(0.001)
+    assert rows[(202, "minimap2")].coverage_concentrated is False
+    assert rows[(203, "minimap2")].coverage_concentrated is True
+    assert rows[(106, "blast")].total_reads == 120
+    assert not any(r.errors for r in rows.values())

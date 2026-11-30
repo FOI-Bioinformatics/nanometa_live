@@ -684,3 +684,17 @@ def test_the_run_so_far_view_is_the_memo_load_filled(app, trees, monkeypatch):
 def _blast_rows_of(store):
     from nanometa_live.app.tabs.validation_render import view_from_store
     return [{"key": r.key} for r in view_from_store(store).rows if r.method_class == "blast"]
+
+
+def test_visualization_only_reads_the_folder_in_dash(app, trees):
+    """V11 in Dash: a results folder opened without a run shows the results
+    on disk whatever ``blast_validation`` says (the setting describes the
+    next run), where Dash read "Validation is disabled." before plan 3e."""
+    config = config_for(trees["synthetic"], "both", blast_validation=False,
+                        visualization_only=True)
+    store = _store(app, config)
+    assert store["view"]["state"] == _view(config).state == "ok"
+    assert store["results"]
+    summary = texts(_fn(app, "blast-summary-container")(store))
+    assert _view(config).blast.checks_text in summary
+    assert not any("Validation is disabled" in t for t in summary)
