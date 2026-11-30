@@ -12,8 +12,8 @@ caption, legend and notes are fields, drawn by each interface (Dash through
 ``app/tabs/taxonomy_render.decorate_figure``). Every cause of an empty chart
 is its own state or text (C1), a report the load could not read is stated
 (C2), a failure is the ``error`` state, logged once per message (C3), and a
-failure to identify watched organisms is stated (C4), as is a watched
-subspecies the selected levels do not draw (ruling T8-a). The view is built
+failure to identify watched organisms is stated (C4), as is every watched
+organism whose rank the selected levels do not draw (ruling T8-a). The view is built
 once per key in ``_view_memo`` (see ``gather_taxonomy``).
 """
 from __future__ import annotations
@@ -31,6 +31,7 @@ import plotly.io as pio
 from nanometa_live.app.tabs.classification_helpers import (  # noqa: F401 (re-exported)
     ChartBuild,
     LegendItem,
+    _domain_taxid_set,
     build_sankey,
     build_sunburst,
 )
@@ -298,27 +299,64 @@ _DRAWABLE_SUBSPECIES_RANKS = frozenset(
     r for r in CHART_LEVEL_ORDER if r in SPECIES_RANKS and r != "S")
 
 
-def watched_subspecies_note(count: int) -> Optional[str]:
+def watched_subspecies_note(count: int, species_drawn: bool = True) -> Optional[str]:
     """Ruling T8-a: ``count`` watched subspecies are in the report and the
-    selected levels do not draw their rank, so their reads are in their
-    species' node, which is not marked. None for 0."""
+    selected levels do not draw their rank, so their reads are in an
+    ancestor's node, which is not marked: their species when the levels
+    draw species (``species_drawn``), else a broader rank. None for 0."""
     if count <= 0:
         return None
+    if species_drawn:
+        where = "its species" if count == 1 else "their species"
+    else:
+        where = "an ancestor the chart draws" if count == 1 else "ancestors the chart draws"
     if count == 1:
-        return ("1 watched subspecies is counted within its species; choose "
+        return (f"1 watched subspecies is counted within {where}; choose "
                 "Subspecies Focus to mark it.")
-    return (f"{count} watched subspecies are counted within their species; choose "
+    return (f"{count} watched subspecies are counted within {where}; choose "
             "Subspecies Focus to mark them.")
 
 
-def _undrawn_watched_subspecies(frame, protected: Mapping[int, str],
-                                levels: Sequence[str]) -> int:
-    """How many watched rows of a drawable subspecies rank the levels leave out."""
-    hidden = _DRAWABLE_SUBSPECIES_RANKS - set(levels)
-    if not protected or not hidden:
-        return 0
+def watched_undrawn_note(count: int) -> Optional[str]:
+    """``count`` watched organisms whose rank the selected levels do not
+    include, other than a drawable subspecies (``watched_subspecies_note``):
+    S2 and S3, which no choice of levels draws, or a species under Overview.
+    Their reads are in an ancestor's node, which is not marked. The note
+    gives no advice, since none would hold for every rank. None for 0."""
+    if count <= 0:
+        return None
+    if count == 1:
+        return ("1 watched organism is counted within an ancestor the chart draws; "
+                "the selected levels do not include its rank.")
+    return (f"{count} watched organisms are counted within ancestors the chart draws; "
+            "the selected levels do not include their ranks.")
+
+
+def _undrawn_watched(frame, protected: Mapping[int, str], levels: Sequence[str],
+                     domains: Sequence[str]) -> Tuple[int, int]:
+    """(watched rows of a drawable subspecies rank the levels leave out,
+    other watched rows whose rank the levels do not include). Each watched
+    row is counted in one of the two at most. A row outside the selected
+    ``domains`` is in neither: nothing of its lineage is drawn, so the notes'
+    "counted within an ancestor the chart draws" would not hold."""
+    if not protected:
+        return 0, 0
+    drawn = set(levels)
     ranks = dict(zip(frame["taxid"].astype(int), frame["rank"].astype(str).str.strip()))
-    return sum(1 for taxid in protected if ranks.get(int(taxid)) in hidden)
+    undrawn = [t for t in protected if ranks.get(int(t)) and ranks[int(t)] not in drawn]
+    if undrawn and "parent_taxid" in frame.columns:
+        # The charts' own domain rule (taxid subtree of the named domains).
+        in_domains = _domain_taxid_set(frame, dict(zip(
+            frame["taxid"].astype(int), frame["parent_taxid"].astype(int))), domains)
+        undrawn = [t for t in undrawn if int(t) in in_domains]
+    subspecies = other = 0
+    for taxid in undrawn:
+        rank = ranks[int(taxid)]
+        if rank in _DRAWABLE_SUBSPECIES_RANKS:
+            subspecies += 1
+        else:
+            other += 1
+    return subspecies, other
 
 
 def not_measured_message(aggregate: bool, unreadable: int) -> str:
@@ -348,7 +386,7 @@ class TaxonomyView:
     ``message`` (empty when ok). ``figure`` is plotly's JSON without title
     and annotations, None when nothing is drawn; ``empty_text`` then says why
     when the state is ok. ``notes`` state what the chart leaves out (C2, C4,
-    and a watched subspecies the levels do not draw, ruling T8-a).
+    and each watched organism whose rank the levels do not draw, ruling T8-a).
     """
     state: str
     message: str
@@ -433,9 +471,11 @@ def _build_view(main_dir: str, label: str, settings: TaxonomySettings,
 
     Not kept: the error state; ``not_measured`` (a report can become
     readable without moving the epoch, e.g. by a change of permissions,
-    which moves its ctime and not its mtime); and a view built while the
-    watched organisms could not be identified (C4), whose cause can clear
-    without moving the epoch either.
+    which moves its ctime and not its mtime); and a view built while
+    ``watched_taxa`` raised (C4), whose cause can clear without moving the
+    epoch either. A view built while the watchlist could not be loaded is
+    kept: ``load_failure`` is part of the key and the load is retried on
+    every request, so a recovered load asks for a new key.
     """
     base = dict(sample=label, settings=settings, presets=TAXONOMY_PRESETS,
                 min_reads_hint=hint)
@@ -460,10 +500,12 @@ def _build_view(main_dir: str, label: str, settings: TaxonomySettings,
         protected, watched_note = _protected(frame, flags, load_failure)
         if watched_note:
             notes.append(watched_note)
-        subspecies_note = watched_subspecies_note(
-            _undrawn_watched_subspecies(frame, protected, settings.levels))
-        if subspecies_note:
-            notes.append(subspecies_note)
+        subspecies, other = _undrawn_watched(frame, protected, settings.levels,
+                                             settings.domains)
+        for note in (watched_subspecies_note(subspecies, "S" in settings.levels),
+                     watched_undrawn_note(other)):
+            if note:
+                notes.append(note)
         build = _chart(frame, settings, config, protected)
         figure = (json.loads(pio.to_json(build.figure, engine="json"))
                   if build.figure is not None else None)
@@ -474,7 +516,8 @@ def _build_view(main_dir: str, label: str, settings: TaxonomySettings,
     return TaxonomyView(STATE_OK, "", figure=figure, empty_text=build.empty_text,
                         caption=build.caption, legend_title=build.legend_title,
                         legend=build.legend, notes=tuple(notes),
-                        node_count=build.node_count, **base), watched_note is None
+                        node_count=build.node_count, **base), (
+                            watched_note is None or load_failure is not None)
 
 
 # --------------------------------------------------------------------------- #
@@ -550,9 +593,9 @@ def gather_taxonomy(*, config: Optional[Mapping[str, Any]], sample: Optional[str
     used evicted first, and a new epoch's view drops the views of earlier
     epochs of the same folder; epoch 0 (the freshness check never ran
     here) bypasses it; a view in the error or not_measured state, or built
-    while the watched organisms could not be identified (C4), is not kept.
-    Each key has its own
-    lock, so readers of one key build once and a hit never waits behind
+    while ``watched_taxa`` raised (C4), is not kept (one built while the
+    watchlist could not be loaded is: the failure is in the key). Each key
+    has its own lock, so readers of one key build once and a hit never waits behind
     another key's build. Treat the view as read-only.
     """
     config = dict(config or {})

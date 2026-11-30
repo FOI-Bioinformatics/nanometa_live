@@ -166,6 +166,36 @@ def gtdb_tree(results, sample: str = "barcode01") -> List[Dict]:
     return [dict(e) for e in GTDB_WATCHLIST]
 
 
+#: NCBI's lineage of *Salmonella* Typhi: a serovar (S2) under a subspecies
+#: (S1) under the species, as an NCBI Kraken2 report ranks it.
+TYPHI = "Salmonella enterica subsp. enterica serovar Typhi"
+PARATYPHI_A = "Salmonella enterica subsp. enterica serovar Paratyphi A"
+
+
+def serovar_taxonomy() -> Tuple[int, List[Node]]:
+    """The small tree with *Salmonella* under Enterobacteriaceae: species
+    28901 (S), subspecies enterica 59201 (S1), serovars Typhi 90370 and
+    Paratyphi A 54388 (S2)."""
+    unclassified, top = small_taxonomy()
+    salmonella = Node("G", 590, "Salmonella", 0, [
+        Node("S", 28901, "Salmonella enterica", 3, [
+            Node("S1", 59201, "Salmonella enterica subsp. enterica", 5, [
+                Node("S2", 90370, TYPHI, 40),
+                Node("S2", 54388, PARATYPHI_A, 25)])])])
+    entero = top[0].children[0].children[0].children[0].children[0]
+    assert entero.name == "Enterobacteriaceae"
+    entero.children.append(salmonella)
+    return unclassified, top
+
+
+def serovar_tree(results, sample: str = "barcode01") -> List[Dict]:
+    """Write the serovar tree under ``results``; return the watched serovar
+    Typhi (S2) as its one entry."""
+    write_report(results, sample, report_text(*serovar_taxonomy()))
+    backdate(results)
+    return [{"name": TYPHI, "taxid": 90370, "threat_level": "high", "enabled": True}]
+
+
 def unreadable_tree(results) -> List[Dict]:
     """barcode01 holds the small tree, barcode02 a report that cannot be
     parsed; no watchlist."""

@@ -31,7 +31,7 @@ export function TaxonomyStateNotice({ state, message }: { state: Exclude<View['s
 
 /**
  * What the chart leaves out (a report that could not be read, C2; watched
- * marking unavailable, C4; a watched subspecies the levels do not draw,
+ * marking unavailable, C4; a watched organism whose rank the levels do not draw,
  * ruling T8-a), as the API words it: a caution, never red, which
  * is kept for watched organisms.
  */

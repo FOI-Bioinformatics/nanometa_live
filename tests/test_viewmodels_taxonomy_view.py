@@ -622,3 +622,142 @@ def test_the_subspecies_note_counts_its_subspecies():
         "3 watched subspecies are counted within their species; choose "
         "Subspecies Focus to mark them.")
     assert tx.watched_subspecies_note(0) is None
+
+
+# --------------------------------------------------------------------------- #
+# Residuals of the whole-branch review: every watched organism the levels do
+# not draw is stated, and the load_failure view is kept
+# --------------------------------------------------------------------------- #
+
+RANK_NOTE_ONE = ("1 watched organism is counted within an ancestor the chart draws; "
+                 "the selected levels do not include its rank.")
+
+
+def _rank_note(count):
+    if count == 1:
+        return RANK_NOTE_ONE
+    return (f"{count} watched organisms are counted within ancestors the chart draws; "
+            "the selected levels do not include their ranks.")
+
+
+def _serovar(tmp_path):
+    from tests.taxonomy_trees import serovar_tree
+    results = tmp_path / "results"
+    return results, serovar_tree(results)
+
+
+def test_a_watched_serovar_is_stated_under_every_preset(tmp_path, monkeypatch):
+    """A watched S2 (S. Typhi, under subspecies enterica, S1, under the
+    species) is drawn under no preset: each states it with the rank-neutral
+    note and none advises Subspecies Focus, which would not draw it either."""
+    results, entries = _serovar(tmp_path)
+    _install(monkeypatch, entries)
+    for preset in tx.TAXONOMY_PRESETS:
+        got = _view(results, preset=preset)
+        assert got.state == "ok", preset
+        assert RANK_NOTE_ONE in got.notes, preset
+        assert not any("Subspecies Focus" in n for n in got.notes), preset
+        assert not any("subspecies" in n for n in got.notes), preset
+
+
+def test_a_watched_species_under_overview_is_stated(trees, monkeypatch):
+    """Overview (D, K, P, C) draws no species: a watched species is counted
+    within its class, and the view says so. Under the standard levels it is
+    drawn and marked: no note."""
+    results, entries, sample = trees["small"]
+    _install(monkeypatch, entries)       # F. tularensis, a species entry
+    overview = _view(results, sample, preset="overview")
+    assert overview.notes == (RANK_NOTE_ONE,)
+    # The ancestor the note refers to is on the chart.
+    assert "Gammaproteobacteria" in _names(overview)
+    assert _view(results, sample, preset="standard").notes == ()
+
+
+def test_a_watched_subspecies_under_overview_names_no_species(trees, monkeypatch):
+    """Under overview the nearest drawn ancestor of a subspecies is its
+    class, not its species: the note does not say "species"."""
+    results, _entries, sample = trees["small"]
+    _install(monkeypatch, SUBSPECIES_WATCHLIST)
+    overview = _view(results, sample, preset="overview")
+    assert overview.notes == (
+        "1 watched subspecies is counted within an ancestor the chart draws; "
+        "choose Subspecies Focus to mark it.",)
+    assert not any("species;" in n or "its species" in n for n in overview.notes)
+    assert _view(results, sample, preset="subspecies_focus").notes == ()
+    assert _view(results, sample, preset="standard").notes == (SUBSPECIES_NOTE_ONE,)
+
+
+def test_watched_subspecies_and_serovars_are_counted_once_each(tmp_path, monkeypatch):
+    """A watched S1 and two watched S2 under the standard levels: the S1 in
+    the subspecies sentence, the two S2 in the rank-neutral one, never both.
+    Under overview the watched species joins the rank-neutral count; under
+    Subspecies Focus the S1 and the species are drawn."""
+    from tests.taxonomy_trees import PARATYPHI_A, TYPHI
+    results, _entries = _serovar(tmp_path)
+    _install(monkeypatch, [
+        {"name": SUBSPECIES, "taxid": 119857, "threat_level": "high", "enabled": True},
+        {"name": TYPHI, "taxid": 90370, "threat_level": "high", "enabled": True},
+        {"name": PARATYPHI_A, "taxid": 54388, "threat_level": "high", "enabled": True},
+        {"name": "Escherichia coli", "taxid": 562, "threat_level": "low", "enabled": True},
+    ])
+    assert _view(results, preset="standard").notes == (SUBSPECIES_NOTE_ONE, _rank_note(2))
+    assert _view(results, preset="overview").notes == (
+        "1 watched subspecies is counted within an ancestor the chart draws; "
+        "choose Subspecies Focus to mark it.", _rank_note(3))
+    assert _view(results, preset="subspecies_focus").notes == (_rank_note(2),)
+
+
+def test_the_rank_note_counts_its_organisms():
+    assert tx.watched_undrawn_note(0) is None
+    assert tx.watched_undrawn_note(1) == RANK_NOTE_ONE
+    assert tx.watched_undrawn_note(4) == _rank_note(4)
+    assert tx.watched_subspecies_note(2, species_drawn=False) == (
+        "2 watched subspecies are counted within ancestors the chart draws; "
+        "choose Subspecies Focus to mark them.")
+
+
+def test_a_view_built_while_the_watchlist_cannot_load_is_kept(trees, monkeypatch, epoch):
+    """The load failure is part of the memo key and the load is retried on
+    every request, so the view can be kept: a second request in the epoch
+    is a hit, and a recovered load (a different key) builds again."""
+    from nanometa_live.viewmodels import organisms as om
+    results, entries, sample = trees["small"]
+    _install(monkeypatch, entries)
+    failure = ["watchlists folder unreadable"]
+    monkeypatch.setattr(om, "_ensure_watchlist_loaded", lambda config, snap: failure[0])
+    first, built = _counted(results, sample)
+    assert built == 1 and any("unreadable" in n for n in first.notes)
+    again, built = _counted(results, sample)
+    assert (again is first, built) == (True, 0)
+    failure[0] = None
+    recovered, built = _counted(results, sample)
+    assert built == 1
+    assert not any("could not be loaded" in n for n in recovered.notes)
+
+
+def test_a_watched_organism_outside_the_selected_domains_is_not_said_to_be_drawn(
+        tmp_path, monkeypatch):
+    """The note says the organism is counted within an ancestor the chart
+    draws; with its domain left out nothing of its lineage is drawn, so the
+    note is not given. With its domain selected it is."""
+    results, entries = _serovar(tmp_path)
+    _install(monkeypatch, entries)
+    assert _view(results, domains="Eukaryota").notes == ()
+    assert _view(results, domains="Bacteria").notes == (RANK_NOTE_ONE,)
+
+
+def test_the_ancestor_the_note_names_is_drawn_under_a_high_minimum(tmp_path, monkeypatch):
+    """Watched organisms and their ancestors are exempt from the minimum and
+    the cap, so the ancestor the note refers to is on the chart even when
+    its reads are below the minimum."""
+    results, entries = _serovar(tmp_path)
+    _install(monkeypatch, entries)
+    for view in ("sankey", "sunburst"):
+        got = _view(results, view=view, preset="subspecies_focus", min_reads="5000",
+                    max_taxa="5")
+        assert got.notes == (RANK_NOTE_ONE,)
+        if view == "sankey":
+            names = _names(got)
+        else:
+            names = got.figure["data"][0]["labels"]
+        assert any("Salmonella enterica subsp. enterica" in n for n in names), view

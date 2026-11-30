@@ -436,3 +436,20 @@ def test_dash_states_a_watched_subspecies_the_levels_do_not_draw(
     assert note in Api(results, config).view("barcode01")["notes"]
     figure, info, style = dash(app, config, preset="subspecies_focus")
     assert info is None or note not in _all_text(info)
+
+
+def test_dash_states_a_watched_serovar_no_level_draws(isolated, monkeypatch, tmp_path, app):
+    """A watched S2 (S. Typhi) is drawn under no choice of levels: Dash and
+    the API state the rank-neutral note under Subspecies Focus as under the
+    default levels; neither figure carries it."""
+    results = tmp_path / "serovar" / "results"
+    entries = taxonomy_trees.serovar_tree(str(results))
+    _install(monkeypatch, isolated, entries)
+    config = taxonomy_trees.config_for(results)
+    note = tx.watched_undrawn_note(1)
+    for preset in ("standard", "subspecies_focus"):
+        figure, info, style = dash(app, config, preset=preset)
+        assert style == VISIBLE and note in _all_text(info), preset
+        assert "Subspecies Focus" not in _all_text(info), preset
+        assert note not in json.dumps(_json(figure))
+    assert note in Api(results, config).view("barcode01")["notes"]
