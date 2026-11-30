@@ -1207,6 +1207,22 @@ _PER_READ_COLS_12 = [
 _PER_READ_COLS_15 = _PER_READ_COLS_12 + ['qlen', 'slen', 'qcovs']
 
 
+def blast_tsv_path(main_dir, sample_id: str, taxid) -> Path:
+    """The per-pair BLAST TSV of (``sample_id``, ``taxid``) under ``main_dir``.
+
+    Accepts both the canonical nanometanf naming
+    (``validation/blast/<sample>_taxid<tid>.blast.tsv``) and the no-prefix
+    legacy form (``<sample>_<tid>.blast.tsv``); the poll-path parser already
+    strips an optional 'taxid' prefix. Prefers the canonical name, and returns
+    it (not the legacy one) when neither exists, so a "not found" message
+    references the expected path.
+    """
+    blast_dir = Path(main_dir) / "validation" / "blast"
+    canonical = blast_dir / f"{sample_id}_taxid{taxid}.blast.tsv"
+    legacy = blast_dir / f"{sample_id}_{taxid}.blast.tsv"
+    return canonical if (canonical.exists() or not legacy.exists()) else legacy
+
+
 def parse_blast_per_read(
     filepath: Path,
     sample_id: str,

@@ -406,6 +406,9 @@ def _clear_run_memos():
     # And the Validation views and the batch-id lists of the batch folders.
     from nanometa_live.viewmodels.validation import clear_validation_memo
     clear_validation_memo()
+    # And the parsed per-read BLAST files of the Validation detail.
+    from nanometa_live.viewmodels.validation_reads import clear_reads_memo
+    clear_reads_memo()
     # The parsed on-demand validation results belong to the run whose
     # on_demand_validation/ folder they were read from.
     from nanometa_live.app.utils.on_demand_results import (
