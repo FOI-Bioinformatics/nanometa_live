@@ -119,20 +119,32 @@ class TestSelfHealGate:
 class TestConsensusSelfHealGate:
     def _call(self, fn, rendered_fp, tmp_path,
               trigger="update-interval"):
+        from tests.validation_trees import write_consensus_cases
+
         class _R:
             has_sequence = False
 
             def __init__(self):
-                self.__dict__.update({"sample_id": "s", "taxid": 1})
+                self.__dict__.update({
+                    "sample_id": "s", "taxid": 1, "species": "", "span": 0,
+                    "consensus_length": 0, "n_count": 0, "covered_start": 0,
+                    "covered_end": 0, "mean_depth": 0.0, "mapped_reads": 0,
+                    "ref_name": "", "fasta_path": ""})
 
-        # The consensus view reads the statistics (plan 3f Task 8).
+        # A results folder with validation results, so the Validation view
+        # is ok and the collector's row reaches the consensus view's Store
+        # (plan 3f Task 8: the view reads the statistics).
+        results = tmp_path / "results"
+        if not results.exists():
+            write_consensus_cases(results)
         with _ctx(trigger), \
              patch(
                  "nanometa_live.viewmodels.validation_consensus.collect_consensus_results",
                  return_value=[_R()],
              ):
             return fn(FP, None, 7, rendered_fp,
-                      {"results_output_directory": str(tmp_path)})
+                      {"results_output_directory": str(results),
+                       "blast_validation": True})
 
     def test_interval_tick_with_matching_store_memo_is_skipped(
             self, load_consensus_data, tmp_path):
@@ -147,6 +159,6 @@ class TestConsensusSelfHealGate:
         mark_rendered("load_consensus_data", FP)
         payload, rendered = self._call(load_consensus_data, rendered_fp=None,
                                        tmp_path=tmp_path)
-        # The store holds the consensus view (plan 3f Task 8): the rebuild ran.
-        assert payload["view"]["state"]
+        assert payload["results"]
+        assert [(r["sample_id"], r["taxid"]) for r in payload["results"]] == [("s", 1)]
         assert rendered == fp_to_store(FP)
