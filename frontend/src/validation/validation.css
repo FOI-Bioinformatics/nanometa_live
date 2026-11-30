@@ -645,3 +645,94 @@
   outline: 2px solid var(--nm-tone-info-border);
   outline-offset: 2px;
 }
+
+/* The chosen coverage result's plots and statistics (plan 3f Task 7). */
+.nm-val-cov-detail > .nm-val-updating {
+  align-self: flex-start;
+  margin: 0 0 8px;
+}
+
+.nm-val-cov-plot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nm-val-cov-plots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.nm-val-cov-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-val-cov-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nm-val-cov-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 10px;
+  border: 1px solid;
+}
+
+.nm-val-cov-swatch-line {
+  height: 0;
+  border-width: 2px 0 0;
+  border-color: var(--nm-tone-info-border);
+}
+
+/* The Consensus sub-tab. */
+.nm-val-cons-detail,
+.nm-val-cons-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-val-cons-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-val-cons-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 120px;
+  padding: 4px 12px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.nm-val-cons-badge small {
+  font-size: 12px;
+}
+
+.nm-val-cons-badge .nm-val-figure-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nm-val-cons-caution {
+  margin: 0;
+  font-size: 13px;
+}

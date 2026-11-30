@@ -96,7 +96,7 @@ export function validateTaxonomySearch(search: Record<string, unknown>): Taxonom
  */
 export type ValidationSearch = {
   view?: string; batch?: string; status?: string; sort?: string; read?: string
-  tab?: string; coverage?: string; min_mapq?: string; depth?: string
+  tab?: string; coverage?: string; min_mapq?: string; depth?: string; consensus?: string
 }
 
 export function validateValidationSearch(search: Record<string, unknown>): ValidationSearch {
@@ -111,6 +111,7 @@ export function validateValidationSearch(search: Record<string, unknown>): Valid
     coverage: firstText(search.coverage),
     min_mapq: firstText(search.min_mapq),
     depth: firstText(search.depth),
+    consensus: firstText(search.consensus),
   }
 }
 

@@ -6,7 +6,8 @@ import { useCallback, useState } from 'react'
 
 import { ApiError, validationQuery } from '../api/client'
 import {
-  useLastValidationCoverageOfSelection, useLastValidationOfSelection, useValidation, useValidationCoverage,
+  useLastValidationCoverageOfSelection, useLastValidationOfSelection, useValidation, useValidationConsensus,
+  useValidationCoverage,
 } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { validateValidationSearch, type ValidationSearch } from '../router'
@@ -17,6 +18,7 @@ import { BlastCards } from './BlastCards'
 import { API_EXPORTS, type ExportHrefs } from './cards'
 import { BlastSummary } from './BlastSummary'
 import { BlastTable } from './BlastTable'
+import { ConsensusTab } from './ConsensusTab'
 import { chosenTab } from './coverage'
 import { CoverageTab } from './CoverageTab'
 import { MatchQualityChart } from './MatchQualityChart'
@@ -57,9 +59,10 @@ function notFound(query: { data: unknown; error: Error | null }): ApiError | und
  * the exports lead to the API's routes unless `exportHrefs` says otherwise
  * (the catalogue's examples lead to a blank page). The URL parameter `tab`
  * chooses the Genome Coverage sub-tab (CoverageTab), which has its own query
- * of the same selection and view; each sub-tab's query is requested only
- * while it is shown, and the banner and the view controls come from the
- * shown sub-tab's answer.
+ * of the same selection and view, or the Consensus sub-tab (ConsensusTab),
+ * whose query is of the selection alone (the run so far, without the view
+ * choice); each sub-tab's query is requested only while it is shown, and the
+ * banner and the view controls come from the shown sub-tab's answer.
  */
 export function ValidationPageBody({ exportHrefs = API_EXPORTS }: { exportHrefs?: ExportHrefs } = {}) {
   const [sample] = useSelectedSample()
@@ -68,8 +71,9 @@ export function ValidationPageBody({ exportHrefs = API_EXPORTS }: { exportHrefs?
   const tab = chosenTab(search.tab)
   // Each sub-tab requests its own route only: the Genome Coverage response
   // carries the banner lines and the batch choice itself.
-  const answer = useValidation(sample ?? undefined, query, tab !== 'coverage')
+  const answer = useValidation(sample ?? undefined, query, tab === 'blast')
   const coverage = useValidationCoverage(sample ?? undefined, query, tab === 'coverage')
+  const consensus = useValidationConsensus(sample ?? undefined, tab === 'consensus')
   const navigate = useNavigate()
   const onChange = useCallback((patch: Partial<ValidationSearch>) => {
     void navigate({ to: '.', search: (prev: Record<string, unknown>) => ({ ...prev, ...patch }) } as never)
@@ -79,7 +83,7 @@ export function ValidationPageBody({ exportHrefs = API_EXPORTS }: { exportHrefs?
   const [open, setOpen] = useState({ chart: false, table: false, reads: false })
   const toggle = (part: keyof typeof open) => () => setOpen((o) => ({ ...o, [part]: !o[part] }))
   // A 404 of the request shown (no such sample) is the server's sentence.
-  const unknownError = tab === 'coverage' ? notFound(coverage) : notFound(answer)
+  const unknownError = notFound(tab === 'coverage' ? coverage : tab === 'consensus' ? consensus : answer)
   const unknown = unknownError !== undefined
   // The banner lines and the view controls come from the sub-tab's answer
   // shown (the previous view of this selection while another is requested),
@@ -87,19 +91,30 @@ export function ValidationPageBody({ exportHrefs = API_EXPORTS }: { exportHrefs?
   // that a view whose request failed still offers the way back.
   const held = tab === 'coverage'
     ? (coverage.data ?? (unknown ? undefined : lastCoverage))
-    : (answer.data?.view ?? (unknown ? undefined : last?.view))
+    : tab === 'blast' ? (answer.data?.view ?? (unknown ? undefined : last?.view)) : undefined
   const updating = tab === 'coverage' ? coverage.isPlaceholderData : answer.isPlaceholderData
+  // The Consensus sub-tab states the run so far: no view choice, and the
+  // banner lines its own answer carries.
+  const banner = tab === 'consensus' ? consensus.data?.consensus : held
   const scope = `${sample ?? ''}|${query}`
   return (
     <>
       <div data-val-part="heading"><ValidationHeading /></div>
-      <div data-val-part="banner"><ValidationBanner view={held} /></div>
+      <div data-val-part="banner"><ValidationBanner view={banner} /></div>
       {held?.batch.available ? (
         <div data-val-part="view"><BatchControls batch={held.batch} updating={updating} onChange={onChange} /></div>
       ) : null}
       <div data-val-part="subtabs"><SubTabs tab={tab} /></div>
       {unknown ? (
         <UnknownSample detail={unknownError.detail} />
+      ) : tab === 'consensus' ? (
+        <QueryFrame query={consensus} errorText={OWN_WORDS.consensusError}>
+          {(data, stale) => (
+            <div className="nm-val-shown" data-val-part="consensus">
+              <ConsensusTab data={data} search={search} onChange={onChange} stale={stale} />
+            </div>
+          )}
+        </QueryFrame>
       ) : tab === 'coverage' ? (
         <QueryFrame query={coverage} errorText={OWN_WORDS.coverageError}>
           {(data, stale) => (

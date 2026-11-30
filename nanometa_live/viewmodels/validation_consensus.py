@@ -24,7 +24,7 @@ import logging
 import os
 import threading
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -68,6 +68,9 @@ NO_CONSENSUS_WARNING = (
 CAPTION = ("Aligned to {ref}. The consensus is trimmed to the covered span; interior "
            "positions below the depth threshold are masked N.")
 NO_SEQUENCE_SUFFIX = " - no consensus"
+#: Dash's sentence for a result whose FASTA is not on disk
+#: (dash: app/tabs/validation_tab.py download_consensus_fasta).
+NO_FASTA_NOTE = "This organism has no consensus sequence on disk."
 #: V19: the badge levels, and the masked share above which it is a caution.
 LEVEL_NEUTRAL = "neutral"
 LEVEL_CAUTION = "caution"
@@ -89,9 +92,12 @@ class ConsensusRow:
     ``warning`` is Dash's sentence for a result whose covered span is empty
     (then no badge and no caption). ``badges`` are (label, text, level) in
     Dash's order; the level is neutral or caution (V19), and
-    ``caution_text`` states a caution. ``fasta_name`` is the FASTA's file
-    name in the consensus folder, None when none is on disk; it is not sent
-    by the API (the FASTA route opens it)."""
+    ``caution_text`` states a caution. ``fasta_available`` says that a
+    sequence was emitted and its FASTA is on disk (the download is offered
+    only then); ``fasta_note`` is Dash's sentence for a sequence whose FASTA
+    is not on disk, else None. ``fasta_name`` is the FASTA's file name in
+    the consensus folder, None when none is on disk; it is not sent by the
+    API (the FASTA route opens it)."""
     key: str
     sample_id: str
     taxid: int
@@ -102,6 +108,8 @@ class ConsensusRow:
     badges: Tuple[Tuple[str, str, str], ...]
     caption: str
     caution_text: Optional[str]
+    fasta_available: bool = False
+    fasta_note: Optional[str] = None
     fasta_name: Optional[str] = field(default=None, repr=False)
 
 
@@ -116,7 +124,9 @@ class ConsensusView:
     and ``consensus_message`` when there is no row (None with rows).
     ``rows`` are in the order of the statistics files, each sample's
     together; ``groups`` are the selector's sample sections and
-    ``default_key`` the first row with a sequence, else the first row."""
+    ``default_key`` the first row with a sequence, else the first row.
+    ``scope_text`` and ``criteria_text`` are the Validation view's banner
+    lines ("" in this view's own error state)."""
     state: str
     message: str
     diagnosis: Optional[Diagnosis]
@@ -127,6 +137,8 @@ class ConsensusView:
     rows: Tuple[ConsensusRow, ...]
     groups: Tuple[ReadGroup, ...]
     default_key: Optional[str]
+    scope_text: str = ""
+    criteria_text: str = ""
 
 
 # --------------------------------------------------------------------------- #
@@ -173,12 +185,16 @@ def _row(r, names: Mapping[int, str], cdir: Path) -> ConsensusRow:
         label += NO_SEQUENCE_SUFFIX
     empty = int(r.span or 0) <= 0
     badges, caution = ((), None) if empty else _badges(r)
+    fasta_name = _fasta_name(r, cdir)
+    available = has_sequence and plain_file_part(fasta_name)
     return ConsensusRow(
         key=f"{r.sample_id}|{taxid}", sample_id=r.sample_id, taxid=taxid, species=species,
         label=label, has_sequence=has_sequence,
         warning=NO_CONSENSUS_WARNING if empty else None, badges=badges,
         caption="" if empty else CAPTION.format(ref=r.ref_name or "reference"),
-        caution_text=caution, fasta_name=_fasta_name(r, cdir))
+        caution_text=caution, fasta_available=available,
+        fasta_note=NO_FASTA_NOTE if has_sequence and not available else None,
+        fasta_name=fasta_name)
 
 
 def _rows_by_sample(results, names, cdir: Path) -> List[ConsensusRow]:
@@ -236,9 +252,12 @@ def _others_text(sample: str, others: int) -> str:
     return f"{text} {others} consensus results exist for other samples."
 
 
-def _build(main_dir: str, label: str, trust_raw: bool) -> ConsensusView:
+def _build(main_dir: str, label: str, trust_raw: bool, scope_text: str = "",
+           criteria_text: str = "") -> ConsensusView:
     """The view of ``label`` from the statistics files under ``main_dir``,
-    uncached; raises on a failure (``gather_consensus`` states it)."""
+    uncached, with the Validation view's banner lines; raises on a failure
+    (``gather_consensus`` states it)."""
+    lines = {"scope_text": scope_text, "criteria_text": criteria_text}
     cdir = Path(main_dir) / "validation" / "consensus"
     results = collect_consensus_results(Path(main_dir))
     names = watchlist_names(trust_raw)
@@ -246,19 +265,21 @@ def _build(main_dir: str, label: str, trust_raw: bool) -> ConsensusView:
     rows = every if label == ALL_SAMPLES else [r for r in every if r.sample_id == label]
     if not rows:
         if every:
-            return _empty(STATE_OK, "", None, label, "sample_without_results",
-                          NO_CONSENSUS_TITLE, _others_text(label, len(every)))
-        return _empty(STATE_OK, "", None, label, "not_generated", NO_CONSENSUS_TITLE,
-                      NOT_GENERATED_MESSAGE)
+            return replace(_empty(STATE_OK, "", None, label, "sample_without_results",
+                                  NO_CONSENSUS_TITLE, _others_text(label, len(every))),
+                           **lines)
+        return replace(_empty(STATE_OK, "", None, label, "not_generated",
+                              NO_CONSENSUS_TITLE, NOT_GENERATED_MESSAGE), **lines)
     return ConsensusView(
         state=STATE_OK, message="", diagnosis=None, sample=label,
         consensus_state="results", consensus_title=None, consensus_message=None,
-        rows=tuple(rows), groups=_groups(rows), default_key=_default_key(rows))
+        rows=tuple(rows), groups=_groups(rows), default_key=_default_key(rows), **lines)
 
 
 _VIEW_MEMO_MAX = 16
 #: Views by (results folder realpath, loader epoch, sample, watchlist
-#: signature, taxid mappings' signature, database flags); only ok views.
+#: signature, taxid mappings' signature, database flags, scope line,
+#: criteria line); only ok views.
 _view_memo: "OrderedDict[tuple, ConsensusView]" = OrderedDict()
 #: Locks of the builds in flight, by key; an entry lives as long as its build.
 _view_computing: Dict[tuple, threading.Lock] = {}
@@ -329,7 +350,9 @@ def gather_consensus(*, config: Optional[Mapping[str, Any]], backend_status,
     reads this process's). Runs in the caller's thread and never raises.
 
     Built once per (results folder realpath, loader freshness epoch, sample,
-    watchlist signature, taxid mappings' signature, database flags) in
+    watchlist signature, taxid mappings' signature, database flags, the
+    Validation view's scope and criteria lines, which follow the
+    configuration) in
     ``_view_memo``: at most 16 views, least recently used evicted first; a
     new epoch's view drops the views of earlier epochs of the same folder;
     epoch 0 bypasses it; only an ok view is kept; one lock per key. The
@@ -339,13 +362,14 @@ def gather_consensus(*, config: Optional[Mapping[str, Any]], backend_status,
     try:
         view = gather_validation(config=config, backend_status=backend_status,
                                  sample=sample, main_dir=main_dir, profile=profile)
+        lines = {"scope_text": view.scope_text, "criteria_text": view.criteria_text}
         if view.state != STATE_OK:
-            return _diagnosed(view, label)
+            return replace(_diagnosed(view, label), **lines)
         if main_dir is None:
             main_dir = resolve_outdir_for_fingerprint(dict(config or {}))
         flags = dict(profile) if profile is not None else loaded_database_flags()
         trust_raw = profile_flags(flags)[0]
-        args = (main_dir, label, trust_raw)
+        args = (main_dir, label, trust_raw, view.scope_text, view.criteria_text)
         epoch = loader_utils._freshness_epoch
         if epoch == 0:
             return _build(*args)
@@ -353,7 +377,7 @@ def gather_consensus(*, config: Optional[Mapping[str, Any]], backend_status,
         key = (os.path.realpath(main_dir), epoch, label,
                manager.watchlist_signature(manager.get_all_entries()),
                mapping_collection_signature(taxid_mapping.get_mapping_collection()),
-               tuple(sorted(flags.items())))
+               tuple(sorted(flags.items())), view.scope_text, view.criteria_text)
         return _memoised(key, args)
     except Exception as exc:  # the error state, never an exception
         message = ERROR_PREFIX + type(exc).__name__ + "."

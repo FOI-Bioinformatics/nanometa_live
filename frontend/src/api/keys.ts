@@ -63,4 +63,16 @@ export const keys = {
   // 'all' nor 'sample', so the BLAST view's selection prefix never matches it.
   validationCoverage: (sample: string | undefined, query: string) =>
     (sample === undefined ? ['validation', 'coverage', 'all', query] : ['validation', 'coverage', 'sample', sample, query]) as readonly unknown[],
+  // The Consensus section, under the same prefix (its empty states follow the
+  // run, as the page's diagnosis does); its second element keeps it out of
+  // the other selection prefixes.
+  validationConsensus: (sample: string | undefined) =>
+    (sample === undefined ? ['validation', 'consensus', 'all'] : ['validation', 'consensus', 'sample', sample]) as readonly unknown[],
+  // One coverage result's plots and statistics: a prefix of its own, so that
+  // the results, the configuration and the sample list refetch an open detail
+  // (V20: a PAF that grows during a run) and the run status does not (it
+  // moves no PAF, and a detail is up to about 96 kB).
+  validationCoverageDetailAll: ['validation-coverage-detail'],
+  validationCoverageDetail: (sample: string, taxid: number, query: string) =>
+    ['validation-coverage-detail', sample, taxid, query] as readonly unknown[],
 } as const

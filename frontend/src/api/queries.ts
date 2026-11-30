@@ -9,7 +9,8 @@
 import { skipToken, useQuery, useQueryClient, type Query } from '@tanstack/react-query'
 
 import {
-  api, ApiError, type ReportRoute, type TaxonomyResponse, type ValidationCoverageResponse, type ValidationReadsResponse,
+  api, ApiError, type ReportRoute, type TaxonomyResponse, type ValidationConsensusResponse, type ValidationCoverageDetailResponse,
+  type ValidationCoverageResponse, type ValidationReadsResponse,
   type ValidationResponse,
 } from './client'
 import { keys } from './keys'
@@ -244,6 +245,43 @@ export function useValidationCoverage(sample: string | undefined, query: string,
     enabled,
     placeholderData: (previous: ValidationCoverageResponse | undefined, previousQuery?: Query<ValidationCoverageResponse, Error, ValidationCoverageResponse, readonly unknown[]>) =>
       previousQuery !== undefined && coverageSelection(previousQuery.queryKey) === coverageSelection(queryKey) ? previous : undefined,
+  })
+}
+
+/**
+ * One coverage result's plots and statistics (its sample and taxid) with
+ * the query of the view and the two numbers (validationCoverageDetailQuery);
+ * requested only while `enabled`. Each result and query has its own key.
+ * Another view, filter or threshold of the same result keeps the previous
+ * plots on screen (`isPlaceholderData`); another result starts from loading.
+ * A 404 (the result left the view) is not retried.
+ */
+export function useValidationCoverageDetail(sample: string, taxid: number, query: string, enabled: boolean) {
+  const queryKey = keys.validationCoverageDetail(sample, taxid, query)
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    queryKey,
+    queryFn: () => api.validationCoverageDetail(sample, taxid, query),
+    enabled,
+    placeholderData: (previous: ValidationCoverageDetailResponse | undefined, previousQuery?: Query<ValidationCoverageDetailResponse, Error, ValidationCoverageDetailResponse, readonly unknown[]>) =>
+      previousQuery !== undefined && previousQuery.queryKey[1] === sample && previousQuery.queryKey[2] === taxid
+        ? previous : undefined,
+  })
+}
+
+/**
+ * The Consensus section of one sample, or of All Samples when `sample` is
+ * undefined; requested only while `enabled` (its sub-tab is shown). A new
+ * selection starts from loading. A 404 (no such sample) is not retried.
+ */
+export function useValidationConsensus(sample: string | undefined, enabled: boolean) {
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    queryKey: keys.validationConsensus(sample),
+    queryFn: (): Promise<ValidationConsensusResponse> => api.validationConsensus(sample),
+    enabled,
   })
 }
 

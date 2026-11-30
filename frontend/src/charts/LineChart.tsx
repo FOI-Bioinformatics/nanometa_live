@@ -28,7 +28,7 @@ const PH = H - 2 * PAD
  * A line of the numbers the API sends. A null y ends a run, so a missing value
  * is a gap, never a zero. The same numbers are in a hidden table.
  */
-export function LineChart({ title, points: allPoints, yLabel, caption, filled = false, xLabel = 'Sample', marked, xRange, references }: {
+export function LineChart({ title, points: allPoints, yLabel, caption, filled = false, xLabel = 'Sample', marked, xRange, references, listed = true }: {
   title: string
   /** `text`, when given, is written in the table in place of the formatted value. */
   points: P[]
@@ -42,6 +42,13 @@ export function LineChart({ title, points: allPoints, yLabel, caption, filled = 
   xRange?: readonly [number, number]
   /** Labelled lines across the plot: `y` is horizontal, `x` vertical. */
   references?: readonly LineReference[]
+  /**
+   * False when the points are too many to read as rows (a depth profile of
+   * 5,000 positions): the hidden table then holds only the marked ranges
+   * and the reference lines, and the numbers that matter are stated beside
+   * the chart.
+   */
+  listed?: boolean
 }) {
   const points = xRange ? allPoints.filter((p) => p.x >= xRange[0] && p.x <= xRange[1]) : allPoints
   const xs = points.map((p) => p.x)
@@ -111,7 +118,7 @@ export function LineChart({ title, points: allPoints, yLabel, caption, filled = 
         <span>{`0 to ${formatCount(top)}`}</span>
         <span>{points[points.length - 1]?.xText}</span>
       </div>
-      <ChartTable title={title} head={yLabel} xLabel={xLabel} rows={points.map((p) => ({ key: p.key, label: pointName(p), value: p.y, text: p.text }))} notes={notes} />
+      <ChartTable title={title} head={yLabel} xLabel={xLabel} rows={listed ? points.map((p) => ({ key: p.key, label: pointName(p), value: p.y, text: p.text })) : []} notes={notes} />
     </figure>
   )
 }

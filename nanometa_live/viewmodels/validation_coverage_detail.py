@@ -75,6 +75,8 @@ DEPTH_X_LABEL = "Position along genome"
 DEPTH_X_LABEL_ZOOMED = "Position along genome (zoomed to covered region)"
 DEPTH_Y_LABEL = "Number of overlapping sequences"
 THRESHOLD_LABEL = "{depth}x threshold"
+#: The name of the stretches below the threshold (Dash's legend entry).
+BELOW_LABEL = "Below {depth}x"
 CUMULATIVE_TITLE = "How much of the genome is covered at each depth"
 CUMULATIVE_TITLE_REGION = "How much of the covered region ({covered:,} bp) is at each depth"
 CUMULATIVE_X_LABEL = "Minimum number of overlapping sequences"
@@ -96,7 +98,8 @@ class CoverageSeries:
     ``below`` are the x-ranges of the runs of points under the depth
     threshold (first and last x of each run). ``x_range`` is the amplicon
     zoom, else None. ``note`` is the cumulative curve's whole-genome note for
-    concentrated coverage."""
+    concentrated coverage. ``below_label`` names the stretches in ``below``
+    ("Below {N}x", Dash's legend entry; empty on the cumulative curve)."""
     x: Tuple[float, ...]
     y: Tuple[float, ...]
     below: Tuple[Tuple[float, float], ...]
@@ -106,6 +109,7 @@ class CoverageSeries:
     y_label: str
     threshold_label: str
     note: Optional[str] = None
+    below_label: str = ""
 
 
 @dataclass(frozen=True)
@@ -549,7 +553,8 @@ def _empty(row, state: str, message: str, min_mapq: int, depth: int,
 def _detail(row, entry: _Derived, min_mapq: int, depth: int,
             horizon: Optional[str]) -> CoverageDetail:
     series = replace(entry.depth, below=_below(entry.depth.x, entry.depth.y, depth),
-                     threshold_label=THRESHOLD_LABEL.format(depth=depth))
+                     threshold_label=THRESHOLD_LABEL.format(depth=depth),
+                     below_label=BELOW_LABEL.format(depth=depth))
     return CoverageDetail(
         state=STATE_OK, message="", key=row.key, species=row.species,
         sample_id=row.sample_id, reference_text=entry.reference_text,

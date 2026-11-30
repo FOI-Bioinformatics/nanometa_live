@@ -5,6 +5,7 @@
     "caveat": "Confirmation rests on a short conserved region (~428 bp of coverage, e.g. a 16S locus). Such regions are highly similar across related species, so this result may not distinguish the target from close relatives -- treat the species-level call with corresponding caution.",
     "cumulative": {
       "below": [],
+      "below_label": "",
       "note": "Whole genome: 0.02% covered",
       "threshold_label": "",
       "title": "How much of the covered region (428 bp) is at each depth",
@@ -827,6 +828,7 @@
           "start": 1134
         }
       ],
+      "below_label": "Below 10x",
       "note": null,
       "threshold_label": "10x threshold",
       "title": "How deeply each part of the genome is covered - Francisella_tularensis_chr",

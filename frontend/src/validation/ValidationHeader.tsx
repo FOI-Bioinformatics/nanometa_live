@@ -5,7 +5,7 @@ import type { ValidationResponse } from '../api/client'
 import type { ValidationTab } from './coverage'
 import { OWN_WORDS, WORDS } from './words'
 
-/** The banner's two lines, as the Validation view and the Genome Coverage response both send them. */
+/** The banner's two lines, as the Validation view, the Genome Coverage response and the Consensus view send them. */
 type BannerLines = Pick<ValidationResponse['view'], 'scope_text' | 'criteria_text'>
 
 /** The heading and the introduction, in the words of the current interface. */
@@ -22,8 +22,8 @@ export function ValidationHeading() {
  * The banner that says what the page covers: the scope (enabled watchlist
  * organisms with a reference genome), the sample filter with the scope line
  * and the status thresholds with the criteria line. Both lines are the
- * API's (the Validation view's, or on the Genome Coverage sub-tab the
- * coverage response's); before the first answer, and in a view without
+ * API's (the Validation view's, or on the Genome Coverage and Consensus
+ * sub-tabs their own answer's); before the first answer, and in a view without
  * them, they are left out.
  */
 export function ValidationBanner({ view }: { view: BannerLines | undefined }) {
@@ -50,17 +50,6 @@ export function ValidationBanner({ view }: { view: BannerLines | undefined }) {
   )
 }
 
-/** A sub-tab that exists only in the current interface, as the navigation draws such a page. */
-function Later({ name }: { name: string }) {
-  const hint = useId()
-  return (
-    <button type="button" className="nm-val-subtab" disabled aria-describedby={hint}>
-      <span>{name}</span>
-      <span id={hint} className="nm-val-subtab-hint">{OWN_WORDS.inCurrentInterface}</span>
-    </button>
-  )
-}
-
 /**
  * A sub-tab of this page. The one shown is marked as the current page and is
  * not a link; another is a link that writes `tab` into the URL and keeps
@@ -83,17 +72,16 @@ function TabLink({ name, tab, current }: { name: string; tab: ValidationTab; cur
 }
 
 /**
- * The current interface's three sub-tabs: Sequence Matching and Genome
- * Coverage are this page's, chosen by the URL parameter `tab` (absent:
- * Sequence Matching); Consensus stays in the current interface until it is
- * built in plan 3f.
+ * The current interface's three sub-tabs, Sequence Matching, Genome Coverage
+ * and Consensus, chosen by the URL parameter `tab` (absent: Sequence
+ * Matching).
  */
 export function SubTabs({ tab }: { tab: ValidationTab }) {
   return (
     <div role="group" aria-label={OWN_WORDS.subTabs} className="nm-val-subtabs">
       <TabLink name={WORDS.tabBlast} tab="blast" current={tab === 'blast'} />
       <TabLink name={WORDS.tabCoverage} tab="coverage" current={tab === 'coverage'} />
-      <Later name={WORDS.tabConsensus} />
+      <TabLink name={WORDS.tabConsensus} tab="consensus" current={tab === 'consensus'} />
     </div>
   )
 }

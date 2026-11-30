@@ -3,6 +3,7 @@
     "consensus_message": null,
     "consensus_state": "results",
     "consensus_title": null,
+    "criteria_text": "Confirmed: hit rate >= 80% of classified reads, mean identity >= 90% and at least 10 validated reads; coverage results must also cover at least 5% of the reference genome (focused, amplicon-like coverage excepted). Partial: hit rate >= 50%. Low Confidence: below that. Minimap2 alignments with MAPQ >= 10 are counted (pipeline setting minimap2_min_mapq).",
     "default_key": "barcode02|1639",
     "diagnosis": null,
     "groups": [
@@ -45,6 +46,8 @@
         ],
         "caption": "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N.",
         "caution_text": "Caution: 20.0% of the consensus is masked N (more than 10%); the read depth was below the threshold at those positions.",
+        "fasta_available": true,
+        "fasta_note": null,
         "has_sequence": true,
         "key": "barcode02|1639",
         "label": "Listeria monocytogenes (taxid 1639)",
@@ -83,6 +86,8 @@
         ],
         "caption": "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N.",
         "caution_text": null,
+        "fasta_available": false,
+        "fasta_note": "This organism has no consensus sequence on disk.",
         "has_sequence": true,
         "key": "barcode02|263",
         "label": "Francisella tularensis (taxid 263)",
@@ -93,6 +98,7 @@
       }
     ],
     "sample": "barcode02",
+    "scope_text": "Currently showing: barcode02",
     "state": "ok"
   },
   "epoch": 7,

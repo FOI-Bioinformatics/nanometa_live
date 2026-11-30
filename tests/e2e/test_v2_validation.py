@@ -6,7 +6,10 @@ with the Failed filter applied (a check that failed, Review Focus 4), and
 with the three Advanced sections open; the exports download under the names
 the API gives them. The Genome Coverage sub-tab (plan 3f) loads with no
 request outside the origin and axe finds nothing on it in either scheme, as
-it opens, with a number refused before Apply and after View Coverage.
+it opens, with a number refused before Apply and after View Coverage; the
+chosen result's plots draw. The Consensus sub-tab loads with no request
+outside the origin, axe finds nothing on it in either scheme, and Download
+FASTA downloads the file the API names.
 
 The working budgets are measured on the validation tree of 129 watched
 organisms by 24 samples (``dataset_validation_129x24``, ruling P3) and the
@@ -298,6 +301,130 @@ def test_genome_coverage_tab_axe_in_both_schemes(live_server, browser, run_axe, 
         f"{name}: {_describe(v)}" for name, v in found.items() if v)
 
 
+def test_coverage_plots_draw_for_the_selected_result(live_server, page, external_requests,
+                                                     validation_results):
+    """The chosen coverage result's plots and statistics (plan 3f Task 7):
+    the depth plot, the cumulative curve and the histogram drawn as SVG with
+    the API's titles, the statistics and the interpretation as the API words
+    them; View Coverage on another card draws that result's plots; a new
+    depth threshold redraws the threshold line the server labels; no request
+    leaves the server's origin. The detail region's element count is
+    printed."""
+    server = live_server(validation_results)
+    page.goto(server + "/v2/validation?tab=coverage")
+    section = _coverage_ready(page, server)
+    expect = _expect()
+    first = section["entries"][0]
+    card = next(c for c in section["cards"] if c["key"] == first["key"])
+    route = f"/api/v1/samples/{card['sample_id']}/validation/{card['taxid']}/coverage"
+    detail = server.get_json(route)["detail"]
+    assert detail["state"] == "ok", detail
+    region = page.locator("[data-val-part='coverage-detail']")
+    expect(region).to_have_attribute("data-coverage-key", first["key"])
+    for name in ("depth", "cumulative", "histogram"):
+        expect(region.locator(f"[data-cov-plot='{name}'] svg.nm-chart-svg")).to_have_count(1)
+    expect(region.get_by_role("heading", name=detail["depth"]["title"])).to_be_visible()
+    expect(region.get_by_role("heading", name=detail["cumulative"]["title"])).to_be_visible()
+    expect(region.locator("[data-cov-plot='depth'] polyline.nm-chart-line")).to_have_count(1)
+    expect(region.locator("[data-cov-plot='depth'] rect[data-marked]")).to_have_count(
+        len(detail["depth"]["below"]))
+    expect(region.locator("[data-cov-plot='histogram'] rect[data-bar], "
+                          "[data-cov-plot='histogram'] rect[data-gap]")).to_have_count(
+        len(detail["histogram_counts"]))
+    for stat in detail["stats"]:
+        expect(region.locator("[data-cov-stats]").get_by_text(stat["value_text"], exact=True)).to_be_visible()
+    expect(region.get_by_text(detail["interpretation_text"], exact=True)).to_be_visible()
+    elements = region.evaluate("(el) => el.querySelectorAll('*').length")
+    # Another result, by its card.
+    other = next(c for c in section["cards"][:CARD_CAP] if c["key"] != first["key"]
+                 and server.get_json(f"/api/v1/samples/{c['sample_id']}/validation/{c['taxid']}/coverage")
+                 ["detail"]["state"] == "ok")
+    other_detail = server.get_json(
+        f"/api/v1/samples/{other['sample_id']}/validation/{other['taxid']}/coverage")["detail"]
+    page.locator(f"{PAGE} article[data-key='{other['key']}']").get_by_role(
+        "button", name=re.compile("^View Coverage")).click()
+    expect(region).to_have_attribute("data-coverage-key", other["key"])
+    expect(region.get_by_role("heading", name=other_detail["depth"]["title"])).to_be_visible()
+    # A new threshold: the server labels the line it applied.
+    depth = page.get_by_role("spinbutton", name="Depth threshold:")
+    depth.fill("20")
+    page.get_by_role("button", name="Apply").click()
+    page.wait_for_url(re.compile(r"depth=20"))
+    expect(region.locator("[data-cov-plot='depth'] line[data-reference='y'] title")).to_have_text(
+        "20x threshold")
+    page.wait_for_timeout(500)          # anything late would be requested by now
+    print(f"\ncoverage detail elements: {elements}; requests outside the origin: "
+          f"{external_requests}; {_load1()}")
+    assert external_requests == []
+
+
+def _consensus_ready(page, server) -> dict:
+    """Wait for the Consensus sub-tab's choice and the default result's
+    statistics; return the consensus view."""
+    view = server.get_json("/api/v1/validation/consensus")["consensus"]
+    assert view["state"] == "ok" and view["consensus_state"] == "results", view
+    expect = _expect()
+    expect(page.get_by_role("combobox", name="Species in that sample")).to_have_value(view["default_key"])
+    expect(page.locator(f"{PAGE} [data-consensus-key='{view['default_key']}']")).to_be_visible()
+    expect(page.locator("[data-skeleton]")).to_have_count(0)
+    return view
+
+
+def test_consensus_tab_loads_with_no_external_request(live_server, page, external_requests,
+                                                      validation_results):
+    """The Consensus sub-tab at ?tab=consensus: the API's default result
+    (the first with a sequence), its statistics, and no request outside the
+    server's origin; the sub-tab is marked as the current page."""
+    server = live_server(validation_results)
+    page.goto(server + "/v2/validation?tab=consensus")
+    view = _consensus_ready(page, server)
+    expect = _expect()
+    row = next(r for r in view["rows"] if r["key"] == view["default_key"])
+    detail = page.locator(f"{PAGE} [data-consensus-key='{row['key']}']")
+    expect(detail.locator("[data-consensus-badge]")).to_have_count(len(row["badges"]))
+    expect(detail.get_by_text(row["caption"], exact=True)).to_be_visible()
+    expect(page.locator(f"{PAGE} [aria-current='page']")).to_have_text("Consensus")
+    page.wait_for_timeout(500)          # anything late would be requested by now
+    print(f"\n/v2/validation?tab=consensus requests outside the origin: {external_requests}")
+    assert external_requests == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_consensus_tab_axe_in_both_schemes(live_server, browser, run_axe, scheme,
+                                           validation_results):
+    """axe on the Consensus sub-tab in each colour scheme, as it opens and
+    with another sample's result chosen; no request leaves the origin."""
+    server = live_server(validation_results)
+    context = new_context(browser, scheme)
+    found, outside = {}, []
+    try:
+        page = context.new_page()
+        page.on("request", lambda r: None if _same_origin(r.url, live_server.origins())
+                else outside.append(r.url))
+        page.goto(server + "/v2/validation?tab=consensus")
+        view = _consensus_ready(page, server)
+        page.evaluate("document.fonts.ready.then(() => true)")
+        assert page.evaluate(
+            "document.documentElement.getAttribute('data-mantine-color-scheme')") == scheme
+        found["page"] = run_axe(page)
+        other = next(g["sample"] for g in view["groups"]
+                     if g["sample"] != view["default_key"].split("|")[0])
+        page.get_by_role("combobox", name="Sample to show").select_option(other)
+        page.wait_for_url(re.compile(r"consensus="))
+        _expect()(page.locator(f"{PAGE} [data-consensus-key^='{other}|']")).to_be_visible()
+        found["other"] = run_axe(page)
+    finally:
+        context.close()
+    for name, violations in found.items():
+        print(f"\naxe consensus {name} {scheme}: " + (
+            ", ".join(f"{v['id']} ({v['impact']}, {len(v['nodes'])} nodes)" for v in violations)
+            or "no violations"))
+    print(f"requests outside the origin ({scheme}): {outside}")
+    assert outside == [], outside
+    assert found == {"page": [], "other": []}, "\n".join(
+        f"{name}: {_describe(v)}" for name, v in found.items() if v)
+
+
 # --------------------------------------------------------------------------- #
 # The exports, the requests per run.status, the latency on the synthetic tree
 # --------------------------------------------------------------------------- #
@@ -340,6 +467,33 @@ def test_the_exports_download(live_server, page, validation_results):
     assert got["report"][1] == "blast_validation_all_samples.csv"
     assert re.fullmatch(r"/api/v1/samples/barcode\d+/validation/\d+/reads/export", got["reads"][0]), got
     assert re.fullmatch(r"barcode\d+_taxid\d+_per_read\.tsv", got["reads"][1]), got
+
+
+def test_the_fasta_downloads(live_server, page, validation_results):
+    """Download FASTA on the Consensus sub-tab downloads the chosen result's
+    consensus under the name the API gives it, with the API's bytes, from
+    the confined route (V21)."""
+    server = live_server(validation_results)
+    page.goto(server + "/v2/validation?tab=consensus")
+    view = _consensus_ready(page, server)
+    row = next(r for r in view["rows"] if r["key"] == view["default_key"])
+    assert row["fasta_available"], row
+    # The accessible name is the label and the organism (the browser may
+    # space the visually hidden part); the organism is in the link's text.
+    link = page.get_by_role("link", name=re.compile(r"^Download FASTA"))
+    assert row["label"] in link.text_content(), link.text_content()
+    href = link.get_attribute("href")
+    assert href == f"/api/v1/samples/{row['sample_id']}/validation/{row['taxid']}/consensus.fasta", href
+    with page.expect_download() as info:
+        link.click()
+    download = info.value
+    with open(download.path(), "rb") as fh:
+        data = fh.read()
+    name, body = _attachment(server, href)
+    print(f"\nFASTA download: {href}, {download.suggested_filename}, {len(data)} bytes")
+    assert download.suggested_filename == name == (
+        f"{row['sample_id']}_taxid{row['taxid']}_consensus.fasta")
+    assert data and data == body and data.startswith(b">")
 
 
 READS_ROUTE = re.compile(r"^/api/v1/samples/[^/]+/validation/\d+/reads$")

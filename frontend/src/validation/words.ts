@@ -234,6 +234,24 @@ export const WORDS = {
   /** A coverage card's measured genome breadth, named as Dash's coverage statistics name it. */
   // dash: nanometa_live/app/components/coverage_plots.py
   genomeCovered: 'Genome Covered',
+  /** The depth plot's legend: the line's name (the stretches below the threshold are named by the API). */
+  // dash: nanometa_live/app/components/coverage_plots.py
+  depthLegend: 'Depth',
+  /** The histogram of depth over covered positions (its bins, mean line and note are the API's). */
+  // dash: nanometa_live/app/components/coverage_plots.py
+  depthHistogramTitle: 'Distribution of coverage depth across covered positions',
+  // dash: nanometa_live/app/components/coverage_plots.py
+  depthHistogramX: 'Number of overlapping sequences',
+  // dash: nanometa_live/app/components/coverage_plots.py
+  depthHistogramY: 'Number of covered positions',
+
+  /** The Consensus sub-tab. */
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  consensusChoice: 'Species / Sample:',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  consensusPlaceholder: 'Select a species to view its consensus...',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  downloadFasta: 'Download FASTA',
 
   /** The help card. */
   // dash: nanometa_live/app/layouts/validation_layout.py
@@ -292,9 +310,6 @@ export const OWN_WORDS = {
   // The accessible name of the sub-tab row, which Dash draws as tabs
   // without a name.
   subTabs: 'Validation methods',
-  // The hint of a sub-tab that exists only in the current interface, as the
-  // navigation words a page not yet ported.
-  inCurrentInterface: 'in the current interface',
   // The accessible name of the view choice's batch select; Dash shows only
   // its placeholder.
   batchChoice: 'Batch',
@@ -340,4 +355,14 @@ export const OWN_WORDS = {
   mapqRange: 'Enter a whole number from 0 to 60.',
   // Why a depth threshold is refused before Apply, as above.
   depthRange: 'Enter a whole number from 1 to 1000.',
+  // The error of one coverage result's request; Dash reads the PAF inside
+  // its callback and draws an empty figure on failure.
+  coverageDetailError: 'The coverage plots could not be loaded.',
+  // The error of the Consensus request; Dash makes no such request.
+  consensusError: 'The consensus results could not be loaded.',
+  // The two selects of the Consensus choice, as the Genome Coverage choice
+  // (ruling T9-a); Dash has one list under "Species / Sample:".
+  consensusSample: 'Sample to show',
+  // The second select of the Consensus choice: one sample's results.
+  consensusOrganism: 'Species in that sample',
 }

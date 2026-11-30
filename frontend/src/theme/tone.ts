@@ -527,3 +527,53 @@ export function validationConfidenceStyle(level: ConfidenceLevel): Styled<Plain>
   const { tone, Icon, strong } = VALIDATION_CONFIDENCE[level]
   return { ...styled(tone, Icon), strong }
 }
+
+type CoverageInterpretation = components['schemas']['ValidationCoverageDetailView']['interpretation_level']
+
+// The interpretation of a coverage result's statistics, from the level
+// Python sends (its sentence is the API's). Dash draws good coverage green
+// and low or sparse coverage red (plan 3f ruling 3): here good coverage is
+// neutral with a check, and partial, low and no coverage are cautions told
+// apart by their sentence.
+const COVERAGE_INTERPRETATION: Record<CoverageInterpretation, { tone: Plain; Icon: Icon }> = {
+  good: { tone: 'neutral', Icon: IconCircleCheck },
+  partial: { tone: 'caution', Icon: IconAlertTriangle },
+  low: { tone: 'caution', Icon: IconAlertTriangle },
+  none: { tone: 'caution', Icon: IconInfoCircle },
+}
+
+export function coverageInterpretationStyle(level: CoverageInterpretation): Styled<Plain> {
+  const { tone, Icon } = COVERAGE_INTERPRETATION[level]
+  return styled(tone, Icon)
+}
+
+type ConsensusLevel = components['schemas']['ValidationConsensusBadgeView']['level']
+
+// A consensus statistic's level (V19): a caution (more than 10% of the
+// consensus masked N) is amber with an icon and the API's sentence; Dash
+// computed a warning colour and did not apply it.
+const CONSENSUS_LEVEL: Record<ConsensusLevel, { tone: Plain; Icon: Icon | null }> = {
+  neutral: { tone: 'neutral', Icon: null },
+  caution: { tone: 'caution', Icon: IconAlertTriangle },
+}
+
+export function consensusLevelStyle(level: ConsensusLevel): Omit<Styled<Plain>, 'Icon'> & { Icon: Icon | null } {
+  const { tone, Icon } = CONSENSUS_LEVEL[level]
+  return { ...styled(tone, IconInfoCircle), Icon }
+}
+
+type ConsensusState = Exclude<components['schemas']['ValidationConsensusViewModel']['consensus_state'], 'results'>
+
+// The Consensus section's state when it holds no row (no consensus
+// generated, a sample without one, no results): plain, with the
+// information icon, as the coverage states.
+const CONSENSUS_STATES: Record<ConsensusState, { tone: Plain; Icon: Icon }> = {
+  not_generated: { tone: 'neutral', Icon: IconInfoCircle },
+  sample_without_results: { tone: 'neutral', Icon: IconInfoCircle },
+  none: { tone: 'neutral', Icon: IconInfoCircle },
+}
+
+export function validationConsensusStateStyle(state: ConsensusState): Styled<Plain> {
+  const { tone, Icon } = CONSENSUS_STATES[state]
+  return styled(tone, Icon)
+}

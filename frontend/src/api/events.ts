@@ -34,25 +34,27 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   // the QC view of a selection: chopper's counts, the batch snapshots and the
   // inbox count sit outside the watched folders. A Validation diagnosis
   // depends on whether a run is active (a memo hit costs milliseconds); the
-  // validation prefix also holds the per-read detail and the Genome Coverage
-  // section, which state the same diagnosis.
+  // validation prefix also holds the per-read detail, the Genome Coverage
+  // section and the Consensus section, which state the same diagnosis. An
+  // open coverage detail has a prefix of its own and follows the results,
+  // the configuration and the sample list only (V20).
   'run.status': [keys.runStatus, keys.dashboardAll, keys.notices, keys.reports, keys.qcViewAll,
     keys.validationAll],
   'results.changed': [keys.verdict, keys.alerts, keys.samples, keys.organismsAll,
     keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll,
-    keys.taxonomyAll, keys.validationAll],
+    keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll],
   // Every query whose answer depends on the configuration or the watchlist.
   // Run status is left out: when the configuration changes the run view, the
   // hub publishes run.status for it.
   'config.changed': [keys.verdict, keys.alerts, keys.samples, keys.readiness, keys.organismsAll,
     keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll,
-    keys.taxonomyAll, keys.validationAll],
+    keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll],
   // The Taxonomy chart follows the results, the configuration (the watchlist
   // marks watched taxa, the minimum-reads default) and the sample list (the
   // default minimum of All Samples scales with it); not the run status. The
   // Validation page states how many results other samples hold.
   'samples.changed': [keys.samples, keys.organismsAll, keys.dashboardAll, keys.sampleTable, keys.notices,
-    keys.reportAll, keys.qcViewAll, keys.taxonomyAll, keys.validationAll],
+    keys.reportAll, keys.qcViewAll, keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll],
   // The report reads the alert panel, which the verdict's change announces.
   'verdict.changed': [keys.verdict, keys.alerts, keys.organismsAll, keys.reportAll],
   'readiness.changed': [keys.readiness],

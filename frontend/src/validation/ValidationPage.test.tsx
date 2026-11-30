@@ -565,7 +565,7 @@ describe('ValidationPage', () => {
     expect(await within(main()).findByRole('link', { name: WORDS.exportReport })).toBeInTheDocument()
   })
 
-  it('Genome Coverage is a tab; Consensus is marked as in the current interface', async () => {
+  it('Genome Coverage and Consensus are tabs that keep the sample and the view', async () => {
     const { router } = await renderApp({
       url: '/validation?sample=barcode01&view=batch',
       answers: answers({
@@ -580,10 +580,8 @@ describe('ValidationPage', () => {
     const coverageTab = within(tabs).getByRole('link', { name: WORDS.tabCoverage })
     // The tab keeps the sample and the view.
     expect(coverageTab.getAttribute('href')).toBe('/v2/validation?sample=barcode01&view=batch&tab=coverage')
-    const consensus = within(tabs).getByRole('button', { name: new RegExp(`^${WORDS.tabConsensus}`) })
-    expect(consensus).toBeDisabled()
-    expect(consensus).toHaveAccessibleDescription(OWN_WORDS.inCurrentInterface)
-    expect(within(consensus).getByText(OWN_WORDS.inCurrentInterface)).toBeVisible()
+    const consensus = within(tabs).getByRole('link', { name: WORDS.tabConsensus })
+    expect(consensus.getAttribute('href')).toBe('/v2/validation?sample=barcode01&view=batch&tab=consensus')
     await userEvent.click(coverageTab)
     await waitFor(() => expect((router.state.location.search as Record<string, unknown>).tab).toBe('coverage'))
     await waitFor(() => expect(currentTab()).toHaveTextContent(WORDS.tabCoverage))

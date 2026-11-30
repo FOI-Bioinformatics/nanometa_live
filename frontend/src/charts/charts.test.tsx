@@ -270,6 +270,19 @@ describe('charts', () => {
       }
     })
 
+    it('a line whose points are not listed keeps only its notes in the table', () => {
+      const { container } = render(
+        <LineChart title="T" points={dense(5000)} yLabel="Y" filled listed={false}
+          marked={[{ from: 10, to: 20, text: 'band sentinel' }]} references={[{ axis: 'y', value: 4, label: 'ref sentinel' }]} />,
+      )
+      expect(container.querySelectorAll('polyline')).toHaveLength(1)
+      const table = container.querySelector('table') as HTMLElement
+      expect(table.querySelectorAll('tbody tr')).toHaveLength(0)
+      expect(within(table).getByText('band sentinel')).toBeTruthy()
+      expect(within(table).getByText('ref sentinel')).toBeTruthy()
+      expect(container.querySelectorAll('*').length).toBeLessThan(40)
+    })
+
     it('draws 5,000 points as one path', () => {
       const { container } = render(<LineChart title="T" points={dense(5000)} yLabel="Y" filled />)
       expect(container.querySelectorAll('polyline')).toHaveLength(1)

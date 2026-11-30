@@ -159,7 +159,9 @@ class ValidationCoverageSeriesView(BaseModel):
     x-ranges of the runs of points below the depth threshold (empty on the
     cumulative curve); ``x_range`` the amplicon zoom, else null;
     ``threshold_label`` names the threshold line (empty on the cumulative
-    curve); ``note`` the cumulative curve's whole-genome share."""
+    curve); ``note`` the cumulative curve's whole-genome share;
+    ``below_label`` names the stretches in ``below`` (empty on the
+    cumulative curve)."""
     x: List[int]
     y: List[float]
     below: List[ValidationRangeView]
@@ -169,12 +171,14 @@ class ValidationCoverageSeriesView(BaseModel):
     y_label: str
     threshold_label: str
     note: Optional[str]
+    below_label: str
 
     @classmethod
     def from_view(cls, s: CoverageSeries) -> "ValidationCoverageSeriesView":
         return cls(x=list(s.x), y=list(s.y), below=[_range(r) for r in s.below],
                    x_range=_range(s.x_range), title=s.title, x_label=s.x_label,
-                   y_label=s.y_label, threshold_label=s.threshold_label, note=s.note)
+                   y_label=s.y_label, threshold_label=s.threshold_label, note=s.note,
+                   below_label=s.below_label)
 
 
 class ValidationCoverageStatView(BaseModel):
@@ -264,7 +268,9 @@ class ValidationConsensusRowView(BaseModel):
     """One consensus result of a (sample, taxid). ``label`` is the
     selector's entry; ``warning`` the sentence of a result without a
     consensus (then no badge and an empty caption); ``caution_text`` states
-    a badge's caution."""
+    a badge's caution; ``fasta_available`` says the FASTA is on disk (the
+    download is offered only then) and ``fasta_note`` is the sentence of a
+    sequence whose FASTA is not."""
     key: str
     sample_id: str
     taxid: int
@@ -275,6 +281,8 @@ class ValidationConsensusRowView(BaseModel):
     badges: List[ValidationConsensusBadgeView]
     caption: str
     caution_text: Optional[str]
+    fasta_available: bool
+    fasta_note: Optional[str]
 
     @classmethod
     def from_view(cls, r: ConsensusRow) -> "ValidationConsensusRowView":
@@ -283,7 +291,8 @@ class ValidationConsensusRowView(BaseModel):
             label=r.label, has_sequence=r.has_sequence, warning=r.warning,
             badges=[ValidationConsensusBadgeView(label=label, text=text, level=level)
                     for label, text, level in r.badges],
-            caption=r.caption, caution_text=r.caution_text)
+            caption=r.caption, caution_text=r.caution_text,
+            fasta_available=r.fasta_available, fasta_note=r.fasta_note)
 
 
 class ValidationConsensusViewModel(BaseModel):
@@ -292,7 +301,9 @@ class ValidationConsensusViewModel(BaseModel):
     says why there is no row (``consensus_title`` and
     ``consensus_message``, null with rows). ``groups`` are the selector's
     sample sections and ``default_key`` the row first selected (the first
-    with a sequence)."""
+    with a sequence). ``scope_text`` and ``criteria_text`` are the
+    Validation view's banner lines (empty in this view's error state), so
+    the page's banner needs no second request."""
     state: ValidationState
     message: str
     diagnosis: Optional[ValidationDiagnosisView]
@@ -303,6 +314,8 @@ class ValidationConsensusViewModel(BaseModel):
     rows: List[ValidationConsensusRowView]
     groups: List[ValidationReadGroupView]
     default_key: Optional[str]
+    scope_text: str
+    criteria_text: str
 
     @classmethod
     def from_view(cls, v: ConsensusView) -> "ValidationConsensusViewModel":
@@ -311,7 +324,8 @@ class ValidationConsensusViewModel(BaseModel):
             sample=v.sample, consensus_state=v.consensus_state,
             consensus_title=v.consensus_title, consensus_message=v.consensus_message,
             rows=[ValidationConsensusRowView.from_view(r) for r in v.rows],
-            groups=_groups(v.groups), default_key=v.default_key)
+            groups=_groups(v.groups), default_key=v.default_key,
+            scope_text=v.scope_text, criteria_text=v.criteria_text)
 
 
 class ValidationConsensusResponse(BaseModel):

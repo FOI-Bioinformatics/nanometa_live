@@ -2544,7 +2544,9 @@ export interface components {
          * @description One consensus result of a (sample, taxid). ``label`` is the
          *     selector's entry; ``warning`` the sentence of a result without a
          *     consensus (then no badge and an empty caption); ``caution_text`` states
-         *     a badge's caution.
+         *     a badge's caution; ``fasta_available`` says the FASTA is on disk (the
+         *     download is offered only then) and ``fasta_note`` is the sentence of a
+         *     sequence whose FASTA is not.
          */
         ValidationConsensusRowView: {
             /** Badges */
@@ -2553,6 +2555,10 @@ export interface components {
             caption: string;
             /** Caution Text */
             caution_text: string | null;
+            /** Fasta Available */
+            fasta_available: boolean;
+            /** Fasta Note */
+            fasta_note: string | null;
             /** Has Sequence */
             has_sequence: boolean;
             /** Key */
@@ -2575,7 +2581,9 @@ export interface components {
          *     says why there is no row (``consensus_title`` and
          *     ``consensus_message``, null with rows). ``groups`` are the selector's
          *     sample sections and ``default_key`` the row first selected (the first
-         *     with a sequence).
+         *     with a sequence). ``scope_text`` and ``criteria_text`` are the
+         *     Validation view's banner lines (empty in this view's error state), so
+         *     the page's banner needs no second request.
          */
         ValidationConsensusViewModel: {
             /** Consensus Message */
@@ -2587,6 +2595,8 @@ export interface components {
             consensus_state: "results" | "not_generated" | "sample_without_results" | "none";
             /** Consensus Title */
             consensus_title: string | null;
+            /** Criteria Text */
+            criteria_text: string;
             /** Default Key */
             default_key: string | null;
             diagnosis: components["schemas"]["ValidationDiagnosisView"] | null;
@@ -2598,6 +2608,8 @@ export interface components {
             rows: components["schemas"]["ValidationConsensusRowView"][];
             /** Sample */
             sample: string;
+            /** Scope Text */
+            scope_text: string;
             /**
              * State
              * @enum {string}
@@ -2798,11 +2810,15 @@ export interface components {
          *     x-ranges of the runs of points below the depth threshold (empty on the
          *     cumulative curve); ``x_range`` the amplicon zoom, else null;
          *     ``threshold_label`` names the threshold line (empty on the cumulative
-         *     curve); ``note`` the cumulative curve's whole-genome share.
+         *     curve); ``note`` the cumulative curve's whole-genome share;
+         *     ``below_label`` names the stretches in ``below`` (empty on the
+         *     cumulative curve).
          */
         ValidationCoverageSeriesView: {
             /** Below */
             below: components["schemas"]["ValidationRangeView"][];
+            /** Below Label */
+            below_label: string;
             /** Note */
             note: string | null;
             /** Threshold Label */

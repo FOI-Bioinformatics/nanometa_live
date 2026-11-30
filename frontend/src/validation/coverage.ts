@@ -11,10 +11,10 @@ type Section = ValidationCoverageResponse['section']
 type Entry = Section['entries'][number]
 
 /** The sub-tabs the URL parameter `tab` names; absent or unknown is Sequence Matching. */
-export type ValidationTab = 'blast' | 'coverage'
+export type ValidationTab = 'blast' | 'coverage' | 'consensus'
 
 export function chosenTab(text: string | undefined): ValidationTab {
-  return text === 'coverage' ? 'coverage' : 'blast'
+  return text === 'coverage' || text === 'consensus' ? text : 'blast'
 }
 
 /**

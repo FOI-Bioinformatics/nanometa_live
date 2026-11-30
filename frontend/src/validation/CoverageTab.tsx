@@ -2,14 +2,15 @@ import { VisuallyHidden } from '@mantine/core'
 import { IconChartLine } from '@tabler/icons-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 
-import type { ValidationCoverageResponse } from '../api/client'
+import { validationCoverageDetailQuery, type ValidationCoverageResponse } from '../api/client'
 import type { Stale } from '../components/StateFrame'
 import type { ValidationSearch } from '../router'
 import { validationCoverageStateStyle, validationStatusStyle } from '../theme/tone'
 import { Figure } from './BlastCards'
 import { DiagnosisNotice, ErrorNotice, SummaryCard } from './BlastSummary'
-import { CARD_CAP, coverageExportHref, type ExportHrefs } from './cards'
+import { appliedView, CARD_CAP, coverageExportHref, type ExportHrefs } from './cards'
 import { chosenCoverage, coverageSamples, DEPTH, MAPQ, startingNumber, wholeNumberIn } from './coverage'
+import { CoverageDetail } from './CoverageDetail'
 import { ExportLink } from './ExportLink'
 import { OWN_WORDS, WORDS } from './words'
 
@@ -300,6 +301,7 @@ export function CoverageTab({
   const section = data.section
   const results = section.state === 'ok' && section.coverage_state === 'results'
   const { entry, gone } = chosenCoverage(section, search.coverage)
+  const card = entry === null ? undefined : section.cards.find((c) => c.key === entry.key)
   const detailRef = useRef<HTMLDivElement>(null)
   // The result View Coverage asked for: the scroll waits until the URL names
   // it (the navigation is asynchronous); `requests` re-runs the effect when
@@ -332,18 +334,15 @@ export function CoverageTab({
             </div>
             {gone ? <p className="nm-val-muted" role="status" data-coverage-gone="">{OWN_WORDS.resultGone}</p> : null}
           </div>
-          {entry === null ? null : (
-            // The chosen result's plots and statistics are drawn here (plan
-            // 3f Task 7), from entry.key, the URL's min_mapq and depth, and
-            // the view and batch the server applied (data.batch).
-            <div
-              ref={detailRef}
-              data-val-part="coverage-detail"
-              data-coverage-key={entry.key}
-              className="nm-val-cov-detail"
-              role="region"
-              aria-label={entry.label}
-              tabIndex={-1}
+          {entry === null || card === undefined ? null : (
+            <CoverageDetail
+              key={entry.key}
+              resultKey={entry.key}
+              sample={card.sample_id}
+              taxid={card.taxid}
+              label={entry.label}
+              query={validationCoverageDetailQuery(appliedView(data.batch), { min_mapq: search.min_mapq, depth: search.depth })}
+              regionRef={detailRef}
             />
           )}
           <hr className="nm-val-rule" />

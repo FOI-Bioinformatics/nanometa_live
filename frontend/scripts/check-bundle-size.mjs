@@ -36,6 +36,9 @@
 //     13.3 kB on 2026-11-30, 2.3 kB more than the 11.0 kB before it; within
 //     20, so the budget is kept (the rule allows growth plus 5 kB, rounded up
 //     to the next 5 kB).
+//     Plan 3f Task 7 (the coverage plots and statistics, and the Consensus
+//     sub-tab): 15.7 kB on 2026-11-30, 2.4 kB more than the 13.3 kB before
+//     it; within 20, so the budget is kept.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'

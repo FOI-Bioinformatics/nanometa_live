@@ -578,3 +578,14 @@ def test_a_number_is_accepted_before_apply_only_within_its_range(name, text, acc
     six ASCII whitespace characters around it) within the parameter's range;
     whatever it refuses, the server would clamp or default instead."""
     assert vcd.coverage_number_accepted(name, text) is accepted
+
+
+def test_the_below_stretches_carry_their_label(tree):
+    """The meaning of the marked stretches is Dash's legend name of them,
+    "Below {N}x" (dash: app/components/coverage_plots.py, the below-threshold
+    trace), decided in Python with the threshold applied, so the browser
+    composes no words about the data (plan 3f Task 7)."""
+    for depth in (3, 10, 50):
+        view = _detail(tree, "barcode04", 562, depth=depth)
+        assert view.depth.below_label == f"Below {depth}x"
+        assert view.cumulative.below_label == ""

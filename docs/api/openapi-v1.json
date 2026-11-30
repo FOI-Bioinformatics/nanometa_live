@@ -4212,7 +4212,7 @@
         "type": "object"
       },
       "ValidationConsensusRowView": {
-        "description": "One consensus result of a (sample, taxid). ``label`` is the\nselector's entry; ``warning`` the sentence of a result without a\nconsensus (then no badge and an empty caption); ``caution_text`` states\na badge's caution.",
+        "description": "One consensus result of a (sample, taxid). ``label`` is the\nselector's entry; ``warning`` the sentence of a result without a\nconsensus (then no badge and an empty caption); ``caution_text`` states\na badge's caution; ``fasta_available`` says the FASTA is on disk (the\ndownload is offered only then) and ``fasta_note`` is the sentence of a\nsequence whose FASTA is not.",
         "properties": {
           "badges": {
             "items": {
@@ -4235,6 +4235,21 @@
               }
             ],
             "title": "Caution Text"
+          },
+          "fasta_available": {
+            "title": "Fasta Available",
+            "type": "boolean"
+          },
+          "fasta_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fasta Note"
           },
           "has_sequence": {
             "title": "Has Sequence",
@@ -4282,13 +4297,15 @@
           "warning",
           "badges",
           "caption",
-          "caution_text"
+          "caution_text",
+          "fasta_available",
+          "fasta_note"
         ],
         "title": "ValidationConsensusRowView",
         "type": "object"
       },
       "ValidationConsensusViewModel": {
-        "description": "The Consensus section of one selection. ``state`` is the Validation\nview's (ok, diagnostic with ``diagnosis``) or error; ``consensus_state``\nsays why there is no row (``consensus_title`` and\n``consensus_message``, null with rows). ``groups`` are the selector's\nsample sections and ``default_key`` the row first selected (the first\nwith a sequence).",
+        "description": "The Consensus section of one selection. ``state`` is the Validation\nview's (ok, diagnostic with ``diagnosis``) or error; ``consensus_state``\nsays why there is no row (``consensus_title`` and\n``consensus_message``, null with rows). ``groups`` are the selector's\nsample sections and ``default_key`` the row first selected (the first\nwith a sequence). ``scope_text`` and ``criteria_text`` are the\nValidation view's banner lines (empty in this view's error state), so\nthe page's banner needs no second request.",
         "properties": {
           "consensus_message": {
             "anyOf": [
@@ -4321,6 +4338,10 @@
               }
             ],
             "title": "Consensus Title"
+          },
+          "criteria_text": {
+            "title": "Criteria Text",
+            "type": "string"
           },
           "default_key": {
             "anyOf": [
@@ -4365,6 +4386,10 @@
             "title": "Sample",
             "type": "string"
           },
+          "scope_text": {
+            "title": "Scope Text",
+            "type": "string"
+          },
           "state": {
             "enum": [
               "ok",
@@ -4385,7 +4410,9 @@
           "consensus_message",
           "rows",
           "groups",
-          "default_key"
+          "default_key",
+          "scope_text",
+          "criteria_text"
         ],
         "title": "ValidationConsensusViewModel",
         "type": "object"
@@ -4881,7 +4908,7 @@
         "type": "object"
       },
       "ValidationCoverageSeriesView": {
-        "description": "One line plot: ``x`` positions (depth plot, at most about 5,000) or\ndepths (cumulative curve), ``y`` the values drawn. ``below`` are the\nx-ranges of the runs of points below the depth threshold (empty on the\ncumulative curve); ``x_range`` the amplicon zoom, else null;\n``threshold_label`` names the threshold line (empty on the cumulative\ncurve); ``note`` the cumulative curve's whole-genome share.",
+        "description": "One line plot: ``x`` positions (depth plot, at most about 5,000) or\ndepths (cumulative curve), ``y`` the values drawn. ``below`` are the\nx-ranges of the runs of points below the depth threshold (empty on the\ncumulative curve); ``x_range`` the amplicon zoom, else null;\n``threshold_label`` names the threshold line (empty on the cumulative\ncurve); ``note`` the cumulative curve's whole-genome share;\n``below_label`` names the stretches in ``below`` (empty on the\ncumulative curve).",
         "properties": {
           "below": {
             "items": {
@@ -4889,6 +4916,10 @@
             },
             "title": "Below",
             "type": "array"
+          },
+          "below_label": {
+            "title": "Below Label",
+            "type": "string"
           },
           "note": {
             "anyOf": [
@@ -4951,7 +4982,8 @@
           "x_label",
           "y_label",
           "threshold_label",
-          "note"
+          "note",
+          "below_label"
         ],
         "title": "ValidationCoverageSeriesView",
         "type": "object"

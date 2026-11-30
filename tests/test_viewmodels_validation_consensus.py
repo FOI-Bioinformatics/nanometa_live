@@ -433,3 +433,55 @@ def test_the_view_module_imports_no_web_framework():
 
 def test_a_view_is_plain_data(trees):
     json.dumps(asdict(_consensus(trees["consensus_cases"])), default=dict)
+
+
+def test_the_download_is_offered_only_for_a_fasta_on_disk(trees):
+    """A result is offered for download only when its FASTA is on disk (Dash
+    offered every result and answered "No Consensus" with Dash's sentence
+    after the click). A result with a sequence whose FASTA is missing states
+    Dash's sentence; a result without a consensus has its warning and no
+    note. Agrees with the oracle's download outcomes."""
+    view = _consensus(trees["consensus_cases"])
+    recorded = ORACLE["consensus_cases|All Samples"]["entries"]
+    for row in view.rows:
+        download = recorded[_dash_key(row)]["download"]
+        assert row.fasta_available == ("filename" in download), row.key
+        if row.fasta_available:
+            assert row.fasta_note is None, row.key
+        elif row.has_sequence:
+            assert row.fasta_note == download["toast"]["message"], row.key
+        else:
+            assert row.fasta_note is None and row.warning, row.key
+    missing = next(r for r in view.rows if r.key == "barcode02|263")
+    assert missing.fasta_note == "This organism has no consensus sequence on disk."
+
+
+def test_the_view_carries_the_banner_lines_of_its_validation_view(trees):
+    """The Consensus response carries the Validation view's scope and
+    criteria lines, as the Genome Coverage response does, so the page's
+    banner needs no second request; an error view has none."""
+    results = trees["consensus_cases"]
+    for sample in (ALL, "barcode02", "barcode99"):
+        view = _consensus(results, sample)
+        validation = vv.gather_validation(
+            config=config_for(results), backend_status={"running": False}, sample=sample,
+            main_dir=str(results), profile=NCBI)
+        assert (view.scope_text, view.criteria_text) == (
+            validation.scope_text, validation.criteria_text), sample
+        assert view.scope_text and view.criteria_text
+    disabled = _consensus(results, blast_validation=False)
+    assert disabled.state == "diagnostic" and disabled.scope_text
+    error = vcons.error_consensus(None, "x")
+    assert (error.scope_text, error.criteria_text) == ("", "")
+
+
+def test_a_criteria_change_reaches_a_memoised_view(trees, epoch):
+    """The banner lines follow the configuration, which the memo key does
+    not otherwise hold: a changed MAPQ floor in one epoch gives the new
+    criteria line."""
+    results = trees["consensus_cases"]
+    first = _consensus(results)
+    again = _consensus(results, minimap2_min_mapq=25)
+    assert "MAPQ >= 10" in first.criteria_text
+    assert "MAPQ >= 25" in again.criteria_text
+    assert _consensus(results) is first

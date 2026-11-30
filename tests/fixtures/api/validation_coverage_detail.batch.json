@@ -5,6 +5,7 @@
     "caveat": null,
     "cumulative": {
       "below": [],
+      "below_label": "",
       "note": null,
       "threshold_label": "",
       "title": "How much of the genome is covered at each depth",
@@ -29,6 +30,7 @@
           "start": 0
         }
       ],
+      "below_label": "Below 10x",
       "note": null,
       "threshold_label": "10x threshold",
       "title": "How deeply each part of the genome is covered - ref_contig",

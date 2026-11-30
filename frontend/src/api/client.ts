@@ -23,6 +23,8 @@ export type TaxonomyResponse = Schemas['TaxonomyResponse']
 export type ValidationResponse = Schemas['ValidationResponse']
 export type ValidationReadsResponse = Schemas['ValidationReadsResponse']
 export type ValidationCoverageResponse = Schemas['ValidationCoverageResponse']
+export type ValidationCoverageDetailResponse = Schemas['ValidationCoverageDetailResponse']
+export type ValidationConsensusResponse = Schemas['ValidationConsensusResponse']
 export type Health = Schemas['Health']
 
 /**
@@ -159,6 +161,32 @@ export const api = {
   /** The Genome Coverage section of one sample (undefined: All Samples) with the query of its view settings (validationQuery). */
   validationCoverage: (sample: string | undefined, query: string) =>
     get<ValidationCoverageResponse>(`${validationCoveragePath(sample)}${query}`),
+  /** One coverage result's plots and statistics (its sample and taxid) with the query of validationCoverageDetailQuery. */
+  validationCoverageDetail: (sample: string, taxid: number, query: string) =>
+    get<ValidationCoverageDetailResponse>(`${validationResultPath(sample, taxid)}/coverage${query}`),
+  /** The Consensus section of one sample (undefined: All Samples). */
+  validationConsensus: (sample: string | undefined) =>
+    get<ValidationConsensusResponse>(`${validationPath(sample)}/consensus`),
+}
+
+/** The route of one validation result: its sample and the pipeline's taxid. */
+export function validationResultPath(sample: string, taxid: number): string {
+  return `/samples/${encodeURIComponent(sample)}/validation/${encodeURIComponent(taxid)}`
+}
+
+/**
+ * The coverage detail's query string: the view settings (validationQuery)
+ * and the confidence filter and depth threshold as the URL holds them (the
+ * server normalises and states what it applied); each left out when absent.
+ */
+export function validationCoverageDetailQuery(
+  settings: ValidationSettingsText, numbers: { min_mapq?: string; depth?: string },
+): string {
+  const params = new URLSearchParams(validationQuery(settings))
+  if (numbers.min_mapq !== undefined) params.append('min_mapq', numbers.min_mapq)
+  if (numbers.depth !== undefined) params.append('depth', numbers.depth)
+  const text = params.toString()
+  return text ? `?${text}` : ''
 }
 
 /** The Genome Coverage section's route of one sample, or of All Samples (undefined). */
@@ -168,7 +196,7 @@ export function validationCoveragePath(sample: string | undefined): string {
 
 /** The per-read route of one BLAST result: its sample and the pipeline's taxid. */
 export function validationReadsPath(sample: string, taxid: number): string {
-  return `/samples/${encodeURIComponent(sample)}/validation/${encodeURIComponent(taxid)}/reads`
+  return `${validationResultPath(sample, taxid)}/reads`
 }
 
 /**
