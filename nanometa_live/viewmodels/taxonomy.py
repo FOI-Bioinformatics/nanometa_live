@@ -110,13 +110,13 @@ def min_reads_default(config: Optional[Mapping[str, Any]], n_samples: int,
     """Return (value, hint) for the minimum-reads control.
 
     The value is the configured ``default_reads_per_level`` (at least 1; 10
-    when unset or unreadable). For an aggregate view of 12 or more samples it
+    when unset or unreadable, an infinite or NaN value included). For an aggregate view of 12 or more samples it
     is raised to ``max(configured, 5 * n)``. The hint is independent of the
     view and states the floor recommended for the sample count.
     """
     try:
         configured = int((config or {}).get("default_reads_per_level") or DEFAULT_MIN_READS)
-    except (TypeError, ValueError, AttributeError):
+    except (TypeError, ValueError, AttributeError, OverflowError):
         configured = DEFAULT_MIN_READS
     configured = max(1, configured)
     n = max(0, int(n_samples or 0))

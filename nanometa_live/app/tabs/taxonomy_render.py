@@ -5,11 +5,19 @@ legend annotation, and the Sankey's labels without a colour of their own,
 because the caption and legend are data and the light-theme colours are
 unreadable on React's dark theme. Dash draws them back into the figure here,
 exactly as the builders did before (``decorate_figure``), and draws the
-placeholders when there is nothing to chart.
+placeholders when there is nothing to chart. ``render_taxonomy`` gives the
+three outputs of the tab's plot callback from a view: the figure, the
+message beside it and the graph's style. Each state that draws no chart
+says why in the view's own words (C1, C3), and the view's notes (C2, C4)
+are a caution line beside a drawn chart.
 """
 from typing import Any, Sequence
 
+import dash_bootstrap_components as dbc
 import plotly.graph_objects as go
+from dash import html
+
+from nanometa_live.app.components.modern_components import EmptyStateMessage
 
 from nanometa_live.app.tabs.classification_helpers import (
     CHART_TITLE,
@@ -85,3 +93,55 @@ def decorate_figure(build_or_view) -> go.Figure:
     if sankey:
         fig.update_traces(textfont_color=SANKEY_LABEL_COLOR, selector=dict(type="sankey"))
     return fig
+
+
+GRAPH_VISIBLE = {"width": "100%"}
+GRAPH_HIDDEN = {"width": "100%", "display": "none"}
+
+#: The heading of each state that draws no chart; the view's message is the text.
+STATE_TITLES = {
+    "no_results": "No Classification Data Yet",
+    "not_measured": "No Classification Data Yet",
+    "no_output": "No Classification Data",
+}
+STATE_ICONS = {"no_results": "bi-diagram-3", "not_measured": "bi-hourglass",
+               "no_output": "bi-inbox"}
+
+
+def _hidden_figure() -> go.Figure:
+    """A minimal figure while the graph is hidden."""
+    fig = go.Figure()
+    fig.update_layout(height=50, margin=dict(l=0, r=0, t=0, b=0),
+                      xaxis=dict(visible=False), yaxis=dict(visible=False))
+    return fig
+
+
+def notes_caution(notes: Sequence[str]):
+    """The view's notes as one caution line each, or None without notes."""
+    if not notes:
+        return None
+    return dbc.Alert(
+        [html.Div([html.I(className="bi bi-exclamation-triangle-fill me-2"), note],
+                  className="taxonomy-note") for note in notes],
+        color="warning", className="py-2 small mb-0")
+
+
+def render_taxonomy(view):
+    """(figure, info message, graph style) of the Dash Taxonomy tab for ``view``.
+
+    ``ok``: the decorated figure, or the placeholder saying why nothing is
+    drawn, with the notes beside it. ``error``: the view's message as an
+    error, the graph hidden; the exception is never a label on a chart.
+    Any other state: the empty-state component with the view's message.
+    """
+    notes = notes_caution(view.notes)
+    if view.state == "ok":
+        return decorate_figure(view), notes, GRAPH_VISIBLE
+    if view.state == "error":
+        alert = dbc.Alert([html.I(className="bi bi-exclamation-octagon-fill me-2"),
+                           view.message], color="danger", className="mb-2")
+        return _hidden_figure(), html.Div([alert, notes] if notes else [alert]), GRAPH_HIDDEN
+    empty = EmptyStateMessage(title=STATE_TITLES.get(view.state, "No Classification Data"),
+                              message=view.message,
+                              icon=STATE_ICONS.get(view.state, "bi-diagram-3"))
+    return _hidden_figure(), html.Div([empty, notes] if notes else [empty]), GRAPH_HIDDEN

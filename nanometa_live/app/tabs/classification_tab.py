@@ -11,31 +11,49 @@ import logging
 from dash import Dash, Input, Output, State, no_update, html, ctx
 from dash.exceptions import PreventUpdate
 import dash_bootstrap_components as dbc
-import plotly.graph_objects as go
 
-from nanometa_live.core.utils.classification_loaders import load_kraken_data
 from nanometa_live.app.utils.callback_helpers import (
     validate_config_and_get_main_dir,
 )
-from nanometa_live.app.components.modern_components import EmptyStateMessage
 from nanometa_live.app.utils.debounce import (
     interval_tick_is_redundant,
     mark_rendered,
 )
-from nanometa_live.app.tabs.kraken2_helpers import (
-    COLORS_TABLEAU,
-    COLOR_SCHEMES,
-    load_kraken2_taxonomy,
-    apply_authoritative_taxonomy,
-)
-from nanometa_live.app.tabs.classification_helpers import (
-    create_placeholder_sankey,
-    create_sankey_data,
-    create_empty_sunburst,
-    create_sunburst_data,
-)
+from nanometa_live.app.tabs.main_tab import _has_output
+from nanometa_live.app.tabs.taxonomy_render import render_taxonomy
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.viewmodels import taxonomy as taxonomy_vm
+from nanometa_live.viewmodels.taxonomy import gather_taxonomy
+
+
+def _text(value):
+    """A control value as the text the settings normaliser reads; None stays None."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value)
+
+
+def _raw_settings(view_type, preset, levels, domains, min_reads, max_taxa,
+                  color, height):
+    """The controls' values as the settings' raw text.
+
+    Dash draws what its Individual Levels box shows: the preset is passed
+    as chosen only while the box holds exactly its levels; otherwise (a
+    level removed or added under a preset, or an empty box) the box's
+    levels are passed under ``custom``, which an empty box turns into the
+    configured default hierarchy, as before.
+    """
+    presets = taxonomy_vm.TAXONOMY_PRESETS
+    chosen = [lvl for lvl in (levels or []) if isinstance(lvl, str)]
+    ordered = tuple(lvl for lvl in taxonomy_vm.CHART_LEVEL_ORDER if lvl in chosen)
+    if preset not in presets or ordered != presets[preset]:
+        preset = "custom"
+    return {"view": view_type, "preset": preset, "levels": chosen,
+            "domains": [d for d in (domains or []) if isinstance(d, str)],
+            "min_reads": _text(min_reads), "max_taxa": _text(max_taxa),
+            "color": color, "height": _text(height)}
 
 
 def register_classification_callbacks(app: Dash):
@@ -155,6 +173,10 @@ def register_classification_callbacks(app: Dash):
             State("classification-filter-input", "value"),
             State("app-config", "data"),
             State("backend-status", "data"),
+            # Whether the selected sample produced output, judged as the
+            # Organisms tab judges it (main_tab._has_output).
+            State("available-samples", "data"),
+            State("sample-file-mapping", "data"),
         ],
     )
     def update_classification_plot(
@@ -174,12 +196,14 @@ def register_classification_callbacks(app: Dash):
         filter_value,     # State
         config,
         status,
+        available_samples=None,
+        file_mapping=None,
     ):
-        """
-        Update classification visualization based on view type and filters.
+        """Draw the Taxonomy view of the selected sample with the controls' settings.
 
-        Switches between Sankey and Sunburst based on view_type selection.
-        Supports per-sample and aggregated data views.
+        The settings are applied by ``normalise_taxonomy_settings`` and the
+        view is built by ``gather_taxonomy`` (which the HTTP API serves);
+        ``render_taxonomy`` draws it. No loader is called here.
 
         Returns:
             Tuple of (figure, info_message_children, graph_style)
@@ -193,107 +217,22 @@ def register_classification_callbacks(app: Dash):
             raise PreventUpdate
         mark_rendered("classification_plot", _fingerprint)
 
-        graph_visible = {"width": "100%"}
-        graph_hidden = {"width": "100%", "display": "none"}
-
-        # Empty state for when no data is available
-        empty_state = EmptyStateMessage(
-            title="No Classification Data Yet",
-            message="This view will show how detected organisms are grouped and "
-                    "related once analysis results are available. "
-                    "Check that a sample is selected and the pipeline is running.",
-            icon="bi-diagram-3"
-        )
-
-        def _empty_figure():  # a minimal figure while the graph is hidden
-            fig = go.Figure()
-            fig.update_layout(
-                height=50,
-                margin=dict(l=0, r=0, t=0, b=0),
-                xaxis=dict(visible=False),
-                yaxis=dict(visible=False),
-            )
-            return fig
-
-        # Validate config and get output directory using centralized helper
-        main_dir = validate_config_and_get_main_dir(config)
-        if not main_dir or not os.path.isdir(main_dir):
-            return _empty_figure(), empty_state, graph_hidden
-
         # A list or None is not a sample name: read All Samples.
         if isinstance(selected_sample, list) or selected_sample is None:
-            logging.warning(f"selected_sample has wrong type: {type(selected_sample)} = {selected_sample}")
-            logging.debug(f"  filter_value={filter_value}, domains={domains}, tax_levels={tax_levels}")
-            selected_sample = "All Samples"  # Use safe default
-
-        filter_value = filter_value or 10
-        domains = domains or ["Bacteria", "Archaea", "Eukaryota", "Viruses"]
-
-        # Process max_taxa parameter
-        max_taxa = int(max_taxa_value) if max_taxa_value else 10
-        if max_taxa == 0:
-            max_taxa = 9999  # Effectively no limit
-
-        if not tax_levels:
-            tax_levels = config.get("default_hierarchy_letters", ["D", "C", "G", "S"])
-
-        # Keep only valid taxonomy levels, broadest first
-        tax_levels = [level for level in taxonomy_vm.CHART_LEVEL_ORDER if level in tax_levels]
-
-        try:
-            # Load Kraken2 data (per-sample or aggregated)
-            logging.debug(f"Loading Kraken data for sample='{selected_sample}' (type={type(selected_sample)})")
-            kraken_df = load_kraken_data(main_dir, selected_sample)
-
-            if kraken_df.empty:
-                return _empty_figure(), empty_state, graph_hidden
-
-            # Replace indentation-derived parent_taxid with authoritative values
-            # from the Kraken2 database's inspect.txt. Per-sample reports from
-            # PlusPFP can have out-of-order nodes that break the indentation
-            # parser; inspect.txt is always in correct DFS order.
-            kraken_db_path = config.get("kraken_db", "") if config else ""
-            if kraken_db_path:
-                taxonomy = load_kraken2_taxonomy(kraken_db_path)
-                if taxonomy:
-                    kraken_df = apply_authoritative_taxonomy(kraken_df, taxonomy)
-
-            # Colour: "lineage" (default) colours by branch; the named
-            # palettes colour by rank, as before.
-            color_mode = "lineage" if (color_scheme or "lineage") == "lineage" else "rank"
-            color_palette = COLOR_SCHEMES.get(color_scheme or "tableau", COLORS_TABLEAU)
-            # Watched organisms stay on the chart whatever the filters and are
-            # outlined (a select agent at 100 reads vanished under the floor of
-            # 120). Until Task 7 a failed lookup draws without them, unstated.
-            try:
-                protected = taxonomy_vm.watched_taxa(kraken_df)
-            except Exception as e:  # noqa: BLE001 - the view states it (C4)
-                logging.debug("watched-taxa lookup failed: %s", e)
-                protected = {}
-
-            # Generate visualization based on type
-            if view_type == "sunburst":
-                figure = create_sunburst_data(
-                    kraken_df, domains, tax_levels, filter_value, config, color_palette,
-                    max_taxa_per_level=max_taxa, chart_height=chart_height,
-                    color_mode=color_mode, protected_taxa=protected)
-                if figure is None:
-                    return create_empty_sunburst("No data matches the selected filters"), None, graph_visible
-                return figure, None, graph_visible
-            else:  # sankey
-                figure = create_sankey_data(
-                    kraken_df, domains, tax_levels, filter_value, max_taxa, chart_height,
-                    color_palette, color_mode=color_mode, protected_taxa=protected)
-                if figure is None:
-                    return create_placeholder_sankey("No data matches the selected filters"), None, graph_visible
-                return figure, None, graph_visible
-
-        except Exception as e:
-            logging.error(f"Error updating classification plot: {e}")
-            if view_type == "sunburst":
-                return create_empty_sunburst(f"Error: {str(e)}"), None, graph_visible
-            else:
-                return create_placeholder_sankey(f"Error: {str(e)}"), None, graph_visible
+            selected_sample = "All Samples"
+        samples = [s for s in (available_samples or []) if s != "All Samples"]
+        aggregate = selected_sample == "All Samples"
+        settings = taxonomy_vm.normalise_taxonomy_settings(
+            _raw_settings(view_type, preset, tax_levels, domains, filter_value,
+                          max_taxa_value, color_scheme, chart_height),
+            config=config, n_samples=len(samples), aggregate=aggregate)
+        view = gather_taxonomy(
+            config=config, sample=selected_sample,
+            main_dir=validate_config_and_get_main_dir(config) or "",
+            settings=settings, n_samples=len(samples),
+            has_output=_has_output(selected_sample, available_samples,
+                                   file_mapping, config))
+        return render_taxonomy(view)
 
     # NOTE: toggle_levels_visibility callback removed (Dash 4 cleanup).
     # It always returned {"display": "block"} regardless of input.

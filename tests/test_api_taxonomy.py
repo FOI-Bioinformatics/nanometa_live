@@ -640,3 +640,59 @@ def test_the_taxonomy_fixtures_hold_what_the_brief_names():
     assert (nothing["state"], nothing["figure"]) == ("ok", None)
     assert nothing["empty_text"]
     assert tax["unreadable_report"]["view"]["notes"]
+
+
+@pytest.mark.parametrize("configured", [float("inf"), 1e308])
+def test_an_unrepresentable_configured_floor_is_never_a_500(_isolated, tmp_path,
+                                                           configured):
+    """``default_reads_per_level: .inf`` raised OverflowError in the
+    minimum-reads default, before the route's try (Task 5 review)."""
+    results, _entries = _small(tmp_path)
+    client, _hub = _build(results, default_reads_per_level=configured)
+    for path in ("/taxonomy", "/samples/barcode01/taxonomy"):
+        r = client.get(f"/api/v1{path}")
+        assert r.status_code == 200, (path, r.text)
+        assert r.json()["view"]["state"] == "ok"
+
+
+def test_a_configuration_failure_is_the_error_state(_isolated, tmp_path):
+    """A failure to read the session's configuration, or to apply the
+    settings with it, is the view's error state with the default settings,
+    as on the QC routes; it used to be a 500."""
+    from nanometa_live.api import taxonomy as route
+    from nanometa_live.viewmodels import taxonomy as tx
+    results, _entries = _small(tmp_path)
+    real_normalise, real_default = (route.normalise_taxonomy_settings,
+                                    route.min_reads_default)
+
+    def normalise(raw, **kw):
+        if raw:  # the request's settings; the defaults are read without them
+            raise RuntimeError("normaliser broke")
+        return real_normalise(raw, **kw)
+
+    def default(config, *args):
+        if config is not None:
+            raise OverflowError("too large")
+        return real_default(config, *args)
+
+    failures = (
+        # The hub reads the configuration too, so the sample route would be
+        # a 404 here; the aggregate route has no sample to look up.
+        ("/taxonomy", "All Samples", "config gone", "sankey",
+         lambda c: patch.object(c.app.state.session, "effective_config",
+                                side_effect=RuntimeError("config gone"))),
+        ("/samples/barcode01/taxonomy", "barcode01", "normaliser broke", "sankey",
+         lambda c: patch.object(route, "normalise_taxonomy_settings", normalise)),
+        # The settings were applied before the hint failed; they stand.
+        ("/taxonomy", "All Samples", "too large", "sunburst",
+         lambda c: patch.object(route, "min_reads_default", default)),
+    )
+    for path, sample, message, drawn, failure in failures:
+        client, _hub = _build(results)
+        with failure(client):
+            r = client.get(f"/api/v1{path}", params={"view": "sunburst"})
+        assert r.status_code == 200, (path, r.text)
+        v = r.json()["view"]
+        assert (v["state"], v["message"], v["sample"]) == (
+            tx.STATE_ERROR, tx.ERROR_PREFIX + message, sample), path
+        assert v["settings"]["view"] == drawn, path

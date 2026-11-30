@@ -90,14 +90,18 @@ def _respond(snap, session: ActiveSession, request: Request,
              sample: Optional[str], has_output: bool) -> TaxonomyResponse:
     """The response for ``sample`` (None: all samples) on the snapshot's
     folder with the request's settings applied."""
-    config = session.effective_config(snap.status)
     n_samples = len(snap.samples)
     aggregate = sample is None
+    # The defaults, for a failure before the request's settings are applied.
     settings = normalise_taxonomy_settings(
-        raw_settings(request), config=config, n_samples=n_samples,
-        aggregate=aggregate)
-    hint = min_reads_default(config, n_samples, aggregate)[1]
+        {}, config=None, n_samples=n_samples, aggregate=aggregate)
+    hint = min_reads_default(None, n_samples, aggregate)[1]
     try:
+        config = session.effective_config(snap.status)
+        settings = normalise_taxonomy_settings(
+            raw_settings(request), config=config, n_samples=n_samples,
+            aggregate=aggregate)
+        hint = min_reads_default(config, n_samples, aggregate)[1]
         view = gather_taxonomy(
             config=config, sample=sample, main_dir=snap.results_dir,
             settings=settings, has_output=has_output, n_samples=n_samples)

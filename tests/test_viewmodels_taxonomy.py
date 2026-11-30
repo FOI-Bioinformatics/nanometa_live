@@ -145,3 +145,17 @@ def test_an_over_long_number_is_malformed_not_an_error():
     assert norm({"max_taxa": "9" * 5000}) == default
     assert norm({"min_reads": "9" * 10}) == default
     assert norm({"min_reads": "999999999"}).min_reads == 999999999
+
+
+@pytest.mark.parametrize("configured", [float("inf"), float("-inf"), 1e308,
+                                        float("nan")])
+def test_min_reads_default_survives_an_unrepresentable_configured_floor(configured):
+    """A configuration of ``default_reads_per_level: .inf`` made ``int()``
+    raise OverflowError, which the normaliser passed on: both Taxonomy routes
+    answered 500 and the Dash callbacks raised (Task 5 review)."""
+    cfg = {"default_reads_per_level": configured}
+    value, hint = tx.min_reads_default(cfg, 14, True)
+    assert isinstance(value, int) and value >= 1 and hint
+    settings = tx.normalise_taxonomy_settings({}, config=cfg, n_samples=14,
+                                              aggregate=True)
+    assert settings.min_reads == value
