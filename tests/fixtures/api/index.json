@@ -150,6 +150,28 @@
     "unreadable_report",
     "watched"
   ],
+  "validation": [
+    "batch",
+    "blast_not_run",
+    "disabled",
+    "error",
+    "failed",
+    "missing_databases",
+    "no_folder",
+    "no_species",
+    "one_sample",
+    "populated",
+    "running_realtime",
+    "sample_without_results",
+    "waiting"
+  ],
+  "validation_reads": [
+    "borrowed_coverage",
+    "error",
+    "no_reads",
+    "ok",
+    "sampled"
+  ],
   "verdict": [
     "action_required",
     "action_required_ambiguous",

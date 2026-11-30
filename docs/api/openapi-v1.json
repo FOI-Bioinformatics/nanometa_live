@@ -4087,6 +4087,130 @@
         "title": "ValidationBadgeView",
         "type": "object"
       },
+      "ValidationBatchView": {
+        "description": "The cumulative or single-batch choice. ``available`` is false\nwithout per-batch files; ``mode`` and ``batch`` are what was applied;\n``options`` are the newest batches first, at most 100, and\n``overflow_text`` states how many more exist.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch"
+          },
+          "mode": {
+            "enum": [
+              "cumulative",
+              "batch"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationChoiceView"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "overflow_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overflow Text"
+          }
+        },
+        "required": [
+          "available",
+          "mode",
+          "batch",
+          "options",
+          "overflow_text"
+        ],
+        "title": "ValidationBatchView",
+        "type": "object"
+      },
+      "ValidationChoiceView": {
+        "description": "One choice of a selector: the text shown and the value applied.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "ValidationChoiceView",
+        "type": "object"
+      },
+      "ValidationDiagnosisView": {
+        "description": "Why there are no results, in Dash's words.",
+        "properties": {
+          "code": {
+            "enum": [
+              "no_config",
+              "disabled",
+              "no_results_viz",
+              "no_results_dir",
+              "no_species",
+              "missing_dbs",
+              "running_realtime",
+              "running_batch",
+              "waiting"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "secondary",
+              "info",
+              "warning"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "title",
+          "headline",
+          "detail"
+        ],
+        "title": "ValidationDiagnosisView",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -4125,6 +4249,801 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "ValidationHistogramView": {
+        "description": "Reads per bin over every read: ``edges`` has one more value than\n``counts``; both are empty without reads.",
+        "properties": {
+          "counts": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "edges": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "x_label": {
+            "title": "X Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "x_label",
+          "edges",
+          "counts"
+        ],
+        "title": "ValidationHistogramView",
+        "type": "object"
+      },
+      "ValidationReadRowView": {
+        "description": "One read's best hit; a value that could not be read is null.",
+        "properties": {
+          "bitscore": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bitscore"
+          },
+          "evalue": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evalue"
+          },
+          "length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length"
+          },
+          "pident": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pident"
+          },
+          "qcovs": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qcovs"
+          },
+          "qseqid": {
+            "title": "Qseqid",
+            "type": "string"
+          },
+          "sseqid": {
+            "title": "Sseqid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "qseqid",
+          "sseqid",
+          "pident",
+          "length",
+          "bitscore",
+          "evalue",
+          "qcovs"
+        ],
+        "title": "ValidationReadRowView",
+        "type": "object"
+      },
+      "ValidationReadsPageView": {
+        "description": "``rows`` from ``offset``, at most ``limit``; ``total`` is the number\nof rows available for paging (at most 5,000).",
+        "properties": {
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationReadRowView"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "offset",
+          "limit",
+          "total",
+          "rows"
+        ],
+        "title": "ValidationReadsPageView",
+        "type": "object"
+      },
+      "ValidationReadsResponse": {
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "reads": {
+            "$ref": "#/components/schemas/ValidationReadsViewModel"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "reads"
+        ],
+        "title": "ValidationReadsResponse",
+        "type": "object"
+      },
+      "ValidationReadsViewModel": {
+        "description": "The per-read detail of one BLAST result. ``state`` is ok, no_reads\nor error (``message`` says why). ``total_reads`` counts the reads (best\nhit per read) that the histograms and the confidence call cover; the\nconfidence fields are empty unless ok. ``top_subjects`` holds the first\n20 subjects by reads, ``subjects_total`` counts them all and\n``subjects_remainder`` states the rest; ``sampled_note`` says when the\ntable holds only the top reads.",
+        "properties": {
+          "confidence_level": {
+            "enum": [
+              "high",
+              "moderate",
+              "low",
+              ""
+            ],
+            "title": "Confidence Level",
+            "type": "string"
+          },
+          "confidence_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Confidence Reasons",
+            "type": "array"
+          },
+          "confidence_score": {
+            "title": "Confidence Score",
+            "type": "number"
+          },
+          "histograms": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationHistogramView"
+            },
+            "title": "Histograms",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "page": {
+            "$ref": "#/components/schemas/ValidationReadsPageView"
+          },
+          "sampled_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sampled Note"
+          },
+          "species": {
+            "title": "Species",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "no_reads",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "subjects_remainder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subjects Remainder"
+          },
+          "subjects_total": {
+            "title": "Subjects Total",
+            "type": "integer"
+          },
+          "top_subjects": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationSubjectView"
+            },
+            "title": "Top Subjects",
+            "type": "array"
+          },
+          "total_reads": {
+            "title": "Total Reads",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "message",
+          "key",
+          "species",
+          "total_reads",
+          "confidence_level",
+          "confidence_score",
+          "confidence_reasons",
+          "histograms",
+          "top_subjects",
+          "subjects_total",
+          "subjects_remainder",
+          "page",
+          "sampled_note"
+        ],
+        "title": "ValidationReadsViewModel",
+        "type": "object"
+      },
+      "ValidationResponse": {
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          },
+          "view": {
+            "$ref": "#/components/schemas/ValidationViewModel"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "view"
+        ],
+        "title": "ValidationResponse",
+        "type": "object"
+      },
+      "ValidationRowView": {
+        "description": "One result. ``key`` is unique in the view; ``taxid`` is the\npipeline's (the database taxid on a flextaxd/GTDB build); ``method`` is\nthe method the result names (blast, minimap2 or both) and\n``method_class`` the sub-tab it belongs to. ``status_rank`` orders\nConfirmed first and Failed last.",
+        "properties": {
+          "alignment_length_mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alignment Length Mean"
+          },
+          "avg_mapq": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Mapq"
+          },
+          "badge": {
+            "title": "Badge",
+            "type": "string"
+          },
+          "coverage_concentrated": {
+            "title": "Coverage Concentrated",
+            "type": "boolean"
+          },
+          "detail_text": {
+            "title": "Detail Text",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "genome_breadth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Genome Breadth"
+          },
+          "identity_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity Max"
+          },
+          "identity_mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity Mean"
+          },
+          "identity_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity Min"
+          },
+          "identity_range_text": {
+            "title": "Identity Range Text",
+            "type": "string"
+          },
+          "identity_text": {
+            "title": "Identity Text",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "method_class": {
+            "enum": [
+              "blast",
+              "minimap2"
+            ],
+            "title": "Method Class",
+            "type": "string"
+          },
+          "percent_validated": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent Validated"
+          },
+          "percent_validated_text": {
+            "title": "Percent Validated Text",
+            "type": "string"
+          },
+          "read_alignment": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Alignment"
+          },
+          "read_alignment_text": {
+            "title": "Read Alignment Text",
+            "type": "string"
+          },
+          "reads_text": {
+            "title": "Reads Text",
+            "type": "string"
+          },
+          "reference_accession": {
+            "title": "Reference Accession",
+            "type": "string"
+          },
+          "reference_length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Length"
+          },
+          "sample_id": {
+            "title": "Sample Id",
+            "type": "string"
+          },
+          "species": {
+            "title": "Species",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "confirmed",
+              "partial",
+              "low",
+              "no_data",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_rank": {
+            "title": "Status Rank",
+            "type": "integer"
+          },
+          "taxid": {
+            "title": "Taxid",
+            "type": "integer"
+          },
+          "total_reads": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Reads"
+          },
+          "validated_reads": {
+            "title": "Validated Reads",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "sample_id",
+          "taxid",
+          "species",
+          "method",
+          "method_class",
+          "status",
+          "status_rank",
+          "badge",
+          "explanation",
+          "total_reads",
+          "validated_reads",
+          "reads_text",
+          "percent_validated",
+          "percent_validated_text",
+          "identity_mean",
+          "identity_min",
+          "identity_max",
+          "identity_text",
+          "identity_range_text",
+          "alignment_length_mean",
+          "read_alignment",
+          "read_alignment_text",
+          "avg_mapq",
+          "reference_accession",
+          "reference_length",
+          "genome_breadth",
+          "coverage_concentrated",
+          "detail_text",
+          "errors"
+        ],
+        "title": "ValidationRowView",
+        "type": "object"
+      },
+      "ValidationSubjectView": {
+        "description": "A reference subject and the reads whose best hit it is.",
+        "properties": {
+          "mean_pident": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Pident"
+          },
+          "reads": {
+            "title": "Reads",
+            "type": "integer"
+          },
+          "sseqid": {
+            "title": "Sseqid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sseqid",
+          "reads",
+          "mean_pident"
+        ],
+        "title": "ValidationSubjectView",
+        "type": "object"
+      },
+      "ValidationSummaryView": {
+        "description": "The summary of one method class. ``checks`` counts (sample,\norganism) pairs and ``species`` the organisms among them; the status\ncounts are per result. ``reads_total`` sums the totals that were\nrecorded; ``checks_without_total`` counts the checks without one.",
+        "properties": {
+          "checks": {
+            "title": "Checks",
+            "type": "integer"
+          },
+          "checks_text": {
+            "title": "Checks Text",
+            "type": "string"
+          },
+          "checks_without_total": {
+            "title": "Checks Without Total",
+            "type": "integer"
+          },
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "failed_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Text"
+          },
+          "low": {
+            "title": "Low",
+            "type": "integer"
+          },
+          "no_data": {
+            "title": "No Data",
+            "type": "integer"
+          },
+          "partial": {
+            "title": "Partial",
+            "type": "integer"
+          },
+          "reads_text": {
+            "title": "Reads Text",
+            "type": "string"
+          },
+          "reads_total": {
+            "title": "Reads Total",
+            "type": "integer"
+          },
+          "reads_validated": {
+            "title": "Reads Validated",
+            "type": "integer"
+          },
+          "species": {
+            "title": "Species",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirmed",
+          "partial",
+          "low",
+          "no_data",
+          "failed",
+          "checks",
+          "species",
+          "reads_validated",
+          "reads_total",
+          "checks_without_total",
+          "reads_text",
+          "failed_text",
+          "checks_text"
+        ],
+        "title": "ValidationSummaryView",
+        "type": "object"
+      },
+      "ValidationViewModel": {
+        "description": "The Validation page of one sample or of all samples together.\n\n``state`` is ok, diagnostic (``diagnosis`` says why there are no\nresults) or error (``message`` says why). ``blast_state`` is results,\nnot_run, none or sample_without_results, with ``blast_title`` and\n``blast_message`` when there is no BLAST result to show. ``rows`` are\nin the parser's order, both method classes; ``blast`` and ``minimap2``\nsummarise them. ``identity_chart_empty_text`` says why the\nmatch-quality chart has no bar, null when it has one;\n``reference_identity`` is the identity floor of the Confirmed status.",
+        "properties": {
+          "batch": {
+            "$ref": "#/components/schemas/ValidationBatchView"
+          },
+          "blast": {
+            "$ref": "#/components/schemas/ValidationSummaryView"
+          },
+          "blast_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blast Message"
+          },
+          "blast_state": {
+            "enum": [
+              "results",
+              "not_run",
+              "none",
+              "sample_without_results"
+            ],
+            "title": "Blast State",
+            "type": "string"
+          },
+          "blast_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blast Title"
+          },
+          "criteria_text": {
+            "title": "Criteria Text",
+            "type": "string"
+          },
+          "diagnosis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValidationDiagnosisView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "identity_chart_empty_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity Chart Empty Text"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "minimap2": {
+            "$ref": "#/components/schemas/ValidationSummaryView"
+          },
+          "reference_identity": {
+            "title": "Reference Identity",
+            "type": "number"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationRowView"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          },
+          "scope_text": {
+            "title": "Scope Text",
+            "type": "string"
+          },
+          "sort_options": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationChoiceView"
+            },
+            "title": "Sort Options",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "diagnostic",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status_filters": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationChoiceView"
+            },
+            "title": "Status Filters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "message",
+          "sample",
+          "scope_text",
+          "criteria_text",
+          "batch",
+          "diagnosis",
+          "blast_state",
+          "blast_message",
+          "blast_title",
+          "rows",
+          "blast",
+          "minimap2",
+          "status_filters",
+          "sort_options",
+          "reference_identity",
+          "identity_chart_empty_text"
+        ],
+        "title": "ValidationViewModel",
         "type": "object"
       },
       "VerdictResponse": {
@@ -5508,6 +6427,282 @@
         "summary": "Sample Taxonomy"
       }
     },
+    "/api/v1/samples/{sample}/validation": {
+      "get": {
+        "description": "The Validation page for one sample of the current results, with\nthe query of ``GET /validation``.",
+        "operationId": "sample_validation_api_v1_samples__sample__validation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          },
+          {
+            "description": "cumulative or batch; anything else is cumulative",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "cumulative or batch; anything else is cumulative",
+              "title": "View"
+            }
+          },
+          {
+            "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+            "in": "query",
+            "name": "batch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+              "title": "Batch"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such sample in the current results"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sample Validation"
+      }
+    },
+    "/api/v1/samples/{sample}/validation/export": {
+      "get": {
+        "description": "The BLAST results of ``GET /samples/{sample}/validation`` as\nCSV.",
+        "operationId": "sample_validation_export_api_v1_samples__sample__validation_export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          },
+          {
+            "description": "cumulative or batch; anything else is cumulative",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "cumulative or batch; anything else is cumulative",
+              "title": "View"
+            }
+          },
+          {
+            "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+            "in": "query",
+            "name": "batch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+              "title": "Batch"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "The BLAST results as CSV"
+          },
+          "404": {
+            "description": "No such sample in the current results"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sample Validation Export"
+      }
+    },
+    "/api/v1/samples/{sample}/validation/{taxid}/reads": {
+      "get": {
+        "description": "The per-read detail of one BLAST result of the cumulative view:\nthe histograms, the confidence call, the reference subjects and the\npage of 50 reads from ``offset``. A taxid that is not among the\nsample's BLAST results, or is not a number, is 404.",
+        "operationId": "validation_reads_api_v1_samples__sample__validation__taxid__reads_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The pipeline's taxid of the result (the database taxid on a flextaxd/GTDB build)",
+            "in": "path",
+            "name": "taxid",
+            "required": true,
+            "schema": {
+              "description": "The pipeline's taxid of the result (the database taxid on a flextaxd/GTDB build)",
+              "title": "Taxid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The first row of the page of 50; a negative or non-numeric value is 0",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The first row of the page of 50; a negative or non-numeric value is 0",
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationReadsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such sample in the current results, or no BLAST result of that taxid in it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validation Reads"
+      }
+    },
+    "/api/v1/samples/{sample}/validation/{taxid}/reads/export": {
+      "get": {
+        "description": "Every read's best hit of one BLAST result as TSV, not only the\nrows of the table.",
+        "operationId": "validation_reads_export_api_v1_samples__sample__validation__taxid__reads_export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The pipeline's taxid of the result (the database taxid on a flextaxd/GTDB build)",
+            "in": "path",
+            "name": "taxid",
+            "required": true,
+            "schema": {
+              "description": "The pipeline's taxid of the result (the database taxid on a flextaxd/GTDB build)",
+              "title": "Taxid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/tab-separated-values": {}
+            },
+            "description": "Every read's best hit as TSV"
+          },
+          "404": {
+            "description": "No such sample in the current results, or no BLAST result of that taxid in it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validation Reads Export"
+      }
+    },
     "/api/v1/taxonomy": {
       "get": {
         "description": "The Taxonomy page for all samples together.\n\nThe settings are applied as ``normalise_taxonomy_settings`` reads\nthem: an unknown, malformed or repeated value takes its default,\nand ``view.settings`` states what was applied. A missing results\nfolder, a sample without output and a failed load are states of\n``view``, not HTTP errors.",
@@ -5681,6 +6876,136 @@
           }
         },
         "summary": "Taxonomy"
+      }
+    },
+    "/api/v1/validation": {
+      "get": {
+        "description": "The Validation page for all samples together.\n\n``view`` and ``batch`` are applied as ``gather_validation`` reads\nthem, and ``view.batch`` states what was applied. A diagnosis (no\nresults yet, validation disabled, a missing results folder) and a\nfailed read are states of ``view``, not HTTP errors.",
+        "operationId": "validation_api_v1_validation_get",
+        "parameters": [
+          {
+            "description": "cumulative or batch; anything else is cumulative",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "cumulative or batch; anything else is cumulative",
+              "title": "View"
+            }
+          },
+          {
+            "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+            "in": "query",
+            "name": "batch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+              "title": "Batch"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validation"
+      }
+    },
+    "/api/v1/validation/export": {
+      "get": {
+        "description": "The BLAST results of ``GET /validation`` as CSV; a view without\nBLAST results states its state and message.",
+        "operationId": "validation_export_api_v1_validation_export_get",
+        "parameters": [
+          {
+            "description": "cumulative or batch; anything else is cumulative",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "cumulative or batch; anything else is cumulative",
+              "title": "View"
+            }
+          },
+          {
+            "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+            "in": "query",
+            "name": "batch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+              "title": "Batch"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "The BLAST results as CSV"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validation Export"
       }
     },
     "/api/v1/verdict": {

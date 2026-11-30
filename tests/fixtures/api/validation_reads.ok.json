@@ -1,0 +1,636 @@
+{
+  "epoch": 7,
+  "reads": {
+    "confidence_level": "high",
+    "confidence_reasons": [
+      "High sequence identity (97.5%).",
+      "Reads agree on a single reference subject.",
+      "Partial reference coverage (26%)."
+    ],
+    "confidence_score": 0.867,
+    "histograms": [
+      {
+        "counts": [
+          1,
+          1,
+          0,
+          0,
+          1,
+          1,
+          4,
+          6,
+          9,
+          18,
+          22,
+          35,
+          38,
+          66,
+          78,
+          119,
+          136,
+          170,
+          241,
+          247,
+          245,
+          223,
+          235,
+          239,
+          235,
+          215,
+          157,
+          127,
+          104,
+          227
+        ],
+        "edges": [
+          90.95,
+          91.25166666666667,
+          91.55333333333334,
+          91.855,
+          92.15666666666667,
+          92.45833333333334,
+          92.76,
+          93.06166666666667,
+          93.36333333333333,
+          93.665,
+          93.96666666666667,
+          94.26833333333333,
+          94.57000000000001,
+          94.87166666666667,
+          95.17333333333333,
+          95.475,
+          95.77666666666667,
+          96.07833333333333,
+          96.38,
+          96.68166666666667,
+          96.98333333333333,
+          97.285,
+          97.58666666666667,
+          97.88833333333334,
+          98.19,
+          98.49166666666667,
+          98.79333333333334,
+          99.095,
+          99.39666666666666,
+          99.69833333333334,
+          100.0
+        ],
+        "title": "Per-read identity",
+        "x_label": "Identity (%)"
+      },
+      {
+        "counts": [
+          113,
+          127,
+          106,
+          90,
+          82,
+          119,
+          102,
+          117,
+          123,
+          111,
+          108,
+          124,
+          101,
+          113,
+          113,
+          95,
+          118,
+          100,
+          110,
+          100,
+          97,
+          114,
+          83,
+          112,
+          103,
+          98,
+          127,
+          101,
+          96,
+          97
+        ],
+        "edges": [
+          400.0,
+          520.0,
+          640.0,
+          760.0,
+          880.0,
+          1000.0,
+          1120.0,
+          1240.0,
+          1360.0,
+          1480.0,
+          1600.0,
+          1720.0,
+          1840.0,
+          1960.0,
+          2080.0,
+          2200.0,
+          2320.0,
+          2440.0,
+          2560.0,
+          2680.0,
+          2800.0,
+          2920.0,
+          3040.0,
+          3160.0,
+          3280.0,
+          3400.0,
+          3520.0,
+          3640.0,
+          3760.0,
+          3880.0,
+          4000.0
+        ],
+        "title": "Per-read alignment length",
+        "x_label": "Alignment length (bp)"
+      },
+      {
+        "counts": [
+          3200
+        ],
+        "edges": [
+          499.5,
+          500.5
+        ],
+        "title": "Per-read bitscore",
+        "x_label": "Bitscore"
+      }
+    ],
+    "key": "barcode01|1773|blast",
+    "message": "",
+    "page": {
+      "limit": 50,
+      "offset": 0,
+      "rows": [
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 601,
+          "pident": 97.6,
+          "qcovs": 75.0,
+          "qseqid": "read_0",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 508,
+          "pident": 97.9,
+          "qcovs": 77.0,
+          "qseqid": "read_2207",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 2243,
+          "pident": 97.2,
+          "qcovs": 97.0,
+          "qseqid": "read_2136",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 632,
+          "pident": 96.3,
+          "qcovs": 95.0,
+          "qseqid": "read_2137",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 2803,
+          "pident": 100.0,
+          "qcovs": 97.0,
+          "qseqid": "read_2138",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1746,
+          "pident": 96.5,
+          "qcovs": 90.0,
+          "qseqid": "read_2139",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 794,
+          "pident": 96.4,
+          "qcovs": 81.0,
+          "qseqid": "read_2140",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 518,
+          "pident": 98.4,
+          "qcovs": 76.0,
+          "qseqid": "read_2141",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 989,
+          "pident": 99.1,
+          "qcovs": 83.0,
+          "qseqid": "read_2142",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 572,
+          "pident": 97.8,
+          "qcovs": 80.0,
+          "qseqid": "read_2143",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1245,
+          "pident": 98.5,
+          "qcovs": 90.0,
+          "qseqid": "read_2144",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 3931,
+          "pident": 96.1,
+          "qcovs": 97.0,
+          "qseqid": "read_2145",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 2599,
+          "pident": 96.4,
+          "qcovs": 93.0,
+          "qseqid": "read_2146",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1309,
+          "pident": 99.4,
+          "qcovs": 88.0,
+          "qseqid": "read_2147",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1796,
+          "pident": 100.0,
+          "qcovs": 99.0,
+          "qseqid": "read_2148",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1163,
+          "pident": 95.4,
+          "qcovs": 98.0,
+          "qseqid": "read_2149",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1936,
+          "pident": 99.0,
+          "qcovs": 96.0,
+          "qseqid": "read_2150",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1623,
+          "pident": 99.8,
+          "qcovs": 90.0,
+          "qseqid": "read_2151",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 948,
+          "pident": 94.2,
+          "qcovs": 98.0,
+          "qseqid": "read_2152",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 3686,
+          "pident": 99.0,
+          "qcovs": 97.0,
+          "qseqid": "read_2153",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1191,
+          "pident": 100.0,
+          "qcovs": 94.0,
+          "qseqid": "read_2154",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 999,
+          "pident": 96.4,
+          "qcovs": 88.0,
+          "qseqid": "read_2155",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1307,
+          "pident": 97.6,
+          "qcovs": 89.0,
+          "qseqid": "read_2156",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1163,
+          "pident": 98.5,
+          "qcovs": 97.0,
+          "qseqid": "read_2157",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 3931,
+          "pident": 99.4,
+          "qcovs": 99.0,
+          "qseqid": "read_2158",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 3300,
+          "pident": 96.9,
+          "qcovs": 94.0,
+          "qseqid": "read_2135",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 2476,
+          "pident": 97.7,
+          "qcovs": 95.0,
+          "qseqid": "read_2134",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 2738,
+          "pident": 94.1,
+          "qcovs": 94.0,
+          "qseqid": "read_2133",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 2714,
+          "pident": 96.0,
+          "qcovs": 95.0,
+          "qseqid": "read_2120",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1816,
+          "pident": 100.0,
+          "qcovs": 93.0,
+          "qseqid": "read_2110",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1063,
+          "pident": 95.7,
+          "qcovs": 97.0,
+          "qseqid": "read_2111",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 502,
+          "pident": 96.8,
+          "qcovs": 92.0,
+          "qseqid": "read_2112",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 499,
+          "pident": 98.1,
+          "qcovs": 76.0,
+          "qseqid": "read_2113",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 3656,
+          "pident": 97.5,
+          "qcovs": 95.0,
+          "qseqid": "read_2114",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 2170,
+          "pident": 96.4,
+          "qcovs": 92.0,
+          "qseqid": "read_2115",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 3217,
+          "pident": 97.4,
+          "qcovs": 98.0,
+          "qseqid": "read_2116",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1099,
+          "pident": 99.2,
+          "qcovs": 93.0,
+          "qseqid": "read_2117",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1102,
+          "pident": 98.8,
+          "qcovs": 93.0,
+          "qseqid": "read_2118",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1466,
+          "pident": 98.6,
+          "qcovs": 91.0,
+          "qseqid": "read_2119",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 2180,
+          "pident": 98.3,
+          "qcovs": 94.0,
+          "qseqid": "read_2121",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 887,
+          "pident": 99.0,
+          "qcovs": 97.0,
+          "qseqid": "read_2132",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 3651,
+          "pident": 97.5,
+          "qcovs": 94.0,
+          "qseqid": "read_2122",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 3561,
+          "pident": 98.0,
+          "qcovs": 96.0,
+          "qseqid": "read_2123",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 2145,
+          "pident": 96.1,
+          "qcovs": 95.0,
+          "qseqid": "read_2124",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 402,
+          "pident": 98.1,
+          "qcovs": 87.0,
+          "qseqid": "read_2125",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 3437,
+          "pident": 98.2,
+          "qcovs": 97.0,
+          "qseqid": "read_2126",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 1659,
+          "pident": 96.1,
+          "qcovs": 93.0,
+          "qseqid": "read_2127",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 3553,
+          "pident": 100.0,
+          "qcovs": 98.0,
+          "qseqid": "read_2128",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 3322,
+          "pident": 100.0,
+          "qcovs": 99.0,
+          "qseqid": "read_2129",
+          "sseqid": "ref_contig"
+        },
+        {
+          "bitscore": 500.0,
+          "evalue": 9.999999999999999e-51,
+          "length": 904,
+          "pident": 98.1,
+          "qcovs": 87.0,
+          "qseqid": "read_2130",
+          "sseqid": "ref_contig"
+        }
+      ],
+      "total": 3200
+    },
+    "sampled_note": null,
+    "species": "Mycobacterium tuberculosis",
+    "state": "ok",
+    "subjects_remainder": null,
+    "subjects_total": 1,
+    "top_subjects": [
+      {
+        "mean_pident": 97.5,
+        "reads": 3200,
+        "sseqid": "ref_contig"
+      }
+    ],
+    "total_reads": 3200
+  },
+  "results_dir": "/results/demo"
+}

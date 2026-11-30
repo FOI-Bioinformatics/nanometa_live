@@ -1,0 +1,44 @@
+{
+  "epoch": 7,
+  "reads": {
+    "confidence_level": "",
+    "confidence_reasons": [],
+    "confidence_score": 0.0,
+    "histograms": [
+      {
+        "counts": [],
+        "edges": [],
+        "title": "Per-read identity",
+        "x_label": "Identity (%)"
+      },
+      {
+        "counts": [],
+        "edges": [],
+        "title": "Per-read alignment length",
+        "x_label": "Alignment length (bp)"
+      },
+      {
+        "counts": [],
+        "edges": [],
+        "title": "Per-read bitscore",
+        "x_label": "Bitscore"
+      }
+    ],
+    "key": "barcode01|562|blast",
+    "message": "The per-read BLAST file could not be read: it could not be parsed as a BLAST table.",
+    "page": {
+      "limit": 50,
+      "offset": 0,
+      "rows": [],
+      "total": 0
+    },
+    "sampled_note": null,
+    "species": "Escherichia coli",
+    "state": "error",
+    "subjects_remainder": null,
+    "subjects_total": 0,
+    "top_subjects": [],
+    "total_reads": 0
+  },
+  "results_dir": "/results/demo"
+}

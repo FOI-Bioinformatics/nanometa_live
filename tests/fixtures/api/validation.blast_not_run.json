@@ -1,0 +1,164 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "view": {
+    "batch": {
+      "available": false,
+      "batch": null,
+      "mode": "cumulative",
+      "options": [],
+      "overflow_text": null
+    },
+    "blast": {
+      "checks": 0,
+      "checks_text": "Checks: 0 (sample and organism pairs); species: 0",
+      "checks_without_total": 0,
+      "confirmed": 0,
+      "failed": 0,
+      "failed_text": null,
+      "low": 0,
+      "no_data": 0,
+      "partial": 0,
+      "reads_text": "Reads validated: -- (no validation data)",
+      "reads_total": 0,
+      "reads_validated": 0,
+      "species": 0
+    },
+    "blast_message": "BLAST validation was not run for this analysis \u2014 the validation method is set to 'minimap2'. The Genome Coverage tab shows the minimap2 results. To add BLAST read-level confirmation, set the validation method to 'both' (or 'blast') in the Configuration tab and re-run.",
+    "blast_state": "not_run",
+    "blast_title": "BLAST Not Run",
+    "criteria_text": "Confirmed: hit rate >= 80% of classified reads, mean identity >= 90% and at least 10 validated reads; coverage results must also cover at least 5% of the reference genome (focused, amplicon-like coverage excepted). Partial: hit rate >= 50%. Low Confidence: below that. Minimap2 alignments with MAPQ >= 10 are counted (pipeline setting minimap2_min_mapq).",
+    "diagnosis": null,
+    "identity_chart_empty_text": "No identity data available",
+    "message": "",
+    "minimap2": {
+      "checks": 2,
+      "checks_text": "Checks: 2 (sample and organism pairs); species: 2",
+      "checks_without_total": 0,
+      "confirmed": 2,
+      "failed": 0,
+      "failed_text": null,
+      "low": 0,
+      "no_data": 0,
+      "partial": 0,
+      "reads_text": "7,650 of 8,000 reads validated (95.6%)",
+      "reads_total": 8000,
+      "reads_validated": 7650,
+      "species": 2
+    },
+    "reference_identity": 90.0,
+    "rows": [
+      {
+        "alignment_length_mean": null,
+        "avg_mapq": 56.0,
+        "badge": "Confirmed",
+        "coverage_concentrated": false,
+        "detail_text": "Ref: ref_contig",
+        "errors": [],
+        "explanation": "Strong match to reference genome",
+        "genome_breadth": null,
+        "identity_max": null,
+        "identity_mean": 97.8,
+        "identity_min": null,
+        "identity_range_text": "",
+        "identity_text": "97.8%",
+        "key": "barcode02|263|minimap2",
+        "method": "minimap2",
+        "method_class": "minimap2",
+        "percent_validated": 96.05,
+        "percent_validated_text": "96.0%",
+        "read_alignment": 0.94,
+        "read_alignment_text": "94.0%",
+        "reads_text": "3,650 of 3,800",
+        "reference_accession": "ref_contig",
+        "reference_length": null,
+        "sample_id": "barcode02",
+        "species": "Francisella tularensis",
+        "status": "confirmed",
+        "status_rank": 0,
+        "taxid": 263,
+        "total_reads": 3800,
+        "validated_reads": 3650
+      },
+      {
+        "alignment_length_mean": null,
+        "avg_mapq": 58.0,
+        "badge": "Confirmed",
+        "coverage_concentrated": false,
+        "detail_text": "Ref: ref_contig",
+        "errors": [],
+        "explanation": "Strong match to reference genome",
+        "genome_breadth": null,
+        "identity_max": null,
+        "identity_mean": 96.0,
+        "identity_min": null,
+        "identity_range_text": "",
+        "identity_text": "96.0%",
+        "key": "barcode01|1639|minimap2",
+        "method": "minimap2",
+        "method_class": "minimap2",
+        "percent_validated": 95.24000000000001,
+        "percent_validated_text": "95.2%",
+        "read_alignment": 0.88,
+        "read_alignment_text": "88.0%",
+        "reads_text": "4,000 of 4,200",
+        "reference_accession": "ref_contig",
+        "reference_length": null,
+        "sample_id": "barcode01",
+        "species": "Listeria monocytogenes",
+        "status": "confirmed",
+        "status_rank": 0,
+        "taxid": 1639,
+        "total_reads": 4200,
+        "validated_reads": 4000
+      }
+    ],
+    "sample": "All Samples",
+    "scope_text": "Currently showing: all samples (use the sample selector at the top of the dashboard to narrow to one).",
+    "sort_options": [
+      {
+        "label": "Validation %",
+        "value": "percent_validated"
+      },
+      {
+        "label": "Read Count",
+        "value": "validated_reads"
+      },
+      {
+        "label": "Identity %",
+        "value": "percent_identity_mean"
+      },
+      {
+        "label": "Species Name",
+        "value": "species"
+      }
+    ],
+    "state": "ok",
+    "status_filters": [
+      {
+        "label": "All",
+        "value": "all"
+      },
+      {
+        "label": "Confirmed",
+        "value": "confirmed"
+      },
+      {
+        "label": "Partial",
+        "value": "partial"
+      },
+      {
+        "label": "Low Confidence",
+        "value": "low"
+      },
+      {
+        "label": "No Data",
+        "value": "no_data"
+      },
+      {
+        "label": "Failed",
+        "value": "failed"
+      }
+    ]
+  }
+}

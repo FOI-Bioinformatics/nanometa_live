@@ -172,6 +172,50 @@ TREES = {
 }
 
 
+#: The validation tree of plan 3e's working budgets (ruling P3): 129 watched
+#: organisms by 24 samples, every pair with a BLAST and a minimap2 result
+#: and two batches, built by ``scripts/perf/fixtures.py``.
+SCALE_SAMPLES = 24
+SCALE_ORGANISMS = 129
+#: Reads in the BLAST file of barcode01's first organism in the scale tree.
+SCALE_READS = 50_000
+
+
+def scale_spec():
+    from scripts.perf.fixtures import FixtureSpec
+    return FixtureSpec(n_samples=SCALE_SAMPLES,
+                       validation_pairs=SCALE_ORGANISMS * SCALE_SAMPLES,
+                       validation_batches=2)
+
+
+def scale_entries() -> list:
+    """The 129 watched organisms, named by the tree's database taxids."""
+    from scripts.perf.fixtures import _TAXID_VALIDATION_BASE
+    return [{"name": f"Organism {i:03d}", "taxid": 9_000_000 + i,
+             "db_taxid": _TAXID_VALIDATION_BASE + i, "threat_level": "high",
+             "enabled": True} for i in range(SCALE_ORGANISMS)]
+
+
+def scale_reads_taxid() -> int:
+    """The taxid of barcode01's result whose BLAST file holds
+    ``SCALE_READS`` reads."""
+    from scripts.perf.fixtures import _TAXID_VALIDATION_BASE
+    return _TAXID_VALIDATION_BASE
+
+
+def scale_tree(base) -> str:
+    """The scale tree under ``base``; barcode01's first organism's BLAST
+    file is replaced by one of ``SCALE_READS`` reads. Returns the folder."""
+    from scripts.perf.fixtures import build_fixture
+    root = build_fixture(scale_spec(), Path(base))
+    tsv = (root / "validation" / "blast"
+           / f"barcode01_taxid{scale_reads_taxid()}.blast.tsv")
+    lines = _blast_tsv_lines(SCALE_READS, 98.0, seed=7)
+    tsv.write_text("\n".join(lines) + "\n")
+    _backdate(root)
+    return str(root)
+
+
 def config_for(results, method: str = "both", **extra) -> dict:
     """The configuration the oracle and the view tests use for ``results``."""
     config = {"blast_validation": True, "results_output_directory": str(results),

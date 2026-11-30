@@ -1,0 +1,44 @@
+{
+  "epoch": 7,
+  "reads": {
+    "confidence_level": "",
+    "confidence_reasons": [],
+    "confidence_score": 0.0,
+    "histograms": [
+      {
+        "counts": [],
+        "edges": [],
+        "title": "Per-read identity",
+        "x_label": "Identity (%)"
+      },
+      {
+        "counts": [],
+        "edges": [],
+        "title": "Per-read alignment length",
+        "x_label": "Alignment length (bp)"
+      },
+      {
+        "counts": [],
+        "edges": [],
+        "title": "Per-read bitscore",
+        "x_label": "Bitscore"
+      }
+    ],
+    "key": "barcode03|562|blast",
+    "message": "No per-read BLAST data on disk for this organism.",
+    "page": {
+      "limit": 50,
+      "offset": 0,
+      "rows": [],
+      "total": 0
+    },
+    "sampled_note": null,
+    "species": "Escherichia coli",
+    "state": "no_reads",
+    "subjects_remainder": null,
+    "subjects_total": 0,
+    "top_subjects": [],
+    "total_reads": 0
+  },
+  "results_dir": "/results/demo"
+}

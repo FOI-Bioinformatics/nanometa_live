@@ -21,6 +21,7 @@ from nanometa_live.api.organisms import add_export_routes, add_organism_routes
 from nanometa_live.api.qc import add_qc_routes
 from nanometa_live.api.reports import add_reports_routes
 from nanometa_live.api.taxonomy import add_taxonomy_routes
+from nanometa_live.api.validation import add_validation_routes
 from nanometa_live.api.models import (
     AlertPanelView,
     AlertSamplesResponse,
@@ -279,13 +280,11 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
 
     _add_snapshot_routes(router, hub)
     _add_alert_routes(router, hub)
-    add_organism_routes(router, hub, session)
-    add_export_routes(router, hub, session)
-    add_dashboard_routes(router, hub, session)
-    add_report_routes(router, hub, session)
-    add_reports_routes(router, hub, session)
-    add_qc_routes(router, hub, session)
-    add_taxonomy_routes(router, hub, session)
+    for add_page_routes in (
+            add_organism_routes, add_export_routes, add_dashboard_routes,
+            add_report_routes, add_reports_routes, add_qc_routes,
+            add_taxonomy_routes, add_validation_routes):
+        add_page_routes(router, hub, session)
 
     @router.get("/events", response_class=EventSourceResponse)
     async def events(request: Request):

@@ -51,7 +51,7 @@ SAMPLES_SERVER_TIME = 1790000000.0
 GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "organisms", "dashboard", "dashboard_samples", "notices",
           "pathogen_report", "reports", "qc", "qc_samples", "qc_charts",
-          "taxonomy", "rules")
+          "taxonomy", "validation", "validation_reads", "rules")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -1971,6 +1971,184 @@ def taxonomy_fixtures(root: Path) -> Dict[str, dict]:
             for name, view in views.items()}
 
 
+# The Validation page ----------------------------------------------------------
+
+#: One watched organism, so that a diagnosis without results is not "nothing
+#: to validate".
+_VALIDATION_ENTRIES = [{"name": "Staphylococcus aureus", "taxid": 1280,
+                        "threat_level": "medium", "enabled": True}]
+
+
+def validation_body(view) -> Dict[str, Any]:
+    from nanometa_live.api.models import ValidationResponse
+    return ValidationResponse.from_view(EPOCH, RESULTS_DIR, view).model_dump(
+        mode="json")
+
+
+def validation_reads_body(view) -> Dict[str, Any]:
+    from nanometa_live.api.models import ValidationReadsResponse
+    return ValidationReadsResponse.from_view(
+        EPOCH, RESULTS_DIR, view).model_dump(mode="json")
+
+
+class _ReferenceDatabases:
+    """The genome manager's answer about reference databases, without a
+    genome cache: ``missing`` taxids have a genome but no BLAST database."""
+
+    def __init__(self, missing: Tuple[int, ...] = ()):
+        self.missing = missing
+
+    def blast_db_status(self, taxids):
+        return {"present": [t for t in taxids if t not in self.missing],
+                "missing": [t for t in taxids if t in self.missing],
+                "no_genome": []}
+
+
+@contextlib.contextmanager
+def _validation_context(entries, databases=None) -> Iterator[None]:
+    """``entries`` watched, no taxid mappings, the view modules' warnings
+    silenced; with ``databases``, the watched taxids and the genome
+    manager's database answer of a diagnosis."""
+    from nanometa_live.core.watchlist import watchlist_manager as wm
+    from nanometa_live.viewmodels import validation as vv
+    from nanometa_live.viewmodels import validation_reads as vr
+    from tests.organism_trees import build_watchlist_manager
+    _clear_loader_state()
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(patch.object(vv.logger, "disabled", True))
+        stack.enter_context(patch.object(vr.logger, "disabled", True))
+        for name in ("blast_validation_parser", "blast_stats"):
+            stack.enter_context(patch.object(logging.getLogger(
+                f"nanometa_live.core.parsers.{name}"), "disabled", True))
+        stack.enter_context(patch.object(
+            wm, "_watchlist_manager", build_watchlist_manager(entries)))
+        stack.enter_context(patch(
+            "nanometa_live.core.taxonomy.taxid_mapping."
+            "get_mapping_collection", lambda: None))
+        if databases is not None:
+            stack.enter_context(patch(
+                "nanometa_live.core.config.parameter_mapping."
+                "get_validation_species",
+                lambda config: ([str(e["taxid"]) for e in entries], [])))
+            stack.enter_context(patch(
+                "nanometa_live.core.utils.genome_manager.get_genome_manager",
+                lambda **kwargs: databases))
+        yield
+
+
+def _validation_view(main_dir: str, sample: Optional[str], *, entries=(),
+                     databases=None, running: bool = False,
+                     view_mode: str = "cumulative", batch=None, **config: Any):
+    """``gather_validation`` on the tree (``main_dir`` "" for none)."""
+    from nanometa_live.viewmodels import validation as vv
+    from tests.validation_trees import config_for
+    with _validation_context(list(entries), databases):
+        return vv.gather_validation(
+            config=config_for(main_dir or "/nonexistent", **config),
+            backend_status={"running": running}, sample=sample,
+            main_dir=main_dir, view_mode=view_mode, batch=batch,
+            profile=_NCBI_FLAGS)
+
+
+def _validation_reads(main_dir: str, sample: str, taxid: int):
+    """``gather_reads`` of the BLAST result of (``sample``, ``taxid``) in
+    the cumulative view, as the per-read route builds it."""
+    from nanometa_live.viewmodels import validation_reads as vr
+    with _validation_context([]):
+        from nanometa_live.viewmodels import validation as vv
+        from tests.validation_trees import config_for
+        view = vv.gather_validation(
+            config=config_for(main_dir), backend_status={"running": False},
+            sample=sample, main_dir=main_dir, profile=_NCBI_FLAGS)
+        row = next(r for r in view.rows if r.method_class == "blast"
+                   and r.taxid == taxid)
+        return vr.gather_reads(row=row, main_dir=main_dir,
+                               breadth_from=vr.coverage_row_for(view.rows, row))
+
+
+def _sampled_tree(results: Path) -> str:
+    """One BLAST result of 6,000 reads: more than the table's 5,000."""
+    from tests.validation.generate_synthetic_data import _blast_tsv_lines
+    from tests.validation_trees import _backdate
+    blast = results / "validation" / "blast"
+    blast.mkdir(parents=True)
+    (blast / "barcode01_taxid1280.blast.tsv").write_text(
+        "\n".join(_blast_tsv_lines(6000, 97.0, seed=11)) + "\n")
+    (blast / "barcode01_taxid1280.blast_stats.json").write_text(json.dumps(
+        {"sample_id": "barcode01", "taxid": 1280, "total_reads": 6200}))
+    _backdate(results)
+    return str(results)
+
+
+def validation_fixtures(root: Path) -> Dict[str, dict]:
+    """The page of every sample and of one, the single-batch view, each
+    diagnosis, BLAST not run, a sample without results, a failed check and
+    the error state; the per-read detail with its page, sampled, without
+    reads and unreadable."""
+    from nanometa_live.viewmodels import validation as vv
+    from nanometa_live.viewmodels import validation_reads as vr
+    from tests import validation_trees as vt
+
+    def tree(name: str, writer) -> str:
+        results = root / f"validation_{name}" / "results"
+        writer(results)
+        return str(results)
+
+    synthetic = tree("synthetic", vt.write_synthetic)
+    mm2 = tree("minimap2", vt.write_minimap2_only)
+    failed = tree("failed", vt.write_failed_tsv)
+    sampled = _sampled_tree(root / "validation_sampled" / "results")
+    empty = root / "validation_empty" / "results"
+    empty.mkdir(parents=True)
+    empty = str(empty)
+
+    class Broken:
+        def get_validation_results(self, **kwargs):
+            raise OSError("the validation folder could not be read")
+
+    watched = _VALIDATION_ENTRIES
+    present = _ReferenceDatabases()
+    views = {
+        "populated": _validation_view(synthetic, None),
+        "one_sample": _validation_view(synthetic, "barcode01"),
+        "batch": _validation_view(synthetic, None, view_mode="batch",
+                                  batch="1"),
+        "sample_without_results": _validation_view(synthetic, "barcode04"),
+        "blast_not_run": _validation_view(mm2, None, method="minimap2"),
+        "failed": _validation_view(failed, None),
+        "disabled": _validation_view(synthetic, None,
+                                     blast_validation=False),
+        "no_folder": _validation_view(
+            str(root / "validation_never" / "results"), None),
+        "no_species": _validation_view(empty, None),
+        "missing_databases": _validation_view(
+            empty, None, entries=watched,
+            databases=_ReferenceDatabases(missing=(1280,))),
+        "running_realtime": _validation_view(
+            empty, None, entries=watched, databases=present, running=True,
+            processing_mode="realtime"),
+        "waiting": _validation_view(empty, None, entries=watched,
+                                    databases=present),
+    }
+    with patch.object(vv, "get_validation_parser", lambda main_dir: Broken()):
+        views["error"] = _validation_view(synthetic, None)
+    reads = {
+        "ok": _validation_reads(synthetic, "barcode01", 1773),
+        "borrowed_coverage": _validation_reads(synthetic, "barcode05", 263),
+        "sampled": _validation_reads(sampled, "barcode01", 1280),
+        "no_reads": _validation_reads(synthetic, "barcode03", 562),
+        "error": _validation_reads(failed, "barcode01", 562),
+    }
+    assert views["error"].state == vv.STATE_ERROR
+    assert reads["error"].state == vr.STATE_ERROR
+    assert reads["sampled"].sampled_note
+    out = {f"validation.{name}": validation_body(view)
+           for name, view in views.items()}
+    out.update({f"validation_reads.{name}": validation_reads_body(view)
+                for name, view in reads.items()})
+    return out
+
+
 # --------------------------------------------------------------------------- #
 # Build
 # --------------------------------------------------------------------------- #
@@ -2034,6 +2212,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(qc_samples_fixtures(root))
         fixtures.update(qc_charts_fixtures(root))
         fixtures.update(taxonomy_fixtures(root))
+        fixtures.update(validation_fixtures(root))
         fixtures.update(rule_fixtures())
     return fixtures
 

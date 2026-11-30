@@ -574,6 +574,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/samples/{sample}/validation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sample Validation
+         * @description The Validation page for one sample of the current results, with
+         *     the query of ``GET /validation``.
+         */
+        get: operations["sample_validation_api_v1_samples__sample__validation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/samples/{sample}/validation/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sample Validation Export
+         * @description The BLAST results of ``GET /samples/{sample}/validation`` as
+         *     CSV.
+         */
+        get: operations["sample_validation_export_api_v1_samples__sample__validation_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/samples/{sample}/validation/{taxid}/reads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Validation Reads
+         * @description The per-read detail of one BLAST result of the cumulative view:
+         *     the histograms, the confidence call, the reference subjects and the
+         *     page of 50 reads from ``offset``. A taxid that is not among the
+         *     sample's BLAST results, or is not a number, is 404.
+         */
+        get: operations["validation_reads_api_v1_samples__sample__validation__taxid__reads_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/samples/{sample}/validation/{taxid}/reads/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Validation Reads Export
+         * @description Every read's best hit of one BLAST result as TSV, not only the
+         *     rows of the table.
+         */
+        get: operations["validation_reads_export_api_v1_samples__sample__validation__taxid__reads_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/taxonomy": {
         parameters: {
             query?: never;
@@ -592,6 +678,52 @@ export interface paths {
          *     ``view``, not HTTP errors.
          */
         get: operations["taxonomy_api_v1_taxonomy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/validation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Validation
+         * @description The Validation page for all samples together.
+         *
+         *     ``view`` and ``batch`` are applied as ``gather_validation`` reads
+         *     them, and ``view.batch`` states what was applied. A diagnosis (no
+         *     results yet, validation disabled, a missing results folder) and a
+         *     failed read are states of ``view``, not HTTP errors.
+         */
+        get: operations["validation_api_v1_validation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/validation/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Validation Export
+         * @description The BLAST results of ``GET /validation`` as CSV; a view without
+         *     BLAST results states its state and message.
+         */
+        get: operations["validation_export_api_v1_validation_export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2173,6 +2305,60 @@ export interface components {
             /** Method */
             method: string;
         };
+        /**
+         * ValidationBatchView
+         * @description The cumulative or single-batch choice. ``available`` is false
+         *     without per-batch files; ``mode`` and ``batch`` are what was applied;
+         *     ``options`` are the newest batches first, at most 100, and
+         *     ``overflow_text`` states how many more exist.
+         */
+        ValidationBatchView: {
+            /** Available */
+            available: boolean;
+            /** Batch */
+            batch: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "cumulative" | "batch";
+            /** Options */
+            options: components["schemas"]["ValidationChoiceView"][];
+            /** Overflow Text */
+            overflow_text: string | null;
+        };
+        /**
+         * ValidationChoiceView
+         * @description One choice of a selector: the text shown and the value applied.
+         */
+        ValidationChoiceView: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /**
+         * ValidationDiagnosisView
+         * @description Why there are no results, in Dash's words.
+         */
+        ValidationDiagnosisView: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "no_config" | "disabled" | "no_results_viz" | "no_results_dir" | "no_species" | "missing_dbs" | "running_realtime" | "running_batch" | "waiting";
+            /** Detail */
+            detail: string;
+            /** Headline */
+            headline: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "secondary" | "info" | "warning";
+            /** Title */
+            title: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -2185,6 +2371,291 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * ValidationHistogramView
+         * @description Reads per bin over every read: ``edges`` has one more value than
+         *     ``counts``; both are empty without reads.
+         */
+        ValidationHistogramView: {
+            /** Counts */
+            counts: number[];
+            /** Edges */
+            edges: number[];
+            /** Title */
+            title: string;
+            /** X Label */
+            x_label: string;
+        };
+        /**
+         * ValidationReadRowView
+         * @description One read's best hit; a value that could not be read is null.
+         */
+        ValidationReadRowView: {
+            /** Bitscore */
+            bitscore: number | null;
+            /** Evalue */
+            evalue: number | null;
+            /** Length */
+            length: number | null;
+            /** Pident */
+            pident: number | null;
+            /** Qcovs */
+            qcovs: number | null;
+            /** Qseqid */
+            qseqid: string;
+            /** Sseqid */
+            sseqid: string;
+        };
+        /**
+         * ValidationReadsPageView
+         * @description ``rows`` from ``offset``, at most ``limit``; ``total`` is the number
+         *     of rows available for paging (at most 5,000).
+         */
+        ValidationReadsPageView: {
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Rows */
+            rows: components["schemas"]["ValidationReadRowView"][];
+            /** Total */
+            total: number;
+        };
+        /** ValidationReadsResponse */
+        ValidationReadsResponse: {
+            /** Epoch */
+            epoch: number;
+            reads: components["schemas"]["ValidationReadsViewModel"];
+            /** Results Dir */
+            results_dir: string;
+        };
+        /**
+         * ValidationReadsViewModel
+         * @description The per-read detail of one BLAST result. ``state`` is ok, no_reads
+         *     or error (``message`` says why). ``total_reads`` counts the reads (best
+         *     hit per read) that the histograms and the confidence call cover; the
+         *     confidence fields are empty unless ok. ``top_subjects`` holds the first
+         *     20 subjects by reads, ``subjects_total`` counts them all and
+         *     ``subjects_remainder`` states the rest; ``sampled_note`` says when the
+         *     table holds only the top reads.
+         */
+        ValidationReadsViewModel: {
+            /**
+             * Confidence Level
+             * @enum {string}
+             */
+            confidence_level: "high" | "moderate" | "low" | "";
+            /** Confidence Reasons */
+            confidence_reasons: string[];
+            /** Confidence Score */
+            confidence_score: number;
+            /** Histograms */
+            histograms: components["schemas"]["ValidationHistogramView"][];
+            /** Key */
+            key: string;
+            /** Message */
+            message: string;
+            page: components["schemas"]["ValidationReadsPageView"];
+            /** Sampled Note */
+            sampled_note: string | null;
+            /** Species */
+            species: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "no_reads" | "error";
+            /** Subjects Remainder */
+            subjects_remainder: string | null;
+            /** Subjects Total */
+            subjects_total: number;
+            /** Top Subjects */
+            top_subjects: components["schemas"]["ValidationSubjectView"][];
+            /** Total Reads */
+            total_reads: number;
+        };
+        /** ValidationResponse */
+        ValidationResponse: {
+            /** Epoch */
+            epoch: number;
+            /** Results Dir */
+            results_dir: string;
+            view: components["schemas"]["ValidationViewModel"];
+        };
+        /**
+         * ValidationRowView
+         * @description One result. ``key`` is unique in the view; ``taxid`` is the
+         *     pipeline's (the database taxid on a flextaxd/GTDB build); ``method`` is
+         *     the method the result names (blast, minimap2 or both) and
+         *     ``method_class`` the sub-tab it belongs to. ``status_rank`` orders
+         *     Confirmed first and Failed last.
+         */
+        ValidationRowView: {
+            /** Alignment Length Mean */
+            alignment_length_mean: number | null;
+            /** Avg Mapq */
+            avg_mapq: number | null;
+            /** Badge */
+            badge: string;
+            /** Coverage Concentrated */
+            coverage_concentrated: boolean;
+            /** Detail Text */
+            detail_text: string;
+            /** Errors */
+            errors: string[];
+            /** Explanation */
+            explanation: string;
+            /** Genome Breadth */
+            genome_breadth: number | null;
+            /** Identity Max */
+            identity_max: number | null;
+            /** Identity Mean */
+            identity_mean: number | null;
+            /** Identity Min */
+            identity_min: number | null;
+            /** Identity Range Text */
+            identity_range_text: string;
+            /** Identity Text */
+            identity_text: string;
+            /** Key */
+            key: string;
+            /** Method */
+            method: string;
+            /**
+             * Method Class
+             * @enum {string}
+             */
+            method_class: "blast" | "minimap2";
+            /** Percent Validated */
+            percent_validated: number | null;
+            /** Percent Validated Text */
+            percent_validated_text: string;
+            /** Read Alignment */
+            read_alignment: number | null;
+            /** Read Alignment Text */
+            read_alignment_text: string;
+            /** Reads Text */
+            reads_text: string;
+            /** Reference Accession */
+            reference_accession: string;
+            /** Reference Length */
+            reference_length: number | null;
+            /** Sample Id */
+            sample_id: string;
+            /** Species */
+            species: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "confirmed" | "partial" | "low" | "no_data" | "failed";
+            /** Status Rank */
+            status_rank: number;
+            /** Taxid */
+            taxid: number;
+            /** Total Reads */
+            total_reads: number | null;
+            /** Validated Reads */
+            validated_reads: number;
+        };
+        /**
+         * ValidationSubjectView
+         * @description A reference subject and the reads whose best hit it is.
+         */
+        ValidationSubjectView: {
+            /** Mean Pident */
+            mean_pident: number | null;
+            /** Reads */
+            reads: number;
+            /** Sseqid */
+            sseqid: string;
+        };
+        /**
+         * ValidationSummaryView
+         * @description The summary of one method class. ``checks`` counts (sample,
+         *     organism) pairs and ``species`` the organisms among them; the status
+         *     counts are per result. ``reads_total`` sums the totals that were
+         *     recorded; ``checks_without_total`` counts the checks without one.
+         */
+        ValidationSummaryView: {
+            /** Checks */
+            checks: number;
+            /** Checks Text */
+            checks_text: string;
+            /** Checks Without Total */
+            checks_without_total: number;
+            /** Confirmed */
+            confirmed: number;
+            /** Failed */
+            failed: number;
+            /** Failed Text */
+            failed_text: string | null;
+            /** Low */
+            low: number;
+            /** No Data */
+            no_data: number;
+            /** Partial */
+            partial: number;
+            /** Reads Text */
+            reads_text: string;
+            /** Reads Total */
+            reads_total: number;
+            /** Reads Validated */
+            reads_validated: number;
+            /** Species */
+            species: number;
+        };
+        /**
+         * ValidationViewModel
+         * @description The Validation page of one sample or of all samples together.
+         *
+         *     ``state`` is ok, diagnostic (``diagnosis`` says why there are no
+         *     results) or error (``message`` says why). ``blast_state`` is results,
+         *     not_run, none or sample_without_results, with ``blast_title`` and
+         *     ``blast_message`` when there is no BLAST result to show. ``rows`` are
+         *     in the parser's order, both method classes; ``blast`` and ``minimap2``
+         *     summarise them. ``identity_chart_empty_text`` says why the
+         *     match-quality chart has no bar, null when it has one;
+         *     ``reference_identity`` is the identity floor of the Confirmed status.
+         */
+        ValidationViewModel: {
+            batch: components["schemas"]["ValidationBatchView"];
+            blast: components["schemas"]["ValidationSummaryView"];
+            /** Blast Message */
+            blast_message: string | null;
+            /**
+             * Blast State
+             * @enum {string}
+             */
+            blast_state: "results" | "not_run" | "none" | "sample_without_results";
+            /** Blast Title */
+            blast_title: string | null;
+            /** Criteria Text */
+            criteria_text: string;
+            diagnosis: components["schemas"]["ValidationDiagnosisView"] | null;
+            /** Identity Chart Empty Text */
+            identity_chart_empty_text: string | null;
+            /** Message */
+            message: string;
+            minimap2: components["schemas"]["ValidationSummaryView"];
+            /** Reference Identity */
+            reference_identity: number;
+            /** Rows */
+            rows: components["schemas"]["ValidationRowView"][];
+            /** Sample */
+            sample: string;
+            /** Scope Text */
+            scope_text: string;
+            /** Sort Options */
+            sort_options: components["schemas"]["ValidationChoiceView"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "diagnostic" | "error";
+            /** Status Filters */
+            status_filters: components["schemas"]["ValidationChoiceView"][];
         };
         /** VerdictResponse */
         VerdictResponse: {
@@ -3063,6 +3534,175 @@ export interface operations {
             };
         };
     };
+    sample_validation_api_v1_samples__sample__validation_get: {
+        parameters: {
+            query?: {
+                /** @description cumulative or batch; anything else is cumulative */
+                view?: string | null;
+                /** @description Under view=batch: a listed batch id; otherwise the newest batch */
+                batch?: string | null;
+            };
+            header?: never;
+            path: {
+                sample: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationResponse"];
+                };
+            };
+            /** @description No such sample in the current results */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sample_validation_export_api_v1_samples__sample__validation_export_get: {
+        parameters: {
+            query?: {
+                /** @description cumulative or batch; anything else is cumulative */
+                view?: string | null;
+                /** @description Under view=batch: a listed batch id; otherwise the newest batch */
+                batch?: string | null;
+            };
+            header?: never;
+            path: {
+                sample: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The BLAST results as CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                };
+            };
+            /** @description No such sample in the current results */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    validation_reads_api_v1_samples__sample__validation__taxid__reads_get: {
+        parameters: {
+            query?: {
+                /** @description The first row of the page of 50; a negative or non-numeric value is 0 */
+                offset?: string | null;
+            };
+            header?: never;
+            path: {
+                sample: string;
+                /** @description The pipeline's taxid of the result (the database taxid on a flextaxd/GTDB build) */
+                taxid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationReadsResponse"];
+                };
+            };
+            /** @description No such sample in the current results, or no BLAST result of that taxid in it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    validation_reads_export_api_v1_samples__sample__validation__taxid__reads_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sample: string;
+                /** @description The pipeline's taxid of the result (the database taxid on a flextaxd/GTDB build) */
+                taxid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every read's best hit as TSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/tab-separated-values": unknown;
+                };
+            };
+            /** @description No such sample in the current results, or no BLAST result of that taxid in it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     taxonomy_api_v1_taxonomy_get: {
         parameters: {
             query?: {
@@ -3096,6 +3736,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaxonomyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    validation_api_v1_validation_get: {
+        parameters: {
+            query?: {
+                /** @description cumulative or batch; anything else is cumulative */
+                view?: string | null;
+                /** @description Under view=batch: a listed batch id; otherwise the newest batch */
+                batch?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    validation_export_api_v1_validation_export_get: {
+        parameters: {
+            query?: {
+                /** @description cumulative or batch; anything else is cumulative */
+                view?: string | null;
+                /** @description Under view=batch: a listed batch id; otherwise the newest batch */
+                batch?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The BLAST results as CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
                 };
             };
             /** @description Validation Error */
