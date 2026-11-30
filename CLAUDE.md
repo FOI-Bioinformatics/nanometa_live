@@ -3305,15 +3305,19 @@ The API changes only by addition within v1.
   uncapped view holds about 2.2 MB); one lock per key, so a hit never waits
   behind another key's build. Not kept: an error view, a `not_measured`
   view (a report made readable by a change of permissions moves no epoch),
-  and a view built while the watched organisms could not be identified
-  (C4; kept, it hid a grafted watched organism after its cause cleared,
-  final review of plan 3d, S1). Wired into both reset paths and the cache
-  inventory
+  and a view built while `watched_taxa` raised (C4; kept, it hid a grafted
+  watched organism after its cause cleared, final review of plan 3d, S1).
+  A view built while the watchlist could not be loaded IS kept: the load
+  failure is in the key and the load is retried on every request, so a
+  recovered load asks for a new key (unkept, each request rebuilt, up to
+  about 1 s uncapped at 96 x 3,100; residual 3 of the whole-branch review).
+  Wired into both reset paths and the cache inventory
   (`tests/test_viewmodels_taxonomy_view.py::test_one_build_per_key`,
   `::test_at_most_32_entries`, `::test_concurrent_first_readers_build_once`,
   `::test_a_hit_does_not_wait_behind_another_keys_build`,
   `::test_a_mapping_change_in_one_epoch_rebuilds`,
   `::test_a_view_built_after_a_watched_lookup_failure_is_not_kept`,
+  `::test_a_view_built_while_the_watchlist_cannot_load_is_kept`,
   `::test_a_not_measured_view_is_not_kept`,
   `::test_a_new_epoch_drops_the_older_views_of_the_same_folder`,
   `::test_memo_is_reset_by_both_paths`, `tests/test_cache_inventory.py`).
@@ -3601,18 +3605,28 @@ Known limits of Phase 3d (2026-11-30, the Taxonomy page):
 - `LINEAGE_PALETTE` holds a green hue (`#008300`) beside React's rule that
   green marks an earned ALL CLEAR (owner question; the palette is one
   definition and was not changed).
-- Under the default levels (no S1) a watched subspecies is not marked on
-  the chart in Dash or React; its species node carries its reads unmarked
-  (ruling T8-a, TAX-17;
+- A watched organism whose rank the selected levels do not draw is not
+  marked on the chart in Dash or React; an ancestor's node carries its
+  reads unmarked (ruling T8-a, TAX-17;
   `tests/test_viewmodels_taxonomy_view.py::test_a_watched_subspecies_reaches_the_chart`).
-  The view's notes say so ("N watched subspecies are counted within their
-  species; choose Subspecies Focus to mark them.", decided in Python, shown
-  by both interfaces;
-  `::test_a_watched_subspecies_not_drawn_is_stated`,
-  `tests/test_taxonomy_dual_rendering.py::test_dash_states_a_watched_subspecies_the_levels_do_not_draw`).
-  Only S1 is counted: S2 and S3 are drawn under no preset, so the note's
-  advice would not hold for them, and they are not mentioned. Whether to
-  mark the displayed ancestor is owner question 5.
+  The view's notes state every such organism, decided in Python and shown
+  by both interfaces. A watched S1 under levels without S1: "N watched
+  subspecies are counted within their species; choose Subspecies Focus to
+  mark them." (with "ancestors the chart draws" in place of "their
+  species" when the levels draw no species, e.g. Overview). Any other
+  rank the levels leave out (S2 and S3, which no choice of levels draws,
+  or a species under Overview): "N watched organisms are counted within
+  ancestors the chart draws; the selected levels do not include their
+  ranks.", with no advice. Each organism is counted in one sentence
+  (`::test_a_watched_subspecies_not_drawn_is_stated`,
+  `::test_a_watched_serovar_is_stated_under_every_preset`,
+  `::test_a_watched_species_under_overview_is_stated`,
+  `::test_a_watched_subspecies_under_overview_names_no_species`,
+  `::test_watched_subspecies_and_serovars_are_counted_once_each`,
+  `tests/test_taxonomy_dual_rendering.py::test_dash_states_a_watched_subspecies_the_levels_do_not_draw`,
+  `::test_dash_states_a_watched_serovar_no_level_draws`). An organism in
+  a domain the settings exclude is drawn nowhere and not stated. Whether
+  to mark the displayed ancestor is owner question 5.
 - The lost-render pattern above now also covers the Dash Taxonomy tab:
   `update_classification_plot` calls `interval_tick_is_redundant` and
   `mark_rendered` before the result reaches the browser (ruling 6 kept it).

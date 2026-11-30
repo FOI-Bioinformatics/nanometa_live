@@ -223,7 +223,9 @@ four are the plan's; the fifth comes from ruling T8-a.
    only under Subspecies Focus. The verdict banner and the alert panel still
    name it, and since the whole-branch review the view's notes state it
    ("1 watched subspecies is counted within its species; choose Subspecies
-   Focus to mark it."; section "Fixes from the whole-branch review"). Should
+   Focus to mark it."; section "Fixes from the whole-branch review"), and
+   since the residual fixes every other watched organism the levels do not
+   draw as well (section "Residuals fixed after the merge"). Should
    a displayed ancestor be marked as containing a watched taxon? Pinned as
    it is:
    `tests/test_viewmodels_taxonomy_view.py::test_a_watched_subspecies_reaches_the_chart`.
@@ -413,6 +415,18 @@ stall 1,094 ms; payloads 102,720 / 117,537 / 596,635 / 467,420 bytes. The
 parity, words and decision-record fences passed after the documentation
 changes.
 
+## Residuals fixed after the merge
+
+Three residual findings of the whole-branch review, fixed on the local
+branch `fix/react-3d-residuals`. Each test was shown failing before the
+change (RED) and passing after it (GREEN).
+
+| Finding | Change | Test |
+|---|---|---|
+| 1. A watched organism below S1 (*S.* Typhi, NCBI taxid 90370, S2 under subspecies enterica, S1, in `who_priority.yaml` and `who_drinking_water.yaml`) was drawn inside an unmarked ancestor under every preset with no note; a watched species under Overview had no note either | One rule in the view (`_undrawn_watched`): every watched taxon of the report (the set `watched_taxa` returns) whose rank the selected levels do not include is stated. A watched S1 keeps the subspecies sentence with its Subspecies Focus advice; any other rank (S2, S3, or S under Overview) gets a rank-neutral sentence without advice: "1 watched organism is counted within an ancestor the chart draws; the selected levels do not include its rank." (plural: "N watched organisms are counted within ancestors the chart draws; the selected levels do not include their ranks."). Each organism is counted in one sentence. An organism outside the selected domains is in neither, because nothing of its lineage is drawn (found while writing this fix; the charts' own `_domain_taxid_set` decides). The figure is unchanged; the oracle and the API fixtures are unchanged | `tests/test_viewmodels_taxonomy_view.py::test_a_watched_serovar_is_stated_under_every_preset`, `::test_a_watched_species_under_overview_is_stated`, `::test_watched_subspecies_and_serovars_are_counted_once_each`, `::test_the_rank_note_counts_its_organisms` (RED: no note; no `watched_undrawn_note`), `::test_a_watched_organism_outside_the_selected_domains_is_not_said_to_be_drawn` (RED: the note was given with only Eukaryota selected), `::test_the_ancestor_the_note_names_is_drawn_under_a_high_minimum` (passed at once: it pins the claim the note makes); `tests/test_taxonomy_dual_rendering.py::test_dash_states_a_watched_serovar_no_level_draws` (RED: no `watched_undrawn_note`) |
+| 2. Under Overview the subspecies sentence said "counted within its species", where the nearest drawn ancestor is the class | Where the levels draw no species, the sentence reads "1 watched subspecies is counted within an ancestor the chart draws; choose Subspecies Focus to mark it." (plural "... within ancestors the chart draws; ... mark them.") | `::test_a_watched_subspecies_under_overview_names_no_species` (RED: "within its species") |
+| 3. A view built while the watchlist could not be loaded (`load_failure`) was not memoised, so each request rebuilt it (up to about 1 s uncapped at 96 x 3,100) while the load kept failing | Kept: `load_failure` is part of the memo key and `_ensure_watchlist_loaded` retries on every request, so a recovered load asks for a new key. A view built while `watched_taxa` raised (C4) is still not kept | `::test_a_view_built_while_the_watchlist_cannot_load_is_kept` (RED: `assert (False, 1) == (True, 0)`); `::test_a_view_built_after_a_watched_lookup_failure_is_not_kept` passes unchanged |
+
 ## Corrections to statements made during the work
 
 - **The plan's scale fixture.** The plan's budget table named
@@ -566,10 +580,11 @@ what an operator sees are under "Known limits".
   0.45 s), during which a click waits (question 3).
 - **The green lineage hue** `#008300` in `LINEAGE_PALETTE`, beside React's
   rule that green marks an earned ALL CLEAR (question 2).
-- **A watched subspecies is not marked under the default levels** (TAX-17,
-  question 5); the view's notes say so since the whole-branch review. Only
-  S1 is counted: S2 and S3 are drawn under no preset, so they are not
-  mentioned.
+- **A watched organism whose rank the levels do not draw is not marked**
+  (TAX-17, question 5): a subspecies under the default levels, a serovar
+  (S2) or S3 under any levels, a species under Overview. The view's notes
+  state each one (section "Residuals fixed after the merge"); an organism
+  outside the selected domains is drawn nowhere and not stated.
 - **The selects and radios during a request** show the previous answer's
   applied values (C6), for about 0.2 to 2.5 s, so a changed select appears
   to return to its previous value until the new chart arrives; the

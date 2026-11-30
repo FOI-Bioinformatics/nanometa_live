@@ -186,6 +186,10 @@ Taxonomy pages).
   logged on every render. An empty minimum-reads box takes the scaled
   default for many barcodes, as the placeholder states, rather than 10.
   The checklist is `docs/parity/taxonomy.md` (corrections C1 to C6).
+  The notes beside the chart state each watched organism whose rank the
+  selected levels do not draw, whose reads are then in an unmarked
+  ancestor (a subspecies under the default levels, a serovar such as
+  *S.* Typhi under any levels, a species under Overview).
 
 ### Added
 
