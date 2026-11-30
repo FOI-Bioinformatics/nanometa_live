@@ -216,6 +216,9 @@ def reset_caches() -> None:
 
     from nanometa_live.viewmodels.validation import clear_validation_memo
     from nanometa_live.viewmodels.validation_reads import clear_reads_memo
+    from nanometa_live.viewmodels.validation_coverage_detail import (
+        clear_coverage_detail_memo,
+    )
 
     bvp.reset_validation_parsers()
     clear_on_demand_results_cache()
@@ -227,6 +230,7 @@ def reset_caches() -> None:
     clear_processed_files_memo()
     clear_validation_memo()
     clear_reads_memo()
+    clear_coverage_detail_memo()
     clear_batch_progress_memo()
     clear_freshness_memo()
     staleness.clear()

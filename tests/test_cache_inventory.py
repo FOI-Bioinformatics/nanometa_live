@@ -53,6 +53,7 @@ WATCHED_MODULES = [
     "viewmodels/taxonomy.py",
     "viewmodels/validation.py",
     "viewmodels/validation_reads.py",
+    "viewmodels/validation_coverage_detail.py",
 ]
 
 # Names covered by clear_all_loader_caches and/or instrument.reset_caches,
@@ -94,15 +95,18 @@ COVERED_OR_EXEMPT = {
     "_view_memo",        # viewmodels/taxonomy (clear_taxonomy_memo) and
                          # viewmodels/validation (clear_validation_memo), both paths
     "_parse_memo",       # viewmodels/validation_reads (clear_reads_memo, both paths)
+    "_detail_memo",      # viewmodels/validation_coverage_detail (clear_coverage_detail_memo, both paths)
     "_payload_memo",     # viewmodels/validation (clear_validation_memo, both
                          # paths; an entry lives only while its view is memoised)
     # exempt: not caches
     "_parse_computing",     # viewmodels/validation_reads: locks of parses in flight, removed when each ends
+    "_detail_computing",    # viewmodels/validation_coverage_detail: locks of derivations in flight, removed when each ends
+    "_malformed_warned",    # paf_coverage_parser: warning dedup per file version, at most 256, cleared with the coverage detail memo
     "_computing",           # viewmodels/notices: locks of computations in flight, removed when each ends
     "_table_computing",     # viewmodels/dashboard and qc_table: locks of table builds in flight, removed when each ends
     "_charts_computing",    # viewmodels/qc_charts: locks of chart builds in flight, removed when each ends
     "_view_computing",      # viewmodels/taxonomy and validation: locks of view builds in flight, removed when each ends
-    "_logged_messages",     # viewmodels/taxonomy, validation and validation_reads: log dedup, at most 64, cleared with the memo
+    "_logged_messages",     # viewmodels/taxonomy, validation, validation_reads and validation_coverage_detail: log dedup, at most 64, cleared with the memo
     "_logged_failures",     # viewmodels/notices: log dedup, at most 8, cleared with the memo
     "_saturation_warned",   # once-per-path warning dedup, tiny, harmless
     "_fallback_served_paths",  # classification_loaders: transience marker, cleared with the frame cache

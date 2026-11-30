@@ -7,7 +7,9 @@ for visualization in the validation tab.
 """
 
 import logging
+import os
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -83,11 +85,85 @@ class CoverageData:
                 )
 
 
+#: File versions (realpath, mtime_ns, size, inode) whose malformed lines have
+#: been reported: ``parse_paf_coverage`` warns once per version, not once per
+#: line on every parse (a real-time PAF is parsed for every MAPQ filter the
+#: Validation page asks for). At most ``_MALFORMED_WARNED_MAX``, oldest out.
+_malformed_warned: "OrderedDict[tuple, None]" = OrderedDict()
+_malformed_lock = threading.Lock()
+_MALFORMED_WARNED_MAX = 256
+
+_SKIP_SHORT = "fewer than 12 columns"
+_SKIP_NUMBER = "a non-integer numeric field"
+_SKIP_COORDS = "invalid coordinates"
+
+
+def clear_malformed_warnings() -> None:
+    """Forget which file versions were warned about (run boundaries)."""
+    with _malformed_lock:
+        _malformed_warned.clear()
+
+
+def _warn_malformed(paf_path: Path, version: tuple, skipped: Dict[str, int],
+                    first_line: int) -> None:
+    """One WARNING per file version naming how many lines were skipped and why."""
+    with _malformed_lock:
+        if version in _malformed_warned:
+            return
+        _malformed_warned[version] = None
+        while len(_malformed_warned) > _MALFORMED_WARNED_MAX:
+            _malformed_warned.popitem(last=False)
+    reasons = ", ".join(f"{n} with {why}" for why, n in skipped.items())
+    logger.warning(
+        "Skipped %d malformed PAF line(s) in %s (first at line %d): %s",
+        sum(skipped.values()), paf_path.name, first_line, reasons,
+    )
+
+
+def _read_alignments(fh, paf_path: Path, min_mapq: int):
+    """(ref lengths, alignments passing ``min_mapq``, skipped counts by
+    reason, first skipped line number) of an open PAF."""
+    ref_lengths: Dict[str, int] = {}
+    alignments: list = []
+    skipped: Dict[str, int] = {}
+    first_skipped = 0
+    for line_num, line in enumerate(fh, 1):
+        parts = line.rstrip("\n").split("\t")
+        reason = None
+        if len(parts) < 12:
+            reason = _SKIP_SHORT
+        else:
+            try:
+                tname = parts[5]
+                tlen = int(parts[6])
+                tstart = int(parts[7])
+                tend = int(parts[8])
+                mapq = int(parts[11])
+            except ValueError:
+                reason = _SKIP_NUMBER
+            else:
+                if tstart < 0 or tend <= tstart or tend > tlen:
+                    reason = _SKIP_COORDS
+        if reason is not None:
+            logger.debug("Skipping PAF line %d in %s: %s", line_num, paf_path.name, reason)
+            skipped[reason] = skipped.get(reason, 0) + 1
+            first_skipped = first_skipped or line_num
+            continue
+        if mapq < min_mapq:
+            continue
+        ref_lengths[tname] = tlen
+        alignments.append((tname, tstart, tend))
+    return ref_lengths, alignments, skipped, first_skipped
+
+
 def parse_paf_coverage(
     paf_path: Path, min_mapq: int = 0
 ) -> Dict[str, CoverageData]:
     """
     Parse a PAF file and compute per-position coverage per reference.
+
+    Malformed lines are skipped and reported in one WARNING per file version
+    (realpath, mtime_ns, size, inode), the per-line detail at DEBUG.
 
     Args:
         paf_path: Path to PAF file.
@@ -97,51 +173,18 @@ def parse_paf_coverage(
         Dict mapping reference name to CoverageData.
     """
     paf_path = Path(paf_path)
-    if not paf_path.exists():
+    try:
+        st = paf_path.stat()
+    except OSError:
         logger.warning("PAF file not found: %s", paf_path)
         return {}
-
-    # First pass: collect ref lengths and alignments
-    ref_lengths: Dict[str, int] = {}
-    alignments: list = []
+    version = (os.path.realpath(paf_path), st.st_mtime_ns, st.st_size, st.st_ino)
 
     with open(paf_path) as fh:
-        for line_num, line in enumerate(fh, 1):
-            parts = line.rstrip("\n").split("\t")
-            if len(parts) < 12:
-                logger.warning(
-                    "Skipping malformed PAF line %d in %s: expected >=12 columns, got %d",
-                    line_num, paf_path.name, len(parts),
-                )
-                continue
-
-            try:
-                tname = parts[5]
-                tlen = int(parts[6])
-                tstart = int(parts[7])
-                tend = int(parts[8])
-                mapq = int(parts[11])
-            except ValueError:
-                logger.warning(
-                    "Skipping PAF line %d in %s: non-integer value in numeric field",
-                    line_num, paf_path.name,
-                )
-                continue
-
-            # Bounds validation
-            if tstart < 0 or tend <= tstart or tend > tlen:
-                logger.warning(
-                    "Skipping PAF line %d in %s: invalid coordinates "
-                    "(tstart=%d, tend=%d, tlen=%d)",
-                    line_num, paf_path.name, tstart, tend, tlen,
-                )
-                continue
-
-            if mapq < min_mapq:
-                continue
-
-            ref_lengths[tname] = tlen
-            alignments.append((tname, tstart, tend))
+        ref_lengths, alignments, skipped, first_skipped = _read_alignments(
+            fh, paf_path, min_mapq)
+    if skipped:
+        _warn_malformed(paf_path, version, skipped, first_skipped)
 
     if not alignments:
         logger.info("No alignments found in %s", paf_path)

@@ -9,7 +9,6 @@ validation_tab.py re-exports these names.
 """
 
 import logging
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from dash import html
@@ -27,6 +26,7 @@ from nanometa_live.viewmodels.validation import (
     enumerate_batch_ids,
     gather_validation,
 )
+from nanometa_live.viewmodels.validation_coverage_detail import paf_path_for
 
 
 def _result_card(result, *, show_coverage_button, default_method):
@@ -433,6 +433,8 @@ def _load_real_coverage(
     - a batch id -> the preserved per-batch PAF
       ``validation/minimap2/batch/<sample>_taxid<tid>_<batch_id>.paf``.
 
+    The file is the one ``paf_path_for`` names (the coverage detail's rule).
+
     Returns ``(coverage, state)``. ``state`` distinguishes the None cases so
     the caller can render an accurate message: ``"ok"``, ``"no_config"``,
     ``"bad_key"``, ``"no_paf"`` (no file on disk), or ``"filtered"`` (a PAF
@@ -453,27 +455,21 @@ def _load_real_coverage(
         return None, "bad_key"
     sample_id, taxid_str = parts
 
-    mm2 = Path(results_dir) / "validation" / "minimap2"
-    if batch_id:
-        candidates = [mm2 / "batch" / f"{sample_id}_taxid{taxid_str}_{batch_id}.paf"]
-    else:
-        candidates = [
-            mm2 / f"{sample_id}_taxid{taxid_str}.paf",
-            Path(results_dir) / "on_demand_validation" / f"{sample_id}_{taxid_str}_ondemand.paf",
-        ]
-
-    for paf_path in candidates:
-        if paf_path.exists():
-            cov_dict = parse_paf_coverage(paf_path, min_mapq=min_mapq)
-            if cov_dict:
-                return aggregate_contig_coverage(cov_dict), "ok"
-            logger.info(
-                "PAF file found but has no alignments passing min_mapq=%d: %s",
-                min_mapq, paf_path,
-            )
-            return None, "filtered"
-
-    return None, "no_paf"
+    try:
+        taxid = int(taxid_str)
+    except ValueError:
+        return None, "no_paf"
+    paf_path = paf_path_for(results_dir, sample_id, taxid, batch_id)
+    if paf_path is None:
+        return None, "no_paf"
+    cov_dict = parse_paf_coverage(paf_path, min_mapq=min_mapq)
+    if cov_dict:
+        return aggregate_contig_coverage(cov_dict), "ok"
+    logger.info(
+        "PAF file found but has no alignments passing min_mapq=%d: %s",
+        min_mapq, paf_path,
+    )
+    return None, "filtered"
 
 
 def _batch_selector_state(config: Optional[dict], view_mode: Optional[str],

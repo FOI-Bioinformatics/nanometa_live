@@ -1,0 +1,453 @@
+"""The coverage detail view (plan 3f Task 3): one result's plots, statistics,
+interpretation and caveat from its PAF, with the derived numbers memoised per
+PAF version.
+
+The oracle (``tests/fixtures/validation_coverage_oracle/detail_oracle.json``)
+was recorded from Dash's ``update_coverage_plots`` before any Dash coverage
+helper changed (``record_detail_oracle.py``).
+"""
+from __future__ import annotations
+
+import dataclasses
+import json
+import logging
+import os
+import pickle
+import random
+import time
+from dataclasses import fields
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+import pytest
+
+from nanometa_live.core.parsers import paf_coverage_parser as pcp
+from nanometa_live.core.parsers.paf_coverage_parser import CoverageData
+from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+from nanometa_live.viewmodels import validation_coverage_detail as vcd
+from nanometa_live.viewmodels.validation import ValidationRow
+from tests.validation_trees import write_coverage_pafs
+
+pytestmark = pytest.mark.unit
+
+ORACLE_PATH = (Path(__file__).parent / "fixtures" / "validation_coverage_oracle"
+               / "detail_oracle.json")
+PARSER_LOGGER = "nanometa_live.core.parsers.paf_coverage_parser"
+LEVELS = {"success": "good", "warning": "partial", "danger": "low", "secondary": "none"}
+
+
+def _row(sample="barcode01", taxid=1773, **over) -> ValidationRow:
+    """A coverage-class row as the Validation view builds it."""
+    values = {f.name: None for f in fields(ValidationRow)}
+    values.update(
+        key=f"{sample}|{taxid}|minimap2", sample_id=sample, taxid=taxid,
+        species="Mycobacterium tuberculosis", method="minimap2", method_class="minimap2",
+        status="confirmed", status_rank=0, badge="Confirmed", explanation="",
+        total_reads=300, validated_reads=200, reads_text="200 of 300",
+        percent_validated=66.7, percent_validated_text="66.7%", identity_text="--",
+        identity_range_text="--", read_alignment_text="--", reference_accession="NC_1",
+        coverage_concentrated=False, detail_text="", errors=(), store={})
+    values.update(over)
+    return ValidationRow(**values)
+
+
+@pytest.fixture(autouse=True)
+def _fresh():
+    vcd.clear_coverage_detail_memo()
+    yield
+    vcd.clear_coverage_detail_memo()
+
+
+@pytest.fixture(scope="module")
+def tree(tmp_path_factory):
+    results = tmp_path_factory.mktemp("cov") / "results"
+    write_coverage_pafs(results)
+    return results
+
+
+def _paf(path: Path, lines, backdate=True) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+    if backdate:
+        t = time.time() - 120
+        os.utime(path, (t, t))
+    return path
+
+
+def _line(i, ref, ref_len, start, end, mapq=60):
+    q = end - start
+    return "\t".join([f"r{i}", str(q), "0", str(q), "+", ref, str(ref_len), str(start),
+                      str(end), str(q), str(q), str(mapq)])
+
+
+def _mm2(results: Path) -> Path:
+    return results / "validation" / "minimap2"
+
+
+def _count_parses():
+    return patch.object(vcd, "parse_paf_coverage", wraps=pcp.parse_paf_coverage)
+
+
+def _detail(results, sample="barcode01", taxid=1773, min_mapq=0, depth=10, batch=None):
+    return vcd.gather_coverage_detail(row=_row(sample, taxid), main_dir=str(results),
+                                      min_mapq=min_mapq, depth=depth, batch=batch)
+
+
+# --------------------------------------------------------------------------- #
+# The oracle
+# --------------------------------------------------------------------------- #
+
+def _expand(xs):
+    if isinstance(xs, dict):
+        return [xs["start"] + i * xs["step"] for i in range(xs["count"])]
+    return xs
+
+
+def _check_series(series, recorded, depth_series=True):
+    assert series.title == recorded["title"]
+    assert series.x_label == recorded["x_title"]
+    assert series.y_label == recorded["y_title"]
+    if "x" in recorded:
+        assert list(series.x) == pytest.approx(_expand(recorded["x"]), abs=1e-6)
+        assert list(series.y) == pytest.approx(recorded["y"], abs=1e-3)
+    if depth_series:
+        assert series.x_range == (tuple(recorded["x_range"]) if recorded["x_range"] else None)
+        assert [series.threshold_label] == recorded["annotations"]
+        assert [list(r) for r in series.below] == recorded["below"]
+    else:
+        assert ([series.note] if series.note else []) == recorded["annotations"]
+
+
+def _key(case):
+    return {
+        "wgs": ("barcode01", 1773), "amplicon": ("barcode05", 263),
+        "multicontig": ("barcode03", 1280), "small": ("barcode04", 562),
+        "multicopy": ("barcode02", 1639), "on_demand": ("barcode04", 1280),
+        "filtered": ("barcode05", 562), "no_paf": ("barcode09", 562),
+        "no_batch_paf": ("barcode05", 263),
+    }[case.split("|")[0]]
+
+
+def _args(case):
+    mapq, depth, batch = 0, 10, None
+    for part in case.split("|")[1:]:
+        if part.startswith("mapq"):
+            mapq = int(part[4:])
+        elif part.startswith("depth"):
+            depth = int(part[5:])
+        elif part.startswith("batch"):
+            batch = part[5:]
+    if case.startswith("filtered"):
+        mapq = 10
+    if case.startswith("no_batch_paf"):
+        batch = "1"
+    return mapq, depth, batch
+
+
+def test_the_detail_states_what_dash_draws(tree):
+    oracle = json.loads(ORACLE_PATH.read_text())
+    for case, recorded in oracle.items():
+        sample, taxid = _key(case)
+        mapq, depth, batch = _args(case)
+        d = _detail(tree, sample, taxid, mapq, depth, batch)
+        stats = recorded["stats"]
+        if "alert" in stats:
+            assert d.state in ("filtered", "no_paf"), case
+            assert d.message == stats["alert"], case
+            assert d.depth is None and d.cumulative is None and d.stats == (), case
+            continue
+        assert d.state == "ok", case
+        _check_series(d.depth, recorded["depth"])
+        _check_series(d.cumulative, recorded["cumulative"], depth_series=False)
+        hist = recorded["histogram"]
+        centers = [(a + b) / 2 for a, b in zip(d.histogram_edges, d.histogram_edges[1:])]
+        assert centers == pytest.approx(_expand(hist["x"]), abs=1e-6), case
+        assert list(d.histogram_counts) == hist["y"], case
+        assert d.histogram_mean == pytest.approx(hist["shapes"][0]["x0"], abs=1e-6)
+        assert [d.histogram_mean_label] == hist["annotations"], case
+        assert [[s.label, s.value_text, s.tooltip] for s in d.stats] == stats["items"]
+        assert d.interpretation_level == LEVELS[stats["interpretation_color"]], case
+        assert d.interpretation_text == stats["interpretation_text"], case
+        assert d.caveat == stats["caveat"], case
+        assert d.applied_min_mapq == mapq and d.applied_depth == depth
+
+
+# --------------------------------------------------------------------------- #
+# Review Focus 1: a large or multi-contig reference
+# --------------------------------------------------------------------------- #
+
+def _no_array(value, seen=None):
+    """Raise if ``value`` holds a numpy object or a CoverageData."""
+    assert not isinstance(value, (np.ndarray, np.generic, CoverageData)), type(value)
+    if dataclasses.is_dataclass(value):
+        for f in fields(value):
+            _no_array(getattr(value, f.name))
+    elif isinstance(value, (tuple, list)):
+        for v in value:
+            _no_array(v)
+
+
+def test_the_memo_keeps_no_depth_array(tmp_path):
+    rng = random.Random(5)
+    big = [_line(i, "chr", 5_000_000, s, s + 3000, rng.choice([0, 30, 60]))
+           for i, s in enumerate(rng.randint(0, 4_996_000) for _ in range(3000))]
+    contigs = [_line(i, f"ctg{c:03d}", 20_000, s, s + 1500)
+               for c in range(200) for i, s in enumerate(rng.randint(0, 18_000)
+                                                         for _ in range(5))]
+    results = tmp_path / "results"
+    _paf(_mm2(results) / "barcode01_taxid1773.paf", big)
+    _paf(_mm2(results) / "barcode02_taxid1773.paf", contigs)
+    for sample in ("barcode01", "barcode02"):
+        d = _detail(results, sample)
+        assert d.state == "ok"
+        assert len(d.depth.x) <= 5_010 and len(d.depth.y) == len(d.depth.x)
+    assert len(vcd._detail_memo) == 2
+    for entry in vcd._detail_memo.values():
+        _no_array(entry)
+        print(f"memo entry: {len(pickle.dumps(entry)):,} bytes pickled")
+        assert len(pickle.dumps(entry)) < 400_000
+
+
+def test_a_malformed_line_is_logged_once_per_file_version(tmp_path, caplog):
+    results = tmp_path / "results"
+    good = [_line(i, "ref", 20_000, i * 100, i * 100 + 1500) for i in range(50)]
+    bad = ["too\tfew\tcolumns", "\t".join(["r", "1", "0", "1", "+", "ref", "x"] + ["1"] * 5),
+           _line(99, "ref", 20_000, 5000, 4000)]
+    path = _paf(_mm2(results) / "barcode01_taxid1773.paf", good + bad)
+    caplog.set_level(logging.DEBUG, logger=PARSER_LOGGER)
+    for mapq, depth in ((0, 10), (0, 5), (30, 10), (30, 20)):
+        assert _detail(results, min_mapq=mapq, depth=depth).state == "ok"
+    pcp.parse_paf_coverage(path)  # a direct parse of the same version
+    warnings = [r for r in caplog.records
+                if r.name == PARSER_LOGGER and r.levelno == logging.WARNING]
+    assert len(warnings) == 1, [r.getMessage() for r in warnings]
+    assert "3 malformed" in warnings[0].getMessage()
+    # A new version of the file is warned about once more.
+    with open(path, "a") as fh:
+        fh.write("short\tline\n")
+    st = path.stat()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+    _detail(results)
+    _detail(results, min_mapq=30)
+    warnings = [r for r in caplog.records
+                if r.name == PARSER_LOGGER and r.levelno == logging.WARNING]
+    assert len(warnings) == 2
+    assert "4 malformed" in warnings[1].getMessage()
+
+
+# --------------------------------------------------------------------------- #
+# Review Focus 2, 3 and 5
+# --------------------------------------------------------------------------- #
+
+FILTERED = ("Alignments exist, but none has MAPQ >= {mapq}. Lower the confidence "
+            "filter above (0 shows all alignments).")
+
+
+def test_all_alignments_below_the_filter_is_the_filtered_state(tree, tmp_path):
+    d = _detail(tree, "barcode05", 562, min_mapq=10)
+    assert (d.state, d.message) == ("filtered", FILTERED.format(mapq=10))
+    assert d.depth is None and d.cumulative is None and d.stats == ()
+    assert d.histogram_counts == () and d.interpretation_text == ""
+    assert d.applied_min_mapq == 10
+    # Every line malformed: the same state, never an empty plot.
+    results = tmp_path / "results"
+    _paf(_mm2(results) / "barcode01_taxid1773.paf", ["a\tb\tc"] * 5)
+    d = _detail(results)
+    assert (d.state, d.message) == ("filtered", FILTERED.format(mapq=0))
+    assert d.depth is None
+
+
+def test_amplicon_coverage_is_zoomed_and_caveated(tree):
+    d = _detail(tree, "barcode05", 263)
+    assert d.state == "ok"
+    assert d.depth.x_range == (221, 1076)
+    assert d.depth.x_label == "Position along genome (zoomed to covered region)"
+    assert [s.label for s in d.stats][:2] == ["Covered Region", "Depth in Region"]
+    assert d.interpretation_level == "good"
+    assert d.interpretation_text.startswith("Focused coverage")
+    assert d.caveat.startswith("Confirmation rests on a short conserved region (~428 bp")
+    assert d.cumulative.title == "How much of the covered region (428 bp) is at each depth"
+    assert d.cumulative.note == "Whole genome: 0.02% covered"
+    # Two loci far apart: concentrated, caveated, not zoomed.
+    multi = _detail(tree, "barcode02", 1639)
+    assert multi.depth.x_range is None and multi.caveat is not None
+    # A whole-genome result is neither.
+    wgs = _detail(tree)
+    assert wgs.depth.x_range is None and wgs.caveat is None and wgs.cumulative.note is None
+
+
+def test_the_threshold_changes_only_the_below_ranges(tree):
+    with _count_parses() as spy:
+        views = {t: _detail(tree, "barcode04", 562, depth=t) for t in (3, 10, 50)}
+    assert spy.call_count == 1
+    assert len(vcd._detail_memo) == 1
+    a, b = views[3], views[10]
+    assert a.depth.below != b.depth.below
+    assert a.depth.threshold_label == "3x threshold"
+    assert views[50].depth.below == ((a.depth.x[0], a.depth.x[-1]),)
+    for name in ("x", "y", "x_range", "title", "x_label", "y_label"):
+        assert getattr(a.depth, name) == getattr(b.depth, name)
+    assert dataclasses.replace(a, depth=None, applied_depth=0) == \
+        dataclasses.replace(b, depth=None, applied_depth=0)
+
+
+def test_a_grown_paf_is_parsed_again(tmp_path):
+    results = tmp_path / "results"
+    lines = [_line(i, "ref", 40_000, i * 200, i * 200 + 2000) for i in range(100)]
+    path = _paf(_mm2(results) / "barcode01_taxid1773.paf", lines)
+    with _count_parses() as spy:
+        first = _detail(results)
+        assert _detail(results).stats == first.stats
+        assert spy.call_count == 1
+        with open(path, "a") as fh:  # grown in place, a real-time update
+            fh.write("\n".join(_line(200 + i, "ref", 40_000, 0, 30_000)
+                               for i in range(20)) + "\n")
+        st = path.stat()
+        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+        second = _detail(results)
+        assert spy.call_count == 2
+    assert second.stats != first.stats
+    assert len(vcd._detail_memo) == 1  # the older version dropped
+
+
+# --------------------------------------------------------------------------- #
+# V16, the file rule, failures, resets
+# --------------------------------------------------------------------------- #
+
+def test_the_histogram_states_what_it_leaves_out(tmp_path):
+    results = tmp_path / "results"
+    # 20 kbp at depth 1, and 100 bp (0.5% of covered positions) at depth 41.
+    lines = [_line(i, "ref", 30_000, i * 1000, (i + 1) * 1000) for i in range(20)]
+    lines += [_line(100 + i, "ref", 30_000, 5000, 5100) for i in range(40)]
+    _paf(_mm2(results) / "barcode01_taxid1773.paf", lines)
+    d = _detail(results)
+    assert d.histogram_edges[-1] == 1.0
+    assert d.histogram_note == ("Positions deeper than 1x (the 99th percentile of covered "
+                                "depth) are not shown: 100 of 20,000 covered positions.")
+    assert sum(d.histogram_counts) == 20_000 - 100
+    assert len(d.histogram_labels) == len(d.histogram_counts) == 50
+    # Nothing above the 99th percentile: nothing to state.
+    _paf(_mm2(results) / "barcode02_taxid1773.paf",
+         [_line(i, "ref", 30_000, i * 1000, (i + 1) * 1000) for i in range(20)])
+    assert _detail(results, "barcode02").histogram_note is None
+
+
+def test_the_on_demand_paf_is_read_when_no_pipeline_paf_exists(tree, tmp_path):
+    on_demand = tree / "on_demand_validation" / "barcode04_1280_ondemand.paf"
+    assert vcd.paf_path_for(str(tree), "barcode04", 1280, None) == str(on_demand)
+    d = _detail(tree, "barcode04", 1280)
+    assert d.state == "ok" and d.depth.title.endswith("contig_000 (+2 contigs)")
+    # With both, the pipeline's PAF is read.
+    results = tmp_path / "results"
+    pipeline = _paf(_mm2(results) / "barcode01_taxid1773.paf",
+                    [_line(0, "pipe_ref", 10_000, 0, 5000)])
+    _paf(results / "on_demand_validation" / "barcode01_1773_ondemand.paf",
+         [_line(0, "od_ref", 10_000, 0, 5000)])
+    assert vcd.paf_path_for(str(results), "barcode01", 1773, None) == str(pipeline)
+    assert _detail(results).depth.title.endswith("pipe_ref")
+    assert vcd.paf_path_for(str(results), "barcode07", 1773, None) is None
+    assert vcd.paf_path_for("", "barcode01", 1773, None) is None
+
+
+def test_the_batch_view_reads_the_batch_paf(tree, tmp_path):
+    batch_paf = _mm2(tree) / "batch" / "barcode01_taxid1773_1.paf"
+    assert vcd.paf_path_for(str(tree), "barcode01", 1773, "1") == str(batch_paf)
+    cumulative, batch = _detail(tree), _detail(tree, batch="1")
+    assert batch.state == "ok" and batch.stats != cumulative.stats
+    assert batch.horizon_note == "Coverage of batch 1 only, not the run so far."
+    assert cumulative.horizon_note is None
+    assert _detail(tree, batch="9").state == "no_paf"
+    # A batch-only result opens from the batch view's PAF.
+    results = tmp_path / "results"
+    _paf(_mm2(results) / "batch" / "barcode01_taxid1773_3.paf",
+         [_line(0, "ref", 10_000, 0, 5000)])
+    assert _detail(results).state == "no_paf"
+    assert _detail(results, batch="3").state == "ok"
+
+
+def test_a_failed_parse_is_remembered_per_file_version(tmp_path, caplog):
+    results = tmp_path / "results"
+    path = _mm2(results) / "barcode01_taxid1773.paf"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"\xff\xfe\x00 not text\n" * 10)
+    caplog.set_level(logging.DEBUG)
+    with _count_parses() as spy:
+        views = [_detail(results, min_mapq=m, depth=t) for m in (0, 30) for t in (5, 10)]
+    assert {(v.state, v.message) for v in views} == {
+        ("error", "The coverage file could not be read: UnicodeDecodeError.")}
+    assert spy.call_count == 1
+    logged = [r for r in caplog.records if r.name == vcd.logger.name
+              and r.levelno == logging.WARNING]
+    assert len(logged) == 1
+    # A changed file is parsed again.
+    _paf(path, [_line(0, "ref", 10_000, 0, 5000)], backdate=False)
+    st = path.stat()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+    with _count_parses() as spy:
+        assert _detail(results).state == "ok"
+    assert spy.call_count == 1
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+def test_an_unreadable_file_is_not_kept(tmp_path):
+    results = tmp_path / "results"
+    path = _paf(_mm2(results) / "barcode01_taxid1773.paf", [_line(0, "ref", 10_000, 0, 5000)])
+    path.chmod(0)
+    try:
+        d = _detail(results)
+        assert (d.state, d.message) == (
+            "error", "The coverage file could not be read: PermissionError.")
+        assert not vcd._detail_memo
+    finally:
+        path.chmod(0o644)
+    assert _detail(results).state == "ok"
+
+
+def test_memo_is_reset_by_both_paths(tree):
+    from scripts.perf import instrument
+    for reset in (clear_all_loader_caches, instrument.reset_caches):
+        _detail(tree)
+        assert vcd._detail_memo
+        reset()
+        assert not vcd._detail_memo, reset
+
+
+def test_the_query_is_normalised_never_refused():
+    norm = vcd.normalise_coverage_query
+    assert norm({}) == (0, 10)
+    assert norm(None) == (0, 10)
+    assert norm({"min_mapq": "30", "depth": "20"}) == (30, 20)
+    assert norm({"min_mapq": " 7 ", "depth": "0"}) == (7, 1)
+    assert norm({"min_mapq": "-3", "depth": "-5"}) == (0, 1)
+    assert norm({"min_mapq": "99", "depth": "5000"}) == (60, 1000)
+    assert norm({"min_mapq": "x", "depth": "10.5"}) == (0, 10)
+    assert norm({"min_mapq": ["1", "2"], "depth": ["5", "6"]}) == (0, 10)
+    assert norm({"min_mapq": "9" * 30, "depth": "1e3"}) == (0, 10)
+    assert norm({"min_mapq": 12, "depth": 25}) == (12, 25)
+    assert norm({"min_mapq": True, "depth": None}) == (0, 10)
+
+
+def test_a_label_is_the_rows_species(tree):
+    d = vcd.gather_coverage_detail(row=_row("barcode05", 263, species="taxid 263"),
+                                   main_dir=str(tree), min_mapq=0, depth=10)
+    assert (d.species, d.sample_id, d.key) == ("taxid 263", "barcode05", "barcode05|263|minimap2")
+    assert d.reference_text == "Francisella_tularensis_chr, 1,892,775 bp"
+
+
+def test_the_view_module_imports_no_web_framework():
+    src = Path(vcd.__file__).read_text()
+    assert "pydantic" not in src and "fastapi" not in src
+
+
+def test_dash_reads_the_paf_the_file_rule_names(tree, tmp_path):
+    """``_load_real_coverage`` takes its file from ``paf_path_for`` (one rule)."""
+    from nanometa_live.app.tabs import validation_tab_helpers as vth
+    other = _paf(tmp_path / "elsewhere.paf", [_line(0, "named_ref", 10_000, 0, 5000)])
+    config = {"results_output_directory": str(tree)}
+    with patch.object(vth, "paf_path_for", return_value=str(other)) as rule:
+        cov, state = vth._load_real_coverage("barcode01_1773", config, 0, batch_id="2")
+    rule.assert_called_once_with(str(tree), "barcode01", 1773, "2")
+    assert (state, cov.ref_name) == ("ok", "named_ref")
+    with patch.object(vth, "paf_path_for", return_value=None):
+        assert vth._load_real_coverage("barcode01_1773", config, 0) == (None, "no_paf")

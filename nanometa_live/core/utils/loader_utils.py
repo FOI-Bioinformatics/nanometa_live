@@ -409,6 +409,11 @@ def _clear_run_memos():
     # And the parsed per-read BLAST files of the Validation detail.
     from nanometa_live.viewmodels.validation_reads import clear_reads_memo
     clear_reads_memo()
+    # And the numbers derived from the PAFs of the coverage detail.
+    from nanometa_live.viewmodels.validation_coverage_detail import (
+        clear_coverage_detail_memo,
+    )
+    clear_coverage_detail_memo()
     # The parsed on-demand validation results belong to the run whose
     # on_demand_validation/ folder they were read from.
     from nanometa_live.app.utils.on_demand_results import (

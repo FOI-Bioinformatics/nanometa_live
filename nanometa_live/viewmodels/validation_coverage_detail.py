@@ -1,0 +1,571 @@
+"""The coverage detail of one Genome Coverage result: plots, statistics,
+interpretation and caveat, from its PAF (plan 3f Task 3, ruling 1).
+
+Plain functions and dataclasses with no web-framework imports, because the
+Dash app imports this module.
+
+``paf_path_for`` is the one file rule: the run-so-far PAF
+(``validation/minimap2/<sample>_taxid<tid>.paf``, then the on-demand
+``on_demand_validation/<sample>_<tid>_ondemand.paf``) or, in the
+single-batch view, the batch's PAF
+(``validation/minimap2/batch/<sample>_taxid<tid>_<batch>.paf``). Dash's
+``_load_real_coverage`` calls it.
+
+``gather_coverage_detail`` parses the PAF in the caller's thread
+(``parse_paf_coverage``, one depth value per reference position) and keeps
+only the numbers derived from it in ``_detail_memo``: at most about 5,000
+smoothed depth points, the cumulative curve, 50 histogram bins, the
+statistics and their texts. Never the depth array. The memo is keyed on the
+PAF's version (realpath, mtime_ns, size, inode) and the MAPQ filter; the
+depth threshold only selects which of the kept points are below it.
+
+The numbers and sentences are Dash's (``app/components/coverage_plots.py``,
+recorded in ``tests/fixtures/validation_coverage_oracle/detail_oracle.json``),
+except: the smoothed depth is a moving mean computed from a cumulative sum
+(equal to Dash's ``np.convolve`` up to rounding; the convolution took about
+1 s at 5 Mbp), its values are rounded to 3 decimals, and V16 states which
+positions the histogram leaves out.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import threading
+from collections import OrderedDict
+from dataclasses import dataclass, replace
+from typing import Any, Dict, Optional, Tuple, Union
+
+import numpy as np
+
+from nanometa_live.core.parsers.paf_coverage_parser import (
+    aggregate_contig_coverage,
+    clear_malformed_warnings,
+    parse_paf_coverage,
+)
+from nanometa_live.core.parsers.validation_guards import conserved_region_caveat
+
+logger = logging.getLogger(__name__)
+
+STATE_OK = "ok"
+STATE_FILTERED = "filtered"
+STATE_NO_PAF = "no_paf"
+STATE_ERROR = "error"
+
+#: Dash's sentences (dash: app/tabs/validation_tab.py update_coverage_plots).
+FILTERED_MESSAGE = ("Alignments exist, but none has MAPQ >= {min_mapq}. Lower the "
+                    "confidence filter above (0 shows all alignments).")
+NO_PAF_MESSAGE = ("No PAF file found for this species/sample. Ensure minimap2 validation "
+                  "ran and results are in validation/minimap2/.")
+ERROR_PREFIX = "The coverage file could not be read: "
+#: The horizon of the single-batch view.
+BATCH_HORIZON_NOTE = "Coverage of batch {batch} only, not the run so far."
+#: V16: what the histogram leaves out above the 99th percentile.
+HISTOGRAM_NOTE = ("Positions deeper than {p99:,}x (the 99th percentile of covered depth) "
+                  "are not shown: {above:,} of {covered:,} covered positions.")
+
+#: The query's bounds and defaults (dash: app/layouts/validation_layout.py,
+#: the confidence filter 0 to 60 and the depth threshold 1 to 1000).
+MIN_MAPQ_DEFAULT, MIN_MAPQ_MAX = 0, 60
+DEPTH_DEFAULT, DEPTH_MIN, DEPTH_MAX = 10, 1, 1000
+
+#: Dash's plot words (dash: app/components/coverage_plots.py).
+DEPTH_TITLE = "How deeply each part of the genome is covered - {ref}"
+DEPTH_X_LABEL = "Position along genome"
+DEPTH_X_LABEL_ZOOMED = "Position along genome (zoomed to covered region)"
+DEPTH_Y_LABEL = "Number of overlapping sequences"
+THRESHOLD_LABEL = "{depth}x threshold"
+CUMULATIVE_TITLE = "How much of the genome is covered at each depth"
+CUMULATIVE_TITLE_REGION = "How much of the covered region ({covered:,} bp) is at each depth"
+CUMULATIVE_X_LABEL = "Minimum number of overlapping sequences"
+CUMULATIVE_Y_LABEL = "Genome covered (%)"
+CUMULATIVE_Y_LABEL_REGION = "Covered region at depth (%)"
+CUMULATIVE_NOTE_REGION = "Whole genome: {breadth:.2f}% covered"
+HISTOGRAM_MEAN_LABEL = "Mean (covered): {mean:.1f}x"
+
+#: Dash's interpretation colours, as levels.
+_LEVELS = {"success": "good", "warning": "partial", "danger": "low", "secondary": "none"}
+_MAX_POINTS = 5000
+_HISTOGRAM_BINS = 50
+
+
+@dataclass(frozen=True)
+class CoverageSeries:
+    """One line plot. ``x`` and ``y`` are the drawn points (depth: positions,
+    at most about 5,000, smoothed as Dash; cumulative: depths and %).
+    ``below`` are the x-ranges of the runs of points under the depth
+    threshold (first and last x of each run). ``x_range`` is the amplicon
+    zoom, else None. ``note`` is the cumulative curve's whole-genome note for
+    concentrated coverage."""
+    x: Tuple[float, ...]
+    y: Tuple[float, ...]
+    below: Tuple[Tuple[float, float], ...]
+    x_range: Optional[Tuple[float, float]]
+    title: str
+    x_label: str
+    y_label: str
+    threshold_label: str
+    note: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class CoverageStat:
+    label: str
+    value_text: str
+    tooltip: str
+
+
+@dataclass(frozen=True)
+class CoverageDetail:
+    """The detail of one result. ``state``: ok | filtered | no_paf | error,
+    with ``message`` the sentence of a state other than ok. Without plots
+    (any state but ok) the series are None and the tuples empty.
+    ``interpretation_level``: good | partial | low | none."""
+    state: str
+    message: str
+    key: str
+    species: str
+    sample_id: str
+    reference_text: str
+    applied_min_mapq: int
+    applied_depth: int
+    depth: Optional[CoverageSeries]
+    cumulative: Optional[CoverageSeries]
+    histogram_edges: Tuple[float, ...]
+    histogram_counts: Tuple[int, ...]
+    histogram_labels: Tuple[str, ...]
+    histogram_mean: Optional[float]
+    histogram_mean_label: str
+    histogram_note: Optional[str]
+    stats: Tuple[CoverageStat, ...]
+    interpretation_level: str
+    interpretation_text: str
+    caveat: Optional[str]
+    horizon_note: Optional[str]
+
+
+# --------------------------------------------------------------------------- #
+# The file rule and the query
+# --------------------------------------------------------------------------- #
+
+def paf_path_for(main_dir: str, sample: str, taxid: int,
+                 batch: Optional[str]) -> Optional[str]:
+    """The PAF of ``sample`` and ``taxid`` under ``main_dir``: the first
+    regular file of the cumulative PAF and the on-demand PAF, or, with
+    ``batch``, the batch's PAF. None when there is none."""
+    if not main_dir:
+        return None
+    mm2 = os.path.join(main_dir, "validation", "minimap2")
+    if batch:
+        candidates = [os.path.join(mm2, "batch", f"{sample}_taxid{taxid}_{batch}.paf")]
+    else:
+        candidates = [
+            os.path.join(mm2, f"{sample}_taxid{taxid}.paf"),
+            os.path.join(main_dir, "on_demand_validation", f"{sample}_{taxid}_ondemand.paf"),
+        ]
+    return next((p for p in candidates if os.path.isfile(p)), None)
+
+
+_INT_TEXT = re.compile(r"[+-]?[0-9]{1,9}")
+_ASCII_SPACE = " \t\n\r\x0b\x0c"
+
+
+def _int_value(value: Any) -> Optional[int]:
+    """An integer from one query value: an int, or a text of an optional sign
+    and at most 9 ASCII digits (the six ASCII whitespace characters around it
+    stripped). Anything else, a list (a repeated parameter) included, is None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        text = value.strip(_ASCII_SPACE)
+        if _INT_TEXT.fullmatch(text):
+            return int(text)
+    return None
+
+
+def normalise_coverage_query(raw: Any) -> Tuple[int, int]:
+    """(min_mapq, depth) from query parameters; never raises. A value that
+    is not one integer takes its default (0 and 10); one outside its range
+    takes the nearest bound (0 to 60, 1 to 1000)."""
+    raw = raw if isinstance(raw, dict) or hasattr(raw, "get") else {}
+    mapq = _int_value(raw.get("min_mapq"))
+    depth = _int_value(raw.get("depth"))
+    mapq = MIN_MAPQ_DEFAULT if mapq is None else min(max(mapq, 0), MIN_MAPQ_MAX)
+    depth = DEPTH_DEFAULT if depth is None else min(max(depth, DEPTH_MIN), DEPTH_MAX)
+    return mapq, depth
+
+
+# --------------------------------------------------------------------------- #
+# The derived numbers (what the memo keeps)
+# --------------------------------------------------------------------------- #
+
+@dataclass(frozen=True)
+class _Derived:
+    """The numbers and texts derived from one parse, threshold aside.
+    ``state`` is ok or filtered (filtered: nothing else is set)."""
+    state: str
+    reference_text: str = ""
+    depth: Optional[CoverageSeries] = None
+    cumulative: Optional[CoverageSeries] = None
+    histogram_edges: Tuple[float, ...] = ()
+    histogram_counts: Tuple[int, ...] = ()
+    histogram_labels: Tuple[str, ...] = ()
+    histogram_mean: Optional[float] = None
+    histogram_mean_label: str = ""
+    histogram_note: Optional[str] = None
+    stats: Tuple[CoverageStat, ...] = ()
+    interpretation_level: str = "none"
+    interpretation_text: str = ""
+    caveat: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class _Failed:
+    """A file version the parser could not read, with its message."""
+    message: str
+
+
+def _window(ref_length: int) -> int:
+    if ref_length > 500_000:
+        return max(1, ref_length // 5000)
+    return max(1, ref_length // 1000)
+
+
+def _depth_points(depth: np.ndarray, ref_length: int) -> Tuple[tuple, tuple]:
+    """Dash's smoothed and down-sampled depth: the mean over a window of
+    ``_window`` positions centred as ``np.convolve(..., mode="same")``
+    (positions outside the reference count as 0), at every ``step``-th
+    position, ``step = n // 5000`` above 5,000 positions."""
+    n = len(depth)
+    if n > _MAX_POINTS:
+        idx = np.arange(0, n, n // _MAX_POINTS)
+    else:
+        idx = np.arange(n)
+    k = _window(ref_length)
+    if k > 1 and n > k:
+        csum = np.concatenate(([0], np.cumsum(depth, dtype=np.int64)))
+        lo = np.clip(idx - k // 2, 0, n)
+        hi = np.clip(idx + (k - 1) // 2 + 1, 0, n)
+        y = (csum[hi] - csum[lo]) / k
+    else:
+        y = depth[idx].astype(float)
+    return (tuple(int(v) for v in idx.tolist()),
+            tuple(round(v, 3) for v in y.tolist()))
+
+
+def _zoom(cov) -> Optional[Tuple[int, int]]:
+    """The amplicon zoom: a single tight locus of concentrated coverage."""
+    single_locus = 0 < cov.covered_span <= cov.ref_length * 0.05
+    if not (cov.is_concentrated and single_locus):
+        return None
+    pad = max(cov.covered_span // 2, 200)
+    return (max(0, cov.covered_start - pad), min(cov.ref_length, cov.covered_end + pad))
+
+
+def _depth_series(cov) -> CoverageSeries:
+    x, y = _depth_points(cov.depth_array, cov.ref_length)
+    x_range = _zoom(cov)
+    return CoverageSeries(
+        x=x, y=y, below=(), x_range=x_range, title=DEPTH_TITLE.format(ref=cov.ref_name),
+        x_label=DEPTH_X_LABEL_ZOOMED if x_range else DEPTH_X_LABEL, y_label=DEPTH_Y_LABEL,
+        threshold_label="")
+
+
+def _cumulative_series(cov, covered: np.ndarray) -> CoverageSeries:
+    """Dash's cumulative curve: the share at or above each depth from 0 (1
+    for concentrated coverage, over the covered region) to the 99th
+    percentile of covered depth, at most 500."""
+    max_d = min(int(np.percentile(covered, 99)), 500)
+    concentrated = cov.is_concentrated and cov.covered_bp > 0
+    if concentrated:
+        denominator, thresholds = cov.covered_bp, np.arange(1, max_d + 1)
+    else:
+        denominator, thresholds = cov.ref_length, np.arange(0, max_d + 1)
+    ordered = np.sort(cov.depth_array)
+    at_or_above = ordered.size - np.searchsorted(ordered, thresholds, side="left")
+    fractions = at_or_above / denominator * 100
+    return CoverageSeries(
+        x=tuple(int(v) for v in thresholds.tolist()),
+        y=tuple(round(v, 4) for v in fractions.tolist()), below=(), x_range=None,
+        title=(CUMULATIVE_TITLE_REGION.format(covered=cov.covered_bp) if concentrated
+               else CUMULATIVE_TITLE),
+        x_label=CUMULATIVE_X_LABEL,
+        y_label=CUMULATIVE_Y_LABEL_REGION if concentrated else CUMULATIVE_Y_LABEL,
+        threshold_label="",
+        note=(CUMULATIVE_NOTE_REGION.format(breadth=cov.breadth * 100) if concentrated
+              else None))
+
+
+def _bin_labels(edges) -> Tuple[str, ...]:
+    width = edges[1] - edges[0] if len(edges) > 1 else 1.0
+    digits = 0 if width >= 1 else (1 if width >= 0.1 else 2)
+    return tuple(f"{a:.{digits}f} to {b:.{digits}f}x" for a, b in zip(edges, edges[1:]))
+
+
+def _histogram(cov, covered: np.ndarray) -> Dict[str, Any]:
+    """Dash's histogram of covered depth (50 bins from 0 to the 99th
+    percentile), its covered mean, and V16's note on what lies above."""
+    max_d = max(int(np.percentile(covered, 99)), 1)
+    counts, edges = np.histogram(covered, bins=np.linspace(0, max_d, _HISTOGRAM_BINS + 1))
+    mean = cov.local_mean_depth if cov.covered_bp > 0 else cov.mean_depth
+    above = int(np.count_nonzero(covered > max_d))
+    edges_t = tuple(float(v) for v in edges.tolist())
+    return {
+        "histogram_edges": edges_t,
+        "histogram_counts": tuple(int(v) for v in counts.tolist()),
+        "histogram_labels": _bin_labels(edges_t),
+        "histogram_mean": float(mean),
+        "histogram_mean_label": HISTOGRAM_MEAN_LABEL.format(mean=mean),
+        "histogram_note": (HISTOGRAM_NOTE.format(p99=max_d, above=above,
+                                                 covered=int(covered.size))
+                           if above else None),
+    }
+
+
+def _statements(cov) -> Dict[str, Any]:
+    """Dash's statistics, interpretation and caveat (one definition each,
+    ``coverage_plots._coverage_stat_items`` and ``_coverage_interpretation``,
+    ``validation_guards.conserved_region_caveat``)."""
+    from nanometa_live.app.components.coverage_plots import (
+        _coverage_interpretation,
+        _coverage_stat_items,
+    )
+    concentrated = bool(getattr(cov, "is_concentrated", False))
+    colour, text = _coverage_interpretation(cov, concentrated)
+    return {
+        "stats": tuple(CoverageStat(label, value, tip)
+                       for label, value, tip in _coverage_stat_items(cov, concentrated)),
+        "interpretation_level": _LEVELS.get(colour, "none"),
+        "interpretation_text": text,
+        "caveat": conserved_region_caveat(cov),
+    }
+
+
+def _derive(path: str, min_mapq: int) -> _Derived:
+    """Parse ``path`` and derive the kept numbers; the arrays are dropped on
+    return."""
+    parsed = parse_paf_coverage(path, min_mapq=min_mapq)
+    if not parsed:
+        return _Derived(state=STATE_FILTERED)
+    cov = aggregate_contig_coverage(parsed)
+    covered = cov.depth_array[cov.depth_array > 0]
+    if covered.size == 0:  # a reference of length 0 cannot hold an alignment
+        covered = cov.depth_array
+    return _Derived(
+        state=STATE_OK, reference_text=f"{cov.ref_name}, {cov.ref_length:,} bp",
+        depth=_depth_series(cov), cumulative=_cumulative_series(cov, covered),
+        **_histogram(cov, covered), **_statements(cov))
+
+
+# --------------------------------------------------------------------------- #
+# The memo
+# --------------------------------------------------------------------------- #
+
+_DETAIL_MEMO_MAX = 16
+#: Derived numbers by (realpath, mtime_ns, size, inode, min_mapq), least
+#: recently used first out; a version the parser could not read is kept as
+#: its ``_Failed`` under min_mapq None (once per file version).
+_detail_memo: "OrderedDict[tuple, Union[_Derived, _Failed]]" = OrderedDict()
+#: Locks of the derivations in flight, by key; an entry lives as long as its parse.
+_detail_computing: Dict[tuple, threading.Lock] = {}
+_detail_lock = threading.Lock()
+#: Messages already logged: each is logged once at WARNING.
+_logged_messages: "OrderedDict[Tuple[str, str], None]" = OrderedDict()
+_LOGGED_MAX = 64
+
+
+class _Unreadable(Exception):
+    """A PAF that vanished (no_paf) or could not be opened (error); not kept."""
+
+    def __init__(self, state: str, message: str):
+        super().__init__(message)
+        self.state, self.message = state, message
+
+
+def _version(path: str) -> tuple:
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        raise _Unreadable(STATE_NO_PAF, NO_PAF_MESSAGE) from None
+    except OSError as exc:
+        raise _Unreadable(STATE_ERROR, ERROR_PREFIX + type(exc).__name__ + ".") from None
+    return (os.path.realpath(path), st.st_mtime_ns, st.st_size, st.st_ino)
+
+
+def _check_readable(path: str) -> None:
+    try:
+        with open(path, "rb") as fh:
+            fh.read(1)
+    except FileNotFoundError:
+        raise _Unreadable(STATE_NO_PAF, NO_PAF_MESSAGE) from None
+    except OSError as exc:
+        raise _Unreadable(STATE_ERROR, ERROR_PREFIX + type(exc).__name__ + ".") from None
+
+
+def _log_once(path: Optional[str], message: str, exc: Optional[BaseException] = None) -> None:
+    """WARNING once per (file, message), with the exception's text; the
+    traceback at DEBUG."""
+    where = os.path.realpath(path) if path else "-"
+    line = f"{where}: {message}" + (f" ({exc})" if exc is not None and str(exc) else "")
+    logger.debug("Coverage detail %s", line, exc_info=exc)
+    with _detail_lock:
+        if (where, message) in _logged_messages:
+            return
+        _logged_messages[(where, message)] = None
+        while len(_logged_messages) > _LOGGED_MAX:
+            _logged_messages.popitem(last=False)
+    logger.warning("Coverage detail %s", line)
+
+
+def _cached(version: tuple, min_mapq: int):
+    """The kept entry of ``version`` under ``min_mapq`` or its failure; call
+    under ``_detail_lock``."""
+    for key in (version + (min_mapq,), version + (None,)):
+        entry = _detail_memo.get(key)
+        if entry is not None:
+            _detail_memo.move_to_end(key)
+            return entry
+    return None
+
+
+def _keep(path: str, key: tuple, entry: Union[_Derived, _Failed]) -> None:
+    """Keep ``entry`` unless the file changed during the parse; the older
+    versions of the file are dropped."""
+    try:
+        unchanged = _version(path) == key[:4]
+    except _Unreadable:
+        unchanged = False
+    if not unchanged:
+        return
+    with _detail_lock:
+        for old in [k for k in _detail_memo if k[0] == key[0] and k[1:4] != key[1:4]]:
+            del _detail_memo[old]
+        _detail_memo[key] = entry
+        while len(_detail_memo) > _DETAIL_MEMO_MAX:
+            _detail_memo.popitem(last=False)
+
+
+def _derived(path: str, min_mapq: int) -> Union[_Derived, _Failed]:
+    version = _version(path)
+    key = version + (min_mapq,)
+    with _detail_lock:
+        cached = _cached(version, min_mapq)
+        if cached is not None:
+            return cached
+        key_lock = _detail_computing.setdefault(key, threading.Lock())
+    with key_lock:
+        try:
+            with _detail_lock:
+                cached = _cached(version, min_mapq)
+            if cached is not None:
+                return cached
+            _check_readable(path)  # a refused open is not kept
+            try:
+                entry: Union[_Derived, _Failed] = _derive(path, min_mapq)
+                _keep(path, key, entry)
+            except Exception as exc:  # the parser read this version and failed
+                entry = _Failed(ERROR_PREFIX + type(exc).__name__ + ".")
+                _log_once(path, entry.message, exc)
+                _keep(path, version + (None,), entry)
+            return entry
+        finally:
+            with _detail_lock:
+                if _detail_computing.get(key) is key_lock:
+                    del _detail_computing[key]
+
+
+def clear_coverage_detail_memo() -> None:
+    """Forget every kept derivation and the warnings given (run boundaries,
+    perf cold cells)."""
+    with _detail_lock:
+        _detail_memo.clear()
+        _logged_messages.clear()
+    clear_malformed_warnings()
+
+
+# --------------------------------------------------------------------------- #
+# The view
+# --------------------------------------------------------------------------- #
+
+def _below(x: Tuple[float, ...], y: Tuple[float, ...],
+           depth: int) -> Tuple[Tuple[float, float], ...]:
+    """The x-ranges (first and last x) of the runs of points below ``depth``."""
+    runs = []
+    start = last = None
+    for xv, yv in zip(x, y):
+        if yv < depth:
+            if start is None:
+                start = xv
+            last = xv
+        elif start is not None:
+            runs.append((start, last))
+            start = None
+    if start is not None:
+        runs.append((start, last))
+    return tuple(runs)
+
+
+def _empty(row, state: str, message: str, min_mapq: int, depth: int,
+           horizon: Optional[str]) -> CoverageDetail:
+    return CoverageDetail(
+        state=state, message=message, key=row.key, species=row.species,
+        sample_id=row.sample_id, reference_text=row.reference_accession or "",
+        applied_min_mapq=min_mapq, applied_depth=depth, depth=None, cumulative=None,
+        histogram_edges=(), histogram_counts=(), histogram_labels=(), histogram_mean=None,
+        histogram_mean_label="", histogram_note=None, stats=(), interpretation_level="none",
+        interpretation_text="", caveat=None, horizon_note=horizon)
+
+
+def _detail(row, entry: _Derived, min_mapq: int, depth: int,
+            horizon: Optional[str]) -> CoverageDetail:
+    series = replace(entry.depth, below=_below(entry.depth.x, entry.depth.y, depth),
+                     threshold_label=THRESHOLD_LABEL.format(depth=depth))
+    return CoverageDetail(
+        state=STATE_OK, message="", key=row.key, species=row.species,
+        sample_id=row.sample_id, reference_text=entry.reference_text,
+        applied_min_mapq=min_mapq, applied_depth=depth, depth=series,
+        cumulative=entry.cumulative, histogram_edges=entry.histogram_edges,
+        histogram_counts=entry.histogram_counts, histogram_labels=entry.histogram_labels,
+        histogram_mean=entry.histogram_mean, histogram_mean_label=entry.histogram_mean_label,
+        histogram_note=entry.histogram_note, stats=entry.stats,
+        interpretation_level=entry.interpretation_level,
+        interpretation_text=entry.interpretation_text, caveat=entry.caveat,
+        horizon_note=horizon)
+
+
+def gather_coverage_detail(*, row, main_dir: str, min_mapq: int, depth: int,
+                           batch: Optional[str] = None) -> CoverageDetail:
+    """The coverage detail of ``row`` (a coverage-class result of the
+    Validation view; its ``species`` names it) under ``main_dir``, with the
+    MAPQ filter ``min_mapq`` and the depth threshold ``depth`` (brought into
+    0 to 60 and 1 to 1000). With ``batch``, the batch's PAF and a horizon
+    note. Runs in the caller's thread and never raises.
+
+    States: ok; filtered (a PAF without an alignment passing the filter, or
+    without a well-formed line, Dash's sentence); no_paf (Dash's sentence);
+    error (the exception's type; its text is logged once)."""
+    min_mapq = min(max(int(min_mapq), 0), MIN_MAPQ_MAX)
+    depth = min(max(int(depth), DEPTH_MIN), DEPTH_MAX)
+    horizon = BATCH_HORIZON_NOTE.format(batch=batch) if batch else None
+    path = None
+    try:
+        path = paf_path_for(main_dir, row.sample_id, row.taxid, batch)
+        if path is None:
+            return _empty(row, STATE_NO_PAF, NO_PAF_MESSAGE, min_mapq, depth, horizon)
+        entry = _derived(path, min_mapq)
+    except _Unreadable as state:
+        if state.state == STATE_ERROR:
+            _log_once(path, state.message)
+        return _empty(row, state.state, state.message, min_mapq, depth, horizon)
+    except Exception as exc:  # the error state, never an exception
+        message = ERROR_PREFIX + type(exc).__name__ + "."
+        _log_once(path, message, exc)
+        return _empty(row, STATE_ERROR, message, min_mapq, depth, horizon)
+    if isinstance(entry, _Failed):
+        return _empty(row, STATE_ERROR, entry.message, min_mapq, depth, horizon)
+    if entry.state == STATE_FILTERED:
+        return _empty(row, STATE_FILTERED, FILTERED_MESSAGE.format(min_mapq=min_mapq),
+                      min_mapq, depth, horizon)
+    return _detail(row, entry, min_mapq, depth, horizon)
