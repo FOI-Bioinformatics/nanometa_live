@@ -40,9 +40,9 @@ in at most 1.0 s on the small tree (bound 3 s), a sort redrew in at most
 8.1 ms with no request (bound 100 ms), and a warm per-sample request took
 2.41 ms (median of 20, serial script; bound 5 ms). The QC route's chunk is
 9.15 kB gzip JavaScript (budget 20 kB) and the initial bundle is unchanged
-at 182.9 kB and 40.3 kB gzip. Fifteen statements of the Dash QC tab that were
-not what it measured were corrected in both interfaces (C1 to C15, section
-"Corrections"). Not done: Export Plots (Phase 4), a column filter, chart
+at 182.9 kB and 40.3 kB gzip. Seventeen statements of the Dash QC tab that were
+not what it measured were corrected in both interfaces (C1 to C17, section
+"Corrections"; C16 and C17 in the final review's fix wave). Not done: Export Plots (Phase 4), a column filter, chart
 zoom, pan and download (ruling 1), any measurement in a live run with this
 page open, on a field laptop, on Linux, or in Firefox or Safari, and the
 operator review.
@@ -188,7 +188,7 @@ are the plan's.
 
 ## The checklist
 
-`docs/parity/qc.md` holds 100 rows: 57 ported, 35 ported with correction, 5
+`docs/parity/qc.md` holds 100 rows: 55 ported, 37 ported with correction, 5
 added in React, 2 not ported with their reason and 1 left out for Phase 4.
 Its state is `complete`. Nine rows were open at this task's start (QC-09,
 16, 35, 46, 71, 82, 83, 84, 98). Three cite tests that existed (QC-46,
@@ -202,7 +202,7 @@ afterwards (`git status` clean of product files after each):
 | QC-09 | `tests/test_viewmodels_qc_table.py::test_the_strip_relaxes_in_amplicon_mode_and_the_table_does_not` | the strip's amplicon bands set to the long-read ones: `assert 'fair' == 'good'`; `STATUS_BANDS` (50, 60): the status read complete |
 | QC-16 | `tests/test_qc_guidance_issues.py::test_the_pass_rate_thresholds_at_their_boundaries`, `::test_the_classification_threshold_at_its_boundaries`, `::test_the_sequence_count_threshold_at_its_boundary` | 75 to 70, 40 to 35 with 100 to 99, 1,000 to 900: 4 of 14 cases failed |
 | QC-35 | `frontend/src/qc/QcPage.test.tsx` > "each part shows a loading state until its answer arrives" | `QueryFrame` drawing nothing while loading: `expected false to be true` |
-| QC-71 | `tests/test_viewmodels_qc.py::test_a_kept_count_above_the_raw_count_shows_no_impossible_share` | the clamp in `_filter_counts` removed: `assert 900 == 1000` |
+| QC-71 | `tests/test_viewmodels_qc.py::test_a_kept_count_above_the_raw_count_shows_no_impossible_share` | the clamp in `_filter_counts` removed: `assert 900 == 1000` (the final review's fix wave removed the clamp as correction C17; the test is now `::test_a_kept_count_above_the_raw_count_states_no_share`) |
 | QC-82 | `tests/test_debounce_keeps_tab_news.py::TestAnIntervalTickWithNothingNewIsStillSkipped::test_the_qc_tab_skips_a_redundant_interval_tick` | the check in `_skip` removed, and separately the one in `gate_qc_stats`: `DID NOT RAISE PreventUpdate` each |
 | QC-83 | `tests/test_viewmodels_qc.py::test_read_totals_are_root_plus_unclassified` | the reads column summed in `load_qc_inputs` (strip `600 == 1000`), in `qc_charts._kraken_samples` (bars), in `qc_loaders` (table `(600, 83.3) == (1000, 90.0)`): each failed |
 | QC-98 | `tests/test_viewmodels_qc_charts.py::test_a_per_file_sample_is_dated_by_its_own_files` (strict xfail) | records the open defect; with `--runxfail` it fails, S1 dated 200 s late |
@@ -232,7 +232,9 @@ is a checklist row marked "ported with correction", and Dash takes it too,
 through the view it renders from since Task 10
 (`tests/test_qc_dual_rendering.py::test_the_corrections_reach_dash`).
 C1 to C10 are the plan's; C11 to C15 and the extension of C7 were made by
-rulings during the plan.
+rulings during the plan; C16 and C17 came from the final whole-branch
+review (items 3 and 5), which turned QC-72 and QC-71 from `ported` into
+`ported with correction` (the counts in "The checklist" include them).
 
 | | Correction | Row | Test |
 |---|---|---|---|
@@ -251,6 +253,8 @@ rulings during the plan.
 | C13 | A card that fell back to SeqKit drew fastp's curve and compared SeqKit's mean length with fastp's raw mean; a card states one source | QC-89 | `tests/test_viewmodels_qc_cards.py::test_a_card_states_one_source` |
 | C14 | The strip's first subtitle read "(Chopper)" whatever ran; it names the filter whose count is shown, else the configured QC tool | QC-86 | `tests/test_viewmodels_qc.py::test_the_filter_subtitle_names_the_filter_that_counted` |
 | C15 | The latest-batch cells showed the cumulative figures when the newest batch report was present but unreadable or counted no reads; they are not measured then | QC-100 | `tests/test_viewmodels_qc_table.py::test_a_present_but_unreadable_latest_batch_is_not_measured` |
+| C16 | The third removal reason was labelled "Too low complexity" while its count is fastp's `too_many_N_reads`; it reads "Too many N bases", in the help dialog too | QC-72 | `tests/test_viewmodels_qc.py::test_the_n_base_line_names_what_it_counts` |
+| C17 | A kept count above the input count raised the raw count to the kept one, so the lines read "100.0%" passed and "0 (0.0%)" removed beside the strip's N/A; both counts are stated as read and the pass rate and removal as not recorded | QC-71 | `tests/test_viewmodels_qc.py::test_a_kept_count_above_the_raw_count_states_no_share` |
 
 The React colour corrections (QC-08, 17, 22, 28, 47, 49, 62, 78) show bands,
 statuses and guidance tones by word and icon in a neutral or amber tone,
@@ -494,6 +498,16 @@ link being live during a first load.
   the words fence covers `components/` only.
 - **The QC chunk's budget is not enforced** by a gate.
 - **The lost Dash render and QC-98** (defects 18 and 19).
+- **A partial chopper sum is shown unqualified.** When one of a sample's
+  several counts files lacks its summary line, `_sample_counts`
+  (`core/utils/chopper_counts.py`) sums the others and the sum is shown as
+  the raw and kept counts without a qualifier (final review, item 6; in
+  CLAUDE.md).
+- **The worker parses each fastp report a second time.** On fastp runs the
+  statistics worker (`update_qc_stats`) loads the cards' fastp payloads
+  with the rest of `load_qc_inputs`, and it never uses them: each fastp
+  report is parsed twice per results change (final review, item 7;
+  recorded, not changed).
 - Plan 3b's limit added to CLAUDE.md in this task: a MultiQC report
   rewritten by hand after a run ends reaches React only on the next
   `hello`, `config.changed`, a `results.changed` of the watched folders or a

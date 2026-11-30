@@ -3411,6 +3411,12 @@ Known limits of Phase 3c (2026-11-29, the Quality Control page):
   matches top-level `kraken2/` files by substring; the charts and the
   sample selector's ages are affected (QC-98; strict xfail
   `tests/test_viewmodels_qc_charts.py::test_a_per_file_sample_is_dated_by_its_own_files`).
+- When one of a sample's several chopper counts files lacks its summary
+  line (a batch still being filtered, or cut off), `_sample_counts`
+  (`core/utils/chopper_counts.py`) sums the files that have one, and the
+  sum is shown, unqualified, as the sample's raw and kept counts (strip,
+  technical lines); the partial sum is only not memoised (final review of
+  plan 3c, item 6).
 - Open finding, pre-existing since `47a7a6d` (2026-06-15), not fixed: a
   Dash render that dash-renderer discards can leave a tab stale for up to
   120 s. The Reports tab (`reports_tab.py:39-41`) and the QC tab's `_skip`
