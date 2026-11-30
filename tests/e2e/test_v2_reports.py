@@ -434,9 +434,12 @@ def test_dash_multiqc_frame_follows_its_file_not_the_results(live_server, contex
         new_src = frame.get_attribute("src")
         expect(page.frame_locator(DASH_FRAME).locator("h1")).to_have_text("Final report")
         new_stamp = _V.findall(new_src)
+        same = mark()
         print(f"Dash MultiQC frame after the report was rewritten ({second_changes} change(s)): "
-              f"v {stamp[0]} -> {new_stamp[0]}, the same element {mark() == 'first'}, "
+              f"v {stamp[0]} -> {new_stamp[0]}, the same element {same == 'first'}, "
               f"report loaded again {len(loads) - loaded} times")
+        # The element is kept and navigates to the new file (no remount).
+        assert same == "first"
         assert new_stamp != stamp
         assert urlsplit(new_src).path == urlsplit(first_src).path == "/reports/multiqc"
         assert len(loads) == loaded + 1, loads

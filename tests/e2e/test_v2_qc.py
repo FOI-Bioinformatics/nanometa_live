@@ -332,11 +332,16 @@ def test_sort_redraws_within_100_ms_without_a_request(qc_scale_server, page):
     control = page.locator(f"{PAGE} .nm-qc-st-table thead tr").nth(1).locator("th").nth(1).locator("button")
     rate = lambda r: r["rate_cumul"]["value"]  # noqa: E731
     timings = []
+    first_cell = page.locator(f"{PAGE} .nm-qc-st-table tbody tr .nm-qc-st-name").first
+    previous = first_cell.text_content()
     for direction in ("ascending", "descending", None) * 2:
         expected = _sorted_first(rows, rate, direction)
+        # A step whose first row does not change would be timed as done at once.
+        assert expected != previous, f"the first row stays {expected} ({direction})"
         ms = page.evaluate(TIMED_SORT, [control.element_handle(), expected])
         assert ms is not None, f"the first row never became {expected} ({direction})"
         timings.append(ms)
+        previous = expected
     page.wait_for_timeout(500)             # a request made by a sort would be sent by now
     print(f"\nsort click to redraw at 96 samples, ms: {_spread(timings)}; requests meanwhile: "
           f"{sent}; {_load1()}; {_uptime()}")

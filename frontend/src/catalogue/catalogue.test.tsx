@@ -347,7 +347,7 @@ describe('catalogue page', () => {
   beforeEach(() => installStreamFakes())
   afterEach(() => uninstallStreamFakes())
 
-  // Renders every entry of the catalogue (259): measured 14.1 s on this machine at load 21 (3.4 to 3.8 s for 143 entries at load 6 to 8); 30 s is too close.
+  // Renders every entry of the catalogue (313 since plan 3c; 259 when timed): measured 14.1 s on this machine at load 21 (3.4 to 3.8 s for 143 entries at load 6 to 8); 30 s is too close.
   it('opens no event stream, takes no lock and makes no request, also when Retry is pressed', async () => {
     const request = vi.spyOn(navigator.locks, 'request')
     const fetchMock = vi.fn()
@@ -362,7 +362,7 @@ describe('catalogue page', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   }, 90_000)
 
-  // Renders every entry of the catalogue (259): measured 11.4 s on this machine at load 21 (3.7 s for 143 entries at load 6 to 8); 30 s is too close.
+  // Renders every entry of the catalogue (313 since plan 3c; 259 when timed): measured 11.4 s on this machine at load 21 (3.7 s for 143 entries at load 6 to 8); 30 s is too close.
   it('lists every group in its contents and gives every entry its id as an anchor and as text', async () => {
     render(inMantine(<CataloguePage />))
     await settle()
@@ -404,7 +404,7 @@ describe('catalogue page', () => {
     expect(above).toEqual([])
   })
 
-  // Renders every entry of the catalogue (259): measured 27.0 s (every entry is re-rendered on the toggle) on this machine at load 21, and 31 s once (6.9 to 8.4 s for 143 entries at load 6 to 8); 30 s is too close.
+  // Renders every entry of the catalogue (313 since plan 3c; 259 when timed): measured 27.0 s (every entry is re-rendered on the toggle) on this machine at load 21, and 31 s once (6.9 to 8.4 s for 143 entries at load 6 to 8); 30 s is too close.
   it('switches the whole page between the light and the dark theme', async () => {
     render(
       <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver} colorSchemeManager={colorSchemeManager}

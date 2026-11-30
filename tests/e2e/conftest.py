@@ -373,8 +373,11 @@ def _start_server(results, *, running: bool, watchlist: Optional[Path],
     backend = FullDashBackend(running) if full_dash else MockBackend(running)
     if full_dash:
         # The application's own Dash interface at "/", as the server serves it.
+        # Offline mode: the pipeline-source picker then lists its fallback
+        # branches instead of asking api.github.com (github_branches.py).
         from nanometa_live.app.app import create_app
-        dash_app = create_app(dict(config), config["data_dir"], backend)
+        dash_app = create_app(dict(config, offline_mode=True),
+                              config["data_dir"], backend)
     else:
         dash_app = dash.Dash(__name__)
         dash_app.layout = html.Div("end-to-end test")
