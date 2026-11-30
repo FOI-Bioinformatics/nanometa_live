@@ -70,7 +70,8 @@ NO_RESULTS_MESSAGE = ("Select a sample or start an analysis to view quality "
 NOT_MEASURED_MESSAGE = "No quality output could be read for this sample yet."
 ERROR_TITLE = "Quality data could not be read"
 
-#: The stage strip's words, as ``_build_stage_strip`` shows them.
+#: The stage strip's words, as Dash showed them before plan 3c Task 10
+#: (``app/tabs/qc_render.render_stage_strip`` renders them now).
 RAW_READS = "RAW READS"
 READS_PROCESSED = "READS PROCESSED"
 QUALITY_FILTERED = "QUALITY-FILTERED"
