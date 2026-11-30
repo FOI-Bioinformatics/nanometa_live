@@ -1,12 +1,12 @@
 import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import css from './charts.css?raw'
 import { BarChart } from './BarChart'
 import { LineChart } from './LineChart'
 import { Sparkline } from './Sparkline'
 
-const pts = (ys: (number | null)[]) => ys.map((y, i) => ({ x: i + 1, xText: `B${i + 1}`, y }))
+const pts = (ys: (number | null)[]) => ys.map((y, i) => ({ key: `k${i}`, x: i + 1, xText: `B${i + 1}`, y }))
 
 describe('charts', () => {
   it('draws one bar per value and a gap for null', () => {
@@ -33,6 +33,24 @@ describe('charts', () => {
     const { container } = render(<LineChart title="T" points={pts([5, 6, null, 9, null, 4, 3])} yLabel="Y" />)
     expect(container.querySelectorAll('[data-lone-point]').length).toBe(1)
     expect(container.querySelectorAll('polyline').length).toBe(2)
+  })
+
+  it('points that share a time are keyed and labelled by their sample', () => {
+    // Two samples whose files share a time (final review of plan 3c, item 2):
+    // keyed by the time, the runs and the hidden table's rows had duplicate
+    // keys, and on an update the table could show another sample's row.
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const at = (key: string, label: string, y: number | null) => ({ key, label, x: 100, xText: '10:00:00', y })
+    const first = [at('barcode01', 'BC01', 5), at('barcode02', 'BC02', 7), at('barcode03', 'BC03', null), at('barcode04', 'BC04', 9)]
+    const { rerender } = render(<LineChart title="T" points={first} yLabel="Y" />)
+    const heads = () => within(screen.getByRole('table')).getAllByRole('rowheader').map((h) => h.textContent)
+    expect(heads()).toEqual(['BC01, 10:00:00', 'BC02, 10:00:00', 'BC03, 10:00:00', 'BC04, 10:00:00'])
+    rerender(<LineChart title="T" points={[at('barcode02', 'BC02', 7), at('barcode01', 'BC01', 6)]} yLabel="Y" />)
+    expect(heads()).toEqual(['BC02, 10:00:00', 'BC01, 10:00:00'])
+    expect(within(screen.getByRole('table')).getAllByRole('cell').map((c) => c.textContent)).toEqual(['7', '6'])
+    const duplicate = spy.mock.calls.filter((c) => String(c[0]).includes('same key'))
+    spy.mockRestore()
+    expect(duplicate).toEqual([])
   })
 
   it('the numbers are in an accessible table', () => {

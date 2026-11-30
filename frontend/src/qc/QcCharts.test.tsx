@@ -60,6 +60,11 @@ describe('QcCharts', () => {
     expect([...bars].map((b) => b.getAttribute('data-bar'))).toEqual(body.charts.bars.map((b) => b.sample))
     expect(within(block(WORDS.chartReads)).getByRole('table')).toHaveTextContent(body.charts.bars[0].display_name)
     expect(block(WORDS.chartCumulReads).querySelector('polyline')).not.toBeNull()
+    // Each point of a cumulative chart is labelled by its sample as well as its
+    // time, so two samples at one file time stay apart (final review, item 2).
+    const names = new Map(body.charts.bars.map((b) => [b.sample, b.display_name]))
+    const heads = within(within(block(WORDS.chartCumulReads)).getByRole('table')).getAllByRole('rowheader').map((h) => h.textContent)
+    expect(heads).toEqual(body.charts.points.map((p) => `${names.get(p.sample)}, ${p.at_text}`))
   })
 
   it('the charts show the caption the API sends', async () => {

@@ -3,7 +3,16 @@ import './charts.css'
 import { formatCount } from '../components/format'
 import { ChartTable } from './table'
 
-type P = { x: number; xText: string; y: number | null }
+/**
+ * One point. `key` identifies it (the QC charts pass the sample): two points
+ * may share a time, so the time cannot key a run or a table row. `label`,
+ * when given, names the point beside its time in the table and the tooltip.
+ */
+type P = { key: string; label?: string; x: number; xText: string; y: number | null }
+type Q = { key: string; name: string; x: number; xText: string; y: number }
+
+/** The point's name: its label and its time, or its time alone. */
+const pointName = (p: { label?: string; xText: string }) => (p.label ? `${p.label}, ${p.xText}` : p.xText)
 
 // Viewbox units. The SVG is stretched to its box, so it holds only strokes of
 // fixed width; a lone value is a zero-length round-capped stroke.
@@ -31,13 +40,13 @@ export function LineChart({ title, points, yLabel, caption, filled = false, xLab
   const top = Math.max(0, ...points.map((p) => p.y ?? 0))
   const px = (x: number) => Math.round((PAD + (x1 === x0 ? PW / 2 : ((x - x0) / (x1 - x0)) * PW)) * 10) / 10
   const py = (y: number) => Math.round((PAD + PH - (top > 0 ? (y / top) * PH : 0)) * 10) / 10
-  const runs: { x: number; xText: string; y: number }[][] = []
-  let run: { x: number; xText: string; y: number }[] = []
+  const runs: Q[][] = []
+  let run: Q[] = []
   for (const p of points) {
     if (p.y === null) {
       if (run.length) runs.push(run)
       run = []
-    } else run.push({ x: p.x, xText: p.xText, y: p.y })
+    } else run.push({ key: p.key, name: pointName(p), x: p.x, xText: p.xText, y: p.y })
   }
   if (run.length) runs.push(run)
   return (
@@ -48,11 +57,11 @@ export function LineChart({ title, points, yLabel, caption, filled = false, xLab
         <line className="nm-chart-axis" x1={PAD} y1={PAD} x2={PAD} y2={PAD + PH} />
         <line className="nm-chart-axis" x1={PAD} y1={PAD + PH} x2={W - PAD} y2={PAD + PH} />
         {runs.map((r) => {
-          const key = `${r[0].x}`
+          const key = r[0].key
           if (r.length === 1) {
             return (
               <line key={key} className="nm-chart-point" data-lone-point="" x1={px(r[0].x)} y1={py(r[0].y)} x2={px(r[0].x)} y2={py(r[0].y)}>
-                <title>{`${r[0].xText}: ${formatCount(r[0].y)}`}</title>
+                <title>{`${r[0].name}: ${formatCount(r[0].y)}`}</title>
               </line>
             )
           }
@@ -61,7 +70,7 @@ export function LineChart({ title, points, yLabel, caption, filled = false, xLab
             <g key={key}>
               {filled ? <polygon className="nm-chart-area" points={`${px(r[0].x)},${PAD + PH} ${pts} ${px(r[r.length - 1].x)},${PAD + PH}`} /> : null}
               <polyline className="nm-chart-line" points={pts}>
-                <title>{`${r[0].xText} to ${r[r.length - 1].xText}`}</title>
+                <title>{`${r[0].name} to ${r[r.length - 1].name}`}</title>
               </polyline>
             </g>
           )
@@ -72,7 +81,7 @@ export function LineChart({ title, points, yLabel, caption, filled = false, xLab
         <span>{`0 to ${formatCount(top)}`}</span>
         <span>{points[points.length - 1]?.xText}</span>
       </div>
-      <ChartTable title={title} head={yLabel} xLabel={xLabel} rows={points.map((p) => ({ key: `${p.x}`, label: p.xText, value: p.y }))} />
+      <ChartTable title={title} head={yLabel} xLabel={xLabel} rows={points.map((p) => ({ key: p.key, label: pointName(p), value: p.y }))} />
     </figure>
   )
 }

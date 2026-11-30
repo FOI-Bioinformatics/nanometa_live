@@ -40,8 +40,11 @@ function NotMeasured({ note }: { note: string }) {
  */
 function ChartGrid({ charts }: { charts: Charts }) {
   const { caption, bases_note: basesNote } = charts
+  // A point is keyed by its sample and named by the sample's display name (the
+  // bars carry one per sample) beside its time: two samples may share a file time.
+  const names = new Map(charts.bars.map((b) => [b.sample, b.display_name]))
   const cumul = (pick: (p: Charts['points'][number]) => number | null) =>
-    charts.points.map((p) => ({ x: p.at, xText: p.at_text, y: pick(p) }))
+    charts.points.map((p) => ({ key: p.sample, label: names.get(p.sample) ?? p.sample, x: p.at, xText: p.at_text, y: pick(p) }))
   const bars = (pick: (b: Charts['bars'][number]) => number | null) =>
     charts.bars.map((b) => ({ key: b.sample, label: b.display_name, value: pick(b) }))
   return (
