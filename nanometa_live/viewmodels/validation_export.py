@@ -32,12 +32,26 @@ def coverage_csv_values(r: Any) -> Dict[str, Any]:
     return {**csv_values(r), "avg_mapq": r.avg_mapq}
 
 
+def _place(columns: list, name: str) -> None:
+    """Insert ``name`` after the nearest column that precedes it among a
+    validation result's fields (the Store's order), else at the end."""
+    from nanometa_live.core.parsers.blast_validation_parser import ValidationResult
+    order = list(ValidationResult.__dataclass_fields__)
+    if name in order:
+        for prev in reversed(order[:order.index(name)]):
+            if prev in columns:
+                columns.insert(columns.index(prev) + 1, name)
+                return
+    columns.append(name)
+
+
 def rows_csv(rows: Sequence[Any],
              values: Callable[[Any], Dict[str, Any]] = csv_values) -> str:
     """The CSV of ``rows`` (``ValidationRow``, at least one): the Store's
     fields of the rows in first-appearance order, a species column after the
     taxid where the Store had none, the cells of ``values`` from the row (a
-    column of ``values`` the Store does not hold is added at the end)."""
+    column of ``values`` the Store does not hold takes its place in a
+    validation result's field order, as Dash's export had it)."""
     import pandas as pd
     columns: list = []
     for r in rows:
@@ -45,7 +59,9 @@ def rows_csv(rows: Sequence[Any],
     if "species" not in columns:
         columns.insert(columns.index("taxid") + 1 if "taxid" in columns else 0, "species")
     from_row = [values(r) for r in rows]
-    columns += [k for k in from_row[0] if k not in columns]
+    for k in from_row[0]:
+        if k not in columns:
+            _place(columns, k)
     df = pd.DataFrame([dict(r.store) for r in rows], columns=columns)
     for column in from_row[0]:
         df[column] = pd.Series([v[column] for v in from_row], dtype=object)

@@ -353,6 +353,19 @@ def test_the_selector_names_are_gated(tmp_path, monkeypatch):
         ("-- barcode01 (2 species) --", "barcode01 (2 species)")]
 
 
+def test_the_csv_keeps_dashs_column_order(trees):
+    """C9: a column the rows' Store does not hold (a MAPQ no result carried)
+    takes its place in Dash's order, after coverage_depth_mean, not the
+    end."""
+    results = trees["both_aggregate"]
+    view = _view(results, "barcode03")
+    header, _cells = _csv(vc.coverage_csv(vc.coverage_section(view, config_for(results)), view))
+    dash_header, _dash = _csv(ORACLE["both_aggregate|barcode03"]["csv"])
+    assert "avg_mapq" not in view.rows[0].store
+    assert header == dash_header
+    assert header.index("avg_mapq") == header.index("coverage_depth_mean") + 1
+
+
 def test_the_csv_writes_no_zero_for_a_value_not_measured(trees, tmp_path, monkeypatch):
     """V18: the coverage CSV is written from the rows shown as cards: a value
     not measured is an empty cell where Dash wrote 0.0, coverage_breadth is a
