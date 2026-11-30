@@ -58,4 +58,9 @@ export const keys = {
   // every event that refetches the page refetches an open detail (V8).
   validationReads: (sample: string, taxid: number, query: string) =>
     ['validation', 'reads', sample, taxid, query] as readonly unknown[],
+  // The Genome Coverage section, under the same prefix so that every event
+  // that refetches the page refetches it. Its second element is neither
+  // 'all' nor 'sample', so the BLAST view's selection prefix never matches it.
+  validationCoverage: (sample: string | undefined, query: string) =>
+    (sample === undefined ? ['validation', 'coverage', 'all', query] : ['validation', 'coverage', 'sample', sample, query]) as readonly unknown[],
 } as const

@@ -22,6 +22,7 @@ export type QcChartsResponse = Schemas['QcChartsResponse']
 export type TaxonomyResponse = Schemas['TaxonomyResponse']
 export type ValidationResponse = Schemas['ValidationResponse']
 export type ValidationReadsResponse = Schemas['ValidationReadsResponse']
+export type ValidationCoverageResponse = Schemas['ValidationCoverageResponse']
 export type Health = Schemas['Health']
 
 /**
@@ -155,6 +156,14 @@ export const api = {
   /** The per-read detail of one BLAST result (its sample and taxid) with the query of validationReadsQuery. */
   validationReads: (sample: string, taxid: number, query: string) =>
     get<ValidationReadsResponse>(`${validationReadsPath(sample, taxid)}${query}`),
+  /** The Genome Coverage section of one sample (undefined: All Samples) with the query of its view settings (validationQuery). */
+  validationCoverage: (sample: string | undefined, query: string) =>
+    get<ValidationCoverageResponse>(`${validationCoveragePath(sample)}${query}`),
+}
+
+/** The Genome Coverage section's route of one sample, or of All Samples (undefined). */
+export function validationCoveragePath(sample: string | undefined): string {
+  return `${validationPath(sample)}/coverage`
 }
 
 /** The per-read route of one BLAST result: its sample and the pipeline's taxid. */

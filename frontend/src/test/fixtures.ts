@@ -21,6 +21,9 @@ type Bodies = {
   taxonomy: Schemas['TaxonomyResponse']
   validation: Schemas['ValidationResponse']
   validation_reads: Schemas['ValidationReadsResponse']
+  validation_coverage: Schemas['ValidationCoverageResponse']
+  validation_coverage_detail: Schemas['ValidationCoverageDetailResponse']
+  validation_consensus: Schemas['ValidationConsensusResponse']
 }
 type Index = Record<keyof Bodies, string[]>
 export type BodyOf<G extends keyof Bodies> = Bodies[G]

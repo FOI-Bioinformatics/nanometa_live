@@ -563,3 +563,85 @@
   width: 100%;
   margin: 0 0 4px;
 }
+
+/* A sub-tab that is a link (the one not shown): the tab's look, with the
+   link's underline on hover and an outline on focus. */
+.nm-val-subtab-link {
+  justify-content: center;
+  border-bottom: 3px solid transparent;
+  text-decoration: none;
+}
+
+.nm-val-subtab-link:hover {
+  color: var(--nm-text);
+  text-decoration: underline;
+}
+
+/* The Genome Coverage sub-tab: its controls (the result choice, the two
+   numbers with Apply, the export), the place of the chosen result's plots
+   and the cards' View Coverage. */
+.nm-val-cov-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-val-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 16px;
+}
+
+.nm-val-number {
+  max-width: 280px;
+}
+
+.nm-val-input {
+  width: 120px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.nm-val-input[aria-invalid='true'] {
+  border-color: var(--nm-tone-caution-border);
+}
+
+.nm-val-refused {
+  color: var(--nm-tone-caution-fg);
+  font-weight: 600;
+}
+
+.nm-val-apply,
+.nm-val-view-coverage {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: none;
+  color: var(--nm-text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.nm-val-cov-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Focus is moved here by View Coverage: the ring shows where it went. */
+.nm-val-cov-detail:focus {
+  outline: 2px solid var(--nm-tone-info-border);
+  outline-offset: 2px;
+}

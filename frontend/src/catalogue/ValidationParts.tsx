@@ -20,7 +20,7 @@ import { OWN_WORDS, WORDS } from '../validation/words'
 type View = ValidationResponse['view']
 
 /** Where the catalogue's export links lead. */
-const BLANK_EXPORTS: ExportHrefs = { report: () => 'about:blank', reads: () => 'about:blank' }
+const BLANK_EXPORTS: ExportHrefs = { report: () => 'about:blank', reads: () => 'about:blank', coverage: () => 'about:blank' }
 
 /** The page's sections in the page's frame. */
 export function ValidationPagePart() {

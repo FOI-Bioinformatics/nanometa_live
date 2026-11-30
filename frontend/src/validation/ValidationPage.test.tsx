@@ -565,17 +565,37 @@ describe('ValidationPage', () => {
     expect(await within(main()).findByRole('link', { name: WORDS.exportReport })).toBeInTheDocument()
   })
 
-  it('Genome Coverage and Consensus are marked as in the current interface', async () => {
-    await renderApp({ url: '/validation', answers: answers({ '/validation': () => Response.json(populated) }) })
+  it('Genome Coverage is a tab; Consensus is marked as in the current interface', async () => {
+    const { router } = await renderApp({
+      url: '/validation?sample=barcode01&view=batch',
+      answers: answers({
+        '/samples/barcode01/validation?view=batch': () => Response.json(fixture('validation', 'batch')),
+        '/samples/barcode01/validation/coverage?view=batch': () => Response.json(fixture('validation_coverage', 'batch')),
+      }),
+    })
     const tabs = await within(main()).findByRole('group', { name: OWN_WORDS.subTabs })
-    const current = within(tabs).getByText(WORDS.tabBlast)
-    expect(current.closest('[aria-current]')?.getAttribute('aria-current')).toBe('page')
-    for (const name of [WORDS.tabCoverage, WORDS.tabConsensus]) {
-      const control = within(tabs).getByRole('button', { name: new RegExp(`^${name}`) })
-      expect(control).toBeDisabled()
-      expect(control).toHaveAccessibleDescription(OWN_WORDS.inCurrentInterface)
-      expect(within(control).getByText(OWN_WORDS.inCurrentInterface)).toBeVisible()
-    }
+    const currentTab = () => tabs.querySelector('[aria-current="page"]')
+    expect(currentTab()).toHaveTextContent(WORDS.tabBlast)
+    expect(tabs.querySelectorAll('[aria-current]')).toHaveLength(1)
+    const coverageTab = within(tabs).getByRole('link', { name: WORDS.tabCoverage })
+    // The tab keeps the sample and the view.
+    expect(coverageTab.getAttribute('href')).toBe('/v2/validation?sample=barcode01&view=batch&tab=coverage')
+    const consensus = within(tabs).getByRole('button', { name: new RegExp(`^${WORDS.tabConsensus}`) })
+    expect(consensus).toBeDisabled()
+    expect(consensus).toHaveAccessibleDescription(OWN_WORDS.inCurrentInterface)
+    expect(within(consensus).getByText(OWN_WORDS.inCurrentInterface)).toBeVisible()
+    await userEvent.click(coverageTab)
+    await waitFor(() => expect((router.state.location.search as Record<string, unknown>).tab).toBe('coverage'))
+    await waitFor(() => expect(currentTab()).toHaveTextContent(WORDS.tabCoverage))
+    expect(tabs.querySelectorAll('[aria-current]')).toHaveLength(1)
+    expect(within(tabs).getByRole('link', { name: WORDS.tabBlast }).getAttribute('href'))
+      .toBe('/v2/validation?sample=barcode01&view=batch')
+    // An unknown tab reads as Sequence Matching.
+    await act(async () => {
+      await router.navigate({ to: '/validation', search: { sample: 'barcode01', view: 'batch', tab: 'nonsense' } })
+    })
+    expect(currentTab()).toHaveTextContent(WORDS.tabBlast)
+    expect(await within(main()).findByRole('region', { name: WORDS.summaryTitle })).toBeInTheDocument()
   })
 
   it("an unknown sample is the server's sentence with the way back", async () => {

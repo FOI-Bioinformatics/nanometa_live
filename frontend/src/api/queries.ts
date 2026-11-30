@@ -9,7 +9,8 @@
 import { skipToken, useQuery, useQueryClient, type Query } from '@tanstack/react-query'
 
 import {
-  api, ApiError, type ReportRoute, type TaxonomyResponse, type ValidationReadsResponse, type ValidationResponse,
+  api, ApiError, type ReportRoute, type TaxonomyResponse, type ValidationCoverageResponse, type ValidationReadsResponse,
+  type ValidationResponse,
 } from './client'
 import { keys } from './keys'
 
@@ -215,6 +216,32 @@ export function useValidationReads(sample: string, taxid: number, query: string,
     placeholderData: (previous: ValidationReadsResponse | undefined, previousQuery?: Query<ValidationReadsResponse, Error, ValidationReadsResponse, readonly unknown[]>) =>
       previousQuery !== undefined && previousQuery.queryKey[2] === sample && previousQuery.queryKey[3] === taxid
         ? previous : undefined,
+  })
+}
+
+/** The selection a coverage key names: its tag and, for one sample, the sample. */
+function coverageSelection(key: readonly unknown[]): string {
+  return JSON.stringify(key[2] === 'sample' ? key.slice(2, 4) : key.slice(2, 3))
+}
+
+/**
+ * The Genome Coverage section of one sample, or of All Samples when `sample`
+ * is undefined, with the view settings in `query`; requested only while
+ * `enabled` (its sub-tab is shown). Each selection and view has its own key;
+ * another view or batch of the same selection keeps the previous answer on
+ * screen (`isPlaceholderData`), a new selection starts from loading. A 404
+ * (no such sample) is not retried.
+ */
+export function useValidationCoverage(sample: string | undefined, query: string, enabled: boolean) {
+  const queryKey = keys.validationCoverage(sample, query)
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    queryKey,
+    queryFn: () => api.validationCoverage(sample, query),
+    enabled,
+    placeholderData: (previous: ValidationCoverageResponse | undefined, previousQuery?: Query<ValidationCoverageResponse, Error, ValidationCoverageResponse, readonly unknown[]>) =>
+      previousQuery !== undefined && coverageSelection(previousQuery.queryKey) === coverageSelection(queryKey) ? previous : undefined,
   })
 }
 

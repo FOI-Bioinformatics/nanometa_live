@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useCallback, useState } from 'react'
 
 import { ApiError, validationQuery } from '../api/client'
-import { useLastValidationOfSelection, useValidation } from '../api/queries'
+import { useLastValidationOfSelection, useValidation, useValidationCoverage } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { validateValidationSearch, type ValidationSearch } from '../router'
 import { useSelectedSample } from '../shell/useSelectedSample'
@@ -15,6 +15,8 @@ import { BlastCards } from './BlastCards'
 import { API_EXPORTS, type ExportHrefs } from './cards'
 import { BlastSummary } from './BlastSummary'
 import { BlastTable } from './BlastTable'
+import { chosenTab } from './coverage'
+import { CoverageTab } from './CoverageTab'
 import { MatchQualityChart } from './MatchQualityChart'
 import { ReadDetail } from './ReadDetail'
 import { SubTabs, ValidationBanner, ValidationHeading } from './ValidationHeader'
@@ -29,6 +31,11 @@ export function UnknownSample({ detail }: { detail: string | null }) {
       <Link to="/validation" search={{}}>{OWN_WORDS.showAllSamples}</Link>
     </div>
   )
+}
+
+/** The 404 of a query that has no answer to show, else undefined. */
+function notFound(query: { data: unknown; error: Error | null }): ApiError | undefined {
+  return query.data === undefined && query.error instanceof ApiError && query.error.status === 404 ? query.error : undefined
 }
 
 /**
@@ -46,13 +53,18 @@ export function UnknownSample({ detail }: { detail: string | null }) {
  * batch of the same sample keeps the previous view under an "Updating" mark
  * until it arrives. The page's sections without its visually hidden h1;
  * the exports lead to the API's routes unless `exportHrefs` says otherwise
- * (the catalogue's examples lead to a blank page).
+ * (the catalogue's examples lead to a blank page). The URL parameter `tab`
+ * chooses the Genome Coverage sub-tab (CoverageTab), which has its own query
+ * of the same selection and view and is requested only while shown; the
+ * banner and the view controls stay the shared view's.
  */
 export function ValidationPageBody({ exportHrefs = API_EXPORTS }: { exportHrefs?: ExportHrefs } = {}) {
   const [sample] = useSelectedSample()
   const search = validateValidationSearch(useSearch({ strict: false }) as Record<string, unknown>)
   const query = validationQuery({ view: search.view, batch: search.batch })
+  const tab = chosenTab(search.tab)
   const answer = useValidation(sample ?? undefined, query)
+  const coverage = useValidationCoverage(sample ?? undefined, query, tab === 'coverage')
   const navigate = useNavigate()
   const onChange = useCallback((patch: Partial<ValidationSearch>) => {
     void navigate({ to: '.', search: (prev: Record<string, unknown>) => ({ ...prev, ...patch }) } as never)
@@ -60,14 +72,17 @@ export function ValidationPageBody({ exportHrefs = API_EXPORTS }: { exportHrefs?
   const last = useLastValidationOfSelection(sample ?? undefined)
   const [open, setOpen] = useState({ chart: false, table: false, reads: false })
   const toggle = (part: keyof typeof open) => () => setOpen((o) => ({ ...o, [part]: !o[part] }))
-  const error = answer.error
-  const unknown = answer.data === undefined && error instanceof ApiError && error.status === 404
+  // A 404 of either request shown (no such sample) is the server's sentence.
+  const unknownError = (tab === 'coverage' ? notFound(coverage) : undefined) ?? notFound(answer)
+  const unknown = unknownError !== undefined
   // The banner lines and the view controls come from the answer shown (the
   // previous view of this selection while another is requested), else from
   // the last answer held for this selection, so that a view whose request
-  // failed still offers the way back.
+  // failed still offers the way back. The Genome Coverage sub-tab keeps the
+  // shared view for them.
   const view = answer.data?.view ?? (unknown ? undefined : last?.view)
-  const updating = answer.isPlaceholderData
+  const updating = answer.isPlaceholderData || (tab === 'coverage' && coverage.isPlaceholderData)
+  const scope = `${sample ?? ''}|${query}`
   return (
     <>
       <div data-val-part="heading"><ValidationHeading /></div>
@@ -75,13 +90,30 @@ export function ValidationPageBody({ exportHrefs = API_EXPORTS }: { exportHrefs?
       {view?.batch.available ? (
         <div data-val-part="view"><BatchControls batch={view.batch} updating={updating} onChange={onChange} /></div>
       ) : null}
-      <div data-val-part="subtabs"><SubTabs /></div>
+      <div data-val-part="subtabs"><SubTabs tab={tab} /></div>
       {unknown ? (
-        <UnknownSample detail={error.detail} />
+        <UnknownSample detail={unknownError.detail} />
+      ) : tab === 'coverage' ? (
+        <QueryFrame query={coverage} errorText={OWN_WORDS.coverageError}>
+          {(data, stale) => (
+            <div className="nm-val-shown" aria-busy={coverage.isPlaceholderData}>
+              <CoverageTab
+                data={data}
+                search={search}
+                onChange={onChange}
+                sample={sample}
+                stale={stale}
+                updating={updating}
+                scope={scope}
+                exportHref={exportHrefs.coverage}
+              />
+            </div>
+          )}
+        </QueryFrame>
       ) : (
         <QueryFrame query={answer} errorText={OWN_WORDS.validationError}>
           {(data, stale) => (
-            <div className="nm-val-shown" aria-busy={updating}>
+            <div className="nm-val-shown" aria-busy={answer.isPlaceholderData}>
               <div data-val-part="summary"><BlastSummary view={data.view} /></div>
               {data.view.state === 'ok' && data.view.blast_state === 'results' ? (
                 <div data-val-part="cards">
@@ -92,8 +124,8 @@ export function ValidationPageBody({ exportHrefs = API_EXPORTS }: { exportHrefs?
                     onChange={onChange}
                     sample={sample}
                     stale={stale}
-                    updating={updating}
-                    scope={`${sample ?? ''}|${query}`}
+                    updating={answer.isPlaceholderData}
+                    scope={scope}
                     exportHref={exportHrefs.report}
                   />
                 </div>
@@ -118,7 +150,7 @@ export function ValidationPageBody({ exportHrefs = API_EXPORTS }: { exportHrefs?
                           read={search.read}
                           onChoose={(key) => onChange({ read: key })}
                           stale={stale}
-                          updating={updating}
+                          updating={answer.isPlaceholderData}
                           readsHref={exportHrefs.reads}
                         />
                       )}

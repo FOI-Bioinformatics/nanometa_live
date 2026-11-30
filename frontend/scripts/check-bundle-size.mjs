@@ -32,6 +32,10 @@
 //     results table and the per-read detail; the page's chunk, BarChart and
 //     two shared icon chunks), plus 5 kB, 15.5 kB, rounded up to the next
 //     5 kB. The provisional 15 set in Task 6 (5.1 kB measured) is replaced.
+//     Plan 3f Task 6 (the Genome Coverage summary, cards and controls):
+//     13.3 kB on 2026-11-30, 2.3 kB more than the 11.0 kB before it; within
+//     20, so the budget is kept (the rule allows growth plus 5 kB, rounded up
+//     to the next 5 kB).
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'

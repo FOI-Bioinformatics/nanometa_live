@@ -4,7 +4,9 @@ request outside the server's origin; axe finds nothing on it in either
 colour scheme, with every card shown, with the Low Confidence filter and
 with the Failed filter applied (a check that failed, Review Focus 4), and
 with the three Advanced sections open; the exports download under the names
-the API gives them.
+the API gives them. The Genome Coverage sub-tab (plan 3f) loads with no
+request outside the origin and axe finds nothing on it in either scheme, as
+it opens, with a number refused before Apply and after View Coverage.
 
 The working budgets are measured on the validation tree of 129 watched
 organisms by 24 samples (``dataset_validation_129x24``, ruling P3) and the
@@ -207,6 +209,93 @@ def test_sections_request_once_when_opened(live_server, page, run_axe, validatio
           f"axe with the sections open: {len(found)} violations")
     assert len(reads()) == 1, sent
     assert found == [], _describe(found)
+
+
+# --------------------------------------------------------------------------- #
+# The Genome Coverage sub-tab (plan 3f)
+# --------------------------------------------------------------------------- #
+
+def _coverage_ready(page, server) -> dict:
+    """Wait for the Genome Coverage summary and cards the API describes;
+    return the section."""
+    section = server.get_json("/api/v1/validation/coverage")["section"]
+    assert section["state"] == "ok" and section["coverage_state"] == "results", section
+    expect = _expect()
+    summary = page.get_by_role("region", name="Validation Summary")
+    expect(summary).to_be_visible()
+    expect(summary.get_by_text(section["summary"]["checks_text"], exact=True)).to_be_visible()
+    expect(page.locator(f"{PAGE} article")).to_have_count(min(CARD_CAP, len(section["cards"])))
+    expect(page.locator("[data-skeleton]")).to_have_count(0)
+    return section
+
+
+def test_genome_coverage_tab_loads_with_no_external_request(live_server, page, external_requests,
+                                                            validation_results):
+    """The Genome Coverage sub-tab at ?tab=coverage: its summary, its cards
+    in the API's order, the export of the section shown, and no request
+    outside the server's origin."""
+    server = live_server(validation_results)
+    page.goto(server + "/v2/validation?tab=coverage")
+    section = _coverage_ready(page, server)
+    expect = _expect()
+    keys = page.locator(f"{PAGE} article").evaluate_all("(els) => els.map((e) => e.dataset.key)")
+    assert keys == [c["key"] for c in section["cards"]][:CARD_CAP], keys
+    expect(page.get_by_role("link", name="Export Report")).to_have_attribute(
+        "href", "/api/v1/validation/coverage/export")
+    expect(page.locator(f"{PAGE} [aria-current='page']")).to_have_text("Genome Coverage")
+    page.wait_for_timeout(500)          # anything late would be requested by now
+    print(f"\n/v2/validation?tab=coverage requests outside the origin: {external_requests}")
+    assert external_requests == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_genome_coverage_tab_axe_in_both_schemes(live_server, browser, run_axe, scheme,
+                                                 validation_results):
+    """axe on the Genome Coverage sub-tab in each colour scheme: as it opens,
+    with a confidence filter refused before Apply (the reason shown beside
+    it), and after View Coverage on the last card (the result chosen, the
+    focus on its place); no request leaves the server's origin meanwhile."""
+    server = live_server(validation_results)
+    context = new_context(browser, scheme)
+    found, outside = {}, []
+    try:
+        page = context.new_page()
+        page.on("request", lambda r: None if _same_origin(r.url, live_server.origins())
+                else outside.append(r.url))
+        page.goto(server + "/v2/validation?tab=coverage")
+        section = _coverage_ready(page, server)
+        page.evaluate("document.fonts.ready.then(() => true)")
+        assert page.evaluate(
+            "document.documentElement.getAttribute('data-mantine-color-scheme')") == scheme
+        found["page"] = run_axe(page)
+        expect = _expect()
+        mapq = page.get_by_role("spinbutton", name="Confidence filter:")
+        mapq.fill("61")
+        page.get_by_role("button", name="Apply").click()
+        expect(page.get_by_text("Enter a whole number from 0 to 60.")).to_be_visible()
+        expect(mapq).to_have_attribute("aria-invalid", "true")
+        assert "min_mapq" not in page.url
+        found["refused"] = run_axe(page)
+        mapq.fill("20")
+        page.get_by_role("button", name="Apply").click()
+        page.wait_for_url(re.compile(r"min_mapq=20"))
+        last = section["cards"][min(CARD_CAP, len(section["cards"])) - 1]
+        card = page.locator(f"{PAGE} article[data-key='{last['key']}']")
+        card.get_by_role("button", name=re.compile("^View Coverage")).click()
+        detail = page.locator("[data-val-part='coverage-detail']")
+        expect(detail).to_have_attribute("data-coverage-key", last["key"])
+        expect(detail).to_be_focused()
+        found["viewed"] = run_axe(page)
+    finally:
+        context.close()
+    for name, violations in found.items():
+        print(f"\naxe genome coverage {name} {scheme}: " + (
+            ", ".join(f"{v['id']} ({v['impact']}, {len(v['nodes'])} nodes)" for v in violations)
+            or "no violations"))
+    print(f"requests outside the origin ({scheme}): {outside}")
+    assert outside == [], outside
+    assert found == {"page": [], "refused": [], "viewed": []}, "\n".join(
+        f"{name}: {_describe(v)}" for name, v in found.items() if v)
 
 
 # --------------------------------------------------------------------------- #

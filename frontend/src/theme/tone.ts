@@ -492,6 +492,23 @@ export function validationBlastStateStyle(state: ValidationBlastState): Styled<P
   return styled(tone, Icon)
 }
 
+type ValidationCoverageState = Exclude<components['schemas']['ValidationCoverageSectionView']['coverage_state'], 'results'>
+
+// The Genome Coverage section's state when it holds no coverage result
+// (Coverage Not Run, No Coverage Confirmed, a sample without results, no
+// coverage data): plain, with the information icon, as the BLAST states.
+const VALIDATION_COVERAGE_STATES: Record<ValidationCoverageState, { tone: Plain; Icon: Icon }> = {
+  not_run: { tone: 'neutral', Icon: IconInfoCircle },
+  none_confirmed: { tone: 'neutral', Icon: IconInfoCircle },
+  sample_without_results: { tone: 'neutral', Icon: IconInfoCircle },
+  none: { tone: 'neutral', Icon: IconInfoCircle },
+}
+
+export function validationCoverageStateStyle(state: ValidationCoverageState): Styled<Plain> {
+  const { tone, Icon } = VALIDATION_COVERAGE_STATES[state]
+  return styled(tone, Icon)
+}
+
 type ConfidenceLevel = components['schemas']['ValidationReadsViewModel']['confidence_level']
 
 // The per-read classification confidence, from the level Python sends (its

@@ -1,6 +1,8 @@
+import { Link } from '@tanstack/react-router'
 import { useId } from 'react'
 
 import type { ValidationResponse } from '../api/client'
+import type { ValidationTab } from './coverage'
 import { OWN_WORDS, WORDS } from './words'
 
 type View = ValidationResponse['view']
@@ -58,15 +60,37 @@ function Later({ name }: { name: string }) {
 }
 
 /**
- * The current interface's three sub-tabs: Sequence Matching is this page;
- * Genome Coverage and Consensus are built in plan 3f and stay in the current
- * interface (plan 3e ruling 1).
+ * A sub-tab of this page. The one shown is marked as the current page and is
+ * not a link; another is a link that writes `tab` into the URL and keeps
+ * every other setting (active only on that exact URL, so the router never
+ * marks it current as well).
  */
-export function SubTabs() {
+function TabLink({ name, tab, current }: { name: string; tab: ValidationTab; current: boolean }) {
+  if (current) return <span className="nm-val-subtab nm-val-subtab-current" aria-current="page">{name}</span>
+  const value = tab === 'blast' ? undefined : tab
+  return (
+    <Link
+      to="/validation"
+      search={((prev: Record<string, unknown>) => ({ ...prev, tab: value })) as never}
+      activeOptions={{ exact: true }}
+      className="nm-val-subtab nm-val-subtab-link"
+    >
+      {name}
+    </Link>
+  )
+}
+
+/**
+ * The current interface's three sub-tabs: Sequence Matching and Genome
+ * Coverage are this page's, chosen by the URL parameter `tab` (absent:
+ * Sequence Matching); Consensus stays in the current interface until it is
+ * built in plan 3f.
+ */
+export function SubTabs({ tab }: { tab: ValidationTab }) {
   return (
     <div role="group" aria-label={OWN_WORDS.subTabs} className="nm-val-subtabs">
-      <span className="nm-val-subtab nm-val-subtab-current" aria-current="page">{WORDS.tabBlast}</span>
-      <Later name={WORDS.tabCoverage} />
+      <TabLink name={WORDS.tabBlast} tab="blast" current={tab === 'blast'} />
+      <TabLink name={WORDS.tabCoverage} tab="coverage" current={tab === 'coverage'} />
       <Later name={WORDS.tabConsensus} />
     </div>
   )

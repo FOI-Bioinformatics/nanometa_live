@@ -232,7 +232,7 @@ describe('ReadDetail', () => {
     await act(async () => {
       FakeEventSource.instances[0].emit('results.changed')
     })
-    expect(await within(region()).findByText(OWN_WORDS.readGone)).toBeInTheDocument()
+    expect(await within(region()).findByText(OWN_WORDS.resultGone)).toBeInTheDocument()
     // No detail, no export, and no other result's reads requested.
     expect(within(region()).queryByRole('table', { name: WORDS.readsTableTitle })).toBeNull()
     expect(region().querySelector('[data-confidence]')).toBeNull()
@@ -247,7 +247,7 @@ describe('ReadDetail', () => {
     await userEvent.selectOptions(sample, 'barcode01')
     expect(router.state.location.search).toMatchObject({ read: 'barcode01|1773|blast' })
     expect(await within(region()).findByText(ok.reads.confidence_reasons[0])).toBeInTheDocument()
-    expect(within(region()).queryByText(OWN_WORDS.readGone)).toBeNull()
+    expect(within(region()).queryByText(OWN_WORDS.resultGone)).toBeNull()
     expect(count(`/api/v1${READS}`)).toBe(1)
   })
 

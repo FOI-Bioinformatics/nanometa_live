@@ -89,10 +89,15 @@ export function validateTaxonomySearch(search: Record<string, unknown>): Taxonom
  * The Validation page's settings as the literal text of the URL: the view
  * and batch, which the server applies and states, and the card filter, the
  * card sort and the result whose reads are shown, which the page checks
- * against the choices the response offers. The first value of a repeated
+ * against the choices the response offers; the sub-tab (`tab`), the Genome
+ * Coverage result (`coverage`), and the confidence filter and depth threshold
+ * (`min_mapq`, `depth`) applied with Apply. The first value of a repeated
  * parameter; nothing is interpreted here.
  */
-export type ValidationSearch = { view?: string; batch?: string; status?: string; sort?: string; read?: string }
+export type ValidationSearch = {
+  view?: string; batch?: string; status?: string; sort?: string; read?: string
+  tab?: string; coverage?: string; min_mapq?: string; depth?: string
+}
 
 export function validateValidationSearch(search: Record<string, unknown>): ValidationSearch {
   // Every key is returned, as in validateRootSearch.
@@ -102,6 +107,10 @@ export function validateValidationSearch(search: Record<string, unknown>): Valid
     status: firstText(search.status),
     sort: firstText(search.sort),
     read: firstText(search.read),
+    tab: firstText(search.tab),
+    coverage: firstText(search.coverage),
+    min_mapq: firstText(search.min_mapq),
+    depth: firstText(search.depth),
   }
 }
 

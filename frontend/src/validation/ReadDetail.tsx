@@ -252,7 +252,7 @@ export function ReadDetail({ view, read, onChoose, stale, updating, readsHref = 
           <ExportLink href={readsHref(row, view.batch)} label={WORDS.exportReads} stale={stale} updating={updating} subject={label} />
         )}
       </div>
-      {gone ? <p className="nm-val-muted" role="status" data-read-gone="">{OWN_WORDS.readGone}</p> : null}
+      {gone ? <p className="nm-val-muted" role="status" data-read-gone="">{OWN_WORDS.resultGone}</p> : null}
       {row === null ? null : <Detail key={row.key} row={row} view={view} />}
     </div>
   )

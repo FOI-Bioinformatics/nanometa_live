@@ -5,7 +5,8 @@
 // the file it cites. Everything that depends on the data (the scope and
 // criteria lines, each diagnosis's title, headline and detail, the BLAST
 // state's title and message, the summary's checks, reads and failure lines,
-// every card's badge, explanation, figures and detail line, the status
+// every card's badge, explanation, figures and detail line (on the Genome
+// Coverage cards also the method metric and the genome breadth), the status
 // filter's and the sort's options, the batch choices and the overflow
 // sentence, and each state's message) is sent by the API and shown as sent.
 // Keep one entry per line: the fence reads line by line.
@@ -214,6 +215,26 @@ export const WORDS = {
   // dash: nanometa_live/app/components/blast_detail_plots.py
   colQcov: 'Query cov (%)',
 
+  /** The Genome Coverage sub-tab: the result choice, the two numbers and the cards. */
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  coverageChoice: 'Species / Sample:',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  coveragePlaceholder: 'Select a species to view coverage...',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  mapqLabel: 'Confidence filter:',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  mapqHelp: 'Filter out low-confidence alignments. 0 = show everything, 20+ = show only reliable matches. Increase this value if you see noisy results.',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  depthLabel: 'Depth threshold:',
+  /** The rest of Dash's tooltip; its first sentence names red, which this page does not use (OWN_WORDS.depthHelpMarked). */
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  depthHelp: 'The default of 10x is a reasonable starting point for whole-genome data. Lower it (1-5x) for amplicon or low-coverage protocols; raise it (20-50x) for high-depth WGS runs where 10x is below the noise floor.',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  viewCoverage: 'View Coverage',
+  /** A coverage card's measured genome breadth, named as Dash's coverage statistics name it. */
+  // dash: nanometa_live/app/components/coverage_plots.py
+  genomeCovered: 'Genome Covered',
+
   /** The help card. */
   // dash: nanometa_live/app/layouts/validation_layout.py
   helpTitle: 'Understanding This Page',
@@ -262,6 +283,8 @@ export const WORDS = {
 export const OWN_WORDS = {
   // The error of the request this page makes; Dash makes no such request.
   validationError: 'The validation results could not be loaded.',
+  // The error of the Genome Coverage request; Dash makes no such request.
+  coverageError: 'The coverage results could not be loaded.',
   // Shown when the server sends no sentence with its 404.
   unknownSample: 'No such sample in the current results.',
   // The server answers 404 for a sample it does not hold; the way back.
@@ -297,6 +320,24 @@ export const OWN_WORDS = {
   readsPage: (first: string, last: string, total: string) => `Reads ${first} to ${last} of ${total}`,
   // The result the URL names has left the view (a batch without it, or a
   // results change): no other result is shown in its place (final review
-  // F1). States no data; Dash's dropdown simply loses the value.
-  readGone: 'The result chosen is not in this view.',
+  // F1), on the per-read detail and the Genome Coverage sub-tab alike.
+  // States no data; Dash's dropdowns simply lose the value.
+  resultGone: 'The result chosen is not in this view.',
+  // The two selects of the Genome Coverage choice, as the per-read choice
+  // (ruling T9-a): one list of every coverage result held an option per
+  // result of the run.
+  coverageSample: 'Sample to show',
+  // The second select of the Genome Coverage choice: one sample's results.
+  coverageOrganism: 'Species in that sample',
+  // The first sentence of Dash's depth-threshold tooltip names red; this
+  // page draws the stretches below the threshold amber (plan 3f ruling 3).
+  depthHelpMarked: 'Below this depth (x), regions are marked amber on the depth plot.',
+  // Dash applies each number as it is typed; here the two numbers are
+  // checked and then applied together.
+  apply: 'Apply',
+  // Why a confidence filter is refused before Apply; Dash's number input
+  // has the same bounds and sends nothing outside them.
+  mapqRange: 'Enter a whole number from 0 to 60.',
+  // Why a depth threshold is refused before Apply, as above.
+  depthRange: 'Enter a whole number from 1 to 1000.',
 }

@@ -59,7 +59,7 @@ function BlastStateNotice({ state, title, message }: {
 }
 
 /** A failed read of the validation results: the view's message, a caution and an alert. */
-function ErrorNotice({ message }: { message: string }) {
+export function ErrorNotice({ message }: { message: string }) {
   const s = toneStyle('caution')
   return (
     <div className="nm-val-notice" data-tone="caution" style={{ background: s.bg, color: s.fg, borderColor: s.border }}>
@@ -77,12 +77,13 @@ const COUNTS = [
 ] as const
 
 /**
- * The summary of the BLAST results: the four status counts, the failure
+ * The summary of one method class's results (the BLAST results here, the
+ * coverage results on the Genome Coverage sub-tab): the four status counts, the failure
  * line when a check failed, the checks and species line (correction V1) and
  * the reads line, each as the API words it. The counts are told by their
  * words; none is green or red (ruling 4).
  */
-function SummaryCard({ summary }: { summary: View['blast'] }) {
+export function SummaryCard({ summary }: { summary: View['blast'] }) {
   const titleId = useId()
   const failed = validationStatusStyle('failed')
   return (

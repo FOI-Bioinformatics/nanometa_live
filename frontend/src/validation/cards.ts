@@ -1,10 +1,12 @@
 // What the Validation page computes in the browser (plan 3e, "What the
 // browser computes"): the card filter's and sort's applied choices, the
 // cards' and the table's order, the per-read selector's entries and the
-// links of the view shown. No other rule.
+// links of the view shown (the Genome Coverage sub-tab's own rules are in
+// coverage.ts). No other rule.
 
 import {
-  API_BASE, validationPath, validationQuery, validationReadsPath, type ValidationResponse, type ValidationSettingsText,
+  API_BASE, validationCoveragePath, validationPath, validationQuery, validationReadsPath, type ValidationCoverageResponse,
+  type ValidationResponse, type ValidationSettingsText,
 } from '../api/client'
 import { WORDS } from './words'
 
@@ -64,17 +66,23 @@ export function readsExportHref(row: Row, batch: View['batch']): string {
   return `${API_BASE}${validationReadsPath(row.sample_id, row.taxid)}/export${validationQuery(appliedView(batch))}`
 }
 
+/** The CSV of the Genome Coverage section shown: the selection, and the view and batch the server applied. */
+export function coverageExportHref(sample: string | null, batch: ValidationCoverageResponse['batch']): string {
+  return `${API_BASE}${validationCoveragePath(sample ?? undefined)}/export${validationQuery(appliedView(batch))}`
+}
+
 /**
- * Where the page's two exports lead: the API's export routes. The
+ * Where the page's three exports lead: the API's export routes. The
  * catalogue's examples lead to a blank page instead, so that an example
  * never downloads the current run's results.
  */
 export interface ExportHrefs {
   report: (sample: string | null, batch: View['batch']) => string
   reads: (row: Row, batch: View['batch']) => string
+  coverage: (sample: string | null, batch: ValidationCoverageResponse['batch']) => string
 }
 
-export const API_EXPORTS: ExportHrefs = { report: validationExportHref, reads: readsExportHref }
+export const API_EXPORTS: ExportHrefs = { report: validationExportHref, reads: readsExportHref, coverage: coverageExportHref }
 
 /** One sample of the per-read choice: its label as the API sends it and its entries. */
 export interface ReadSample {

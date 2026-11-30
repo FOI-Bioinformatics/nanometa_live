@@ -10,7 +10,8 @@ import { OWN_WORDS, WORDS } from './words'
 type View = ValidationResponse['view']
 type Row = View['rows'][number]
 
-function Figure({ label, value, note, hint, noteColor }: {
+/** One figure of a result card: its label, value and the note or hint beneath. */
+export function Figure({ label, value, note, hint, noteColor }: {
   label: string
   value: string
   note?: string

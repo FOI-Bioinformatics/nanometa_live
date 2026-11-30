@@ -33,7 +33,9 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   // fingerprint does not watch, and the end arrives as a run.status. So does
   // the QC view of a selection: chopper's counts, the batch snapshots and the
   // inbox count sit outside the watched folders. A Validation diagnosis
-  // depends on whether a run is active (a memo hit costs milliseconds).
+  // depends on whether a run is active (a memo hit costs milliseconds); the
+  // validation prefix also holds the per-read detail and the Genome Coverage
+  // section, which state the same diagnosis.
   'run.status': [keys.runStatus, keys.dashboardAll, keys.notices, keys.reports, keys.qcViewAll,
     keys.validationAll],
   'results.changed': [keys.verdict, keys.alerts, keys.samples, keys.organismsAll,
