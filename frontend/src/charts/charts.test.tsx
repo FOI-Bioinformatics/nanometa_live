@@ -177,4 +177,92 @@ describe('charts', () => {
     const bars = render(<BarChart title="B1" bars={[{ key: 'a', label: 'alpha', value: null }]} yLabel="Y" />)
     expect(within(bars.container.querySelector('table') as HTMLElement).getByRole('rowheader').textContent).toBe('alpha')
   })
+
+  describe('coverage plots', () => {
+    const dense = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `d${i}`, x: i, xText: `${i}`, y: (i % 7) + 1 }))
+
+    it('fills the area under the line', () => {
+      const { container } = render(<LineChart title="T" points={pts([1, 3, 2])} yLabel="Y" filled />)
+      expect(container.querySelectorAll('polygon.nm-chart-area')).toHaveLength(1)
+      expect(container.querySelectorAll('polyline.nm-chart-line')).toHaveLength(1)
+      const plain = render(<LineChart title="T" points={pts([1, 3, 2])} yLabel="Y" />)
+      expect(plain.container.querySelector('.nm-chart-area')).toBeNull()
+    })
+
+    it('draws each marked range as a caution band and lists it in the table', () => {
+      const { container } = render(
+        <LineChart title="T" points={dense(100)} yLabel="Y"
+          marked={[{ from: 10, to: 20, text: 'sentinel below' }, { from: 200, to: 300, text: 'outside' }]} />,
+      )
+      const bands = container.querySelectorAll('rect[data-marked]')
+      expect(bands).toHaveLength(1)
+      expect(bands[0].getAttribute('class')).toContain('nm-chart-marked')
+      expect(css).toMatch(/\.nm-chart-marked[^}]*--nm-tone-caution-border/)
+      const table = within(container.querySelector('table') as HTMLElement)
+      expect(table.getByText('sentinel below')).toBeTruthy()
+      expect(table.getByText(/10.*20/)).toBeTruthy()
+    })
+
+    it('an x-range limits the drawn domain', () => {
+      const { container } = render(<LineChart title="T" points={dense(100)} yLabel="Y" xRange={[40, 59]} />)
+      const line = container.querySelector('polyline.nm-chart-line') as SVGElement
+      expect(line.getAttribute('points')!.trim().split(' ')).toHaveLength(20)
+      const rows = container.querySelectorAll('tbody tr')
+      expect(rows).toHaveLength(20)
+      expect(container.querySelector('.nm-chart-ticks')!.textContent).toContain('40')
+    })
+
+    it('draws horizontal and vertical reference lines with their labels', () => {
+      const { container } = render(
+        <LineChart title="T" points={dense(50)} yLabel="Y"
+          references={[{ axis: 'y', value: 4, label: 'threshold ten' }, { axis: 'x', value: 25, label: 'marker x' }]} />,
+      )
+      const lines = container.querySelectorAll('line.nm-chart-ref')
+      expect(lines).toHaveLength(2)
+      const h = [...lines].find((l) => l.getAttribute('data-reference') === 'y')!
+      const v = [...lines].find((l) => l.getAttribute('data-reference') === 'x')!
+      expect(h.getAttribute('y1')).toBe(h.getAttribute('y2'))
+      expect(v.getAttribute('x1')).toBe(v.getAttribute('x2'))
+      expect(screen.getAllByText('threshold ten').length).toBeGreaterThan(0)
+      expect(screen.getAllByText('marker x').length).toBeGreaterThan(0)
+    })
+
+    it('per-point texts replace the formatted value in the table', () => {
+      const { container } = render(
+        <LineChart title="T" points={[{ key: 'a', x: 1, xText: 'one', y: 5, text: 'five sentinel' }]} yLabel="Y" />,
+      )
+      expect(within(container.querySelector('table') as HTMLElement).getByText('five sentinel')).toBeTruthy()
+    })
+
+    it('a vertical marker on a bar chart', () => {
+      const bars = [0, 1, 2, 3].map((i) => ({ key: `b${i}`, label: `${i}`, value: i + 1 }))
+      const { container } = render(
+        <BarChart title="B" bars={bars} yLabel="Y" xDomain={[0, 4]} marker={{ value: 1, label: 'mean sentinel' }} />,
+      )
+      const m = container.querySelector('line[data-marker]') as SVGElement
+      expect(m).not.toBeNull()
+      expect(m.getAttribute('x1')).toBe(m.getAttribute('x2'))
+      expect(Number(m.getAttribute('x1'))).toBeCloseTo(4 + 592 / 4, 0)
+      expect(screen.getAllByText('mean sentinel').length).toBeGreaterThan(0)
+      expect(within(container.querySelector('table') as HTMLElement).getByText(/mean sentinel/)).toBeTruthy()
+    })
+
+    it('uses no red or green', () => {
+      const { container } = render(
+        <div>
+          <LineChart title="T" points={dense(20)} yLabel="Y" filled marked={[{ from: 2, to: 5, text: 'x' }]}
+            references={[{ axis: 'y', value: 3, label: 'a' }, { axis: 'x', value: 4, label: 'b' }]} />
+          <BarChart title="B" bars={[{ key: 'a', label: 'a', value: 3 }]} yLabel="Y" marker={{ value: 0.5, label: 'm' }} />
+        </div>,
+      )
+      expect(container.innerHTML.toLowerCase()).not.toMatch(/red|green|#[0-9a-f]{3,6}|rgb\(/)
+    })
+
+    it('draws 5,000 points as one path', () => {
+      const { container } = render(<LineChart title="T" points={dense(5000)} yLabel="Y" filled />)
+      expect(container.querySelectorAll('polyline')).toHaveLength(1)
+      expect(container.querySelectorAll('polygon')).toHaveLength(1)
+      expect(container.querySelectorAll('svg *').length).toBeLessThan(12)
+    })
+  })
 })

@@ -117,3 +117,13 @@
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
 }
+
+.nm-chart-marked {
+  fill: var(--nm-tone-caution-border);
+  fill-opacity: 0.25;
+  stroke: none;
+}
+
+.nm-chart-reflabel {
+  display: block;
+}

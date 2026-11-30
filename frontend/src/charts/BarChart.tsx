@@ -19,13 +19,17 @@ const MAX_LABELS = 12
  * written in its title and the table in place of the browser's formatting of
  * the numbers (a text the API sends).
  */
-export function BarChart({ title, bars, yLabel, caption, xLabel = 'Sample', ranges, reference }: {
+export function BarChart({ title, bars, yLabel, caption, xLabel = 'Sample', ranges, reference, marker, xDomain }: {
   title: string
   bars: { key: string; label: string; value: number | null; tone?: 'neutral' | 'caution'; text?: string; rangeText?: string }[]
   /** Aligned with bars; null draws nothing. */
   ranges?: readonly ({ low: number; high: number } | null)[]
   /** A labelled line across the plot, at a value of the same scale as the bars. */
   reference?: { value: number; label: string }
+  /** A labelled vertical line, at a value of `xDomain`. */
+  marker?: { value: number; label: string }
+  /** The x-values the bars span, left edge to right edge; the default is bar positions, 0 to the number of bars. */
+  xDomain?: readonly [number, number]
   yLabel: string
   caption?: string
   xLabel?: string
@@ -39,6 +43,10 @@ export function BarChart({ title, bars, yLabel, caption, xLabel = 'Sample', rang
   )
   const yOf = (v: number) => Math.round((PAD + PH - (top > 0 ? (v / top) * PH : 0)) * 10) / 10
   const slot = n > 0 ? PW / n : PW
+  const [d0, d1] = xDomain ?? [0, n]
+  const mx = marker && d1 > d0 && marker.value >= d0 && marker.value <= d1
+    ? Math.round((PAD + ((marker.value - d0) / (d1 - d0)) * PW) * 10) / 10
+    : null
   const step = Math.max(1, Math.ceil(n / MAX_LABELS))
   return (
     <figure className="nm-chart">
@@ -91,14 +99,21 @@ export function BarChart({ title, bars, yLabel, caption, xLabel = 'Sample', rang
             <title>{`${reference.label}: ${formatCount(reference.value)}`}</title>
           </line>
         ) : null}
+        {marker && mx !== null ? (
+          <line className="nm-chart-ref" data-marker="" x1={mx} x2={mx} y1={PAD} y2={PAD + PH}>
+            <title>{`${marker.label}: ${formatCount(marker.value)}`}</title>
+          </line>
+        ) : null}
       </svg>
+      {marker ? <span className="nm-chart-ylabel nm-chart-reflabel">{marker.label}</span> : null}
       {reference ? <span className="nm-chart-ylabel">{reference.label}</span> : null}
       <div className="nm-chart-axis-labels" style={{ gridTemplateColumns: `repeat(${n}, 1fr)` }} aria-hidden="true">
         {bars.map((b, i) => (i % step === 0
           ? <span key={b.key} data-axis-label="" style={{ gridColumn: `${i + 1} / span ${Math.min(step, n - i)}` }}>{b.label}</span>
           : null))}
       </div>
-      <ChartTable title={title} head={yLabel} xLabel={xLabel} rows={bars} ranges={ranges} reference={reference} />
+      <ChartTable title={title} head={yLabel} xLabel={xLabel} rows={bars} ranges={ranges} reference={reference}
+        notes={marker ? [{ key: 'marker', label: marker.label, text: `x = ${formatCount(marker.value)}` }] : undefined} />
     </figure>
   )
 }

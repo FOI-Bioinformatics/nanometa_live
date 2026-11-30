@@ -2,7 +2,7 @@ import { formatCount } from '../components/format'
 import { NO_VALUE, valueText } from './text'
 
 /** The chart's numbers as a table, visually hidden but read by assistive technology. */
-export function ChartTable({ title, head, xLabel, rows, ranges, reference }: {
+export function ChartTable({ title, head, xLabel, rows, ranges, reference, notes }: {
   title: string
   head: string
   xLabel: string
@@ -10,6 +10,8 @@ export function ChartTable({ title, head, xLabel, rows, ranges, reference }: {
   rows: { key: string; label: string; value: number | null; text?: string; rangeText?: string }[]
   ranges?: readonly ({ low: number; high: number } | null)[]
   reference?: { value: number; label: string }
+  /** Extra rows after the values (marked ranges, reference lines): a name and a text, both passed in. */
+  notes?: readonly { key: string; label: string; text: string }[]
 }) {
   return (
     <table className="nm-chart-table">
@@ -30,6 +32,16 @@ export function ChartTable({ title, head, xLabel, rows, ranges, reference }: {
           </tr>
         ))}
       </tbody>
+      {notes?.length ? (
+        <tfoot>
+          {notes.map((n) => (
+            <tr key={n.key}>
+              <th scope="row">{n.label}</th>
+              <td colSpan={ranges ? 2 : 1}>{n.text}</td>
+            </tr>
+          ))}
+        </tfoot>
+      ) : null}
     </table>
   )
 }
