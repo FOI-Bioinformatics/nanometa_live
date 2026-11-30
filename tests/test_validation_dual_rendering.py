@@ -689,7 +689,8 @@ def _blast_rows_of(store):
 def test_visualization_only_reads_the_folder_in_dash(app, trees):
     """V11 in Dash: a results folder opened without a run shows the results
     on disk whatever ``blast_validation`` says (the setting describes the
-    next run), where Dash read "Validation is disabled." before plan 3e."""
+    next run); before plan 3e Dash read "No validation results in this
+    results folder." over a folder that held them."""
     config = config_for(trees["synthetic"], "both", blast_validation=False,
                         visualization_only=True)
     store = _store(app, config)
@@ -697,4 +698,4 @@ def test_visualization_only_reads_the_folder_in_dash(app, trees):
     assert store["results"]
     summary = texts(_fn(app, "blast-summary-container")(store))
     assert _view(config).blast.checks_text in summary
-    assert not any("Validation is disabled" in t for t in summary)
+    assert not any("No validation results in this results folder" in t for t in summary)
