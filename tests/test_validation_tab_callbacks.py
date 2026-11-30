@@ -208,17 +208,15 @@ class TestEmptyStateCallbacks:
         assert "No BLAST Results" in self._title(children)
 
     def test_coverage_disabled_state(self, validation_app):
+        # The store holds the Validation view (plan 3f Task 8).
         style, children, section = self._cov_fn(validation_app)(
-            {"results": [],
-             "status": {"code": "disabled",
-                        "message": "Validation is disabled. Enable it in Configuration tab."}},
-            {"validation_method": "both"})
+            _view_store({"blast_validation": False}), {"validation_method": "both"})
         assert "Disabled" in self._title(children)
 
-    def test_coverage_has_minimap2_results_shows_controls(self, validation_app):
+    def test_coverage_has_minimap2_results_shows_controls(self, validation_app,
+                                                         enabled_config):
         style, children, section = self._cov_fn(validation_app)(
-            {"results": [{"validation_method": "minimap2", "species": "X"}]},
-            {"validation_method": "both"})
+            _view_store(enabled_config), {"validation_method": "both"})
         assert style == {"display": "none"}
         assert section == {"display": "block"}
 
@@ -300,12 +298,21 @@ class TestCoveragePlots:
         assert style == {"display": "block"}
         assert "No PAF file" in str(stats)
 
-    def test_mapq_filtered_message_names_the_filter(self, validation_app, enabled_config):
-        # PAF exists but min_mapq=99 filters every alignment. The old code
+    def test_mapq_filtered_message_names_the_filter(self, validation_app, enabled_config,
+                                                    synth_results):
+        # PAF exists but the filter removes every alignment. The old code
         # reported "No PAF file found", sending the operator to check the
-        # pipeline output instead of the on-screen confidence filter.
+        # pipeline output instead of the on-screen confidence filter. The
+        # filter is brought into the input's 0 to 60 (plan 3f Task 8), so
+        # the PAF's alignments are given MAPQ 5 and the filter is 10.
+        import os
+        paf = os.path.join(synth_results, "validation", "minimap2", "barcode01_taxid1773.paf")
+        with open(paf) as fh:
+            lines = [line.rstrip("\n").split("\t") for line in fh if line.strip()]
+        with open(paf, "w") as fh:
+            fh.writelines("\t".join(cols[:11] + ["5"] + cols[12:]) + "\n" for cols in lines)
         depth, cum, hist, stats, style = self._fn(validation_app)(
-            "barcode01_1773", 99, 10, "cumulative", None, enabled_config)
+            "barcode01_1773", 10, 10, "cumulative", None, enabled_config)
         s = str(stats)
         assert style == {"display": "block"}
         assert "MAPQ" in s

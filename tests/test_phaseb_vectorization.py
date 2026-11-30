@@ -14,6 +14,7 @@ from nanometa_live.app.tabs.kraken2_helpers import recalculate_cumulative_reads
 from nanometa_live.app.components.coverage_plots import (
     create_cumulative_coverage_figure,
 )
+from nanometa_live.viewmodels.validation_coverage_detail import coverage_detail_of
 from nanometa_live.core.parsers.paf_coverage_parser import CoverageData
 
 
@@ -79,7 +80,7 @@ class TestCumulativeCoverageFigure:
         )
         ref_length = depth.size
         cov = CoverageData(ref_name="chr1", ref_length=ref_length, depth_array=depth)
-        fig = create_cumulative_coverage_figure(cov)
+        fig = create_cumulative_coverage_figure(coverage_detail_of(cov))
         got = np.asarray(fig.data[0].y, dtype=float)
         expected = self._reference_fractions(depth, ref_length)
         assert got.shape == expected.shape
@@ -88,7 +89,7 @@ class TestCumulativeCoverageFigure:
     def test_all_zero_depth(self):
         depth = np.zeros(200, dtype=np.uint32)
         cov = CoverageData(ref_name="chr1", ref_length=depth.size, depth_array=depth)
-        fig = create_cumulative_coverage_figure(cov)
+        fig = create_cumulative_coverage_figure(coverage_detail_of(cov))
         got = np.asarray(fig.data[0].y, dtype=float)
         expected = self._reference_fractions(depth, depth.size)
         assert np.allclose(got, expected)

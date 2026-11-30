@@ -168,11 +168,12 @@ def test_coverage_plots_render(synthetic_data_dir):
     coverage = parse_paf_coverage(paf_path)
     assert len(coverage) > 0, "No coverage data parsed from PAF"
 
-    cov_data = next(iter(coverage.values()))
+    from nanometa_live.viewmodels.validation_coverage_detail import coverage_detail_of
+    detail = coverage_detail_of(next(iter(coverage.values())))
 
-    fig_depth = create_coverage_depth_figure(cov_data)
-    fig_cumul = create_cumulative_coverage_figure(cov_data)
-    fig_hist = create_depth_histogram_figure(cov_data)
+    fig_depth = create_coverage_depth_figure(detail)
+    fig_cumul = create_cumulative_coverage_figure(detail)
+    fig_hist = create_depth_histogram_figure(detail)
 
     for name, fig in [("depth", fig_depth), ("cumulative", fig_cumul), ("histogram", fig_hist)]:
         assert fig is not None, f"{name} figure is None"

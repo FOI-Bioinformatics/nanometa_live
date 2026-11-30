@@ -125,9 +125,10 @@ class TestConsensusSelfHealGate:
             def __init__(self):
                 self.__dict__.update({"sample_id": "s", "taxid": 1})
 
+        # The consensus view reads the statistics (plan 3f Task 8).
         with _ctx(trigger), \
              patch(
-                 "nanometa_live.app.tabs.validation_tab.collect_consensus_results",
+                 "nanometa_live.viewmodels.validation_consensus.collect_consensus_results",
                  return_value=[_R()],
              ):
             return fn(FP, None, 7, rendered_fp,
@@ -146,5 +147,6 @@ class TestConsensusSelfHealGate:
         mark_rendered("load_consensus_data", FP)
         payload, rendered = self._call(load_consensus_data, rendered_fp=None,
                                        tmp_path=tmp_path)
-        assert payload["results"]
+        # The store holds the consensus view (plan 3f Task 8): the rebuild ran.
+        assert payload["view"]["state"]
         assert rendered == fp_to_store(FP)

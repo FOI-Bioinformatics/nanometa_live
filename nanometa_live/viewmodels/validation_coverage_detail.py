@@ -19,8 +19,11 @@ statistics and their texts. Never the depth array. The memo is keyed on the
 PAF's version (realpath, mtime_ns, size, inode) and the MAPQ filter; the
 depth threshold only selects which of the kept points are below it.
 
-The numbers and sentences are Dash's (``app/components/coverage_plots.py``,
-recorded in ``tests/fixtures/validation_coverage_oracle/detail_oracle.json``),
+The numbers and sentences are Dash's (recorded from
+``app/components/coverage_plots.py`` in
+``tests/fixtures/validation_coverage_oracle/detail_oracle.json``; Dash now
+renders this detail, and the statistics and interpretation are
+``validation_coverage_statements``'s),
 except: the smoothed depth is a moving mean computed from a cumulative sum
 (equal to Dash's ``np.convolve`` up to rounding; the convolution took about
 1 s at 5 Mbp), its values are rounded to 3 decimals, and V16 states which
@@ -43,7 +46,7 @@ from nanometa_live.core.parsers.paf_coverage_parser import (
     clear_malformed_warnings,
     parse_paf_coverage,
 )
-from nanometa_live.core.parsers.validation_guards import conserved_region_caveat
+from nanometa_live.viewmodels.validation_coverage_statements import coverage_statements
 
 logger = logging.getLogger(__name__)
 
@@ -85,8 +88,6 @@ CUMULATIVE_Y_LABEL_REGION = "Covered region at depth (%)"
 CUMULATIVE_NOTE_REGION = "Whole genome: {breadth:.2f}% covered"
 HISTOGRAM_MEAN_LABEL = "Mean (covered): {mean:.1f}x"
 
-#: Dash's interpretation colours, as levels.
-_LEVELS = {"success": "good", "warning": "partial", "danger": "low", "secondary": "none"}
 _MAX_POINTS = 5000
 _HISTOGRAM_BINS = 50
 
@@ -345,7 +346,7 @@ def _cumulative_series(cov, covered: np.ndarray) -> CoverageSeries:
     """Dash's cumulative curve: the share at or above each depth from 0 (1
     for concentrated coverage, over the covered region) to the 99th
     percentile of covered depth, at most 500."""
-    max_d = min(int(np.percentile(covered, 99)), 500)
+    max_d = min(int(np.percentile(covered, 99)) if covered.any() else 1, 500)
     concentrated = cov.is_concentrated and cov.covered_bp > 0
     if concentrated:
         denominator, thresholds = cov.covered_bp, np.arange(1, max_d + 1)
@@ -395,22 +396,23 @@ def _histogram(cov, covered: np.ndarray) -> Dict[str, Any]:
 
 
 def _statements(cov) -> Dict[str, Any]:
-    """Dash's statistics, interpretation and caveat (one definition each,
-    ``coverage_plots._coverage_stat_items`` and ``_coverage_interpretation``,
-    ``validation_guards.conserved_region_caveat``)."""
-    from nanometa_live.app.components.coverage_plots import (
-        _coverage_interpretation,
-        _coverage_stat_items,
-    )
-    concentrated = bool(getattr(cov, "is_concentrated", False))
-    colour, text = _coverage_interpretation(cov, concentrated)
-    return {
-        "stats": tuple(CoverageStat(label, value, tip)
-                       for label, value, tip in _coverage_stat_items(cov, concentrated)),
-        "interpretation_level": _LEVELS.get(colour, "none"),
-        "interpretation_text": text,
-        "caveat": conserved_region_caveat(cov),
-    }
+    """The statistics, interpretation and caveat
+    (``validation_coverage_statements``, one definition for the API and
+    Dash)."""
+    said = coverage_statements(cov)
+    return {**said, "stats": tuple(CoverageStat(label, value, tip)
+                                   for label, value, tip in said["stats"])}
+
+
+def _derived_of(cov) -> _Derived:
+    """The kept numbers and texts of a parsed coverage (``CoverageData``)."""
+    covered = cov.depth_array[cov.depth_array > 0]
+    if covered.size == 0:  # a reference of length 0 cannot hold an alignment
+        covered = cov.depth_array
+    return _Derived(
+        state=STATE_OK, reference_text=f"{cov.ref_name}, {cov.ref_length:,} bp",
+        depth=_depth_series(cov), cumulative=_cumulative_series(cov, covered),
+        **_histogram(cov, covered), **_statements(cov))
 
 
 def _derive(path: str, min_mapq: int) -> _Derived:
@@ -419,14 +421,7 @@ def _derive(path: str, min_mapq: int) -> _Derived:
     parsed = parse_paf_coverage(path, min_mapq=min_mapq)
     if not parsed:
         return _Derived(state=STATE_FILTERED)
-    cov = aggregate_contig_coverage(parsed)
-    covered = cov.depth_array[cov.depth_array > 0]
-    if covered.size == 0:  # a reference of length 0 cannot hold an alignment
-        covered = cov.depth_array
-    return _Derived(
-        state=STATE_OK, reference_text=f"{cov.ref_name}, {cov.ref_length:,} bp",
-        depth=_depth_series(cov), cumulative=_cumulative_series(cov, covered),
-        **_histogram(cov, covered), **_statements(cov))
+    return _derived_of(aggregate_contig_coverage(parsed))
 
 
 # --------------------------------------------------------------------------- #
@@ -660,6 +655,30 @@ def error_detail(*, sample_id: str, message: str, min_mapq: int = MIN_MAPQ_DEFAU
         histogram_counts=(), histogram_labels=(), histogram_mean=None,
         histogram_mean_label="", histogram_note=None, stats=(), interpretation_level="none",
         interpretation_text="", caveat=None, horizon_note=horizon)
+
+
+@dataclass(frozen=True)
+class CoverageTarget:
+    """What a detail names when the caller holds no Validation row: the
+    result's sample and taxid (Dash's selector names a result so)."""
+    sample_id: str
+    taxid: int
+    species: str = ""
+    reference_accession: str = ""
+
+    @property
+    def key(self) -> str:
+        return f"{self.sample_id}|{self.taxid}|minimap2"
+
+
+def coverage_detail_of(coverage, *, depth: int = DEPTH_DEFAULT,
+                       min_mapq: int = MIN_MAPQ_DEFAULT,
+                       row: Any = CoverageTarget("", 0)) -> CoverageDetail:
+    """The ok detail of a coverage the caller parsed (``CoverageData``),
+    neither read from a file nor kept: for scripts and tests that hold a
+    coverage. ``depth`` and ``min_mapq`` are stated as applied."""
+    min_mapq, depth = normalise_coverage_query({"min_mapq": min_mapq, "depth": depth})
+    return _detail(row, _derived_of(coverage), min_mapq, depth, None)
 
 
 def gather_coverage_detail(*, row, main_dir: str, min_mapq: int, depth: int,

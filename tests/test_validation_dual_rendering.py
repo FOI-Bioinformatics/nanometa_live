@@ -3,8 +3,9 @@ Validation view (plan 3e Task 8).
 
 ``load_validation_data`` stores the view of ``gather_validation`` as JSON
 (``validation_render.view_store``): each row's slim result dict under
-``results``, which the Genome Coverage and Consensus callbacks read as
-before, and the view's own fields under ``view``. The BLAST callbacks render
+``results`` and the view's own fields under ``view``. (The Genome Coverage
+and Consensus callbacks render the views since plan 3f Task 8:
+``tests/test_validation_coverage_dual_rendering.py``.) The BLAST callbacks render
 that stored view: the summary, the empty state, the cards, the match-quality
 chart, the table, the per-read selector and detail (``gather_reads``) and
 both exports. The API serialises the same views, so what Dash shows must be
@@ -462,38 +463,6 @@ def test_the_confidence_help_is_in_the_help_card_and_the_detail(app, trees):
     store = _store(app, config)
     row = _blast(_view(config))[0]
     assert vr.CONFIDENCE_HELP in texts(_detail(app, store, row.key, config)[0])
-
-
-# --------------------------------------------------------------------------- #
-# Coverage and Consensus are not changed
-# --------------------------------------------------------------------------- #
-
-@pytest.mark.parametrize("case", sorted(ORACLE))
-def test_the_coverage_and_consensus_callbacks_are_unchanged(app, trees, case):
-    """The Genome Coverage callbacks read the store's rows as before: the
-    summary, the empty state, the cards and the selector options built from
-    the stored view equal those built from the store Dash held before the
-    view (the oracle's), for every oracle case but the one corrected by V5
-    (a sample without results now states so in the coverage empty state
-    too)."""
-    config, sample, batch = _case(case, trees)
-    old = json.loads(json.dumps(ORACLE[case]["store"]).replace(
-        "<RESULTS>", str(trees.get(case.split("|")[0], MISSING))))
-    new = _store(app, config, sample, batch)
-    assert new["results"] == old["results"]
-    for output in ("coverage-results-container", "coverage-species-selector.options"):
-        fn = _fn(app, output)
-        args = (True,) if output == "coverage-results-container" else (None,)
-        assert str(fn(new, *args)) == str(fn(old, *args)), output
-    if case == "synthetic|barcode04":
-        return
-    for output in ("coverage-summary-container",):
-        assert str(_fn(app, output)(new)) == str(_fn(app, output)(old))
-    assert str(_fn(app, "coverage-empty-message")(new, config)) == str(
-        _fn(app, "coverage-empty-message")(old, config))
-    consensus = _fn(app, "consensus-species-selector.options")
-    payload = {"results": [{"sample_id": "barcode01", "taxid": 562, "has_sequence": True}]}
-    assert consensus(payload, None)[0]
 
 
 # --------------------------------------------------------------------------- #

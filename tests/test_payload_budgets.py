@@ -288,3 +288,42 @@ class TestValidationStoreHoldsOneCopy:
         total = len(json.dumps(store))
         results = len(json.dumps(store["results"]))
         assert total <= results + self.OVERHEAD_BYTES, (total, results)
+
+
+class TestConsensusStoreHoldsOneCopy:
+    """The consensus Store holds each row of the consensus view once (plan 3f
+    Task 8): the rows under ``results``, and beside them only the view's own
+    fields (the states, the sentences, the banner lines, the sample
+    sections) and the results folder. The selector, the statistics and the
+    download each read the Store."""
+
+    #: What the view may add to its rows: texts, the banner lines and one
+    #: sample section per sample.
+    OVERHEAD_BYTES = 8_192
+
+    def test_the_view_adds_a_bounded_amount(self, tmp_path, monkeypatch):
+        from nanometa_live.app.tabs.consensus_helpers import consensus_store
+        from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+        from nanometa_live.core.watchlist import watchlist_manager as wm
+        from nanometa_live.viewmodels.validation_consensus import gather_consensus
+        from tests.organism_trees import build_watchlist_manager
+        from tests.validation_trees import _consensus, config_for, write_consensus_cases
+        monkeypatch.setattr("nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
+                            lambda: None)
+        monkeypatch.setattr(wm, "_watchlist_manager", build_watchlist_manager([]))
+        results = tmp_path / "results"
+        write_consensus_cases(results)
+        cdir = results / "validation" / "consensus"
+        for sample in range(1, 25):
+            for taxid in range(9000, 9010):
+                _consensus(cdir, f"barcode{sample:02d}", taxid, f"Species {taxid}",
+                           start=100, end=1600, n_count=sample, fasta=False)
+        clear_all_loader_caches()
+        view = gather_consensus(config=config_for(results), backend_status=None,
+                                sample=None, main_dir=str(results))
+        store = consensus_store(view, str(results), None)
+        clear_all_loader_caches()
+        assert len(store["results"]) >= 240
+        total = len(json.dumps(store))
+        rows = len(json.dumps(store["results"]))
+        assert total <= rows + self.OVERHEAD_BYTES, (total, rows)

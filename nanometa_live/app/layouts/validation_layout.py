@@ -866,8 +866,8 @@ STATUS_STYLE = {
 
 
 def _metric(label: str, value: str, hint: str, color: Optional[str] = None,
-            value_hint: bool = False) -> dbc.Col:
-    """One of a card's three metric columns."""
+            value_hint: bool = False, md: int = 4) -> dbc.Col:
+    """One of a card's metric columns."""
     return dbc.Col([
         html.Div([
             html.Small(label, className="text-muted d-block"),
@@ -879,19 +879,22 @@ def _metric(label: str, value: str, hint: str, color: Optional[str] = None,
                        else {"fontSize": "0.75rem"}),
             ),
         ])
-    ], md=4)
+    ], md=md)
 
 
 def result_card_frame(*, species: str, status: str, badge: str, explanation: str,
                       reads_text: str, percent_text: str, identity_text: str,
                       metric: Tuple[str, str, str], detail_text: str,
                       progress: float, sample_id: str,
-                      coverage_index: Optional[str] = None) -> dbc.Card:
+                      coverage_index: Optional[str] = None,
+                      extra_metric: Optional[Tuple[str, str, str]] = None) -> dbc.Card:
     """A result card in Dash's colours, from its texts: the species and the
     status badge, the explanation, the reads validated with their share, the
-    mean identity, one method metric (``metric``: label, value, hint), the
+    mean identity, one method metric (``metric``: label, value, hint) and
+    ``extra_metric`` when set (a Genome Coverage card's genome breadth), the
     detail line when there is one, the progress bar and the sample. A
     "View Coverage" button is drawn when ``coverage_index`` is set."""
+    md = 3 if extra_metric else 4
     config = STATUS_STYLE.get(status, STATUS_STYLE["no_data"])
     detail_line = (
         html.Div(
@@ -925,10 +928,10 @@ def result_card_frame(*, species: str, status: str, badge: str, explanation: str
             # the method's own metric.
             dbc.Row([
                 _metric("Reads validated", reads_text, f"({percent_text})",
-                        config["color"], value_hint=True),
-                _metric("Mean identity", identity_text, "95%+ is a strong match"),
-                _metric(*metric),
-            ]),
+                        config["color"], value_hint=True, md=md),
+                _metric("Mean identity", identity_text, "95%+ is a strong match", md=md),
+                _metric(*metric, md=md),
+            ] + ([_metric(*extra_metric, md=md)] if extra_metric else [])),
             detail_line,
             html.Div([
                 dbc.Progress(

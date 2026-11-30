@@ -14,6 +14,7 @@ import pytest
 
 from nanometa_live.core.parsers.paf_coverage_parser import CoverageData
 from nanometa_live.app.components.coverage_plots import create_coverage_depth_figure
+from nanometa_live.viewmodels.validation_coverage_detail import coverage_detail_of
 
 
 # ---------------------------------------------------------------------------
@@ -41,7 +42,7 @@ def _make_coverage(ref_length: int = 5000, mean_depth: int = 30) -> CoverageData
 def test_default_threshold_annotation():
     """Default threshold of 10x should appear in the hline annotation text."""
     cov = _make_coverage()
-    fig = create_coverage_depth_figure(cov)
+    fig = create_coverage_depth_figure(coverage_detail_of(cov))
 
     annotation_texts = [a.text for a in fig.layout.annotations]
     assert any("10x" in t for t in annotation_texts), (
@@ -53,7 +54,7 @@ def test_default_threshold_annotation():
 def test_custom_threshold_annotation(threshold):
     """The annotation text should reflect the operator-supplied threshold."""
     cov = _make_coverage()
-    fig = create_coverage_depth_figure(cov, threshold=threshold)
+    fig = create_coverage_depth_figure(coverage_detail_of(cov, depth=threshold))
 
     annotation_texts = [a.text for a in fig.layout.annotations]
     assert any(f"{threshold}x" in t for t in annotation_texts), (
@@ -65,7 +66,7 @@ def test_custom_threshold_annotation(threshold):
 def test_below_threshold_trace_name(threshold):
     """The red below-threshold trace should carry the operator-supplied threshold in its name."""
     cov = _make_coverage()
-    fig = create_coverage_depth_figure(cov, threshold=threshold)
+    fig = create_coverage_depth_figure(coverage_detail_of(cov, depth=threshold))
 
     trace_names = [t.name for t in fig.data]
     assert any(f"Below {threshold}x" in n for n in trace_names), (
@@ -77,7 +78,7 @@ def test_hline_y_value_matches_threshold():
     """The horizontal line y-position must equal the threshold value."""
     threshold = 42
     cov = _make_coverage()
-    fig = create_coverage_depth_figure(cov, threshold=threshold)
+    fig = create_coverage_depth_figure(coverage_detail_of(cov, depth=threshold))
 
     hline_shapes = [
         s for s in fig.layout.shapes
@@ -131,7 +132,7 @@ def test_figure_is_valid_plotly_object():
     import plotly.graph_objects as go
 
     cov = _make_coverage()
-    fig = create_coverage_depth_figure(cov, threshold=20)
+    fig = create_coverage_depth_figure(coverage_detail_of(cov, depth=20))
 
     assert isinstance(fig, go.Figure)
     # At minimum: the depth area trace + the below-threshold red trace

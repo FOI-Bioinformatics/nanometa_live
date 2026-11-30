@@ -24,7 +24,6 @@ from nanometa_live.app.tabs.validation_tab_helpers import (
     status_rank,
     watchlist_species_by_taxid,
 )
-from nanometa_live.app.tabs.consensus_helpers import build_consensus_selector_options
 from nanometa_live.core.parsers.paf_coverage_parser import CoverageData
 
 pytestmark = pytest.mark.unit
@@ -318,14 +317,6 @@ class TestSelectorNamesAreGated:
         options, _ = _build_coverage_selector_options(
             {"results": self.RESULTS}, None,
             species_by_taxid=watchlist_species_by_taxid())
-        labels = self._labels(options)
-        assert "Francisella tularensis (taxid 1392)" in labels
-        assert "taxid 263" in labels
-        assert not any(label.startswith("Bacillus anthracis") for label in labels)
-
-    def test_consensus_selector_names_the_database_node(self, collision):
-        options, _ = build_consensus_selector_options(
-            self.RESULTS, None, species_by_taxid=watchlist_species_by_taxid())
         labels = self._labels(options)
         assert "Francisella tularensis (taxid 1392)" in labels
         assert "taxid 263" in labels

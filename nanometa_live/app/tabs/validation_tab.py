@@ -1,74 +1,44 @@
 """
 Validation tab callbacks for Nanometa Live v2.1.
 
-Split into BLAST (read validation) and minimap2 (coverage validation)
-sub-tab callbacks matching the two-panel layout. The shared Store holds the
+Split into BLAST (read validation), minimap2 (coverage validation) and
+consensus sub-tab callbacks matching the layout. The shared Store holds the
 Validation view (``viewmodels/validation.py``); the sequence-matching
 callbacks draw it through ``validation_render`` (plan 3e), the Genome
-Coverage and Consensus callbacks read its result rows as before.
+Coverage callbacks its coverage section and each result's coverage detail,
+and the Consensus callbacks the consensus view in its own Store, through
+``validation_coverage_render`` (plan 3f).
 """
 
-import os
 import logging
-from pathlib import Path
 from datetime import datetime
 
-from dash import Dash, Input, Output, State, ctx, no_update, html, ALL
+from dash import Dash, Input, Output, State, ctx, no_update, ALL
 from dash.exceptions import PreventUpdate
-import dash_bootstrap_components as dbc
-import pandas as pd
 
 from nanometa_live.app.utils.debounce import (
     interval_tick_is_redundant_store, fp_to_store,
 )
-from nanometa_live.app.layouts.validation_layout import create_validation_status_card
-from nanometa_live.app.components.coverage_plots import (
-    create_coverage_depth_figure,
-    create_cumulative_coverage_figure,
-    create_depth_histogram_figure,
-    create_coverage_stats_summary,
-    create_empty_coverage_figure,
-)
 from nanometa_live.app.utils.callback_helpers import log_callback_error
-from nanometa_live.app.tabs.validation_status_helpers import empty_state_view
 from nanometa_live.app.tabs import validation_render as render
-from nanometa_live.viewmodels.validation import validation_csv
-
-logger = logging.getLogger(__name__)
-
-
-# Initial visible-card cap for the BLAST and minimap2 result-card
-# containers. Closes P1-T07 from
-# docs/audit-2026-04-28-throughput-ux.md: a 24-barcode x 5-species run
-# produces ~120 cards, which is heavy DOM and pushes initial render
-# past the 30-second-scan budget. The first page renders 30 cards;
-# operators who want the full list click "Show all".
-# Pure helpers extracted to validation_tab_helpers.py; re-exported so the
-# callbacks below (and any importers) keep working.
-from nanometa_live.app.tabs.validation_tab_helpers import (  # noqa: E402
-    _result_card,
+from nanometa_live.app.tabs import consensus_helpers as consensus
+from nanometa_live.app.tabs import validation_coverage_render as cov
+# Pure helpers live in validation_tab_helpers.py; the pagination, selector
+# and summary helpers are re-exported for their importers.
+from nanometa_live.app.tabs.validation_tab_helpers import (  # noqa: F401
     _CARD_LIST_INITIAL_LIMIT,
     _build_coverage_selector_options,
     _build_paginated_card_list,
-    sort_results_validated_first,
-    watchlist_species_by_taxid,
-    _filter_by_method,
+    _compute_summary,
     _format_scope_text,
     _format_criteria_text,
-    _compute_summary,
-    _load_real_coverage,
     _batch_selector_state,
     build_validation_store,
 )
-from nanometa_live.app.tabs.consensus_helpers import (  # noqa: E402
-    build_consensus_selector_options,
-    find_consensus_result,
-    consensus_stats_badges,
-)
-from nanometa_live.core.parsers.consensus_parser import (  # noqa: E402
-    collect_consensus_results,
-    read_consensus_fasta,
-)
+from nanometa_live.viewmodels.validation import validation_csv
+from nanometa_live.viewmodels.validation_consensus import gather_consensus
+
+logger = logging.getLogger(__name__)
 
 
 def register_validation_callbacks(app: Dash):
@@ -302,29 +272,9 @@ def register_validation_callbacks(app: Dash):
         Input("validation-data-store", "data"),
     )
     def update_coverage_summary(data):
-        """Render summary card for minimap2 coverage results."""
-        if not data or not data.get("results"):
-            message = data.get("message") if data else None
-            if not message:
-                return ""
-            return dbc.Alert([html.I(className="bi bi-info-circle me-2"), html.Span(message)],
-                             color="info", className="text-center")
-
-        cov_results = _filter_by_method(data["results"], "minimap2")
-        if not cov_results:
-            return ""
-
-        counts = _compute_summary(cov_results)
-        return create_validation_status_card(
-            confirmed=counts["confirmed"],
-            partial=counts["partial"],
-            low_confidence=counts["low_confidence"],
-            no_data=counts["no_data"],
-            total=len(cov_results),
-            reads_validated=counts["reads_validated"],
-            reads_total=counts["reads_total"],
-            failed=counts["failed"],
-        )
+        """The summary of the stored view's coverage section (V13: each
+        check once), or the sentence of a selection without results."""
+        return cov.summary(cov.coverage_section(data))
 
     @app.callback(
         [
@@ -336,80 +286,11 @@ def register_validation_callbacks(app: Dash):
         State("app-config", "data"),
     )
     def update_coverage_empty_state(data, config):
-        """Show or hide the coverage empty state, naming the actual cause.
-
-        Mirrors the BLAST side: classify on the diagnostic ``code`` the store
-        carries, not on substrings of the message. Before this, disabled /
-        never-ran / running / missing-genome / method-not-selected /
-        ran-and-found-nothing all collapsed into "No Coverage Data — run the
-        pipeline with minimap2 validation enabled", so a run that could not
-        be screened looked exactly like one screened and clean
-        (2026-08-18 audit).
-        """
-        from nanometa_live.app.components.modern_components import EmptyStateMessage
-
-        hidden = {"display": "none"}
-        visible = {"display": "block"}
-
-        if not data:
-            return visible, EmptyStateMessage(
-                title="No Coverage Data",
-                message="Waiting for validation data...",
-                icon="bi-bar-chart-line",
-            ), hidden
-
-        method = str((config or {}).get("validation_method", "") or "").lower()
-
-        if not data.get("results"):
-            status = data.get("status") or {}
-            message = status.get("message") or data.get("message") \
-                or "No minimap2 coverage data available."
-            title, icon = empty_state_view(status, message)
-            # empty_state_view speaks for BLAST ("No Validation Results");
-            # say it in coverage terms when the diagnosis is method-agnostic.
-            if title == "No Validation Results":
-                title = "No Coverage Data"
-                icon = "bi-bar-chart-line"
-            if method == "blast":
-                return visible, EmptyStateMessage(
-                    title="Coverage Not Run",
-                    message=(
-                        "minimap2 coverage validation was not run for this "
-                        "analysis — the validation method is set to 'blast'. "
-                        "The BLAST tab shows the read-level results. To add "
-                        "genome coverage, set the validation method to 'both' "
-                        "(or 'minimap2') in the Configuration tab and re-run."
-                    ),
-                    icon="bi-bar-chart-line",
-                ), hidden
-            return visible, EmptyStateMessage(
-                title=title, message=message, icon=icon,
-            ), hidden
-
-        cov_results = _filter_by_method(data["results"], "minimap2")
-        if cov_results:
-            return hidden, [], visible
-        if method == "blast":
-            return visible, EmptyStateMessage(
-                title="Coverage Not Run",
-                message=(
-                    "minimap2 coverage validation was not run — the validation "
-                    "method is set to 'blast'. Set it to 'both' (or "
-                    "'minimap2') to add genome coverage."
-                ),
-                icon="bi-bar-chart-line",
-            ), hidden
-        # Other methods produced results but minimap2 produced none: that is
-        # a screened-and-empty state, distinct from never having run.
-        return visible, EmptyStateMessage(
-            title="No Coverage Confirmed",
-            message=(
-                "minimap2 ran but confirmed no coverage for the detected "
-                "organisms. Other validation results are shown on the BLAST "
-                "tab."
-            ),
-            icon="bi-bar-chart-line",
-        ), hidden
+        """Show or hide the coverage empty state with the section's words:
+        the diagnosis in coverage terms, "Coverage Not Run", "No Coverage
+        Confirmed" or the sentence of a sample without results (a run that
+        could not be screened never reads as one screened and clean)."""
+        return cov.empty_state(cov.coverage_section(data, config), config)
 
     @app.callback(
         Output("coverage-results-container", "children"),
@@ -417,24 +298,8 @@ def register_validation_callbacks(app: Dash):
         Input("coverage-show-all", "data"),
     )
     def update_coverage_cards(data, show_all):
-        """Render minimap2 result cards with View Coverage buttons."""
-        if not data or not data.get("results"):
-            return ""
-
-        results = _filter_by_method(data["results"], "minimap2")
-        if not results:
-            return ""
-
-        results = sort_results_validated_first(results, "coverage_breadth")
-        cards = [
-            _result_card(result, show_coverage_button=True, default_method="minimap2")
-            for result in results
-        ]
-
-        return _build_paginated_card_list(
-            cards, show_all=bool(show_all),
-            show_all_button_id="coverage-show-all-btn",
-        )
+        """The section's cards (V14 metrics, V15 order) with View Coverage."""
+        return cov.cards(cov.coverage_section(data), show_all)
 
     @app.callback(
         Output("coverage-show-all", "data"),
@@ -454,15 +319,9 @@ def register_validation_callbacks(app: Dash):
         State("coverage-species-selector", "value"),
     )
     def populate_coverage_selector(data, current_value):
-        """Populate species selector from minimap2 validation results.
-
-        Preserves the current selection across auto-refresh intervals. Resolves
-        species names from the watchlist (taxid -> name) so an entry whose
-        validation JSON lacks a name still shows one instead of a bare taxid.
-        """
-        return _build_coverage_selector_options(
-            data, current_value, species_by_taxid=watchlist_species_by_taxid()
-        )
+        """The section's per-sample selector, named by the view (V7);
+        preserves the current selection across refreshes."""
+        return cov.selector(cov.coverage_section(data), current_value)
 
     @app.callback(
         [
@@ -500,68 +359,11 @@ def register_validation_callbacks(app: Dash):
     )
     def update_coverage_plots(selected_key, min_mapq, depth_threshold,
                               view_mode, batch_value, config):
-        """Load PAF data and render coverage plots.
-
-        Reads the cumulative PAF by default; in single-batch view it reads the
-        preserved per-batch PAF for the chosen batch.
-        """
-        empty = create_empty_coverage_figure
-        hidden = {"display": "none"}
-        visible = {"display": "block"}
-
-        if not selected_key:
-            return empty(), empty(), empty(), "", hidden
-
-        try:
-            min_mapq = int(min_mapq or 0)
-        except (ValueError, TypeError):
-            min_mapq = 0
-
-        try:
-            threshold = int(depth_threshold) if depth_threshold is not None else 10
-            if threshold < 1:
-                threshold = 1
-        except (ValueError, TypeError):
-            threshold = 10
-
+        """The selected result's coverage detail (``gather_coverage_detail``):
+        the cumulative PAF, or the batch's in the single-batch view. The
+        parse is kept per file version, so a control change is a memo hit."""
         batch_id = batch_value if view_mode == "batch" and batch_value else None
-        coverage, load_state = _load_real_coverage(
-            selected_key, config, min_mapq, batch_id=batch_id)
-
-        if coverage is None:
-            # Name the actual cause: a PAF whose every alignment fails the
-            # MAPQ filter is fixed at the on-screen control, not by re-running
-            # the pipeline -- the old blanket "No PAF file found" sent the
-            # operator to the wrong place.
-            if load_state == "filtered":
-                empty_msg = (
-                    f"Alignments exist, but none has MAPQ >= {min_mapq}. "
-                    "Lower the confidence filter above (0 shows all alignments)."
-                )
-            else:
-                empty_msg = ("No PAF file found for this species/sample. Ensure "
-                             "minimap2 validation ran and results are in "
-                             "validation/minimap2/.")
-            placeholder = lambda: create_empty_coverage_figure(
-                title="No coverage data",
-                message=empty_msg,
-            )
-            # Keep the section VISIBLE: coverage-stats-container (where this
-            # warning lands) and the placeholder figures live inside
-            # coverage-plots-section, so hiding the section would blank the tab
-            # and swallow the explanation.
-            return placeholder(), placeholder(), placeholder(), dbc.Alert(
-                empty_msg,
-                color="warning",
-                className="text-center",
-            ), visible
-
-        depth_fig = create_coverage_depth_figure(coverage, threshold=threshold)
-        cum_fig = create_cumulative_coverage_figure(coverage)
-        hist_fig = create_depth_histogram_figure(coverage)
-        stats = create_coverage_stats_summary(coverage)
-
-        return depth_fig, cum_fig, hist_fig, stats, visible
+        return cov.plots(selected_key, min_mapq, depth_threshold, batch_id, config)
 
     @app.callback(
         Output("download-coverage-report", "data"),
@@ -572,29 +374,20 @@ def register_validation_callbacks(app: Dash):
         prevent_initial_call=True,
     )
     def export_coverage_report(n_clicks, data, config):
-        """Export minimap2 coverage results to CSV.
+        """Export the stored view's coverage section to CSV (V18).
 
         Returns ``(download, toast)``; see ``export_blast_report`` -- a failed
         or empty export emits a toast rather than failing silently.
         """
-        if not n_clicks or not data or not data.get("results"):
+        if not n_clicks or not data:
             return no_update, no_update
 
         try:
-            cov_results = _filter_by_method(data["results"], "minimap2")
-            if not cov_results:
-                return no_update, {
-                    "title": "Nothing to Export",
-                    "message": "No minimap2 coverage results are available to export.",
-                    "color": "warning",
-                }
-
-            df = pd.DataFrame(cov_results)
             analysis_name = config.get("analysis_name", "analysis") if config else "analysis"
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            filename = f"coverage_validation_{analysis_name}_{timestamp}.csv"
-
-            return dict(content=df.to_csv(index=False), filename=filename, type="text/csv"), no_update
+            download, toast = cov.export(
+                data, config, f"coverage_validation_{analysis_name}_{timestamp}.csv")
+            return (no_update, toast) if download is None else (download, no_update)
 
         except Exception as e:
             log_callback_error("export_coverage_report", e)
@@ -695,64 +488,46 @@ def register_validation_callbacks(app: Dash):
         [
             State("consensus-rendered-fp", "data"),
             State("app-config", "data"),
+            State("backend-status", "data"),
         ],
         prevent_initial_call=True,
     )
     def load_consensus_data(_fingerprint, selected_sample, _n_intervals,
-                            rendered_fp, config):
-        """Load consensus stats (small JSON only) into a dedicated store.
+                            rendered_fp, config, backend_status=None):
+        """Store the consensus view of the selection (``gather_consensus``:
+        the small statistics files only, never a FASTA; V17's diagnosis
+        follows the backend status), each row once.
 
-        Kept off the main validation poll path. The FASTA itself is never read
-        here -- only on download. Store-backed rendered-fp gate for the same
-        reason as ``load_validation_data`` above: the memo must ride the
-        response so a lost write self-heals on the next tick.
+        Kept off the main validation poll path. Store-backed rendered-fp gate
+        for the same reason as ``load_validation_data`` above: the memo must
+        ride the response so a lost write self-heals on the next tick.
         """
         if interval_tick_is_redundant_store(ctx, rendered_fp, _fingerprint):
             raise PreventUpdate
-        stamped = fp_to_store(_fingerprint)
 
-        if not config:
-            return {"results": [], "selected_sample": selected_sample}, stamped
         from nanometa_live.app.utils.outdir_resolution import (
             resolve_outdir_for_fingerprint,
         )
-        results_dir = resolve_outdir_for_fingerprint(config)
-        if not results_dir or not os.path.isdir(results_dir):
-            return {"results": [], "selected_sample": selected_sample}, stamped
-
-        try:
-            sample = (
-                selected_sample
-                if selected_sample and selected_sample != "All Samples"
-                else None
-            )
-            results = collect_consensus_results(Path(results_dir), sample=sample)
-            payload = []
-            for r in results:
-                d = r.__dict__.copy()
-                d["has_sequence"] = r.has_sequence
-                payload.append(d)
-            return {"results": payload, "selected_sample": selected_sample}, stamped
-        except Exception as e:
-            log_callback_error("load_consensus_data", e)
-            # No stamp on failure -- the next tick must retry.
-            return ({"results": [], "selected_sample": selected_sample},
-                    no_update)
+        results_dir = resolve_outdir_for_fingerprint(config) if config else None
+        view = gather_consensus(config=config, backend_status=backend_status,
+                                sample=selected_sample, main_dir=results_dir)
+        store = consensus.consensus_store(view, results_dir, selected_sample)
+        # A failed read is not stamped: the next tick must retry.
+        stamped = no_update if view.state == "error" else fp_to_store(_fingerprint)
+        return store, stamped
 
     @app.callback(
         [
             Output("consensus-empty-message", "style"),
             Output("consensus-controls-section", "style"),
+            Output("consensus-empty-message", "children"),
         ],
         Input("consensus-data-store", "data"),
     )
     def update_consensus_empty_state(data):
-        """Show controls when consensus results exist, else the empty state."""
-        hidden = {"display": "none"}
-        visible = {"display": "block"}
-        if data and data.get("results"):
-            return hidden, visible
-        return visible, hidden
+        """Show the controls when the view has rows, else the empty state
+        with its cause (V17)."""
+        return consensus.consensus_empty_state(data)
 
     @app.callback(
         [
@@ -763,11 +538,8 @@ def register_validation_callbacks(app: Dash):
         State("consensus-species-selector", "value"),
     )
     def populate_consensus_selector(data, current_value):
-        """Populate the consensus species selector, preserving the selection."""
-        results = data.get("results") if data else None
-        return build_consensus_selector_options(
-            results, current_value, species_by_taxid=watchlist_species_by_taxid()
-        )
+        """The view's per-sample selector, preserving the selection."""
+        return consensus.consensus_selector(data, current_value)
 
     @app.callback(
         Output("consensus-stats-container", "children"),
@@ -775,10 +547,8 @@ def register_validation_callbacks(app: Dash):
         State("consensus-data-store", "data"),
     )
     def update_consensus_stats(selected_key, data):
-        """Render the depth-window stats badges for the selected consensus."""
-        results = data.get("results") if data else None
-        result = find_consensus_result(results, selected_key)
-        return consensus_stats_badges(result)
+        """The selected row's statistics badges, levels and caption (V19)."""
+        return consensus.consensus_stats(selected_key, data)
 
     @app.callback(
         Output("download-consensus-fasta", "data"),
@@ -789,29 +559,13 @@ def register_validation_callbacks(app: Dash):
         prevent_initial_call=True,
     )
     def download_consensus_fasta(n_clicks, selected_key, data):
-        """Stream the selected consensus FASTA to the operator."""
+        """The selected row's FASTA, opened only inside validation/consensus/
+        of the results folder (V21)."""
         if not n_clicks:
             return no_update, no_update
-        results = data.get("results") if data else None
-        result = find_consensus_result(results, selected_key)
-        if not result:
-            return no_update, {
-                "title": "Nothing to Download",
-                "message": "Select a species with a consensus sequence first.",
-                "color": "warning",
-            }
         try:
-            content = read_consensus_fasta(result.get("fasta_path", ""))
-            if not content:
-                return no_update, {
-                    "title": "No Consensus",
-                    "message": "This organism has no consensus sequence on disk.",
-                    "color": "warning",
-                }
-            sample_id = result.get("sample_id", "sample")
-            taxid = result.get("taxid", "0")
-            filename = f"{sample_id}_taxid{taxid}_consensus.fasta"
-            return dict(content=content, filename=filename, type="text/plain"), no_update
+            download, toast = consensus.consensus_download(selected_key, data)
+            return (no_update, toast) if download is None else (download, no_update)
         except Exception as e:
             log_callback_error("download_consensus_fasta", e)
             return no_update, {
@@ -819,4 +573,3 @@ def register_validation_callbacks(app: Dash):
                 "message": f"Could not read the consensus FASTA: {e}",
                 "color": "danger",
             }
-

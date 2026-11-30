@@ -231,8 +231,8 @@ export const WORDS = {
   depthHelp: 'The default of 10x is a reasonable starting point for whole-genome data. Lower it (1-5x) for amplicon or low-coverage protocols; raise it (20-50x) for high-depth WGS runs where 10x is below the noise floor.',
   // dash: nanometa_live/app/layouts/validation_layout.py
   viewCoverage: 'View Coverage',
-  /** A coverage card's measured genome breadth, named as Dash's coverage statistics name it. */
-  // dash: nanometa_live/app/components/coverage_plots.py
+  /** A coverage card's measured genome breadth, named as the coverage statistics name it. */
+  // dash: nanometa_live/viewmodels/validation_coverage_statements.py
   genomeCovered: 'Genome Covered',
   /** The depth plot's legend: the line's name (the stretches below the threshold are named by the API). */
   // dash: nanometa_live/app/components/coverage_plots.py

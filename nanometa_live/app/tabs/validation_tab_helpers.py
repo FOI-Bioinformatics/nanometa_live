@@ -221,15 +221,18 @@ def _build_paginated_card_list(
     cards: List[Any],
     show_all: bool,
     show_all_button_id: str,
+    total: Optional[int] = None,
 ) -> html.Div:
     """Wrap a list of result cards with a "showing N of M" footer + button.
 
     When ``show_all`` is False, only the first ``_CARD_LIST_INITIAL_LIMIT``
     cards are rendered with a button below offering to expand. When True
     (or when the list fits under the cap), every card is rendered with
-    just the count footer. Empty lists return an empty Div.
+    just the count footer. Empty lists return an empty Div. ``total``, when
+    given, is the number of results of which ``cards`` holds the first ones
+    (a caller that builds only the cards it shows).
     """
-    total = len(cards)
+    total = len(cards) if total is None else total
     if total == 0:
         return html.Div([])
 

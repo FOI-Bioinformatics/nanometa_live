@@ -83,9 +83,24 @@ class TestCoverageEmptyStateDiagnoses:
         register_validation_callbacks(app)
         return get_callback_fn(app, "coverage-empty-message")
 
+    @staticmethod
+    def _store(code, title, headline):
+        """The store of a Validation view diagnosed ``code`` (the store holds
+        the view since plan 3e Task 8; the coverage callbacks read it since
+        plan 3f Task 8)."""
+        import dataclasses
+        from nanometa_live.app.tabs.validation_render import view_store
+        from nanometa_live.viewmodels.validation import Diagnosis, gather_validation
+        view = gather_validation(config={"blast_validation": True,
+                                         "results_output_directory": "/no/such/dir"},
+                                 backend_status=None, sample=None, main_dir=None)
+        view = dataclasses.replace(view, diagnosis=Diagnosis(code, "info", title,
+                                                              headline, ""),
+                                   message=headline)
+        return view_store(view, None)
+
     def test_method_blast_only_says_minimap2_not_run(self):
-        store = {"results": [], "status": {"code": "waiting",
-                                           "message": "Waiting for results."}}
+        store = self._store("waiting", "Awaiting Results", "Waiting for results.")
         _style, msg, _sec = self._empty_cb()(
             store, {"validation_method": "blast"})
         text = str(msg)
@@ -94,14 +109,14 @@ class TestCoverageEmptyStateDiagnoses:
             "was never run, not imply it ran and found nothing")
 
     def test_disabled_is_named(self):
-        store = {"results": [], "status": {"code": "disabled",
-                                           "message": "Validation is disabled."}}
+        store = self._store("disabled", "Validation Disabled", "Validation is disabled.")
         _style, msg, _sec = self._empty_cb()(store, {"validation_method": "both"})
         assert "Disabled" in str(msg)
 
     def test_missing_dbs_is_named(self):
-        store = {"results": [], "status": {
-            "code": "missing_dbs", "message": "Reference databases missing."}}
+        from nanometa_live.app.tabs.validation_status_helpers import empty_state_view
+        title, _icon = empty_state_view({"code": "missing_dbs"}, "")
+        store = self._store("missing_dbs", title, "Reference databases missing.")
         _style, msg, _sec = self._empty_cb()(store, {"validation_method": "both"})
         assert "Databases" in str(msg) or "Reference" in str(msg), (
             "the coverage tab discarded the diagnosis the BLAST tab shows")
