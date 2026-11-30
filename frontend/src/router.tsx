@@ -12,6 +12,7 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router'
 
+import { TAXONOMY_PARAMS, type TaxonomySettingsText } from './api/client'
 import { DashboardPage } from './dashboard/DashboardPage'
 import { AppShell } from './shell/AppShell'
 
@@ -61,6 +62,29 @@ function stringifySearch(search: Record<string, unknown>): string {
 
 export const rootSearchOptions = { parseSearch, stringifySearch }
 
+/** One setting as the URL holds it: a non-empty text, or the texts of a repeated parameter. */
+function settingText(raw: unknown): string | string[] | undefined {
+  if (Array.isArray(raw)) {
+    const texts = raw.filter((v): v is string => typeof v === 'string')
+    return texts.length === 0 ? undefined : texts.length === 1 ? texts[0] : texts
+  }
+  return typeof raw === 'string' && raw !== '' ? raw : undefined
+}
+
+/**
+ * The Taxonomy page's eight settings as the literal text of the URL, a
+ * repeated parameter as its list of texts; nothing is interpreted here. The
+ * server normalises them and states the settings it applied (plan 3d, C6),
+ * which the page shows.
+ */
+export function validateTaxonomySearch(search: Record<string, unknown>): TaxonomySettingsText {
+  const out: TaxonomySettingsText = {}
+  // Every key is returned, as in validateRootSearch, so that no raw value
+  // the router merges over the validated search slips through.
+  for (const name of TAXONOMY_PARAMS) out[name] = settingText(search[name])
+  return out
+}
+
 const rootRoute = createRootRoute({
   validateSearch: validateRootSearch,
   component: AppShell,
@@ -106,7 +130,18 @@ const qcRoute = createRoute({
   component: lazyRouteComponent(() => import('./qc/QcPage'), 'QcPage'),
 })
 
-const routeTree = rootRoute.addChildren([dashboardRoute, organismsRoute, qcRoute, reportsRoute, catalogueRoute])
+// The Taxonomy page is its own chunk; plotly.js is a chunk of its own again,
+// loaded when the first figure is drawn. Its settings are search parameters
+// of this route, kept as the URL's literal text.
+const taxonomyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/taxonomy',
+  validateSearch: validateTaxonomySearch,
+  component: lazyRouteComponent(() => import('./taxonomy/TaxonomyPage'), 'TaxonomyPage'),
+})
+
+const routeTree = rootRoute.addChildren([dashboardRoute, organismsRoute, taxonomyRoute, qcRoute, reportsRoute,
+  catalogueRoute])
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, basepath: '/v2', history, ...rootSearchOptions })

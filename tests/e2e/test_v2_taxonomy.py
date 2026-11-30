@@ -131,3 +131,116 @@ def test_plotly_figure_draws_under_the_csp(live_server, page, external_requests,
     assert violations == []
     assert console == []
     assert external_requests == []
+
+
+# --------------------------------------------------------------------------- #
+# The Taxonomy page at /v2/taxonomy
+# --------------------------------------------------------------------------- #
+
+PAGE = ".nm-tax-page"
+FIGURE = f"{PAGE} figure.nm-tax-figure"
+
+
+def _taxonomy_ready(page, server, query: str = "") -> dict:
+    """Wait until the page draws the chart the API describes; return the view."""
+    view = server.get_json("/api/v1/taxonomy" + query)["view"]
+    assert view["state"] == "ok" and view["figure"] is not None, view
+    expect = _expect()
+    expect(page.locator(f"{PAGE} .nm-tax-caption")).to_have_text(view["caption"])
+    expect(page.locator(f"{FIGURE} svg.main-svg").first).to_be_visible()
+    if view["settings"]["view"] == "sankey":
+        page.wait_for_function(LABELS_PLACED, arg=FIGURE, timeout=EXPECT_TIMEOUT_MS)
+    return view
+
+
+def test_taxonomy_page_loads_with_no_external_request(live_server, page, external_requests,
+                                                      dataset_with_detection):
+    from nanometa_live.api.frontend import CSP
+    server = live_server(dataset_with_detection)
+    console = []
+    page.on("console", lambda m: console.append(f"{m.type}: {m.text}")
+            if m.type == "error" else None)
+    page.on("pageerror", lambda e: console.append(f"pageerror: {e}"))
+    page.add_init_script(WATCH_PAGE)
+    response = page.goto(server + "/v2/taxonomy")
+    assert response is not None
+    assert response.headers.get("content-security-policy") == CSP
+    view = _taxonomy_ready(page, server)
+    expect = _expect()
+    legend = page.locator(f"{PAGE} .nm-tax-legend li")
+    assert legend.all_inner_texts() == [item["label"] for item in view["legend"]]
+    # The advanced settings and the help are in the document only once opened.
+    assert page.locator(f"{PAGE} .nm-tax-disclosure-body").count() == 0
+    page.get_by_role("button", name="Advanced Settings (Domain filters, taxonomy levels)").click()
+    expect(page.get_by_role("group", name="Show Life Domains:")).to_be_visible()
+    page.get_by_role("button", name="How to Read This Visualization").click()
+    expect(page.get_by_role("heading", name="Reading the Sankey Diagram")).to_be_visible()
+    page.wait_for_timeout(500)          # anything late would be requested by now
+    violations = page.evaluate("window.__csp")
+    print(f"\n/v2/taxonomy CSP violations: {violations}; console errors: {console}; "
+          f"requests outside the origin: {external_requests}")
+    assert violations == []
+    assert console == []
+    assert external_requests == []
+
+
+def _describe(violations) -> str:
+    return json.dumps([[v["id"], v["impact"], [n["target"] for n in v["nodes"][:3]]]
+                       for v in violations])
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_taxonomy_axe_in_both_schemes(live_server, browser, run_axe, scheme,
+                                      dataset_with_detection):
+    from .conftest import _same_origin, new_context
+    server = live_server(dataset_with_detection)
+    context = new_context(browser, scheme)
+    found, outside = {}, []
+    try:
+        page = context.new_page()
+        page.on("request", lambda r: None if _same_origin(r.url, live_server.origins())
+                else outside.append(r.url))
+        page.goto(server + "/v2/taxonomy")
+        view = _taxonomy_ready(page, server)
+        assert any(item["watched"] for item in view["legend"]), view["legend"]
+        page.evaluate("document.fonts.ready.then(() => true)")
+        assert page.evaluate(
+            "document.documentElement.getAttribute('data-mantine-color-scheme')") == scheme
+        found["sankey"] = run_axe(page)
+        page.get_by_role("button", name="Advanced Settings (Domain filters, taxonomy levels)").click()
+        page.get_by_role("button", name="How to Read This Visualization").click()
+        _expect()(page.get_by_role("heading", name="Reading the Sankey Diagram")).to_be_visible()
+        found["open"] = run_axe(page)
+        page.get_by_role("radio", name="Ring View (Sunburst)").click()
+        _taxonomy_ready(page, server, "?view=sunburst")
+        _expect()(page.get_by_role("heading", name="Reading the Sunburst Chart")).to_be_visible()
+        found["sunburst"] = run_axe(page)
+    finally:
+        context.close()
+    for name, violations in found.items():
+        print(f"\naxe taxonomy {name} {scheme}: " + (
+            ", ".join(f"{v['id']} ({v['impact']}, {len(v['nodes'])} nodes)" for v in violations)
+            or "no violations"))
+    assert outside == [], outside
+    assert found == {"sankey": [], "open": [], "sunburst": []}, "\n".join(
+        f"{name}: {_describe(v)}" for name, v in found.items() if v)
+
+
+def test_sankey_labels_are_placed_again_after_a_setting_changes(live_server, page,
+                                                                dataset_with_detection):
+    """plotly moves the nodes to their new positions by a transition after it
+    reports the draw; once a setting has changed and the new chart is drawn,
+    the labels sit by the rule for the positions the nodes end at."""
+    server = live_server(dataset_with_detection)
+    page.goto(server + "/v2/taxonomy")
+    _taxonomy_ready(page, server)
+    before = page.evaluate(READ_NODES, FIGURE)
+    page.get_by_role("button", name="Advanced Settings (Domain filters, taxonomy levels)").click()
+    page.get_by_role("combobox", name="Preset Views:").select_option("full")
+    _taxonomy_ready(page, server, "?preset=full")
+    page.wait_for_timeout(1_000)        # the transition (500 ms) and the late placement have ended
+    nodes = page.evaluate(READ_NODES, FIGURE)
+    assert [n["transform"] for n in nodes] != [n["transform"] for n in before]
+    drawn = [(n["text"], n["x"], n["anchor"]) for n in nodes if n["text"]]
+    assert drawn == _expected_placement(nodes)
+    assert {a for _t, _x, a in drawn} == {"start", "end"}, drawn

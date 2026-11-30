@@ -84,7 +84,7 @@ describe('PlotlyFigure', () => {
     expect(fig).toEqual(original)
   })
 
-  it('keeps plotly\'s download button and drops the logo', async () => {
+  it("keeps plotly's download button and drops the logo", async () => {
     renderWithProviders(<PlotlyFigure figure={figure()} title="Taxonomy Sankey" />)
     await waitFor(() => expect(plotly.react).toHaveBeenCalledTimes(1))
     const config = plotly.react.mock.calls[0][3 as 0]
@@ -97,6 +97,36 @@ describe('PlotlyFigure', () => {
         format: 'svg', filename: 'taxonomy_visualization', height: 800, width: 1200, scale: 2,
       },
     })
+  })
+
+  it('places the labels again once the nodes have moved to their new positions', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const view = renderWithProviders(<PlotlyFigure figure={figure()} title="Taxonomy Sankey" />)
+      await waitFor(() => expect(plotly.handlers.plotly_afterplot).toHaveLength(1))
+      const el = view.getByRole('figure', { name: 'Taxonomy Sankey' }).querySelector('[data-plotly-root]')
+      const afterplot = plotly.handlers.plotly_afterplot[0]
+      // A redraw: plotly moves the nodes by a 500 ms transition after it
+      // reports the draw, so the labels are placed again once it has ended.
+      afterplot()
+      const at = placed.mock.calls.length
+      await vi.advanceTimersByTimeAsync(400)
+      // A second redraw within the transition restarts the wait: one late placement.
+      afterplot()
+      await vi.advanceTimersByTimeAsync(400)
+      expect(placed).toHaveBeenCalledTimes(at + 1)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(placed).toHaveBeenCalledTimes(at + 2)
+      expect(placed).toHaveBeenLastCalledWith(el)
+      // A pending placement is dropped when the figure goes.
+      afterplot()
+      const before = placed.mock.calls.length
+      view.unmount()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(placed).toHaveBeenCalledTimes(before)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('says so when plotly cannot draw the figure', async () => {

@@ -39,6 +39,12 @@ const CONFIG = {
 
 const FAILED = 'The figure could not be drawn.'
 
+// plotly moves the Sankey's nodes to their new positions by a 500 ms
+// transition that starts after it reports the draw (plotly_afterplot), so
+// labels placed at that moment use the old positions on a redraw. They are
+// placed again once the transition has ended.
+const TRANSITION_END_MS = 550
+
 let loading: Promise<PlotlyCore> | null = null
 
 /** The partial bundle, imported once and shared by every figure; a failed import is tried again. */
@@ -66,6 +72,7 @@ export function PlotlyFigure({ figure, title, className, onDrawn }: PlotlyFigure
   const drawnCallback = useRef(onDrawn)
   const listening = useRef(false)
   const drawn = useRef(false)
+  const late = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   useEffect(() => {
     drawnCallback.current = onDrawn
@@ -96,6 +103,7 @@ export function PlotlyFigure({ figure, title, className, onDrawn }: PlotlyFigure
     })
     observer.observe(el)
     return () => {
+      clearTimeout(late.current)
       observer.disconnect()
       plotly.purge(el)
       listening.current = false
@@ -107,11 +115,16 @@ export function PlotlyFigure({ figure, title, className, onDrawn }: PlotlyFigure
     const el = root.current
     if (plotly === null || el === null) return
     let live = true
+    clearTimeout(late.current)          // a new draw places its own labels
     plotly.react(el, structuredClone(figure.data), themedLayout(figure.layout, textColor), CONFIG).then(
       (gd) => {
         if (!live) return
         if (!listening.current) {
-          gd.on('plotly_afterplot', () => placeSankeyLabels(el))
+          gd.on('plotly_afterplot', () => {
+            placeSankeyLabels(el)
+            clearTimeout(late.current)
+            late.current = setTimeout(() => placeSankeyLabels(el), TRANSITION_END_MS)
+          })
           listening.current = true
         }
         // The first draw's plotly_afterplot may come before the listener.

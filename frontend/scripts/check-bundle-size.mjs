@@ -22,9 +22,10 @@
 //   Taxonomy 425: the plotly chunk measured 399.4 kB by this script on
 //     2026-11-30 (plotly.js 3.5.0: core, Sankey, Sunburst; Vite reports
 //     404.3 kB at its own compression level), plus 25 kB for the page's own
-//     code, 424.4 kB, rounded up to the next 25 kB. Until the Taxonomy route
-//     exists only the plotly chunk is measured; the route is then measured
-//     with it.
+//     code, 424.4 kB, rounded up to the next 25 kB. Re-checked with the
+//     page built on 2026-11-30: 408.5 kB for the route (the page's chunk
+//     7.5 kB, PlotlyFigure 1.5 kB, a shared icon chunk, plotly 399.4 kB),
+//     whose next 25 kB step is again 425, so the budget is kept.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -39,7 +40,7 @@ const ROUTES = [
     name: 'Taxonomy',
     budget: 425,
     modules: [
-      { path: 'src/taxonomy/TaxonomyPage.tsx', required: false },
+      { path: 'src/taxonomy/TaxonomyPage.tsx', required: true },
       { path: PLOTLY_MODULE, required: true },
     ],
   },

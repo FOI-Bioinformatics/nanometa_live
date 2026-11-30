@@ -19,7 +19,33 @@ export type ReportsResponse = Schemas['ReportsResponse']
 export type QcResponse = Schemas['QcResponse']
 export type QcTableResponse = Schemas['QcTableResponse']
 export type QcChartsResponse = Schemas['QcChartsResponse']
+export type TaxonomyResponse = Schemas['TaxonomyResponse']
 export type Health = Schemas['Health']
+
+/**
+ * The Taxonomy page's settings, in the order of the server's query parameters
+ * (SETTING_PARAMS in nanometa_live/api/taxonomy.py).
+ */
+export const TAXONOMY_PARAMS = ['view', 'preset', 'levels', 'domains', 'min_reads', 'max_taxa', 'color', 'height'] as const
+export type TaxonomyParam = (typeof TAXONOMY_PARAMS)[number]
+/** The settings as the URL holds them: literal text, a list of texts when a parameter is repeated. */
+export type TaxonomySettingsText = Partial<Record<TaxonomyParam, string | string[]>>
+
+/**
+ * The query string of the settings, '' when none is set: each parameter as
+ * the URL holds it, in a fixed order, repeated as it is repeated there. The
+ * server normalises the values and states what it applied.
+ */
+export function taxonomyQuery(settings: TaxonomySettingsText): string {
+  const params = new URLSearchParams()
+  for (const name of TAXONOMY_PARAMS) {
+    const value = settings[name]
+    if (value === undefined) continue
+    for (const v of Array.isArray(value) ? value : [value]) params.append(name, v)
+  }
+  const text = params.toString()
+  return text ? `?${text}` : ''
+}
 
 /** The server answered, with a status outside 200-299. */
 export class ApiError extends Error {
@@ -95,4 +121,7 @@ export const api = {
   qcTable: () => get<QcTableResponse>('/qc/samples'),
   /** The processing charts of the whole run; they do not follow the selected sample. */
   qcCharts: () => get<QcChartsResponse>('/qc/charts'),
+  /** The Taxonomy page of one sample (undefined: All Samples) with the query of its settings (taxonomyQuery). */
+  taxonomy: (sample: string | undefined, query: string) =>
+    get<TaxonomyResponse>(`${sample === undefined ? '/taxonomy' : `/samples/${encodeURIComponent(sample)}/taxonomy`}${query}`),
 }

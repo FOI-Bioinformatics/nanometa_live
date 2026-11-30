@@ -3,7 +3,7 @@ import { useId } from 'react'
 
 const HINT = 'in the current interface'
 
-type Page = { name: string; to?: '/' | '/organisms' | '/qc' | '/reports' }
+type Page = { name: string; to?: '/' | '/organisms' | '/taxonomy' | '/qc' | '/reports' }
 
 // Each group's pages in the order of the current interface's tabs. A page
 // with `to` is a page of this interface; one without exists only in the
@@ -14,7 +14,7 @@ const GROUPS: { name: string; pages: Page[] }[] = [
     pages: [
       { name: 'Dashboard', to: '/' },
       { name: 'Organisms', to: '/organisms' },
-      { name: 'Taxonomy' },
+      { name: 'Taxonomy', to: '/taxonomy' },
       { name: 'Quality Control', to: '/qc' },
       { name: 'Validation' },
       { name: 'Reports', to: '/reports' },

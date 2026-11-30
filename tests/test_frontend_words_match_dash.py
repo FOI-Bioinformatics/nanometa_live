@@ -31,8 +31,9 @@ SHELL_WORDS = ROOT / "frontend" / "src" / "shell" / "words.ts"
 REPORT_WORDS = ROOT / "frontend" / "src" / "report" / "words.ts"
 REPORTS_WORDS = ROOT / "frontend" / "src" / "reports" / "words.ts"
 QC_WORDS = ROOT / "frontend" / "src" / "qc" / "words.ts"
+TAXONOMY_WORDS = ROOT / "frontend" / "src" / "taxonomy" / "words.ts"
 WORDS_FILES = (WORDS, DASHBOARD_WORDS, SHELL_WORDS, REPORT_WORDS, REPORTS_WORDS,
-               QC_WORDS)
+               QC_WORDS, TAXONOMY_WORDS)
 
 _DASH = re.compile(r"^\s*//\s*dash:\s*(\S+)\s*$")
 _STRING = re.compile(r"^  (\w+): '((?:[^'\\]|\\.)*)',$")
@@ -150,6 +151,7 @@ def test_words_file_exists_and_has_entries():
     assert len(parse_entries(REPORT_WORDS.read_text(encoding="utf-8"))) >= 15
     assert len(parse_entries(REPORTS_WORDS.read_text(encoding="utf-8"))) >= 15
     assert len(parse_entries(QC_WORDS.read_text(encoding="utf-8"))) >= 15
+    assert len(parse_entries(TAXONOMY_WORDS.read_text(encoding="utf-8"))) >= 15
 
 
 @pytest.mark.parametrize("path", WORDS_FILES, ids=lambda p: p.parent.name)
@@ -172,6 +174,15 @@ def test_the_fence_detects_a_planted_uncited_entry_in_the_qc_words():
     head = "export const WORDS = {\n"
     assert head in source
     planted = source.replace(head, head + "  planted: 'Base Quality',\n", 1)
+    assert [p.split(":")[0] for p in missing_parts(planted)] == ["planted"]
+
+
+def test_the_fence_detects_a_planted_uncited_entry_in_the_taxonomy_words():
+    source = TAXONOMY_WORDS.read_text(encoding="utf-8")
+    assert missing_parts(source) == []
+    head = "export const WORDS = {\n"
+    assert head in source
+    planted = source.replace(head, head + "  planted: 'Organism Classification',\n", 1)
     assert [p.split(":")[0] for p in missing_parts(planted)] == ["planted"]
 
 
@@ -348,10 +359,19 @@ DASH_QC_FILES = (
     "nanometa_live/viewmodels/qc_cards.py",
 )
 
+DASH_TAXONOMY_FILES = (
+    "nanometa_live/app/app.py",
+    "nanometa_live/app/layouts/classification_layout.py",
+    "nanometa_live/app/tabs/classification_tab.py",
+    "nanometa_live/app/tabs/classification_helpers.py",
+    "nanometa_live/viewmodels/taxonomy.py",
+)
+
 #: Each words file and the Dash files its OWN_WORDS must not repeat.
 OWN_FILES = {WORDS: DASH_ORGANISM_FILES, DASHBOARD_WORDS: DASH_DASHBOARD_FILES,
              SHELL_WORDS: DASH_SHELL_FILES, REPORT_WORDS: DASH_REPORT_FILES,
-             REPORTS_WORDS: DASH_REPORTS_FILES, QC_WORDS: DASH_QC_FILES}
+             REPORTS_WORDS: DASH_REPORTS_FILES, QC_WORDS: DASH_QC_FILES,
+             TAXONOMY_WORDS: DASH_TAXONOMY_FILES}
 
 
 @pytest.mark.parametrize("path", WORDS_FILES, ids=lambda p: p.parent.name)
@@ -397,7 +417,7 @@ def test_a_word_only_in_a_comment_or_docstring_is_not_dash_text(tmp_path):
 
 COMPONENTS = ROOT / "frontend" / "src" / "components"
 PAGER_WORDS = COMPONENTS / "pagerWords.ts"
-PAGE_DIRS = ("dashboard", "organisms", "qc", "reports", "report", "shell")
+PAGE_DIRS = ("dashboard", "organisms", "qc", "reports", "report", "shell", "taxonomy")
 _PAGE_IMPORT = re.compile(r"from '\.\./(%s)/" % "|".join(PAGE_DIRS))
 
 
