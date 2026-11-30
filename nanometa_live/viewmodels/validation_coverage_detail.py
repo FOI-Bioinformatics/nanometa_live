@@ -90,6 +90,23 @@ _LEVELS = {"success": "good", "warning": "partial", "danger": "low", "secondary"
 _MAX_POINTS = 5000
 _HISTOGRAM_BINS = 50
 
+#: The stretches below the threshold marked on the depth plot are bounded
+#: (each is one band and one row of the plot's hidden table): with more than
+#: 50 stretches, those less than one 600th of the drawn span apart (about
+#: one drawn pixel at the plot's width) are marked as one, and of the result
+#: the 50 longest are marked; the sentence states it.
+MARKED_STRETCHES_MAX = 50
+MARK_GAP_FRACTION = 600
+MERGED_NOTE = ("The depth is below {depth}x in {runs:,} stretches; stretches less than "
+               "{gap:,} bp apart are marked as one ({marked:,} marked).")
+CAPPED_NOTE = ("The depth is below {depth}x in {runs:,} stretches; stretches less than "
+               "{gap:,} bp apart are marked as one, and the {cap} longest of the "
+               "{merged:,} that result are marked.")
+#: A series of more than this many points is not listed as table rows.
+TABLE_ROWS_MAX = 100
+TABLE_NOTE = ("The {n:,} values drawn are not listed; the statistics above summarise "
+              "the coverage.")
+
 
 @dataclass(frozen=True)
 class CoverageSeries:
@@ -99,7 +116,12 @@ class CoverageSeries:
     threshold (first and last x of each run). ``x_range`` is the amplicon
     zoom, else None. ``note`` is the cumulative curve's whole-genome note for
     concentrated coverage. ``below_label`` names the stretches in ``below``
-    ("Below {N}x", Dash's legend entry; empty on the cumulative curve)."""
+    ("Below {N}x", Dash's legend entry; empty on the cumulative curve);
+    ``below_note`` states how the stretches were joined or capped
+    (``marked_stretches``), else None. ``listed`` says whether the points
+    are written as rows of the plot's table (not the depth plot's, nor a
+    curve of more than ``TABLE_ROWS_MAX`` points); ``table_note`` says why
+    they are not."""
     x: Tuple[float, ...]
     y: Tuple[float, ...]
     below: Tuple[Tuple[float, float], ...]
@@ -110,6 +132,9 @@ class CoverageSeries:
     threshold_label: str
     note: Optional[str] = None
     below_label: str = ""
+    below_note: Optional[str] = None
+    listed: bool = True
+    table_note: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -302,7 +327,7 @@ def _depth_series(cov) -> CoverageSeries:
     return CoverageSeries(
         x=x, y=y, below=(), x_range=x_range, title=DEPTH_TITLE.format(ref=cov.ref_name),
         x_label=DEPTH_X_LABEL_ZOOMED if x_range else DEPTH_X_LABEL, y_label=DEPTH_Y_LABEL,
-        threshold_label="")
+        threshold_label="", listed=False, table_note=TABLE_NOTE.format(n=len(x)))
 
 
 def _cumulative_series(cov, covered: np.ndarray) -> CoverageSeries:
@@ -318,7 +343,9 @@ def _cumulative_series(cov, covered: np.ndarray) -> CoverageSeries:
     ordered = np.sort(cov.depth_array)
     at_or_above = ordered.size - np.searchsorted(ordered, thresholds, side="left")
     fractions = at_or_above / denominator * 100
+    listed = len(thresholds) <= TABLE_ROWS_MAX
     return CoverageSeries(
+        listed=listed, table_note=None if listed else TABLE_NOTE.format(n=len(thresholds)),
         x=tuple(int(v) for v in thresholds.tolist()),
         y=tuple(round(v, 4) for v in fractions.tolist()), below=(), x_range=None,
         title=(CUMULATIVE_TITLE_REGION.format(covered=cov.covered_bp) if concentrated
@@ -539,6 +566,36 @@ def _below(x: Tuple[float, ...], y: Tuple[float, ...],
     return tuple(runs)
 
 
+def marked_stretches(x: Tuple[float, ...], y: Tuple[float, ...], depth: int,
+                     x_range: Optional[Tuple[float, float]]
+                     ) -> Tuple[Tuple[Tuple[float, float], ...], Optional[str]]:
+    """The stretches below ``depth`` to mark, and the sentence when they are
+    not every run. At most ``MARKED_STRETCHES_MAX`` runs are marked as they
+    are. Beyond that, runs less than the drawn span (``x_range``, else the
+    points' span) divided by ``MARK_GAP_FRACTION`` apart are marked as one,
+    and when more than ``MARKED_STRETCHES_MAX`` remain the longest are
+    kept (the earlier of equal ones), in order along the genome."""
+    runs = _below(x, y, depth)
+    if len(runs) <= MARKED_STRETCHES_MAX:
+        return runs, None
+    lo, hi = x_range if x_range is not None else (x[0], x[-1])
+    gap = max(1, -(-int(hi - lo) // MARK_GAP_FRACTION))
+    merged = [list(runs[0])]
+    for start, end in runs[1:]:
+        if start - merged[-1][1] < gap:
+            merged[-1][1] = end
+        else:
+            merged.append([start, end])
+    joined = tuple((a, b) for a, b in merged)
+    if len(joined) <= MARKED_STRETCHES_MAX:
+        return joined, MERGED_NOTE.format(depth=depth, runs=len(runs), gap=gap,
+                                          marked=len(joined))
+    order = sorted(range(len(joined)), key=lambda i: (-(joined[i][1] - joined[i][0]), i))
+    kept = tuple(joined[i] for i in sorted(order[:MARKED_STRETCHES_MAX]))
+    return kept, CAPPED_NOTE.format(depth=depth, runs=len(runs), gap=gap,
+                                    cap=MARKED_STRETCHES_MAX, merged=len(joined))
+
+
 def _empty(row, state: str, message: str, min_mapq: int, depth: int,
            horizon: Optional[str]) -> CoverageDetail:
     return CoverageDetail(
@@ -552,7 +609,9 @@ def _empty(row, state: str, message: str, min_mapq: int, depth: int,
 
 def _detail(row, entry: _Derived, min_mapq: int, depth: int,
             horizon: Optional[str]) -> CoverageDetail:
-    series = replace(entry.depth, below=_below(entry.depth.x, entry.depth.y, depth),
+    below, below_note = marked_stretches(entry.depth.x, entry.depth.y, depth,
+                                         entry.depth.x_range)
+    series = replace(entry.depth, below=below, below_note=below_note,
                      threshold_label=THRESHOLD_LABEL.format(depth=depth),
                      below_label=BELOW_LABEL.format(depth=depth))
     return CoverageDetail(

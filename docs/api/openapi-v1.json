@@ -4908,7 +4908,7 @@
         "type": "object"
       },
       "ValidationCoverageSeriesView": {
-        "description": "One line plot: ``x`` positions (depth plot, at most about 5,000) or\ndepths (cumulative curve), ``y`` the values drawn. ``below`` are the\nx-ranges of the runs of points below the depth threshold (empty on the\ncumulative curve); ``x_range`` the amplicon zoom, else null;\n``threshold_label`` names the threshold line (empty on the cumulative\ncurve); ``note`` the cumulative curve's whole-genome share;\n``below_label`` names the stretches in ``below`` (empty on the\ncumulative curve).",
+        "description": "One line plot: ``x`` positions (depth plot, at most about 5,000) or\ndepths (cumulative curve), ``y`` the values drawn. ``below`` are the\nx-ranges of the runs of points below the depth threshold (empty on the\ncumulative curve); ``x_range`` the amplicon zoom, else null;\n``threshold_label`` names the threshold line (empty on the cumulative\ncurve); ``note`` the cumulative curve's whole-genome share;\n``below_label`` names the stretches in ``below`` (empty on the\ncumulative curve) and ``below_note`` states how they were joined or\ncapped (at most 50 are sent); ``listed`` says whether the points are\nwritten as table rows and ``table_note`` why not.",
         "properties": {
           "below": {
             "items": {
@@ -4921,6 +4921,21 @@
             "title": "Below Label",
             "type": "string"
           },
+          "below_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Below Note"
+          },
+          "listed": {
+            "title": "Listed",
+            "type": "boolean"
+          },
           "note": {
             "anyOf": [
               {
@@ -4931,6 +4946,17 @@
               }
             ],
             "title": "Note"
+          },
+          "table_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table Note"
           },
           "threshold_label": {
             "title": "Threshold Label",
@@ -4983,7 +5009,10 @@
           "y_label",
           "threshold_label",
           "note",
-          "below_label"
+          "below_label",
+          "below_note",
+          "listed",
+          "table_note"
         ],
         "title": "ValidationCoverageSeriesView",
         "type": "object"

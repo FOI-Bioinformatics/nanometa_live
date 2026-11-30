@@ -161,7 +161,9 @@ class ValidationCoverageSeriesView(BaseModel):
     ``threshold_label`` names the threshold line (empty on the cumulative
     curve); ``note`` the cumulative curve's whole-genome share;
     ``below_label`` names the stretches in ``below`` (empty on the
-    cumulative curve)."""
+    cumulative curve) and ``below_note`` states how they were joined or
+    capped (at most 50 are sent); ``listed`` says whether the points are
+    written as table rows and ``table_note`` why not."""
     x: List[int]
     y: List[float]
     below: List[ValidationRangeView]
@@ -172,13 +174,17 @@ class ValidationCoverageSeriesView(BaseModel):
     threshold_label: str
     note: Optional[str]
     below_label: str
+    below_note: Optional[str]
+    listed: bool
+    table_note: Optional[str]
 
     @classmethod
     def from_view(cls, s: CoverageSeries) -> "ValidationCoverageSeriesView":
         return cls(x=list(s.x), y=list(s.y), below=[_range(r) for r in s.below],
                    x_range=_range(s.x_range), title=s.title, x_label=s.x_label,
                    y_label=s.y_label, threshold_label=s.threshold_label, note=s.note,
-                   below_label=s.below_label)
+                   below_label=s.below_label, below_note=s.below_note,
+                   listed=s.listed, table_note=s.table_note)
 
 
 class ValidationCoverageStatView(BaseModel):

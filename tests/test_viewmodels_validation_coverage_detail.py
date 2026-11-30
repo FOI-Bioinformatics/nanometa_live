@@ -589,3 +589,91 @@ def test_the_below_stretches_carry_their_label(tree):
         view = _detail(tree, "barcode04", 562, depth=depth)
         assert view.depth.below_label == f"Below {depth}x"
         assert view.cumulative.below_label == ""
+
+
+# --------------------------------------------------------------------------- #
+# Task 7 fix round 1: the marked stretches are bounded and stated
+# --------------------------------------------------------------------------- #
+
+def _profile(n=5000, step=1000, below_every=None):
+    """A depth profile of ``n`` points ``step`` apart at 20x, below 10x at
+    every point (``below_every`` None: alternately) or at every
+    ``below_every``-th point."""
+    x = tuple(i * step for i in range(n))
+    every = 2 if below_every is None else below_every
+    y = tuple(0.0 if i % every == 0 else 20.0 for i in range(n))
+    return x, y
+
+
+def test_few_stretches_are_marked_as_they_are():
+    x, y = _profile(below_every=200)
+    ranges, note = vcd.marked_stretches(x, y, 10, None)
+    assert len(ranges) == 25 and note is None
+    assert ranges == vcd._below(x, y, 10)
+
+
+def test_an_alternating_series_is_merged_and_stated():
+    """2,500 single-point stretches 2 kb apart on a 5 Mbp plot: closer than
+    one 600th of the drawn span (8,332 bp), so they are marked as one, and
+    the sentence states the count and the rule."""
+    x, y = _profile()
+    ranges, note = vcd.marked_stretches(x, y, 10, None)
+    assert ranges == ((0, 4_998_000),)
+    assert note == ("The depth is below 10x in 2,500 stretches; stretches less than "
+                    "8,332 bp apart are marked as one (1 marked).")
+
+
+def test_many_separate_stretches_are_capped_and_stated():
+    """250 stretches 20 kb apart cannot be joined at 8,332 bp: the 50 longest
+    are marked, in order along the genome, and the sentence says so."""
+    x, y = _profile(below_every=20)
+    ranges, note = vcd.marked_stretches(x, y, 10, None)
+    assert len(ranges) == vcd.MARKED_STRETCHES_MAX == 50
+    assert list(ranges) == sorted(ranges)
+    assert note == ("The depth is below 10x in 250 stretches; stretches less than "
+                    "8,332 bp apart are marked as one, and the 50 longest of the 250 "
+                    "that result are marked.")
+    # The longest are kept: one stretch made longer is among them.
+    y2 = list(y)
+    y2[4501] = y2[4502] = 0.0
+    longer, _ = vcd.marked_stretches(x, tuple(y2), 10, None)
+    assert (4_500_000, 4_502_000) in longer
+
+
+def test_the_gap_follows_the_drawn_range():
+    """With the amplicon zoom the drawn span is the x-range, so the gap is a
+    600th of it."""
+    x, y = _profile(n=1000, step=1)
+    _ranges, note = vcd.marked_stretches(x, y, 10, (0, 600))
+    assert "less than 1 bp apart" in note
+
+
+def test_the_detail_carries_the_bounded_stretches(tree):
+    """The detail's depth series holds at most 50 marked stretches whatever
+    the threshold, with the sentence when they were joined or capped; a
+    threshold change remains a memo hit."""
+    with _count_parses() as spy:
+        views = [_detail(tree, "barcode04", 562, depth=d) for d in (1, 10, 50, 200, 1000)]
+    assert spy.call_count == 1
+    for view in views:
+        assert len(view.depth.below) <= vcd.MARKED_STRETCHES_MAX
+        runs = vcd._below(view.depth.x, view.depth.y, view.applied_depth)
+        assert (view.depth.below_note is None) == (len(runs) <= vcd.MARKED_STRETCHES_MAX)
+
+
+def test_a_long_series_is_not_listed_and_says_why(tree):
+    """The depth plot's points are never table rows, and a cumulative curve
+    of more than 100 points is not either; each says so in Python's words.
+    A short cumulative curve is listed."""
+    amplicon = _detail(tree, "barcode05", 263)
+    whole = _detail(tree, "barcode01", 1773)
+    for view in (amplicon, whole):
+        assert view.depth.listed is False
+        assert view.depth.table_note == (
+            f"The {len(view.depth.x):,} values drawn are not listed; the statistics "
+            "above summarise the coverage.")
+    assert len(amplicon.cumulative.x) > vcd.TABLE_ROWS_MAX
+    assert amplicon.cumulative.listed is False
+    assert amplicon.cumulative.table_note.startswith(f"The {len(amplicon.cumulative.x):,} values")
+    assert len(whole.cumulative.x) <= vcd.TABLE_ROWS_MAX
+    assert (whole.cumulative.listed, whole.cumulative.table_note) == (True, None)

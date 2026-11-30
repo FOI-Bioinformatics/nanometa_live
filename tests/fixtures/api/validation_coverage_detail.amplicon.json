@@ -6,7 +6,10 @@
     "cumulative": {
       "below": [],
       "below_label": "",
+      "below_note": null,
+      "listed": false,
       "note": "Whole genome: 0.02% covered",
+      "table_note": "The 400 values drawn are not listed; the statistics above summarise the coverage.",
       "threshold_label": "",
       "title": "How much of the covered region (428 bp) is at each depth",
       "x": [
@@ -829,7 +832,10 @@
         }
       ],
       "below_label": "Below 10x",
+      "below_note": null,
+      "listed": false,
       "note": null,
+      "table_note": "The 5,008 values drawn are not listed; the statistics above summarise the coverage.",
       "threshold_label": "10x threshold",
       "title": "How deeply each part of the genome is covered - Francisella_tularensis_chr",
       "x": [

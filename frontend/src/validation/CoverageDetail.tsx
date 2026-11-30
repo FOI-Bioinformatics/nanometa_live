@@ -1,3 +1,4 @@
+import { VisuallyHidden } from '@mantine/core'
 import { IconAlertTriangle, IconInfoCircle } from '@tabler/icons-react'
 import type { Ref } from 'react'
 
@@ -73,11 +74,18 @@ function Caveat({ text }: { text: string }) {
 const points = (series: Series) =>
   series.x.map((x, i) => ({ key: String(i), x, xText: formatCount(x), y: series.y[i] ?? null }))
 
+/** Why a series' points are not rows of its hidden table, in the API's words, for assistive technology. */
+function TableNote({ series }: { series: Series }) {
+  return series.table_note ? <VisuallyHidden data-cov-table-note="">{series.table_note}</VisuallyHidden> : null
+}
+
 /**
  * The depth along the genome: a filled line of the API's points (at most
- * about 5,000, not listed as table rows), the stretches the API marks below
- * the threshold as amber bands named by its label, the threshold line at the
- * depth applied, and the amplicon zoom as the drawn x-range when sent.
+ * about 5,000; listed as table rows only when the API says so), the
+ * stretches the API marks below the threshold (at most 50) as amber bands
+ * named by its label with its sentence on how they were joined or capped,
+ * the threshold line at the depth applied, and the amplicon zoom as the
+ * drawn x-range when sent.
  */
 function DepthPlot({ series, depth }: { series: Series; depth: number }) {
   const s = toneStyle('caution')
@@ -90,7 +98,7 @@ function DepthPlot({ series, depth }: { series: Series; depth: number }) {
         yLabel={series.y_label}
         xLabel={series.x_label}
         filled
-        listed={false}
+        listed={series.listed}
         marked={series.below.map((r) => ({ from: r.start, to: r.end, text: series.below_label }))}
         xRange={series.x_range ? [series.x_range.start, series.x_range.end] : undefined}
         references={series.threshold_label ? [{ axis: 'y', value: depth, label: series.threshold_label }] : []}
@@ -105,18 +113,22 @@ function DepthPlot({ series, depth }: { series: Series; depth: number }) {
           </li>
         ) : null}
       </ul>
+      {series.below_note ? <p className="nm-val-muted" data-cov-below-note="">{series.below_note}</p> : null}
+      <TableNote series={series} />
     </div>
   )
 }
 
-/** The share of the genome (or of the covered region) at each minimum depth, with the API's title, labels and note. */
+/** The share of the genome (or of the covered region) at each minimum depth, with the API's title, labels and notes. */
 function CumulativePlot({ series }: { series: Series }) {
   return (
     <div className="nm-val-cov-plot" data-cov-plot="cumulative">
       <h4 className="nm-val-subheading">{series.title}</h4>
-      <LineChart title={series.title} points={points(series)} yLabel={series.y_label} xLabel={series.x_label} filled />
+      <LineChart title={series.title} points={points(series)} yLabel={series.y_label} xLabel={series.x_label} filled
+        listed={series.listed} />
       <span className="nm-val-xlabel">{series.x_label}</span>
       {series.note ? <p className="nm-val-muted" data-cov-note="">{series.note}</p> : null}
+      <TableNote series={series} />
     </div>
   )
 }

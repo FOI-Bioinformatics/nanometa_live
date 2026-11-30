@@ -59,6 +59,9 @@ function depthSeries(fields: Partial<Series> = {}): Series {
     y_label: 'SENTINEL depth y label',
     threshold_label: 'SENTINEL 10x line',
     below_label: 'SENTINEL below the line',
+    below_note: null,
+    listed: false,
+    table_note: 'SENTINEL depth table note',
     note: null,
     ...fields,
   }
@@ -229,6 +232,42 @@ describe('Genome Coverage detail', () => {
     await waitFor(() => expect(region().getAttribute('data-coverage-key')).toBe('barcode02|1639|minimap2'))
     expect(region().querySelector('[data-skeleton]')).not.toBeNull()
     expect(region().querySelectorAll('[data-cov-plot]')).toHaveLength(0)
+  })
+
+  it("the stretch note and the table notes are Python's, verbatim", async () => {
+    const cumulative = wholeGenome.detail.cumulative!
+    const long = Array.from({ length: 500 }, (_, i) => i)
+    const body = withDetail({
+      depth: depthSeries({ below_note: 'SENTINEL 250 stretches; the 50 longest are marked' }),
+      cumulative: { ...cumulative, x: long, y: long.map((i) => 100 - i / 5), listed: false, table_note: 'SENTINEL cumulative table note' },
+    })
+    await renderApp({ url: '/validation?tab=coverage', answers: answers({ [DETAIL]: () => Response.json(body) }) })
+    await waitFor(() => expect(plot('depth')).not.toBeNull())
+    expect(within(plot('depth')).getByText('SENTINEL 250 stretches; the 50 longest are marked')).toBeVisible()
+    expect(within(plot('depth')).getByText('SENTINEL depth table note')).toBeInTheDocument()
+    // A curve Python does not list has no point rows; its note says why.
+    expect(plot('cumulative').querySelectorAll('tbody tr')).toHaveLength(0)
+    expect(within(plot('cumulative')).getByText('SENTINEL cumulative table note')).toBeInTheDocument()
+  })
+
+  it('the detail stays within its element budget at the bounds Python sets', async () => {
+    // The largest detail Python sends: 5,000 depth points with 50 marked
+    // stretches and their note, a cumulative curve of 500 points (not
+    // listed), 50 histogram bins, five statistics, the caveat.
+    const x = Array.from({ length: 5000 }, (_, i) => i * 1000)
+    const below = Array.from({ length: 50 }, (_, i) => ({ start: i * 100_000, end: i * 100_000 + 2000 }))
+    const long = Array.from({ length: 500 }, (_, i) => i)
+    const body = withDetail({
+      depth: depthSeries({ x, y: x.map((_v, i) => (i % 2 ? 20 : 5)), below, below_note: 'SENTINEL note' }),
+      cumulative: { ...wholeGenome.detail.cumulative!, x: long, y: long.map((i) => 100 - i / 5), listed: false, table_note: 'n' },
+      caveat: 'SENTINEL caveat',
+    })
+    await renderApp({ url: '/validation?tab=coverage', answers: answers({ [DETAIL]: () => Response.json(body) }) })
+    await waitFor(() => expect(plot('depth')).not.toBeNull())
+    expect(plot('depth').querySelectorAll('rect[data-marked]')).toHaveLength(50)
+    const elements = region().querySelectorAll('*').length
+    console.info(`coverage detail elements at the bounds: ${elements}`)
+    expect(elements).toBeLessThan(800)
   })
 
   it('results.changed refetches the open coverage detail', async () => {

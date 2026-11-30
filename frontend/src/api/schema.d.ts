@@ -2812,15 +2812,23 @@ export interface components {
          *     ``threshold_label`` names the threshold line (empty on the cumulative
          *     curve); ``note`` the cumulative curve's whole-genome share;
          *     ``below_label`` names the stretches in ``below`` (empty on the
-         *     cumulative curve).
+         *     cumulative curve) and ``below_note`` states how they were joined or
+         *     capped (at most 50 are sent); ``listed`` says whether the points are
+         *     written as table rows and ``table_note`` why not.
          */
         ValidationCoverageSeriesView: {
             /** Below */
             below: components["schemas"]["ValidationRangeView"][];
             /** Below Label */
             below_label: string;
+            /** Below Note */
+            below_note: string | null;
+            /** Listed */
+            listed: boolean;
             /** Note */
             note: string | null;
+            /** Table Note */
+            table_note: string | null;
             /** Threshold Label */
             threshold_label: string;
             /** Title */
