@@ -112,7 +112,9 @@ STAT_LINES: Tuple[Tuple[str, str], ...] = (
     ("qc-reads-removed", "Total reads removed"),
     ("qc-low-quality", "Too low quality"),
     ("qc-too-short", "Too short"),
-    ("qc-low-complexity", "Too low complexity"),
+    # fastp's too_many_N_reads; Dash labelled it "Too low complexity"
+    # (correction, final review of plan 3c). The Dash id is kept.
+    ("qc-low-complexity", "Too many N bases"),
     ("qc-classified-reads", "Classified reads"),
     ("qc-unclassified-reads", "Unclassified reads"),
     ("qc-processed-files", "Files processed"),
@@ -122,6 +124,11 @@ _LABELS = dict(STAT_LINES)
 RAW_NOT_RECORDED = "not recorded (the read filter reports no input count)"
 NOT_RECORDED = "not recorded"
 REASON_NOT_RECORDED = "not recorded by the read filter"
+#: Why a pass rate and a removal are not stated when the filter's kept
+#: count exceeds its input count (QC-71, final review of plan 3c).
+COUNTS_DISAGREE = "more reads passed than were counted before filtering"
+PASS_RATE_NOT_RECORDED = f"pass rate not recorded: {COUNTS_DISAGREE}"
+REMOVED_NOT_RECORDED = f"not recorded ({COUNTS_DISAGREE})"
 
 #: What the "After filtering" heading names for each card source (C11).
 AFTER_FILTERING_SOURCES = {SOURCE_FASTP: "fastp",
@@ -275,8 +282,9 @@ def _raw_slot(raw: Optional[int], kept: Optional[int],
     slot = StageSlot(RAW_READS, raw, _count_text(raw), None, subtitle)
     # A kept count above the raw one means the two disagree; "0.0%
     # removed" would state an impossible measurement as a reassuring one
-    # (audit 2026-08-17, Q1).
-    if kept and raw >= kept:
+    # (audit 2026-08-17, Q1). A kept count of 0 is measured: every read
+    # was removed (final review of plan 3c, item 4).
+    if kept is not None and raw > 0 and raw >= kept:
         return slot, f"{(raw - kept) / raw * 100:.1f}% removed"
     return slot, NO_DELTA
 
@@ -326,7 +334,9 @@ def build_guidance(inputs: QcInputs) -> Guidance:
     count was measured (``qc_guidance_issues``)."""
     fastp = inputs.fastp_stats or {}
     pre = passed = 0
-    if _int(fastp.get("total_reads_after")) > 0:
+    if (_int(fastp.get("total_reads_before")) > 0
+            or _int(fastp.get("total_reads_after")) > 0):
+        # A kept count of 0 is a pass rate of 0 (final review, item 4).
         pre = _int(fastp.get("total_reads_before"))
         passed = _int(fastp.get("total_reads_after"))
     if not pre and inputs.chopper is not None:
@@ -360,6 +370,8 @@ class _FilterCounts:
     removed: Optional[int]
     reasons: Tuple[int, int, int]      # low quality, too short, too many N
     breakdown: bool
+    #: The kept count exceeds the input count (QC-71): no share is stated.
+    disagree: bool = False
 
 
 def _filter_counts(inputs: QcInputs) -> _FilterCounts:
@@ -369,8 +381,10 @@ def _filter_counts(inputs: QcInputs) -> _FilterCounts:
     pre = passed = removed = None
     reasons, breakdown, fastp_found = (0, 0, 0), True, False
     after = _int(fastp.get("total_reads_after"))
-    if after > 0:
-        before = _int(fastp.get("total_reads_before"))
+    before = _int(fastp.get("total_reads_before"))
+    # fastp's pair is read when either count is: a kept count of 0 with an
+    # input count is a filter that removed every read (final review, item 4).
+    if after > 0 or before > 0:
         reasons = (_int(fastp.get("low_quality")), _int(fastp.get("too_short")),
                    _int(fastp.get("too_many_N")))
         pre, passed, removed = before or None, after, sum(reasons)
@@ -384,8 +398,10 @@ def _filter_counts(inputs: QcInputs) -> _FilterCounts:
             pre, passed = inputs.chopper[0] or None, inputs.chopper[1]
             removed, breakdown = inputs.chopper[0] - inputs.chopper[1], False
     if pre is not None and passed is not None and passed > pre:
-        # An impossible percentage is not shown (QC-71).
-        pre, removed = passed, 0
+        # The two counts disagree: both are stated as read and no share or
+        # removal is (QC-71, a correction of the final review of plan 3c;
+        # the raw count used to be raised to the kept count).
+        return _FilterCounts(pre, passed, None, reasons, False, True)
     return _FilterCounts(pre, passed, removed, reasons, breakdown)
 
 
@@ -395,6 +411,19 @@ def _line(key: str, text: str, value: Optional[int] = None) -> StatLine:
 
 def _share(part: int, whole: int) -> float:
     return round(part * 100 / whole, 1) if whole > 0 else 0
+
+
+def _disagreeing_filter_lines(f: _FilterCounts) -> Tuple[StatLine, ...]:
+    """The six filter lines when the kept count exceeds the input count."""
+    return (
+        _line("qc-reads-pre-filtering", f"{f.pre:,}", f.pre),
+        _line("qc-reads-passed", f"{f.passed:,} ({PASS_RATE_NOT_RECORDED})",
+              f.passed),
+        _line("qc-reads-removed", REMOVED_NOT_RECORDED),
+        _line("qc-low-quality", NOT_RECORDED),
+        _line("qc-too-short", NOT_RECORDED),
+        _line("qc-low-complexity", NOT_RECORDED),
+    )
 
 
 def _measured_filter_lines(f: _FilterCounts) -> Tuple[StatLine, ...]:
@@ -418,6 +447,8 @@ def _measured_filter_lines(f: _FilterCounts) -> Tuple[StatLine, ...]:
 def _filter_lines(f: _FilterCounts) -> Tuple[StatLine, ...]:
     """The six filter lines; a pass rate and a removal breakdown are stated
     only when a pre-filter count was measured."""
+    if f.pre and f.disagree:
+        return _disagreeing_filter_lines(f)
     if f.pre:
         return _measured_filter_lines(f)
     passed = NO_VALUE_TEXT if f.passed is None else f"{f.passed:,}"

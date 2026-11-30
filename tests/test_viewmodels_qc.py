@@ -34,6 +34,11 @@ The oracle excludes only the corrections, each where it applies:
 - C14: the strip's first subtitle names the filter that counted, else the
   configured QC tool (``test_the_filter_subtitle_names_the_filter_that_counted``;
   the oracle's trees configure none, so the default, chopper, is Dash's).
+- The N-base line (final review of plan 3c, item 3): Dash labelled fastp's
+  ``too_many_N_reads`` "Too low complexity"; the view names it "Too many N
+  bases". The recording keeps Dash's former label, and the oracle compares
+  that line with the old label put in place of the new one
+  (``_n_base_label``; ``test_the_n_base_line_names_what_it_counts``).
 
 Dash's em dash for a value it did not measure reads ``NO_VALUE_TEXT`` in
 the view (Task 2's rule: one not-measured mark).
@@ -313,6 +318,20 @@ def _gather(config, sample, amplicon=False, **kw):
                      **kw)
 
 
+#: Dash's former label of the N-base line, kept in the recording, and the
+#: view's corrected one (final review of plan 3c, item 3).
+DASH_N_BASE_LABEL = "Too low complexity"
+VIEW_N_BASE_LABEL = "Too many N bases"
+
+
+def _n_base_label(key, view_text):
+    """``view_text`` with Dash's former label of the N-base line, so the
+    oracle compares the value of that line and not the corrected label."""
+    if key == "qc-low-complexity" and view_text.startswith(VIEW_N_BASE_LABEL):
+        return DASH_N_BASE_LABEL + view_text[len(VIEW_N_BASE_LABEL):]
+    return view_text
+
+
 def _c3(dash_text, view_text):
     """True when the two differ exactly by C3: Dash's 0 for the mark."""
     label = view_text.split(":", 1)[0]
@@ -365,6 +384,7 @@ def test_the_view_states_what_dash_shows(trees, tree, sample, amplicon, c12):
     assert tuple(line.key for line in view.technical) == LINE_KEYS
     # C4: files awaiting processing has its own test.
     for key, d, v in zip(LINE_KEYS[:-1], dash[:-1], lines[:-1]):
+        v = _n_base_label(key, v)
         assert d == v or _c3(d, v), (key, d, v)
 
 
@@ -745,22 +765,104 @@ def test_the_filter_subtitle_names_the_filter_that_counted(trees):
     assert subtitle("kraken_only", "All Samples") == "(Chopper)"
 
 
-def test_a_kept_count_above_the_raw_count_shows_no_impossible_share():
-    """QC-71: when the reads that passed exceed the raw count (two counts
-    taken at different moments of a running filter), the raw count is
-    raised to the passed count and removed reads to 0, so the lines never
-    state a pass rate above 100% or a negative removal."""
-    from nanometa_live.viewmodels.qc import build_technical_lines
+def test_a_kept_count_above_the_raw_count_states_no_share():
+    """QC-71, a correction (final review of plan 3c, item 5): when the reads
+    that passed exceed the raw count (two counts taken at different moments
+    of a running filter), the lines state both counts as read and the pass
+    rate and the removal as not recorded, as the stage strip states its
+    share removed as N/A. The raw count used to be raised to the passed
+    count, so the lines read "1,000 (100.0%)" passed and "0 (0.0%)" removed
+    beside the strip's 900 raw reads and N/A."""
+    from nanometa_live.viewmodels.qc import (
+        build_stage_strip, build_technical_lines)
     from nanometa_live.viewmodels.qc_inputs import QcInputs
 
     inputs = QcInputs(fastp_payloads=(), seqkit=None, chopper=(900, 1000),
                       classified=None, unclassified=None)
     lines = {line.key: line for line in build_technical_lines(inputs)}
-    assert lines["qc-reads-pre-filtering"].value == 1000
+    assert lines["qc-reads-pre-filtering"].value == 900
+    assert lines["qc-reads-pre-filtering"].text == (
+        "Raw reads (before filtering): 900")
+    assert lines["qc-reads-passed"].value == 1000
     assert lines["qc-reads-passed"].text == (
-        "Reads that passed filtering: 1,000 (100.0%)")
-    assert lines["qc-reads-removed"].value == 0
-    assert lines["qc-reads-removed"].text.endswith(": 0 (0.0%)")
+        "Reads that passed filtering: 1,000 (pass rate not recorded: more "
+        "reads passed than were counted before filtering)")
+    assert lines["qc-reads-removed"].value is None
+    assert lines["qc-reads-removed"].text == (
+        "Total reads removed: not recorded (more reads passed than were "
+        "counted before filtering)")
+    for key in ("qc-low-quality", "qc-too-short", "qc-low-complexity"):
+        assert lines[key].value is None
+        assert "%" not in lines[key].text
+    strip = build_stage_strip(inputs, amplicon=False)
+    assert strip.raw.count == 900
+    assert strip.filter_delta_text == "N/A"
+    # The same for fastp's pair.
+    fastp = QcInputs(fastp_payloads=(), seqkit=None, classified=None,
+                     unclassified=None,
+                     fastp_stats={"total_reads_before": 900,
+                                  "total_reads_after": 1000,
+                                  "low_quality": 0, "too_short": 0,
+                                  "too_many_N": 0})
+    lines = {line.key: line for line in build_technical_lines(fastp)}
+    assert lines["qc-reads-pre-filtering"].value == 900
+    assert lines["qc-reads-removed"].value is None
+    assert "100.0%" not in lines["qc-reads-passed"].text
+
+
+def test_a_filter_that_removed_every_read_states_its_share():
+    """Final review of plan 3c, item 4: a measured kept count of 0 is a
+    measurement, not an absent count, so the strip states 100.0% removed
+    (it read N/A), and the lines and the guidance agree with it."""
+    from nanometa_live.viewmodels.qc import (
+        build_guidance, build_stage_strip, build_technical_lines)
+    from nanometa_live.viewmodels.qc_inputs import QcInputs
+
+    chopper = QcInputs(fastp_payloads=(), seqkit=None, chopper=(1000, 0),
+                       classified=None, unclassified=None)
+    fastp = QcInputs(fastp_payloads=(), seqkit=None, classified=None,
+                     unclassified=None,
+                     fastp_stats={"total_reads_before": 1000,
+                                  "total_reads_after": 0,
+                                  "low_quality": 600, "too_short": 300,
+                                  "too_many_N": 100})
+    for inputs in (chopper, fastp):
+        strip = build_stage_strip(inputs, amplicon=False)
+        assert strip.raw.count == 1000
+        assert strip.filter_delta_text == "100.0% removed"
+        lines = {line.key: line for line in build_technical_lines(inputs)}
+        assert lines["qc-reads-pre-filtering"].value == 1000
+        assert lines["qc-reads-passed"].text == (
+            "Reads that passed filtering: 0 (0.0%)")
+        assert lines["qc-reads-removed"].text == (
+            "Total reads removed: 1,000 (100.0%)")
+        guidance = build_guidance(inputs)
+        assert guidance.tone == "action"
+        assert any("Pass rate is below 60%" in i for i in guidance.items)
+    lines = {line.key: line for line in build_technical_lines(fastp)}
+    assert lines["qc-low-complexity"].text == "Too many N bases: 100 (10.0%)"
+
+
+def test_the_n_base_line_names_what_it_counts():
+    """Final review of plan 3c, item 3, a correction: the third removal
+    reason is fastp's ``too_many_N_reads`` (reads with too many N bases),
+    which Dash labelled "Too low complexity"; fastp's low-complexity filter
+    is a different count, and no line states it."""
+    from nanometa_live.viewmodels.qc import STAT_LINES, build_technical_lines
+    from nanometa_live.viewmodels.qc_inputs import QcInputs
+
+    assert dict(STAT_LINES)["qc-low-complexity"] == "Too many N bases"
+    inputs = QcInputs(fastp_payloads=(), seqkit=None, classified=None,
+                      unclassified=None,
+                      fastp_stats={"total_reads_before": 1000,
+                                   "total_reads_after": 800,
+                                   "low_quality": 100, "too_short": 60,
+                                   "too_many_N": 40})
+    lines = {line.key: line for line in build_technical_lines(inputs)}
+    assert lines["qc-low-complexity"].text == "Too many N bases: 40 (20.0%)"
+    assert lines["qc-low-complexity"].value == 40
+    assert RECORDED["oracle"]["fastp-barcode01-long"]["lines"][5].startswith(
+        "Too low complexity: ")
 
 
 def test_read_totals_are_root_plus_unclassified(tmp_path):

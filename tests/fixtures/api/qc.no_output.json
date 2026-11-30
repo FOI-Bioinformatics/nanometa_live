@@ -74,7 +74,7 @@
       },
       {
         "key": "qc-low-complexity",
-        "text": "Too low complexity: not recorded",
+        "text": "Too many N bases: not recorded",
         "value": null
       },
       {

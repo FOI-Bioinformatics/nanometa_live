@@ -436,7 +436,7 @@ def _qc_technical_stats_accordion():
                         html.Div(id="qc-proportions-info", children="(percentages of total removed sequences)"),
                         html.Div(id="qc-low-quality", children="Too low quality: 0 (0%)"),
                         html.Div(id="qc-too-short", children="Too short: 0 (0%)"),
-                        html.Div(id="qc-low-complexity", children="Too low complexity: 0 (0%)"),
+                        html.Div(id="qc-low-complexity", children="Too many N bases: 0 (0%)"),
 
                         html.Hr(),
 
@@ -562,7 +562,7 @@ def _qc_help_modal():
                 "that the count was not recorded."
             ),
             html.P(
-                "REMOVAL REASONS (too low quality, too short, too low complexity) are recorded "
+                "REMOVAL REASONS (too low quality, too short, too many N bases) are recorded "
                 "by fastp only, each as a share of the reads removed."
             ),
             html.P(

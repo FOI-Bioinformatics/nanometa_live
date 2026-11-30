@@ -211,7 +211,7 @@ export const WORDS = {
   // dash: nanometa_live/app/layouts/qc_layout.py
   dialogFiltering: 'QUALITY FILTERING states the reads counted before the read filter, the reads that passed it and the reads it removed. The filter is the read filter configured for the run (QC tool, minimum read length and minimum mean quality in the Configuration tab). A count before filtering is recorded by fastp and by chopper; where the read filter recorded none, the lines state that the count was not recorded.',
   // dash: nanometa_live/app/layouts/qc_layout.py
-  dialogRemoval: 'REMOVAL REASONS (too low quality, too short, too low complexity) are recorded by fastp only, each as a share of the reads removed.',
+  dialogRemoval: 'REMOVAL REASONS (too low quality, too short, too many N bases) are recorded by fastp only, each as a share of the reads removed.',
   // dash: nanometa_live/app/layouts/qc_layout.py
   dialogClassification: 'ORGANISM CLASSIFICATION states the reads Kraken2 classified and left unclassified, each as a share of all reads Kraken2 processed.',
   // dash: nanometa_live/app/layouts/qc_layout.py

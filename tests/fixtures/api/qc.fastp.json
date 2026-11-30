@@ -176,7 +176,7 @@
       },
       {
         "key": "qc-low-complexity",
-        "text": "Too low complexity: 20 (10.0%)",
+        "text": "Too many N bases: 20 (10.0%)",
         "value": 20
       },
       {

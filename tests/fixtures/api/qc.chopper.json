@@ -121,7 +121,7 @@
       },
       {
         "key": "qc-low-complexity",
-        "text": "Too low complexity: not recorded by the read filter",
+        "text": "Too many N bases: not recorded by the read filter",
         "value": null
       },
       {
