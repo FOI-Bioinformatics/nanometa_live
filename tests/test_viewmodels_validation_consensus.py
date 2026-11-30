@@ -417,6 +417,63 @@ def test_concurrent_first_readers_build_once(trees, monkeypatch, epoch):
     assert len(out) == 4 and all(v is out[0] for v in out)
 
 
+def test_at_most_16_entries(trees, epoch):
+    """At most 16 views, the least recently used evicted first (the MAPQ
+    floor moves the criteria line, which is in the key)."""
+    results = trees["consensus_cases"]
+    first = _consensus(results, minimap2_min_mapq=0)
+    for n in range(1, 16):
+        _consensus(results, minimap2_min_mapq=n)
+    assert _consensus(results, minimap2_min_mapq=0) is first
+    for n in range(16, 20):
+        _consensus(results, minimap2_min_mapq=n)
+    assert len(vcons._view_memo) == 16
+    assert _counted(results, minimap2_min_mapq=0)[1] == 0
+    assert _counted(results, minimap2_min_mapq=1)[1] == 1
+
+
+def test_a_hit_does_not_wait_behind_another_keys_build(trees, monkeypatch, epoch):
+    results = trees["consensus_cases"]
+    first = _consensus(results)
+    entered, release = threading.Event(), threading.Event()
+    real = vcons._build
+
+    def build(*args, **kwargs):
+        entered.set()
+        release.wait(10)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(vcons, "_build", build)
+    builder = threading.Thread(target=lambda: _consensus(results, "barcode01"))
+    builder.start()
+    out = []
+    reader = threading.Thread(target=lambda: out.append(_consensus(results)))
+    try:
+        assert entered.wait(5)
+        reader.start()
+        reader.join(2)
+        assert not reader.is_alive(), "the hit waited behind another key's build"
+        assert out[0] is first
+    finally:
+        release.set()
+        builder.join()
+        if reader.ident is not None:
+            reader.join()
+
+
+def test_older_epochs_are_dropped(trees, monkeypatch, epoch):
+    cases, other = trees["consensus_cases"], trees["minimap2_only"]
+    _consensus(cases)
+    _consensus(cases, "barcode01")
+    _consensus(other)
+    assert [(k[0], k[1]) for k in vcons._view_memo] == (
+        [(os.path.realpath(cases), 5)] * 2 + [(os.path.realpath(other), 5)])
+    monkeypatch.setattr(epoch, "_freshness_epoch", 6)
+    _consensus(cases)
+    assert [(k[0], k[1]) for k in vcons._view_memo] == [
+        (os.path.realpath(other), 5), (os.path.realpath(cases), 6)]
+
+
 def test_memo_is_reset_by_both_paths(trees, epoch):
     from scripts.perf import instrument
     for reset in (clear_all_loader_caches, instrument.reset_caches):
