@@ -247,6 +247,50 @@ def test_taxonomy_axe_in_both_schemes(live_server, browser, run_axe, scheme,
         f"{name}: {_describe(v)}" for name, v in found.items() if v)
 
 
+# Each scheme's text colour (frontend/src/theme/tokens.ts, ``text``) as the
+# browser reports a computed colour.
+THEME_TEXT = {"light": "rgb(26, 29, 33)", "dark": "rgb(233, 236, 239)"}
+
+# The computed fill of every labelled Sankey node, and the page's own text
+# colour (the --nm-text variable the theme sets) as the browser computes it.
+READ_LABEL_FILLS = """(sel) => {
+  const probe = document.createElement('span')
+  probe.style.color = 'var(--nm-text)'
+  document.body.appendChild(probe)
+  const text = getComputedStyle(probe).color
+  probe.remove()
+  const fills = [...document.querySelectorAll(sel + ' .sankey .node-label')]
+    .filter((t) => t.textContent).map((t) => getComputedStyle(t).fill)
+  return { text, fills }
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_sankey_labels_take_the_themes_text_colour(live_server, browser, scheme,
+                                                   dataset_with_detection):
+    """Review Focus 5 in the browser: the Sankey's node labels are drawn in
+    the theme's text colour, so they are readable on the dark scheme as on
+    the light one (the figure sets no label colour of its own)."""
+    from .conftest import new_context
+    server = live_server(dataset_with_detection)
+    context = new_context(browser, scheme)
+    try:
+        page = context.new_page()
+        page.goto(server + "/v2/taxonomy")
+        view = _taxonomy_ready(page, server)
+        assert "color" not in (view["figure"]["data"][0].get("textfont") or {})
+        assert page.evaluate(
+            "document.documentElement.getAttribute('data-mantine-color-scheme')") == scheme
+        read = page.evaluate(READ_LABEL_FILLS, FIGURE)
+    finally:
+        context.close()
+    print(f"\nSankey label fill ({scheme}): {sorted(set(read['fills']))}; "
+          f"theme text {read['text']}")
+    assert read["fills"], read
+    assert read["text"] == THEME_TEXT[scheme]
+    assert set(read["fills"]) == {THEME_TEXT[scheme]}, read
+
+
 def test_sankey_labels_are_placed_again_after_a_setting_changes(live_server, page,
                                                                 dataset_with_detection):
     """plotly moves the nodes to their new positions by a transition after it
@@ -547,6 +591,10 @@ def test_uncapped_chart_draws_at_96(taxonomy_scale_server, page, chart):
     page.goto(server + "/v2/taxonomy" + query)
     _taxonomy_ready(page, server, query)
     drawn_ms = page.evaluate("performance.now()")
+    if chart == "sankey":
+        # Every node the figure holds is drawn, not part of them.
+        _expect()(page.locator(f"{FIGURE} .sankey-node")).to_have_count(
+            len(view["figure"]["data"][0]["node"]["label"]))
     sectors = page.locator(f"{FIGURE} .sankey-node" if chart == "sankey" else f"{FIGURE} g.slice").count()
     # Responsive: the help opens at a click.
     started = page.evaluate("performance.now()")

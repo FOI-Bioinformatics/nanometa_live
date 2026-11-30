@@ -180,7 +180,7 @@ export const groups: Group[] = [
     description: 'The Taxonomy page of All Samples: its parts in order, for the Sankey and the Sunburst fixtures, with the settings the server applied (every fixture is drawn in the Classification chart group). The help is closed, as on opening the page. The unknown-sample entry is the server\'s answer HTTP 404. A setting changed in these examples asks for a chart the catalogue does not send, so the entry then shows the failed request.' },
   ...TAXONOMY_PARTS.map(([id, title, description]) => ({ id, title, description })),
   { id: 'plotly-figures', title: 'Figures drawn by plotly',
-    description: 'Figures built in Python and drawn in the browser by plotly.js, which is loaded when the first such figure is drawn. The backgrounds are made transparent and the layout\'s font takes the theme\'s text colour; nothing else of the figure is changed, so a text colour a trace sets itself (the Sankey\'s node labels) is kept in both themes.' },
+    description: 'Figures built in Python and drawn in the browser by plotly.js, which is loaded when the first such figure is drawn. The backgrounds are made transparent and the layout\'s font takes the theme\'s text colour; nothing else of the figure is changed. The figures arrive as the API sends them, in which the Sankey\'s node labels set no colour of their own, so they take the theme\'s text colour in both themes.' },
 ]
 
 type FixtureGroup = keyof typeof index

@@ -1,15 +1,17 @@
 // Two figures drawn by the partial plotly.js bundle (charts/plotly.ts) as
 // catalogue example data: a Sankey and a Sunburst built by the Taxonomy
-// tab's Python builders, in the form the API sends them (plan 3d, ruling 2:
-// no title, no annotations). The page loads plotly.js only when this entry
-// is drawn.
+// view's Python builders (build_sankey, build_sunburst) and serialised as
+// gather_taxonomy serialises them, which is the form the API sends (plan 3d,
+// ruling 2: no title, no annotations, and no label colour of the Sankey's
+// own, so its labels take the theme's text colour). The page loads plotly.js
+// only when this entry is drawn.
 //
 // taxonomy_figures.json was recorded on 2026-11-30 with Python plotly 6.7.0
 // (plotly.js 3.5.0), from the repository root, by:
 //
 //   import json, pandas as pd, plotly.io as pio
 //   from nanometa_live.app.tabs.classification_helpers import (
-//       create_sankey_data, create_sunburst_data)
+//       build_sankey, build_sunburst)
 //   cols = ["%", "cumul_reads", "reads", "rank", "taxid", "name", "parent_taxid"]
 //   rows = [  # (cumul_reads, reads, rank, taxid, name, parent); % = cumul / 10
 //     (100, 100, "U", 0, "unclassified", 0), (900, 0, "R", 1, "root", 0),
@@ -30,15 +32,13 @@
 //   domains = ["Bacteria", "Archaea", "Eukaryota", "Viruses"]
 //   levels = ["P", "C", "O", "F", "G", "S"]
 //   watched = {2102: "Bacillus anthracis (critical)"}       # the one watched taxon
-//   def api_form(fig):
-//       d = json.loads(pio.to_json(fig, engine="json"))
-//       d["layout"].pop("title", None); d["layout"].pop("annotations", None)
-//       return d
-//   json.dump({"sankey": api_form(create_sankey_data(df, domains, levels, 1, 10,
-//                                                    protected_taxa=watched)),
-//              "sunburst": api_form(create_sunburst_data(df, domains, levels, 1, {},
-//                                                        max_taxa_per_level=10,
-//                                                        protected_taxa=watched))},
+//   def api_form(build):                                    # as gather_taxonomy
+//       return json.loads(pio.to_json(build.figure, engine="json"))
+//   json.dump({"sankey": api_form(build_sankey(df, domains, levels, 1, 10,
+//                                              protected_taxa=watched)),
+//              "sunburst": api_form(build_sunburst(df, domains, levels, 1, {},
+//                                                  max_taxa_per_level=10,
+//                                                  protected_taxa=watched))},
 //             open("frontend/src/catalogue/taxonomy_figures.json", "w"),
 //             indent=1, sort_keys=True)
 
