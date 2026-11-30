@@ -156,6 +156,10 @@ are the plan's.
    they are (QC-09, QC-45, QC-46;
    `tests/test_viewmodels_qc_table.py::test_status_and_cells_keep_their_own_thresholds`,
    `::test_the_strip_relaxes_in_amplicon_mode_and_the_table_does_not`).
+   The help card's classification-rate line goes on, in Dash, to name the
+   cells' colours (green, amber, red); React leaves that sentence out,
+   because it tells the bands apart by word (QC-78, ported with correction;
+   ruling ledger line 110 routes it to this question).
 2. **The "over time" charts.** Each point is one sample at its QC file's
    last write, so in a real-time run they show no history. Keep them with
    the new caption (C6), replace them with a per-batch series from
@@ -275,7 +279,7 @@ Items 1 to 15 are the corrections above, each in Dash as it stood at
     Pre-existing since `47a7a6d` (2026-06-15); found while writing the Dash
     MultiQC browser test (Task 11). The Reports tab
     (`app/tabs/reports_tab.py:39-41`) and the QC tab's `_skip`
-    (`app/tabs/qc_tab.py:111-113`) call `interval_tick_is_redundant` and
+    (`app/tabs/qc_tab.py:112-114`) call `interval_tick_is_redundant` and
     then `mark_rendered` before the result reaches the browser. When
     dash-renderer discards a duplicate executing callback (it keeps only the
     last of duplicate executing callbacks), the next interval-only tick with
@@ -446,6 +450,12 @@ the list.
 - Task 9: carried to Task 10 (checklist): QC-93 overstates "draws nothing" (only a sample whose Kraken2 reports are batch deltas with no top-level cumulative and no fastp/SeqKit output); QC-97 names three titles, not four. Carried to Task 11: Pager.tsx imports OWN_WORDS from dashboard/words (move the pager words under components/). Note for Task 10: the chart titles are cited to viewmodels/qc_charts.py (CHART_TITLES). Deferred minor: the export link is live during a first load or after a failed first load (no numbers shown, so no disagreement).  [ledger line 123]
 - Task 10: carried to Task 12: QC-37 and the chart rows (QC-54, QC-58) must say that before Task 10 Dash showed the raw sample id (display names are new in Dash); stale comment viewmodels/qc.py:73 cites the removed _build_stage_strip; tests/test_qc_tab_callbacks.py:88-91 changed an assertion (0 -> --) under C3/P2, keep it listed. Deferred minor: qc_tab.py:418-419 logs an error table at ERROR on every non-redundant render (as before).  [ledger line 130]
 - Task 11: carried to Task 12: full_dash test server should set offline_mode so create_app makes no api.github.com request; the sort test should assert the first row changes before timing a step; catalogue.test.tsx comments say 259 entries (313 now); the Dash MultiQC test prints but does not assert "the same element" in step 2. Deferred: charts/text.ts imports dashboard/words (noValue; needs a shared cited words module and a fence over charts/); the latency test's Python polling warms the view (note in the docstring).  [ledger line 138]
+
+The Task 6 review line (ledger line 95) is copied because it names two
+deferred minors; its Important finding, a response built outside the error
+guard that answered HTTP 500 for a view with an invalid literal, was fixed in
+`ace5644` (Task 6 fix round 1), together with the two minors sent in that
+round.
 
 Settled in this task: the checklist's introduction (ledger line 34); the
 rows of ledger lines 58, 123 and 130 were settled in Task 10 or here; the

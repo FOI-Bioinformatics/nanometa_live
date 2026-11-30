@@ -3164,8 +3164,10 @@ The API changes only by addition within v1.
   `tests/test_qc_tab_callbacks.py::test_gate_hands_chopper_counts_to_the_worker`).
   An idle interval tick builds no QC view and the gate hands nothing on
   (`tests/test_debounce_keeps_tab_news.py::TestAnIntervalTickWithNothingNewIsStillSkipped::test_the_qc_tab_skips_a_redundant_interval_tick`).
-  The strip, the guidance and the worker are not tab-gated; the cards,
-  heading, table and charts are (`tests/test_tab_gating.py`).
+  The strip, the guidance and the worker are not tab-gated; the charts,
+  the table and the two cards are (`tests/test_tab_gating.py`). The heading
+  and the charts' caption pass the tab to `_skip` as well
+  (`app/tabs/qc_tab.py`), but no test pins their gating.
 - **The QC routes follow the data-page rules of plans 3a and 3b**: one
   `hub.snapshot()` per response, the sample found in the hub's list before
   any loader, nothing added to a tick, a failure or a view the response
@@ -3399,6 +3401,9 @@ Known limits of Phase 3c (2026-11-29, the Quality Control page):
   `scripts/perf/qc_request_time.py --check`, run serially.
 - No column filter on the Sample Breakdown; no zoom, pan or image download
   on the charts; Export Plots is Phase 4.
+- The QC chunk's budget (20 kB gzip JavaScript) is not enforced: 9.15 kB
+  was measured from Vite's build output on 2026-11-30, and `npm run size`
+  checks only the initial bundle, so no gate fails when the chunk grows.
 - `frontend/src/charts/text.ts` imports the not-measured mark from
   `dashboard/words` (the words fence covers `components/` only).
 - A per_file sample whose name is contained in another's (S1, S10) is
@@ -3409,7 +3414,7 @@ Known limits of Phase 3c (2026-11-29, the Quality Control page):
 - Open finding, pre-existing since `47a7a6d` (2026-06-15), not fixed: a
   Dash render that dash-renderer discards can leave a tab stale for up to
   120 s. The Reports tab (`reports_tab.py:39-41`) and the QC tab's `_skip`
-  (`qc_tab.py:111-113`) call `interval_tick_is_redundant` and then
+  (`qc_tab.py:112-114`) call `interval_tick_is_redundant` and then
   `mark_rendered` before the result reaches the browser; when
   dash-renderer discards a duplicate executing callback, the next
   interval-only tick with the same fingerprint answers 204, and the tab
