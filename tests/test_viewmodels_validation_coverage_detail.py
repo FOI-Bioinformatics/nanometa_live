@@ -428,6 +428,23 @@ def test_the_query_is_normalised_never_refused():
     assert norm({"min_mapq": True, "depth": None}) == (0, 10)
 
 
+def test_an_integral_float_is_its_integer(tree):
+    """Dash's number inputs can send 30.0: a Python caller's integral float
+    is that integer; any other float takes the default. The URL grammar is
+    unchanged: a text "30.0" is not an integer (rules.coverage_numbers.json)."""
+    norm = vcd.normalise_coverage_query
+    assert norm({"min_mapq": 30.0, "depth": 5.0}) == (30, 5)
+    assert norm({"min_mapq": 99.0, "depth": 0.0}) == (60, 1)
+    assert norm({"min_mapq": 30.5, "depth": float("nan")}) == (0, 10)
+    assert norm({"min_mapq": float("inf"), "depth": 1e30}) == (0, 1000)
+    assert norm({"min_mapq": "30.0", "depth": "5.0"}) == (0, 10)
+    assert not vcd.coverage_number_accepted("depth", "30.0")
+    assert not vcd.coverage_number_accepted("depth", 30.0)
+    d = vcd.gather_coverage_detail(row=_row(), main_dir=str(tree), min_mapq=30.0,
+                                   depth=5.0)
+    assert (d.state, d.applied_min_mapq, d.applied_depth) == ("ok", 30, 5)
+
+
 def test_a_label_is_the_rows_species(tree):
     d = vcd.gather_coverage_detail(row=_row("barcode05", 263, species="taxid 263"),
                                    main_dir=str(tree), min_mapq=0, depth=10)

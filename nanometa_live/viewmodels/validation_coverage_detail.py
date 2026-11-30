@@ -210,13 +210,17 @@ _ASCII_SPACE = " \t\n\r\x0b\x0c"
 
 
 def _int_value(value: Any) -> Optional[int]:
-    """An integer from one query value: an int, or a text of an optional sign
-    and at most 9 ASCII digits (the six ASCII whitespace characters around it
-    stripped). Anything else, a list (a repeated parameter) included, is None."""
+    """An integer from one query value: an int, a float whose value is an
+    integer (Dash's number input can send 30.0; a Python caller only), or a
+    text of an optional sign and at most 9 ASCII digits (the six ASCII
+    whitespace characters around it stripped). Anything else, a list (a
+    repeated parameter) included, is None."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
         return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
     if isinstance(value, str):
         text = value.strip(_ASCII_SPACE)
         if _INT_TEXT.fullmatch(text):
