@@ -417,3 +417,22 @@ def test_the_tab_draws_nothing_while_hidden(isolated, app, tmp_path):
            "lineage", "10", "auto", ALL_DOMAINS, None, None, "qc-tab", 10,
            taxonomy_trees.config_for(tmp_path), COMPLETED, [], {})
     gather.assert_not_called()
+
+
+def test_dash_states_a_watched_subspecies_the_levels_do_not_draw(
+        isolated, monkeypatch, tmp_path, app):
+    """Ruling T8-a: Dash shows the view's note beside the chart, as it shows
+    C4's; the API sends the same note; neither figure carries it."""
+    results = tmp_path / "small" / "results"
+    taxonomy_trees.small_tree(str(results))
+    _install(monkeypatch, isolated, [{
+        "name": "Francisella tularensis subsp. holarctica", "taxid": 119857,
+        "threat_level": "high", "enabled": True}])
+    config = taxonomy_trees.config_for(results)
+    note = tx.watched_subspecies_note(1)
+    figure, info, style = dash(app, config)
+    assert style == VISIBLE and note in _all_text(info)
+    assert note not in json.dumps(_json(figure))
+    assert note in Api(results, config).view("barcode01")["notes"]
+    figure, info, style = dash(app, config, preset="subspecies_focus")
+    assert info is None or note not in _all_text(info)

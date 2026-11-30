@@ -106,6 +106,23 @@ STATE_TITLES = {
 }
 STATE_ICONS = {"no_results": "bi-diagram-3", "not_measured": "bi-hourglass",
                "no_output": "bi-inbox"}
+#: not_measured because reports could not be read: waiting does not mend it,
+#: so the heading does not say "Yet".
+UNREADABLE_TITLE = "Classification Report Could Not Be Read"
+UNREADABLE_ICON = "bi-exclamation-triangle"
+
+
+def _state_heading(view):
+    """(title, icon) of a state that draws no chart. ``not_measured`` is
+    headed by its cause: no report readable yet, or reports listed as
+    unreadable (the view's message says which)."""
+    from nanometa_live.viewmodels.taxonomy import (
+        NOT_MEASURED_AGGREGATE_MESSAGE, NOT_MEASURED_MESSAGE)
+    if view.state == "not_measured" and view.message not in (
+            NOT_MEASURED_MESSAGE, NOT_MEASURED_AGGREGATE_MESSAGE):
+        return UNREADABLE_TITLE, UNREADABLE_ICON
+    return (STATE_TITLES.get(view.state, "No Classification Data"),
+            STATE_ICONS.get(view.state, "bi-diagram-3"))
 
 
 def _hidden_figure() -> go.Figure:
@@ -141,7 +158,6 @@ def render_taxonomy(view):
         alert = dbc.Alert([html.I(className="bi bi-exclamation-octagon-fill me-2"),
                            view.message], color="danger", className="mb-2")
         return _hidden_figure(), html.Div([alert, notes] if notes else [alert]), GRAPH_HIDDEN
-    empty = EmptyStateMessage(title=STATE_TITLES.get(view.state, "No Classification Data"),
-                              message=view.message,
-                              icon=STATE_ICONS.get(view.state, "bi-diagram-3"))
+    title, icon = _state_heading(view)
+    empty = EmptyStateMessage(title=title, message=view.message, icon=icon)
     return _hidden_figure(), html.Div([empty, notes] if notes else [empty]), GRAPH_HIDDEN

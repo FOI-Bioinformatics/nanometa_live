@@ -505,3 +505,120 @@ def test_not_measured_is_worded_by_its_cause(tmp_path, monkeypatch, aggregate, u
         (True, True): "No report could be read: 2 reports are unreadable.",
     }[(aggregate, unreadable)]
     assert got.message == expected
+
+
+# --------------------------------------------------------------------------- #
+# Final review fix wave (S1, S2, S3, S4, ruling T8-a)
+# --------------------------------------------------------------------------- #
+
+def _names(view):
+    return [cd[3] for cd in view.figure["data"][0]["node"]["customdata"]]
+
+
+def test_a_view_built_after_a_watched_lookup_failure_is_not_kept(trees, monkeypatch, epoch):
+    """S1: the C4 view (state ok, nothing protected) is not memoised, so
+    once the lookup works again within the same epoch the view is rebuilt
+    and the grafted watched organism is on the chart and marked."""
+    results, entries, sample = trees["gtdb"]
+    _install(monkeypatch, entries)
+    real, calls = tx.watched_taxa, []
+
+    def fails_once(frame, *, profile=None):
+        calls.append(1)
+        if len(calls) == 1:
+            raise KeyError("db_taxid")
+        return real(frame, profile=profile)
+
+    monkeypatch.setattr(tx, "watched_taxa", fails_once)
+    failed, built = _counted(results, sample)
+    assert built == 1 and any("db_taxid" in n for n in failed.notes)
+    assert "Bacillus_A anthracis" not in _names(failed)
+    recovered, built = _counted(results, sample)
+    assert built == 1, "the view of a failed watched lookup outlived its cause"
+    assert not any("atched organisms could not" in n for n in recovered.notes)
+    node = recovered.figure["data"][0]["node"]
+    i = _names(recovered).index("Bacillus_A anthracis")
+    assert node["color"][i] == WATCHED_COLOR
+    # The recovered view is kept as any other.
+    assert _counted(results, sample)[1] == 0
+
+
+def test_a_not_measured_view_is_not_kept(tmp_path, monkeypatch, epoch):
+    """S2: a report that becomes readable without moving the epoch (here:
+    it leaves its stability window; in a run, a change of permissions moves
+    its ctime and not its mtime) is read on the next request."""
+    _install(monkeypatch, [])
+    results = tmp_path / "results"
+    write_report(results, "barcode01", report_text(*small_taxonomy()))
+    first, built = _counted(results)
+    assert (first.state, built) == ("not_measured", 1)
+    from tests.taxonomy_trees import backdate
+    backdate(results)
+    second, built = _counted(results)
+    assert built == 1
+    assert second.state == "ok" and second.figure is not None
+
+
+@pytest.mark.parametrize("unreadable", [False, True], ids=["not_yet", "unreadable"])
+def test_the_dash_heading_of_not_measured_follows_its_cause(unreadable):
+    """S3: "No Classification Data Yet" implies waiting; a report that could
+    not be read is headed as such."""
+    from nanometa_live.app.tabs.taxonomy_render import render_taxonomy
+    message = (tx.not_measured_message(False, 1) if unreadable
+               else tx.not_measured_message(False, 0))
+    view = tx.TaxonomyView(tx.STATE_NOT_MEASURED, message, sample="barcode01",
+                           settings=_settings(), presets=tx.TAXONOMY_PRESETS,
+                           min_reads_hint="")
+    text = str(render_taxonomy(view)[1])
+    assert message in text
+    if unreadable:
+        assert "Yet" not in text
+        assert "Classification Report Could Not Be Read" in text
+    else:
+        assert "No Classification Data Yet" in text
+
+
+def test_a_new_epoch_drops_the_older_views_of_the_same_folder(trees, monkeypatch, epoch):
+    """S4: a view of an earlier epoch can never be asked for again, so a
+    new epoch's insert drops the earlier views of that folder; another
+    folder's views stay."""
+    small, small_entries, sample = trees["small"]
+    gtdb, _gtdb_entries, _ = trees["gtdb"]
+    _install(monkeypatch, small_entries)
+    _view(small, sample)
+    _view(small, sample, view="sunburst")
+    _view(gtdb, sample)
+    folders = [(k[0], k[1]) for k in tx._view_memo]
+    assert folders == [(os.path.realpath(small), 5)] * 2 + [(os.path.realpath(gtdb), 5)]
+    monkeypatch.setattr(epoch, "_freshness_epoch", 6)
+    _view(small, sample)
+    folders = [(k[0], k[1]) for k in tx._view_memo]
+    assert folders == [(os.path.realpath(gtdb), 5), (os.path.realpath(small), 6)]
+
+
+SUBSPECIES_NOTE_ONE = ("1 watched subspecies is counted within its species; choose "
+                       "Subspecies Focus to mark it.")
+
+
+def test_a_watched_subspecies_not_drawn_is_stated(trees, monkeypatch):
+    """Ruling T8-a: under levels that stop above the subspecies, a watched
+    subspecies in the report is counted in its species node, unmarked; the
+    view says so. Under Subspecies Focus it is drawn and marked: no note.
+    Without a watched subspecies: no note. The figure is unchanged."""
+    results, entries, sample = trees["small"]
+    _install(monkeypatch, SUBSPECIES_WATCHLIST)
+    default = _view(results, sample, view="sankey")
+    assert SUBSPECIES_NOTE_ONE in default.notes
+    assert _view(results, sample, view="sunburst").notes == default.notes
+    focus = _view(results, sample, view="sankey", preset="subspecies_focus")
+    assert not any("subspecies" in n for n in focus.notes)
+    _install(monkeypatch, entries)   # F. tularensis, a species entry
+    assert not any("subspecies" in n for n in _view(results, sample).notes)
+
+
+def test_the_subspecies_note_counts_its_subspecies():
+    assert tx.watched_subspecies_note(1) == SUBSPECIES_NOTE_ONE
+    assert tx.watched_subspecies_note(3) == (
+        "3 watched subspecies are counted within their species; choose "
+        "Subspecies Focus to mark them.")
+    assert tx.watched_subspecies_note(0) is None

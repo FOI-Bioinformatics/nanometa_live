@@ -12,8 +12,9 @@ caption, legend and notes are fields, drawn by each interface (Dash through
 ``app/tabs/taxonomy_render.decorate_figure``). Every cause of an empty chart
 is its own state or text (C1), a report the load could not read is stated
 (C2), a failure is the ``error`` state, logged once per message (C3), and a
-failure to identify watched organisms is stated (C4). The view is built once
-per key in ``_view_memo`` (see ``gather_taxonomy``).
+failure to identify watched organisms is stated (C4), as is a watched
+subspecies the selected levels do not draw (ruling T8-a). The view is built
+once per key in ``_view_memo`` (see ``gather_taxonomy``).
 """
 from __future__ import annotations
 
@@ -45,6 +46,7 @@ from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerp
 from nanometa_live.core.taxonomy.database_profile import (
     loaded_database_flags, mapping_collection_signature, profile_flags)
 from nanometa_live.core.taxonomy import taxid_mapping
+from nanometa_live.core.taxonomy.ranks import SPECIES_RANKS
 from nanometa_live.core.utils import loader_utils
 from nanometa_live.core.utils.classification_loaders import (
     load_kraken_data,
@@ -291,6 +293,34 @@ WATCHED_UNAVAILABLE = ("Watched organisms could not be identified ({reason}); th
                        "not marked and may be hidden by the minimum-reads filter or the cap.")
 
 
+#: Subspecies ranks the charts can draw (CHART_LEVEL_ORDER below species).
+_DRAWABLE_SUBSPECIES_RANKS = frozenset(
+    r for r in CHART_LEVEL_ORDER if r in SPECIES_RANKS and r != "S")
+
+
+def watched_subspecies_note(count: int) -> Optional[str]:
+    """Ruling T8-a: ``count`` watched subspecies are in the report and the
+    selected levels do not draw their rank, so their reads are in their
+    species' node, which is not marked. None for 0."""
+    if count <= 0:
+        return None
+    if count == 1:
+        return ("1 watched subspecies is counted within its species; choose "
+                "Subspecies Focus to mark it.")
+    return (f"{count} watched subspecies are counted within their species; choose "
+            "Subspecies Focus to mark them.")
+
+
+def _undrawn_watched_subspecies(frame, protected: Mapping[int, str],
+                                levels: Sequence[str]) -> int:
+    """How many watched rows of a drawable subspecies rank the levels leave out."""
+    hidden = _DRAWABLE_SUBSPECIES_RANKS - set(levels)
+    if not protected or not hidden:
+        return 0
+    ranks = dict(zip(frame["taxid"].astype(int), frame["rank"].astype(str).str.strip()))
+    return sum(1 for taxid in protected if ranks.get(int(taxid)) in hidden)
+
+
 def not_measured_message(aggregate: bool, unreadable: int) -> str:
     """Why nothing was loaded: no report readable yet, or reports the load
     listed as unreadable (C2), which waiting does not mend."""
@@ -317,7 +347,8 @@ class TaxonomyView:
     ``state``: ok | no_results | no_output | not_measured | error, with
     ``message`` (empty when ok). ``figure`` is plotly's JSON without title
     and annotations, None when nothing is drawn; ``empty_text`` then says why
-    when the state is ok. ``notes`` state what the chart leaves out (C2, C4).
+    when the state is ok. ``notes`` state what the chart leaves out (C2, C4,
+    and a watched subspecies the levels do not draw, ruling T8-a).
     """
     state: str
     message: str
@@ -397,8 +428,15 @@ def _chart(frame, settings: TaxonomySettings, config, protected) -> ChartBuild:
 
 def _build_view(main_dir: str, label: str, settings: TaxonomySettings,
                 config: Mapping[str, Any], has_output: bool, flags: Mapping[str, Any],
-                hint: str, load_failure: Optional[str]) -> TaxonomyView:
-    """The view of ``label`` in ``main_dir``, uncached."""
+                hint: str, load_failure: Optional[str]) -> Tuple[TaxonomyView, bool]:
+    """(the view of ``label`` in ``main_dir``, uncached; whether the memo may keep it).
+
+    Not kept: the error state; ``not_measured`` (a report can become
+    readable without moving the epoch, e.g. by a change of permissions,
+    which moves its ctime and not its mtime); and a view built while the
+    watched organisms could not be identified (C4), whose cause can clear
+    without moving the epoch either.
+    """
     base = dict(sample=label, settings=settings, presets=TAXONOMY_PRESETS,
                 min_reads_hint=hint)
     notes = []
@@ -409,29 +447,34 @@ def _build_view(main_dir: str, label: str, settings: TaxonomySettings,
             notes.append(unreadable_reports_clause(len(issues)))
         if frame is None or frame.empty:
             if not has_output and not sample_has_report_file(main_dir, label):
-                return TaxonomyView(STATE_NO_OUTPUT, NO_OUTPUT_MESSAGE, notes=tuple(notes), **base)
+                return TaxonomyView(STATE_NO_OUTPUT, NO_OUTPUT_MESSAGE, notes=tuple(notes),
+                                    **base), True
             return TaxonomyView(STATE_NOT_MEASURED,
                                 not_measured_message(label == ALL_SAMPLES, len(issues)),
-                                notes=tuple(notes), **base)
+                                notes=tuple(notes), **base), False
         if not _has_classified_reads(frame):
             column = "cumul_reads" if "cumul_reads" in frame.columns else "reads"
             total = int(frame[column].fillna(0).sum())
             return TaxonomyView(STATE_OK, "", empty_text=all_unclassified_text(total),
-                                notes=tuple(notes), **base)
+                                notes=tuple(notes), **base), True
         protected, watched_note = _protected(frame, flags, load_failure)
         if watched_note:
             notes.append(watched_note)
+        subspecies_note = watched_subspecies_note(
+            _undrawn_watched_subspecies(frame, protected, settings.levels))
+        if subspecies_note:
+            notes.append(subspecies_note)
         build = _chart(frame, settings, config, protected)
         figure = (json.loads(pio.to_json(build.figure, engine="json"))
                   if build.figure is not None else None)
     except Exception as exc:  # the error state, never an exception (C3)
         message = ERROR_PREFIX + _reason(exc)
         _log_once(message, exc)
-        return TaxonomyView(STATE_ERROR, message, notes=tuple(notes), **base)
+        return TaxonomyView(STATE_ERROR, message, notes=tuple(notes), **base), False
     return TaxonomyView(STATE_OK, "", figure=figure, empty_text=build.empty_text,
                         caption=build.caption, legend_title=build.legend_title,
                         legend=build.legend, notes=tuple(notes),
-                        node_count=build.node_count, **base)
+                        node_count=build.node_count, **base), watched_note is None
 
 
 # --------------------------------------------------------------------------- #
@@ -459,9 +502,14 @@ def _memoised(key: tuple, args: tuple) -> TaxonomyView:
                 cached = _view_memo.get(key)
             if cached is not None:
                 return cached
-            view = _build_view(*args)
-            if view.state != STATE_ERROR:
+            view, keep = _build_view(*args)
+            if keep:
                 with _view_lock:
+                    # A view of an earlier epoch of this folder is never
+                    # asked for again (the epoch only moves forward).
+                    folder, epoch = key[0], key[1]
+                    for old in [k for k in _view_memo if k[0] == folder and k[1] < epoch]:
+                        del _view_memo[old]
                     _view_memo[key] = view
                     while len(_view_memo) > _VIEW_MEMO_MAX:
                         _view_memo.popitem(last=False)
@@ -499,8 +547,11 @@ def gather_taxonomy(*, config: Optional[Mapping[str, Any]], sample: Optional[str
     settings, active watchlist signature, ``kraken_db``, database flags, taxid
     mappings (``mapping_collection_signature``), ``has_output``, hint) in
     ``_view_memo``: at most 32 views, least recently
-    used evicted first; epoch 0 (the freshness check never ran here)
-    bypasses it; a view in the error state is not kept. Each key has its own
+    used evicted first, and a new epoch's view drops the views of earlier
+    epochs of the same folder; epoch 0 (the freshness check never ran
+    here) bypasses it; a view in the error or not_measured state, or built
+    while the watched organisms could not be identified (C4), is not kept.
+    Each key has its own
     lock, so readers of one key build once and a hit never waits behind
     another key's build. Treat the view as read-only.
     """
@@ -522,7 +573,7 @@ def gather_taxonomy(*, config: Optional[Mapping[str, Any]], sample: Optional[str
         args = (main_dir, label, settings, config, has_output, flags, hint, load_failure)
         epoch = loader_utils._freshness_epoch
         if epoch == 0:
-            return _build_view(*args)
+            return _build_view(*args)[0]
         key = (os.path.realpath(main_dir), epoch, label, settings,
                get_watchlist_manager().watchlist_signature(), config.get("kraken_db") or "",
                tuple(sorted(flags.items())),
