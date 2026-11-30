@@ -57,22 +57,30 @@ describe('MatchQualityChart', () => {
   })
 
   it('a result below the reference line is a caution bar', () => {
-    const below = '1 result has a mean identity below the 90% minimum for confidence.'
+    // A sentinel no browser could derive from the rows: the sentence is the API's.
+    const below = 'SENTINEL: the API states which results are below the line.'
     const view: View = {
       ...populated,
       rows: [
         // The tone follows Python's field, not a comparison in the browser:
-        // the second bar's number is above the line, the field says below.
+        // the first bar's number is below the line, the field says not; the
+        // second's is above, the field says below.
         row({ key: 'a', identity_mean: 85, identity_below_reference: false }),
         row({ key: 'b', identity_mean: 95, identity_below_reference: true }),
       ],
       identity_below_reference_text: below,
     }
-    const { container } = renderWithProviders(<MatchQualityChart view={view} />)
+    const { container, unmount } = renderWithProviders(<MatchQualityChart view={view} />)
     expect(bars(container).map((b) => b.getAttribute('data-tone'))).toEqual(['neutral', 'caution'])
-    // Colour is not the only signal: the sentence states it.
-    expect(screen.getByText(below)).toBeInTheDocument()
+    // Colour is not the only signal: the API's sentence states it, verbatim.
+    expect(container.querySelector('[data-below-reference]')).toHaveTextContent(new RegExp(`^${below}$`))
     expect(styles(container)).not.toMatch(/tone-(ok|danger)/)
+    unmount()
+    // A row flagged below with no sentence from the API: none is written.
+    const silent = renderWithProviders(<MatchQualityChart view={{ ...view, identity_below_reference_text: null }} />)
+    expect(bars(silent.container).map((b) => b.getAttribute('data-tone'))).toEqual(['neutral', 'caution'])
+    expect(silent.container.querySelector('[data-below-reference]')).toBeNull()
+    expect(silent.container.textContent).not.toMatch(/below the/)
   })
 
   it("the chart says why it is empty, in the API's words", () => {

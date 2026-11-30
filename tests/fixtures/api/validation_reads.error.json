@@ -10,18 +10,21 @@
       {
         "counts": [],
         "edges": [],
+        "labels": [],
         "title": "Per-read identity",
         "x_label": "Identity (%)"
       },
       {
         "counts": [],
         "edges": [],
+        "labels": [],
         "title": "Per-read alignment length",
         "x_label": "Alignment length (bp)"
       },
       {
         "counts": [],
         "edges": [],
+        "labels": [],
         "title": "Per-read bitscore",
         "x_label": "Bitscore"
       }

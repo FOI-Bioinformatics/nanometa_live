@@ -1,12 +1,12 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ValidationReadsResponse, ValidationResponse } from '../api/client'
 import { fixture } from '../test/fixtures'
 import { renderApp, type Answers } from '../test/render'
-import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
-import { WORDS } from './words'
+import { FakeEventSource, installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
+import { OWN_WORDS, WORDS } from './words'
 
 type Row = ValidationResponse['view']['rows'][number]
 
@@ -81,11 +81,18 @@ describe('ReadDetail', () => {
   })
 
   it('the detail shows the confidence level, score and reasons verbatim', async () => {
-    await openDetail()
-    const block = (await within(region()).findByText(ok.reads.confidence_level_text)).closest('[data-confidence]') as HTMLElement
+    // Sentinels no browser could derive from the level and the score.
+    const body: ValidationReadsResponse = {
+      ...ok, reads: { ...ok.reads, confidence_level_text: 'LEVEL-SENTINEL', confidence_score_text: 'SCORE-SENTINEL' },
+    }
+    await openDetail({ [READS]: () => Response.json(body) })
+    const level = await within(region()).findByText('LEVEL-SENTINEL')
+    const block = level.closest('[data-confidence]') as HTMLElement
     expect(block.getAttribute('data-confidence')).toBe('high')
     expect(block).toHaveTextContent(WORDS.confidenceLabel.trim())
-    expect(block).toHaveTextContent(`(score ${ok.reads.confidence_score_text})`)
+    expect(block).toHaveTextContent('(score SCORE-SENTINEL)')
+    expect(block.textContent).not.toContain('HIGH')
+    expect(block.textContent).not.toContain(ok.reads.confidence_score.toFixed(2))
     expect(within(block).getAllByRole('listitem').map((li) => li.textContent)).toEqual(ok.reads.confidence_reasons)
     // High is neutral and strong, never green; nothing is red.
     expect(block.getAttribute('data-tone')).toBe('neutral')
@@ -94,18 +101,24 @@ describe('ReadDetail', () => {
   })
 
   it("the three histograms are drawn from the API's bins", async () => {
-    await openDetail()
+    // Each bin's label is drawn as sent; sentinels no browser could derive.
+    const body: ValidationReadsResponse = {
+      ...ok,
+      reads: {
+        ...ok.reads,
+        histograms: ok.reads.histograms.map((h, j) => ({ ...h, labels: h.counts.map((_n, i) => `BIN-${j}-${i}`) })),
+      },
+    }
+    await openDetail({ [READS]: () => Response.json(body) })
     await within(region()).findByText(ok.reads.confidence_level_text)
-    for (const h of ok.reads.histograms) {
+    for (const [j, h] of body.reads.histograms.entries()) {
       const table = within(region()).getByRole('table', { name: h.title })
       const rows = within(table).getAllByRole('row').slice(1)
       expect(rows).toHaveLength(h.counts.length)
       expect(rows.map((r) => within(r).getByRole('cell').textContent)).toEqual(h.counts.map((n) => n.toLocaleString('en-US')))
+      expect(rows.map((r) => within(r).getByRole('rowheader').textContent)).toEqual(h.counts.map((_n, i) => `BIN-${j}-${i}`))
       expect(within(table).getAllByRole('columnheader')[0]).toHaveTextContent(h.x_label)
     }
-    // A bin is labelled by its edges, to the decimals its width needs.
-    const length = within(region()).getByRole('table', { name: ok.reads.histograms[1].title })
-    expect(within(length).getAllByRole('rowheader')[0]).toHaveTextContent(/^400-520$/)
     expect(within(region()).getAllByText(WORDS.histogramY).length).toBeGreaterThanOrEqual(3)
   })
 
@@ -128,6 +141,63 @@ describe('ReadDetail', () => {
     // The reference subjects as sent.
     const subjects = within(region()).getByRole('table', { name: WORDS.subjectsTitle })
     expect(within(subjects).getAllByRole('row')).toHaveLength(ok.reads.top_subjects.length + 1)
+  })
+
+  it('the reads pager never strands a page and writes its numbers with separators', async () => {
+    const far: ValidationReadsResponse = { ...ok, reads: { ...ok.reads, page: { ...ok.reads.page, offset: 1000 } } }
+    // The results shrank under an open page: offset 1,050 of 40 rows.
+    const shrunk: ValidationReadsResponse = {
+      ...ok, reads: { ...ok.reads, page: { offset: 1050, limit: 50, total: 40, rows: [] } },
+    }
+    const first: ValidationReadsResponse = { ...ok, reads: { ...ok.reads, page: { ...ok.reads.page, total: 40, rows: ok.reads.page.rows.slice(0, 40) } } }
+    let calls = 0
+    await openDetail({
+      [READS]: () => Response.json(calls++ === 0 ? far : first),
+      [`${READS}?offset=1050`]: () => Response.json(shrunk),
+    })
+    expect(await within(region()).findByText('Reads 1,001 to 1,050 of 3,200')).toBeInTheDocument()
+    await userEvent.click(within(region()).getByRole('button', { name: 'Next page' }))
+    // An empty page past the end still offers the way back.
+    const previous = await within(region()).findByRole('button', { name: 'Previous page' })
+    expect(within(region()).getByRole('table', { name: WORDS.readsTableTitle }).querySelectorAll('tbody tr')).toHaveLength(0)
+    expect(previous).toBeEnabled()
+    expect(within(region()).getByRole('button', { name: 'Next page' })).toBeDisabled()
+  })
+
+  it("the reads error state is a caution alert with the API's message", async () => {
+    const error = fixture('validation_reads', 'error')
+    await openDetail({ [READS]: () => Response.json(error) })
+    const alert = await within(region()).findByRole('alert')
+    expect(alert).toHaveTextContent(error.reads.message)
+    expect(alert.closest('[data-reads-state]')?.getAttribute('data-reads-state')).toBe('error')
+    expect(alert.closest('[data-tone]')?.getAttribute('data-tone')).toBe('caution')
+    expect(within(region()).queryByRole('table', { name: WORDS.readsTableTitle })).toBeNull()
+  })
+
+  it('a result that leaves the view falls back to the first entry and requests it', async () => {
+    const AUREUS = '/samples/barcode01/validation/1280/reads'
+    const without: ValidationResponse = {
+      ...populated, view: { ...populated.view, rows: populated.view.rows.filter((r) => r.key !== 'barcode01|1280|blast') },
+    }
+    let views = 0
+    await openDetail({
+      '/validation': () => Response.json(views++ === 0 ? populated : without),
+      [AUREUS]: () => (views <= 1
+        ? Response.json(fixture('validation_reads', 'borrowed_coverage'))
+        : Response.json({ detail: 'No such result.' }, { status: 404 })),
+    }, '/validation?read=barcode01%7C1280%7Cblast')
+    const select = within(region()).getByRole('combobox', { name: WORDS.readsChoice })
+    expect(select).toHaveValue('barcode01|1280|blast')
+    await within(region()).findByRole('table', { name: WORDS.readsTableTitle })
+    expect(count(`/api/v1${READS}`)).toBe(0)
+    await act(async () => {
+      FakeEventSource.instances[0].emit('results.changed')
+    })
+    await waitFor(() => expect(select).toHaveValue('barcode01|1773|blast'))
+    expect(within(select).queryByRole('option', { name: 'Staphylococcus aureus (taxid 1280)' })).toBeNull()
+    await waitFor(() => expect(count(`/api/v1${READS}`)).toBe(1))
+    expect(await within(region()).findByText(ok.reads.confidence_reasons[0])).toBeInTheDocument()
+    expect(within(region()).queryByText(OWN_WORDS.readsError)).toBeNull()
   })
 
   it("the sampled note is the API's", async () => {

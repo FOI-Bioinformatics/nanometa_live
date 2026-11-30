@@ -549,3 +549,23 @@ def test_the_confidence_is_sent_with_dashs_words(tmp_path):
     assert (view.confidence_level_text, view.confidence_score_text) == vr.confidence_texts(
         view.confidence_level, view.confidence_score)
     assert view.confidence_level_text == view.confidence_level.upper() != ""
+
+
+def test_bin_labels_are_written_in_python():
+    """Each bin is labelled by its edges, with as many decimals as the bin's
+    width needs (at most 3), so the browser draws the labels as sent."""
+    assert vr.bin_labels((400.0, 520.0, 640.0)) == ("400-520", "520-640")
+    assert vr.bin_labels((90.95, 91.2516666, 91.5533333)) == ("90.95-91.25", "91.25-91.55")
+    assert vr.bin_labels((499.5, 500.5)) == ("499.5-500.5",)
+    assert vr.bin_labels((1000.0, 1120.0)) == ("1,000-1,120",)
+    assert vr.bin_labels((0.0, 0.0001)) == ("0.000-0.000",)
+    assert vr.bin_labels(()) == ()
+
+
+def test_each_histogram_carries_one_label_per_bin(big, tmp_path):
+    view = vr.gather_reads(row=_row(), main_dir=str(big))
+    for hist in view.histograms:
+        assert hist.labels == vr.bin_labels(hist.edges)
+        assert len(hist.labels) == len(hist.counts) == 30
+    empty = vr.gather_reads(row=_row(), main_dir=str(tmp_path / "none"))
+    assert all(h.labels == () for h in empty.histograms)

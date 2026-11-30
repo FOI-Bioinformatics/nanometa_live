@@ -142,11 +142,13 @@ def sampled_note(returned_rows: int, total_reads: int) -> str:
 class Histogram:
     """Reads per bin over every read: ``len(edges) == len(counts) + 1``.
     30 equal-width bins over the values' range; one bin of width 1 around a
-    single distinct value; empty without reads."""
+    single distinct value; empty without reads. ``labels`` names each bin
+    by its edges (``bin_labels``), one per count."""
     title: str
     x_label: str
     edges: Tuple[float, ...]
     counts: Tuple[int, ...]
+    labels: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -224,10 +226,28 @@ def _histogram(values: Sequence[Any], title: str, x_label: str) -> Histogram:
         return Histogram(title, x_label, (), ())
     low, high = min(finite), max(finite)
     if low == high:
-        return Histogram(title, x_label, (low - 0.5, high + 0.5), (len(finite),))
-    counts, edges = np.histogram(finite, bins=HISTOGRAM_BINS)
-    return Histogram(title, x_label, tuple(float(e) for e in edges),
-                     tuple(int(c) for c in counts))
+        edges = (low - 0.5, high + 0.5)
+        return Histogram(title, x_label, edges, (len(finite),), bin_labels(edges))
+    counts, raw = np.histogram(finite, bins=HISTOGRAM_BINS)
+    edges = tuple(float(e) for e in raw)
+    return Histogram(title, x_label, edges, tuple(int(c) for c in counts),
+                     bin_labels(edges))
+
+
+def bin_labels(edges: Sequence[float]) -> Tuple[str, ...]:
+    """Each bin's edges as "low-high", with thousands separators and as many
+    decimals as the bin's width needs to tell neighbouring edges apart (one
+    more than the width's leading decimal place, at most 3): "400-520" for
+    alignment lengths, "90.95-91.25" for identities, "499.5-500.5" for a bin
+    of width 1. The bins are of equal width, so the first sets the
+    decimals."""
+    if len(edges) < 2:
+        return ()
+    width = edges[1] - edges[0]
+    decimals = (min(3, max(0, math.ceil(-math.log10(width)) + 1))
+                if width > 0 else 1)
+    text = [f"{e:,.{decimals}f}" for e in edges]
+    return tuple(f"{a}-{b}" for a, b in zip(text, text[1:]))
 
 
 def _record(rec: Mapping[str, Any]) -> Dict[str, Any]:

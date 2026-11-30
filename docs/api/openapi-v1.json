@@ -4252,7 +4252,7 @@
         "type": "object"
       },
       "ValidationHistogramView": {
-        "description": "Reads per bin over every read: ``edges`` has one more value than\n``counts``; both are empty without reads.",
+        "description": "Reads per bin over every read: ``edges`` has one more value than\n``counts``; both are empty without reads. ``labels`` names each bin by\nits edges, one per count, as the page draws it.",
         "properties": {
           "counts": {
             "items": {
@@ -4268,6 +4268,13 @@
             "title": "Edges",
             "type": "array"
           },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -4281,7 +4288,8 @@
           "title",
           "x_label",
           "edges",
-          "counts"
+          "counts",
+          "labels"
         ],
         "title": "ValidationHistogramView",
         "type": "object"

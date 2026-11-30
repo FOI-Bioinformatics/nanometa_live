@@ -262,16 +262,18 @@ class ValidationResponse(BaseModel):
 
 class ValidationHistogramView(BaseModel):
     """Reads per bin over every read: ``edges`` has one more value than
-    ``counts``; both are empty without reads."""
+    ``counts``; both are empty without reads. ``labels`` names each bin by
+    its edges, one per count, as the page draws it."""
     title: str
     x_label: str
     edges: List[float]
     counts: List[int]
+    labels: List[str]
 
     @classmethod
     def from_view(cls, h: Histogram) -> "ValidationHistogramView":
         return cls(title=h.title, x_label=h.x_label, edges=list(h.edges),
-                   counts=list(h.counts))
+                   counts=list(h.counts), labels=list(h.labels))
 
 
 class ValidationReadRowView(BaseModel):

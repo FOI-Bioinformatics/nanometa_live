@@ -284,7 +284,7 @@ export const OWN_WORDS = {
   readsError: 'The per-read detail could not be loaded.',
   // The position of the per-read page, which the server pages (ruling 3);
   // Dash's grid pages itself in the browser.
-  readsPage: (first: number, last: number, total: string) => `Reads ${first} to ${last} of ${total}`,
+  readsPage: (first: string, last: string, total: string) => `Reads ${first} to ${last} of ${total}`,
   // The hidden table header of a histogram's bins; Dash's figure has none.
   bin: 'Bin',
 }

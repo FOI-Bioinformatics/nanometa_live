@@ -2378,13 +2378,16 @@ export interface components {
         /**
          * ValidationHistogramView
          * @description Reads per bin over every read: ``edges`` has one more value than
-         *     ``counts``; both are empty without reads.
+         *     ``counts``; both are empty without reads. ``labels`` names each bin by
+         *     its edges, one per count, as the page draws it.
          */
         ValidationHistogramView: {
             /** Counts */
             counts: number[];
             /** Edges */
             edges: number[];
+            /** Labels */
+            labels: string[];
             /** Title */
             title: string;
             /** X Label */

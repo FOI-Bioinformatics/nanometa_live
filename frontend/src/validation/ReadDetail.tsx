@@ -41,21 +41,9 @@ function Confidence({ reads }: { reads: Reads }) {
   )
 }
 
-/**
- * A bin's edges as text, with as many decimals as the bin's width needs to
- * tell neighbouring edges apart (at most 3): 400-520 for alignment lengths,
- * 90.95-91.25 for identities.
- */
-function binLabel(edges: readonly number[], i: number): string {
-  const width = edges[i + 1] - edges[i]
-  const decimals = width > 0 ? Math.min(3, Math.max(0, Math.ceil(-Math.log10(width)) + 1)) : 1
-  const f = new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
-  return `${f.format(edges[i])}-${f.format(edges[i + 1])}`
-}
-
-/** One histogram from the API's bins: a bar per bin, labelled by its edges. */
+/** One histogram from the API's bins: a bar per bin, labelled by the text the API sends for it. */
 function Histogram({ histogram }: { histogram: Reads['histograms'][number] }) {
-  const bars = histogram.counts.map((n, i) => ({ key: String(i), label: binLabel(histogram.edges, i), value: n }))
+  const bars = histogram.counts.map((n, i) => ({ key: String(i), label: histogram.labels[i] ?? '', value: n }))
   return (
     <div className="nm-val-histogram" data-histogram={histogram.title}>
       <BarChart title={histogram.title} caption={histogram.title} yLabel={WORDS.histogramY} xLabel={histogram.x_label} bars={bars} />
@@ -131,12 +119,15 @@ function ReadsTable({ reads, onOffset, updating }: { reads: Reads; onOffset: (of
           </tbody>
         </table>
       </div>
-      {page.total > page.limit ? (
+      {/* Also past the end (the reads shrank under an open page), so an
+          empty page keeps the way back. */}
+      {page.total > page.limit || page.offset > 0 ? (
         <div className="nm-pager nm-val-reads-pager">
           <button type="button" disabled={page.offset === 0} onClick={() => onOffset(Math.max(0, page.offset - page.limit))}>
             {PAGER_WORDS.previousPage}
           </button>
-          <span>{OWN_WORDS.readsPage(page.rows.length === 0 ? 0 : page.offset + 1, last, formatCount(page.total))}</span>
+          <span>{OWN_WORDS.readsPage(
+            formatCount(page.rows.length === 0 ? 0 : page.offset + 1), formatCount(last), formatCount(page.total))}</span>
           <button type="button" disabled={last >= page.total} onClick={() => onOffset(page.offset + page.limit)}>
             {PAGER_WORDS.nextPage}
           </button>
