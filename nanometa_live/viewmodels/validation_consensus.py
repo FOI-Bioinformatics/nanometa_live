@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import os
+import stat
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
@@ -93,8 +94,9 @@ class ConsensusRow:
     (then no badge and no caption). ``badges`` are (label, text, level) in
     Dash's order; the level is neutral or caution (V19), and
     ``caution_text`` states a caution. ``fasta_available`` says that a
-    sequence was emitted and its FASTA is on disk (the download is offered
-    only then); ``fasta_note`` is Dash's sentence for a sequence whose FASTA
+    sequence was emitted and its FASTA is a regular file in the consensus
+    folder reached without a symbolic link, the file ``fasta_for`` serves
+    (the download is offered only then); ``fasta_note`` is Dash's sentence for a sequence whose FASTA
     is not on disk, else None. ``fasta_name`` is the FASTA's file name in
     the consensus folder, None when none is on disk; it is not sent by the
     API (the FASTA route opens it)."""
@@ -176,6 +178,21 @@ def _fasta_name(r, cdir: Path) -> Optional[str]:
     return path.name
 
 
+def _served(cdir: Path, name: Optional[str]) -> bool:
+    """Whether ``fasta_for`` can serve ``name``: a regular file in ``cdir``
+    reached without a symbolic link (``validation/``, ``consensus/`` and the
+    file itself are each read with ``lstat``, as ``open_file_beneath`` walks
+    them)."""
+    if not plain_file_part(name):
+        return False
+    try:
+        if any(stat.S_ISLNK(os.lstat(folder).st_mode) for folder in (cdir.parent, cdir)):
+            return False
+        return stat.S_ISREG(os.lstat(cdir / name).st_mode)
+    except OSError:
+        return False
+
+
 def _row(r, names: Mapping[int, str], cdir: Path) -> ConsensusRow:
     taxid = int(r.taxid)
     species = r.species or names.get(taxid) or f"taxid {taxid}"
@@ -186,7 +203,7 @@ def _row(r, names: Mapping[int, str], cdir: Path) -> ConsensusRow:
     empty = int(r.span or 0) <= 0
     badges, caution = ((), None) if empty else _badges(r)
     fasta_name = _fasta_name(r, cdir)
-    available = has_sequence and plain_file_part(fasta_name)
+    available = has_sequence and _served(cdir, fasta_name)
     return ConsensusRow(
         key=f"{r.sample_id}|{taxid}", sample_id=r.sample_id, taxid=taxid, species=species,
         label=label, has_sequence=has_sequence,

@@ -492,7 +492,7 @@ def test_a_view_is_plain_data(trees):
     json.dumps(asdict(_consensus(trees["consensus_cases"])), default=dict)
 
 
-def test_the_download_is_offered_only_for_a_fasta_on_disk(trees):
+def test_the_download_is_offered_only_for_a_fasta_on_disk(trees, tmp_path):
     """A result is offered for download only when its FASTA is on disk (Dash
     offered every result and answered "No Consensus" with Dash's sentence
     after the click). A result with a sequence whose FASTA is missing states
@@ -511,6 +511,29 @@ def test_the_download_is_offered_only_for_a_fasta_on_disk(trees):
             assert row.fasta_note is None and row.warning, row.key
     missing = next(r for r in view.rows if r.key == "barcode02|263")
     assert missing.fasta_note == "This organism has no consensus sequence on disk."
+
+    # C7: a FASTA that is a symbolic link (here to a file outside the
+    # results), or one inside a consensus folder that is a link, is not
+    # offered: the download serves only a regular file reached without a link.
+    linked = tmp_path / "linked" / "results"
+    write_consensus_cases(linked)
+    outside = tmp_path / "outside.fasta"
+    outside.write_text(">outside\nACGT\n")
+    fasta = linked / "validation" / "consensus" / "barcode05_taxid263.consensus.fasta"
+    fasta.unlink()
+    fasta.symlink_to(outside)
+    row = next(r for r in _consensus(linked).rows if r.key == "barcode05|263")
+    assert row.has_sequence and not row.fasta_available
+    assert row.fasta_note == vcons.NO_FASTA_NOTE
+    assert vcons.fasta_for(str(linked), row) is None
+    moved = tmp_path / "moved" / "results"
+    write_consensus_cases(moved)
+    real = tmp_path / "real_consensus"
+    (moved / "validation" / "consensus").rename(real)
+    (moved / "validation" / "consensus").symlink_to(real, target_is_directory=True)
+    clear_all_loader_caches()
+    rows = _consensus(moved).rows
+    assert rows and not any(r.fasta_available for r in rows)
 
 
 def test_the_view_carries_the_banner_lines_of_its_validation_view(trees):
