@@ -91,17 +91,24 @@ _MAX_POINTS = 5000
 _HISTOGRAM_BINS = 50
 
 #: The stretches below the threshold marked on the depth plot are bounded
-#: (each is one band and one row of the plot's hidden table): with more than
-#: 50 stretches, those less than one 600th of the drawn span apart (about
-#: one drawn pixel at the plot's width) are marked as one, and of the result
-#: the 50 longest are marked; the sentence states it.
+#: (each is one band and one row of the plot's hidden table). Only the
+#: points of the drawn x-range count (the amplicon zoom). With more than 50
+#: stretches, those less than one 600th of the drawn span apart (about one
+#: drawn pixel at the plot's width) are marked as one, and of the result the
+#: 50 longest are marked; the sentence states it.
 MARKED_STRETCHES_MAX = 50
 MARK_GAP_FRACTION = 600
-MERGED_NOTE = ("The depth is below {depth}x in {runs:,} stretches; stretches less than "
-               "{gap:,} bp apart are marked as one ({marked:,} marked).")
-CAPPED_NOTE = ("The depth is below {depth}x in {runs:,} stretches; stretches less than "
-               "{gap:,} bp apart are marked as one, and the {cap} longest of the "
-               "{merged:,} that result are marked.")
+#: The words of the sentence; ``where`` names the zoomed region.
+REGION_SHOWN = " in the region shown"
+JOINED_NOTE = ("The depth is below {depth}x in {runs:,} stretches{where}; stretches less "
+               "than {gap:,} bp apart are marked as one ({marked:,} marked), so a marked "
+               "stretch may include positions at or above {depth}x.")
+JOINED_CAPPED_NOTE = ("The depth is below {depth}x in {runs:,} stretches{where}; stretches "
+                      "less than {gap:,} bp apart are marked as one, so a marked stretch "
+                      "may include positions at or above {depth}x; of the {merged:,} "
+                      "stretches that gives, the {cap} longest are marked.")
+CAPPED_NOTE = ("The depth is below {depth}x in {runs:,} stretches{where}, none less than "
+               "{gap:,} bp apart; the {cap} longest are marked.")
 #: A series of more than this many points is not listed as table rows.
 TABLE_ROWS_MAX = 100
 TABLE_NOTE = ("The {n:,} values drawn are not listed; the statistics above summarise "
@@ -574,11 +581,19 @@ def marked_stretches(x: Tuple[float, ...], y: Tuple[float, ...], depth: int,
                      x_range: Optional[Tuple[float, float]]
                      ) -> Tuple[Tuple[Tuple[float, float], ...], Optional[str]]:
     """The stretches below ``depth`` to mark, and the sentence when they are
-    not every run. At most ``MARKED_STRETCHES_MAX`` runs are marked as they
-    are. Beyond that, runs less than the drawn span (``x_range``, else the
+    not every run. With ``x_range`` (the amplicon zoom) only its points
+    count: runs are clipped to it before they are counted, joined and
+    capped. At most ``MARKED_STRETCHES_MAX`` runs are marked as they are.
+    Beyond that, runs less than the drawn span (``x_range``, else the
     points' span) divided by ``MARK_GAP_FRACTION`` apart are marked as one,
-    and when more than ``MARKED_STRETCHES_MAX`` remain the longest are
-    kept (the earlier of equal ones), in order along the genome."""
+    and when more than ``MARKED_STRETCHES_MAX`` remain the longest are kept
+    (the earlier of equal ones), in order along the genome."""
+    where = ""
+    if x_range is not None:
+        lo, hi = x_range
+        shown = [(xv, yv) for xv, yv in zip(x, y) if lo <= xv <= hi]
+        x, y = tuple(p[0] for p in shown), tuple(p[1] for p in shown)
+        where = REGION_SHOWN
     runs = _below(x, y, depth)
     if len(runs) <= MARKED_STRETCHES_MAX:
         return runs, None
@@ -591,13 +606,14 @@ def marked_stretches(x: Tuple[float, ...], y: Tuple[float, ...], depth: int,
         else:
             merged.append([start, end])
     joined = tuple((a, b) for a, b in merged)
+    words = dict(depth=depth, runs=len(runs), where=where, gap=gap,
+                 cap=MARKED_STRETCHES_MAX, merged=len(joined), marked=len(joined))
     if len(joined) <= MARKED_STRETCHES_MAX:
-        return joined, MERGED_NOTE.format(depth=depth, runs=len(runs), gap=gap,
-                                          marked=len(joined))
+        return joined, JOINED_NOTE.format(**words)
     order = sorted(range(len(joined)), key=lambda i: (-(joined[i][1] - joined[i][0]), i))
     kept = tuple(joined[i] for i in sorted(order[:MARKED_STRETCHES_MAX]))
-    return kept, CAPPED_NOTE.format(depth=depth, runs=len(runs), gap=gap,
-                                    cap=MARKED_STRETCHES_MAX, merged=len(joined))
+    note = JOINED_CAPPED_NOTE if len(joined) < len(runs) else CAPPED_NOTE
+    return kept, note.format(**words)
 
 
 def _empty(row, state: str, message: str, min_mapq: int, depth: int,

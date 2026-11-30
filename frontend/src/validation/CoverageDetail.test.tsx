@@ -122,8 +122,9 @@ describe('Genome Coverage detail', () => {
     expect(line.getAttribute('points')!.trim().split(' ')).toHaveLength(inside.length)
     expect(inside.length).toBeLessThan(amplicon.detail.depth!.x.length)
     expect(depth.textContent).toContain(amplicon.detail.depth!.x_label)
-    // The stretch beyond the covered region lies outside the drawn range.
-    expect(depth.querySelectorAll('rect[data-marked]').length).toBeLessThan(amplicon.detail.depth!.below.length)
+    // Python marks only the stretches of the region shown (C8 of plan 3f Task 8).
+    for (const b of amplicon.detail.depth!.below) expect(b.start >= range.start && b.end <= range.end).toBe(true)
+    expect(depth.querySelectorAll('rect[data-marked]').length).toBe(amplicon.detail.depth!.below.length)
   })
 
   it("the cumulative curve and the histogram use Python's titles, labels, mean line and note", async () => {

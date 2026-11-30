@@ -104,6 +104,20 @@ def _expand(xs):
     return xs
 
 
+def _shown_runs(runs, xs, x_range):
+    """``runs`` (Dash's, over every point) restricted to the points of
+    ``x_range``; all of them without one."""
+    if x_range is None:
+        return runs
+    lo, hi = x_range
+    out = []
+    for a, b in runs:
+        inside = [x for x in xs if max(a, lo) <= x <= min(b, hi)]
+        if inside:
+            out.append([float(inside[0]), float(inside[-1])])
+    return out
+
+
 def _check_series(series, recorded, depth_series=True):
     assert series.title == recorded["title"]
     assert series.x_label == recorded["x_title"]
@@ -114,7 +128,10 @@ def _check_series(series, recorded, depth_series=True):
     if depth_series:
         assert series.x_range == (tuple(recorded["x_range"]) if recorded["x_range"] else None)
         assert [series.threshold_label] == recorded["annotations"]
-        assert [list(r) for r in series.below] == recorded["below"]
+        # C8: with the amplicon zoom only the region shown is marked: Dash's
+        # runs clipped to the points of the x-range.
+        assert [list(r) for r in series.below] == _shown_runs(
+            recorded["below"], series.x, series.x_range)
     else:
         assert ([series.note] if series.note else []) == recorded["annotations"]
 
@@ -637,7 +654,8 @@ def test_an_alternating_series_is_merged_and_stated():
     ranges, note = vcd.marked_stretches(x, y, 10, None)
     assert ranges == ((0, 4_998_000),)
     assert note == ("The depth is below 10x in 2,500 stretches; stretches less than "
-                    "8,332 bp apart are marked as one (1 marked).")
+                    "8,332 bp apart are marked as one (1 marked), so a marked stretch "
+                    "may include positions at or above 10x.")
 
 
 def test_many_separate_stretches_are_capped_and_stated():
@@ -647,9 +665,8 @@ def test_many_separate_stretches_are_capped_and_stated():
     ranges, note = vcd.marked_stretches(x, y, 10, None)
     assert len(ranges) == vcd.MARKED_STRETCHES_MAX == 50
     assert list(ranges) == sorted(ranges)
-    assert note == ("The depth is below 10x in 250 stretches; stretches less than "
-                    "8,332 bp apart are marked as one, and the 50 longest of the 250 "
-                    "that result are marked.")
+    assert note == ("The depth is below 10x in 250 stretches, none less than 8,332 bp "
+                    "apart; the 50 longest are marked.")
     # The longest are kept: one stretch made longer is among them.
     y2 = list(y)
     y2[4501] = y2[4502] = 0.0
@@ -663,6 +680,51 @@ def test_the_gap_follows_the_drawn_range():
     x, y = _profile(n=1000, step=1)
     _ranges, note = vcd.marked_stretches(x, y, 10, (0, 600))
     assert "less than 1 bp apart" in note
+
+
+def test_an_in_window_dip_is_marked_within_the_zoom():
+    """C8: with the amplicon zoom the runs are clipped to the x-range before
+    they are counted, joined and capped, so a dip inside the region shown is
+    not lost to the many stretches of the flanks outside it (5 Mbp at 1x
+    with a 30 kb locus at 50x)."""
+    x = tuple(range(0, 5_000_000, 1000))
+    y = [0.5 if i % 2 else 1.5 for i in range(len(x))]
+    for i, xv in enumerate(x):
+        if 1_995_000 <= xv <= 2_025_000:
+            y[i] = 50.0
+    y[x.index(2_010_000)] = 0.5
+    window = (1_990_000, 2_030_000)
+    ranges, note = vcd.marked_stretches(x, tuple(y), 1, window)
+    assert ranges == ((1_991_000, 1_991_000), (1_993_000, 1_993_000),
+                      (2_010_000, 2_010_000), (2_027_000, 2_027_000),
+                      (2_029_000, 2_029_000)), ranges
+    assert note is None
+    assert all(window[0] <= a <= b <= window[1] for a, b in ranges)
+
+
+def test_a_joined_stretch_says_it_may_hold_deeper_positions():
+    """C8: the sentence of joined stretches says a marked stretch may include
+    positions at or above the threshold; a capped set that joined nothing
+    does not speak of joined stretches; the zoom names the region shown."""
+    x, y = _profile()
+    _ranges, note = vcd.marked_stretches(x, y, 10, None)
+    assert "may include positions at or above 10x" in note
+    x, y = _profile(below_every=20)
+    _ranges, note = vcd.marked_stretches(x, y, 10, None)
+    assert note == ("The depth is below 10x in 250 stretches, none less than 8,332 bp "
+                    "apart; the 50 longest are marked.")
+    assert "that result" not in note and "at or above" not in note
+    x, y = _profile(n=1000, step=1)
+    _ranges, note = vcd.marked_stretches(x, y, 10, (0, 600))
+    assert note.startswith("The depth is below 10x in 301 stretches in the region shown")
+    some = [20.0] * 5000
+    for i in range(0, 5000, 40):
+        some[i] = 0.0
+    for i in range(0, 1000, 6):
+        some[i] = 0.0
+    _ranges, note = vcd.marked_stretches(_profile()[0], tuple(some), 10, None)
+    assert "may include positions at or above 10x" in note
+    assert "of the" in note and "the 50 longest" in note
 
 
 def test_the_detail_carries_the_bounded_stretches(tree):

@@ -821,16 +821,7 @@
       "y_label": "Covered region at depth (%)"
     },
     "depth": {
-      "below": [
-        {
-          "end": 0,
-          "start": 0
-        },
-        {
-          "end": 1892646,
-          "start": 1134
-        }
-      ],
+      "below": [],
       "below_label": "Below 10x",
       "below_note": null,
       "listed": false,
