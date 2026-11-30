@@ -175,9 +175,9 @@ export const WORDS = {
   readsIntro: 'Read-level evidence for one organism: the spread of per-read identity, alignment length and bitscore, which reference subjects the reads hit, a derived confidence call, and the individual reads behind it.',
   // dash: nanometa_live/app/layouts/validation_layout.py
   readsChoice: 'Species / Sample:',
-  // dash: nanometa_live/app/tabs/validation_tab_helpers.py
+  // dash: nanometa_live/app/tabs/validation_render.py
   readEntry: (species: string, taxid: number) => `${species} (taxid ${taxid})`,
-  // dash: nanometa_live/app/tabs/validation_tab_helpers.py
+  // dash: nanometa_live/app/tabs/validation_render.py
   readEntryUnnamed: (taxid: number) => `taxid ${taxid}`,
   /** The per-read detail's heading: the result's species and sample, as Dash's match-quality chart labels a bar. */
   // dash: nanometa_live/app/tabs/validation_render.py

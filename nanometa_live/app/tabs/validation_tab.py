@@ -23,13 +23,7 @@ from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.tabs import validation_render as render
 from nanometa_live.app.tabs import consensus_helpers as consensus
 from nanometa_live.app.tabs import validation_coverage_render as cov
-# Pure helpers live in validation_tab_helpers.py; the pagination, selector
-# and summary helpers are re-exported for their importers.
-from nanometa_live.app.tabs.validation_tab_helpers import (  # noqa: F401
-    _CARD_LIST_INITIAL_LIMIT,
-    _build_coverage_selector_options,
-    _build_paginated_card_list,
-    _compute_summary,
+from nanometa_live.app.tabs.validation_tab_helpers import (
     _format_scope_text,
     _format_criteria_text,
     _batch_selector_state,

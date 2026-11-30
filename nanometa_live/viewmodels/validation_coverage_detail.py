@@ -8,8 +8,9 @@ Dash app imports this module.
 (``validation/minimap2/<sample>_taxid<tid>.paf``, then the on-demand
 ``on_demand_validation/<sample>_<tid>_ondemand.paf``) or, in the
 single-batch view, the batch's PAF
-(``validation/minimap2/batch/<sample>_taxid<tid>_<batch>.paf``). Dash's
-``_load_real_coverage`` calls it.
+(``validation/minimap2/batch/<sample>_taxid<tid>_<batch>.paf``).
+``gather_coverage_detail`` reads only the file it names, for the API and for
+Dash's plots alike.
 
 ``gather_coverage_detail`` parses the PAF in the caller's thread
 (``parse_paf_coverage``, one depth value per reference position) and keeps

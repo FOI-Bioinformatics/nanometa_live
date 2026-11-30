@@ -344,7 +344,6 @@ def test_on_demand_aggregate_supersedes_pipeline_blast(tmp_path):
 # Cumulative / per-batch realtime drill-down
 # ---------------------------------------------------------------------------
 
-from nanometa_live.app.tabs.validation_tab_helpers import _load_real_coverage
 from nanometa_live.viewmodels.validation import enumerate_batch_ids
 
 _PAF_LINE = "r1\t100\t0\t100\t+\tref1\t1000\t0\t100\t100\t100\t60\n"
@@ -400,16 +399,6 @@ def test_get_validation_results_batch_id_reads_batch_dir(tmp_path):
     blast = [r for r in res if r.validation_method == "blast"]
     assert len(mm2) == 1 and mm2[0].validated_reads == 10   # batch value, not the 99 cumulative
     assert len(blast) == 1 and blast[0].sample_id == "barcode14" and blast[0].taxid == 263
-
-
-def test_load_real_coverage_batch_path(tmp_path):
-    _write_batch_minimap2(tmp_path, "barcode14", 263, "batch_2000")
-    cfg = {"results_output_directory": str(tmp_path)}
-    cov, state = _load_real_coverage("barcode14_263", cfg, 0, batch_id="batch_2000")
-    assert cov is not None
-    assert state == "ok"
-    assert cov.ref_name == "ref1"
-    assert round(cov.breadth, 3) == 0.1   # 100 of 1000 bp covered in this batch
 
 
 def test_enumerate_batch_ids_numeric_sort(tmp_path):

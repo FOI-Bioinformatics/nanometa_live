@@ -542,3 +542,36 @@ def test_only_the_shown_cards_are_built(app, trees, monkeypatch):
     built.clear()
     cov.cards(many, True)
     assert len(built) == len(many.cards)
+
+
+def test_the_dash_selectors_name_results_as_the_views(app, tmp_path, monkeypatch):
+    """V7 in what Dash renders: on a database whose taxids are not NCBI's, a
+    nameless coverage result or consensus at the database node 4005020
+    takes its entry's name, and one at 1392 (another organism's node there)
+    is "taxid 1392" in the coverage selector, on the cards and in the
+    consensus selector."""
+    from tests.validation_trees import (
+        GTDB_ANTHRACIS, GTDB_ENTRIES, NCBI_ANTHRACIS, write_gtdb_coverage)
+    monkeypatch.setattr(wm_module, "_watchlist_manager", build_watchlist_manager(GTDB_ENTRIES))
+    monkeypatch.setattr("nanometa_live.core.taxonomy.database_profile.loaded_database_flags",
+                        lambda: {"taxids_are_ncbi": False, "generates_gtdb_variants": True})
+    monkeypatch.setattr("nanometa_live.viewmodels.validation.loaded_database_flags",
+                        lambda: {"taxids_are_ncbi": False, "generates_gtdb_variants": True})
+    results = tmp_path / "gtdb" / "results"
+    write_gtdb_coverage(results)
+    config = config_for(results, "minimap2")
+    store = _store(app, config)
+    options, _value = _fn(app, "coverage-species-selector.options")(store, None)
+    labels = [o["label"] for o in options if not o.get("disabled")]
+    assert sorted(labels) == sorted([f"Bacillus anthracis (taxid {GTDB_ANTHRACIS})",
+                                     f"taxid {NCBI_ANTHRACIS}"])
+    cards = _fn(app, "coverage-results-container")(store, True).children
+    assert sorted(texts(c)[0] for c in cards) == sorted(
+        ["Bacillus anthracis", f"taxid {NCBI_ANTHRACIS}"])
+
+    cases = tmp_path / "cons" / "results"
+    write_consensus_cases(cases)
+    cstore = _consensus_store(app, config_for(cases), "barcode04")
+    options, _value = _fn(app, "consensus-species-selector")(cstore, None)
+    assert [o["label"] for o in options if not o.get("disabled")] == [
+        f"taxid {NCBI_ANTHRACIS}", f"Bacillus anthracis (taxid {GTDB_ANTHRACIS})"]

@@ -474,19 +474,6 @@ def test_the_view_module_imports_no_web_framework():
     assert "pydantic" not in src and "fastapi" not in src
 
 
-def test_dash_reads_the_paf_the_file_rule_names(tree, tmp_path):
-    """``_load_real_coverage`` takes its file from ``paf_path_for`` (one rule)."""
-    from nanometa_live.app.tabs import validation_tab_helpers as vth
-    other = _paf(tmp_path / "elsewhere.paf", [_line(0, "named_ref", 10_000, 0, 5000)])
-    config = {"results_output_directory": str(tree)}
-    with patch.object(vth, "paf_path_for", return_value=str(other)) as rule:
-        cov, state = vth._load_real_coverage("barcode01_1773", config, 0, batch_id="2")
-    rule.assert_called_once_with(str(tree), "barcode01", 1773, "2")
-    assert (state, cov.ref_name) == ("ok", "named_ref")
-    with patch.object(vth, "paf_path_for", return_value=None):
-        assert vth._load_real_coverage("barcode01_1773", config, 0) == (None, "no_paf")
-
-
 # --------------------------------------------------------------------------- #
 # Carried from the review of Task 3 (fixed in Task 4)
 # --------------------------------------------------------------------------- #

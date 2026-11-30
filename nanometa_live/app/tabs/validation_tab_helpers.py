@@ -2,61 +2,25 @@
 Pure helpers for the Validation tab.
 
 Extracted from validation_tab.py so the registration function there stays focused
-on Dash callback declarations. These filter/format/summarise validation result
-lists and build the dropdown/pagination/placeholder components from plain data,
-with no Dash ``app`` capture, so they are unit-testable in isolation.
-validation_tab.py re-exports these names.
+on Dash callback declarations: the status rank, the card pagination, the scope
+and criteria lines, the Store of the Validation view, the batch choice and the
+empty identity plot, with no Dash ``app`` capture, so they are unit-testable in
+isolation. The decisions of the sub-tabs are the views' (``viewmodels/``).
 """
 
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 from dash import html
 import dash_bootstrap_components as dbc
 import plotly.graph_objects as go
 
-from nanometa_live.core.parsers.paf_coverage_parser import (
-    parse_paf_coverage,
-    aggregate_contig_coverage,
-    CoverageData,
-)
-from nanometa_live.app.layouts.validation_layout import create_validation_result_card
 from nanometa_live.viewmodels.validation import (
     batch_state,
     enumerate_batch_ids,
     gather_validation,
 )
-from nanometa_live.viewmodels.validation_coverage_detail import paf_path_for
 
-
-def _result_card(result, *, show_coverage_button, default_method):
-    """Build a validation result card from a result dict.
-
-    Shared by the BLAST and coverage card callbacks (only the coverage button and
-    default method differ), so the full kwarg mapping -- including the enriched
-    detail fields (identity range, alignment length, reference accession/size) --
-    lives in one place.
-    """
-    return create_validation_result_card(
-        species=result.get("species", "Unknown"),
-        taxid=result.get("taxid", 0),
-        status=result.get("status", "no_data"),
-        percent_validated=result.get("percent_validated", 0),
-        percent_identity=result.get("percent_identity_mean", 0),
-        total_reads=result.get("total_reads", 0),
-        validated_reads=result.get("validated_reads", 0),
-        coverage=result.get("coverage_breadth", 0),
-        sample_id=result.get("sample_id", ""),
-        validation_method=result.get("validation_method", default_method),
-        avg_mapq=result.get("avg_mapq", 0.0),
-        show_coverage_button=show_coverage_button,
-        percent_identity_min=result.get("percent_identity_min", 0.0),
-        percent_identity_max=result.get("percent_identity_max", 0.0),
-        alignment_length_mean=result.get("alignment_length_mean", 0.0),
-        coverage_depth_mean=result.get("coverage_depth_mean", 0.0),
-        reference_accession=result.get("reference_accession", ""),
-        reference_length=result.get("reference_length", 0),
-    )
 
 logger = logging.getLogger(__name__)
 
@@ -84,137 +48,6 @@ _STATUS_RANK = {
 def status_rank(status: Any) -> int:
     """Return the sort rank for a validation status string (lower = first)."""
     return _STATUS_RANK.get(str(status or "").lower(), _STATUS_RANK["no_data"])
-
-
-def sort_results_validated_first(
-    results: List[Dict[str, Any]],
-    sort_key: str = "percent_validated",
-) -> List[Dict[str, Any]]:
-    """Order validation results so matched/validated ones come first.
-
-    Primary key is the validation status severity (CONFIRMED first), so the
-    operator sees confirmed detections at the top without scrolling. Within a
-    status group the user-selected ``sort_key`` decides order: ``species`` sorts
-    ascending by name, any other (numeric) key sorts descending. Returns a new
-    list; the input is not mutated.
-    """
-    if not results:
-        return []
-    sort_key = sort_key or "percent_validated"
-
-    if sort_key == "species":
-        return sorted(
-            results,
-            key=lambda x: (status_rank(x.get("status")), str(x.get("species", "") or "")),
-        )
-
-    def _key(x: Dict[str, Any]):
-        value = x.get(sort_key, 0) or 0
-        try:
-            value = float(value)
-        except (TypeError, ValueError):
-            value = 0.0
-        return (status_rank(x.get("status")), -value)
-
-    return sorted(results, key=_key)
-
-
-def watchlist_species_by_taxid() -> Dict[Any, str]:
-    """{taxid: entry name} of the watchlist (int and str keys), gated as the
-    Validation view names a result (V7): each entry's database taxid, and
-    its NCBI taxid only where the loaded database's taxids are NCBI's.
-
-    Best-effort: returns an empty map if the watchlist cannot be read, so the
-    dropdown still renders (falling back to a bare ``taxid N`` label). The
-    caller runs in the main process, where the singleton is populated.
-    """
-    try:
-        from nanometa_live.core.taxonomy.database_profile import (
-            loaded_database_flags, profile_flags)
-        from nanometa_live.viewmodels.validation import watchlist_names
-        names = watchlist_names(profile_flags(loaded_database_flags())[0])
-        return {**names, **{str(k): v for k, v in names.items()}}
-    except Exception:
-        logger.debug("Could not build watchlist taxid->name map", exc_info=True)
-        return {}
-
-
-def _build_coverage_selector_options(
-    data: Optional[Dict[str, Any]],
-    current_value: Optional[str],
-    species_by_taxid: Optional[Dict[Any, str]] = None,
-):
-    """Group minimap2 validation results into per-sample sections.
-
-    Closes P1-T06 from docs/audit-2026-04-28-throughput-ux.md: a
-    24-barcode x 5-species run produces ~120 flat entries; grouping
-    by sample turns the dropdown into 24 small sections separated by
-    disabled header rows that the dcc.Dropdown's type-to-filter still
-    matches against. ``__header__:`` sentinel values guard the
-    selection logic from accidentally picking a header row.
-
-    Returns:
-        Tuple of (options list, default value or None).
-    """
-    if not data or not data.get("results"):
-        return [], None
-
-    name_map = species_by_taxid or {}
-    per_sample: Dict[str, List[Dict[str, Any]]] = {}
-    sample_order: List[str] = []
-    seen = set()
-    for r in data["results"]:
-        method = r.get("validation_method", "blast")
-        if method not in ("minimap2", "both"):
-            continue
-        sample_id = r.get("sample_id", "")
-        taxid = r.get("taxid", "")
-        key = f"{sample_id}_{taxid}"
-        if key in seen:
-            continue
-        seen.add(key)
-        # Always show a species name when one can be resolved -- from the
-        # result itself, else the watchlist taxid->name map -- and never the
-        # bare "Unknown" placeholder. A taxid with no resolvable name falls
-        # back to "taxid N" only.
-        species = (
-            r.get("species")
-            or name_map.get(taxid)
-            or name_map.get(str(taxid))
-        )
-        label = f"{species} (taxid {taxid})" if species else f"taxid {taxid}"
-        entry = {
-            "label": label,
-            "value": key,
-            "_rank": status_rank(r.get("status")),
-        }
-        if sample_id not in per_sample:
-            per_sample[sample_id] = []
-            sample_order.append(sample_id)
-        per_sample[sample_id].append(entry)
-
-    options: List[Dict[str, Any]] = []
-    for sample_id in sample_order:
-        options.append({
-            "label": f"-- {sample_id} ({len(per_sample[sample_id])} species) --",
-            "value": f"__header__:{sample_id}",
-            "disabled": True,
-        })
-        # Matched/validated species first within each sample section.
-        entries = sorted(per_sample[sample_id], key=lambda e: e["_rank"])
-        for e in entries:
-            e.pop("_rank", None)
-        options.extend(entries)
-
-    valid_values = {o["value"] for o in options if not o.get("disabled")}
-    if current_value and current_value in valid_values:
-        return options, current_value
-
-    first_value = next(
-        (o["value"] for o in options if not o.get("disabled")),
-        None,
-    )
-    return options, first_value
 
 
 def _build_paginated_card_list(
@@ -272,22 +105,6 @@ def _build_paginated_card_list(
     return html.Div(visible_cards + footer)
 
 
-def _filter_by_method(results, method):
-    """Filter validation results by method.
-
-    Args:
-        results: List of result dicts from validation-data-store.
-        method: 'blast' or 'minimap2'.
-
-    Returns:
-        Filtered list of result dicts.
-    """
-    if method == "blast":
-        return [r for r in results if r.get("validation_method", "blast") != "minimap2"]
-    else:  # minimap2
-        return [r for r in results if r.get("validation_method") in ("minimap2", "both")]
-
-
 def _format_scope_text(selected_sample):
     """Build the scope line for the validation tab's intro banner."""
     if selected_sample and selected_sample != "All Samples":
@@ -343,56 +160,6 @@ def _format_criteria_text(config):
     )
 
 
-def _compute_summary(results):
-    """Compute summary stats from a validation result list.
-
-    Returns the four per-status species counts AND the aggregate
-    read totals across all results so the Validation Summary card
-    can show "X of Y reads validated" in addition to the species
-    bucket counts.
-
-    Returns:
-        ``{
-            "confirmed": int,
-            "partial": int,
-            "low_confidence": int,
-            "no_data": int,
-            "failed": int,
-            "reads_validated": int,
-            "reads_total": int,
-        }``
-    """
-    counts = {
-        "confirmed": 0,
-        "partial": 0,
-        "low_confidence": 0,
-        "no_data": 0,
-        "failed": 0,
-        "reads_validated": 0,
-        "reads_total": 0,
-    }
-    for r in results:
-        status = r.get("status", "no_data")
-        if status == "confirmed":
-            counts["confirmed"] += 1
-        elif status == "partial":
-            counts["partial"] += 1
-        elif status in ("low", "uncertain", "rejected"):
-            counts["low_confidence"] += 1
-        elif status == "failed":
-            # The validation process failed (tool crash, unreadable output):
-            # not the same as "not checked", which is what No Data says.
-            counts["failed"] += 1
-        else:
-            counts["no_data"] += 1
-        try:
-            counts["reads_validated"] += int(r.get("validated_reads", 0) or 0)
-            counts["reads_total"] += int(r.get("total_reads", 0) or 0)
-        except (TypeError, ValueError):
-            continue
-    return counts
-
-
 def build_validation_store(config, backend_status, selected_sample, batch_id):
     """The Store payload of the Validation view of ``selected_sample``
     (``gather_validation``; the batch view when ``batch_id`` is set), as
@@ -418,61 +185,6 @@ def _slim_result_dict(d: dict) -> dict:
     are kept -- 0.0 is a real measurement, not an absence.
     """
     return {k: v for k, v in d.items() if v is not None and v != [] and v != ""}
-
-
-def _load_real_coverage(
-    selected_key: str,
-    config: Optional[dict],
-    min_mapq: int,
-    batch_id: Optional[str] = None,
-) -> Tuple[Optional[CoverageData], str]:
-    """Load coverage from a real PAF file.
-
-    ``batch_id`` selects which PAF to read:
-
-    - ``None`` (default, "cumulative" view) -> the canonical flat PAF
-      ``validation/minimap2/<sample>_taxid<tid>.paf``, which the realtime
-      cumulative aggregator keeps current (falling back to the on-demand PAF).
-    - a batch id -> the preserved per-batch PAF
-      ``validation/minimap2/batch/<sample>_taxid<tid>_<batch_id>.paf``.
-
-    The file is the one ``paf_path_for`` names (the coverage detail's rule).
-
-    Returns ``(coverage, state)``. ``state`` distinguishes the None cases so
-    the caller can render an accurate message: ``"ok"``, ``"no_config"``,
-    ``"bad_key"``, ``"no_paf"`` (no file on disk), or ``"filtered"`` (a PAF
-    exists but no alignment passes ``min_mapq`` -- the fix is the on-screen
-    confidence filter, not the pipeline).
-    """
-    if not config:
-        return None, "no_config"
-
-    from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
-    results_dir = resolve_outdir_for_fingerprint(config)
-    if not results_dir:
-        return None, "no_config"
-
-    # selected_key format: "{sample_id}_{taxid}" where taxid is numeric
-    parts = selected_key.rsplit("_", 1)
-    if len(parts) != 2:
-        return None, "bad_key"
-    sample_id, taxid_str = parts
-
-    try:
-        taxid = int(taxid_str)
-    except ValueError:
-        return None, "no_paf"
-    paf_path = paf_path_for(results_dir, sample_id, taxid, batch_id)
-    if paf_path is None:
-        return None, "no_paf"
-    cov_dict = parse_paf_coverage(paf_path, min_mapq=min_mapq)
-    if cov_dict:
-        return aggregate_contig_coverage(cov_dict), "ok"
-    logger.info(
-        "PAF file found but has no alignments passing min_mapq=%d: %s",
-        min_mapq, paf_path,
-    )
-    return None, "filtered"
 
 
 def _batch_selector_state(config: Optional[dict], view_mode: Optional[str],
