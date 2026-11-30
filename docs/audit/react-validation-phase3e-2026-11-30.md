@@ -189,7 +189,8 @@ batch incremental, real-time quiet, real-time incremental) were 48.3, 53.4,
 ## Open questions for the project owner
 
 Each is stated with what it concerns; none is answered here. The first
-four are the plan's; the fifth comes from ruling T4-e.
+four are the plan's; the fifth comes from ruling T4-e and the sixth from the
+final review.
 
 1. **Three validation vocabularies.** The Validation tab says Confirmed /
    Partial / Low Confidence / No Data / Failed. The Dashboard's alert cards
@@ -218,6 +219,11 @@ four are the plan's; the fifth comes from ruling T4-e.
    which does not hold this result yet." (ruling T4-e). Should the detail
    read the batch's own file (`validation/blast/batch/<sample>_taxid<tid>_<batch>.blast.tsv`)
    in the batch view?
+6. **The confidence call without a measured coverage.** With reference
+   coverage not measured, the per-read confidence weighs identity and
+   subject agreement only and can read HIGH; the same reads with a measured
+   narrow coverage read MODERATE. Should an unmeasured coverage cap the
+   level?
 
 ## The checklist
 
@@ -298,10 +304,13 @@ organism's node there; *B. anthracis*'s NCBI taxid) was labelled
 `profile_flags(flags)[0]` (`taxids_are_ncbi`); the database taxid always
 names the row, and with `taxids_are_ncbi` true 1392 is named "Bacillus
 anthracis" again; the test pins both. Dash's sequence-matching selector
-takes its names from the view's rows since Task 8; the coverage and
-consensus selectors still use `watchlist_species_by_taxid`, the ungated
-map (`validation_tab.py`, the calls at lines 464 and 769), so the defect
-remains there until plan 3f (no test was written for those selectors).
+takes its names from the view's rows since Task 8. The coverage and
+consensus selectors used the ungated map until the final fix wave (a
+result at database taxid 1392, *F. tularensis*, was listed as "Bacillus
+anthracis (taxid 1392)"); `watchlist_species_by_taxid` now reads the view's
+gated map (`validation.watchlist_names`), and
+`tests/test_validation_tab_helpers.py::TestSelectorNamesAreGated` pins both
+selectors.
 
 V3's outcome. Most BLAST results carry no genome breadth of their own, so
 with the breadth component left out wherever the BLAST row lacked one, most
@@ -385,6 +394,89 @@ Items 1 to 12 are V1 to V12 above, each in Dash as it stood at `c45fa20`
   check. This task moved `chart_selection`, `CHART_CAP` and the chart's two
   empty sentences unchanged into `validation_texts.py` (`1030dd2`, 792
   lines); one test reads `CHART_CAP` from its new module.
+
+## The final fix wave
+
+The final review (two seats, server and frontend, range
+`c45fa20..9ddc974`) found three Important items and a list of minors that
+the controller re-graded into one wave. Each was written as a test that
+failed first, then fixed; a test that pins existing behaviour (no defect)
+was shown failing against a deliberate mutation instead, and is marked so.
+
+Commits: `5b52139` (server), `ae72dd0` (frontend), and this note's.
+
+- **I1, V7 in Dash's Genome Coverage and Consensus selectors.** With
+  *F. tularensis* (NCBI 263, database 1392) and *B. anthracis* (NCBI 1392,
+  database 4005020) watched on a database whose taxids are not NCBI's, a
+  coverage result at node 1392 was listed as "Bacillus anthracis (taxid
+  1392)" and one at 263 as "Francisella tularensis (taxid 263)":
+  `build_species_by_taxid` mapped NCBI and database taxids into one dict,
+  ungated, the last writer winning. `watchlist_species_by_taxid` now reads
+  the view's gated map, made public as `validation.watchlist_names`;
+  `build_species_by_taxid` and its test are removed, and `view_from_store`
+  uses the public `validation.build_rows` (formerly `_rows`).
+  `tests/test_validation_tab_helpers.py::TestSelectorNamesAreGated::test_coverage_selector_names_the_database_node`
+  and `::test_consensus_selector_names_the_database_node` (VAL-94).
+- **I2, the BLAST CSV wrote 0 for values not measured** (both interfaces).
+  A check whose total was not recorded read "40 of --" on screen and
+  `total_reads=0`, `percent_validated=0.0` in the file; a failed check
+  exported an identity, read alignment and share of 0.0; a result the
+  screen names had an empty species. The read total, the share validated,
+  the identity mean, minimum and maximum and the read alignment now come
+  from the view's row (an empty cell when not measured), and the species is
+  the name shown; Dash's columns and their order are kept, with a species
+  column added where the Store had none. VAL-62 is now "ported with
+  correction".
+  `tests/test_viewmodels_validation.py::test_the_csv_writes_no_zero_for_a_value_not_measured`;
+  `::test_the_csv_is_dashs_export` (edited: Dash's cells for every column
+  but those, which are the row's; the third case is the minimap2 aggregate
+  beside a BLAST file).
+- **F1, the per-read detail switched organism without saying so.** When
+  the URL's result left the view (Single batch without it, or a results
+  change), the detail showed the first entry while the URL kept the old
+  key, and jumped back when the result returned; the body named no
+  organism. Now the page states "The result chosen is not in this view.",
+  draws no detail, requests no reads and leaves both selects on Dash's
+  placeholder ("Select a species to inspect its reads...") until the
+  operator chooses; the detail's heading names the result's species and
+  sample as Dash's chart labels a bar. VAL-53.
+  `frontend/src/validation/ReadDetail.test.tsx` > "a result that leaves the
+  view is stated, and no other result is shown in its place" (replaces "a
+  result that leaves the view falls back to the first entry and requests
+  it") and > "the detail heading names the organism and the sample of the
+  result shown".
+- **Minors, server.** "1 more read validated" (and "1 read validated")
+  are singular (`::test_one_more_read_is_singular`); a result with nothing
+  examined and nothing validated reads "0 of 0" with the share "--", not
+  "0.0%", and an empty share cell in the CSV
+  (`::test_a_total_of_zero_has_no_share_validated`); the main view's error
+  message names the exception's type only, the text going to the log
+  (`::test_a_parser_failure_is_the_error_state_logged_once`, edited, and
+  `tests/test_api_validation.py::test_a_parser_failure_is_the_error_state_on_both_routes`,
+  edited; fixture `validation.error.json` regenerated);
+  `::test_one_build_per_key` asserts that a change of `running`, of the
+  database flags and of the taxid mappings' signature rebuilds (pins
+  existing behaviour; each assertion failed against a mutation that
+  dropped its part of the memo key); `_build_view`'s docstring names the
+  `:settling` marker; the summary's reads sentence moved unchanged in
+  substance to `validation_texts.summary_reads_text` to keep
+  `viewmodels/validation.py` under the code-size gate; cosmetic lines in
+  `api/validation.py` and `ValidationRowView.from_view`; the stale
+  "plan 3e for Validation" clause of CLAUDE.md's Phase 3b limits.
+- **Minors, frontend.** The chart's bar titles and hidden table write the
+  mean identity and its range in Python's `identity_text` and
+  `identity_range_text` (`BarChart` takes an optional `text` and
+  `rangeText` per bar) (`MatchQualityChart.test.tsx` > "the bar titles and
+  the hidden table write identity in the API's texts, never the
+  browser's"); tone assertions for VAL-101 (`BlastTable.test.tsx` > "a
+  status cell is told by its word and tone: low and failed amber,
+  confirmed neutral, never green or red (VAL-101)") and VAL-102
+  (`ReadDetail.test.tsx` > "moderate and low confidence are amber, never
+  red (VAL-102)"), both pinning existing behaviour and failing against a
+  mutation of the tone maps; the sample-switch test asserts the previous
+  sample's scope line left the banner (pins existing behaviour; not shown
+  failing); `ReadDetail` writes `NO_VALUE`; the unused `OWN_WORDS.bin` is
+  removed.
 
 ## Corrections to statements made during the work
 
@@ -493,9 +585,13 @@ absent `blast_validation` row (line 41; VAL-110, Task 8), the
 "Waiting"-placeholder flash between batches (line 80; Task 6's fix keeps
 the previous answer within one selection), the open per-read detail's
 refetch on every `run.status` and the seven Dash callbacks (lines 100 and
-108; under "Known limits"). Still open: the remainder of lines 28, 41, 44,
-53, 56, 68, 75, 85, 95, 100, 111 and 123; those that limit what an operator
-sees are under "Known limits".
+108; under "Known limits"). The final fix wave settled line 44, line 111,
+the memo-key assertions and the `:settling` docstring of line 41, the blank
+line and the long line of line 68, and the tone assertions, `NO_VALUE`,
+`OWN_WORDS.bin` and the gone read key of line 100 (section "The final fix
+wave"). Still open: the remainder of lines 28, 41, 53, 56, 68, 75, 85, 95,
+100 and 123; those that limit what an operator sees are under "Known
+limits".
 
 ## Known limits
 
@@ -520,9 +616,13 @@ sees are under "Known limits".
 - **The Genome Coverage and Consensus sub-tabs are Dash only** until plan
   3f. `/validation` sends only BLAST-class rows (ruling T4-a), so plan 3f
   must add a coverage route; the minimap2 summary's "both" double row
-  (status counts can exceed checks) is plan 3f's (ruling T2-b); the
-  coverage and consensus selectors still name a nameless result through
-  the ungated map (V7's defect, section "Corrections").
+  (status counts can exceed checks) is plan 3f's (ruling T2-b). The
+  coverage and consensus selectors name a nameless result through the
+  view's gated map since the final fix wave (V7, section "Corrections").
+- **`/validation` is transferred again on every `run.status`** for each
+  open Validation tab (React's `INVALIDATES`), about 2.2 MB at 129 x 24;
+  the server serves the kept bytes (ruling T4-b), so the cost is the
+  transfer and the browser's parse, not a rebuild.
 - **At 390 px** the main column is about 140 px wide and the 200 px select
   overflows (ledger line 95, an app-shell question).
 - **A file whose remembered garbled parse later becomes unreadable at the
@@ -615,6 +715,24 @@ measurements.
 
 `tests/test_decision_records.py` was not needed: `docs/decisions/` is
 unchanged. The basetemps and the wheel directory were deleted.
+
+The final fix wave's gates, 2026-11-30 19:10 to 19:20, on the tree of
+`ae72dd0` with this note's changes, serially, on the same shared machine:
+
+| Gate | Result |
+|---|---|
+| Full suite, `nf-core`, `--basetemp=/tmp/nm-pytest-fw3e` | 7729 passed, 202 skipped, 5 xfailed in 77.72 s (19:12; load 9.05 at the start, 11.90 at the end) |
+| `scripts/check_code_size.py` | OK, no new violation (174 baselined) |
+| `scripts/dump_api_fixtures.py --check` | exit 0 (after regenerating `validation.error.json`; no model, schema or type changed) |
+| Per-poll cost gate, CI arguments | OK (19:13, load 11.19 to 9.88) |
+| `npm --prefix frontend run typecheck`, `lint` | exit 0, no warning (19:10, load 4.8) |
+| `npm --prefix frontend run test` | 81 files, 668 tests passed (50.7 s; load 4.8) |
+| `npm --prefix frontend run build`, `size`, `check:api` | built; initial JavaScript 184.8 kB gzip, CSS 40.3 kB; Validation route 10.9 kB (budget 20); Quality Control 10.3 kB; Taxonomy 408.5 kB; schema matches |
+| `NANOMETA_E2E=1 pytest tests/e2e -q -p no:cacheprovider -o addopts="" --basetemp=/tmp/nm-pytest-fw3ee` | 80 passed in 314.31 s (19:13 to 19:18; load 9.88 at the start, 6.50 at the end) |
+| Parity, words, frontend-contract, compatibility-matrix and decision-record fences | 101 passed, after the documentation changes |
+
+The request time scripts and the wheel check were not run again (no loader, memo or
+packaging change). The basetemps were deleted.
 
 ## Checks of this note
 

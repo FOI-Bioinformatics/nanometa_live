@@ -3675,8 +3675,9 @@ Report and the Reports page):
   among the hub's watched folders, so a live statistic written mid-run
   waits for the next of those events (a question for the project owner:
   watching them changes the fingerprint walk for every page).
-- Acknowledge, Dismiss, Refresh, Export Results and the Validation page
-  link are not on the React pages (Phase 4; plan 3e for Validation).
+- Acknowledge, Dismiss, Refresh and Export Results are not on the React
+  pages (Phase 4). The report dialog's Go to Validation control (DASH-31)
+  is not either, although React has a Validation page since plan 3e.
 - A MultiQC report rewritten by hand after a run ends reaches React only
   on the next `hello`, `config.changed`, a `results.changed` of the watched
   folders or a navigation: `content_stamp` keys the frame, but nothing
@@ -3828,9 +3829,9 @@ its sequence-matching sub-tab):
   BLAST-class rows (ruling T4-a), so plan 3f must add a coverage route, and
   the minimap2 summary's "both" double row (status counts can exceed
   checks) is plan 3f's (ruling T2-b). Dash's coverage and consensus
-  selectors still name a nameless result through `watchlist_species_by_taxid`,
-  the map V7 gated for the sequence-matching part (`validation_tab.py`,
-  the two calls; no test).
+  selectors name a nameless result through `watchlist_species_by_taxid`,
+  which reads the view's gated map (`validation.watchlist_names`, V7; final
+  fix wave, `tests/test_validation_tab_helpers.py::TestSelectorNamesAreGated`).
 - The per-read detail reads the run-so-far BLAST file, also from the
   single-batch view, where it says so; a result present only in one batch
   has no per-read detail yet (ruling T4-e; an owner question).
@@ -3845,9 +3846,16 @@ its sequence-matching sub-tab):
   parse kept, about 2.5 ms at 50,000 reads).
 - `/validation` at 129 organisms by 24 samples is about 2.2 MB, about 703
   bytes per result (ruling T4-c); a real run holds a few hundred results.
+  React refetches it on every `run.status`, so at that size each open
+  Validation tab transfers about 2.2 MB per hub tick that changes the run
+  status (the server serves the kept bytes; the transfer is not reduced).
 - With all three Advanced sections open the page holds 3,555 elements,
   above the 3,500 budgeted for the table and the per-read detail open
   (ruling T9-d).
+- With reference coverage not measured, the per-read confidence weighs
+  identity and subject agreement only and can read HIGH, where the same
+  reads with a measured narrow coverage read MODERATE (an owner question,
+  note question 6).
 - At 390 px the main column is about 140 px wide and the 200 px select
   overflows (an app-shell question).
 
@@ -3893,7 +3901,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-7726 tests passed on 2026-11-30 (202 skipped by default, 5 strict xfails
+7729 tests passed on 2026-11-30 (202 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.
