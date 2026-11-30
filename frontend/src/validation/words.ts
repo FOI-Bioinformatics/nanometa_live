@@ -52,6 +52,8 @@ export const WORDS = {
   viewBatch: 'Single batch',
   // dash: nanometa_live/app/layouts/validation_layout.py
   batchPlaceholder: 'Select a batch...',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  readsPlaceholder: 'Select a species to inspect its reads...',
 
   /** The sub-tabs. */
   // dash: nanometa_live/app/layouts/validation_layout.py
@@ -176,6 +178,9 @@ export const WORDS = {
   readEntry: (species: string, taxid: number) => `${species} (taxid ${taxid})`,
   // dash: nanometa_live/app/tabs/validation_tab_helpers.py
   readEntryUnnamed: (taxid: number) => `taxid ${taxid}`,
+  /** The per-read detail's heading: the result's species and sample, as Dash's match-quality chart labels a bar. */
+  // dash: nanometa_live/app/tabs/validation_render.py
+  readsHeading: (species: string, sample: string) => `${species} (${sample})`,
   // dash: nanometa_live/app/layouts/validation_layout.py
   exportReads: 'Export reads (TSV)',
   // dash: nanometa_live/app/components/blast_detail_plots.py
@@ -290,6 +295,8 @@ export const OWN_WORDS = {
   // The position of the per-read page, which the server pages (ruling 3);
   // Dash's grid pages itself in the browser.
   readsPage: (first: string, last: string, total: string) => `Reads ${first} to ${last} of ${total}`,
-  // The hidden table header of a histogram's bins; Dash's figure has none.
-  bin: 'Bin',
+  // The result the URL names has left the view (a batch without it, or a
+  // results change): no other result is shown in its place (final review
+  // F1). States no data; Dash's dropdown simply loses the value.
+  readGone: 'The result chosen is not in this view.',
 }

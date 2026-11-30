@@ -6,7 +6,8 @@ export function ChartTable({ title, head, xLabel, rows, ranges, reference }: {
   title: string
   head: string
   xLabel: string
-  rows: { key: string; label: string; value: number | null }[]
+  /** `text` and `rangeText` replace the formatting of the value and the range when given. */
+  rows: { key: string; label: string; value: number | null; text?: string; rangeText?: string }[]
   ranges?: readonly ({ low: number; high: number } | null)[]
   reference?: { value: number; label: string }
 }) {
@@ -24,8 +25,8 @@ export function ChartTable({ title, head, xLabel, rows, ranges, reference }: {
         {rows.map((r, i) => (
           <tr key={r.key}>
             <th scope="row">{r.label}</th>
-            <td>{valueText(r.value)}</td>
-            {ranges ? <td>{ranges[i] ? `${formatCount(ranges[i]!.low)}-${formatCount(ranges[i]!.high)}` : NO_VALUE}</td> : null}
+            <td>{r.text ?? valueText(r.value)}</td>
+            {ranges ? <td>{ranges[i] ? r.rangeText ?? `${formatCount(ranges[i]!.low)}-${formatCount(ranges[i]!.high)}` : NO_VALUE}</td> : null}
           </tr>
         ))}
       </tbody>

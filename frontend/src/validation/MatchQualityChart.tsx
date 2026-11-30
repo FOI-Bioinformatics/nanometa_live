@@ -15,7 +15,9 @@ type View = ValidationResponse['view']
  * identity carries the label the API sends. A bar is a caution when Python
  * says its mean identity is below the line (identity_below_reference); the
  * sentence under the chart states how many are, so colour is not the only
- * signal. Without a bar, the API's sentence says why.
+ * signal. A bar's title and the hidden table write the mean and the range in
+ * the API's texts (identity_text, identity_range_text). Without a bar, the
+ * API's sentence says why.
  */
 export function MatchQualityChart({ view }: { view: View }) {
   const byKey = new Map(view.rows.map((r) => [r.key, r]))
@@ -33,6 +35,9 @@ export function MatchQualityChart({ view }: { view: View }) {
     label: `${r.species} (${r.sample_id})`,
     value: r.identity_mean,
     tone: r.identity_below_reference === true ? 'caution' as const : 'neutral' as const,
+    // Python's identity texts, never the browser's formatting of the numbers.
+    text: r.identity_text,
+    rangeText: r.identity_range_text,
   }))
   const ranges = measured.map((r) => (r.identity_min !== null && r.identity_max !== null
     ? { low: r.identity_min, high: r.identity_max }

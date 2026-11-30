@@ -396,12 +396,15 @@ describe('ValidationPage', () => {
       }),
     })
     await within(main()).findAllByRole('article')
+    expect(within(main()).getByText(one.view.scope_text)).toBeInTheDocument()
     await act(async () => {
       await router.navigate({ to: '/validation', search: { sample: 'barcode02' } })
     })
     expect(main().querySelector('[data-skeleton]')).not.toBeNull()
     expect(within(main()).queryAllByRole('article')).toHaveLength(0)
     expect(within(main()).queryByText(one.view.blast.checks_text)).toBeNull()
+    // The banner no longer names the previous sample's scope.
+    expect(within(main()).queryByText(one.view.scope_text)).toBeNull()
   })
 
   it('results.changed refetches the summary', async () => {

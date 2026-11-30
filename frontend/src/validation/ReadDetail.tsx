@@ -7,6 +7,7 @@ import { useId, useState } from 'react'
 import { validationReadsQuery, type ValidationReadsResponse, type ValidationResponse } from '../api/client'
 import { useValidationReads } from '../api/queries'
 import { BarChart } from '../charts/BarChart'
+import { NO_VALUE } from '../charts/text'
 import { Count } from '../components/Count'
 import { formatCount } from '../components/format'
 import { PAGER_WORDS } from '../components/pagerWords'
@@ -114,7 +115,7 @@ function ReadsTable({ reads, onOffset, updating }: { reads: Reads; onOffset: (of
                 <td>{r.qseqid}</td>
                 <td>{r.sseqid}</td>
                 <td data-numeric="">{r.pident_text}</td>
-                <td data-numeric="">{r.length === null ? '--' : <Count value={r.length} />}</td>
+                <td data-numeric="">{r.length === null ? NO_VALUE : <Count value={r.length} />}</td>
                 <td data-numeric="">{r.bitscore_text}</td>
                 <td data-numeric="">{r.evalue_text}</td>
                 <td data-numeric="">{r.qcovs_text}</td>
@@ -161,33 +162,36 @@ function Detail({ row, view }: { row: Row; view: View }) {
   const query = validationReadsQuery(appliedView(view.batch), offset)
   const answer = useValidationReads(row.sample_id, row.taxid, query, true)
   return (
-    <QueryFrame query={answer} errorText={OWN_WORDS.readsError} staleMark="compact">
-      {(data) => {
-        const reads = data.reads
-        return (
-          <div className="nm-val-detail-body" data-reads-key={reads.key}>
-            {reads.horizon_note ? <p className="nm-val-muted" data-horizon-note="">{reads.horizon_note}</p> : null}
-            {reads.state !== 'ok' ? <ReadsNotice reads={reads} /> : (
-              <>
-                <Confidence reads={reads} />
-                <div className="nm-val-histograms">
-                  {reads.histograms.map((h) => <Histogram key={h.title} histogram={h} />)}
-                </div>
-                <Subjects reads={reads} />
-                <ReadsTable reads={reads} updating={answer.isPlaceholderData}
-                  onOffset={(o) => setPaging({ key: row.key, offset: o })} />
-              </>
-            )}
-          </div>
-        )
-      }}
-    </QueryFrame>
+    <>
+      <h4 className="nm-val-subheading" data-detail-heading="">{WORDS.readsHeading(row.species, row.sample_id)}</h4>
+      <QueryFrame query={answer} errorText={OWN_WORDS.readsError} staleMark="compact">
+        {(data) => {
+          const reads = data.reads
+          return (
+            <div className="nm-val-detail-body" data-reads-key={reads.key}>
+              {reads.horizon_note ? <p className="nm-val-muted" data-horizon-note="">{reads.horizon_note}</p> : null}
+              {reads.state !== 'ok' ? <ReadsNotice reads={reads} /> : (
+                <>
+                  <Confidence reads={reads} />
+                  <div className="nm-val-histograms">
+                    {reads.histograms.map((h) => <Histogram key={h.title} histogram={h} />)}
+                  </div>
+                  <Subjects reads={reads} />
+                  <ReadsTable reads={reads} updating={answer.isPlaceholderData}
+                    onOffset={(o) => setPaging({ key: row.key, offset: o })} />
+                </>
+              )}
+            </div>
+          )
+        }}
+      </QueryFrame>
+    </>
   )
 }
 
 export interface ReadDetailProps {
   view: View
-  /** The URL's key of the chosen result; an unknown or absent key reads as the first entry. */
+  /** The URL's key of the chosen result; an absent key reads as the first entry, an unknown one as none (stated). */
   read: string | undefined
   onChoose: (key: string) => void
   stale: Stale
@@ -203,7 +207,9 @@ export interface ReadDetailProps {
  * in place of the current interface's one list grouped by sample, which
  * held an option per result of the run), the first sample's first entry
  * by default; the sample shown is the chosen result's, and choosing a
- * sample chooses its first entry. Then the chosen result's reads export
+ * sample chooses its first entry. A chosen result that has left the view
+ * is stated and nothing is shown in its place until the operator chooses.
+ * Then the chosen result's reads export
  * (every read's best hit) and its detail from GET .../reads (the
  * confidence call, three histograms of the API's bins, the reference
  * subjects, one page of 50 reads with the way to the next). Mounted only
@@ -215,7 +221,7 @@ export function ReadDetail({ view, read, onChoose, stale, updating, readsHref = 
   const organismId = useId()
   const legendId = useId()
   const samples = readSamples(view)
-  const row = chosenRead(samples, read)
+  const { row, gone } = chosenRead(samples, read)
   const current = samples.find((s) => s.sample === row?.sample_id)
   const label = current?.entries.find((e) => e.row.key === row?.key)?.label
   return (
@@ -230,12 +236,14 @@ export function ReadDetail({ view, read, onChoose, stale, updating, readsHref = 
                 const first = samples.find((s) => s.sample === e.currentTarget.value)?.entries[0]
                 if (first !== undefined) onChoose(first.row.key)
               }}>
+              {current === undefined ? <option value="" disabled>{WORDS.readsPlaceholder}</option> : null}
               {samples.map((s) => <option key={s.sample} value={s.sample}>{s.label}</option>)}
             </select>
           </div>
           <div className="nm-val-field">
             <label htmlFor={organismId} className="nm-val-label">{OWN_WORDS.readsOrganism}</label>
             <select id={organismId} className="nm-val-select" value={row?.key ?? ''} onChange={(e) => onChoose(e.currentTarget.value)}>
+              {row === null ? <option value="" disabled>{WORDS.readsPlaceholder}</option> : null}
               {(current?.entries ?? []).map((e) => <option key={e.row.key} value={e.row.key}>{e.label}</option>)}
             </select>
           </div>
@@ -244,6 +252,7 @@ export function ReadDetail({ view, read, onChoose, stale, updating, readsHref = 
           <ExportLink href={readsHref(row, view.batch)} label={WORDS.exportReads} stale={stale} updating={updating} subject={label} />
         )}
       </div>
+      {gone ? <p className="nm-val-muted" role="status" data-read-gone="">{OWN_WORDS.readGone}</p> : null}
       {row === null ? null : <Detail key={row.key} row={row} view={view} />}
     </div>
   )

@@ -15,11 +15,13 @@ const MAX_LABELS = 12
 /**
  * One bar per value. A null value has no bar and keeps its label (and its
  * title), never a zero-height bar. Axis labels are thinned to every n-th; the
- * table holds every label.
+ * table holds every label. A bar's `text` and `rangeText`, when given, are
+ * written in its title and the table in place of the browser's formatting of
+ * the numbers (a text the API sends).
  */
 export function BarChart({ title, bars, yLabel, caption, xLabel = 'Sample', ranges, reference }: {
   title: string
-  bars: { key: string; label: string; value: number | null; tone?: 'neutral' | 'caution' }[]
+  bars: { key: string; label: string; value: number | null; tone?: 'neutral' | 'caution'; text?: string; rangeText?: string }[]
   /** Aligned with bars; null draws nothing. */
   ranges?: readonly ({ low: number; high: number } | null)[]
   /** A labelled line across the plot, at a value of the same scale as the bars. */
@@ -47,7 +49,9 @@ export function BarChart({ title, bars, yLabel, caption, xLabel = 'Sample', rang
         <line className="nm-chart-axis" x1={PAD} y1={PAD + PH} x2={W - PAD} y2={PAD + PH} />
         {bars.map((b, i) => {
           const range = ranges?.[i] ?? null
-          const text = `${b.label}: ${b.value === null ? NO_VALUE : formatCount(b.value)}${range ? `, range ${formatCount(range.low)} to ${formatCount(range.high)}` : ''}`
+          const value = b.text ?? (b.value === null ? NO_VALUE : formatCount(b.value))
+          const span = range ? b.rangeText ?? `${formatCount(range.low)} to ${formatCount(range.high)}` : null
+          const text = `${b.label}: ${value}${span ? `, range ${span}` : ''}`
           const x = Math.round((PAD + i * slot + slot * 0.1) * 10) / 10
           const width = Math.round(slot * 0.8 * 10) / 10
           if (b.value === null) {

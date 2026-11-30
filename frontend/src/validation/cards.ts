@@ -105,8 +105,15 @@ export function readSamples(view: View): ReadSample[] {
   })
 }
 
-/** The result the per-read detail shows: the URL's key when it is an entry, otherwise the first entry, or none. */
-export function chosenRead(samples: readonly ReadSample[], key: string | undefined): Row | null {
+/**
+ * The result the per-read detail shows: the URL's key when it is an entry;
+ * with no key, the first entry; with a key that is not an entry (it left the
+ * view), none, so that no other result is shown in its place (final review
+ * F1). `gone` says the last case.
+ */
+export function chosenRead(samples: readonly ReadSample[], key: string | undefined): { row: Row | null; gone: boolean } {
   const entries = samples.flatMap((s) => s.entries.map((e) => e.row))
-  return entries.find((r) => r.key === key) ?? entries[0] ?? null
+  if (key === undefined) return { row: entries[0] ?? null, gone: false }
+  const row = entries.find((r) => r.key === key) ?? null
+  return { row, gone: row === null && entries.length > 0 }
 }

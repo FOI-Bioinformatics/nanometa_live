@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -113,6 +113,22 @@ describe('ReadDetail', () => {
     expect(styles(block)).not.toMatch(/tone-(ok|danger)/)
   })
 
+  it('moderate and low confidence are amber, never red (VAL-102)', async () => {
+    for (const level of ['moderate', 'low'] as const) {
+      const body: ValidationReadsResponse = {
+        ...ok, reads: { ...ok.reads, confidence_level: level, confidence_level_text: `LEVEL-${level}` },
+      }
+      const { unmount } = await openDetail({ [READS]: () => Response.json(body) })
+      const block = (await within(region()).findByText(`LEVEL-${level}`)).closest('[data-confidence]') as HTMLElement
+      expect(block.getAttribute('data-confidence')).toBe(level)
+      expect(block.getAttribute('data-tone')).toBe('caution')
+      expect(block.getAttribute('data-strength')).toBe('plain')
+      expect(styles(block)).toMatch(/tone-caution/)
+      expect(styles(block)).not.toMatch(/tone-(ok|danger)/)
+      unmount()
+    }
+  })
+
   it('the confidence call states what it weighs in the sentence the API sends', async () => {
     // A sentinel: the sentence is Python's (VAL-90), never written by the browser.
     const body: ValidationReadsResponse = { ...ok, reads: { ...ok.reads, confidence_help: 'HELP-SENTINEL' } }
@@ -196,13 +212,15 @@ describe('ReadDetail', () => {
     expect(within(region()).queryByRole('table', { name: WORDS.readsTableTitle })).toBeNull()
   })
 
-  it('a result that leaves the view falls back to the first entry and requests it', async () => {
+  it('a result that leaves the view is stated, and no other result is shown in its place', async () => {
+    // Final review F1: falling back to the first entry put another
+    // organism's confidence under the chosen one's selection.
     const AUREUS = '/samples/barcode01/validation/1280/reads'
     const without: ValidationResponse = {
       ...populated, view: { ...populated.view, rows: populated.view.rows.filter((r) => r.key !== 'barcode01|1280|blast') },
     }
     let views = 0
-    await openDetail({
+    const { router } = await openDetail({
       '/validation': () => Response.json(views++ === 0 ? populated : without),
       [AUREUS]: () => (views <= 1
         ? Response.json(fixture('validation_reads', 'borrowed_coverage'))
@@ -211,15 +229,32 @@ describe('ReadDetail', () => {
     const select = within(region()).getByRole('combobox', { name: OWN_WORDS.readsOrganism })
     expect(select).toHaveValue('barcode01|1280|blast')
     await within(region()).findByRole('table', { name: WORDS.readsTableTitle })
-    expect(count(`/api/v1${READS}`)).toBe(0)
     await act(async () => {
       FakeEventSource.instances[0].emit('results.changed')
     })
-    await waitFor(() => expect(select).toHaveValue('barcode01|1773|blast'))
-    expect(within(select).queryByRole('option', { name: 'Staphylococcus aureus (taxid 1280)' })).toBeNull()
-    await waitFor(() => expect(count(`/api/v1${READS}`)).toBe(1))
+    expect(await within(region()).findByText(OWN_WORDS.readGone)).toBeInTheDocument()
+    // No detail, no export, and no other result's reads requested.
+    expect(within(region()).queryByRole('table', { name: WORDS.readsTableTitle })).toBeNull()
+    expect(region().querySelector('[data-confidence]')).toBeNull()
+    expect(within(region()).queryByRole('link', { name: /^Export reads/ })).toBeNull()
+    expect(count(`/api/v1${READS}`)).toBe(0)
+    // Neither select claims a result; the URL keeps the operator's choice.
+    const sample = within(region()).getByRole('combobox', { name: OWN_WORDS.readsSample })
+    expect(sample).toHaveValue('')
+    expect(select).toHaveValue('')
+    expect(router.state.location.search).toMatchObject({ read: 'barcode01|1280|blast' })
+    // Choosing a sample chooses its first entry, which is then shown.
+    await userEvent.selectOptions(sample, 'barcode01')
+    expect(router.state.location.search).toMatchObject({ read: 'barcode01|1773|blast' })
     expect(await within(region()).findByText(ok.reads.confidence_reasons[0])).toBeInTheDocument()
-    expect(within(region()).queryByText(OWN_WORDS.readsError)).toBeNull()
+    expect(within(region()).queryByText(OWN_WORDS.readGone)).toBeNull()
+    expect(count(`/api/v1${READS}`)).toBe(1)
+  })
+
+  it('the detail heading names the organism and the sample of the result shown', async () => {
+    await openDetail()
+    const heading = await within(region()).findByRole('heading', { name: WORDS.readsHeading('Mycobacterium tuberculosis', 'barcode01') })
+    expect(heading).toHaveTextContent('Mycobacterium tuberculosis (barcode01)')
   })
 
   it("the sampled note is the API's", async () => {

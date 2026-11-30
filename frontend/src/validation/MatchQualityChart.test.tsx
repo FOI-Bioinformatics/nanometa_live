@@ -25,8 +25,8 @@ describe('MatchQualityChart', () => {
     const view: View = {
       ...populated,
       rows: [
-        row({ key: 'a', species: 'Bacillus anthracis', sample_id: 'barcode01', identity_mean: 97.5, identity_min: 92, identity_max: 99, identity_below_reference: false }),
-        row({ key: 'b', species: 'Bacillus anthracis', sample_id: 'barcode02', identity_mean: 95, identity_min: null, identity_max: null, identity_below_reference: false }),
+        row({ key: 'a', species: 'Bacillus anthracis', sample_id: 'barcode01', identity_mean: 97.5, identity_min: 92, identity_max: 99, identity_text: '97.5%', identity_range_text: '92.0-99.0', identity_below_reference: false }),
+        row({ key: 'b', species: 'Bacillus anthracis', sample_id: 'barcode02', identity_mean: 95, identity_min: null, identity_max: null, identity_text: '95.0%', identity_range_text: '', identity_below_reference: false }),
         row({ key: 'c', species: 'Escherichia coli', sample_id: 'barcode01', identity_mean: null, identity_min: null, identity_max: null, identity_below_reference: null }),
       ],
       reference_identity: 90,
@@ -49,7 +49,7 @@ describe('MatchQualityChart', () => {
     const rows = within(table()).getAllByRole('row').slice(1)
     expect(rows.map((r) => within(r).getByRole('rowheader').textContent)).toEqual([
       'Bacillus anthracis (barcode01)', 'Bacillus anthracis (barcode02)'])
-    expect(rows[0]).toHaveTextContent('92-99')
+    expect(rows[0]).toHaveTextContent('92.0-99.0')
     expect(rows[1]).toHaveTextContent('--')
     expect(table().querySelector('caption')).toHaveTextContent('90% minimum for confidence: 90')
     expect(screen.getAllByText(WORDS.chartY).length).toBeGreaterThan(0)
@@ -107,6 +107,27 @@ describe('MatchQualityChart', () => {
     unmount()
     const all = renderWithProviders(<MatchQualityChart view={{ ...view, chart_remainder_text: null }} />)
     expect(all.container.querySelector('[data-chart-remainder]')).toBeNull()
+  })
+
+  it("the bar titles and the hidden table write identity in the API's texts, never the browser's", () => {
+    // Sentinels no browser could format from the numbers.
+    const view: View = {
+      ...populated,
+      rows: [
+        row({ key: 'a', species: 'S', sample_id: 'b1', identity_mean: 97.456, identity_min: 92.1, identity_max: 99.9,
+          identity_text: 'SENTINEL-MEAN', identity_range_text: 'SENTINEL-RANGE', identity_below_reference: false }),
+        row({ key: 'b', species: 'T', sample_id: 'b2', identity_mean: 95, identity_min: null, identity_max: null,
+          identity_text: 'SENTINEL-MEAN-2', identity_range_text: '', identity_below_reference: false }),
+      ],
+      chart_keys: ['a', 'b'],
+      chart_remainder_text: null,
+    }
+    const { container } = renderWithProviders(<MatchQualityChart view={view} />)
+    expect(container.querySelector('rect[data-bar="a"] title')?.textContent).toBe('S (b1): SENTINEL-MEAN, range SENTINEL-RANGE')
+    expect(container.querySelector('rect[data-bar="b"] title')?.textContent).toBe('T (b2): SENTINEL-MEAN-2')
+    const rows = within(table()).getAllByRole('row').slice(1)
+    expect([...rows[0].querySelectorAll('td')].map((c) => c.textContent)).toEqual(['SENTINEL-MEAN', 'SENTINEL-RANGE'])
+    expect([...rows[1].querySelectorAll('td')].map((c) => c.textContent)).toEqual(['SENTINEL-MEAN-2', '--'])
   })
 
   it("the chart says why it is empty, in the API's words", () => {

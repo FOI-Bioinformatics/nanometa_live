@@ -53,6 +53,21 @@ describe('BlastTable', () => {
     expect(keys()).toEqual(['a', 'b', 'c', 'd'])
   })
 
+  it('a status cell is told by its word and tone: low and failed amber, confirmed neutral, never green or red (VAL-101)', () => {
+    const rows = [
+      row({ key: 'c', status: 'confirmed', status_rank: 0, badge: 'Confirmed' }),
+      row({ key: 'l', status: 'low', status_rank: 2, badge: 'Low Confidence' }),
+      row({ key: 'f', status: 'failed', status_rank: 4, badge: 'Failed' }),
+    ]
+    renderWithProviders(<BlastTable rows={rows} />)
+    const cell = (key: string) => screen.getAllByRole('row').find((r) => r.getAttribute('data-key') === key)!
+      .querySelector('[data-status]') as HTMLElement
+    expect(['c', 'l', 'f'].map((k) => cell(k).getAttribute('data-tone'))).toEqual(['neutral', 'caution', 'caution'])
+    for (const k of ['l', 'f']) expect(cell(k).getAttribute('style')).toMatch(/tone-caution/)
+    for (const k of ['c', 'l', 'f']) expect(cell(k).getAttribute('style') ?? '').not.toMatch(/tone-(ok|danger)/)
+    expect(cell('f')).toHaveTextContent('Failed')
+  })
+
   it('pages at 25 with 10, 25, 50 and 100 offered', async () => {
     const rows = Array.from({ length: 60 }, (_, i) => row({ key: `k${i}`, species: `S${i}`, percent_validated: 100 - i }))
     renderWithProviders(<BlastTable rows={rows} />)
