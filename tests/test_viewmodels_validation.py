@@ -32,6 +32,7 @@ from nanometa_live.core.utils import loader_utils
 from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
 from nanometa_live.core.watchlist import watchlist_manager as wm_module
 from nanometa_live.viewmodels import validation as vv
+from nanometa_live.viewmodels import validation_texts
 from tests.organism_trees import build_watchlist_manager
 from tests.validation_trees import (
     GTDB_ANTHRACIS,
@@ -917,7 +918,7 @@ def test_the_chart_shows_the_100_lowest_identities_and_says_so():
     assert by_rank.status_rank < by_key.status_rank == left_out.status_rank
     rows = [left_out, by_key, by_rank] + below + above + [_a_row(taxid=4000)]
     keys, text = vv.chart_selection(rows)
-    assert len(keys) == vv.CHART_CAP == 100
+    assert len(keys) == validation_texts.CHART_CAP == 100
     assert set(keys) == {r.key for r in below} | {by_rank.key, by_key.key}
     assert left_out.key not in keys
     # The highest mean identity is left to the table.

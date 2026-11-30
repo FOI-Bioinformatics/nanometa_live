@@ -1,7 +1,8 @@
 """Texts and groupings of the Validation view that the browser shows as
 sent: the sentence of a selected sample without results (V5), a result
-card's detail line, the per-read selector's sample sections and the text of
-a result's mean alignment length (rulings T4-f(b), T4-f(c) of plan 3e).
+card's detail line, the per-read selector's sample sections, the text of
+a result's mean alignment length (rulings T4-f(b), T4-f(c) of plan 3e), and
+the match-quality chart's choice of bars and its sentences (ruling T9-b).
 
 Plain functions and dataclasses with no web-framework imports, because the
 Dash app imports the Validation view, which imports this module.
@@ -89,3 +90,45 @@ def row_key_parts(key: Any) -> Optional[Tuple[str, int]]:
     if len(parts) != 3 or not parts[1].isdigit():
         return None
     return parts[0], int(parts[1])
+
+
+#: The chart's empty sentences: no bar although reads were examined, and
+#: every BLAST check failed (none examined).
+EXAMINED_NO_IDENTITY_TEXT = (
+    "Reads were examined but no BLAST match reached a positive identity — see "
+    "the result cards below for per-species status.")
+ALL_FAILED_TEXT = "Every BLAST check failed; see the result cards below."
+
+#: The most bars the match-quality chart draws (ruling T9-b of plan 3e): a
+#: bar per result made the chart 27,488 elements at 129 organisms by 24
+#: samples; the table lists every result.
+CHART_CAP = 100
+
+
+def chart_selection(rows: Sequence[Any]) -> Tuple[Tuple[str, ...], Optional[str]]:
+    """(keys of the results the chart draws, the sentence on the rest).
+
+    Every result whose mean identity was measured, in the results' order,
+    up to ``CHART_CAP``; past it the ``CHART_CAP`` with the lowest mean
+    identity (the ones that call for caution), ties by status rank and then
+    key, still in the results' order, with a sentence that says how many of
+    how many are drawn. None when every measured result is drawn."""
+    measured = [r for r in rows if r.identity_mean is not None]
+    if len(measured) <= CHART_CAP:
+        return tuple(r.key for r in measured), None
+    lowest = sorted(measured, key=lambda r: (r.identity_mean, r.status_rank, r.key))[:CHART_CAP]
+    chosen = {r.key for r in lowest}
+    return (tuple(r.key for r in measured if r.key in chosen),
+            f"Showing the {CHART_CAP} results with the lowest mean identity of "
+            f"{len(measured):,}; the table lists all.")
+
+
+def chart_empty_text(blast: Sequence[Any]) -> Optional[str]:
+    """Why the match-quality chart has no bar, None when it has one. A
+    failed check examined nothing, so when every check failed the chart
+    does not say that reads were examined."""
+    if any(r.identity_mean is not None for r in blast):
+        return None
+    if all(r.status == "failed" for r in blast):
+        return ALL_FAILED_TEXT
+    return EXAMINED_NO_IDENTITY_TEXT

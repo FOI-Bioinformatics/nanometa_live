@@ -46,6 +46,8 @@ from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.viewmodels.validation_texts import (
     NOT_MEASURED,
     ReadGroup,
+    chart_empty_text,
+    chart_selection,
     detail_text as _detail_text,
     read_groups,
     sample_without_results_text,
@@ -97,15 +99,9 @@ NO_BLAST_TITLE = "No BLAST Results"
 NO_BLAST_MESSAGE = "No BLAST read validation results found for the current sample."
 SAMPLE_WITHOUT_RESULTS_TITLE = "No Validation Results"
 NO_IDENTITY_TEXT = "No identity data available"
-EXAMINED_NO_IDENTITY_TEXT = (
-    "Reads were examined but no BLAST match reached a positive identity — see "
-    "the result cards below for per-species status.")
 NO_CONFIG_DIAGNOSIS = ("no_config", "secondary", "No Configuration",
                        "No configuration loaded.", "")
 
-
-#: The chart's empty sentence when every BLAST check failed (none examined).
-ALL_FAILED_TEXT = "Every BLAST check failed; see the result cards below."
 #: V10: the explanation of a check whose validated reads have no recorded
 #: total (the parser's UNCERTAIN, shown as Low Confidence).
 UNRECORDED_TOTAL_EXPLANATION = (
@@ -507,41 +503,6 @@ def identity_below_reference_text(rows: Sequence[ValidationRow]) -> Optional[str
     return f"{n} results have a mean identity below the {REFERENCE_LABEL}."
 
 
-#: The most bars the match-quality chart draws (ruling T9-b of plan 3e): a
-#: bar per result made the chart 27,488 elements at 129 organisms by 24
-#: samples; the table lists every result.
-CHART_CAP = 100
-
-
-def chart_selection(rows: Sequence[ValidationRow]) -> Tuple[Tuple[str, ...], Optional[str]]:
-    """(keys of the results the chart draws, the sentence on the rest).
-
-    Every result whose mean identity was measured, in the results' order,
-    up to ``CHART_CAP``; past it the ``CHART_CAP`` with the lowest mean
-    identity (the ones that call for caution), ties by status rank and then
-    key, still in the results' order, with a sentence that says how many of
-    how many are drawn. None when every measured result is drawn."""
-    measured = [r for r in rows if r.identity_mean is not None]
-    if len(measured) <= CHART_CAP:
-        return tuple(r.key for r in measured), None
-    lowest = sorted(measured, key=lambda r: (r.identity_mean, r.status_rank, r.key))[:CHART_CAP]
-    chosen = {r.key for r in lowest}
-    return (tuple(r.key for r in measured if r.key in chosen),
-            f"Showing the {CHART_CAP} results with the lowest mean identity of "
-            f"{len(measured):,}; the table lists all.")
-
-
-def _chart_empty_text(blast: Sequence[ValidationRow]) -> Optional[str]:
-    """Why the match-quality chart has no bar, None when it has one. A
-    failed check examined nothing, so when every check failed the chart
-    does not say that reads were examined."""
-    if any(r.identity_mean is not None for r in blast):
-        return None
-    if all(r.status == "failed" for r in blast):
-        return ALL_FAILED_TEXT
-    return EXAMINED_NO_IDENTITY_TEXT
-
-
 def _blast_part(rows, all_count: int, label: str, config, in_batch: bool = False):
     """(blast_state, title, message, chart empty text)."""
     blast = [r for r in rows if r.method_class == "blast"]
@@ -549,7 +510,7 @@ def _blast_part(rows, all_count: int, label: str, config, in_batch: bool = False
         return ("sample_without_results", SAMPLE_WITHOUT_RESULTS_TITLE,
                 sample_without_results_text(label, all_count, in_batch), NO_IDENTITY_TEXT)
     if blast:
-        return "results", None, None, _chart_empty_text(blast)
+        return "results", None, None, chart_empty_text(blast)
     if str(config.get("validation_method", "") or "").lower() == "minimap2":
         return "not_run", BLAST_NOT_RUN_TITLE, BLAST_NOT_RUN_MESSAGE, NO_IDENTITY_TEXT
     return "none", NO_BLAST_TITLE, NO_BLAST_MESSAGE, NO_IDENTITY_TEXT
