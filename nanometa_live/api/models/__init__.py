@@ -46,7 +46,7 @@ from nanometa_live.api.models.taxonomy import (
 from nanometa_live.api.models.validation import (
     ConfidenceLevel, ValidationBatchView, ValidationBlastState,
     ValidationChoiceView, ValidationDiagnosisCode, ValidationDiagnosisView,
-    ValidationHistogramView, ValidationReadRowView,
+    ValidationHistogramView, ValidationReadGroupView, ValidationReadRowView,
     ValidationReadsPageView, ValidationReadsResponse, ValidationReadsState,
     ValidationReadsViewModel, ValidationResponse, ValidationRowView,
     ValidationSeverity, ValidationState, ValidationStatus,
@@ -91,7 +91,7 @@ __all__ = [
     "ConfidenceLevel", "ValidationBatchView", "ValidationBlastState",
     "ValidationChoiceView", "ValidationDiagnosisCode",
     "ValidationDiagnosisView", "ValidationHistogramView",
-    "ValidationReadRowView",
+    "ValidationReadGroupView", "ValidationReadRowView",
     "ValidationReadsPageView", "ValidationReadsResponse",
     "ValidationReadsState", "ValidationReadsViewModel", "ValidationResponse",
     "ValidationRowView", "ValidationSeverity", "ValidationState",

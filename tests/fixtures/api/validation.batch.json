@@ -55,10 +55,18 @@
       "reads_validated": 1200,
       "species": 1
     },
+    "read_groups": [
+      {
+        "count": 1,
+        "header": "-- barcode01 (1 species) --",
+        "sample": "barcode01"
+      }
+    ],
     "reference_identity": 90.0,
     "rows": [
       {
         "alignment_length_mean": 2213.4619678995114,
+        "alignment_length_mean_text": "2213",
         "badge": "Low Confidence",
         "detail_text": "Identity range 92.4-100.0% | Mean align 2213 bp",
         "explanation": "The number of reads examined was not recorded, so the share validated is unknown.",

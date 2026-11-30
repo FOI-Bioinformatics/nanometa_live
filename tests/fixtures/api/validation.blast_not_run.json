@@ -46,6 +46,7 @@
       "reads_validated": 7650,
       "species": 2
     },
+    "read_groups": [],
     "reference_identity": 90.0,
     "rows": [],
     "sample": "All Samples",

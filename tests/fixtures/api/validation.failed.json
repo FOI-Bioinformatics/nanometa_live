@@ -46,10 +46,18 @@
       "reads_validated": 278,
       "species": 2
     },
+    "read_groups": [
+      {
+        "count": 2,
+        "header": "-- barcode01 (2 species) --",
+        "sample": "barcode01"
+      }
+    ],
     "reference_identity": 90.0,
     "rows": [
       {
         "alignment_length_mean": 1893.7857142857142,
+        "alignment_length_mean_text": "1894",
         "badge": "Low Confidence",
         "detail_text": "Identity range 93.4-100.0% | Mean align 1894 bp",
         "explanation": "The number of reads examined was not recorded, so the share validated is unknown.",
@@ -77,6 +85,7 @@
       },
       {
         "alignment_length_mean": null,
+        "alignment_length_mean_text": "--",
         "badge": "Failed",
         "detail_text": "",
         "explanation": "Check did not complete",

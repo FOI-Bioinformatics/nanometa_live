@@ -130,7 +130,8 @@ API_ROW_FIELDS = {
     "badge", "explanation", "total_reads", "validated_reads", "reads_text",
     "percent_validated", "percent_validated_text", "identity_mean",
     "identity_min", "identity_max", "identity_text", "identity_range_text",
-    "alignment_length_mean", "read_alignment", "read_alignment_text",
+    "alignment_length_mean", "alignment_length_mean_text", "read_alignment",
+    "read_alignment_text",
     "reference_accession", "reference_length", "detail_text"}
 
 
@@ -366,16 +367,24 @@ def test_the_reads_route_accepts_the_database_taxid(_isolated, monkeypatch,
         '_per_read.tsv"')
 
 
-def test_the_reads_routes_take_the_pages_view_and_batch(_isolated, tmp_path):
-    """T4-d: a result present only in batch 1 is not in the cumulative view
-    (404) and opens from the single-batch view; the export likewise. The
-    file read is the cumulative TSV, as in Dash's detail panel."""
-    from nanometa_live.viewmodels import validation_reads as vr
+def _batch_only(tmp_path):
+    """The synthetic tree with barcode02/562 present only in batch 1."""
     results = _synthetic(tmp_path)
     batch = Path(results) / "validation" / "blast" / "batch"
     (batch / "barcode02_taxid562_1.blast.tsv").write_text(
         "\n".join(_blast_tsv_lines(40, 97.0, seed=3)) + "\n")
     qc_trees.backdate(results)
+    return results
+
+
+def test_the_reads_routes_take_the_pages_view_and_batch(_isolated, tmp_path):
+    """T4-d, T4-e: a result present only in batch 1 is not in the cumulative
+    view (404) and is found in the single-batch view. The per-read detail
+    describes the run so far, whose file does not hold it yet: no_reads
+    with that sentence, the batch row's key and the horizon note; the
+    export says the same."""
+    from nanometa_live.viewmodels import validation_reads as vr
+    results = _batch_only(tmp_path)
     client, _hub = _build(results)
     base = "/api/v1/samples/barcode02/validation/562/reads"
     for suffix in ("", "/export"):
@@ -383,11 +392,36 @@ def test_the_reads_routes_take_the_pages_view_and_batch(_isolated, tmp_path):
         r = client.get(base + suffix + "?view=batch&batch=1")
         assert r.status_code == 200, (suffix, r.text)
     reads = client.get(base + "?view=batch&batch=1").json()["reads"]
-    assert (reads["key"], reads["state"]) == ("barcode02|562|blast",
-                                             vr.STATE_NO_READS)
-    ok = client.get("/api/v1/samples/barcode01/validation/1773/reads"
-                    "?view=batch&batch=1&offset=50").json()["reads"]
-    assert (ok["state"], ok["page"]["offset"]) == ("ok", 50)
+    assert (reads["key"], reads["state"], reads["message"],
+            reads["horizon_note"]) == (
+        "barcode02|562|blast", vr.STATE_NO_READS,
+        vr.NOT_IN_RUN_SO_FAR_MESSAGE, vr.RUN_SO_FAR_NOTE)
+    assert vr.NOT_IN_RUN_SO_FAR_MESSAGE == (
+        "The per-read detail reads the run-so-far BLAST file, which does not "
+        "hold this result yet.")
+    assert vr.RUN_SO_FAR_NOTE == "Per-read detail: run so far, not this batch."
+    tsv = client.get(base + "/export?view=batch&batch=1").text.splitlines()
+    assert tsv == ["state\tmessage",
+                   f"{vr.STATE_NO_READS}\t{vr.NOT_IN_RUN_SO_FAR_MESSAGE}"]
+
+
+def test_in_the_batch_view_the_detail_is_the_run_so_far(_isolated, tmp_path):
+    """T4-e: a result in both views opens, from the batch view, with the
+    cumulative row's file, identity, breadth and read count (the cumulative
+    detail, page for page) and the horizon note; the cumulative view has no
+    note. The export is the cumulative export."""
+    results = _batch_only(tmp_path)
+    client, hub = _build(results)
+    path = "/api/v1/samples/barcode01/validation/1773/reads"
+    cumulative = client.get(path + "?offset=50").json()["reads"]
+    batch = client.get(path + "?view=batch&batch=1&offset=50").json()["reads"]
+    assert cumulative["horizon_note"] is None
+    assert cumulative == _expected_reads(client, hub, "barcode01", 1773, 50)
+    assert batch == {**cumulative,
+                     "horizon_note": "Per-read detail: run so far, not this "
+                                     "batch."}
+    assert client.get(path + "/export?view=batch&batch=1").text == \
+        client.get(path + "/export").text
 
 
 def test_the_state_table_is_a_public_name():
@@ -661,6 +695,32 @@ def test_the_kept_bytes_go_with_their_view(_isolated, monkeypatch, tmp_path):
     assert not vv._payload_memo
 
 
+def test_kept_bytes_are_served_only_for_the_view_they_were_built_from(
+        _isolated, monkeypatch, tmp_path):
+    """T4-f(a): a view evicted from the memo and rebuilt under the same key
+    within one epoch is a new object; the bytes of the old one are not
+    served for it."""
+    from nanometa_live.core.utils import loader_utils
+    from nanometa_live.viewmodels import validation as vv
+    results = _synthetic(tmp_path)
+    client, _hub = _build(results)
+    first = _get(client, "/validation")
+    epoch = loader_utils._freshness_epoch
+    assert epoch > 0 and len(vv._payload_memo) == 1
+    vv._view_memo.clear()                  # evicted; the bytes still held
+    real = vv._build_view
+
+    def rebuilt(*args):
+        view, keep = real(*args)
+        return dataclasses.replace(view, scope_text="rebuilt"), keep
+
+    with patch.object(vv, "_build_view", rebuilt):
+        second = _get(client, "/validation")
+    assert loader_utils._freshness_epoch == epoch
+    assert first["view"]["scope_text"] != "rebuilt"
+    assert second["view"]["scope_text"] == "rebuilt"
+
+
 def test_a_view_that_cannot_be_serialised_is_the_error_state(_isolated,
                                                             tmp_path):
     """A view the response model refuses (a state or a status outside the
@@ -730,6 +790,68 @@ def test_the_same_failure_is_logged_once(_isolated, tmp_path, caplog):
 # --------------------------------------------------------------------------- #
 # The exports
 # --------------------------------------------------------------------------- #
+
+def test_the_read_selector_groups_are_dashs(_isolated, tmp_path):
+    """T4-f(b): the per-read selector's sample headers and counts come from
+    Python, in Dash's words and order (distinct organisms among a sample's
+    BLAST results, samples in the order of the results)."""
+    from nanometa_live.app.tabs.validation_tab_helpers import (
+        _build_blast_detail_selector_options)
+    from nanometa_live.viewmodels import validation as vv
+    results = _synthetic(tmp_path)
+    client, hub = _build(results)
+    snap = hub.snapshot()
+    for path, sample in (("/validation", None),
+                         ("/samples/barcode01/validation", "barcode01")):
+        groups = _get(client, path)["view"]["read_groups"]
+        view = vv.gather_validation(
+            config=client.app.state.session.effective_config(snap.status),
+            backend_status=snap.status, sample=sample, main_dir=results)
+        options, _value = _build_blast_detail_selector_options(
+            {"results": [dict(r.store) for r in view.rows]}, None)
+        assert [g["header"] for g in groups] == [
+            o["label"] for o in options if o.get("disabled")]
+    groups = _get(client, "/validation")["view"]["read_groups"]
+    assert groups == [
+        {"sample": "barcode01", "count": 2,
+         "header": "-- barcode01 (2 species) --"},
+        {"sample": "barcode03", "count": 1,
+         "header": "-- barcode03 (1 species) --"},
+        {"sample": "barcode05", "count": 1,
+         "header": "-- barcode05 (1 species) --"}]
+
+
+def test_decimals_travel_with_their_text(_isolated, tmp_path):
+    """T4-f(c): the mean alignment length of a row, and the identity,
+    bitscore, E-value and query coverage of each read and the mean identity
+    of each subject, are sent with the text the page shows."""
+    from nanometa_live.viewmodels import validation_reads as vr
+    results = _synthetic(tmp_path)
+    client, _hub = _build(results)
+    rows = _get(client, "/samples/barcode01/validation")["view"]["rows"]
+    for r in rows:
+        assert r["alignment_length_mean_text"] == (
+            "--" if r["alignment_length_mean"] is None
+            else f"{r['alignment_length_mean']:.0f}")
+    reads = _get(client, "/samples/barcode01/validation/1773/reads")["reads"]
+    for row in reads["page"]["rows"]:
+        assert row["pident_text"] == f"{row['pident']:.1f}"
+        assert row["bitscore_text"] == f"{row['bitscore']:.1f}"
+        assert row["qcovs_text"] == f"{row['qcovs']:.1f}"
+        assert row["evalue_text"] == vr.evalue_text(row["evalue"])
+    for subject in reads["top_subjects"]:
+        assert subject["mean_pident_text"] == f"{subject['mean_pident']:.1f}"
+
+
+@pytest.mark.parametrize("value, text", [
+    (None, "--"), (0.0, "0"), (1e-50, "1e-50"), (2.3e-5, "0.000023"),
+    (1e-6, "0.000001"), (1.5e-7, "1.5e-7"), (123.0, "123"), (0.5, "0.5"),
+    (1e21, "1e+21"), (1.25e22, "1.25e+22"), (float("nan"), "--")])
+def test_the_evalue_text_is_the_grids(value, text):
+    """Dash's grid shows the E-value as JavaScript writes a number."""
+    from nanometa_live.viewmodels import validation_reads as vr
+    assert vr.evalue_text(value) == text
+
 
 def test_the_exports_are_the_views(_isolated, tmp_path):
     from nanometa_live.viewmodels import validation as vv
@@ -836,7 +958,8 @@ def test_a_row_carries_the_fields_the_page_draws():
     from nanometa_live.viewmodels.validation import ValidationRow
     dc_fields = {f.name for f in dataclasses.fields(ValidationRow)}
     assert set(models.ValidationRowView.model_fields) == API_ROW_FIELDS
-    assert API_ROW_FIELDS <= dc_fields
+    # The length's text is written by ``alignment_length_text`` (T4-f(c)).
+    assert API_ROW_FIELDS - {"alignment_length_mean_text"} <= dc_fields
 
 
 def test_the_literals_are_the_view_models_words():
@@ -888,10 +1011,10 @@ def test_the_query_parameters_are_documented_as_text():
 
 #: The working budget of a reads page (bytes), and the ceiling of
 #: ``GET /validation`` at 129 x 24 set by ruling T4-c: the measured
-#: 1,960,103 bytes with about 10% headroom (the plan's 1 MB budget is not
+#: 2,070,304 bytes with about 10% headroom (the plan's 1 MB budget is not
 #: met at this scale).
 READS_PAGE_BUDGET = 32_000
-VALIDATION_CEILING = 2_150_000
+VALIDATION_CEILING = 2_280_000
 
 
 @pytest.fixture(scope="module")
@@ -936,14 +1059,15 @@ def test_payload_budgets(_isolated, monkeypatch, scale):
 def test_the_validation_payload_ceiling_at_129_x_24(_isolated, monkeypatch,
                                                    scale):
     """Ruling T4-c: ``GET /validation`` at 129 watched organisms by 24
-    samples was measured at 1,960,103 bytes on 2026-11-30, 3,096 BLAST
-    results of about 633 bytes each (the response carries the BLAST rows
-    with the fields the page draws, T4-a). That is above the 1 MB working
-    budget, so the measured figure is pinned with about 10% headroom. The
-    realistic sizes measured the same day on the same generator: 129
-    watched by 2 samples, 165,191 bytes (258 results); 20 watched by 24
-    samples, 305,503 bytes (480 results); one sample of the 129 x 24 tree is
-    within the 1 MB budget as well (``test_payload_budgets`` prints it)."""
+    samples was measured at 2,070,304 bytes on 2026-11-30, 3,096 BLAST
+    results of about 669 bytes each (the response carries the BLAST rows
+    with the fields the page draws, T4-a, and the length's text, T4-f(c)).
+    That is above the 1 MB working budget, so the measured figure is pinned
+    with about 10% headroom. The realistic sizes measured the same day on
+    the same generator: 129 watched by 2 samples, 174,389 bytes (258
+    results); 20 watched by 24 samples, 324,095 bytes (480 results); one
+    sample of the 129 x 24 tree is within the 1 MB budget as well
+    (``test_payload_budgets`` prints it)."""
     client = _scale_client(scale, monkeypatch, _isolated)
     size, body = _size(client, "/validation")
     print(f"\nGET /validation at 129 x 24: {size} bytes")

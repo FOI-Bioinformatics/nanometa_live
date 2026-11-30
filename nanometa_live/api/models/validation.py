@@ -8,7 +8,9 @@ results only, so ``rows`` holds the BLAST-class rows (``method_class``
 "blast"), and a row carries the texts the page shows and the numbers it
 sorts or draws by. The coverage rows and their fields (mapping quality,
 genome breadth, the Dash Store's dict) stay in the view for Dash; the
-minimap2 summary's counts are sent.
+minimap2 summary's counts are sent. A decimal of a row, a read or a
+subject also travels with its text (``alignment_length_mean_text``,
+``pident_text`` and the like), written by the view models' functions.
 A pair of texts (a choice's label and its value) travels as an object with
 ``label`` and ``value``. A number that was not measured is null, never 0; a
 decimal quantity of a row travels beside its text.
@@ -20,8 +22,10 @@ from pydantic import BaseModel
 
 from nanometa_live.viewmodels.validation import (
     BatchState, Diagnosis, MethodSummary, ValidationRow, ValidationView)
+from nanometa_live.viewmodels.validation_texts import (
+    ReadGroup, alignment_length_text)
 from nanometa_live.viewmodels.validation_reads import (
-    Histogram, ReadsPage, ReadsView)
+    Histogram, ReadsPage, ReadsView, decimal_text, read_row_texts)
 
 ValidationState = Literal["ok", "diagnostic", "error"]
 ValidationBlastState = Literal["results", "not_run", "none",
@@ -139,6 +143,7 @@ class ValidationRowView(BaseModel):
     identity_text: str
     identity_range_text: str
     alignment_length_mean: Optional[float]
+    alignment_length_mean_text: str
     read_alignment: Optional[float]
     read_alignment_text: str
     reference_accession: str
@@ -158,10 +163,24 @@ class ValidationRowView(BaseModel):
             identity_max=r.identity_max, identity_text=r.identity_text,
             identity_range_text=r.identity_range_text,
             alignment_length_mean=r.alignment_length_mean,
+            alignment_length_mean_text=alignment_length_text(
+                r.alignment_length_mean),
             read_alignment=r.read_alignment,
             read_alignment_text=r.read_alignment_text,
             reference_accession=r.reference_accession,
             reference_length=r.reference_length, detail_text=r.detail_text)
+
+
+class ValidationReadGroupView(BaseModel):
+    """One sample's section of the per-read selector: ``count`` distinct
+    organisms among its BLAST results and Dash's section label."""
+    sample: str
+    count: int
+    header: str
+
+    @classmethod
+    def from_view(cls, g: ReadGroup) -> "ValidationReadGroupView":
+        return cls(sample=g.sample, count=g.count, header=g.header)
 
 
 class ValidationViewModel(BaseModel):
@@ -175,6 +194,7 @@ class ValidationViewModel(BaseModel):
     them and ``minimap2`` the coverage results, which are not sent. ``identity_chart_empty_text`` says why the
     match-quality chart has no bar, null when it has one;
     ``reference_identity`` is the identity floor of the Confirmed status.
+    ``read_groups`` are the per-read selector's sample sections, in order.
     """
     state: ValidationState
     message: str
@@ -193,6 +213,7 @@ class ValidationViewModel(BaseModel):
     sort_options: List[ValidationChoiceView]
     reference_identity: float
     identity_chart_empty_text: Optional[str]
+    read_groups: List[ValidationReadGroupView]
 
     @classmethod
     def from_view(cls, v: ValidationView) -> "ValidationViewModel":
@@ -211,7 +232,9 @@ class ValidationViewModel(BaseModel):
             status_filters=_choices(v.status_filters),
             sort_options=_choices(v.sort_options),
             reference_identity=v.reference_identity,
-            identity_chart_empty_text=v.identity_chart_empty_text)
+            identity_chart_empty_text=v.identity_chart_empty_text,
+            read_groups=[ValidationReadGroupView.from_view(g)
+                         for g in v.read_groups])
 
 
 class ValidationResponse(BaseModel):
@@ -241,21 +264,37 @@ class ValidationHistogramView(BaseModel):
 
 
 class ValidationReadRowView(BaseModel):
-    """One read's best hit; a value that could not be read is null."""
+    """One read's best hit; a value that could not be read is null and its
+    text "--". Identity, bitscore and query coverage are written to one
+    decimal, the E-value as Dash's grid shows it."""
     qseqid: str
     sseqid: str
     pident: Optional[float]
+    pident_text: str
     length: Optional[int]
     bitscore: Optional[float]
+    bitscore_text: str
     evalue: Optional[float]
+    evalue_text: str
     qcovs: Optional[float]
+    qcovs_text: str
+
+    @classmethod
+    def from_record(cls, r) -> "ValidationReadRowView":
+        return cls(**r, **read_row_texts(r))
 
 
 class ValidationSubjectView(BaseModel):
-    """A reference subject and the reads whose best hit it is."""
+    """A reference subject and the reads whose best hit it is; the mean
+    identity to one decimal in ``mean_pident_text``."""
     sseqid: str
     reads: int
     mean_pident: Optional[float]
+    mean_pident_text: str
+
+    @classmethod
+    def from_record(cls, s) -> "ValidationSubjectView":
+        return cls(**s, mean_pident_text=decimal_text(s.get("mean_pident")))
 
 
 class ValidationReadsPageView(BaseModel):
@@ -269,7 +308,8 @@ class ValidationReadsPageView(BaseModel):
     @classmethod
     def from_view(cls, p: ReadsPage) -> "ValidationReadsPageView":
         return cls(offset=p.offset, limit=p.limit, total=p.total,
-                   rows=[ValidationReadRowView(**r) for r in p.rows])
+                   rows=[ValidationReadRowView.from_record(r)
+                         for r in p.rows])
 
 
 class ValidationReadsViewModel(BaseModel):
@@ -279,7 +319,8 @@ class ValidationReadsViewModel(BaseModel):
     confidence fields are empty unless ok. ``top_subjects`` holds the first
     20 subjects by reads, ``subjects_total`` counts them all and
     ``subjects_remainder`` states the rest; ``sampled_note`` says when the
-    table holds only the top reads."""
+    table holds only the top reads; ``horizon_note`` that the detail is the
+    run so far, when it is shown from the single-batch view."""
     state: ValidationReadsState
     message: str
     key: str
@@ -294,6 +335,7 @@ class ValidationReadsViewModel(BaseModel):
     subjects_remainder: Optional[str]
     page: ValidationReadsPageView
     sampled_note: Optional[str]
+    horizon_note: Optional[str]
 
     @classmethod
     def from_view(cls, v: ReadsView) -> "ValidationReadsViewModel":
@@ -304,12 +346,12 @@ class ValidationReadsViewModel(BaseModel):
             confidence_reasons=list(v.confidence_reasons),
             histograms=[ValidationHistogramView.from_view(h)
                         for h in v.histograms],
-            top_subjects=[ValidationSubjectView(**s)
+            top_subjects=[ValidationSubjectView.from_record(s)
                           for s in v.top_subjects],
             subjects_total=v.subjects_total,
             subjects_remainder=v.subjects_remainder,
             page=ValidationReadsPageView.from_view(v.page),
-            sampled_note=v.sampled_note)
+            sampled_note=v.sampled_note, horizon_note=v.horizon_note)
 
 
 class ValidationReadsResponse(BaseModel):

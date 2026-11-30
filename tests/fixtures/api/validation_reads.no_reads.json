@@ -24,6 +24,7 @@
         "x_label": "Bitscore"
       }
     ],
+    "horizon_note": null,
     "key": "barcode03|562|blast",
     "message": "No per-read BLAST data on disk for this organism.",
     "page": {

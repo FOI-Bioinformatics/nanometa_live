@@ -55,10 +55,28 @@
       "reads_validated": 14150,
       "species": 3
     },
+    "read_groups": [
+      {
+        "count": 2,
+        "header": "-- barcode01 (2 species) --",
+        "sample": "barcode01"
+      },
+      {
+        "count": 1,
+        "header": "-- barcode03 (1 species) --",
+        "sample": "barcode03"
+      },
+      {
+        "count": 1,
+        "header": "-- barcode05 (1 species) --",
+        "sample": "barcode05"
+      }
+    ],
     "reference_identity": 90.0,
     "rows": [
       {
         "alignment_length_mean": null,
+        "alignment_length_mean_text": "--",
         "badge": "Confirmed",
         "detail_text": "",
         "explanation": "Strong match to reference genome",
@@ -86,6 +104,7 @@
       },
       {
         "alignment_length_mean": 2149.3162037037036,
+        "alignment_length_mean_text": "2149",
         "badge": "Partial",
         "detail_text": "Identity range 87.3-98.0% | Mean align 2149 bp",
         "explanation": "Some evidence, may need more data",
@@ -113,6 +132,7 @@
       },
       {
         "alignment_length_mean": null,
+        "alignment_length_mean_text": "--",
         "badge": "Low Confidence",
         "detail_text": "",
         "explanation": "Weak match - treat with caution",
@@ -140,6 +160,7 @@
       },
       {
         "alignment_length_mean": 2207.148483476686,
+        "alignment_length_mean_text": "2207",
         "badge": "Confirmed",
         "detail_text": "Identity range 92.8-100.0% | Mean align 2207 bp",
         "explanation": "Strong match to reference genome",

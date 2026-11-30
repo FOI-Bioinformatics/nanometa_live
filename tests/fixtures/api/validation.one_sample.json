@@ -55,10 +55,18 @@
       "reads_validated": 6500,
       "species": 1
     },
+    "read_groups": [
+      {
+        "count": 2,
+        "header": "-- barcode01 (2 species) --",
+        "sample": "barcode01"
+      }
+    ],
     "reference_identity": 90.0,
     "rows": [
       {
         "alignment_length_mean": null,
+        "alignment_length_mean_text": "--",
         "badge": "Confirmed",
         "detail_text": "",
         "explanation": "Strong match to reference genome",
@@ -86,6 +94,7 @@
       },
       {
         "alignment_length_mean": 2149.3162037037036,
+        "alignment_length_mean_text": "2149",
         "badge": "Partial",
         "detail_text": "Identity range 87.3-98.0% | Mean align 2149 bp",
         "explanation": "Some evidence, may need more data",

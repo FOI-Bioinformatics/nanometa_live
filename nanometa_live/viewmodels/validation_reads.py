@@ -31,6 +31,8 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
 
+from decimal import Decimal
+
 import numpy as np
 
 from nanometa_live.core.parsers.blast_confidence import classification_confidence
@@ -55,6 +57,15 @@ ERROR_PREFIX = "The per-read BLAST file could not be read: "
 UNPARSED_REASON = "it could not be parsed as a BLAST table."
 #: Reference subjects sent; the rest are stated in one sentence.
 SUBJECTS_SHOWN = 20
+#: Ruling T4-e: the per-read detail describes the run so far. In the
+#: single-batch view it states so, and a result the run-so-far file does
+#: not hold yet is stated as such.
+RUN_SO_FAR_NOTE = "Per-read detail: run so far, not this batch."
+NOT_IN_RUN_SO_FAR_MESSAGE = (
+    "The per-read detail reads the run-so-far BLAST file, which does not "
+    "hold this result yet.")
+#: The text of a value that was not measured.
+NOT_MEASURED = "--"
 #: Appended to a breadth reason taken from the coverage row of the same pair.
 BREADTH_SOURCE = "measured by minimap2"
 #: The columns of the table and the export, in Dash's order.
@@ -66,6 +77,46 @@ HISTOGRAMS: Tuple[Tuple[str, str, str], ...] = (
     ("length", "Per-read alignment length", "Alignment length (bp)"),
     ("bitscore", "Per-read bitscore", "Bitscore"),
 )
+
+
+def decimal_text(value: Any) -> str:
+    """One decimal, as the parser rounds identity, bitscore and query
+    coverage for Dash's grid; "--" when not measured."""
+    number = _finite(value)
+    return NOT_MEASURED if number is None else f"{number:.1f}"
+
+
+def evalue_text(value: Any) -> str:
+    """The E-value as Dash's grid shows it: the number as JavaScript writes
+    it (shortest round-trip digits; fixed notation from 1e-6 to below 1e21,
+    exponential outside, e.g. "1e-50", "1.5e-7", "1e+21"); "--" when not
+    measured."""
+    number = _finite(value)
+    if number is None:
+        return NOT_MEASURED
+    if number == 0:
+        return "0"
+    sign = "-" if number < 0 else ""
+    digits_t, exp = Decimal(repr(abs(number))).normalize().as_tuple()[1:]
+    digits = "".join(str(d) for d in digits_t)
+    point = exp + len(digits)          # the decimal point's position
+    if -6 < point <= 21:
+        if point <= 0:
+            return f"{sign}0.{'0' * -point}{digits}"
+        if point >= len(digits):
+            return f"{sign}{digits}{'0' * (point - len(digits))}"
+        return f"{sign}{digits[:point]}.{digits[point:]}"
+    mantissa = digits[0] + (f".{digits[1:]}" if len(digits) > 1 else "")
+    power = point - 1
+    return f"{sign}{mantissa}e{'+' if power > 0 else '-'}{abs(power)}"
+
+
+def read_row_texts(record: Mapping[str, Any]) -> Dict[str, str]:
+    """The texts of a per-read row's decimals, as the page shows them."""
+    return {"pident_text": decimal_text(record.get("pident")),
+            "bitscore_text": decimal_text(record.get("bitscore")),
+            "evalue_text": evalue_text(record.get("evalue")),
+            "qcovs_text": decimal_text(record.get("qcovs"))}
 
 
 def subjects_remainder_text(subjects: int, reads: int) -> Optional[str]:
@@ -117,8 +168,9 @@ class ReadsView:
     holds. ``top_subjects`` holds the first ``SUBJECTS_SHOWN`` subjects by
     reads; ``subjects_total`` counts them all and ``subjects_remainder``
     states the rest (None when nothing is left out). The confidence fields
-    are empty unless ``ok``. Treat as read-only: the rows are shared with
-    the memo."""
+    are empty unless ``ok``. ``horizon_note`` says that the detail is the
+    run so far when it is shown from the single-batch view, else None.
+    Treat as read-only: the rows are shared with the memo."""
     state: str
     message: str
     key: str
@@ -133,6 +185,7 @@ class ReadsView:
     subjects_remainder: Optional[str]
     page: ReadsPage
     sampled_note: Optional[str]
+    horizon_note: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -419,6 +472,13 @@ def _empty_view(row: ValidationRow, state: str, message: str, offset: int) -> Re
         histograms=tuple(Histogram(title, x_label, (), ()) for _n, title, x_label in HISTOGRAMS),
         top_subjects=(), subjects_total=0, subjects_remainder=None,
         page=ReadsPage(offset, PAGE_SIZE, 0, ()), sampled_note=None)
+
+
+def not_in_run_so_far(row: ValidationRow, offset: Any = 0) -> ReadsView:
+    """The detail of ``row`` (a result of the single-batch view) when the
+    run-so-far view holds no result of its sample and organism (T4-e)."""
+    return _empty_view(row, STATE_NO_READS, NOT_IN_RUN_SO_FAR_MESSAGE,
+                       _offset(offset))
 
 
 def _unexpected(path, exc: BaseException) -> str:

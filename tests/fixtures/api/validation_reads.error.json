@@ -24,6 +24,7 @@
         "x_label": "Bitscore"
       }
     ],
+    "horizon_note": null,
     "key": "barcode01|562|blast",
     "message": "The per-read BLAST file could not be read: it could not be parsed as a BLAST table.",
     "page": {

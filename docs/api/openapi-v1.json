@@ -4286,8 +4286,32 @@
         "title": "ValidationHistogramView",
         "type": "object"
       },
+      "ValidationReadGroupView": {
+        "description": "One sample's section of the per-read selector: ``count`` distinct\norganisms among its BLAST results and Dash's section label.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "header": {
+            "title": "Header",
+            "type": "string"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sample",
+          "count",
+          "header"
+        ],
+        "title": "ValidationReadGroupView",
+        "type": "object"
+      },
       "ValidationReadRowView": {
-        "description": "One read's best hit; a value that could not be read is null.",
+        "description": "One read's best hit; a value that could not be read is null and its\ntext \"--\". Identity, bitscore and query coverage are written to one\ndecimal, the E-value as Dash's grid shows it.",
         "properties": {
           "bitscore": {
             "anyOf": [
@@ -4300,6 +4324,10 @@
             ],
             "title": "Bitscore"
           },
+          "bitscore_text": {
+            "title": "Bitscore Text",
+            "type": "string"
+          },
           "evalue": {
             "anyOf": [
               {
@@ -4310,6 +4338,10 @@
               }
             ],
             "title": "Evalue"
+          },
+          "evalue_text": {
+            "title": "Evalue Text",
+            "type": "string"
           },
           "length": {
             "anyOf": [
@@ -4333,6 +4365,10 @@
             ],
             "title": "Pident"
           },
+          "pident_text": {
+            "title": "Pident Text",
+            "type": "string"
+          },
           "qcovs": {
             "anyOf": [
               {
@@ -4343,6 +4379,10 @@
               }
             ],
             "title": "Qcovs"
+          },
+          "qcovs_text": {
+            "title": "Qcovs Text",
+            "type": "string"
           },
           "qseqid": {
             "title": "Qseqid",
@@ -4357,10 +4397,14 @@
           "qseqid",
           "sseqid",
           "pident",
+          "pident_text",
           "length",
           "bitscore",
+          "bitscore_text",
           "evalue",
-          "qcovs"
+          "evalue_text",
+          "qcovs",
+          "qcovs_text"
         ],
         "title": "ValidationReadRowView",
         "type": "object"
@@ -4420,7 +4464,7 @@
         "type": "object"
       },
       "ValidationReadsViewModel": {
-        "description": "The per-read detail of one BLAST result. ``state`` is ok, no_reads\nor error (``message`` says why). ``total_reads`` counts the reads (best\nhit per read) that the histograms and the confidence call cover; the\nconfidence fields are empty unless ok. ``top_subjects`` holds the first\n20 subjects by reads, ``subjects_total`` counts them all and\n``subjects_remainder`` states the rest; ``sampled_note`` says when the\ntable holds only the top reads.",
+        "description": "The per-read detail of one BLAST result. ``state`` is ok, no_reads\nor error (``message`` says why). ``total_reads`` counts the reads (best\nhit per read) that the histograms and the confidence call cover; the\nconfidence fields are empty unless ok. ``top_subjects`` holds the first\n20 subjects by reads, ``subjects_total`` counts them all and\n``subjects_remainder`` states the rest; ``sampled_note`` says when the\ntable holds only the top reads; ``horizon_note`` that the detail is the\nrun so far, when it is shown from the single-batch view.",
         "properties": {
           "confidence_level": {
             "enum": [
@@ -4449,6 +4493,17 @@
             },
             "title": "Histograms",
             "type": "array"
+          },
+          "horizon_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon Note"
           },
           "key": {
             "title": "Key",
@@ -4526,7 +4581,8 @@
           "subjects_total",
           "subjects_remainder",
           "page",
-          "sampled_note"
+          "sampled_note",
+          "horizon_note"
         ],
         "title": "ValidationReadsViewModel",
         "type": "object"
@@ -4566,6 +4622,10 @@
               }
             ],
             "title": "Alignment Length Mean"
+          },
+          "alignment_length_mean_text": {
+            "title": "Alignment Length Mean Text",
+            "type": "string"
           },
           "badge": {
             "title": "Badge",
@@ -4741,6 +4801,7 @@
           "identity_text",
           "identity_range_text",
           "alignment_length_mean",
+          "alignment_length_mean_text",
           "read_alignment",
           "read_alignment_text",
           "reference_accession",
@@ -4751,7 +4812,7 @@
         "type": "object"
       },
       "ValidationSubjectView": {
-        "description": "A reference subject and the reads whose best hit it is.",
+        "description": "A reference subject and the reads whose best hit it is; the mean\nidentity to one decimal in ``mean_pident_text``.",
         "properties": {
           "mean_pident": {
             "anyOf": [
@@ -4763,6 +4824,10 @@
               }
             ],
             "title": "Mean Pident"
+          },
+          "mean_pident_text": {
+            "title": "Mean Pident Text",
+            "type": "string"
           },
           "reads": {
             "title": "Reads",
@@ -4776,7 +4841,8 @@
         "required": [
           "sseqid",
           "reads",
-          "mean_pident"
+          "mean_pident",
+          "mean_pident_text"
         ],
         "title": "ValidationSubjectView",
         "type": "object"
@@ -4863,7 +4929,7 @@
         "type": "object"
       },
       "ValidationViewModel": {
-        "description": "The Validation page of one sample or of all samples together.\n\n``state`` is ok, diagnostic (``diagnosis`` says why there are no\nresults) or error (``message`` says why). ``blast_state`` is results,\nnot_run, none or sample_without_results, with ``blast_title`` and\n``blast_message`` when there is no BLAST result to show. ``rows`` are\nthe BLAST-class results in the parser's order; ``blast`` summarises\nthem and ``minimap2`` the coverage results, which are not sent. ``identity_chart_empty_text`` says why the\nmatch-quality chart has no bar, null when it has one;\n``reference_identity`` is the identity floor of the Confirmed status.",
+        "description": "The Validation page of one sample or of all samples together.\n\n``state`` is ok, diagnostic (``diagnosis`` says why there are no\nresults) or error (``message`` says why). ``blast_state`` is results,\nnot_run, none or sample_without_results, with ``blast_title`` and\n``blast_message`` when there is no BLAST result to show. ``rows`` are\nthe BLAST-class results in the parser's order; ``blast`` summarises\nthem and ``minimap2`` the coverage results, which are not sent. ``identity_chart_empty_text`` says why the\nmatch-quality chart has no bar, null when it has one;\n``reference_identity`` is the identity floor of the Confirmed status.\n``read_groups`` are the per-read selector's sample sections, in order.",
         "properties": {
           "batch": {
             "$ref": "#/components/schemas/ValidationBatchView"
@@ -4935,6 +5001,13 @@
           "minimap2": {
             "$ref": "#/components/schemas/ValidationSummaryView"
           },
+          "read_groups": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationReadGroupView"
+            },
+            "title": "Read Groups",
+            "type": "array"
+          },
           "reference_identity": {
             "title": "Reference Identity",
             "type": "number"
@@ -4995,7 +5068,8 @@
           "status_filters",
           "sort_options",
           "reference_identity",
-          "identity_chart_empty_text"
+          "identity_chart_empty_text",
+          "read_groups"
         ],
         "title": "ValidationViewModel",
         "type": "object"

@@ -46,6 +46,13 @@ from nanometa_live.core.taxonomy.database_profile import (
 )
 from nanometa_live.core.utils import loader_utils
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+from nanometa_live.viewmodels.validation_texts import (
+    NOT_MEASURED,
+    ReadGroup,
+    detail_text as _detail_text,
+    read_groups,
+    sample_without_results_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +61,6 @@ STATE_OK = "ok"
 STATE_DIAGNOSTIC = "diagnostic"
 STATE_ERROR = "error"
 VIEW_MODES: Tuple[str, ...] = ("cumulative", "batch")
-NOT_MEASURED = "--"
 ERROR_PREFIX = "The validation results could not be read: "
 
 #: The identity floor of the status rule (Confirmed needs a mean identity of
@@ -105,19 +111,6 @@ ALL_FAILED_TEXT = "Every BLAST check failed; see the result cards below."
 #: total (the parser's UNCERTAIN, shown as Low Confidence).
 UNRECORDED_TOTAL_EXPLANATION = (
     "The number of reads examined was not recorded, so the share validated is unknown.")
-
-
-def sample_without_results_text(sample: str, others: int, in_batch: bool = False) -> str:
-    """V5: the sentence for a selected sample without results while
-    ``others`` results exist for other samples (in the batch shown when
-    ``in_batch``)."""
-    text = f"No validation results for {sample}."
-    where = " in this batch" if in_batch else ""
-    if others == 1:
-        return f"{text} 1 result exists for other samples{where}."
-    if others > 1:
-        return f"{text} {others} results exist for other samples{where}."
-    return text
 
 
 # --------------------------------------------------------------------------- #
@@ -225,7 +218,8 @@ class ValidationView:
     ``blast_title`` and ``blast_message`` when there are no BLAST rows.
     ``rows`` are in the parser's order (the chart's order); ``sort_rows``
     gives the cards' and the table's. ``identity_chart_empty_text`` says why
-    the match-quality chart has no bar, None when it has one."""
+    the match-quality chart has no bar, None when it has one.
+    ``read_groups`` are the per-read selector's sample sections."""
     state: str
     message: str
     sample: str
@@ -243,6 +237,7 @@ class ValidationView:
     sort_options: Tuple[Tuple[str, str], ...]
     reference_identity: float
     identity_chart_empty_text: Optional[str] = None
+    read_groups: Tuple[ReadGroup, ...] = ()
 
 
 # --------------------------------------------------------------------------- #
@@ -356,23 +351,6 @@ def _measured(value: Any) -> Optional[float]:
     except (TypeError, ValueError):
         return None
     return number if number > 0 else None
-
-
-def _detail_text(d: Mapping[str, Any]) -> str:
-    """The card's detail line (dash: create_validation_result_card)."""
-    bits = []
-    lo, hi = d.get("percent_identity_min", 0.0) or 0.0, d.get("percent_identity_max", 0.0) or 0.0
-    if hi > 0 and hi != lo:
-        bits.append(f"Identity range {lo:.1f}-{hi:.1f}%")
-    if (d.get("alignment_length_mean") or 0) > 0:
-        bits.append(f"Mean align {d['alignment_length_mean']:.0f} bp")
-    if (d.get("coverage_depth_mean") or 0) > 0:
-        bits.append(f"Mean depth {d['coverage_depth_mean']:.1f}x")
-    accession = d.get("reference_accession") or ""
-    if accession:
-        length = d.get("reference_length") or 0
-        bits.append(f"Ref: {accession}" + (f" ({length / 1e6:.2f} Mbp)" if length > 0 else ""))
-    return " | ".join(bits)
 
 
 def _name_map(trust_raw: bool) -> Dict[int, str]:
@@ -589,7 +567,8 @@ def _build_view(main_dir: str, label: str, config: Mapping[str, Any], backend_st
                                              if r.method in ("minimap2", "both")]))
         return ValidationView(STATE_OK, "", diagnosis=None, blast_state=blast_state,
                               blast_message=message, blast_title=title, rows=rows,
-                              identity_chart_empty_text=chart_text, **base), True
+                              identity_chart_empty_text=chart_text,
+                              read_groups=read_groups(rows), **base), True
     except Exception as exc:  # the error state, never an exception
         message = ERROR_PREFIX + (str(exc) or type(exc).__name__)
         _log_once(message, exc)
@@ -605,9 +584,10 @@ _view_memo: "OrderedDict[tuple, ValidationView]" = OrderedDict()
 #: Locks of the builds in flight, by key; an entry lives as long as its build.
 _view_computing: Dict[tuple, threading.Lock] = {}
 #: A serialised form of a memoised view (the API's response bytes), by (the
-#: view's memo key, the caller's tag). An entry lives only while its view is
-#: in ``_view_memo``; cleared with it.
-_payload_memo: "OrderedDict[tuple, bytes]" = OrderedDict()
+#: view's memo key, the caller's tag), held with the view object it was
+#: built from. An entry lives only while its view is in ``_view_memo``;
+#: cleared with it.
+_payload_memo: "OrderedDict[tuple, Tuple[ValidationView, bytes]]" = OrderedDict()
 _view_lock = threading.Lock()
 
 
@@ -742,23 +722,26 @@ def memoised_payload(view: ValidationView, tag: Any,
     The caller's serialised form of a view (the API's response bytes,
     ``tag`` naming what else they hold) is built once per memoised view, so
     a memo hit costs no serialisation. A view the memo does not hold (a
-    diagnosis, an error, epoch 0) is built each time and not kept. Entries
-    of views the memo has dropped are dropped on the next insert."""
+    diagnosis, an error, epoch 0) is built each time and not kept. Kept
+    bytes are served only for the view object they were built from: a view
+    rebuilt under the same key gets its own. Entries of views the memo has
+    dropped are dropped on the next insert."""
     with _view_lock:
         key = next((k for k, v in _view_memo.items() if v is view), None)
         if key is not None:
             hit = _payload_memo.get((key, tag))
-            if hit is not None:
+            if hit is not None and hit[0] is view:
                 _payload_memo.move_to_end((key, tag))
-                return hit
+                return hit[1]
     data = build()
     if key is None:
         return data
     with _view_lock:
         if _view_memo.get(key) is view:
-            for old in [k for k in _payload_memo if k[0] not in _view_memo]:
+            for old in [k for k, (held, _data) in _payload_memo.items()
+                        if _view_memo.get(k[0]) is not held]:
                 del _payload_memo[old]
-            _payload_memo[(key, tag)] = data
+            _payload_memo[(key, tag)] = (view, data)
             while len(_payload_memo) > _VIEW_MEMO_MAX:
                 _payload_memo.popitem(last=False)
     return data

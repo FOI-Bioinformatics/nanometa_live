@@ -2391,20 +2391,43 @@ export interface components {
             x_label: string;
         };
         /**
+         * ValidationReadGroupView
+         * @description One sample's section of the per-read selector: ``count`` distinct
+         *     organisms among its BLAST results and Dash's section label.
+         */
+        ValidationReadGroupView: {
+            /** Count */
+            count: number;
+            /** Header */
+            header: string;
+            /** Sample */
+            sample: string;
+        };
+        /**
          * ValidationReadRowView
-         * @description One read's best hit; a value that could not be read is null.
+         * @description One read's best hit; a value that could not be read is null and its
+         *     text "--". Identity, bitscore and query coverage are written to one
+         *     decimal, the E-value as Dash's grid shows it.
          */
         ValidationReadRowView: {
             /** Bitscore */
             bitscore: number | null;
+            /** Bitscore Text */
+            bitscore_text: string;
             /** Evalue */
             evalue: number | null;
+            /** Evalue Text */
+            evalue_text: string;
             /** Length */
             length: number | null;
             /** Pident */
             pident: number | null;
+            /** Pident Text */
+            pident_text: string;
             /** Qcovs */
             qcovs: number | null;
+            /** Qcovs Text */
+            qcovs_text: string;
             /** Qseqid */
             qseqid: string;
             /** Sseqid */
@@ -2441,7 +2464,8 @@ export interface components {
          *     confidence fields are empty unless ok. ``top_subjects`` holds the first
          *     20 subjects by reads, ``subjects_total`` counts them all and
          *     ``subjects_remainder`` states the rest; ``sampled_note`` says when the
-         *     table holds only the top reads.
+         *     table holds only the top reads; ``horizon_note`` that the detail is the
+         *     run so far, when it is shown from the single-batch view.
          */
         ValidationReadsViewModel: {
             /**
@@ -2455,6 +2479,8 @@ export interface components {
             confidence_score: number;
             /** Histograms */
             histograms: components["schemas"]["ValidationHistogramView"][];
+            /** Horizon Note */
+            horizon_note: string | null;
             /** Key */
             key: string;
             /** Message */
@@ -2497,6 +2523,8 @@ export interface components {
         ValidationRowView: {
             /** Alignment Length Mean */
             alignment_length_mean: number | null;
+            /** Alignment Length Mean Text */
+            alignment_length_mean_text: string;
             /** Badge */
             badge: string;
             /** Detail Text */
@@ -2551,11 +2579,14 @@ export interface components {
         };
         /**
          * ValidationSubjectView
-         * @description A reference subject and the reads whose best hit it is.
+         * @description A reference subject and the reads whose best hit it is; the mean
+         *     identity to one decimal in ``mean_pident_text``.
          */
         ValidationSubjectView: {
             /** Mean Pident */
             mean_pident: number | null;
+            /** Mean Pident Text */
+            mean_pident_text: string;
             /** Reads */
             reads: number;
             /** Sseqid */
@@ -2608,6 +2639,7 @@ export interface components {
          *     them and ``minimap2`` the coverage results, which are not sent. ``identity_chart_empty_text`` says why the
          *     match-quality chart has no bar, null when it has one;
          *     ``reference_identity`` is the identity floor of the Confirmed status.
+         *     ``read_groups`` are the per-read selector's sample sections, in order.
          */
         ValidationViewModel: {
             batch: components["schemas"]["ValidationBatchView"];
@@ -2629,6 +2661,8 @@ export interface components {
             /** Message */
             message: string;
             minimap2: components["schemas"]["ValidationSummaryView"];
+            /** Read Groups */
+            read_groups: components["schemas"]["ValidationReadGroupView"][];
             /** Reference Identity */
             reference_identity: number;
             /** Rows */
