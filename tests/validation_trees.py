@@ -1,0 +1,180 @@
+"""Results trees for the Validation view and its oracle.
+
+Each writer builds one results folder under ``results`` and back-dates every
+file by two minutes, so the parser's and the loaders' stability windows have
+passed. ``TREES`` names the trees the oracle of Dash's Validation tab was
+recorded over (``tests/fixtures/validation_oracle/record_oracle.py``).
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+
+from tests.validation.generate_synthetic_data import (
+    _blast_tsv_lines,
+    _minimap2_stats_dict,
+    generate_all_synthetic_data,
+)
+
+
+def _backdate(root: Path, seconds: float = 120.0) -> None:
+    t = time.time() - seconds
+    for folder, _dirs, files in os.walk(str(root)):
+        for name in files:
+            os.utime(os.path.join(folder, name), (t, t))
+
+
+def _dirs(results: Path):
+    vdir = Path(results) / "validation"
+    blast, mm2 = vdir / "blast", vdir / "minimap2"
+    blast.mkdir(parents=True, exist_ok=True)
+    mm2.mkdir(parents=True, exist_ok=True)
+    return vdir, blast, mm2
+
+
+def _tsv(path: Path, n_reads: int, identity: float, seed: int) -> None:
+    path.write_text("\n".join(_blast_tsv_lines(n_reads, identity, seed=seed)) + "\n")
+
+
+def _stats(path: Path, *args) -> None:
+    path.write_text(json.dumps(_minimap2_stats_dict(*args)))
+
+
+def write_synthetic(results) -> None:
+    """The five-barcode synthetic tree (``generate_all_synthetic_data``)."""
+    results = Path(results)
+    generate_all_synthetic_data(results)
+    _backdate(results)
+
+
+def write_minimap2_only(results) -> None:
+    """Coverage results only: two minimap2 statistics files, no BLAST file
+    and no aggregate (a run with ``validation_method: minimap2``)."""
+    _vdir, _blast, mm2 = _dirs(results)
+    _stats(mm2 / "barcode01_taxid1639.minimap2_stats.json", "barcode01", 1639,
+           "Listeria monocytogenes", 4200, 4000, 96.0, 0.88, 58.0)
+    _stats(mm2 / "barcode02_taxid263.minimap2_stats.json", "barcode02", 263,
+           "Francisella tularensis", 3800, 3650, 97.8, 0.94, 56.0)
+    _backdate(Path(results))
+
+
+def write_minimap2_aggregate_beside_blast(results) -> None:
+    """A minimap2-only aggregate (taxid 1280) beside an on-disk BLAST TSV for
+    taxid 562 that the aggregate omits (the TestAggregateWinsHidesBlast
+    shape, tests/test_blast_validation_parser.py)."""
+    vdir, blast, _mm2 = _dirs(results)
+    (vdir / "validation_results.json").write_text(json.dumps({
+        "timestamp": "2026-11-30T00:00:00", "validation_method": "minimap2",
+        "results": {"barcode01": {"1280": {
+            "species": "Staphylococcus aureus", "validation_method": "minimap2",
+            "kraken_reads": 500, "mapped_reads": 480, "hit_rate": 0.96,
+            "avg_mapq": 55.0, "ref_name": "NC_007795.1", "ref_length": 2821361,
+        }}},
+    }))
+    _tsv(blast / "barcode01_taxid562.blast.tsv", 40, 98.0, seed=562)
+    _backdate(Path(results))
+
+
+#: A BLAST TSV that pandas reads with 12 columns but whose identity column is
+#: text: ``parse_blast_tabular`` raises on the mean and records the error, so
+#: the result is Failed (the check itself did not complete).
+FAILED_TSV = "".join(
+    "\t".join([f"read_{i}", "ref_contig", "not-a-number", "500", "1", "0",
+               "1", "500", "1", "500", "1e-50", "900"]) + "\n"
+    for i in range(5))
+
+
+def write_failed_tsv(results) -> None:
+    """barcode01/562: a BLAST TSV that fails to parse (Failed); its minimap2
+    statistics name the organism and give the read total. barcode01/1280: a
+    sound BLAST TSV (25 reads of 30 at 97%)."""
+    _vdir, blast, mm2 = _dirs(results)
+    (blast / "barcode01_taxid562.blast.tsv").write_text(FAILED_TSV)
+    _stats(mm2 / "barcode01_taxid562.minimap2_stats.json", "barcode01", 562,
+           "Escherichia coli", 300, 250, 97.0, 0.80, 50.0)
+    _tsv(blast / "barcode01_taxid1280.blast.tsv", 25, 97.0, seed=1280)
+    _stats(mm2 / "barcode01_taxid1280.minimap2_stats.json", "barcode01", 1280,
+           "Staphylococcus aureus", 30, 28, 97.0, 0.80, 50.0)
+    _backdate(Path(results))
+
+
+def write_on_demand_supersedes(results) -> None:
+    """The pipeline's aggregate holds barcode01/1280 as a BLAST check of 10
+    reads in 100 (Low Confidence) and barcode02/562 (Confirmed); an on-demand
+    re-check of barcode01/1280 found 90 of 100 at 98% (Confirmed) and must
+    replace the pipeline's result in place."""
+    vdir, _blast, _mm2 = _dirs(results)
+    (vdir / "validation_results.json").write_text(json.dumps({
+        "timestamp": "2026-11-30T00:00:00", "validation_method": "blast",
+        "results": {
+            "barcode01": {"1280": {
+                "species": "Staphylococcus aureus", "validation_method": "blast",
+                "kraken_reads": 100, "blast_hits": 10, "hit_rate": 0.10,
+                "avg_identity": 95.0, "avg_coverage": 0.5}},
+            "barcode02": {"562": {
+                "species": "Escherichia coli", "validation_method": "blast",
+                "kraken_reads": 200, "blast_hits": 190, "hit_rate": 0.95,
+                "avg_identity": 99.0, "avg_coverage": 0.9}},
+        },
+    }))
+    od = Path(results) / "on_demand_validation"
+    od.mkdir(parents=True, exist_ok=True)
+    (od / "barcode01_1280_validation.json").write_text(json.dumps({
+        "sample_id": "barcode01", "taxid": 1280, "species": "Staphylococcus aureus",
+        "validation_method": "blast", "total_reads": 100, "validated_reads": 90,
+        "percent_validated": 90.0, "percent_identity_mean": 98.0,
+    }))
+    _backdate(Path(results))
+
+
+#: The database node of *B. anthracis* on a flextaxd/GTDB build
+#: (``Bacillus_A anthracis``), and the NCBI taxid of the same organism, which
+#: on that database is the node of another organism.
+GTDB_ANTHRACIS = 4005020
+NCBI_ANTHRACIS = 1392
+GTDB_ENTRIES = [{
+    "name": "Bacillus anthracis", "taxid": NCBI_ANTHRACIS, "db_taxid": GTDB_ANTHRACIS,
+    "threat_level": "critical", "enabled": True,
+}]
+
+
+def _blast_stats(path: Path, sample: str, taxid: int, total: int) -> None:
+    path.write_text(json.dumps({"sample_id": sample, "taxid": taxid,
+                                "total_reads": total}))
+
+
+def write_gtdb(results) -> None:
+    """BLAST results keyed by database taxids and carrying no species name:
+    barcode01/4005020 (*B. anthracis*'s database node, 30 of 32 reads at 99%)
+    and barcode01/1392 (on this database another organism's node, 12 of 40
+    reads at 96%). The read totals come from the BLAST statistics files."""
+    _vdir, blast, _mm2 = _dirs(results)
+    _tsv(blast / f"barcode01_taxid{GTDB_ANTHRACIS}.blast.tsv", 30, 99.0, seed=5)
+    _blast_stats(blast / f"barcode01_taxid{GTDB_ANTHRACIS}.blast_stats.json",
+                 "barcode01", GTDB_ANTHRACIS, 32)
+    _tsv(blast / f"barcode01_taxid{NCBI_ANTHRACIS}.blast.tsv", 12, 96.0, seed=6)
+    _blast_stats(blast / f"barcode01_taxid{NCBI_ANTHRACIS}.blast_stats.json",
+                 "barcode01", NCBI_ANTHRACIS, 40)
+    _backdate(Path(results))
+
+
+#: name -> (writer, samples recorded besides All Samples, validation_method)
+TREES = {
+    "synthetic": (write_synthetic,
+                  ("barcode01", "barcode02", "barcode03", "barcode04", "barcode05"),
+                  "both"),
+    "minimap2_only": (write_minimap2_only, (), "minimap2"),
+    "minimap2_aggregate_beside_blast": (write_minimap2_aggregate_beside_blast, (), "both"),
+    "failed_tsv": (write_failed_tsv, (), "both"),
+    "on_demand": (write_on_demand_supersedes, (), "blast"),
+}
+
+
+def config_for(results, method: str = "both", **extra) -> dict:
+    """The configuration the oracle and the view tests use for ``results``."""
+    config = {"blast_validation": True, "results_output_directory": str(results),
+              "validation_method": method}
+    config.update(extra)
+    return config
