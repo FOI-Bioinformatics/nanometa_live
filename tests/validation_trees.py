@@ -300,3 +300,82 @@ def config_for(results, method: str = "both", **extra) -> dict:
               "validation_method": method}
     config.update(extra)
     return config
+
+
+# --------------------------------------------------------------------------- #
+# PAF files of the coverage detail (plan 3f Task 3)
+# --------------------------------------------------------------------------- #
+
+def _paf_line(name: str, ref: str, ref_len: int, start: int, end: int, mapq: int) -> str:
+    qlen = end - start
+    return "\t".join([name, str(qlen), "0", str(qlen), "+", ref, str(ref_len),
+                      str(start), str(end), str(int(qlen * 0.95)), str(qlen), str(mapq)])
+
+
+def multicontig_paf_lines(n_contigs: int = 5, contig_len: int = 60_000,
+                          reads_per_contig: int = 40, seed: int = 1280):
+    """Reads over ``n_contigs`` contigs of one draft assembly, MAPQ 0 to 60."""
+    import random
+    rng = random.Random(seed)
+    lines = []
+    for c in range(n_contigs):
+        ref = f"contig_{c:03d}"
+        for i in range(reads_per_contig):
+            length = rng.randint(500, 4000)
+            start = rng.randint(0, contig_len - length)
+            lines.append(_paf_line(f"r{c}_{i}", ref, contig_len, start, start + length,
+                                   rng.choice([0, 20, 40, 60])))
+    return lines
+
+
+def small_reference_paf_lines(ref_len: int = 30_000, n_reads: int = 100, seed: int = 562):
+    """Reads over a 30 kbp reference (Dash smooths it over ref_len // 1000)."""
+    import random
+    rng = random.Random(seed)
+    lines = []
+    for i in range(n_reads):
+        length = rng.randint(300, 3000)
+        start = rng.randint(0, ref_len - length)
+        lines.append(_paf_line(f"s{i}", "small_ref", ref_len, start, start + length,
+                               rng.choice([10, 30, 60])))
+    return lines
+
+
+def multicopy_amplicon_paf_lines(ref_len: int = 2_000_000, seed: int = 1639):
+    """A 16S-like gene at two loci 1.4 Mbp apart, about 15x each: concentrated
+    coverage that is not one locus (Dash does not zoom)."""
+    import random
+    rng = random.Random(seed)
+    lines = []
+    for locus in (100_000, 1_500_000):
+        for i in range(30):
+            start = locus + rng.randint(0, 50)
+            end = locus + 500 - rng.randint(0, 50)
+            lines.append(_paf_line(f"m{locus}_{i}", "multicopy_chr", ref_len, start, end, 60))
+    return lines
+
+
+def low_mapq_paf_lines():
+    """Alignments whose MAPQ is 5 at most: every one is below a filter of 10."""
+    return [_paf_line(f"q{i}", "low_ref", 50_000, i * 400, i * 400 + 2000, i % 6)
+            for i in range(100)]
+
+
+def write_coverage_pafs(results) -> None:
+    """The synthetic tree plus PAFs of other shapes: barcode03/1280 a
+    five-contig draft assembly, barcode04/562 a 30 kbp reference,
+    barcode02/1639 a two-copy amplicon, barcode05/562 alignments of MAPQ 5 at
+    most, and barcode04/1280 an on-demand PAF only (a three-contig assembly).
+    Every file back-dated."""
+    write_synthetic(results)
+    mm2 = Path(results) / "validation" / "minimap2"
+    for name, lines in (("barcode03_taxid1280.paf", multicontig_paf_lines()),
+                        ("barcode04_taxid562.paf", small_reference_paf_lines()),
+                        ("barcode02_taxid1639.paf", multicopy_amplicon_paf_lines()),
+                        ("barcode05_taxid562.paf", low_mapq_paf_lines())):
+        (mm2 / name).write_text("\n".join(lines) + "\n")
+    od = Path(results) / "on_demand_validation"
+    od.mkdir(parents=True, exist_ok=True)
+    (od / "barcode04_1280_ondemand.paf").write_text(
+        "\n".join(multicontig_paf_lines(n_contigs=3, seed=4)) + "\n")
+    _backdate(Path(results))
