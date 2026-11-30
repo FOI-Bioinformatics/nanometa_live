@@ -546,9 +546,13 @@ def _scale_client(scale, monkeypatch, wm):
     return client
 
 
-#: Payload budgets of ``GET /taxonomy`` at 96 samples (plan 3d, working
-#: budgets), by query.
-BUDGETS = {"": 64_000, "max_taxa=50": 256_000}
+#: Payload budgets of ``GET /taxonomy`` at 96 samples, by query: the plan 3d
+#: working budgets, the default one set by the controller's ruling T5-a for
+#: this tree, where all 129 watched species are present.
+BUDGETS = {"": 128_000, "max_taxa=50": 256_000}
+#: The default settings' budget on the same tree with no watchlist: what the
+#: cap alone allows.
+UNWATCHED_DEFAULT_BUDGET = 64_000
 
 
 def _sizes(client, queries):
@@ -568,23 +572,36 @@ def test_payload_budgets_at_96(_isolated, monkeypatch, scale):
     print(f"\nGET /taxonomy at 96 samples (bytes, nodes): "
           f"{ {q or 'defaults': (sizes[q], views[q]['node_count']) for q in sizes} }")
     assert sizes["max_taxa=50"] <= BUDGETS["max_taxa=50"], sizes
-    # The default settings: every watched species and its lineage is drawn
-    # whatever the cap (the protection rule), so 129 watched species spread
-    # over the tree draw about 560 nodes; the default budget is recorded by
-    # the strict xfail below.
     assert views[""]["settings"]["max_taxa"] == 10
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Open finding (plan 3d Task 5): at the default settings GET /taxonomy "
-    "at 96 samples with 129 watched species is about 103 kB, not the 64 kB "
-    "budget: watched taxa and their ancestors are exempt from the cap, and "
-    "129 watched species spread over 3,100 draw about 560 Sankey nodes."))
-def test_the_default_payload_is_within_64_kb_at_96(_isolated, monkeypatch,
-                                                   scale):
+def test_the_default_payload_is_within_128_kb_at_96(_isolated, monkeypatch,
+                                                    scale):
+    """At the default settings the response was measured at 102,736 bytes and
+    558 Sankey nodes on this tree (2026-11-30). Each watched species keeps its
+    lineage whatever the cap and the minimum reads (a safety rule), and the
+    129 watched species, spread over 3,100, keep most of the tree's upper
+    ranks; with no watchlist the same request draws 57 nodes in about 12 kB.
+    The budget is 128 kB here (ruling T5-a); the cap's own effect is pinned by
+    ``test_the_default_payload_without_a_watchlist_is_within_64_kb_at_96``."""
     client = _scale_client(scale, monkeypatch, _isolated)
-    sizes, _views = _sizes(client, [""])
+    sizes, views = _sizes(client, [""])
+    print(f"\ndefaults, 129 watched: {sizes['']} bytes, "
+          f"{views['']['node_count']} nodes")
     assert sizes[""] <= BUDGETS[""], sizes
+
+
+def test_the_default_payload_without_a_watchlist_is_within_64_kb_at_96(
+        _isolated, scale):
+    """The same tree and request with nothing watched: only the cap of 10
+    taxa per level applies (57 nodes, about 12 kB when measured)."""
+    client, hub = _build(str(scale.results))
+    assert len(hub.snapshot().samples) == 96
+    sizes, views = _sizes(client, [""])
+    print(f"\ndefaults, no watchlist: {sizes['']} bytes, "
+          f"{views['']['node_count']} nodes")
+    assert not any(item["watched"] for item in views[""]["legend"])
+    assert sizes[""] <= UNWATCHED_DEFAULT_BUDGET, sizes
 
 
 @pytest.mark.parametrize("chart", ["sankey", "sunburst"])
