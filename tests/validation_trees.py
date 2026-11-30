@@ -183,7 +183,9 @@ def write_both_aggregate(results) -> None:
     without minimap2 fields, the pair's only coverage-class result.
     barcode02/1639: minimap2, query coverage 0.95, no PAF (genome breadth not
     measured). barcode02/263: minimap2, query coverage 0.5, an amplicon PAF
-    (genome breadth measured, concentrated)."""
+    (genome breadth measured, concentrated). barcode03/1280: a "both" entry
+    with neither minimap2 fields nor a MAPQ (its mapping quality was not
+    measured)."""
     vdir, _blast, mm2 = _dirs(results)
     (vdir / "validation_results.json").write_text(json.dumps({
         "timestamp": "2026-11-30T00:00:00", "validation_method": "both",
@@ -212,6 +214,12 @@ def write_both_aggregate(results) -> None:
                     "kraken_reads": 400, "mapped_reads": 390, "hit_rate": 0.975,
                     "avg_identity": 97.8, "avg_coverage": 0.50, "avg_mapq": 55.0},
             },
+            "barcode03": {
+                "1280": {
+                    "species": "Staphylococcus aureus", "validation_method": "both",
+                    "kraken_reads": 200, "blast_hits": 190, "hit_rate": 0.95,
+                    "avg_identity": 98.0, "avg_coverage": 0.60},
+            },
         },
     }))
     lines = _generate_amplicon_paf_lines("Francisella_tularensis_chr", 1892775,
@@ -236,7 +244,8 @@ def write_gtdb_coverage(results) -> None:
 #: the expanded "both" aggregate and the BLAST-only GTDB tree.
 COVERAGE_TREES = {
     **TREES,
-    "both_aggregate": (write_both_aggregate, ("barcode01", "barcode02"), "both"),
+    "both_aggregate": (write_both_aggregate, ("barcode01", "barcode02", "barcode03"),
+                       "both"),
     "gtdb": (write_gtdb, (), "both"),
 }
 

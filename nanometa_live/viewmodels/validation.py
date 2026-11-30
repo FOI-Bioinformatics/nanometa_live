@@ -418,8 +418,8 @@ def _row(d: Mapping[str, Any], names: Mapping[int, str], key: str) -> Validation
         alignment_length_mean=_measured(d.get("alignment_length_mean")),
         read_alignment=breadth,
         read_alignment_text=NOT_MEASURED if breadth is None else f"{breadth * 100:.1f}%",
-        avg_mapq=(float(d.get("avg_mapq", 0.0) or 0.0)
-                  if method in ("minimap2", "both") else None),
+        avg_mapq=(None if method not in ("minimap2", "both") or d.get("avg_mapq") is None
+                  else float(d["avg_mapq"])),
         reference_accession=str(d.get("reference_accession", "") or ""),
         reference_length=length if length > 0 else None,
         genome_breadth=d.get("genome_breadth"),

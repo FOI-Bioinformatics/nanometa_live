@@ -36,7 +36,11 @@ from nanometa_live.viewmodels.validation import (
     gather_validation,
     method_summary,
 )
-from nanometa_live.viewmodels.validation_export import rows_csv, state_csv
+from nanometa_live.viewmodels.validation_export import (
+    coverage_csv_values,
+    rows_csv,
+    state_csv,
+)
 from nanometa_live.viewmodels.validation_texts import NOT_MEASURED, ReadGroup, coverage_rows
 
 logger = logging.getLogger(__name__)
@@ -264,8 +268,9 @@ def gather_coverage_section(*, config: Optional[Mapping[str, Any]], backend_stat
 def coverage_csv(section: CoverageSection, view: ValidationView) -> str:
     """V18: the rows of ``section``'s cards in ``view``'s order, written as
     the sequence-matching export is (``validation_export.rows_csv``): a value
-    not measured is an empty cell, never 0, the read alignment a percentage,
-    the species the screen's name. A section without cards states its state
+    not measured is an empty cell, never 0 (a MAPQ the result did not carry
+    included), the read alignment a percentage, the species the screen's
+    name. A section without cards states its state
     and message instead."""
     keys = {c.key for c in section.cards}
     rows = [r for r in view.rows if r.key in keys]
@@ -276,4 +281,4 @@ def coverage_csv(section: CoverageSection, view: ValidationView) -> str:
             return state_csv(section.state, f"{title}: {section.message}")
         return state_csv(section.coverage_state,
                          f"{section.coverage_title}: {section.coverage_message}")
-    return rows_csv(rows)
+    return rows_csv(rows, coverage_csv_values)

@@ -251,6 +251,11 @@ def test_a_coverage_card_shows_coverage_metrics(trees):
     assert (both.metric_label, both.metric_text, both.metric_hint) == (
         "Mapping Confidence", "50 / 60", "30+ reliable")
     assert (both.genome_breadth, both.genome_breadth_text) == (None, "--")
+    # A "both" entry that carried no MAPQ: its mapping quality was not
+    # measured, never "0 / 60".
+    unmeasured = cards[("barcode03", 1280)]
+    assert unmeasured.method == "both"
+    assert (unmeasured.metric_label, unmeasured.metric_text) == ("Mapping Confidence", "--")
     amplicon = cards[("barcode02", 263)]
     assert amplicon.genome_breadth is not None and 0 < amplicon.genome_breadth < 0.01
     assert amplicon.genome_breadth_text == f"{amplicon.genome_breadth * 100:.2f}%"
@@ -382,6 +387,13 @@ def test_the_csv_writes_no_zero_for_a_value_not_measured(trees, tmp_path, monkey
     assert Counter((line[header.index("sample_id")], line[taxid]) for line in lines) == Counter(
         {(c.sample_id, str(c.taxid)): 1 for c in section.cards})
     assert len(_csv(ORACLE["both_aggregate|All Samples"]["csv"])) - 1 == len(lines) + 1
+
+    # A MAPQ the result did not carry is an empty cell (Dash wrote 0.0).
+    view = _view(results, "barcode03")
+    header, cells = _csv(vc.coverage_csv(vc.coverage_section(view, config_for(results)), view))
+    dash_header, dash_cells = _csv(ORACLE["both_aggregate|barcode03"]["csv"])
+    assert dict(zip(dash_header, dash_cells))["avg_mapq"] == "0.0"
+    assert dict(zip(header, cells))["avg_mapq"] == ""
 
     # The screen's name for a nameless result.
     gtdb = tmp_path / "results"

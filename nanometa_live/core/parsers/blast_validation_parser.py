@@ -87,6 +87,17 @@ def reset_validation_parsers() -> None:
         _parser_singletons.clear()
 
 
+def _carried_mapq(entry: Dict[str, Any], method: Any) -> Optional[float]:
+    """The mean MAPQ a result's source carried. None for a coverage-class
+    (minimap2 or both) result whose source carried none: its mapping
+    quality was not measured, and 0.0 would read as a measured MAPQ of 0.
+    Other results keep the 0.0 default."""
+    value = entry.get('avg_mapq')
+    if value is None and method in ('minimap2', 'both'):
+        return None
+    return float(value or 0.0)
+
+
 class ValidationStatus(Enum):
     """Validation status categories for pathogen confirmation."""
     CONFIRMED = "confirmed"      # >= 80% reads validated with high identity
@@ -128,7 +139,8 @@ class ValidationResult:
         alignment_length_mean: Mean alignment length
         coverage_breadth: Mean fraction of query reads aligned (from BLAST qcovs)
         coverage_depth_mean: Mean coverage depth across reference
-        avg_mapq: Mean mapping quality (minimap2 only)
+        avg_mapq: Mean mapping quality (minimap2 only); None for a
+            coverage-class result whose source carried none (not measured)
         validation_method: Method used (blast, minimap2)
         reference_accession: Reference genome accession
         status: Validation status category
@@ -146,7 +158,7 @@ class ValidationResult:
     alignment_length_mean: float = 0.0
     coverage_breadth: float = 0.0
     coverage_depth_mean: float = 0.0
-    avg_mapq: float = 0.0
+    avg_mapq: Optional[float] = 0.0
     validation_method: str = "blast"
     reference_accession: str = ""
     reference_length: int = 0
@@ -502,7 +514,7 @@ class ValidationParser:
                 alignment_length_mean=float(data.get('alignment_length_mean', 0.0)),
                 coverage_breadth=float(data.get('coverage_breadth', 0.0)),
                 coverage_depth_mean=float(data.get('coverage_depth_mean', 0.0)),
-                avg_mapq=float(data.get('avg_mapq', 0.0)),
+                avg_mapq=_carried_mapq(data, data.get('validation_method', 'blast')),
                 validation_method=data.get('validation_method', 'blast'),
                 reference_accession=data.get('reference_accession', ''),
                 timestamp=data.get('timestamp', ''),
@@ -714,7 +726,7 @@ class ValidationParser:
                         ),
                         percent_identity_mean=float(entry.get('avg_identity', 0.0) or 0.0),
                         coverage_breadth=float(entry.get('avg_coverage', 0.0) or 0.0),
-                        avg_mapq=float(entry.get('avg_mapq', 0.0) or 0.0),
+                        avg_mapq=_carried_mapq(entry, method),
                         # ref_name / ref_length are emitted by nanometanf but were
                         # previously dropped here; surface the reference identity
                         # and genome size in the GUI.
@@ -744,7 +756,7 @@ class ValidationParser:
                                 entry.get('minimap2_coverage',
                                           entry.get('avg_coverage', 0.0)) or 0.0
                             ),
-                            avg_mapq=float(entry.get('avg_mapq', 0.0) or 0.0),
+                            avg_mapq=_carried_mapq(entry, 'minimap2'),
                             reference_accession=entry.get('ref_name', '') or '',
                             reference_length=int(entry.get('ref_length', 0) or 0),
                             validation_method='minimap2',

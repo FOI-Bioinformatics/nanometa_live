@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import csv
 import io
-from typing import Any, Dict, Sequence
+from typing import Any, Callable, Dict, Sequence
 
 
 def csv_values(r: Any) -> Dict[str, Any]:
@@ -26,22 +26,29 @@ def csv_values(r: Any) -> Dict[str, Any]:
             "percent_identity_max": r.identity_max, "coverage_breadth": breadth}
 
 
-def rows_csv(rows: Sequence[Any]) -> str:
+def coverage_csv_values(r: Any) -> Dict[str, Any]:
+    """``csv_values`` and the mean MAPQ of a coverage-class row (None, an
+    empty cell, when its result carried none)."""
+    return {**csv_values(r), "avg_mapq": r.avg_mapq}
+
+
+def rows_csv(rows: Sequence[Any],
+             values: Callable[[Any], Dict[str, Any]] = csv_values) -> str:
     """The CSV of ``rows`` (``ValidationRow``, at least one): the Store's
     fields of the rows in first-appearance order, a species column after the
-    taxid where the Store had none, the cells of ``csv_values`` from the
-    row."""
+    taxid where the Store had none, the cells of ``values`` from the row (a
+    column of ``values`` the Store does not hold is added at the end)."""
     import pandas as pd
     columns: list = []
     for r in rows:
         columns += [k for k in r.store if k not in columns]
     if "species" not in columns:
         columns.insert(columns.index("taxid") + 1 if "taxid" in columns else 0, "species")
+    from_row = [values(r) for r in rows]
+    columns += [k for k in from_row[0] if k not in columns]
     df = pd.DataFrame([dict(r.store) for r in rows], columns=columns)
-    from_row = [csv_values(r) for r in rows]
     for column in from_row[0]:
-        if column in df.columns:
-            df[column] = pd.Series([v[column] for v in from_row], dtype=object)
+        df[column] = pd.Series([v[column] for v in from_row], dtype=object)
     return df.to_csv(index=False)
 
 
