@@ -1,14 +1,57 @@
-"""Taxonomy page settings and the minimum-reads default.
+"""The Taxonomy page: its settings, the minimum-reads default and the view.
 
 Plain functions and dataclasses with no web-framework imports, because the Dash app
 imports this module. Settings arrive as text from a query string or as values
 from a form, so every function here accepts malformed input and returns a
 default instead of raising.
+
+``gather_taxonomy`` loads one selection's Kraken2 report and builds the Sankey
+or Sunburst with the applied settings (``build_sankey`` / ``build_sunburst``).
+The figure is sent as plotly's JSON without its title and annotations; the
+caption, legend and notes are fields, drawn by each interface (Dash through
+``app/tabs/taxonomy_render.decorate_figure``). Every cause of an empty chart
+is its own state or text (C1), a report the load could not read is stated
+(C2), a failure is the ``error`` state, logged once per message (C3), and a
+failure to identify watched organisms is stated (C4). The view is built once
+per key in ``_view_memo`` (see ``gather_taxonomy``).
 """
 from __future__ import annotations
 
+import json
+import logging
+import os
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+
+import plotly.io as pio
+
+from nanometa_live.app.tabs.classification_helpers import (  # noqa: F401 (re-exported)
+    ChartBuild,
+    LegendItem,
+    build_sankey,
+    build_sunburst,
+)
+from nanometa_live.app.tabs.kraken2_helpers import (
+    COLOR_SCHEMES,
+    COLORS_TABLEAU,
+    apply_authoritative_taxonomy,
+    load_kraken2_taxonomy,
+)
+from nanometa_live.app.tabs.verdict_states import unreadable_reports_clause
+from nanometa_live.app.tabs.watched_names import _gtdb_forms, _normalised_name
+from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
+from nanometa_live.core.taxonomy.database_profile import loaded_database_flags, profile_flags
+from nanometa_live.core.utils import loader_utils
+from nanometa_live.core.utils.classification_loaders import (
+    load_kraken_data,
+    sample_has_report_file,
+    unreadable_reports_of,
+)
+from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+
+logger = logging.getLogger(__name__)
 
 #: Levels the charts can draw, broadest first. "S1" (subspecies / strain)
 #: is offered by the level checklist and the Subspecies Focus preset.
@@ -155,3 +198,329 @@ def normalise_taxonomy_settings(raw: Mapping[str, Any], *, config: Optional[Mapp
 
     return TaxonomySettings(view=view, preset=preset, levels=tuple(levels), domains=domains,
                             min_reads=min_reads, max_taxa=max_taxa, color=color, height=height)
+
+
+# --------------------------------------------------------------------------- #
+# Watched organisms on the charts
+# --------------------------------------------------------------------------- #
+
+def _entry_indexes(entries, gtdb_on: bool):
+    """(by database taxid, by NCBI taxid, by normalised name, by GTDB form).
+
+    An entry's own name outranks another entry's alternative name, as in the
+    verdict's matcher (exact tier before the alternative-name tier); the
+    first entry listed wins a tie.
+    """
+    by_db, by_ncbi, by_name, by_gtdb = {}, {}, {}, {}
+    for entry in entries:
+        if entry.db_taxid:
+            by_db.setdefault(int(entry.db_taxid), entry)
+        by_ncbi.setdefault(entry.taxid, entry)
+        by_name.setdefault(_normalised_name(entry.name), entry)
+        if gtdb_on:
+            for form in _gtdb_forms(entry.name or ""):
+                by_gtdb.setdefault(form, entry)
+    for entry in entries:
+        for alt in getattr(entry, "names_alt", None) or ():
+            by_name.setdefault(_normalised_name(alt), entry)
+    by_name.pop("", None)
+    return by_db, by_ncbi, by_name, by_gtdb
+
+
+def watched_taxa(kraken_df, *, profile=None) -> Dict[int, str]:
+    """{report taxid: 'name (threat level)'} for the watched organisms in the report.
+
+    The rows are those the Organisms tab's watched list matches
+    (``filter_detected_species``: database taxid mapping, name, and the
+    report taxid on a database whose taxids are NCBI's). Each row is labelled
+    by its own entry: its database node first (entries that share an NCBI
+    taxid are told apart by it), then the NCBI taxid it was mapped to, then
+    its name, then, only where ``profile`` says the database's taxids are
+    NCBI's, its report taxid (C5: on another database report node 263 need
+    not be *F. tularensis*). ``profile`` is ``loaded_database_flags``'s
+    mapping; None reads this process's. Used to keep watched organisms on
+    the charts and mark them. Raises when the matching fails;
+    ``gather_taxonomy`` states that (C4).
+    """
+    from nanometa_live.app.tabs.main_tab_helpers import filter_detected_species
+
+    detected = filter_detected_species(kraken_df, [], profile=profile)
+    if not detected:
+        return {}
+    trust_raw, gtdb_on = profile_flags(profile)
+    by_db, by_ncbi, by_name, by_gtdb = _entry_indexes(
+        list(get_watchlist_manager().get_active_entries().values()), gtdb_on)
+    out = {}
+    for row in detected:
+        taxid, ncbi = int(row["taxid"]), row.get("ncbi_taxid")
+        name = str(row.get("name", "")).strip()
+        entry = by_db.get(taxid)
+        if entry is None and (trust_raw or ncbi != taxid):  # a mapped node
+            entry = by_ncbi.get(ncbi)
+        if entry is None:
+            entry = by_name.get(_normalised_name(name)) or by_gtdb.get(name.lower())
+        if entry is None and trust_raw:
+            entry = by_ncbi.get(taxid)
+        level = getattr(getattr(entry, "threat_level", None), "value", None)
+        label = getattr(entry, "name", None) or name
+        out[taxid] = f"{label} ({level})" if level else label
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# The view
+# --------------------------------------------------------------------------- #
+
+ALL_SAMPLES = "All Samples"
+STATE_OK = "ok"
+STATE_NO_RESULTS = "no_results"
+STATE_NO_OUTPUT = "no_output"
+STATE_NOT_MEASURED = "not_measured"
+STATE_ERROR = "error"
+
+NO_RESULTS_MESSAGE = ("There is no results folder to read yet. Start an analysis or "
+                      "open a results folder to see how the reads are classified.")
+NO_OUTPUT_MESSAGE = "This sample has produced no output."
+NOT_MEASURED_MESSAGE = "No report could be read for this sample yet."
+ERROR_PREFIX = "The classification chart could not be built: "
+#: C4: the watched organisms could not be identified; "{reason}" is why.
+WATCHED_UNAVAILABLE = ("Watched organisms could not be identified ({reason}); they are "
+                       "not marked and may be hidden by the minimum-reads filter or the cap.")
+
+
+def all_unclassified_text(reads: int) -> str:
+    """The text of a report with no classified read (C1)."""
+    if reads == 0:
+        return "The report counts no reads, so there is nothing to draw."
+    if reads == 1:
+        return "The one read is unclassified, so there is no classified taxon to draw."
+    return f"All {reads:,} reads are unclassified, so there is no classified taxon to draw."
+
+
+@dataclass(frozen=True)
+class TaxonomyView:
+    """The Taxonomy page of one selection with the applied settings.
+
+    ``state``: ok | no_results | no_output | not_measured | error, with
+    ``message`` (empty when ok). ``figure`` is plotly's JSON without title
+    and annotations, None when nothing is drawn; ``empty_text`` then says why
+    when the state is ok. ``notes`` state what the chart leaves out (C2, C4).
+    """
+    state: str
+    message: str
+    sample: str
+    settings: TaxonomySettings
+    presets: Mapping[str, Tuple[str, ...]]
+    min_reads_hint: str
+    figure: Optional[Dict[str, Any]] = None
+    empty_text: Optional[str] = None
+    caption: str = ""
+    legend_title: str = ""
+    legend: Tuple[LegendItem, ...] = ()
+    notes: Tuple[str, ...] = ()
+    node_count: int = 0
+
+
+#: Messages already logged (C3, C4): each is logged once at WARNING.
+_logged_messages: "OrderedDict[str, None]" = OrderedDict()
+_LOGGED_MAX = 64
+
+
+def _log_once(message: str, exc: Optional[BaseException] = None) -> None:
+    """WARNING once per distinct message; the traceback at DEBUG."""
+    logger.debug("Taxonomy: %s", message, exc_info=exc)
+    with _view_lock:
+        if message in _logged_messages:
+            return
+        _logged_messages[message] = None
+        while len(_logged_messages) > _LOGGED_MAX:
+            _logged_messages.popitem(last=False)
+    logger.warning("Taxonomy: %s", message)
+
+
+def _reason(exc: BaseException) -> str:
+    return str(exc) or type(exc).__name__
+
+
+def _has_classified_reads(frame) -> bool:
+    column = "cumul_reads" if "cumul_reads" in frame.columns else "reads"
+    return bool(((frame["rank"].astype(str).str.strip() != "U")
+                 & (frame[column].fillna(0) > 0)).any())
+
+
+def _protected(frame, flags, load_failure: Optional[str]):
+    """(watched taxa, None) or ({}, the C4 note)."""
+    if load_failure:
+        reason = f"the watchlist could not be loaded: {load_failure}"
+    else:
+        try:
+            return watched_taxa(frame, profile=flags), None
+        except Exception as exc:  # stated in the view's notes (C4)
+            reason = _reason(exc)
+    _log_once(WATCHED_UNAVAILABLE.format(reason=reason))
+    return {}, WATCHED_UNAVAILABLE.format(reason=reason)
+
+
+def _chart(frame, settings: TaxonomySettings, config, protected) -> ChartBuild:
+    color_mode = "lineage" if settings.color == "lineage" else "rank"
+    palette = COLOR_SCHEMES.get(settings.color, COLORS_TABLEAU)
+    kraken_db = config.get("kraken_db") or ""
+    if kraken_db:
+        # Authoritative parents from the database's inspect.txt; an unset,
+        # moved or bare database leaves the report's own parents.
+        taxonomy = load_kraken2_taxonomy(kraken_db)
+        if taxonomy:
+            frame = apply_authoritative_taxonomy(frame, taxonomy)
+    levels, domains = list(settings.levels), list(settings.domains)
+    if settings.view == "sunburst":
+        return build_sunburst(frame, domains, levels, settings.min_reads, config, palette,
+                              max_taxa_per_level=settings.max_taxa,
+                              chart_height=settings.height, color_mode=color_mode,
+                              protected_taxa=protected)
+    return build_sankey(frame, domains, levels, settings.min_reads, settings.max_taxa,
+                        settings.height, palette, color_mode=color_mode,
+                        protected_taxa=protected)
+
+
+def _build_view(main_dir: str, label: str, settings: TaxonomySettings,
+                config: Mapping[str, Any], has_output: bool, flags: Mapping[str, Any],
+                hint: str, load_failure: Optional[str]) -> TaxonomyView:
+    """The view of ``label`` in ``main_dir``, uncached."""
+    base = dict(sample=label, settings=settings, presets=TAXONOMY_PRESETS,
+                min_reads_hint=hint)
+    notes = []
+    try:
+        frame = load_kraken_data(main_dir, label)
+        issues = unreadable_reports_of(frame)
+        if issues:
+            notes.append(unreadable_reports_clause(len(issues)))
+        if frame is None or frame.empty:
+            if not has_output and not sample_has_report_file(main_dir, label):
+                return TaxonomyView(STATE_NO_OUTPUT, NO_OUTPUT_MESSAGE, notes=tuple(notes), **base)
+            return TaxonomyView(STATE_NOT_MEASURED, NOT_MEASURED_MESSAGE, notes=tuple(notes),
+                                **base)
+        if not _has_classified_reads(frame):
+            column = "cumul_reads" if "cumul_reads" in frame.columns else "reads"
+            total = int(frame[column].fillna(0).sum())
+            return TaxonomyView(STATE_OK, "", empty_text=all_unclassified_text(total),
+                                notes=tuple(notes), **base)
+        protected, watched_note = _protected(frame, flags, load_failure)
+        if watched_note:
+            notes.append(watched_note)
+        build = _chart(frame, settings, config, protected)
+        figure = (json.loads(pio.to_json(build.figure, engine="json"))
+                  if build.figure is not None else None)
+    except Exception as exc:  # the error state, never an exception (C3)
+        message = ERROR_PREFIX + _reason(exc)
+        _log_once(message, exc)
+        return TaxonomyView(STATE_ERROR, message, notes=tuple(notes), **base)
+    return TaxonomyView(STATE_OK, "", figure=figure, empty_text=build.empty_text,
+                        caption=build.caption, legend_title=build.legend_title,
+                        legend=build.legend, notes=tuple(notes),
+                        node_count=build.node_count, **base)
+
+
+# --------------------------------------------------------------------------- #
+# The view, once per key
+# --------------------------------------------------------------------------- #
+
+#: Views kept, least recently used evicted first.
+_VIEW_MEMO_MAX = 32
+_view_memo: "OrderedDict[tuple, TaxonomyView]" = OrderedDict()
+#: Locks of the builds in flight, by key; an entry lives as long as its build.
+_view_computing: Dict[tuple, threading.Lock] = {}
+_view_lock = threading.Lock()
+
+
+def _memoised(key: tuple, args: tuple) -> TaxonomyView:
+    with _view_lock:
+        cached = _view_memo.get(key)
+        if cached is not None:
+            _view_memo.move_to_end(key)
+            return cached
+        key_lock = _view_computing.setdefault(key, threading.Lock())
+    with key_lock:
+        try:
+            with _view_lock:
+                cached = _view_memo.get(key)
+            if cached is not None:
+                return cached
+            view = _build_view(*args)
+            if view.state != STATE_ERROR:
+                with _view_lock:
+                    _view_memo[key] = view
+                    while len(_view_memo) > _VIEW_MEMO_MAX:
+                        _view_memo.popitem(last=False)
+            return view
+        finally:
+            with _view_lock:
+                if _view_computing.get(key) is key_lock:
+                    del _view_computing[key]
+
+
+def _sample_label(sample: Optional[str]) -> str:
+    return ALL_SAMPLES if sample in (None, "", ALL_SAMPLES) else str(sample)
+
+
+def _sample_count(main_dir: str) -> int:
+    from nanometa_live.core.utils.sample_detector import get_available_samples
+    return len([s for s in get_available_samples(main_dir) if s != ALL_SAMPLES])
+
+
+def gather_taxonomy(*, config: Optional[Mapping[str, Any]], sample: Optional[str],
+                    main_dir: Optional[str], settings: TaxonomySettings,
+                    has_output: bool = True, profile=None,
+                    n_samples: Optional[int] = None) -> TaxonomyView:
+    """The Taxonomy view of ``sample`` (None or "All Samples": the aggregate).
+
+    ``main_dir`` None resolves the results folder from ``config``; the API
+    passes its snapshot's folder. ``has_output`` words an empty load
+    (plan 3a's rule: always load; ``no_output`` only when nothing loaded,
+    ``has_output`` is false and no report is on disk). ``profile`` is the
+    database flags (``loaded_database_flags``); None reads this process's.
+    ``n_samples`` (default: the samples found in the folder) sets the
+    minimum-reads hint. Runs in the caller's thread and never raises.
+
+    Built once per (results folder realpath, loader freshness epoch, sample,
+    settings, active watchlist signature, ``kraken_db``, database flags,
+    ``has_output``, hint) in ``_view_memo``: at most 32 views, least recently
+    used evicted first; epoch 0 (the freshness check never ran here)
+    bypasses it; a view in the error state is not kept. Each key has its own
+    lock, so readers of one key build once and a hit never waits behind
+    another key's build. Treat the view as read-only.
+    """
+    config = dict(config or {})
+    label = _sample_label(sample)
+    hint = min_reads_default(config, 0, False)[1]
+    try:
+        if main_dir is None:
+            main_dir = resolve_outdir_for_fingerprint(config)
+        if not main_dir or not os.path.isdir(main_dir):
+            return TaxonomyView(STATE_NO_RESULTS, NO_RESULTS_MESSAGE, sample=label,
+                                settings=settings, presets=TAXONOMY_PRESETS,
+                                min_reads_hint=hint)
+        from nanometa_live.viewmodels.organisms import _ensure_watchlist_loaded
+        load_failure = _ensure_watchlist_loaded(config, None)
+        flags = dict(profile) if profile is not None else loaded_database_flags()
+        count = _sample_count(main_dir) if n_samples is None else n_samples
+        hint = min_reads_default(config, count, label == ALL_SAMPLES)[1]
+        args = (main_dir, label, settings, config, has_output, flags, hint, load_failure)
+        epoch = loader_utils._freshness_epoch
+        if epoch == 0:
+            return _build_view(*args)
+        key = (os.path.realpath(main_dir), epoch, label, settings,
+               get_watchlist_manager().watchlist_signature(), config.get("kraken_db") or "",
+               tuple(sorted(flags.items())), bool(has_output), hint, load_failure)
+        return _memoised(key, args)
+    except Exception as exc:  # the error state, never an exception (C3)
+        message = ERROR_PREFIX + _reason(exc)
+        _log_once(message, exc)
+        return TaxonomyView(STATE_ERROR, message, sample=label, settings=settings,
+                            presets=TAXONOMY_PRESETS, min_reads_hint=hint)
+
+
+def clear_taxonomy_memo() -> None:
+    """Forget every built view (run boundaries, perf cold cells)."""
+    with _view_lock:
+        _view_memo.clear()
+        _logged_messages.clear()

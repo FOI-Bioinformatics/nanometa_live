@@ -38,42 +38,6 @@ from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerp
 from nanometa_live.viewmodels import taxonomy as taxonomy_vm
 
 
-def _watched_taxa(kraken_df):
-    """{kraken taxid: 'name (threat level)'} for watched organisms in the report.
-
-    Same matching as the Organisms tab's watched list (taxid, database
-    taxid mapping, name). Used to keep watched organisms on the charts and
-    outline them; an empty dict when nothing is watched or matching fails.
-    """
-    try:
-        from nanometa_live.app.tabs.main_tab_helpers import filter_detected_species
-        from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
-
-        detected = filter_detected_species(kraken_df, [])
-        if not detected:
-            return {}
-        # Entry identity is (NCBI taxid, db_taxid): entries that share an
-        # NCBI taxid (E. coli / E. coli_E; B. mallei / subsp. mallei) are
-        # told apart by their database node, so the node is asked first.
-        by_db, by_ncbi = {}, {}
-        for entry in get_watchlist_manager().get_active_entries().values():
-            if entry.db_taxid:
-                by_db.setdefault(int(entry.db_taxid), entry)
-            by_ncbi.setdefault(entry.taxid, entry)
-        out = {}
-        for row in detected:
-            entry = (by_db.get(row.get("taxid"))
-                     or by_ncbi.get(row.get("ncbi_taxid"))
-                     or by_ncbi.get(row.get("taxid")))
-            level = getattr(getattr(entry, "threat_level", None), "value", None)
-            name = getattr(entry, "name", None) or str(row.get("name", "")).strip()
-            out[int(row["taxid"])] = f"{name} ({level})" if level else name
-        return out
-    except Exception as e:  # noqa: BLE001 - a highlight must never break the chart
-        logging.debug("watched-taxa lookup failed: %s", e)
-        return {}
-
-
 def register_classification_callbacks(app: Dash):
     """
     Register callbacks for the unified Classification tab.
@@ -229,7 +193,6 @@ def register_classification_callbacks(app: Dash):
             raise PreventUpdate
         mark_rendered("classification_plot", _fingerprint)
 
-        # Style constants for showing/hiding the graph
         graph_visible = {"width": "100%"}
         graph_hidden = {"width": "100%", "display": "none"}
 
@@ -242,8 +205,7 @@ def register_classification_callbacks(app: Dash):
             icon="bi-diagram-3"
         )
 
-        # Helper to create a minimal empty figure (used when graph is hidden)
-        def _empty_figure():
+        def _empty_figure():  # a minimal figure while the graph is hidden
             fig = go.Figure()
             fig.update_layout(
                 height=50,
@@ -258,14 +220,12 @@ def register_classification_callbacks(app: Dash):
         if not main_dir or not os.path.isdir(main_dir):
             return _empty_figure(), empty_state, graph_hidden
 
-        # CRITICAL FIX: Ensure selected_sample is a string, not a list
-        # If it's a list, it means parameters are mismatched - use default
+        # A list or None is not a sample name: read All Samples.
         if isinstance(selected_sample, list) or selected_sample is None:
             logging.warning(f"selected_sample has wrong type: {type(selected_sample)} = {selected_sample}")
             logging.debug(f"  filter_value={filter_value}, domains={domains}, tax_levels={tax_levels}")
             selected_sample = "All Samples"  # Use safe default
 
-        # Set defaults
         filter_value = filter_value or 10
         domains = domains or ["Bacteria", "Archaea", "Eukaryota", "Viruses"]
 
@@ -302,10 +262,14 @@ def register_classification_callbacks(app: Dash):
             # palettes colour by rank, as before.
             color_mode = "lineage" if (color_scheme or "lineage") == "lineage" else "rank"
             color_palette = COLOR_SCHEMES.get(color_scheme or "tableau", COLORS_TABLEAU)
-            # Watched organisms stay on the chart whatever the filters and
-            # are outlined; a select agent at 100 reads vanished under the
-            # auto-scaled floor of 120 reads.
-            protected = _watched_taxa(kraken_df)
+            # Watched organisms stay on the chart whatever the filters and are
+            # outlined (a select agent at 100 reads vanished under the floor of
+            # 120). Until Task 7 a failed lookup draws without them, unstated.
+            try:
+                protected = taxonomy_vm.watched_taxa(kraken_df)
+            except Exception as e:  # noqa: BLE001 - the view states it (C4)
+                logging.debug("watched-taxa lookup failed: %s", e)
+                protected = {}
 
             # Generate visualization based on type
             if view_type == "sunburst":

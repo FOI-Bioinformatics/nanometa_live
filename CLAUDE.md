@@ -433,7 +433,7 @@ the Sankey and the Sunburst hang a taxon from its NEAREST DISPLAYED ancestor
 (`_nearest_displayed_ancestor`), never from "the ancestor exactly one
 selected level up": that rule dropped Bacteria under the Overview preset
 (no Kingdom rank) and every taxon whose parent was capped out. Watched
-organisms (`protected_taxa`, from `classification_tab._watched_taxa`) and
+organisms (`protected_taxa`, from `viewmodels/taxonomy.watched_taxa`) and
 their ancestors are exempt from the per-level cap and the min-reads filter.
 Colour is by lineage (`_lineage_colors`, `LINEAGE_PALETTE`, validated with
 the dataviz validator; red is reserved for watched taxa). **plotly.js draws

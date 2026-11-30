@@ -1,6 +1,6 @@
 """The Taxonomy charts' watched highlight names each node by its own entry.
 
-``classification_tab._watched_taxa`` labels every watched node of the Sankey
+``viewmodels.taxonomy.watched_taxa`` labels every watched node of the Sankey
 and Sunburst "name (threat level)". Entry identity is (NCBI taxid,
 db_taxid) (CLAUDE.md, "One alert per watchlist ENTRY"): the Bioshield list
 carries *E. coli*, *E. coli_E* and *E. coli_F* with one NCBI taxid 562 and
@@ -12,8 +12,8 @@ labelled one node with its sibling's name and threat level.
 import pandas as pd
 import pytest
 
-from nanometa_live.app.tabs import classification_tab
 from nanometa_live.core.watchlist import watchlist_manager as wm_module
+from nanometa_live.viewmodels.taxonomy import watched_taxa
 from tests.organism_trees import build_watchlist_manager
 
 pytestmark = pytest.mark.unit
@@ -54,7 +54,7 @@ def test_forked_entries_keep_their_own_name_and_level(monkeypatch):
                     (4000549, "Escherichia coli"),
                     (4003795, "Burkholderia mallei subsp. mallei"),
                     (4003703, "Burkholderia mallei")])
-    assert classification_tab._watched_taxa(frame) == {
+    assert watched_taxa(frame) == {
         4000549: "Escherichia coli (low)",
         4000558: "Escherichia coli_E (high)",
         4003703: "Burkholderia mallei (high)",
@@ -66,5 +66,5 @@ def test_an_ncbi_database_still_resolves_by_taxid(monkeypatch):
     _install(monkeypatch, [{"name": "Francisella tularensis", "taxid": 263,
                             "threat_level": "critical", "enabled": True}])
     frame = _frame([(263, "Francisella tularensis")])
-    assert classification_tab._watched_taxa(frame) == {
+    assert watched_taxa(frame) == {
         263: "Francisella tularensis (critical)"}

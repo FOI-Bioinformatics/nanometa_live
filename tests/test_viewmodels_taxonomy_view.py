@@ -1,0 +1,409 @@
+"""The Taxonomy view (``viewmodels/taxonomy.py``, ``gather_taxonomy``).
+
+The view loads one selection's report, builds the Sankey or Sunburst with the
+applied settings and sends the figure without its title and annotations; the
+caption, legend and notes travel as data. Dash draws them back into the
+figure (``taxonomy_render.decorate_figure``), which must give exactly the
+figures Dash drew before the view existed (``tests/fixtures/taxonomy_oracle``,
+recorded first). Corrections C1 to C5 of plan 3d are pinned here, with the
+two review-focus cases (a grafted watched organism on a flextaxd/GTDB
+database; a Kraken2 database that is unset, moved or has no inspect.txt).
+"""
+import json
+import logging
+import os
+import threading
+import time
+from pathlib import Path
+from unittest.mock import patch
+
+import pandas as pd
+import plotly.io as pio
+import pytest
+
+from nanometa_live.app.tabs.classification_helpers import WATCHED_COLOR
+from nanometa_live.app.tabs.taxonomy_render import decorate_figure
+from nanometa_live.app.tabs.verdict_states import unreadable_reports_clause
+from nanometa_live.core.utils import loader_utils
+from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+from nanometa_live.core.watchlist import watchlist_manager as wm_module
+from nanometa_live.viewmodels import taxonomy as tx
+from tests.organism_trees import build_watchlist_manager
+from tests.taxonomy_trees import (
+    TREES,
+    config_for,
+    report_text,
+    small_taxonomy,
+    unclassified_tree,
+    write_report,
+)
+
+pytestmark = pytest.mark.unit
+
+ORACLE = Path(__file__).parent / "fixtures" / "taxonomy_oracle"
+NO_PROFILE = None
+
+
+@pytest.fixture(autouse=True)
+def _fresh(monkeypatch):
+    monkeypatch.setattr(
+        "nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
+        lambda: None)
+    clear_all_loader_caches()
+    tx.clear_taxonomy_memo()
+    yield
+    tx.clear_taxonomy_memo()
+    clear_all_loader_caches()
+
+
+def _install(monkeypatch, entries):
+    monkeypatch.setattr(wm_module, "_watchlist_manager",
+                        build_watchlist_manager(entries))
+
+
+def _settings(**raw):
+    raw.setdefault("min_reads", "10")
+    return tx.normalise_taxonomy_settings(
+        {k: str(v) for k, v in raw.items()}, config={}, n_samples=1,
+        aggregate=False)
+
+
+def _view(results, sample="barcode01", *, config=None, has_output=True, **raw):
+    return tx.gather_taxonomy(
+        config=config if config is not None else config_for(results),
+        sample=sample, main_dir=str(results), settings=_settings(**raw),
+        has_output=has_output, profile=NO_PROFILE)
+
+
+def _json(fig):
+    return json.loads(pio.to_json(fig, engine="json"))
+
+
+@pytest.fixture(scope="module")
+def trees(tmp_path_factory):
+    built = {}
+    for name, (writer, sample) in TREES.items():
+        results = tmp_path_factory.mktemp(f"tax_{name}") / "results"
+        built[name] = (results, writer(results), sample)
+    return built
+
+
+# --------------------------------------------------------------------------- #
+# The oracle: Dash's figures, recorded before the builders changed
+# --------------------------------------------------------------------------- #
+
+def _oracle_cases():
+    for name in TREES:
+        for case in json.loads((ORACLE / f"{name}.json").read_text()):
+            yield name, case
+
+
+@pytest.mark.parametrize("tree,case", list(_oracle_cases()))
+def test_decorated_figure_equals_the_oracle(trees, monkeypatch, tree, case):
+    results, entries, sample = trees[tree]
+    _install(monkeypatch, entries)
+    view, preset, cap, colour = case.split("|")
+    got = _view(results, sample, view=view, preset=preset, max_taxa=cap, color=colour)
+    assert got.state == "ok"
+    expected = json.loads((ORACLE / f"{tree}.json").read_text())[case]
+    assert _json(decorate_figure(got)) == expected
+
+
+def test_the_api_figure_has_no_title_or_annotations(trees, monkeypatch):
+    results, entries, sample = trees["gtdb"]
+    _install(monkeypatch, entries)
+    for view in ("sankey", "sunburst"):
+        got = _view(results, sample, view=view)
+        layout = got.figure["layout"]
+        assert "title" not in layout and "annotations" not in layout
+        assert isinstance(got.figure, dict)
+        json.dumps(got.figure)  # a JSON object
+        assert got.caption.startswith("1,364 reads")
+        assert "<" not in got.caption and got.legend_title
+    sankey = _view(results, sample, view="sankey").figure["data"][0]
+    # Ruling T2-a: the labels take layout.font.color, which React sets.
+    assert "color" not in sankey.get("textfont", {})
+
+
+# --------------------------------------------------------------------------- #
+# C1 to C4: each cause of an empty or partial chart is stated
+# --------------------------------------------------------------------------- #
+
+def test_each_empty_cause_is_its_own_state(tmp_path, monkeypatch):
+    _install(monkeypatch, [])
+    # No results folder.
+    missing = _view(tmp_path / "nowhere")
+    # A sample with no output: the folder exists, its report does not.
+    empty = tmp_path / "empty"
+    os.makedirs(empty / "kraken2")
+    no_output = _view(empty, has_output=False)
+    # A report on disk that is not yet readable (inside its stability window).
+    fresh = tmp_path / "fresh"
+    write_report(fresh, "barcode01", report_text(*small_taxonomy()))
+    not_measured = _view(fresh, has_output=False)
+    # A sample whose reads are all unclassified.
+    uncl = tmp_path / "uncl"
+    unclassified_tree(uncl)
+    unclassified = _view(uncl)
+
+    assert [v.state for v in (missing, no_output, not_measured, unclassified)] == [
+        "no_results", "no_output", "not_measured", "ok"]
+    assert unclassified.figure is None
+    words = [missing.message, no_output.message, not_measured.message,
+             unclassified.empty_text]
+    assert all(words) and len(set(words)) == 4
+    assert "500" in unclassified.empty_text
+    for v in (missing, no_output, not_measured):
+        assert v.figure is None and v.empty_text is None
+
+
+def test_filters_that_leave_nothing_are_stated(trees, monkeypatch):
+    results, entries, sample = trees["small"]
+    _install(monkeypatch, [])
+    got = _view(results, sample, min_reads="999999", view="sunburst")
+    assert (got.state, got.figure, got.empty_text) == (
+        "ok", None, "No data matches the selected filters")
+
+
+def test_an_unreadable_report_is_stated(trees, monkeypatch):
+    results, entries, sample = trees["unreadable"]
+    _install(monkeypatch, entries)
+    got = _view(results, sample)
+    assert got.state == "ok" and got.figure is not None
+    assert unreadable_reports_clause(1) in got.notes
+
+
+def test_a_builder_failure_is_the_error_state_logged_once(trees, monkeypatch, caplog):
+    results, entries, sample = trees["small"]
+    _install(monkeypatch, [])
+    monkeypatch.setattr(loader_utils, "_freshness_epoch", 5)
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("the builder broke")
+
+    monkeypatch.setattr(tx, "build_sankey", fail)
+    with caplog.at_level(logging.DEBUG, logger=tx.logger.name):
+        views = [_view(results, sample) for _ in range(3)]
+    assert {v.state for v in views} == {"error"}
+    assert all("the builder broke" in v.message for v in views)
+    assert all(v.figure is None for v in views)
+    warned = [r for r in caplog.records
+              if r.levelno >= logging.WARNING and "the builder broke" in r.getMessage()]
+    assert len(warned) == 1
+    assert not tx._view_memo  # an error is not kept
+
+
+def test_a_watched_lookup_failure_is_stated(trees, monkeypatch):
+    results, entries, sample = trees["gtdb"]
+    _install(monkeypatch, entries)
+
+    def fail(frame, *, profile=None):
+        raise KeyError("db_taxid")
+
+    monkeypatch.setattr(tx, "watched_taxa", fail)
+    got = _view(results, sample)
+    assert got.state == "ok" and got.figure is not None
+    (note,) = [n for n in got.notes if "atched" in n]
+    assert "db_taxid" in note
+    # The consequence the note warns of: the grafted organism, below the
+    # floor, is not on the chart.
+    names = [cd[3] for cd in got.figure["data"][0]["node"]["customdata"]]
+    assert "Bacillus_A anthracis" not in names
+
+
+# --------------------------------------------------------------------------- #
+# C5 and review focus 1: watched labels and the grafted organism
+# --------------------------------------------------------------------------- #
+
+def _frame(rows):
+    base = [(0.0, 0, 0, "U", 0, "unclassified"), (100.0, 40, 0, "R", 1, "root")]
+    return pd.DataFrame(base + rows,
+                        columns=["%", "cumul_reads", "reads", "rank", "taxid", "name"])
+
+
+def test_a_row_is_never_labelled_by_a_raw_taxid_on_a_non_ncbi_database(monkeypatch):
+    _install(monkeypatch, [
+        {"name": "Francisella tularensis", "taxid": 263, "threat_level": "critical",
+         "enabled": True},
+        {"name": "Bacillus subtilis", "taxid": 1423, "threat_level": "low",
+         "enabled": True},
+        {"name": "Candida auris", "taxid": 498019, "threat_level": "high",
+         "enabled": True},
+    ])
+    # A database whose taxids are not NCBI's: report node 263 is a Bacillus
+    # subtilis node, not F. tularensis.
+    frame = _frame([(50.0, 20, 20, "S", 263, "  Bacillus subtilis")])
+    gtdb = {"taxids_are_ncbi": False, "generates_gtdb_variants": True}
+    assert tx.watched_taxa(frame, profile=gtdb) == {263: "Bacillus subtilis (low)"}
+    # On an NCBI database the report taxid is the entry's, whatever the name.
+    ncbi = {"taxids_are_ncbi": True, "generates_gtdb_variants": False}
+    frame = _frame([(50.0, 20, 20, "S", 498019, "  Candidozyma auris")])
+    assert tx.watched_taxa(frame, profile=ncbi) == {498019: "Candida auris (high)"}
+
+
+def test_a_grafted_watched_organism_is_kept_and_labelled(trees, monkeypatch):
+    results, entries, sample = trees["gtdb"]
+    _install(monkeypatch, entries)
+    sankey = _view(results, sample, view="sankey")
+    node = sankey.figure["data"][0]["node"]
+    names = [cd[3] for cd in node["customdata"]]
+    i = names.index("Bacillus_A anthracis")
+    assert node["color"][i] == WATCHED_COLOR
+    assert "Bacillus anthracis (critical)" in node["customdata"][i][5]
+    assert "Bacillus_A" in names  # with its lineage
+    assert any(item.watched for item in sankey.legend)
+
+    sunburst = _view(results, sample, view="sunburst").figure["data"][0]
+    j = next(k for k, lab in enumerate(sunburst["labels"]) if "Bacillus_A anthracis" in lab)
+    assert sunburst["marker"]["line"]["color"][j] == WATCHED_COLOR
+    assert "Bacillus anthracis (critical)" in sunburst["customdata"][j][3]
+    assert any(p.endswith("Bacillus_A") for p in sunburst["parents"][j:j + 1])
+
+
+# --------------------------------------------------------------------------- #
+# Review focus 2: no usable Kraken2 database
+# --------------------------------------------------------------------------- #
+
+def test_a_missing_database_draws_from_the_reports_parents(trees, monkeypatch, tmp_path,
+                                                           caplog):
+    results, entries, sample = trees["small"]
+    _install(monkeypatch, entries)
+    bare = tmp_path / "db_without_inspect"
+    os.makedirs(bare)
+    figures = []
+    with caplog.at_level(logging.DEBUG):
+        for db in ("", str(tmp_path / "moved_away"), str(bare)):
+            for _ in range(2):
+                got = _view(results, sample, config=config_for(results, kraken_db=db))
+                assert got.state == "ok" and not got.notes
+                figures.append(got.figure)
+    assert all(f == figures[0] for f in figures)
+    loud = [r for r in caplog.records if r.levelno > logging.DEBUG
+            and r.name.startswith(("nanometa_live", "root"))]
+    assert not loud, [r.getMessage() for r in loud]
+
+
+# --------------------------------------------------------------------------- #
+# The memo
+# --------------------------------------------------------------------------- #
+
+@pytest.fixture
+def epoch(monkeypatch):
+    monkeypatch.setattr(loader_utils, "_freshness_epoch", 5)
+    return loader_utils
+
+
+def _counted(results, sample="barcode01", **raw):
+    with patch.object(tx, "_build_view", wraps=tx._build_view) as build:
+        view = _view(results, sample, **raw)
+    return view, build.call_count
+
+
+def test_one_build_per_key(trees, monkeypatch, epoch):
+    results, entries, sample = trees["small"]
+    _install(monkeypatch, entries)
+    first, built = _counted(results, sample)
+    assert built == 1
+    again, built = _counted(results, sample)
+    assert (again is first, built) == (True, 0)
+    assert _counted(results, sample, view="sunburst")[1] == 1
+    monkeypatch.setattr(epoch, "_freshness_epoch", 6)
+    assert _counted(results, sample)[1] == 1
+    # Epoch 0: the freshness check never ran here; the memo is bypassed.
+    monkeypatch.setattr(epoch, "_freshness_epoch", 0)
+    assert [_counted(results, sample)[1] for _ in range(2)] == [1, 1]
+
+
+def test_a_watchlist_change_rebuilds(trees, monkeypatch, epoch):
+    results, entries, sample = trees["gtdb"]
+    _install(monkeypatch, entries)
+    watched, built = _counted(results, sample)
+    assert built == 1
+    _install(monkeypatch, [])
+    unwatched, built = _counted(results, sample)
+    assert built == 1
+    names = [cd[3] for cd in unwatched.figure["data"][0]["node"]["customdata"]]
+    assert "Bacillus_A anthracis" not in names
+    assert watched.figure != unwatched.figure
+
+
+def test_at_most_32_entries(trees, monkeypatch, epoch):
+    results, entries, sample = trees["small"]
+    _install(monkeypatch, entries)
+    first = _view(results, sample, min_reads="1")
+    for n in range(2, 33):
+        _view(results, sample, min_reads=str(n))
+    assert _view(results, sample, min_reads="1") is first  # touched: most recent
+    for n in range(33, 41):
+        _view(results, sample, min_reads=str(n))
+    assert len(tx._view_memo) == 32
+    assert _counted(results, sample, min_reads="1")[1] == 0
+    assert _counted(results, sample, min_reads="2")[1] == 1  # least recently used
+
+
+def test_concurrent_first_readers_build_once(trees, monkeypatch, epoch):
+    results, entries, sample = trees["small"]
+    _install(monkeypatch, entries)
+    built = []
+    real = tx._build_view
+
+    def build(*args, **kwargs):
+        built.append(1)
+        time.sleep(0.2)   # the other readers arrive while this one builds
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(tx, "_build_view", build)
+    barrier, out = threading.Barrier(4), []
+
+    def read():
+        barrier.wait()
+        out.append(_view(results, sample))
+
+    threads = [threading.Thread(target=read) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(built) == 1
+    assert len(out) == 4 and all(v is out[0] for v in out)
+
+
+def test_a_hit_does_not_wait_behind_another_keys_build(trees, monkeypatch, epoch):
+    results, entries, sample = trees["small"]
+    _install(monkeypatch, entries)
+    first = _view(results, sample)
+    entered, release = threading.Event(), threading.Event()
+    real = tx._build_view
+
+    def build(*args, **kwargs):
+        entered.set()
+        release.wait(10)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(tx, "_build_view", build)
+    builder = threading.Thread(target=lambda: _view(results, sample, view="sunburst"))
+    builder.start()
+    out = []
+    reader = threading.Thread(target=lambda: out.append(_view(results, sample)))
+    try:
+        assert entered.wait(5)
+        reader.start()
+        reader.join(2)
+        assert not reader.is_alive(), "the hit waited behind another key's build"
+        assert out[0] is first
+    finally:
+        release.set()
+        builder.join()
+        if reader.ident is not None:
+            reader.join()
+
+
+def test_memo_is_reset_by_both_paths(trees, monkeypatch, epoch):
+    from scripts.perf import instrument
+    results, entries, sample = trees["small"]
+    _install(monkeypatch, entries)
+    for reset in (clear_all_loader_caches, instrument.reset_caches):
+        _view(results, sample)
+        assert tx._view_memo
+        reset()
+        assert not tx._view_memo, reset

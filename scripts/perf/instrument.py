@@ -210,6 +210,8 @@ def reset_caches() -> None:
 
     from nanometa_live.viewmodels.qc_charts import clear_qc_charts_memo
 
+    from nanometa_live.viewmodels.taxonomy import clear_taxonomy_memo
+
     from nanometa_live.viewmodels.qc_inputs import clear_processed_files_memo
 
     bvp.reset_validation_parsers()
@@ -218,6 +220,7 @@ def reset_caches() -> None:
     clear_sample_table_memo()
     clear_qc_table_memo()
     clear_qc_charts_memo()
+    clear_taxonomy_memo()
     clear_processed_files_memo()
     clear_batch_progress_memo()
     clear_freshness_memo()
