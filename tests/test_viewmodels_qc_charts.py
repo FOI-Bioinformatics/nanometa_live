@@ -367,7 +367,7 @@ def test_kraken_fallback_counts_a_real_time_sample(tmp_path):
     newest = os.path.getmtime(os.path.join(
         root, "kraken2", "barcode01", "batch_reports",
         "batch_2.kraken2.report.txt"))
-    assert charts.points[0].at == pytest.approx(newest)
+    assert charts.points[0].at == pytest.approx(newest, abs=1e-3)
 
 
 def test_kraken_fallback_resolves_each_samples_tier(tmp_path):
@@ -432,7 +432,7 @@ def test_a_sample_without_a_file_time_has_no_point(tmp_path, monkeypatch):
     assert [(p.sample, p.cumul_reads, p.cumul_bases)
             for p in charts.points] == [("barcode01", 100, 100_000)]
     file_time = os.path.getmtime(os.path.join(root, "seqkit", "barcode01.tsv"))
-    assert charts.points[0].at == pytest.approx(file_time)
+    assert charts.points[0].at == pytest.approx(file_time, abs=1e-3)
     assert charts.caption.endswith(
         "1 sample has no recorded file time and appears in the per-sample "
         "charts only.")
