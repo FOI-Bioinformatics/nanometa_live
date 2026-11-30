@@ -194,6 +194,8 @@ verify_visualizations.py
 scenario*.png
 page-*.png
 val*.md
+# The Validation parity checklist matches the pattern above and is tracked.
+!docs/parity/validation.md
 
 # Pipeline run output written under the repo when a GUI run is launched from
 # here without an explicit results override (resolve_run_outdir derives
