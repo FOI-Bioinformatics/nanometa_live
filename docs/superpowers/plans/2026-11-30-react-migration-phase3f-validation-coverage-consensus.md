@@ -56,7 +56,8 @@ Other sources:
    - In React: below-threshold stretches and the cautionary interpretations are amber, the "good coverage" interpretation is neutral, and red is never used. Each is stated in words (plan 3e ruling 4; "ported with correction" rows).
    - Dash keeps its colours.
 4. **The coverage export and the FASTA download are GET routes**, as the BLAST export (plan 3e ruling 6).
-   - The FASTA is opened through the sandboxed opener the Reports page uses (`open_report_file`, `core/utils/reports_loader.py`). It walks from the results folder's descriptor without following links, refuses anything but a regular file inside `validation/consensus/`, and is streamed.
+   - The FASTA is opened with the confinement the Reports page uses. `open_report_file` (`core/utils/reports_loader.py`) opens by a fixed report key, so its descriptor walk (from the results folder's descriptor, one component at a time, never following a link) is factored into a shared helper that both call, with no alias.
+   - The helper refuses anything but a regular file inside `validation/consensus/`, and the FASTA is streamed.
    - A FASTA path from any other place is refused with a sentence, never served.
 
 ## Global Constraints
