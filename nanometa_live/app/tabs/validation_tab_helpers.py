@@ -119,39 +119,21 @@ def sort_results_validated_first(
     return sorted(results, key=_key)
 
 
-def build_species_by_taxid(entries) -> Dict[Any, str]:
-    """Map every taxid-ish key of a watchlist entry to its species name.
-
-    Accepts the ``Dict[int, WatchlistEntry]`` returned by
-    ``WatchlistManager.get_all_entries()`` (or an iterable of entries). Both the
-    NCBI ``taxid`` and the database ``db_taxid`` are mapped (as int and str) so a
-    validation result keyed by either resolves. Entries without a name are
-    skipped. Pure -- no singleton access -- so it is unit-testable.
-    """
-    items = entries.values() if hasattr(entries, "values") else (entries or [])
-    name_map: Dict[Any, str] = {}
-    for entry in items:
-        name = getattr(entry, "name", None)
-        if not name:
-            continue
-        for tid in (getattr(entry, "taxid", None), getattr(entry, "db_taxid", None)):
-            if tid in (None, "", 0):
-                continue
-            name_map[tid] = name
-            name_map[str(tid)] = name
-    return name_map
-
-
 def watchlist_species_by_taxid() -> Dict[Any, str]:
-    """Build a taxid->species-name map from the WatchlistManager singleton.
+    """{taxid: entry name} of the watchlist (int and str keys), gated as the
+    Validation view names a result (V7): each entry's database taxid, and
+    its NCBI taxid only where the loaded database's taxids are NCBI's.
 
     Best-effort: returns an empty map if the watchlist cannot be read, so the
     dropdown still renders (falling back to a bare ``taxid N`` label). The
     caller runs in the main process, where the singleton is populated.
     """
     try:
-        from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
-        return build_species_by_taxid(get_watchlist_manager().get_all_entries())
+        from nanometa_live.core.taxonomy.database_profile import (
+            loaded_database_flags, profile_flags)
+        from nanometa_live.viewmodels.validation import watchlist_names
+        names = watchlist_names(profile_flags(loaded_database_flags())[0])
+        return {**names, **{str(k): v for k, v in names.items()}}
     except Exception:
         logger.debug("Could not build watchlist taxid->name map", exc_info=True)
         return {}

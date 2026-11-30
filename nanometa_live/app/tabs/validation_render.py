@@ -47,7 +47,7 @@ from nanometa_live.viewmodels.validation import (
     MethodSummary,
     ValidationRow,
     ValidationView,
-    _rows,
+    build_rows,
     gather_validation,
     sort_rows,
 )
@@ -87,7 +87,7 @@ def view_store(view: ValidationView, selected_sample: Any) -> Dict[str, Any]:
     for a sample without results) and the diagnosis. ``view`` holds the
     view's other fields for the BLAST callbacks. Each row is stored once,
     as its slim dict: ``view_from_store`` rebuilds the view's rows from
-    them (``validation._rows``) with ``row_names``, the names the view gave
+    them (``validation.build_rows``) with ``row_names``, the names the view gave
     results whose dict has none (V7: decided when the view was built). Up
     to nine callbacks upload the Store per change."""
     if view.state != "ok":
@@ -122,7 +122,7 @@ def view_from_store(data: Any) -> Optional[ValidationView]:
     v = dict(data["view"])
     try:
         names = {int(taxid): name for taxid, name in v.pop("row_names").items()}
-        rows = _rows(data.get("results") or [], names)
+        rows = build_rows(data.get("results") or [], names)
         b = v["batch"]
         return ValidationView(**{
             **v,

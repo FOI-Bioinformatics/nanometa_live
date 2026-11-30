@@ -51,6 +51,7 @@ from nanometa_live.viewmodels.validation_texts import (
     detail_text as _detail_text,
     read_groups,
     sample_without_results_text,
+    summary_reads_text,
 )
 
 logger = logging.getLogger(__name__)
@@ -361,7 +362,7 @@ def _measured(value: Any) -> Optional[float]:
     return number if number > 0 else None
 
 
-def _name_map(trust_raw: bool) -> Dict[int, str]:
+def watchlist_names(trust_raw: bool) -> Dict[int, str]:
     """{taxid: entry name} of the watchlist: each entry's database taxid,
     and its NCBI taxid only where the database's taxids are NCBI's (V7)."""
     by_db, by_ncbi = {}, {}
@@ -397,6 +398,8 @@ def _row(d: Mapping[str, Any], names: Mapping[int, str], key: str) -> Validation
         total, pct = None, None
         if status == "low":
             explanation = UNRECORDED_TOTAL_EXPLANATION
+    elif total == 0:
+        pct = None  # nothing examined: no share validated
     length = int(d.get("reference_length", 0) or 0)
     return ValidationRow(
         key=key, sample_id=str(d.get("sample_id", "")), taxid=taxid,
@@ -425,7 +428,9 @@ def _row(d: Mapping[str, Any], names: Mapping[int, str], key: str) -> Validation
     )
 
 
-def _rows(dicts: Sequence[Mapping[str, Any]], names: Mapping[int, str]):
+def build_rows(dicts: Sequence[Mapping[str, Any]], names: Mapping[int, str]):
+    """The view's rows of the parser's slim result dicts, named from ``names``
+    (``watchlist_names``); keys are unique per (sample, taxid, method class)."""
     rows, seen = [], {}
     for d in dicts:
         method = d.get("validation_method", "blast")
@@ -435,26 +440,6 @@ def _rows(dicts: Sequence[Mapping[str, Any]], names: Mapping[int, str]):
         seen[base] = n
         rows.append(_row(d, names, base if n == 1 else f"{base}#{n}"))
     return tuple(rows)
-
-
-def _reads_text(rows: Sequence[ValidationRow]) -> str:
-    """The summary's reads line. V10: checks whose total was not recorded
-    are stated apart, never summed as a total of 0."""
-    recorded = [r for r in rows if r.total_reads is not None]
-    validated = sum(r.validated_reads for r in recorded)
-    total = sum(r.total_reads for r in recorded)
-    unrecorded = len(rows) - len(recorded)
-    shown = (f"{validated:,} of {total:,} reads validated "
-             f"({validated / total * 100:.1f}%)" if total > 0 else None)
-    if not unrecorded:
-        return shown or "Reads validated: -- (no validation data)"
-    more = sum(r.validated_reads for r in rows if r.total_reads is None)
-    checks = f"{unrecorded} check{'s' if unrecorded != 1 else ''}"
-    if shown is None:
-        return (f"{validated + more:,} reads validated; the total examined was not "
-                f"recorded for {checks}.")
-    return (f"{shown}; {more:,} more reads validated in {checks} whose total "
-            "examined was not recorded.")
 
 
 def method_summary(rows: Sequence[ValidationRow]) -> MethodSummary:
@@ -472,7 +457,7 @@ def method_summary(rows: Sequence[ValidationRow]) -> MethodSummary:
         no_data=counts["no_data"], failed=failed, checks=checks, species=species,
         reads_validated=validated, reads_total=total,
         checks_without_total=sum(1 for r in rows if r.total_reads is None),
-        reads_text=_reads_text(rows),
+        reads_text=summary_reads_text(rows),
         failed_text=(f"{failed} validation{'s' if failed != 1 else ''} failed "
                      "(the check itself did not complete); see the run log."
                      if failed else None),
@@ -563,7 +548,9 @@ def _build_view(main_dir: str, label: str, config: Mapping[str, Any], backend_st
 
     Kept only in the ok state: a diagnosis reads the genome manager's BLAST
     databases and the watchlist, neither of which moves the epoch, and an
-    error is retried."""
+    error is retried. A view built while the parser skipped a file inside its
+    stability window is replaced when the window closes: the ``:settling``
+    marker of ``check_data_freshness`` moves the epoch then."""
     from nanometa_live.app.tabs.validation_tab_helpers import _slim_result_dict
     base = _base(label, config, batch)
     try:
@@ -574,7 +561,7 @@ def _build_view(main_dir: str, label: str, config: Mapping[str, Any], backend_st
         dicts = [_slim_result_dict(r.to_dict()) for r in results]
         chosen = dicts if label == ALL_SAMPLES else [
             d for d in dicts if d.get("sample_id") == label]
-        rows = _rows(chosen, _name_map(trust_raw))
+        rows = build_rows(chosen, watchlist_names(trust_raw))
         blast_state, title, message, chart_text = _blast_part(
             rows, len(dicts) - len(chosen), label, config, batch_id is not None)
         base.update(blast=method_summary([r for r in rows if r.method_class == "blast"]),
@@ -591,7 +578,7 @@ def _build_view(main_dir: str, label: str, config: Mapping[str, Any], backend_st
                               chart_keys=chart_keys, chart_remainder_text=chart_remainder,
                               **base), True
     except Exception as exc:  # the error state, never an exception
-        message = ERROR_PREFIX + (str(exc) or type(exc).__name__)
+        message = ERROR_PREFIX + type(exc).__name__ + "."
         _log_once(message, exc)
         return _error(message, base), False
 
@@ -610,15 +597,17 @@ _view_lock = threading.Lock()
 
 
 def _log_once(message: str, exc: Optional[BaseException] = None) -> None:
-    """WARNING once per distinct message; the traceback at DEBUG."""
+    """WARNING once per distinct message and exception text (the message
+    names the type only); the traceback at DEBUG."""
     logger.debug("Validation: %s", message, exc_info=exc)
+    text = f"{message} ({exc})" if exc is not None and str(exc) else message
     with _view_lock:
-        if message in _logged_messages:
+        if text in _logged_messages:
             return
-        _logged_messages[message] = None
+        _logged_messages[text] = None
         while len(_logged_messages) > _LOGGED_MAX:
             _logged_messages.popitem(last=False)
-    logger.warning("Validation: %s", message)
+    logger.warning("Validation: %s", text)
 
 
 def _memoised(key: tuple, args: tuple) -> ValidationView:
@@ -718,7 +707,7 @@ def gather_validation(*, config: Optional[Mapping[str, Any]], backend_status,
                tuple(sorted(flags.items())))
         return _memoised(key, args)
     except Exception as exc:  # the error state, never an exception
-        message = ERROR_PREFIX + (str(exc) or type(exc).__name__)
+        message = ERROR_PREFIX + type(exc).__name__ + "."
         _log_once(message, exc)
         texts = ("", "")
         try:
@@ -758,15 +747,26 @@ def memoised_payload(view: ValidationView, tag: Any,
     return data
 
 
+def _csv_values(r: ValidationRow) -> Dict[str, Any]:
+    """The cells the export takes from the row: not measured is None (an
+    empty cell, V10), the species is the name the screen shows."""
+    breadth = None if r.read_alignment is None else round(r.read_alignment * 100, 1)
+    return {"species": r.species, "total_reads": r.total_reads,
+            "percent_validated": r.percent_validated,
+            "percent_identity_mean": r.identity_mean, "percent_identity_min": r.identity_min,
+            "percent_identity_max": r.identity_max, "coverage_breadth": breadth}
+
+
 def validation_csv(view: ValidationView) -> str:
-    """The BLAST-class rows as Dash's Export Report wrote them: the Store's
-    fields as columns in first-appearance order, Read Alignment
-    (``coverage_breadth``) as a percentage. A view without BLAST rows states
-    its state and message instead."""
+    """The BLAST-class rows with the columns of Dash's Export Report (the
+    Store's fields in first-appearance order, Read Alignment as a
+    percentage); the measured values and the species come from the row, so
+    a value not measured is an empty cell, never 0 (V10). A view without
+    BLAST rows states its state and message instead."""
     import csv
     import pandas as pd
-    blast = [dict(r.store) for r in view.rows if r.method_class == "blast"]
-    if view.state != STATE_OK or not blast:
+    rows = [r for r in view.rows if r.method_class == "blast"]
+    if view.state != STATE_OK or not rows:
         message = view.message or view.blast_message or ""
         if view.diagnosis is not None:
             message = f"{view.diagnosis.title}: {view.message}"
@@ -775,9 +775,16 @@ def validation_csv(view: ValidationView) -> str:
         writer.writerow(("state", "message"))
         writer.writerow((view.state if view.state != STATE_OK else view.blast_state, message))
         return buffer.getvalue()
-    df = pd.DataFrame(blast)
-    if "coverage_breadth" in df.columns:
-        df["coverage_breadth"] = (df["coverage_breadth"] * 100).round(1)
+    columns: list = []
+    for r in rows:
+        columns += [k for k in r.store if k not in columns]
+    if "species" not in columns:
+        columns.insert(columns.index("taxid") + 1 if "taxid" in columns else 0, "species")
+    df = pd.DataFrame([dict(r.store) for r in rows], columns=columns)
+    from_row = [_csv_values(r) for r in rows]
+    for column in from_row[0]:
+        if column in df.columns:
+            df[column] = pd.Series([v[column] for v in from_row], dtype=object)
     return df.to_csv(index=False)
 
 

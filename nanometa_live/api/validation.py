@@ -329,7 +329,6 @@ def _add_page_routes(router: APIRouter, hub: StateHub,
                                    _raw(request, VIEW_PARAMS)), name)
 
 
-
 def _add_reads_routes(router: APIRouter, hub: StateHub,
                       session: ActiveSession) -> None:
     view_doc = [Depends(_documented_view)]

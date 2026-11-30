@@ -157,7 +157,8 @@ class ValidationRowView(BaseModel):
     def from_view(cls, r: ValidationRow) -> "ValidationRowView":
         return cls(
             key=r.key, sample_id=r.sample_id, taxid=r.taxid,
-            species=r.species, method=r.method, status=r.status, status_rank=r.status_rank, badge=r.badge,
+            species=r.species, method=r.method, status=r.status,
+            status_rank=r.status_rank, badge=r.badge,
             explanation=r.explanation, total_reads=r.total_reads,
             validated_reads=r.validated_reads, reads_text=r.reads_text,
             percent_validated=r.percent_validated,

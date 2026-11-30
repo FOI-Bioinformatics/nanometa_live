@@ -22,8 +22,9 @@ from nanometa_live.app.tabs.validation_tab_helpers import (
     _load_real_coverage,
     sort_results_validated_first,
     status_rank,
-    build_species_by_taxid,
+    watchlist_species_by_taxid,
 )
+from nanometa_live.app.tabs.consensus_helpers import build_consensus_selector_options
 from nanometa_live.core.parsers.paf_coverage_parser import CoverageData
 
 pytestmark = pytest.mark.unit
@@ -279,23 +280,56 @@ class TestSortValidatedFirst:
         assert status_rank("garbage") == status_rank("no_data")
 
 
-class TestSpeciesByTaxid:
-    class _Entry:
-        def __init__(self, taxid, name, db_taxid=None):
-            self.taxid = taxid
-            self.name = name
-            self.db_taxid = db_taxid
+class TestSelectorNamesAreGated:
+    """V7 in Dash's Genome Coverage and Consensus selectors: a result is named
+    by the watchlist entry whose database taxid it carries, and by an NCBI
+    taxid only where the database's taxids are NCBI's. Collision: on a
+    GTDB-type database the node 1392 is F. tularensis's, while 1392 is
+    B. anthracis's NCBI taxid."""
 
-    def test_maps_both_taxid_forms_int_and_str(self):
-        entries = {263: self._Entry(263, "Francisella tularensis", db_taxid=119857)}
-        name_map = build_species_by_taxid(entries)
-        assert name_map[263] == "Francisella tularensis"
-        assert name_map["263"] == "Francisella tularensis"
-        assert name_map[119857] == "Francisella tularensis"
+    ENTRIES = [
+        {"name": "Francisella tularensis", "taxid": 263, "db_taxid": 1392,
+         "threat_level": "high", "enabled": True},
+        {"name": "Bacillus anthracis", "taxid": 1392, "db_taxid": 4005020,
+         "threat_level": "critical", "enabled": True},
+    ]
 
-    def test_skips_entries_without_name(self):
-        entries = [self._Entry(1, ""), self._Entry(2, None)]
-        assert build_species_by_taxid(entries) == {}
+    @pytest.fixture
+    def collision(self, monkeypatch):
+        from nanometa_live.core.taxonomy import database_profile
+        from nanometa_live.core.watchlist import watchlist_manager as wm_module
+        from tests.organism_trees import build_watchlist_manager
+        monkeypatch.setattr(wm_module, "_watchlist_manager",
+                            build_watchlist_manager(self.ENTRIES))
+        monkeypatch.setattr(database_profile, "loaded_database_flags", lambda: {
+            "taxids_are_ncbi": False, "generates_gtdb_variants": True})
+
+    RESULTS = [
+        {"sample_id": "bc01", "taxid": 1392, "validation_method": "minimap2",
+         "status": "confirmed", "has_sequence": True},
+        {"sample_id": "bc01", "taxid": 263, "validation_method": "minimap2",
+         "status": "confirmed", "has_sequence": True},
+    ]
+
+    def _labels(self, options):
+        return [o["label"] for o in options if not o.get("disabled")]
+
+    def test_coverage_selector_names_the_database_node(self, collision):
+        options, _ = _build_coverage_selector_options(
+            {"results": self.RESULTS}, None,
+            species_by_taxid=watchlist_species_by_taxid())
+        labels = self._labels(options)
+        assert "Francisella tularensis (taxid 1392)" in labels
+        assert "taxid 263" in labels
+        assert not any(label.startswith("Bacillus anthracis") for label in labels)
+
+    def test_consensus_selector_names_the_database_node(self, collision):
+        options, _ = build_consensus_selector_options(
+            self.RESULTS, None, species_by_taxid=watchlist_species_by_taxid())
+        labels = self._labels(options)
+        assert "Francisella tularensis (taxid 1392)" in labels
+        assert "taxid 263" in labels
+        assert not any(label.startswith("Bacillus anthracis") for label in labels)
 
 
 class TestCoverageSelectorLabels:

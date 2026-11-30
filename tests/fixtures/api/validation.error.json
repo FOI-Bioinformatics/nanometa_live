@@ -42,7 +42,7 @@
     "diagnosis": null,
     "identity_below_reference_text": null,
     "identity_chart_empty_text": null,
-    "message": "The validation results could not be read: the validation folder could not be read",
+    "message": "The validation results could not be read: OSError.",
     "minimap2": {
       "checks": 0,
       "checks_text": "Checks: 0 (sample and organism pairs); species: 0",

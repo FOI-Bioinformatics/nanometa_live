@@ -276,24 +276,87 @@ def test_the_view_states_what_dash_shows(trees, case):
     _check_table(rec, view)
 
 
+#: Columns the CSV writes from the view's row, not from the Store: a value
+#: that was not measured is an empty cell, never 0 (V10), and the species is
+#: the name the screen shows.
+CSV_FROM_ROW = ("species", "total_reads", "percent_validated", "percent_identity_mean",
+                "percent_identity_min", "percent_identity_max", "coverage_breadth")
+
+
+def _row_cell(row, column):
+    value = {
+        "species": row.species, "total_reads": row.total_reads,
+        "percent_validated": row.percent_validated,
+        "percent_identity_mean": row.identity_mean,
+        "percent_identity_min": row.identity_min,
+        "percent_identity_max": row.identity_max,
+        "coverage_breadth": (None if row.read_alignment is None
+                             else round(row.read_alignment * 100, 1)),
+    }[column]
+    return "" if value is None else str(value)
+
+
+def _csv(text):
+    import csv
+    return list(csv.reader(io.StringIO(text)))
+
+
 def test_the_csv_is_dashs_export(trees):
-    """``validation_csv`` is the file Dash's Export Report wrote: the
-    BLAST-class store rows, Read Alignment as a percentage."""
-    for case in ("synthetic|All Samples", "failed_tsv|All Samples"):
+    """``validation_csv`` is the file Dash's Export Report wrote (the
+    BLAST-class store rows, Read Alignment as a percentage), with Dash's
+    columns in Dash's order, except that the columns of ``CSV_FROM_ROW``
+    come from the view's row (correction V10 carried to the export; a
+    species column is added where the Store had none)."""
+    for case in ("synthetic|All Samples", "failed_tsv|All Samples",
+                 "minimap2_aggregate_beside_blast|All Samples"):
         results, sample, batch, config = _case_args(case, trees)
         rec = _restore(ORACLE[case], results)
         view = _view(results, sample, config=config)
+        rows = _blast_rows(view)
         blast = [r for r in rec["store"]["results"]
                  if r.get("validation_method", "blast") != "minimap2"]
-        # The oracle was written with sorted keys; Dash's columns are the
-        # Store's fields in first-appearance order (ValidationResult's order).
+        # Dash's columns are the Store's fields in first-appearance order
+        # (ValidationResult's order; the oracle was written with sorted keys).
         order = [f.name for f in fields(ValidationResult)]
         columns = []
         for row in blast:
             columns += [k for k in sorted(row, key=order.index) if k not in columns]
         df = pd.DataFrame(blast, columns=columns)
         df["coverage_breadth"] = (df["coverage_breadth"] * 100).round(1)
-        assert vv.validation_csv(view) == df.to_csv(index=False)
+        dash = _csv(df.to_csv(index=False))
+        header = list(dash[0])
+        if "species" not in header:
+            header.insert(header.index("taxid") + 1, "species")
+        got = _csv(vv.validation_csv(view))
+        assert got[0] == header
+        assert len(got) == len(dash) == len(rows) + 1
+        for cells, dash_cells, row in zip(got[1:], dash[1:], rows):
+            for column, cell in zip(header, cells):
+                if column in CSV_FROM_ROW:
+                    assert cell == _row_cell(row, column), (case, column)
+                else:
+                    assert cell == dash_cells[dash[0].index(column)], (case, column)
+
+
+def test_the_csv_writes_no_zero_for_a_value_not_measured(trees):
+    """V10 in the export: a total that was not recorded, and the identity,
+    share and read alignment of a failed check, are empty cells (Dash wrote
+    0 and 0.0); the species is the name the screen shows."""
+    view = _view(trees["minimap2_aggregate_beside_blast"])
+    [row] = _blast_rows(view)
+    [header, cells] = _csv(vv.validation_csv(view))
+    got = dict(zip(header, cells))
+    assert (got["validated_reads"], got["total_reads"], got["percent_validated"]) == (
+        "40", "", "")
+    assert got["species"] == row.species != ""
+
+    view = _view(trees["failed_tsv"])
+    header, *lines = _csv(vv.validation_csv(view))
+    failed = next(dict(zip(header, c)) for c in lines if c[header.index("taxid")] == "562")
+    assert failed["status"] == "failed"
+    assert (failed["percent_identity_mean"], failed["coverage_breadth"],
+            failed["percent_validated"], failed["total_reads"]) == ("", "", "", "")
+    assert failed["species"] != ""
 
 
 def test_a_csv_of_a_view_that_is_not_ok_states_its_state(trees):
@@ -581,10 +644,13 @@ def test_a_parser_failure_is_the_error_state_logged_once(trees, monkeypatch, cap
         first = _view(trees["synthetic"])
         second = _view(trees["synthetic"])
     assert first.state == second.state == "error"
-    assert first.message == "The validation results could not be read: disk on fire"
+    # The exception's type only (its text may carry a server path); the
+    # text goes to the log.
+    assert first.message == "The validation results could not be read: RuntimeError."
     assert first.rows == () and first.diagnosis is None
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
+    assert "disk on fire" in warnings[0].getMessage()
 
 
 # --------------------------------------------------------------------------- #
@@ -606,6 +672,11 @@ def test_one_build_per_key(trees, monkeypatch, epoch):
     assert _counted(results, "barcode01")[1] == 1
     assert _counted(results, view_mode="batch", batch="1")[1] == 1
     assert _counted(results, method="blast")[1] == 1
+    assert _counted(results, running=True)[1] == 1  # the backend's running
+    assert _counted(results, profile={  # the database flags
+        "taxids_are_ncbi": True, "generates_gtdb_variants": False})[1] == 1
+    monkeypatch.setattr(vv, "mapping_collection_signature", lambda c: "moved")
+    assert _counted(results)[1] == 1  # the taxid mappings' signature
     monkeypatch.setattr(wm_module, "_watchlist_manager",
                         build_watchlist_manager(GTDB_ENTRIES))
     assert _counted(results)[1] == 1  # a watchlist change rebuilds
@@ -780,6 +851,45 @@ def test_an_unrecorded_total_is_not_measured(trees, tmp_path):
     assert _view(results).blast.reads_text == (
         "18 of 20 reads validated (90.0%); 40 more reads validated in 1 check "
         "whose total examined was not recorded.")
+
+
+def test_one_more_read_is_singular():
+    """The summary counts one unrecorded-total read as "1 more read"."""
+    rows = vv.build_rows([
+        {"sample_id": "b1", "taxid": 562, "validation_method": "blast",
+         "status": "confirmed", "total_reads": 20, "validated_reads": 18,
+         "percent_validated": 90.0},
+        {"sample_id": "b2", "taxid": 1280, "validation_method": "blast",
+         "status": "low", "total_reads": 0, "validated_reads": 1},
+    ], {})
+    assert vv.method_summary(rows).reads_text == (
+        "18 of 20 reads validated (90.0%); 1 more read validated in 1 check "
+        "whose total examined was not recorded.")
+    assert vv.method_summary(rows[1:]).reads_text == (
+        "1 read validated; the total examined was not recorded for 1 check.")
+
+
+def test_a_total_of_zero_has_no_share_validated():
+    """Nothing examined and nothing validated: the counts read "0 of 0" and
+    the share is not measured ("--"), never "0.0%"."""
+    [row] = vv.build_rows([
+        {"sample_id": "b1", "taxid": 562, "validation_method": "blast",
+         "status": "no_data", "total_reads": 0, "validated_reads": 0,
+         "percent_validated": 0.0}], {})
+    assert (row.status, row.badge) == ("no_data", "No Data")
+    assert (row.reads_text, row.total_reads) == ("0 of 0", 0)
+    assert (row.percent_validated, row.percent_validated_text) == (None, "--")
+    [header, cells] = _csv(vv.validation_csv(_ok_view((row,))))
+    got = dict(zip(header, cells))
+    assert (got["total_reads"], got["validated_reads"], got["percent_validated"]) == (
+        "0", "0", "")
+
+
+def _ok_view(rows):
+    """What ``validation_csv`` reads of an ok view holding ``rows``."""
+    from types import SimpleNamespace
+    return SimpleNamespace(state=vv.STATE_OK, rows=tuple(rows), message="",
+                           blast_message="", blast_state="results", diagnosis=None)
 
 
 def test_visualization_only_reads_the_folder(trees, tmp_path):

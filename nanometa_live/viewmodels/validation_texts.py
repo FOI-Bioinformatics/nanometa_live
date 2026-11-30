@@ -1,8 +1,9 @@
 """Texts and groupings of the Validation view that the browser shows as
 sent: the sentence of a selected sample without results (V5), a result
 card's detail line, the per-read selector's sample sections, the text of
-a result's mean alignment length (rulings T4-f(b), T4-f(c) of plan 3e), and
-the match-quality chart's choice of bars and its sentences (ruling T9-b).
+a result's mean alignment length (rulings T4-f(b), T4-f(c) of plan 3e),
+the match-quality chart's choice of bars and its sentences (ruling T9-b),
+and the summary's reads line (V10).
 
 Plain functions and dataclasses with no web-framework imports, because the
 Dash app imports the Validation view, which imports this module.
@@ -82,7 +83,7 @@ def detail_text(d: Mapping[str, Any]) -> str:
 
 def row_key_parts(key: Any) -> Optional[Tuple[str, int]]:
     """(sample, taxid) of a Validation row's ``key`` (``"{sample}|{taxid}|
-    {class}"``, possibly followed by ``"#N"``; ``validation._rows``); None
+    {class}"``, possibly followed by ``"#N"``; ``validation.build_rows``); None
     for any other value."""
     if not isinstance(key, str):
         return None
@@ -132,3 +133,25 @@ def chart_empty_text(blast: Sequence[Any]) -> Optional[str]:
     if all(r.status == "failed" for r in blast):
         return ALL_FAILED_TEXT
     return EXAMINED_NO_IDENTITY_TEXT
+
+
+def summary_reads_text(rows: Sequence[Any]) -> str:
+    """The summary's reads line over ``rows`` (``ValidationRow``). V10:
+    checks whose total was not recorded are stated apart, never summed as a
+    total of 0."""
+    recorded = [r for r in rows if r.total_reads is not None]
+    validated = sum(r.validated_reads for r in recorded)
+    total = sum(r.total_reads for r in recorded)
+    unrecorded = len(rows) - len(recorded)
+    shown = (f"{validated:,} of {total:,} reads validated "
+             f"({validated / total * 100:.1f}%)" if total > 0 else None)
+    if not unrecorded:
+        return shown or "Reads validated: -- (no validation data)"
+    more = sum(r.validated_reads for r in rows if r.total_reads is None)
+    checks = f"{unrecorded} check{'s' if unrecorded != 1 else ''}"
+    if shown is None:
+        n = validated + more
+        return (f"{n:,} read{'s' if n != 1 else ''} validated; the total examined "
+                f"was not recorded for {checks}.")
+    return (f"{shown}; {more:,} more read{'s' if more != 1 else ''} validated in "
+            f"{checks} whose total examined was not recorded.")

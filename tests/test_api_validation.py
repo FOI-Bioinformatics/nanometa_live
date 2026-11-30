@@ -258,7 +258,7 @@ def test_a_parser_failure_is_the_error_state_on_both_routes(_isolated,
                              ("/samples/barcode01/validation", "barcode01")):
             v = _get(client, path)["view"]
             assert (v["state"], v["message"], v["sample"], v["rows"]) == (
-                "error", vv.ERROR_PREFIX + "disk gone", sample, []), path
+                "error", vv.ERROR_PREFIX + "RuntimeError.", sample, []), path
 
 
 def test_an_unexpected_failure_is_the_error_state(_isolated, tmp_path):
