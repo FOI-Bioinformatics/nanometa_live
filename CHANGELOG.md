@@ -8,7 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Fixes from the feedback on the October 2026 Barcelona exercise (run on
 v0.18.0), the typed HTTP API, and a read-only preview of a new interface at
-`/v2` (its shell, Dashboard, Organisms, Reports and Quality Control pages).
+`/v2` (its shell, Dashboard, Organisms, Reports, Quality Control and
+Taxonomy pages).
 
 ### Fixed
 
@@ -168,9 +169,36 @@ v0.18.0), the typed HTTP API, and a read-only preview of a new interface at
   batch reports, were left out), and a sample without a file time is no
   longer placed at the time of the request. The checklist is
   `docs/parity/qc.md` (corrections C1 to C15).
+- **Taxonomy tab: a watched label from another organism, and silent empty
+  and failed charts** (found while the tab was ported; the Dash tab now
+  renders the same view as `/v2/taxonomy`). On a database whose taxids are
+  not NCBI's a row could be labelled with another watched entry by its raw
+  report taxid: a *Bacillus subtilis* row at report taxid 263 was marked
+  "Francisella tularensis (critical)". The raw taxid is now used only where
+  the database profile says taxids are NCBI's. Each cause of an empty chart
+  has its own message (no results folder, a sample without output, no
+  report readable yet or unreadable reports, every read unclassified) where
+  all read "No Classification Data Yet ... Check that a sample is
+  selected". A report that could not be read is stated beside the chart, a
+  failure to identify the watched organisms is stated (they may then be
+  hidden by the cap or the minimum), and a failure to build the chart is a
+  message logged once rather than an "Error: ..." label on an empty figure
+  logged on every render. An empty minimum-reads box takes the scaled
+  default for many barcodes, as the placeholder states, rather than 10.
+  The checklist is `docs/parity/taxonomy.md` (corrections C1 to C6).
 
 ### Added
 
+- **A Taxonomy page in the `/v2` preview** (`/v2/taxonomy`, read-only): the
+  Flow View (Sankey) and Ring View (Sunburst) with Dash's controls (colour,
+  minimum DNA sequences with Apply, organisms per level, height, domains,
+  presets and levels), the caption, the legend, watched organisms marked by
+  a red fill or outline and a warning glyph, and the help section. The
+  figures are built in Python and drawn with a plotly.js 3.5.0 partial
+  bundle (Sankey and Sunburst only, the version Python's plotly bundles),
+  loaded only by this page; the controls show the settings the server
+  applied. The Export button is not on it yet. HTTP API additions:
+  `GET /taxonomy` and `GET /samples/{sample}/taxonomy`.
 - **A Quality Control page in the `/v2` preview** (`/v2/qc`, read-only):
   the stage strip, the guidance banner, the Base Quality and Read
   Statistics cards, the Export QC Report link (CSV), the Sample Breakdown
@@ -255,6 +283,14 @@ v0.18.0), the typed HTTP API, and a read-only preview of a new interface at
 
 ### Changed
 
+- **The Dash Taxonomy tab renders from the same view as the API**
+  (`viewmodels/taxonomy.py`), so the two interfaces draw the same figure;
+  the chart builders return the figure with its caption and legend as data
+  and Dash puts them back into the figure as before.
+- **The `/v2` build checks each page's chunks against a size budget**
+  (Quality Control 20 kB, Taxonomy 425 kB gzip) and fails when plotly.js
+  could reach the first load. `maplibre-gl`, a dependency of plotly.js, is
+  overridden to 6.20.0, which carries no known advisory.
 - **The Dash Dashboard, Pathogen Report and Reports tab render from the
   same view models as the API** (`viewmodels/dashboard.py`, `notices.py`,
   `throughput.py`, `pathogen_report.py`, `reports.py`), so the two

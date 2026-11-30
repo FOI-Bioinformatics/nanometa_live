@@ -244,14 +244,14 @@ A second interface is being built in React beside the Dash app
 (decision records 0011 to 0013 in `docs/decisions/`). It is served at `/v2`
 by the same server, reads the HTTP API under `/api/v1` (see
 `docs/api-reference.md`, "HTTP API (v1)") and is read-only. As of
-2026-11-29 it covers the application shell (run state, throughput tile,
+2026-11-30 it covers the application shell (run state, throughput tile,
 verdict strip, readiness, sample selector), the Dashboard tab apart from its
 help, export and refresh controls (verdict banner, waiting banner, alert
 panel, freshness badge, figures with the run time, sample table, general
 alerts, sample list; plan 3b), the Organisms page (`/v2/organisms`, plan 3a),
-the Reports page (`/v2/reports`, plan 3b) and the Quality Control page
-(`/v2/qc`, plan 3c, 2026-11-29), plus a component catalogue at
-`/v2/catalogue`.
+the Reports page (`/v2/reports`, plan 3b), the Quality Control page
+(`/v2/qc`, plan 3c, 2026-11-29) and the Taxonomy page (`/v2/taxonomy`,
+plan 3d, 2026-11-30), plus a component catalogue at `/v2/catalogue`.
 The Dash interface at `/` remains the one to operate from.
 
 ### Layout
@@ -270,7 +270,8 @@ frontend/
     |-- organisms/    # Organisms page: summary, watched section, cards, filters, table, export; words.ts
     |-- reports/      # Reports page: live performance with the read trend, abundance, assembly, pipeline reports, MultiQC; words.ts
     |-- qc/           # Quality Control page: stage strip, guidance, two cards, Sample Breakdown, charts, technical lines, help; words.ts
-    |-- charts/       # LineChart, BarChart, Sparkline: plain SVG with a table of the same numbers
+    |-- taxonomy/     # Taxonomy page: controls, Sankey or Sunburst with caption, legend and notes, help; words.ts
+    |-- charts/       # LineChart, BarChart, Sparkline (plain SVG); PlotlyFigure, plotly.ts, sankeyLabels.ts
     |-- components/   # StateFrame / QueryFrame (loading, empty, stale, error), Count, marks
     |-- theme/        # design tokens (one file for both themes), tone -> colour and icon
     |-- catalogue/    # /v2/catalogue: every component in every state, from fixtures
@@ -489,9 +490,25 @@ and never part of the first load. Use the SVG components for lines and bars
 with up to about a hundred values. `npm run size` checks the initial bundle
 and each lazy route's chunks (the route chunk and everything it can load
 outside the first load, identified from the chunk list the build writes to
-`node_modules/.tmp/chunks.json`): QC 20 kB (9.4 kB on 2026-11-30), Taxonomy
-425 kB (the plotly chunk alone, 399.4 kB, until the route exists); it fails
-when plotly.js is reachable from the first load.
+`node_modules/.tmp/chunks.json`): QC 20 kB (9.5 kB on 2026-11-30), Taxonomy
+425 kB (408.3 kB, of which the plotly chunk is 399.4 kB); it fails when
+plotly.js is reachable from the first load or is not exactly one chunk.
+
+Which to use. A page draws with `PlotlyFigure` when Python computes the
+figure's layout: the Taxonomy page's Sankey, whose node positions come from
+`_calculate_hierarchical_y_positions`, and its Sunburst are built by the
+same builders Dash uses and sent as plotly figure JSON without title and
+annotations (`viewmodels/taxonomy.py`); the browser changes no trace, only
+the backgrounds and the layout font colour, and draws the caption and
+legend the view sends as text. A page draws with the SVG components when
+the API sends numbers to be shown as lines or bars: the browser lays them
+out, adds the hidden table of the same numbers, and loads no plotly chunk.
+Re-implementing a Python layout in TypeScript, or sending plotly JSON for a
+few bars, would give two definitions of one figure, or a 400 kB chunk for what the
+SVG components draw without it. `PlotlyFigure` places the Sankey labels
+with `placeSankeyLabels` (Dash's rule in `assets/custom.js`) after each
+draw and again after plotly's 500 ms node transition, and keeps plotly's
+download button with Dash's image options.
 
 ### Browser tests
 

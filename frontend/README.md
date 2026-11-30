@@ -2,7 +2,7 @@
 
 A React interface served at `/v2` beside the Dash app, by the same server.
 It reads the read-only HTTP API under `/api/v1` and holds no authoritative
-state. As of 2026-11-29 it covers the application shell (with the
+state. As of 2026-11-30 it covers the application shell (with the
 throughput tile), the Dashboard apart from its export and refresh
 controls (verdict banner, waiting banner, alert panel, freshness badge,
 figures with the run time, sample table, general alerts, sample list, help
@@ -14,8 +14,11 @@ dialog (`src/report/`), opened from an alert card or an Organisms card, the
 Quality Control page at `/v2/qc` (`src/qc/`, plan 3c: stage strip, guidance,
 the Base Quality and Read Statistics cards, the Export QC Report link, the
 Sample Breakdown, the four processing charts, the technical statistics and
-the help card and dialog), plus a component catalogue at `/v2/catalogue`. The Dash interface at `/` remains the one to
-operate from.
+the help card and dialog), the Taxonomy page at `/v2/taxonomy`
+(`src/taxonomy/`, plan 3d: the Sankey and Sunburst with their controls,
+caption, legend and notes, and the help section; the Export button is not
+on it), plus a component catalogue at `/v2/catalogue`. The Dash interface
+at `/` remains the one to operate from.
 
 ## Commands
 
@@ -100,8 +103,23 @@ CSS import in plotly's `src/registry.js` (the lazy `plotly-*.css` chunk).
 - Charts are plain SVG (`src/charts/`: `LineChart`, `BarChart`,
   `Sparkline`), drawn from the numbers the API sends, each with a visually
   hidden table of the same numbers; a value not measured is a gap or a
-  missing bar, never a zero. No zoom, pan or image download. plotly.js is not
-  a dependency; it is expected with the Taxonomy page (plan 3d).
+  missing bar, never a zero. No zoom, pan or image download.
+- A figure whose layout Python computes (the Taxonomy page's Sankey and
+  Sunburst) is drawn by `src/charts/PlotlyFigure.tsx` from the plotly
+  figure JSON the API sends, with the plotly.js 3.5.0 partial bundle
+  (`src/charts/plotly.ts`: core, Sankey, Sunburst), one lazy chunk loaded
+  only by the routes that draw a figure. The wrapper changes no trace: it
+  makes the backgrounds transparent, sets the layout font to the theme's
+  text colour, and places the Sankey labels as Dash does
+  (`src/charts/sankeyLabels.ts`). The caption, legend and notes are text
+  the API sends, drawn beside the figure.
+- The Taxonomy page keeps its settings in the URL (`view`, `preset`,
+  `levels`, `domains`, `min_reads`, `max_taxa`, `color`, `height`, as text),
+  sends them as they are, and shows the settings the response says it
+  applied, not the URL's. Every control except the minimum writes the URL
+  at once; the minimum is checked as a whole number of at least 1 in at
+  most 9 digits before Apply. A new setting is a request; a revisited one
+  comes from the query cache.
 - The Quality Control page shows bands, statuses and guidance tones by word
   and icon in a neutral or amber tone, never in green or red. Its Sample
   Breakdown and charts cover the whole run whatever sample is selected; the

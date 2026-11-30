@@ -364,6 +364,8 @@ The API is served only by the default server. With `--debug` or
 | `GET /api/v1/qc/charts` | `{epoch, results_dir, charts}`: the four processing charts' series, all samples | as `/qc/samples` |
 | `GET /api/v1/qc/export` | The view's CSV (`text/csv`), `qc_report_all_samples.csv` | (downloaded on request) |
 | `GET /api/v1/samples/{sample}/qc/export` | The same for one sample, `qc_report_<sample>.csv`; HTTP 404 as above | (downloaded on request) |
+| `GET /api/v1/taxonomy` | `{epoch, results_dir, view}`: the Taxonomy page's figure for all samples together, at the settings in the query (below) | `results.changed`, `config.changed`, `samples.changed` |
+| `GET /api/v1/samples/{sample}/taxonomy` | The same for one sample; HTTP 404 when `sample` is not in the hub's list | as `/taxonomy` |
 | `GET /api/v1/events` | Server-sent events (below) | |
 
 Every route is also refetched on `hello` and `resync`. `epoch` counts the
@@ -820,6 +822,78 @@ keeps only letters, digits, `.`, `_`, `-` and space (`qc_report_sample.csv`
 when none is left). A view that is not `ok` still answers 200 with a file
 that states its state and message, so a file never reads as an empty
 result without a reason.
+
+### Taxonomy
+
+Added by plan 3d (2026-11-30). The Taxonomy page's figure, computed in the
+request thread from the loader caches and never in a hub tick. Each
+response reads one hub snapshot and hands its results folder and the
+number of samples in its list to the view; a sample name is found in the
+hub's list first (HTTP 404 with the organisms routes' sentence and no
+loader call otherwise), and the sample's `has_output` is the hub's (All
+Samples: true). An unexpected failure, a configuration that cannot be read
+or normalised, and a view the response model refuses are the view's
+`error` state, logged once per message; no route answers HTTP 500 for a
+state it can describe.
+
+The settings are query parameters, each read as text: `view` (`sankey`,
+`sunburst`), `preset` (`standard`, `overview`, `species_focus`, `clinical`,
+`full`, `subspecies_focus`, `custom`), `levels` (comma-separated rank
+letters of `D`, `K`, `P`, `C`, `O`, `F`, `G`, `S`, `S1`; read only under
+`custom`), `domains` (comma-separated of `Bacteria`, `Archaea`,
+`Eukaryota`, `Viruses`; none means all four), `min_reads` (a positive
+integer of at most 9 digits), `max_taxa` (5, 10, 15, 20, 30, 50, or 0 for
+no cap), `color` (`lineage`, `viridis`, `tableau`, `dark`) and `height`
+(`auto`, `600`, `800`, `1000`, `1200`, `1500`, `2000`). A repeated
+`levels` or `domains` parameter is joined; a value that is unknown,
+malformed or out of range, and a repeated scalar, takes its default (Dash's:
+Sankey, Standard (P, C, O, F, G, S), all domains, 10 per level, lineage
+colours, automatic height, and the minimum below), so no query is answered
+422 or 500; the response states the settings it applied. Levels are drawn
+broadest first; `custom` with no level takes the configuration's
+`default_hierarchy_letters` filtered to the offered levels.
+
+`view`, built by `gather_taxonomy` (`viewmodels/taxonomy.py`), which the
+Dash tab renders from:
+
+- `state`: `ok`, `no_results` (no results folder), `no_output` (nothing
+  loaded, `has_output` false and no report of the sample on disk),
+  `not_measured` (no report readable; worded by whether the load listed
+  unreadable reports) or `error`, with `message` (empty when `ok`).
+- `sample`, `settings` (the applied settings, as above, `levels` and
+  `domains` as lists, `min_reads` and `max_taxa` as integers), `presets`
+  (each preset's levels) and `min_reads_hint` (the placeholder's sentence,
+  "min reads (N recommended at M samples)" from 12 samples, else "min
+  reads (N default)"). The default minimum is the configured
+  `default_reads_per_level` (10 when unset), raised to the larger of it and
+  5 times the sample count for All Samples from 12 samples.
+- `figure`: plotly's figure JSON (`data` and `layout`) without its title
+  and annotations, as Python's plotly 6.7.0 writes it; null when nothing is
+  drawn. With `state` `ok` and no figure, `empty_text` says why (no
+  organism passes the filters; fewer than two levels for a flow diagram;
+  every read unclassified); its lines are separated by newlines.
+- `caption`: the chart's second title line, three parts separated by
+  middle dots: "N reads", "P% unclassified (not drawn)" and "K taxa shown,
+  H hidden by filters", the hidden part only when some are hidden. The
+  read total is the root plus unclassified cumulative reads. `legend_title` and `legend` (`label`, `color`, `watched`): the
+  lineage or rank legend and, when a watched organism is drawn, the
+  watched entry. `notes`: what the chart leaves out (reports that could not
+  be read, in the verdict's words; watched organisms that could not be
+  identified, and why). `node_count`: the nodes or sectors drawn.
+
+Watched organisms and their ancestors are kept past the cap and the
+minimum and are filled (Sankey) or outlined (Sunburst) in the reserved red,
+with a warning glyph in the label and the entry's name and threat level in
+the hover. A row's watched entry is found by its database taxid, then its
+mapped NCBI taxid, then its name; by its raw report taxid only on a
+database whose taxids are NCBI's. The view is memoised per results folder,
+freshness epoch, sample, settings, active watchlist, `kraken_db`, database
+profile and taxid mappings.
+
+At 96 samples and 3,100 species with 129 watched species present, a
+response at the default settings was 102,736 bytes, at `max_taxa=50`
+117,553 bytes, and uncapped 596,651 bytes (Sankey) and 467,436 bytes
+(Sunburst) (2026-11-30; `docs/audit/react-taxonomy-phase3d-2026-11-30.md`).
 
 ### Readiness
 

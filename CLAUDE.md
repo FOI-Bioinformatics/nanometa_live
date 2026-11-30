@@ -2566,14 +2566,17 @@ Layout: `nanometa_live/viewmodels/` (`run.py`, `verdict.py`, `samples.py`,
 `alerts.py`, `readiness.py`, `organisms.py`; plan 3b: `dashboard.py`,
 `notices.py`, `throughput.py`, `pathogen_report.py`,
 `pathogen_report_opening.py`, `reports.py`, `assembly.py`, `report_tiles.py`;
-plan 3c: `qc_inputs.py`, `qc_cards.py`, `qc.py`, `qc_table.py`, `qc_charts.py`),
+plan 3c: `qc_inputs.py`, `qc_cards.py`, `qc.py`, `qc_table.py`, `qc_charts.py`;
+plan 3d: `taxonomy.py`),
 `nanometa_live/api/` (`session.py`, `hub.py`, `events.py`, `app.py`,
 `models/` (one module per page since plan 3b), `organisms.py`, `dashboard.py`,
-`reports.py`, `qc.py`, `frontend.py`, `server.py`, `server_choice.py`),
+`reports.py`, `qc.py`, `taxonomy.py`, `frontend.py`, `server.py`,
+`server_choice.py`),
 `nanometa_live/web/` (stdlib only: Dash imports it), `frontend/` and
 `nanometa_live/app/assets/sse_client.js`. Dash renders the plan 3b views
 through `app/tabs/dashboard_render.py` and `app/tabs/reports_helpers.py`, and
-the plan 3c views through `app/tabs/qc_render.py`. The
+the plan 3c views through `app/tabs/qc_render.py`, and the plan 3d view
+through `app/tabs/taxonomy_render.py`. The
 pydantic response models live in `api/models/`, which only `api/` imports;
 `viewmodels/` holds plain
 functions and dataclasses, because the Dash app imports it and must still
@@ -2586,7 +2589,8 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
 `/alerts/{taxid}/report`, `/organisms/{taxid}/report`,
 `/watched/{entry_key}/report`, `/reports`, `/reports/files/{key}`, `/qc`,
 `/samples/{sample}/qc`, `/qc/samples`, `/qc/charts`, `/qc/export`,
-`/samples/{sample}/qc/export`, `/events`.
+`/samples/{sample}/qc/export`, `/taxonomy`, `/samples/{sample}/taxonomy`,
+`/events`.
 Phase 2 added the three routes, the fields `RunStatusResponse.header`,
 `VerdictView.tone`, `attribution_label` and `attribution_failed_note`, and
 the event `readiness.changed`. Phase 3a (2026-11-28, the Organisms page) added
@@ -2616,6 +2620,10 @@ Phase 3c (2026-11-29, the Quality Control page; note
 `docs/audit/react-qc-phase3c-2026-11-29.md`) added the six QC routes and
 their models (`api/models/qc.py`), no field on an existing model and no
 event type.
+Phase 3d (2026-11-30, the Taxonomy page; note
+`docs/audit/react-taxonomy-phase3d-2026-11-30.md`) added the two taxonomy
+routes and their models (`api/models/taxonomy.py`), no field on an existing
+model and no event type.
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -3187,18 +3195,18 @@ The API changes only by addition within v1.
   status"). The browser sorts the table by `position` and `status_rank`
   (null for No Data, placed last), never by a status code
   (`tests/test_viewmodels_qc_table.py::test_status_rank_orders_issue_first`).
-- **The QC charts are plain SVG; plotly.js is not a frontend dependency.**
+- **The QC charts are plain SVG.**
   `frontend/src/charts/` (`LineChart`, `BarChart`, `Sparkline`) draws the
   numbers the API sends, a value not measured as a gap or a missing bar,
   each with a hidden table of its numbers and no red or green
   (`frontend/src/charts/charts.test.tsx`). No zoom, pan or image download
-  (plan 3c ruling 1); plotly.js is expected with the Taxonomy page's Sankey
-  (plan 3d). The charts section and the technical statistics are drawn, and
-  `/qc/charts` requested, only when opened
-  (`tests/e2e/test_v2_qc.py::test_charts_section_requests_once_when_opened`).
-  The QC chunk's budget is 20 kB gzip JavaScript: 9.15 kB measured from
-  Vite's build output on 2026-11-30; `npm run size` checks only the
-  initial bundle, so nothing enforces the chunk's budget.
+  (plan 3c ruling 1). plotly.js is a frontend dependency since plan 3d,
+  for figures built in Python only (below). The charts section and the
+  technical statistics are drawn, and `/qc/charts` requested, only when
+  opened (`tests/e2e/test_v2_qc.py::test_charts_section_requests_once_when_opened`).
+  The QC route's budget is 20 kB gzip JavaScript, enforced by `npm run
+  size` since plan 3d (9.5 kB on 2026-11-30, sharing one icon chunk with
+  the Taxonomy route).
 - **Fifteen QC corrections, in both interfaces** (`docs/parity/qc.md`; the
   dual-rendering check is
   `tests/test_qc_dual_rendering.py::test_the_corrections_reach_dash`). C1:
@@ -3243,6 +3251,131 @@ The API changes only by addition within v1.
   `tests/test_viewmodels_qc_table.py::test_the_strip_relaxes_in_amplicon_mode_and_the_table_does_not`),
   the word "Complete", and the guidance thresholds
   (`tests/test_qc_guidance_issues.py`).
+- **The Taxonomy page is decided in `viewmodels/taxonomy.py`, for both
+  interfaces** (plan 3d, 2026-11-30). `normalise_taxonomy_settings` maps
+  every unknown, malformed or out-of-range setting (view, preset, levels,
+  domains, min_reads, max_taxa, color, height; a text over 9 digits, a
+  repeated parameter) to its default and the view states the settings it
+  applied, so a hand-edited URL is never 422 or 500
+  (`tests/test_viewmodels_taxonomy.py::test_every_malformed_setting_normalises_to_its_default`,
+  `tests/test_api_taxonomy.py::test_a_malformed_query_is_never_an_error`).
+  `min_reads_default` is the minimum and its hint, raised to
+  `max(configured, 5 x samples)` for All Samples from 12 samples; an
+  infinite or NaN configured floor reads as unset
+  (`tests/test_viewmodels_taxonomy.py::test_min_reads_default_survives_an_unrepresentable_configured_floor`).
+  `watched_taxa` (moved from `classification_tab._watched_taxa`) and
+  `gather_taxonomy` (never raises; states `ok`, `no_results`, `no_output`,
+  `not_measured`, `error`, decided as for the Organisms view) build the
+  view. Dash's `update_classification_plot` calls `gather_taxonomy` and
+  `taxonomy_render.render_taxonomy`, and loads no report itself
+  (`tests/test_taxonomy_dual_rendering.py::test_the_callback_calls_the_view_model_and_no_loader`,
+  `::test_dash_draws_the_views_figure`). Dash draws the levels its box
+  shows: a preset whose levels were edited is sent as `custom` with the
+  box's levels (ruling T7-a, `::test_dash_draws_the_levels_its_box_shows`).
+- **The figure travels without its title and annotations; caption, legend
+  and notes are data.** `build_sankey` and `build_sunburst`
+  (`app/tabs/classification_helpers.py`) return a `ChartBuild`: the figure,
+  the caption, the legend title and items (`LegendItem`, `watched` for the
+  watched entry) and the node count. The API sends `plotly.io.to_json`
+  parsed back, with no Sankey `textfont.color`, so React's layout font (the
+  theme's text token) colours the labels in both schemes (ruling T2-a).
+  `taxonomy_render.decorate_figure` puts the title, caption, legend
+  annotation and label colour `#1F2937` back for Dash, whose output equals
+  the figures recorded before any builder change
+  (`tests/fixtures/taxonomy_oracle/`, 72 cases;
+  `tests/test_viewmodels_taxonomy_view.py::test_the_api_figure_has_no_title_or_annotations`,
+  `::test_decorated_figure_equals_the_oracle`,
+  `tests/test_taxonomy_dual_rendering.py::test_dash_draws_the_oracle`).
+  `create_sankey_data` and `create_sunburst_data` remain as Dash's decorated
+  figure (ruling T4-a). React changes no trace: it draws the figure with
+  transparent paper and plot backgrounds and the theme's font colour
+  (`frontend/src/charts/PlotlyFigure.test.tsx`, "overrides only the
+  backgrounds and the font colour") and places the Sankey labels by Dash's
+  rule after each draw and again 550 ms later, after plotly's node
+  transition (`frontend/src/charts/sankeyLabels.ts`;
+  `tests/e2e/test_v2_taxonomy.py::test_sankey_labels_are_placed_as_in_dash`,
+  `::test_sankey_labels_are_placed_again_after_a_setting_changes`).
+- **One Taxonomy view memo** (`taxonomy._view_memo`): keyed on the results
+  folder's realpath, the loader freshness epoch, the sample, the applied
+  settings, the active watchlist signature, `kraken_db`, the database
+  profile flags, the taxid mappings (`mapping_collection_signature`, the
+  verdict memo's definition), `has_output` and the hint. Epoch 0 bypasses
+  it; at most 32 views, least recently used evicted first; one lock per key,
+  so a hit never waits behind another key's build; an error view is not
+  kept; wired into both reset paths and the cache inventory
+  (`tests/test_viewmodels_taxonomy_view.py::test_one_build_per_key`,
+  `::test_at_most_32_entries`, `::test_concurrent_first_readers_build_once`,
+  `::test_a_hit_does_not_wait_behind_another_keys_build`,
+  `::test_a_mapping_change_in_one_epoch_rebuilds`,
+  `::test_memo_is_reset_by_both_paths`, `tests/test_cache_inventory.py`).
+  A memo hit reads no report and builds no figure
+  (`tests/test_api_taxonomy.py::test_a_memo_hit_does_bounded_work`); its
+  5 ms budget is the serial `python -m scripts.perf.taxonomy_request_time
+  --check`.
+- **The Taxonomy routes follow the data-page rules of plans 3a to 3c**: one
+  `hub.snapshot()` per response, `has_output` from the hub's sample view
+  (All Samples: true), the sample found in the hub's list before any
+  loader, nothing added to a tick, and a failure, a configuration that
+  cannot be read or normalised, or a view the response model refuses is the
+  view's `error` state, logged once per message
+  (`tests/test_api_taxonomy.py::test_one_snapshot_per_response`,
+  `::test_unknown_sample_is_404_and_calls_no_loader`,
+  `::test_routes_add_nothing_to_the_tick`,
+  `::test_a_view_that_cannot_be_serialised_is_the_error_state`,
+  `::test_a_configuration_failure_is_the_error_state`,
+  `::test_the_same_failure_is_logged_once`). Payload budgets at 96 samples
+  and 3,100 species: 128 kB at the defaults with all 129 watched species
+  present (102.7 kB; the watched exemption keeps each watched lineage, 57
+  nodes and 12.4 kB without a watchlist; ruling T5-a), 256 kB at
+  `max_taxa=50` (`::test_the_default_payload_is_within_128_kb_at_96`,
+  `::test_payload_budgets_at_96`). React refetches on `results.changed`,
+  `config.changed` and `samples.changed`, not on `run.status`
+  (`frontend/src/taxonomy/TaxonomyPage.test.tsx`, "config.changed and
+  results.changed refetch the chart; run.status does not"), and shows the
+  settings the response applied, not the URL's (C6; "shows the applied
+  settings, not the URL's").
+- **plotly.js is pinned to the version Python's plotly bundles** (3.5.0
+  with plotly 6.7.0; `tests/test_plotly_versions_agree.py` compares the
+  lock file with the header of `plotly/package_data/plotly.min.js`), as a
+  partial bundle (`frontend/src/charts/plotly.ts`: core, Sankey, Sunburst)
+  that `PlotlyFigure` loads by dynamic import, so it is one lazy chunk
+  never in the first load. Use `PlotlyFigure` for a layout Python computes
+  (the Sankey's node positions); use the SVG charts for lines and bars
+  drawn from numbers. `maplibre-gl` is overridden to 6.20.0 for
+  `npm audit` (no maplibre JavaScript is in any chunk; `frontend/README.md`,
+  "Dependency overrides"). The `/v2` content security policy did not
+  change: plotly.js needs no `'unsafe-eval'`
+  (`tests/e2e/test_v2_taxonomy.py::test_plotly_figure_draws_under_the_csp`).
+- **Every lazy route has a gzip budget, enforced** by `npm run size`
+  (`frontend/scripts/check-bundle-size.mjs`): a route is its chunk and
+  every chunk it can load outside the first load, read from the chunk list
+  the build writes to `node_modules/.tmp/chunks.json`. Quality Control
+  20 kB, Taxonomy 425 kB (the plotly chunk measured 399.4 kB plus 25 kB for
+  page code, rounded up to the next 25 kB; 408.3 kB on 2026-11-30). The
+  script also fails when plotly.js is reachable from the first load or is
+  not exactly one chunk.
+- **Six Taxonomy corrections** (`docs/parity/taxonomy.md`; Dash takes C1
+  to C5, `tests/test_taxonomy_dual_rendering.py::test_the_corrections_reach_dash`).
+  C1: each cause of an empty chart is its own state with its own words,
+  where Dash said "No Classification Data Yet" for all
+  (`tests/test_viewmodels_taxonomy_view.py::test_each_empty_cause_is_its_own_state`,
+  `::test_not_measured_is_worded_by_its_cause`). C2: an unreadable report
+  is stated in the notes with the verdict's clause
+  (`::test_an_unreadable_report_is_stated`). C3: a builder or loader
+  failure is the error state, logged once, never the chart's only label
+  (`::test_a_builder_failure_is_the_error_state_logged_once`). C4: a failed
+  watched match is stated in the notes
+  (`::test_a_watched_lookup_failure_is_stated`). C5: a row's watched label
+  is looked up by its raw report taxid only when the profile says taxids
+  are NCBI's; on another database a *B. subtilis* row at report taxid 263
+  had been labelled "Francisella tularensis (critical)"
+  (`::test_a_row_is_never_labelled_by_a_raw_taxid_on_a_non_ncbi_database`,
+  `tests/test_taxonomy_dual_rendering.py::test_c5_a_raw_taxid_labels_no_row_on_a_non_ncbi_database`).
+  C6 (React only): the controls show the applied settings
+  (`frontend/src/taxonomy/TaxonomyPage.test.tsx`, "shows the applied
+  settings, not the URL's", "a second checkbox click while the first is
+  requested keeps both"). An empty Dash minimum box now takes
+  `min_reads_default`, not a flat 10 (ruling T7-b).
 
 Known limits of Phase 1:
 
@@ -3401,9 +3534,9 @@ Known limits of Phase 3c (2026-11-29, the Quality Control page):
   `scripts/perf/qc_request_time.py --check`, run serially.
 - No column filter on the Sample Breakdown; no zoom, pan or image download
   on the charts; Export Plots is Phase 4.
-- The QC chunk's budget (20 kB gzip JavaScript) is not enforced: 9.15 kB
-  was measured from Vite's build output on 2026-11-30, and `npm run size`
-  checks only the initial bundle, so no gate fails when the chunk grows.
+- The QC chunk's budget (20 kB gzip JavaScript) was not enforced when
+  plan 3c ended (9.15 kB from Vite's build output); `npm run size` enforces
+  it since plan 3d.
 - `frontend/src/charts/text.ts` imports the not-measured mark from
   `dashboard/words` (the words fence covers `components/` only).
 - A per_file sample whose name is contained in another's (S1, S10) is
@@ -3436,6 +3569,47 @@ Known limits of Phase 3c (2026-11-29, the Quality Control page):
   after a tab switch before the test waited 2 s for the start-up
   callbacks, and 1 of about 16 lost the render after the MultiQC rewrite;
   on 2026-11-30 both steps needed one change.
+
+Known limits of Phase 3d (2026-11-30, the Taxonomy page):
+
+- Every control change is a server round trip (ruling 1): medians of
+  169.3 and 172.8 ms from the change to the redrawn chart at 96 samples and
+  3,100 species (budget 300 ms; two runs of ten changes at loads 3.3 to
+  5.4, an earlier run 155.1 ms at 6.1;
+  `tests/e2e/test_v2_taxonomy.py::test_a_control_change_redraws_within_300_ms_at_96`),
+  against the spec's 100 ms without a server round trip. A revisited
+  setting is served from the query cache. Building the figures in the
+  browser is an owner question.
+- The uncapped ("All") figures at 3,100 species are about 597 kB (Sankey)
+  and 467 kB (Sunburst) per response, about 250 ms to build with warm
+  loaders; the uncapped Sunburst holds the browser's main thread for about
+  1.1 s while plotly draws it (Sankey about 0.45 s;
+  `::test_uncapped_chart_draws_at_96`, which records and does not budget
+  them).
+- The default payload is 102.7 kB at 96 samples with all 129 watched
+  species present (budget 128 kB, ruling T5-a), 12.4 kB without a
+  watchlist; 2,576 of 3,000 DOM elements, 2,249 of them inside the figure.
+- `LINEAGE_PALETTE` holds a green hue (`#008300`) beside React's rule that
+  green marks an earned ALL CLEAR (owner question; the palette is one
+  definition and was not changed).
+- Under the default levels (no S1) a watched subspecies is not marked on
+  the chart in Dash or React; its species node carries its reads unmarked
+  (ruling T8-a, TAX-17;
+  `tests/test_viewmodels_taxonomy_view.py::test_a_watched_subspecies_reaches_the_chart`).
+- The lost-render pattern above now also covers the Dash Taxonomy tab:
+  `update_classification_plot` calls `interval_tick_is_redundant` and
+  `mark_rendered` before the result reaches the browser (ruling 6 kept it).
+  It also runs `main_tab._has_output` and the results-folder resolution
+  outside a `try` after `mark_rendered`, so a raise there is a callback 500
+  and a tab stale for up to 120 s.
+- A 5xx or network failure for new settings drops the placeholder chart,
+  and the page shows the error and Retry without the controls.
+- The navigation links keep the whole search, so the Taxonomy settings ride
+  along in other pages' URLs (ignored there).
+- Dash and the API can hold the same figure under two memo keys (the
+  sample count's source; a named preset against `custom` with the same
+  levels).
+- The Export button and dialog are Phase 4; plotly's download button stays.
 
 ## Testing
 
@@ -3479,7 +3653,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-7253 tests passed on 2026-11-30 (176 skipped by default, 5 strict xfails
+7504 tests passed on 2026-11-30 (190 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.
