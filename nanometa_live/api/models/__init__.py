@@ -39,6 +39,10 @@ from nanometa_live.api.models.reports import (
 from nanometa_live.api.models.run import (
     Health, HeaderStatusView, RunStatus, RunStatusResponse, SamplesResponse,
     SampleView, ThroughputViewModel)
+from nanometa_live.api.models.taxonomy import (
+    TaxonomyChart, TaxonomyColor, TaxonomyDomain, TaxonomyHeight,
+    TaxonomyLegendItemView, TaxonomyLevel, TaxonomyMaxTaxa, TaxonomyPreset,
+    TaxonomyResponse, TaxonomySettingsView, TaxonomyState, TaxonomyViewModel)
 from nanometa_live.api.models.verdict import (
     PathogenAttributionView, VerdictResponse, VerdictView)
 
@@ -71,4 +75,8 @@ __all__ = [
     "QcStageSlotView", "QcStageStripView", "QcState", "QcStatLineView",
     "QcTableResponse", "QcTableRowView", "QcTableState", "QcTableStatus",
     "QcTableView", "QcViewModel",
+    "TaxonomyChart", "TaxonomyColor", "TaxonomyDomain", "TaxonomyHeight",
+    "TaxonomyLegendItemView", "TaxonomyLevel", "TaxonomyMaxTaxa",
+    "TaxonomyPreset", "TaxonomyResponse", "TaxonomySettingsView",
+    "TaxonomyState", "TaxonomyViewModel",
 ]

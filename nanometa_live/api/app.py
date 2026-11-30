@@ -20,6 +20,7 @@ from nanometa_live.api.hub import StateHub
 from nanometa_live.api.organisms import add_export_routes, add_organism_routes
 from nanometa_live.api.qc import add_qc_routes
 from nanometa_live.api.reports import add_reports_routes
+from nanometa_live.api.taxonomy import add_taxonomy_routes
 from nanometa_live.api.models import (
     AlertPanelView,
     AlertSamplesResponse,
@@ -284,6 +285,7 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
     add_report_routes(router, hub, session)
     add_reports_routes(router, hub, session)
     add_qc_routes(router, hub, session)
+    add_taxonomy_routes(router, hub, session)
 
     @router.get("/events", response_class=EventSourceResponse)
     async def events(request: Request):

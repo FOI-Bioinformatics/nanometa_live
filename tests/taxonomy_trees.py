@@ -18,8 +18,10 @@ it; install them with ``tests.organism_trees.build_watchlist_manager``.
 """
 
 import os
+import random
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 #: Seconds a file is dated back: past the loaders' 1 s stability window.
@@ -39,22 +41,30 @@ class Node:
     children: List["Node"] = field(default_factory=list)
 
 
-def _cumulative(node: Node) -> int:
-    return node.direct + sum(_cumulative(c) for c in node.children)
+def _cumulative(node: Node, memo: Optional[Dict[int, int]] = None) -> int:
+    """Reads of ``node`` and its descendants; ``memo`` (by ``id``) keeps
+    each node's count, so a large tree is summed once."""
+    if memo is None:
+        memo = {}
+    key = id(node)
+    if key not in memo:
+        memo[key] = node.direct + sum(_cumulative(c, memo) for c in node.children)
+    return memo[key]
 
 
 def report_text(unclassified: int, top: List[Node]) -> str:
     """Kraken2 report text: the unclassified row, root and ``top`` beneath it."""
     root = Node("R", 1, "root", 0, list(top))
-    total = unclassified + _cumulative(root)
+    memo: Dict[int, int] = {}
+    total = unclassified + _cumulative(root, memo)
     lines = [f"{unclassified * 100 / total:.2f}\t{unclassified}\t{unclassified}"
              f"\tU\t0\tunclassified"]
 
     def walk(node: Node, depth: int) -> None:
-        cumul = _cumulative(node)
+        cumul = memo[id(node)]
         lines.append(f"{cumul * 100 / total:.2f}\t{cumul}\t{node.direct}"
                      f"\t{node.rank}\t{node.taxid}\t{'  ' * depth}{node.name}")
-        for child in sorted(node.children, key=lambda c: -_cumulative(c)):
+        for child in sorted(node.children, key=lambda c: -memo[id(c)]):
             walk(child, depth + 1)
 
     walk(root, 0)
@@ -187,3 +197,161 @@ def config_for(results, kraken_db: Optional[str] = "") -> Dict:
             "results_dir_override": str(results),
             "kraken_db": kraken_db or "",
             "default_reads_per_level": 10}
+
+
+# --------------------------------------------------------------------------- #
+# A tree at scale: 96 barcodes of about 3,100 species, 129 of them watched
+# --------------------------------------------------------------------------- #
+
+SCALE_SAMPLES = 96
+SCALE_SPECIES = 3_100
+SCALE_WATCHED = 129
+#: Database taxids of the species (a grafted block, as in a flextaxd build);
+#: the ranks above them are numbered from ``SCALE_TAXID_BASES``.
+SCALE_SPECIES_BASE = 4_000_000
+SCALE_TAXID_BASES = {"G": 3_500_000, "F": 3_400_000, "O": 3_300_000,
+                     "C": 3_200_000, "P": 3_100_000}
+#: Domains with their NCBI taxids and the share of the phyla each receives.
+SCALE_DOMAINS = (("Bacteria", 2, 0.80), ("Archaea", 2157, 0.08),
+                 ("Eukaryota", 2759, 0.06), ("Viruses", 10239, 0.06))
+#: Mean number of children per parent, from genus (species per genus) up to
+#: phylum (classes per phylum); each group size is 1 plus a geometric draw.
+SCALE_BRANCHING = (("G", 2.8), ("F", 3.0), ("O", 2.5), ("C", 2.3), ("P", 2.2))
+SCALE_SEED = 20261130
+
+
+@dataclass(frozen=True)
+class ScaleTree:
+    """A results folder at scale and what goes with it: ``watchlist`` a v2.0
+    YAML naming each watched species by its database taxid, ``samples`` the
+    barcode names, ``entries`` the same watchlist as entry dicts for
+    ``tests.organism_trees.build_watchlist_manager``."""
+    results: Path
+    watchlist: Path
+    samples: List[str]
+    entries: List[Dict]
+
+
+def _group(rng: random.Random, children: List[Tuple], mean: float) -> List[List[Tuple]]:
+    """``children`` cut into consecutive groups of 1 plus a geometric draw
+    of mean ``mean - 1``."""
+    p = 1.0 / mean
+    groups, i = [], 0
+    while i < len(children):
+        size = 1
+        while rng.random() > p:
+            size += 1
+        groups.append(children[i:i + size])
+        i += size
+    return groups
+
+
+def scale_lineages(species: int = SCALE_SPECIES, watched: int = SCALE_WATCHED,
+                   seed: int = SCALE_SEED) -> List[Tuple[Tuple[str, int, str], ...]]:
+    """One lineage per species, domain first: ``(rank, taxid, name)`` for
+    D, P, C, O, F, G and S. Every ``species // watched``-th species (up to
+    ``watched``) is named "Watched organism NNN"."""
+    rng = random.Random(seed)
+    step = max(1, species // max(1, watched))
+    leaves: List[Tuple] = []
+    for i in range(species):
+        k = i // step
+        watched_name = i % step == 0 and k < watched
+        leaves.append((("S", SCALE_SPECIES_BASE + i,
+                        f"Watched organism {k:03d}" if watched_name else f"sp{i:05d}"),))
+    level = leaves
+    for rank, mean in SCALE_BRANCHING:
+        groups = _group(rng, level, mean)
+        level = [(((rank, SCALE_TAXID_BASES[rank] + j, f"{rank}{j:04d}"),) + tuple(group))
+                 for j, group in enumerate(groups)]
+    out = []
+    start = 0
+    for d, (name, taxid, share) in enumerate(SCALE_DOMAINS):
+        end = len(level) if d == len(SCALE_DOMAINS) - 1 else start + max(1, round(share * len(level)))
+        for phylum in level[start:end]:
+            out.extend(_lineages_of(phylum, (("D", taxid, name),)))
+        start = end
+    return out
+
+
+def _lineages_of(node: Tuple, above: Tuple) -> List[Tuple]:
+    """Flatten a nested ``(head, *children)`` group into lineages."""
+    head, children = node[0], node[1:]
+    if not children:
+        return [above + (head,)]
+    out = []
+    for child in children:
+        out.extend(_lineages_of(child, above + (head,)))
+    return out
+
+
+def _named(lineage: Tuple[Tuple[str, int, str], ...]) -> Tuple[Tuple[str, int, str], ...]:
+    """Readable names: a genus is "Genus<n>", a species "<genus> <epithet>"."""
+    genus = lineage[-2][2].replace("G", "Genus", 1)
+    out = []
+    for rank, taxid, name in lineage:
+        if rank == "G":
+            name = genus
+        elif rank == "S" and not name.startswith("Watched"):
+            name = f"{genus} {name}"
+        elif rank in ("P", "C", "O", "F"):
+            name = {"P": "Phylum", "C": "Class", "O": "Order", "F": "Family"}[rank] + name[1:]
+        out.append((rank, taxid, name))
+    return tuple(out)
+
+
+def scale_report(lineages, seed: int) -> str:
+    """One barcode's report: each species read a heavy-tailed number of
+    times (at least once), drawn with ``seed``."""
+    rng = random.Random(seed)
+    nodes: Dict[int, Node] = {}
+    top: List[Node] = []
+    for lineage in lineages:
+        parent: Optional[Node] = None
+        for rank, taxid, name in lineage:
+            node = nodes.get(taxid)
+            if node is None:
+                node = nodes[taxid] = Node(rank, taxid, name)
+                (parent.children if parent is not None else top).append(node)
+            parent = node
+        parent.direct = min(50_000, int(rng.paretovariate(1.0)))
+    return report_text(sum(n.direct for n in nodes.values()) // 10 + 1, top)
+
+
+def scale_tree(root: Path, samples: int = SCALE_SAMPLES, species: int = SCALE_SPECIES,
+               watched: int = SCALE_WATCHED) -> ScaleTree:
+    """``samples`` barcodes (barcode01 ...) under ``root/results``, each a
+    report of the same ``species`` species in D > P > C > O > F > G > S
+    lineages (about 1,100 genera, 370 families, 150 orders, 65 classes and
+    30 phyla at the defaults) with its own read counts, and ``watched`` of
+    the species on a watchlist by database taxid (``root/watchlist.yaml``).
+
+    Sample detection on this tree raises the loader caches' capacity for the
+    rest of the process; a caller that is not a test (whose autouse fixture
+    restores it) restores ``loader_utils.CACHE_MAX_ENTRIES`` and
+    ``classification_loaders._REPORT_FRAME_CACHE_MAX`` itself.
+    """
+    import yaml
+    root = Path(root)
+    results = root / "results"
+    lineages = [_named(lin) for lin in scale_lineages(species, watched)]
+    names = [f"barcode{j:02d}" for j in range(1, samples + 1)]
+    for j, sample in enumerate(names):
+        write_report(str(results), sample, scale_report(lineages, SCALE_SEED + j))
+    backdate(results)
+    levels = ("critical", "high", "moderate", "low")
+    watched_species = [lin[-1] for lin in lineages if lin[-1][2].startswith("Watched")]
+    entries = [{"taxid": taxid, "db_taxid": taxid, "name": name,
+                "threat_level": levels[i % 4], "enabled": True, "alert_threshold": 10}
+               for i, (_rank, taxid, name) in enumerate(watched_species)]
+    watchlist = root / "watchlist.yaml"
+    watchlist.write_text(yaml.safe_dump({
+        "version": "2.0",
+        "metadata": {"name": "Taxonomy scale watchlist",
+                     "description": "Generated by tests/taxonomy_trees.py"},
+        "pathogens": [{"name": e["name"], "db_taxid": e["db_taxid"],
+                       "common_name": f"Watched agent {i:03d}",
+                       "threat_level": e["threat_level"], "alert_threshold": 10}
+                      for i, e in enumerate(entries)],
+    }, sort_keys=False))
+    return ScaleTree(results, watchlist, names, entries)

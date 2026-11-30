@@ -136,6 +136,20 @@
     "ninety_six",
     "two"
   ],
+  "taxonomy": [
+    "error",
+    "filtered_to_nothing",
+    "no_output",
+    "no_results",
+    "not_measured",
+    "rank_colours",
+    "response_failed",
+    "sankey",
+    "sunburst",
+    "unclassified",
+    "unreadable_report",
+    "watched"
+  ],
   "verdict": [
     "action_required",
     "action_required_ambiguous",

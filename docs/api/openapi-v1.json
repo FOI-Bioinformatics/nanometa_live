@@ -3590,6 +3590,279 @@
         "title": "SamplesResponse",
         "type": "object"
       },
+      "TaxonomyLegendItemView": {
+        "description": "One legend entry: a swatch of ``color`` and its label; ``watched``\nmarks the entry that explains the watched taxa's colour.",
+        "properties": {
+          "color": {
+            "title": "Color",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "watched": {
+            "title": "Watched",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "color",
+          "watched"
+        ],
+        "title": "TaxonomyLegendItemView",
+        "type": "object"
+      },
+      "TaxonomyResponse": {
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          },
+          "view": {
+            "$ref": "#/components/schemas/TaxonomyViewModel"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "view"
+        ],
+        "title": "TaxonomyResponse",
+        "type": "object"
+      },
+      "TaxonomySettingsView": {
+        "description": "The settings the view was built with. ``max_taxa`` 0 means no cap;\n``levels`` are ordered broadest first; ``min_reads`` is at least 1.",
+        "properties": {
+          "color": {
+            "enum": [
+              "lineage",
+              "viridis",
+              "tableau",
+              "dark"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "domains": {
+            "items": {
+              "enum": [
+                "Bacteria",
+                "Archaea",
+                "Eukaryota",
+                "Viruses"
+              ],
+              "type": "string"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "height": {
+            "enum": [
+              "auto",
+              "600",
+              "800",
+              "1000",
+              "1200",
+              "1500",
+              "2000"
+            ],
+            "title": "Height",
+            "type": "string"
+          },
+          "levels": {
+            "items": {
+              "enum": [
+                "D",
+                "K",
+                "P",
+                "C",
+                "O",
+                "F",
+                "G",
+                "S",
+                "S1"
+              ],
+              "type": "string"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "max_taxa": {
+            "enum": [
+              5,
+              10,
+              15,
+              20,
+              30,
+              50,
+              0
+            ],
+            "title": "Max Taxa",
+            "type": "integer"
+          },
+          "min_reads": {
+            "title": "Min Reads",
+            "type": "integer"
+          },
+          "preset": {
+            "enum": [
+              "standard",
+              "overview",
+              "species_focus",
+              "clinical",
+              "full",
+              "subspecies_focus",
+              "custom"
+            ],
+            "title": "Preset",
+            "type": "string"
+          },
+          "view": {
+            "enum": [
+              "sankey",
+              "sunburst"
+            ],
+            "title": "View",
+            "type": "string"
+          }
+        },
+        "required": [
+          "view",
+          "preset",
+          "levels",
+          "domains",
+          "min_reads",
+          "max_taxa",
+          "color",
+          "height"
+        ],
+        "title": "TaxonomySettingsView",
+        "type": "object"
+      },
+      "TaxonomyViewModel": {
+        "description": "The Taxonomy page of one sample or of all samples together.\n\n``state`` is \"ok\" or the reason nothing is drawn, which ``message``\nstates. In \"ok\" ``figure`` may be null: ``empty_text`` then says why\n(no classified read, or filters that leave nothing). ``presets`` maps\neach preset to its levels; ``notes`` state what the chart leaves out.",
+        "properties": {
+          "caption": {
+            "title": "Caption",
+            "type": "string"
+          },
+          "empty_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty Text"
+          },
+          "figure": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Figure"
+          },
+          "legend": {
+            "items": {
+              "$ref": "#/components/schemas/TaxonomyLegendItemView"
+            },
+            "title": "Legend",
+            "type": "array"
+          },
+          "legend_title": {
+            "title": "Legend Title",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "min_reads_hint": {
+            "title": "Min Reads Hint",
+            "type": "string"
+          },
+          "node_count": {
+            "title": "Node Count",
+            "type": "integer"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "presets": {
+            "additionalProperties": {
+              "items": {
+                "enum": [
+                  "D",
+                  "K",
+                  "P",
+                  "C",
+                  "O",
+                  "F",
+                  "G",
+                  "S",
+                  "S1"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Presets",
+            "type": "object"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/TaxonomySettingsView"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "no_results",
+              "no_output",
+              "not_measured",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "message",
+          "sample",
+          "settings",
+          "presets",
+          "min_reads_hint",
+          "figure",
+          "empty_text",
+          "caption",
+          "legend_title",
+          "legend",
+          "notes",
+          "node_count"
+        ],
+        "title": "TaxonomyViewModel",
+        "type": "object"
+      },
       "TaxpastaRowView": {
         "properties": {
           "counts": {
@@ -5046,6 +5319,368 @@
           }
         },
         "summary": "Sample Qc Export"
+      }
+    },
+    "/api/v1/samples/{sample}/taxonomy": {
+      "get": {
+        "description": "The Taxonomy page for one sample of the current results, with\nthe settings of ``GET /taxonomy``.",
+        "operationId": "sample_taxonomy_api_v1_samples__sample__taxonomy_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          },
+          {
+            "description": "sankey or sunburst",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "sankey or sunburst",
+              "title": "View"
+            }
+          },
+          {
+            "description": "A preset of levels, or custom to take levels",
+            "in": "query",
+            "name": "preset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A preset of levels, or custom to take levels",
+              "title": "Preset"
+            }
+          },
+          {
+            "description": "Under preset=custom: level codes, comma-separated or repeated",
+            "in": "query",
+            "name": "levels",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under preset=custom: level codes, comma-separated or repeated",
+              "title": "Levels"
+            }
+          },
+          {
+            "description": "Domains to draw, comma-separated or repeated; none means all",
+            "in": "query",
+            "name": "domains",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Domains to draw, comma-separated or repeated; none means all",
+              "title": "Domains"
+            }
+          },
+          {
+            "description": "Minimum reads per taxon, at least 1",
+            "in": "query",
+            "name": "min_reads",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Minimum reads per taxon, at least 1",
+              "title": "Min Reads"
+            }
+          },
+          {
+            "description": "Taxa per level: 5, 10, 15, 20, 30, 50, or 0 for all",
+            "in": "query",
+            "name": "max_taxa",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Taxa per level: 5, 10, 15, 20, 30, 50, or 0 for all",
+              "title": "Max Taxa"
+            }
+          },
+          {
+            "description": "lineage, viridis, tableau or dark",
+            "in": "query",
+            "name": "color",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "lineage, viridis, tableau or dark",
+              "title": "Color"
+            }
+          },
+          {
+            "description": "auto, 600, 800, 1000, 1200, 1500 or 2000",
+            "in": "query",
+            "name": "height",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "auto, 600, 800, 1000, 1200, 1500 or 2000",
+              "title": "Height"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxonomyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such sample in the current results"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sample Taxonomy"
+      }
+    },
+    "/api/v1/taxonomy": {
+      "get": {
+        "description": "The Taxonomy page for all samples together.\n\nThe settings are applied as ``normalise_taxonomy_settings`` reads\nthem: an unknown, malformed or repeated value takes its default,\nand ``view.settings`` states what was applied. A missing results\nfolder, a sample without output and a failed load are states of\n``view``, not HTTP errors.",
+        "operationId": "taxonomy_api_v1_taxonomy_get",
+        "parameters": [
+          {
+            "description": "sankey or sunburst",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "sankey or sunburst",
+              "title": "View"
+            }
+          },
+          {
+            "description": "A preset of levels, or custom to take levels",
+            "in": "query",
+            "name": "preset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A preset of levels, or custom to take levels",
+              "title": "Preset"
+            }
+          },
+          {
+            "description": "Under preset=custom: level codes, comma-separated or repeated",
+            "in": "query",
+            "name": "levels",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under preset=custom: level codes, comma-separated or repeated",
+              "title": "Levels"
+            }
+          },
+          {
+            "description": "Domains to draw, comma-separated or repeated; none means all",
+            "in": "query",
+            "name": "domains",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Domains to draw, comma-separated or repeated; none means all",
+              "title": "Domains"
+            }
+          },
+          {
+            "description": "Minimum reads per taxon, at least 1",
+            "in": "query",
+            "name": "min_reads",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Minimum reads per taxon, at least 1",
+              "title": "Min Reads"
+            }
+          },
+          {
+            "description": "Taxa per level: 5, 10, 15, 20, 30, 50, or 0 for all",
+            "in": "query",
+            "name": "max_taxa",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Taxa per level: 5, 10, 15, 20, 30, 50, or 0 for all",
+              "title": "Max Taxa"
+            }
+          },
+          {
+            "description": "lineage, viridis, tableau or dark",
+            "in": "query",
+            "name": "color",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "lineage, viridis, tableau or dark",
+              "title": "Color"
+            }
+          },
+          {
+            "description": "auto, 600, 800, 1000, 1200, 1500 or 2000",
+            "in": "query",
+            "name": "height",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "auto, 600, 800, 1000, 1200, 1500 or 2000",
+              "title": "Height"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxonomyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Taxonomy"
       }
     },
     "/api/v1/verdict": {

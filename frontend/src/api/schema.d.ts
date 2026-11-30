@@ -553,6 +553,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/samples/{sample}/taxonomy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sample Taxonomy
+         * @description The Taxonomy page for one sample of the current results, with
+         *     the settings of ``GET /taxonomy``.
+         */
+        get: operations["sample_taxonomy_api_v1_samples__sample__taxonomy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/taxonomy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Taxonomy
+         * @description The Taxonomy page for all samples together.
+         *
+         *     The settings are applied as ``normalise_taxonomy_settings`` reads
+         *     them: an unknown, malformed or repeated value takes its default,
+         *     and ``view.settings`` states what was applied. A missing results
+         *     folder, a sample without output and a failed load are states of
+         *     ``view``, not HTTP errors.
+         */
+        get: operations["taxonomy_api_v1_taxonomy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/verdict": {
         parameters: {
             query?: never;
@@ -1947,6 +1994,108 @@ export interface components {
             /** Server Time */
             server_time: number;
         };
+        /**
+         * TaxonomyLegendItemView
+         * @description One legend entry: a swatch of ``color`` and its label; ``watched``
+         *     marks the entry that explains the watched taxa's colour.
+         */
+        TaxonomyLegendItemView: {
+            /** Color */
+            color: string;
+            /** Label */
+            label: string;
+            /** Watched */
+            watched: boolean;
+        };
+        /** TaxonomyResponse */
+        TaxonomyResponse: {
+            /** Epoch */
+            epoch: number;
+            /** Results Dir */
+            results_dir: string;
+            view: components["schemas"]["TaxonomyViewModel"];
+        };
+        /**
+         * TaxonomySettingsView
+         * @description The settings the view was built with. ``max_taxa`` 0 means no cap;
+         *     ``levels`` are ordered broadest first; ``min_reads`` is at least 1.
+         */
+        TaxonomySettingsView: {
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "lineage" | "viridis" | "tableau" | "dark";
+            /** Domains */
+            domains: ("Bacteria" | "Archaea" | "Eukaryota" | "Viruses")[];
+            /**
+             * Height
+             * @enum {string}
+             */
+            height: "auto" | "600" | "800" | "1000" | "1200" | "1500" | "2000";
+            /** Levels */
+            levels: ("D" | "K" | "P" | "C" | "O" | "F" | "G" | "S" | "S1")[];
+            /**
+             * Max Taxa
+             * @enum {integer}
+             */
+            max_taxa: 5 | 10 | 15 | 20 | 30 | 50 | 0;
+            /** Min Reads */
+            min_reads: number;
+            /**
+             * Preset
+             * @enum {string}
+             */
+            preset: "standard" | "overview" | "species_focus" | "clinical" | "full" | "subspecies_focus" | "custom";
+            /**
+             * View
+             * @enum {string}
+             */
+            view: "sankey" | "sunburst";
+        };
+        /**
+         * TaxonomyViewModel
+         * @description The Taxonomy page of one sample or of all samples together.
+         *
+         *     ``state`` is "ok" or the reason nothing is drawn, which ``message``
+         *     states. In "ok" ``figure`` may be null: ``empty_text`` then says why
+         *     (no classified read, or filters that leave nothing). ``presets`` maps
+         *     each preset to its levels; ``notes`` state what the chart leaves out.
+         */
+        TaxonomyViewModel: {
+            /** Caption */
+            caption: string;
+            /** Empty Text */
+            empty_text: string | null;
+            /** Figure */
+            figure: {
+                [key: string]: unknown;
+            } | null;
+            /** Legend */
+            legend: components["schemas"]["TaxonomyLegendItemView"][];
+            /** Legend Title */
+            legend_title: string;
+            /** Message */
+            message: string;
+            /** Min Reads Hint */
+            min_reads_hint: string;
+            /** Node Count */
+            node_count: number;
+            /** Notes */
+            notes: string[];
+            /** Presets */
+            presets: {
+                [key: string]: ("D" | "K" | "P" | "C" | "O" | "F" | "G" | "S" | "S1")[];
+            };
+            /** Sample */
+            sample: string;
+            settings: components["schemas"]["TaxonomySettingsView"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "no_results" | "no_output" | "not_measured" | "error";
+        };
         /** TaxpastaRowView */
         TaxpastaRowView: {
             /** Counts */
@@ -2847,6 +2996,107 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sample_taxonomy_api_v1_samples__sample__taxonomy_get: {
+        parameters: {
+            query?: {
+                /** @description sankey or sunburst */
+                view?: string | null;
+                /** @description A preset of levels, or custom to take levels */
+                preset?: string | null;
+                /** @description Under preset=custom: level codes, comma-separated or repeated */
+                levels?: string | null;
+                /** @description Domains to draw, comma-separated or repeated; none means all */
+                domains?: string | null;
+                /** @description Minimum reads per taxon, at least 1 */
+                min_reads?: string | null;
+                /** @description Taxa per level: 5, 10, 15, 20, 30, 50, or 0 for all */
+                max_taxa?: string | null;
+                /** @description lineage, viridis, tableau or dark */
+                color?: string | null;
+                /** @description auto, 600, 800, 1000, 1200, 1500 or 2000 */
+                height?: string | null;
+            };
+            header?: never;
+            path: {
+                sample: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxonomyResponse"];
+                };
+            };
+            /** @description No such sample in the current results */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    taxonomy_api_v1_taxonomy_get: {
+        parameters: {
+            query?: {
+                /** @description sankey or sunburst */
+                view?: string | null;
+                /** @description A preset of levels, or custom to take levels */
+                preset?: string | null;
+                /** @description Under preset=custom: level codes, comma-separated or repeated */
+                levels?: string | null;
+                /** @description Domains to draw, comma-separated or repeated; none means all */
+                domains?: string | null;
+                /** @description Minimum reads per taxon, at least 1 */
+                min_reads?: string | null;
+                /** @description Taxa per level: 5, 10, 15, 20, 30, 50, or 0 for all */
+                max_taxa?: string | null;
+                /** @description lineage, viridis, tableau or dark */
+                color?: string | null;
+                /** @description auto, 600, 800, 1000, 1200, 1500 or 2000 */
+                height?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxonomyResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

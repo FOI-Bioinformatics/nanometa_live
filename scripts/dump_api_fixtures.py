@@ -51,7 +51,7 @@ SAMPLES_SERVER_TIME = 1790000000.0
 GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "organisms", "dashboard", "dashboard_samples", "notices",
           "pathogen_report", "reports", "qc", "qc_samples", "qc_charts",
-          "rules")
+          "taxonomy", "rules")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -1873,6 +1873,104 @@ def qc_charts_fixtures(root: Path) -> Dict[str, dict]:
     return {f"qc_charts.{name}": qc_charts_body(c) for name, c in out.items()}
 
 
+# The Taxonomy page ------------------------------------------------------------
+
+#: Database flags of the two trees: an NCBI-shaped one, and a flextaxd/GTDB
+#: build whose backbone keeps NCBI taxids and whose grafted names need the
+#: GTDB genus variants.
+_NCBI_FLAGS = {"taxids_are_ncbi": True, "generates_gtdb_variants": False}
+_GTDB_FLAGS = {"taxids_are_ncbi": True, "generates_gtdb_variants": True}
+
+
+def taxonomy_body(view) -> Dict[str, Any]:
+    from nanometa_live.api.models import TaxonomyResponse
+    return TaxonomyResponse.from_view(EPOCH, RESULTS_DIR, view).model_dump(
+        mode="json")
+
+
+def _taxonomy_view(main_dir: str, sample: Optional[str],
+                   entries: List[Dict[str, Any]], *, n_samples: int = 1,
+                   has_output: bool = True, flags=None,
+                   raw: Optional[Dict[str, str]] = None, **patches: Any):
+    """``gather_taxonomy`` on the tree with ``entries`` watched and the
+    settings ``raw`` applied; names of the view module patched where given."""
+    from nanometa_live.core.watchlist import watchlist_manager as wm
+    from nanometa_live.viewmodels import taxonomy as tx
+    from tests.organism_trees import build_watchlist_manager
+    from tests.taxonomy_trees import config_for
+    _clear_loader_state()
+    config = dict(CONFIG, **config_for(main_dir)) if main_dir else CONFIG
+    settings = tx.normalise_taxonomy_settings(
+        raw or {}, config=config, n_samples=n_samples,
+        aggregate=sample is None)
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(patch.object(tx.logger, "disabled", True))
+        stack.enter_context(patch.object(
+            wm, "_watchlist_manager", build_watchlist_manager(entries)))
+        stack.enter_context(patch(
+            "nanometa_live.core.taxonomy.taxid_mapping."
+            "get_mapping_collection", lambda: None))
+        for name, value in patches.items():
+            stack.enter_context(patch.object(tx, name, value))
+        return tx.gather_taxonomy(
+            config=config, sample=sample, main_dir=main_dir,
+            settings=settings, has_output=has_output,
+            profile=flags or _NCBI_FLAGS, n_samples=n_samples)
+
+
+def taxonomy_fixtures(root: Path) -> Dict[str, dict]:
+    """The Sankey and the Sunburst of one barcode, a grafted watched
+    organism on a GTDB-shaped database, rank colours, filters that leave
+    nothing, a report with no classified read, an unreadable report beside
+    a readable one, and each state that draws nothing."""
+    from nanometa_live.api.taxonomy import SERIALISE_FAILED, _error_view
+    from nanometa_live.viewmodels import taxonomy as tx
+    from tests import taxonomy_trees as tt
+
+    def tree(name: str, writer) -> Tuple[str, List[Dict[str, Any]]]:
+        results = str(root / f"taxonomy_{name}" / "results")
+        return results, writer(results)
+
+    small, watched = tree("small", tt.small_tree)
+    gtdb, gtdb_watched = tree("gtdb", tt.gtdb_tree)
+    unreadable, _none = tree("unreadable", tt.unreadable_tree)
+    unclassified, _none = tree("unclassified", tt.unclassified_tree)
+
+    def refuse(main_dir, sample):
+        raise OSError("the report of barcode01 could not be read")
+
+    views = {
+        "sankey": _taxonomy_view(small, "barcode01", watched),
+        "sunburst": _taxonomy_view(small, "barcode01", watched,
+                                   raw={"view": "sunburst"}),
+        "watched": _taxonomy_view(gtdb, "barcode01", gtdb_watched,
+                                  flags=_GTDB_FLAGS),
+        "rank_colours": _taxonomy_view(
+            small, "barcode01", watched,
+            raw={"color": "tableau", "preset": "full", "max_taxa": "5"}),
+        # Unwatched: a watched taxon is exempt from the minimum.
+        "filtered_to_nothing": _taxonomy_view(
+            small, "barcode01", [], raw={"min_reads": "999999"}),
+        "unclassified": _taxonomy_view(unclassified, "barcode01", []),
+        "unreadable_report": _taxonomy_view(unreadable, None, [],
+                                            n_samples=2),
+        "not_measured": _taxonomy_view(unreadable, "barcode02", [],
+                                       n_samples=2),
+        "no_output": _taxonomy_view(small, "barcode02", watched,
+                                    n_samples=2, has_output=False),
+        "error": _taxonomy_view(small, "barcode01", watched,
+                                load_kraken_data=refuse),
+        "no_results": _taxonomy_view("", None, []),
+    }
+    settings = views["sunburst"].settings
+    views["response_failed"] = _error_view(
+        "barcode01", settings, views["sunburst"].min_reads_hint,
+        SERIALISE_FAILED)
+    assert views["error"].state == tx.STATE_ERROR
+    return {f"taxonomy.{name}": taxonomy_body(view)
+            for name, view in views.items()}
+
+
 # --------------------------------------------------------------------------- #
 # Build
 # --------------------------------------------------------------------------- #
@@ -1935,6 +2033,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(qc_fixtures(root))
         fixtures.update(qc_samples_fixtures(root))
         fixtures.update(qc_charts_fixtures(root))
+        fixtures.update(taxonomy_fixtures(root))
         fixtures.update(rule_fixtures())
     return fixtures
 
