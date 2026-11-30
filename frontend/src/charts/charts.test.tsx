@@ -256,6 +256,18 @@ describe('charts', () => {
         </div>,
       )
       expect(container.innerHTML.toLowerCase()).not.toMatch(/red|green|#[0-9a-f]{3,6}|rgb\(/)
+      // Colour lives in the stylesheet (jsdom applies none): every rule uses the allowed tokens only.
+      const noComments = css.replace(/\/\*[\s\S]*?\*\//g, '')
+      const allowed = ['--nm-border', '--nm-text-muted', '--nm-tone-info-border', '--nm-tone-caution-border']
+      const tokens = [...noComments.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1])
+      expect(tokens.filter((tk) => !allowed.includes(tk))).toEqual([])
+      expect(noComments).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/)
+      expect(noComments).not.toMatch(/:\s*(?!none|transparent|inherit|currentcolor)(red|green|lime|crimson|maroon|tomato|firebrick|darkred|darkgreen|olive|teal|orange|yellow|blue)\b/i)
+      for (const sel of ['.nm-chart-marked', '.nm-chart-area', '.nm-chart-ref']) {
+        const rule = noComments.match(new RegExp(`\\${sel}\\s*\\{([^}]*)\\}`))
+        expect(rule, sel).not.toBeNull()
+        expect(rule![1]).not.toMatch(/#|rgb|hsl|\bred\b|\bgreen\b/i)
+      }
     })
 
     it('draws 5,000 points as one path', () => {
