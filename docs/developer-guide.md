@@ -248,8 +248,9 @@ by the same server, reads the HTTP API under `/api/v1` (see
 verdict strip, readiness, sample selector), the Dashboard tab apart from its
 help, export and refresh controls (verdict banner, waiting banner, alert
 panel, freshness badge, figures with the run time, sample table, general
-alerts, sample list; plan 3b), the Organisms page (`/v2/organisms`, plan 3a)
-and the Reports page (`/v2/reports`, plan 3b), plus a component catalogue at
+alerts, sample list; plan 3b), the Organisms page (`/v2/organisms`, plan 3a),
+the Reports page (`/v2/reports`, plan 3b) and the Quality Control page
+(`/v2/qc`, plan 3c, 2026-11-29), plus a component catalogue at
 `/v2/catalogue`.
 The Dash interface at `/` remains the one to operate from.
 
@@ -268,6 +269,8 @@ frontend/
     |-- dashboard/    # Dashboard page: verdict, alert panel, figures, sample table, general alerts; words.ts
     |-- organisms/    # Organisms page: summary, watched section, cards, filters, table, export; words.ts
     |-- reports/      # Reports page: live performance with the read trend, abundance, assembly, pipeline reports, MultiQC; words.ts
+    |-- qc/           # Quality Control page: stage strip, guidance, two cards, Sample Breakdown, charts, technical lines, help; words.ts
+    |-- charts/       # LineChart, BarChart, Sparkline: plain SVG with a table of the same numbers
     |-- components/   # StateFrame / QueryFrame (loading, empty, stale, error), Count, marks
     |-- theme/        # design tokens (one file for both themes), tone -> colour and icon
     |-- catalogue/    # /v2/catalogue: every component in every state, from fixtures
@@ -451,6 +454,39 @@ has five parts, each with a fence.
 The page's view state (sample and filters) is in the URL; its query key
 includes the sample, and events only invalidate (`INVALIDATES`). Decimal
 quantities travel as a number and as text (`abundance`, `abundance_text`).
+
+### Charts
+
+The Quality Control page's charts (plan 3c) are plain SVG components in
+`frontend/src/charts/`, drawn from numbers the API sends; the browser
+computes no figure for them:
+
+- `LineChart` (`points` of `{x, xText, y}`): a line per run of values; a
+  null `y` ends the run, so a value not measured is a gap, never a zero.
+- `BarChart` (`bars` of `{key, label, value}`): one bar per value; a null
+  value has no bar and keeps its label and title. At most a fixed number of
+  axis labels is drawn (96 bars are labelled every n-th), so the labels do
+  not overlap.
+- `Sparkline` (`values`, reference lines `refs`): the Base Quality card's
+  mean quality per position with its Q20 and Q30 lines.
+
+Each draws a visually hidden table of the numbers it shows
+(`frontend/src/charts/table.tsx`), which is also what a screen reader
+reads. The charts use the neutral series colour of the design tokens and
+no red or green (`frontend/src/charts/charts.test.tsx`, "uses no red or
+green", reads `charts.css` as well as the markup). The not-measured mark
+is `NO_VALUE` (`charts/text.ts`). They have no zoom, pan or image download
+(plan 3c ruling 1); the accessible table stands in for reading exact
+values. The Reports page's read trend (`frontend/src/reports/ReadTrend.tsx`)
+is the earlier example of the same approach.
+
+plotly.js is not a dependency of the frontend. It is expected with the
+Taxonomy page (plan 3d), whose Sankey needs a layout engine; there the
+figure is to be computed in Python and plotly.js loaded only in that page's
+lazy chunk. Use the SVG components for lines and bars with up to about a
+hundred values; the QC route's chunk was 9.15 kB gzip JavaScript with them
+(budget 20 kB; measured from Vite's build output, which `npm run size` does
+not check: it checks only the initial bundle).
 
 ### Browser tests
 

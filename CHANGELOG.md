@@ -8,7 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Fixes from the feedback on the October 2026 Barcelona exercise (run on
 v0.18.0), the typed HTTP API, and a read-only preview of a new interface at
-`/v2` (its shell, Dashboard, Organisms and Reports pages).
+`/v2` (its shell, Dashboard, Organisms, Reports and Quality Control pages).
 
 ### Fixed
 
@@ -147,9 +147,40 @@ v0.18.0), the typed HTTP API, and a read-only preview of a new interface at
   sample or start an analysis..."), and a failed load "Organism data could
   not be read" with the reason. A subspecies card reads "Identified at
   Subspecies level", not "Identified at S1 level".
+- **Quality Control tab: figures it stated without measuring them**
+  (found while the tab was ported to the new interface; the Dash tab now
+  renders the same view models as `/v2/qc`). Base pairs drawn as reads
+  times 1500 when only Kraken2 reports existed are not measured, and the
+  charts say why. "Raw reads (before filtering)" no longer shows the batch
+  statistics' estimate; it is fastp's or chopper's count, else "not
+  recorded". A sample without a Kraken2 report, QC output or batch reads
+  "--", not 0 or 0%, and a newest batch report that cannot be read is not
+  stated as the cumulative figures. "Files awaiting processing" counts the
+  sample folders of a by_barcode run (it read 0). The share removed and the
+  pass rate are stated against the filter's own kept count, the "After
+  filtering" heading and the strip's subtitle name the tool that produced
+  the number, a card states one tool's values, the N50 word follows the
+  band its colour follows in amplicon mode, "Last updated" is when the
+  results changed rather than the render time, the help dialog states what
+  the charts measure, and the CSV states the page's numbers. The charts'
+  Kraken2 fallback reads each sample through the loaders (a sample on a
+  standard report beside cumulative ones, and a real-time sample with only
+  batch reports, were left out), and a sample without a file time is no
+  longer placed at the time of the request. The checklist is
+  `docs/parity/qc.md` (corrections C1 to C15).
 
 ### Added
 
+- **A Quality Control page in the `/v2` preview** (`/v2/qc`, read-only):
+  the stage strip, the guidance banner, the Base Quality and Read
+  Statistics cards, the Export QC Report link (CSV), the Sample Breakdown
+  (sorted and paged in the browser), the four processing charts (plain SVG
+  with a table of their numbers; no zoom or image download), the technical
+  statistics and the help card and dialog. Bands, statuses and guidance are
+  shown by word and icon, not in green or red. Export Plots is not on it
+  yet. HTTP API additions: `GET /qc`, `GET /samples/{sample}/qc`,
+  `GET /qc/samples`, `GET /qc/charts`, `GET /qc/export` and
+  `GET /samples/{sample}/qc/export`.
 - **The rest of the Dashboard, the Pathogen Report and a Reports page in
   the `/v2` preview** (read-only): the figures with the run time, the
   Sample Quality card, the sample table, the general alerts, the waiting

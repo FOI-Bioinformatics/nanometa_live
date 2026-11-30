@@ -2565,13 +2565,15 @@ Reference: `docs/api-reference.md` ("HTTP API (v1)"), schema
 Layout: `nanometa_live/viewmodels/` (`run.py`, `verdict.py`, `samples.py`,
 `alerts.py`, `readiness.py`, `organisms.py`; plan 3b: `dashboard.py`,
 `notices.py`, `throughput.py`, `pathogen_report.py`,
-`pathogen_report_opening.py`, `reports.py`, `assembly.py`, `report_tiles.py`),
+`pathogen_report_opening.py`, `reports.py`, `assembly.py`, `report_tiles.py`;
+plan 3c: `qc_inputs.py`, `qc_cards.py`, `qc.py`, `qc_table.py`, `qc_charts.py`),
 `nanometa_live/api/` (`session.py`, `hub.py`, `events.py`, `app.py`,
 `models/` (one module per page since plan 3b), `organisms.py`, `dashboard.py`,
-`reports.py`, `frontend.py`, `server.py`, `server_choice.py`),
+`reports.py`, `qc.py`, `frontend.py`, `server.py`, `server_choice.py`),
 `nanometa_live/web/` (stdlib only: Dash imports it), `frontend/` and
 `nanometa_live/app/assets/sse_client.js`. Dash renders the plan 3b views
-through `app/tabs/dashboard_render.py` and `app/tabs/reports_helpers.py`. The
+through `app/tabs/dashboard_render.py` and `app/tabs/reports_helpers.py`, and
+the plan 3c views through `app/tabs/qc_render.py`. The
 pydantic response models live in `api/models/`, which only `api/` imports;
 `viewmodels/` holds plain
 functions and dataclasses, because the Dash app imports it and must still
@@ -2582,7 +2584,9 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
 `/samples/{sample}/organisms/export`, `/dashboard`,
 `/samples/{sample}/dashboard`, `/dashboard/samples`, `/run/notices`,
 `/alerts/{taxid}/report`, `/organisms/{taxid}/report`,
-`/watched/{entry_key}/report`, `/reports`, `/reports/files/{key}`, `/events`.
+`/watched/{entry_key}/report`, `/reports`, `/reports/files/{key}`, `/qc`,
+`/samples/{sample}/qc`, `/qc/samples`, `/qc/charts`, `/qc/export`,
+`/samples/{sample}/qc/export`, `/events`.
 Phase 2 added the three routes, the fields `RunStatusResponse.header`,
 `VerdictView.tone`, `attribution_label` and `attribution_failed_note`, and
 the event `readiness.changed`. Phase 3a (2026-11-28, the Organisms page) added
@@ -2608,6 +2612,10 @@ and `entry_key`, and no event type. One field was retyped:
 `WatchedRowView.taxid` became nullable (a required number named a wrong row
 on a database whose taxids are not NCBI's; the route had not left the local
 branch, ruling of Task 5).
+Phase 3c (2026-11-29, the Quality Control page; note
+`docs/audit/react-qc-phase3c-2026-11-29.md`) added the six QC routes and
+their models (`api/models/qc.py`), no field on an existing model and no
+event type.
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -3104,6 +3112,135 @@ The API changes only by addition within v1.
   checked by hand against a database's taxonomy) are listed in
   `::test_the_entries_no_watchlist_names_are_known`, so a new unpaired
   entry fails the test.
+- **Quality Control is decided in `viewmodels/qc*.py`, for both interfaces**
+  (plan 3c, 2026-11-29). `qc_cards.py` holds the bands and words of the two
+  cards, `qc.py` the stage strip, guidance, technical lines, view states and
+  CSV (`gather_qc`, `qc_csv`), `qc_table.py` the Sample Breakdown and
+  `qc_charts.py` the charts' series; the inputs of one selection are read in
+  one place, `qc_inputs.load_qc_inputs` (with `inbox_files_from_status`,
+  the inbox count only for a run in this process). Dash renders the views
+  through `app/tabs/qc_render.py`; no QC callback calls a loader
+  (`tests/test_qc_dual_rendering.py::test_callbacks_call_the_view_models_and_no_loader`,
+  `::test_dash_states_what_the_api_states`). The oracles compare the views
+  with Dash's output recorded before Task 10 changed the callbacks
+  (`tests/fixtures/qc_oracle/`;
+  `tests/test_viewmodels_qc.py::test_the_view_states_what_dash_shows`).
+  `app/layouts/qc_layout.py` imports `CHART_TITLES` inside the function
+  that builds the accordion: `qc_charts` imports the app package, and a
+  module-level import made `qc_charts` fail when it was imported first
+  (`tests/test_viewmodels_qc.py::test_each_qc_view_module_can_be_imported_first`).
+- **Two QC memos and the snapshot-count memo.** `qc_table._table_memo` and
+  `qc_charts._charts_memo` hold one build per (results folder realpath,
+  freshness epoch), epoch 0 bypassing, at most 4 folders, one lock per key
+  (a hit never waits behind another key's build), a build with an error not
+  kept (`tests/test_viewmodels_qc_table.py::test_one_build_per_epoch`,
+  `::test_concurrent_first_readers_build_once`,
+  `::test_a_hit_does_not_wait_behind_another_keys_build`,
+  `::test_memo_is_reset_by_both_paths`, and the same four in
+  `tests/test_viewmodels_qc_charts.py`). The per-sample view has no memo,
+  because chopper's counts, NanoPlot's output and the batch snapshots sit
+  outside the epoch's watched folders; `qc_inputs._snapshot_counts` keeps
+  each `realtime_batch_stats` snapshot's file count on (name, mtime_ns,
+  size, inode) so a request parses no unchanged snapshot (42.5 to 10.8 ms
+  at 1,920 snapshots, Task 6, load 3.2;
+  `tests/test_qc_processed_files_memo.py::test_a_second_request_parses_no_unchanged_snapshot`,
+  `::test_both_reset_paths_empty_the_memo`). All three are wired into both
+  reset paths and the cache inventory (`tests/test_cache_inventory.py`). A
+  warm per-sample request at 96 samples parses no report and no snapshot
+  and makes at most 125 `os.stat` calls
+  (`tests/test_api_qc.py::test_warm_sample_view_does_bounded_work_at_96`);
+  its 5 ms wall-clock budget is checked serially by
+  `python -m scripts.perf.qc_request_time --check` (2.41 ms median of 20 on
+  2026-11-30, load 5.0), not in the suite, where neither wall nor CPU time
+  of a 2.5 ms request was stable under xdist (Task 6 ruling).
+- **The QC worker takes its inputs from Stores only.** `update_qc_stats`
+  (background) reads `qc-stats-due` (chopper's `(reads_in, reads_kept)`
+  pair, read by the main-process gate `gate_qc_stats`), `backend-status`
+  (`files_waiting`), `app-config`, `results-fingerprint`, `selected-sample`
+  and `qc-stats-rendered-fp`; it reads no watchlist, database profile or
+  other singleton, and its lines equal the API's for the same inputs
+  (`tests/test_qc_dual_rendering.py::test_the_worker_takes_its_inputs_from_stores_only`,
+  `::test_the_worker_lines_equal_the_api_view`,
+  `tests/test_qc_tab_callbacks.py::test_gate_hands_chopper_counts_to_the_worker`).
+  An idle interval tick builds no QC view and the gate hands nothing on
+  (`tests/test_debounce_keeps_tab_news.py::TestAnIntervalTickWithNothingNewIsStillSkipped::test_the_qc_tab_skips_a_redundant_interval_tick`).
+  The strip, the guidance and the worker are not tab-gated; the cards,
+  heading, table and charts are (`tests/test_tab_gating.py`).
+- **The QC routes follow the data-page rules of plans 3a and 3b**: one
+  `hub.snapshot()` per response, the sample found in the hub's list before
+  any loader, nothing added to a tick, a failure or a view the response
+  model refuses the view's `error` state, logged once per message
+  (`tests/test_api_qc.py::test_one_snapshot_per_response`,
+  `::test_unknown_sample_is_404_and_calls_no_loader`,
+  `::test_routes_add_nothing_to_the_tick`,
+  `::test_a_view_that_cannot_be_serialised_is_the_error_state`,
+  `::test_the_same_failure_is_logged_once`). A CSV of a view that is not
+  `ok` states its state and message
+  (`::test_a_csv_of_a_view_that_is_not_ok_states_its_state`). React
+  refetches the selection's view on `run.status` (chopper's counts, the
+  snapshots and the inbox count are outside the watched folders), the
+  table and the charts only on `results.changed` and `config.changed`
+  (`frontend/src/qc/QcPage.test.tsx`, "run.status refetches the QC view",
+  "the table and the charts do not follow the selected sample or the run
+  status"). The browser sorts the table by `position` and `status_rank`
+  (null for No Data, placed last), never by a status code
+  (`tests/test_viewmodels_qc_table.py::test_status_rank_orders_issue_first`).
+- **The QC charts are plain SVG; plotly.js is not a frontend dependency.**
+  `frontend/src/charts/` (`LineChart`, `BarChart`, `Sparkline`) draws the
+  numbers the API sends, a value not measured as a gap or a missing bar,
+  each with a hidden table of its numbers and no red or green
+  (`frontend/src/charts/charts.test.tsx`). No zoom, pan or image download
+  (plan 3c ruling 1); plotly.js is expected with the Taxonomy page's Sankey
+  (plan 3d). The charts section and the technical statistics are drawn, and
+  `/qc/charts` requested, only when opened
+  (`tests/e2e/test_v2_qc.py::test_charts_section_requests_once_when_opened`).
+  The QC chunk's budget is 20 kB gzip JavaScript: 9.15 kB measured from
+  Vite's build output on 2026-11-30; `npm run size` checks only the
+  initial bundle, so nothing enforces the chunk's budget.
+- **Fifteen QC corrections, in both interfaces** (`docs/parity/qc.md`; the
+  dual-rendering check is
+  `tests/test_qc_dual_rendering.py::test_the_corrections_reach_dash`). C1:
+  base pairs are not measured with only Kraken2 reports (Dash drew reads
+  times 1500), and the charts say why
+  (`tests/test_viewmodels_qc_charts.py::test_kraken_only_base_pairs_are_not_measured`).
+  C2: the raw count is fastp's or chopper's, never the batch statistics'
+  estimate (`tests/test_viewmodels_qc.py::test_no_pre_filter_count_is_not_recorded_never_estimated`).
+  C3: a value not measured is "--", never 0 or 0%
+  (`tests/test_viewmodels_qc_table.py::test_a_rate_without_kraken2_reads_is_not_measured`,
+  `tests/test_viewmodels_qc.py::test_qc_without_classification_is_not_a_zero_rate`).
+  C4: files awaiting processing are the backend's inbox count less the
+  files processed (a by_barcode run read 0;
+  `::test_files_awaiting_counts_sample_folders`). C5: the charts' Kraken2
+  fallback loads each sample through `load_kraken_data`
+  (`tests/test_viewmodels_qc_charts.py::test_kraken_fallback_goes_through_the_loader`).
+  C6: a caption names the source and says the charts cover all samples,
+  one point per sample (`::test_caption_names_the_source_and_says_all_samples`).
+  C7: the N50 word follows its colour's band, and the Base Quality accent
+  each rate's own band
+  (`tests/test_viewmodels_qc_cards.py::test_amplicon_bands_and_words_agree`,
+  `::test_the_accent_follows_the_cards_own_bands`). C8: "Last updated" is
+  when the results changed, not the render
+  (`tests/test_viewmodels_qc.py::test_the_strip_dates_the_data_not_the_render`).
+  C9: the help dialog states what the charts measure
+  (`tests/test_qc_help_text.py::test_help_states_what_the_charts_measure`).
+  C10: the CSV is built from the view
+  (`tests/test_qc_dual_rendering.py::test_csv_download_is_the_views_csv`).
+  C11: the "After filtering" heading names the cards' source
+  (`tests/test_viewmodels_qc.py::test_the_after_filtering_heading_names_the_cards_source`).
+  C12: the share removed and the pass rate are against the filter's own
+  kept count (`::test_the_share_removed_uses_the_filters_own_kept_count`).
+  C13: a card states one source
+  (`tests/test_viewmodels_qc_cards.py::test_a_card_states_one_source`).
+  C14: the strip's subtitle names the filter that counted
+  (`tests/test_viewmodels_qc.py::test_the_filter_subtitle_names_the_filter_that_counted`).
+  C15: the latest batch equals the cumulative only without per-batch
+  reports (`tests/test_viewmodels_qc_table.py::test_a_present_but_unreadable_latest_batch_is_not_measured`).
+  Carried over unchanged for the project owner (note, "Open questions"):
+  the table's status thresholds (70/50) against the rate cells' and the
+  strip's (80/50, the strip's relaxed in amplicon mode;
+  `tests/test_viewmodels_qc_table.py::test_the_strip_relaxes_in_amplicon_mode_and_the_table_does_not`),
+  the word "Complete", and the guidance thresholds
+  (`tests/test_qc_guidance_issues.py`).
 
 Known limits of Phase 1:
 
@@ -3225,8 +3362,69 @@ Report and the Reports page):
   watching them changes the fingerprint walk for every page).
 - Acknowledge, Dismiss, Refresh, Export Results and the Validation page
   link are not on the React pages (Phase 4; plan 3e for Validation).
+- A MultiQC report rewritten by hand after a run ends reaches React only
+  on the next `hello`, `config.changed`, a `results.changed` of the watched
+  folders or a navigation: `content_stamp` keys the frame, but nothing
+  announces the rewrite (`multiqc/` is not watched).
 - Nothing was measured in a live run with these pages open, on a field
   laptop, on Linux, or in Firefox or Safari.
+
+Known limits of Phase 3c (2026-11-29, the Quality Control page):
+
+- chopper's counts, NanoPlot's output and the batch snapshots sit outside
+  the epoch's watched folders: the per-sample view has no memo and reads
+  them on each request, React refetches it on `run.status`, and the table
+  memo is not keyed on NanoPlot, so a NanoPlot file rewritten without a
+  change of the watched folders shows in the table's Avg. Q score only
+  with the next epoch.
+- Five Dash callbacks (strip, guidance, the two cards, the heading) and the
+  worker each call `gather_qc`, which has no memo: about 30 ms more per
+  results change at 96 samples (warm `gather_qc` 6.9 ms for All Samples,
+  1.6 ms for one sample, Task 10, load about 32). The strip, the guidance
+  and the worker are not tab-gated, so three of the six run whatever tab
+  is shown.
+- The per-sample request at 1,920 batch snapshots (about 2.7 h of one file
+  every 5 s) is 10.8 ms warm, one `stat` per snapshot (Task 6, load 3.2);
+  no folder-mtime gate, because an in-place rewrite moves the file's mtime,
+  not the folder's.
+- `/qc/charts` grows by about 292 bytes per character of sample name (each
+  name is sent three times) and passes its 32 kB budget at names of about
+  51 characters or more at 96 samples (19,854 bytes at 9 characters).
+- A cold Kraken2-only real-time `/qc/charts` build at 96 samples takes
+  about 2.5 s in the request thread (2,483 ms fully cold; 394 ms for the
+  first request after a hub tick, which warms the aggregate; 59 ms with
+  warm loaders; 1.8 ms a memo hit; Task 6, load 3.7 to 3.9).
+- The in-suite check of the warm per-sample request is a work bound (no
+  parse, at most 125 `os.stat`); the 5 ms wall-clock budget is only
+  `scripts/perf/qc_request_time.py --check`, run serially.
+- No column filter on the Sample Breakdown; no zoom, pan or image download
+  on the charts; Export Plots is Phase 4.
+- `frontend/src/charts/text.ts` imports the not-measured mark from
+  `dashboard/words` (the words fence covers `components/` only).
+- A per_file sample whose name is contained in another's (S1, S10) is
+  dated by the other's newer Kraken2 files, because `freshness_map`
+  matches top-level `kraken2/` files by substring; the charts and the
+  sample selector's ages are affected (QC-98; strict xfail
+  `tests/test_viewmodels_qc_charts.py::test_a_per_file_sample_is_dated_by_its_own_files`).
+- Open finding, pre-existing since `47a7a6d` (2026-06-15), not fixed: a
+  Dash render that dash-renderer discards can leave a tab stale for up to
+  120 s. The Reports tab (`reports_tab.py:39-41`) and the QC tab's `_skip`
+  (`qc_tab.py:111-113`) call `interval_tick_is_redundant` and then
+  `mark_rendered` before the result reaches the browser; when
+  dash-renderer discards a duplicate executing callback, the next
+  interval-only tick with the same fingerprint answers 204, and the tab
+  keeps its old content until the results change or the memo's 120 s TTL
+  passes (`debounce.py:110/145`). `debounce.py:97-109` records the same
+  failure (the 2026-08-19 Validation freeze) and names
+  `interval_tick_is_redundant_store` as the remedy. Reproduction: the Dash
+  MultiQC browser test
+  (`tests/e2e/test_v2_reports.py::test_dash_multiqc_frame_follows_its_file_not_the_results`)
+  moves the results again, at most three times, when a render is lost and
+  prints how many changes each step needed; a count above 1 is a lost
+  render. In Task 11, 3 of 4 runs on a loaded machine lost the first render
+  after a tab switch before the test waited 2 s for the start-up
+  callbacks, and 1 of about 16 lost the render after the MultiQC rewrite;
+  on 2026-11-30 both steps needed one change.
 
 ## Testing
 
@@ -3270,7 +3468,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-6961 tests passed on 2026-11-29 (163 skipped by default, 4 strict xfails
+7253 tests passed on 2026-11-30 (176 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.

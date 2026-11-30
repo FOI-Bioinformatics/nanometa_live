@@ -10,8 +10,11 @@ dialog), the Organisms page at `/v2/organisms` (`src/organisms/`, with its
 help card and operator guide), the Reports page at `/v2/reports`
 (`src/reports/`: live performance, standardized abundance, assembly,
 pipeline reports and the embedded MultiQC report) and the Pathogen Report
-dialog (`src/report/`), opened from an alert card or an Organisms card, plus
-a component catalogue at `/v2/catalogue`. The Dash interface at `/` remains the one to
+dialog (`src/report/`), opened from an alert card or an Organisms card, the
+Quality Control page at `/v2/qc` (`src/qc/`, plan 3c: stage strip, guidance,
+the Base Quality and Read Statistics cards, the Export QC Report link, the
+Sample Breakdown, the four processing charts, the technical statistics and
+the help card and dialog), plus a component catalogue at `/v2/catalogue`. The Dash interface at `/` remains the one to
 operate from.
 
 ## Commands
@@ -82,6 +85,17 @@ the build command and the Dash interface is unaffected.
   `tests/test_frontend_words_match_dash.py` checks it is there.
 - The Organisms page keeps its filters in the URL (`ranks`, `min`, `top`)
   and filters the rows already loaded, without a request.
+- Charts are plain SVG (`src/charts/`: `LineChart`, `BarChart`,
+  `Sparkline`), drawn from the numbers the API sends, each with a visually
+  hidden table of the same numbers; a value not measured is a gap or a
+  missing bar, never a zero. No zoom, pan or image download. plotly.js is not
+  a dependency; it is expected with the Taxonomy page (plan 3d).
+- The Quality Control page shows bands, statuses and guidance tones by word
+  and icon in a neutral or amber tone, never in green or red. Its Sample
+  Breakdown and charts cover the whole run whatever sample is selected; the
+  charts and the technical statistics are drawn, and `/qc/charts` requested,
+  only while their section is open. The table sorts by the numbers the API
+  sends (`position`, `status_rank`), a value not measured last.
 
 openapi-typescript needs the TypeScript 5/6 compiler API, which TypeScript 7
 lacks: `package.json` overrides its peer to the installed TypeScript, and

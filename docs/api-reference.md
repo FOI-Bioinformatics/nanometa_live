@@ -358,6 +358,12 @@ The API is served only by the default server. With `--debug` or
 | `GET /api/v1/watched/{entry_key}/report` | The same from a watched card | as above |
 | `GET /api/v1/reports` | `{epoch, results_dir, view, error}`: the Reports page (below) | `run.status`, `results.changed`, `config.changed` |
 | `GET /api/v1/reports/files/{key}` | One pipeline report file, streamed and sandboxed (below) | (opened on request) |
+| `GET /api/v1/qc` | `{epoch, results_dir, view}`: the Quality Control page for all samples together (below) | `run.status`, `results.changed`, `config.changed`, `samples.changed` |
+| `GET /api/v1/samples/{sample}/qc` | The same for one sample; HTTP 404 when `sample` is not in the hub's list | as `/qc` |
+| `GET /api/v1/qc/samples` | `{epoch, results_dir, table}`: the Sample Breakdown, every sample whatever is selected | `results.changed`, `config.changed` |
+| `GET /api/v1/qc/charts` | `{epoch, results_dir, charts}`: the four processing charts' series, all samples | as `/qc/samples` |
+| `GET /api/v1/qc/export` | The view's CSV (`text/csv`), `qc_report_all_samples.csv` | (downloaded on request) |
+| `GET /api/v1/samples/{sample}/qc/export` | The same for one sample, `qc_report_<sample>.csv`; HTTP 404 as above | (downloaded on request) |
 | `GET /api/v1/events` | Server-sent events (below) | |
 
 Every route is also refetched on `hello` and `resync`. `epoch` counts the
@@ -717,6 +723,103 @@ is fetched. A trace beyond 5 MiB is cut at a line end with a last line that
 says so. Anything else is HTTP 404 (with nosniff) and `detail` "No report
 named "<key>"." or "The <label> is not available in the current results
 folder.".
+
+### Quality Control
+
+Added by plan 3c (2026-11-29). The Quality Control page's data, computed in
+the request thread from the loader caches and never in a hub tick. Each
+response reads one hub snapshot and hands its results folder, its
+`data_changed_at` and the inbox count of its status to the view, so the
+response's `epoch`, folder, sample list and data agree. A sample name is
+found in the hub's list first (HTTP 404 with the organisms routes'
+sentence and no loader call otherwise). An unexpected failure, and a view
+the response model refuses, is the view's `error` state, logged once per
+message; no route answers HTTP 500 for a state it can describe.
+
+`/qc` and `/samples/{sample}/qc` carry `view`, built by `gather_qc`
+(`viewmodels/qc.py`), which the Dash tab renders from. `view.state` is
+`ok`, `no_results`, `no_output`, `not_measured` or `error`, with `title`
+and `message` ("No Quality Data" with the reason; `error` reads "Quality
+data could not be read"), decided as for the Organisms view (the report
+decides; `no_output` only when nothing loaded, `has_output` is false and
+no report of the sample is on disk). The other fields:
+
+- `stage`: the stage strip, three slots (`raw`, `filtered`, `classified`,
+  each `heading`, `count`, `count_text`, `note`, `subtitle`),
+  `filter_delta_text` (the share removed, stated against the filter's own
+  kept count), `classification_rate` (a banded value, below) and
+  `data_changed_at` (when the server first observed the results' last
+  change; null when unknown, never the time of the request). The raw slot
+  is fastp's or chopper's pre-filter count, never the batch statistics'
+  estimate; the first subtitle names the filter whose count is shown, else
+  the configured QC tool.
+- `guidance`: `tone` (`none`, `good`, `review`, `action`), `lead`, `items`
+  and `body`, the banner's words. `action` is the guidance's own word, not
+  the verdict's ACTION REQUIRED.
+- `base_quality` and `read_statistics`: the two cards, null without fastp
+  or SeqKit output. Each names its one `source` (`fastp` or `seqkit`).
+  Base Quality: `q20`, `q30`, `accent` (the worse of the two levels),
+  `total_bases` with its texts, `curve` (fastp's mean quality per position,
+  at most 150 values, empty otherwise) and `curve_note`. Read Statistics:
+  `mean_length` with its texts, `length_change_pct` and its text (fastp
+  only), `n50` and `gc`. `read_set` (`caption`, `mismatch`) names the reads
+  a SeqKit card describes and, when the Kraken2 total differs, that the
+  two counts come from different files.
+- `after_filtering_heading`: the source named beside the "After filtering"
+  heading, null without a card.
+- `technical`: the ten technical lines (`key`, `text`, `value`), in Dash's
+  order. A pass rate and a removal breakdown are stated only when a
+  pre-filter count was measured; "Files awaiting processing" is the
+  backend's inbox count less the files processed, and is not measured
+  without a run in this process.
+- `amplicon_mode`: the configuration's amplicon flag, which relaxes the
+  Q20, Q30, N50 and stage-strip bands.
+
+A banded value is `{value, text, level, label}`: `value` a number or null
+(not measured, never 0), `text` the figure as shown (the mark "--" when
+not measured), `level` one of `good`, `fair`, `poor`, `not_measured`, and
+`label` its word. The levels are words for the browser to show, not
+colours: the browser shows none of them in green or red.
+
+`/qc/samples` is the Sample Breakdown (`gather_qc_table`,
+`viewmodels/qc_table.py`), built once per results folder and freshness
+epoch. `table.state` is `ok`, `no_results`, `empty` or `error`, with
+`message`; `rows` are in the server's order (`position`), each with
+`sample`, `display_name`, `reads_cumul` and `rate_cumul`, `reads_latest`
+and `rate_latest` (the newest batch report; equal to the cumulative only
+for a sample without per-batch reports, not measured when the newest one
+cannot be read or counts no reads), `mean_q` (NanoPlot's mean read quality;
+not measured for fastp), `status` (`complete` at a cumulative
+classification rate of 70 percent or more, `review` from 50, `issue`
+below, `no_data` without reads) with `status_label` and `status_rank`
+(0 for `issue` to 2 for `complete`, null for `no_data`; a browser sorts by
+it and places null last), and `negative_control`. The status thresholds
+(70/50) differ from the rate cells' bands (80/50) and do not relax in
+amplicon mode; both are carried over from Dash for the project owner.
+
+`/qc/charts` is the four processing charts' series (`gather_qc_charts`,
+`viewmodels/qc_charts.py`), built once per results folder and freshness
+epoch, for all samples whatever is selected. `charts.state` is `ok`,
+`no_results`, `empty` or `error`, with `message`. `source` is `fastp`,
+`seqkit`, `kraken2` or `none` (fastp first, SeqKit second, the Kraken2
+reports last, each sample of the last loaded through `load_kraken_data`).
+`caption` names the source and states that the charts cover all samples
+and that each point of the two charts over time is one sample at the time
+of its file, not a series per batch. `points` (`sample`, `at` and
+`at_text`, `cumul_reads`, `cumul_bases`) are sorted by time; a sample
+without a recorded file time has a bar and no point, and the caption
+counts such samples. `bars` (`sample`, `display_name`, `reads`, `bases`)
+are one per sample. `bases_note` says why base pairs were not measured
+(only Kraken2 reports, which count reads; or SeqKit statistics without a
+total length), and then every `cumul_bases` and `bases` is null: no base
+count is estimated from reads.
+
+The export routes answer the view's CSV (`qc_csv`), with
+`Content-Disposition: attachment` and the file name above; the sample part
+keeps only letters, digits, `.`, `_`, `-` and space (`qc_report_sample.csv`
+when none is left). A view that is not `ok` still answers 200 with a file
+that states its state and message, so a file never reads as an empty
+result without a reason.
 
 ### Readiness
 
