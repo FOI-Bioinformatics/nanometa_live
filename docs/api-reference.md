@@ -366,6 +366,12 @@ The API is served only by the default server. With `--debug` or
 | `GET /api/v1/samples/{sample}/qc/export` | The same for one sample, `qc_report_<sample>.csv`; HTTP 404 as above | (downloaded on request) |
 | `GET /api/v1/taxonomy` | `{epoch, results_dir, view}`: the Taxonomy page's figure for all samples together, at the settings in the query (below) | `results.changed`, `config.changed`, `samples.changed` |
 | `GET /api/v1/samples/{sample}/taxonomy` | The same for one sample; HTTP 404 when `sample` is not in the hub's list | as `/taxonomy` |
+| `GET /api/v1/validation` | `{epoch, results_dir, view}`: the Validation page (shared view and sequence matching) for all samples together, in the view the query selects (below) | `run.status`, `results.changed`, `config.changed`, `samples.changed` |
+| `GET /api/v1/samples/{sample}/validation` | The same for one sample; HTTP 404 when `sample` is not in the hub's list | as `/validation` |
+| `GET /api/v1/validation/export` | The view's BLAST results as CSV (`text/csv`), `blast_validation_all_samples.csv` | (downloaded on request) |
+| `GET /api/v1/samples/{sample}/validation/export` | The same for one sample, `blast_validation_<sample>.csv`; HTTP 404 as above | (downloaded on request) |
+| `GET /api/v1/samples/{sample}/validation/{taxid}/reads` | `{epoch, results_dir, reads}`: the per-read detail of one BLAST result, one page of reads (below); HTTP 404 when the sample or the result is not in the view | as `/validation` |
+| `GET /api/v1/samples/{sample}/validation/{taxid}/reads/export` | Every read's best hit as TSV (`text/tab-separated-values`), `<sample>_taxid<taxid>_per_read.tsv`; HTTP 404 as above | (downloaded on request) |
 | `GET /api/v1/events` | Server-sent events (below) | |
 
 Every route is also refetched on `hello` and `resync`. `epoch` counts the
@@ -894,6 +900,112 @@ At 96 samples and 3,100 species with 129 watched species present, a
 response at the default settings was 102,736 bytes, at `max_taxa=50`
 117,553 bytes, and uncapped 596,651 bytes (Sankey) and 467,436 bytes
 (Sunburst) (2026-11-30; `docs/audit/react-taxonomy-phase3d-2026-11-30.md`).
+
+### Validation
+
+Added by plan 3e (2026-11-30). The Validation page's shared view and its
+sequence-matching (BLAST) part; the Genome Coverage and Consensus parts are
+plan 3f. Computed in the request thread from the shared validation parser's
+caches (`get_validation_parser(main_dir).get_validation_results`) and the
+view's memo, never in a hub tick. Each response reads one hub snapshot and
+hands its results folder to the view; a sample name is found in the hub's
+list first (HTTP 404 with a sentence and no parser call otherwise).
+Validation has states of its own, so the hub's `has_output` is not used. An
+unexpected failure and a view the response model refuses are the view's
+`error` state, logged once per message; no route answers HTTP 500 for a
+state it can describe.
+
+Query parameters, each read as text: `view` (`cumulative`, `batch`) and
+`batch` (a batch id listed in `view.batch.options`) on every route, and
+`offset` (a non-negative integer) on the reads route. An unknown view is
+the cumulative one, a batch that is not listed the newest, a negative or
+non-numeric offset 0, and a repeated parameter takes its default; nothing
+is answered 422, and the response states what was applied.
+
+`view`, built by `gather_validation` (`viewmodels/validation.py`), which the
+Dash sub-tab renders from:
+
+- `state`: `ok`, `diagnostic` (`diagnosis` says why there are no results:
+  `code` one of `no_config`, `disabled`, `no_results_viz`,
+  `no_results_dir`, `no_species`, `missing_dbs`, `running_realtime`,
+  `running_batch`, `waiting`, with `severity`, `title`, `headline` and
+  `detail` in Dash's words) or `error` (`message` says why).
+- `sample`, `scope_text` and `criteria_text` (the scope note and the status
+  thresholds, as Dash writes them), and `batch` (`available` is false
+  without per-batch files; `mode` and `batch` are what was applied;
+  `options` the newest batches first, at most 100, as `{label, value}`;
+  `overflow_text` states how many more exist).
+- `blast_state`: `results`, `not_run` (the method is minimap2 and no BLAST
+  result exists), `none` (results exist, none of them BLAST) or
+  `sample_without_results` (this sample has none; `blast_message` says how
+  many results other samples hold), with `blast_title` and `blast_message`
+  when there is no BLAST result to show.
+- `rows`: the BLAST-class results in the parser's order. Each has `key`
+  (unique), `sample_id`, `taxid` (the pipeline's: the database taxid on a
+  flextaxd/GTDB build), `species` ("taxid N" when no name is known),
+  `method`, `status` (`confirmed`, `partial`, `low`, `no_data`, `failed`)
+  with `status_rank` (Confirmed first, Failed last), `badge` and
+  `explanation`; `total_reads` (null when it was not recorded),
+  `validated_reads`, `reads_text` ("N of T" or "N of --"),
+  `percent_validated` and its text; the mean, minimum and maximum identity
+  with `identity_text` and `identity_range_text`;
+  `identity_below_reference` (null when not measured); the mean alignment
+  length and the read alignment with their texts; `reference_accession`,
+  `reference_length` and `detail_text`. A value not measured is null and
+  "--", never 0.
+- `blast` and `minimap2`: the summary of each method class (`confirmed`,
+  `partial`, `low`, `no_data`, `failed`; `checks`, the (sample, organism)
+  pairs, and `species`; `reads_validated`, `reads_total` over the recorded
+  totals, `checks_without_total`; `checks_text`, `reads_text` and
+  `failed_text`). The coverage rows themselves are not sent.
+- `status_filters` and `sort_options` (`{label, value}`; the filter offers
+  the status words and Failed), `reference_identity` (90, the identity
+  floor of Confirmed) and `reference_label`, `identity_below_reference_text`,
+  `identity_chart_empty_text` (why the chart has no bar), `chart_keys` (the
+  results the chart draws, at most 100: the lowest mean identities when more
+  were measured) and `chart_remainder_text`, and `read_groups` (the per-read
+  selector's sample sections: `sample`, `count`, `header`, `label`).
+
+The CSV export holds the view's BLAST-class results with the columns of
+Dash's Export Report; a view that is not `ok` gives a file that states its
+state and message.
+
+The per-read routes name a result by its sample and its taxid, used only
+after the taxid is found among that sample's BLAST results in the view the
+query selects (HTTP 404 otherwise, and no file opened). The detail always
+describes the run so far: it reads the run-so-far BLAST file of that result,
+and from the single-batch view it carries `horizon_note`. `reads`, built by
+`gather_reads` (`viewmodels/validation_reads.py`):
+
+- `state`: `ok`, `no_reads` (no file or no reads in it; from the
+  single-batch view also a result the run-so-far file does not hold yet) or
+  `error` (a file that could not be opened or parsed), with `message`.
+- `key`, `species`, `total_reads` (the reads, best hit per read, that the
+  histograms and the confidence call cover); `confidence_level` (`high`,
+  `moderate`, `low`, or empty), `confidence_score` and their texts,
+  `confidence_reasons` and `confidence_help` (what the call weighs). The
+  call weighs the reads' mean identity, their agreement on one reference
+  subject, the number of reads and the share of the reference covered as
+  minimap2 measured it (taken from the coverage result of the same pair
+  when the BLAST result has none); without a measurement that component is
+  left out and the reasons say so.
+- `histograms`: identity, alignment length and bitscore, each 30 bins
+  (`edges`, `counts`, `labels`) over every read.
+- `top_subjects` (the first 20 reference subjects by reads, with their mean
+  identity and its text), `subjects_total` and `subjects_remainder`.
+- `page`: `offset`, `limit` (50), `total` and `rows` (`qseqid`, `sseqid`,
+  `pident`, `length`, `bitscore`, `evalue`, `qcovs`, each decimal with its
+  text; E-values with two significant digits), best hit per read by
+  bitscore, descending; `sampled_note` when the table holds only the top
+  5,000 reads.
+
+The TSV export holds every read's best hit, not only the reads the table
+shows.
+
+At 129 watched organisms by 24 samples (3,096 BLAST results) a response was
+2,176,133 bytes, about 703 per result; at 129 by 2, 174,389 bytes; a reads
+page of a 50,000-read result 14,389 bytes (2026-11-30;
+`docs/audit/react-validation-phase3e-2026-11-30.md`).
 
 ### Readiness
 

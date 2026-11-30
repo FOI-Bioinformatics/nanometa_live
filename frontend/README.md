@@ -17,7 +17,12 @@ Sample Breakdown, the four processing charts, the technical statistics and
 the help card and dialog), the Taxonomy page at `/v2/taxonomy`
 (`src/taxonomy/`, plan 3d: the Sankey and Sunburst with their controls,
 caption, legend and notes, and the help section; the Export button is not
-on it), plus a component catalogue at `/v2/catalogue`. The Dash interface
+on it), the Validation page at `/v2/validation` (`src/validation/`, plan
+3e: the shared view and the sequence-matching (BLAST) sub-tab, with the
+summary, the result cards, the match-quality chart, the results table, the
+per-read detail and both exports; the Genome Coverage and Consensus
+sub-tabs are named as present only in the current interface), plus a
+component catalogue at `/v2/catalogue`. The Dash interface
 at `/` remains the one to operate from.
 
 ## Commands
@@ -31,7 +36,7 @@ npm run typecheck  # tsc -b, strict
 npm run lint       # oxlint
 npm test           # vitest
 npm run build      # writes ../nanometa_live/web/dist
-npm run size       # gzip budgets: initial JS 250 kB, CSS 60 kB; QC 20 kB, Taxonomy 425 kB
+npm run size       # gzip budgets: initial JS 250 kB, CSS 60 kB; QC 20 kB, Taxonomy 425 kB, Validation 20 kB
 npm run gen:api    # regenerate src/api/schema.d.ts from ../docs/api/openapi-v1.json
 npm run check:api  # fail when schema.d.ts differs from the committed schema
 ```
@@ -126,6 +131,16 @@ CSS import in plotly's `src/registry.js` (the lazy `plotly-*.css` chunk).
   charts and the technical statistics are drawn, and `/qc/charts` requested,
   only while their section is open. The table sorts by the numbers the API
   sends (`position`, `status_rank`), a value not measured last.
+- The Validation page keeps its view, batch, card filter, card sort and
+  chosen per-read result in the URL (`view`, `batch`, `status`, `sort`,
+  `read`, as text). The card filter and sort run in the browser over the
+  rows the API sent (`status_rank` first, then the chosen number); the
+  table sorts by the numbers sent; the per-read table is one server page
+  of 50 with no column sort. Statuses are shown by word and icon:
+  Confirmed in the neutral tone with a heavier border, Partial, Low
+  Confidence and Failed in amber, never green or red. The chart, the table
+  and the per-read detail render, and request, only while their section is
+  open; the per-read choice is a sample and then one of its results.
 
 openapi-typescript needs the TypeScript 5/6 compiler API, which TypeScript 7
 lacks: `package.json` overrides its peer to the installed TypeScript, and

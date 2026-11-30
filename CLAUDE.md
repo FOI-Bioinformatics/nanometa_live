@@ -2567,16 +2567,18 @@ Layout: `nanometa_live/viewmodels/` (`run.py`, `verdict.py`, `samples.py`,
 `notices.py`, `throughput.py`, `pathogen_report.py`,
 `pathogen_report_opening.py`, `reports.py`, `assembly.py`, `report_tiles.py`;
 plan 3c: `qc_inputs.py`, `qc_cards.py`, `qc.py`, `qc_table.py`, `qc_charts.py`;
-plan 3d: `taxonomy.py`),
+plan 3d: `taxonomy.py`; plan 3e: `validation.py`, `validation_texts.py`,
+`validation_reads.py`),
 `nanometa_live/api/` (`session.py`, `hub.py`, `events.py`, `app.py`,
 `models/` (one module per page since plan 3b), `organisms.py`, `dashboard.py`,
-`reports.py`, `qc.py`, `taxonomy.py`, `frontend.py`, `server.py`,
+`reports.py`, `qc.py`, `taxonomy.py`, `validation.py`, `frontend.py`, `server.py`,
 `server_choice.py`),
 `nanometa_live/web/` (stdlib only: Dash imports it), `frontend/` and
 `nanometa_live/app/assets/sse_client.js`. Dash renders the plan 3b views
 through `app/tabs/dashboard_render.py` and `app/tabs/reports_helpers.py`, and
-the plan 3c views through `app/tabs/qc_render.py`, and the plan 3d view
-through `app/tabs/taxonomy_render.py`. The
+the plan 3c views through `app/tabs/qc_render.py`, the plan 3d view
+through `app/tabs/taxonomy_render.py`, and the plan 3e views through
+`app/tabs/validation_render.py`. The
 pydantic response models live in `api/models/`, which only `api/` imports;
 `viewmodels/` holds plain
 functions and dataclasses, because the Dash app imports it and must still
@@ -2590,7 +2592,10 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
 `/watched/{entry_key}/report`, `/reports`, `/reports/files/{key}`, `/qc`,
 `/samples/{sample}/qc`, `/qc/samples`, `/qc/charts`, `/qc/export`,
 `/samples/{sample}/qc/export`, `/taxonomy`, `/samples/{sample}/taxonomy`,
-`/events`.
+`/validation`, `/samples/{sample}/validation`, `/validation/export`,
+`/samples/{sample}/validation/export`,
+`/samples/{sample}/validation/{taxid}/reads`,
+`/samples/{sample}/validation/{taxid}/reads/export`, `/events`.
 Phase 2 added the three routes, the fields `RunStatusResponse.header`,
 `VerdictView.tone`, `attribution_label` and `attribution_failed_note`, and
 the event `readiness.changed`. Phase 3a (2026-11-28, the Organisms page) added
@@ -2624,6 +2629,10 @@ Phase 3d (2026-11-30, the Taxonomy page; note
 `docs/audit/react-taxonomy-phase3d-2026-11-30.md`) added the two taxonomy
 routes and their models (`api/models/taxonomy.py`), no field on an existing
 model and no event type.
+Phase 3e (2026-11-30, the Validation page's shared view and its sequence-
+matching (BLAST) sub-tab; note `docs/audit/react-validation-phase3e-2026-11-30.md`)
+added the six validation routes and their models (`api/models/validation.py`),
+no field on an existing model and no event type.
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -3389,6 +3398,164 @@ The API changes only by addition within v1.
   settings, not the URL's", "a second checkbox click while the first is
   requested keeps both"). An empty Dash minimum box now takes
   `min_reads_default`, not a flat 10 (ruling T7-b).
+- **Validation is decided in `viewmodels/validation.py`,
+  `validation_texts.py` and `validation_reads.py`, for both interfaces**
+  (plan 3e, 2026-11-30). `gather_validation` (never raises; states `ok`,
+  `diagnostic`, `error`, and for the sequence-matching part `results`,
+  `not_run`, `none`, `sample_without_results`) decides every count, status
+  word and explanation, the summary, the diagnoses (through
+  `compute_validation_status` and `empty_state_view`, unchanged), the scope
+  and criteria lines, the batch choice (at most 100, newest first) and the
+  chart's bars and sentences; `gather_reads` the per-read detail (30 bins
+  per histogram, computed in Python over every read; one page of 50 reads
+  in Dash's order; the top 20 subjects with a remainder sentence; the
+  confidence call). Dash's sequence-matching callbacks render the stored
+  view through `app/tabs/validation_render.py` and call no parser
+  (`tests/test_validation_dual_rendering.py::test_dash_states_what_the_api_states`,
+  `::test_the_blast_callbacks_call_the_view_and_no_parser`,
+  `tests/test_api_validation.py::test_both_routes_are_the_views_of_gather_validation`,
+  `tests/test_viewmodels_validation.py::test_the_view_states_what_dash_shows`,
+  against Dash's output recorded before any Dash helper changed,
+  `tests/fixtures/validation_oracle/`). Query text is normalised, never
+  refused: an unknown view is the cumulative one, an unlisted batch the
+  newest, a negative or non-numeric offset 0
+  (`::test_a_malformed_query_is_never_an_error`,
+  `::test_a_malformed_offset_is_never_an_error`).
+- **Results come only through the shared parser**
+  (`get_validation_parser(main_dir).get_validation_results`, with
+  `batch_id` in the single-batch view), so the aggregate-plus-disk merge,
+  on-demand supersession, per-target breadth and stability windows hold as
+  under "Validation System"; the per-read view opens exactly the TSV
+  `blast_tsv_path` names
+  (`tests/test_viewmodels_validation.py::test_rows_come_from_the_shared_parser`,
+  `::test_a_minimap2_only_aggregate_does_not_hide_blast`,
+  `::test_on_demand_supersedes_the_pipeline_result`). The parser's status
+  rule reaches both interfaces unchanged
+  (`::test_the_view_states_the_parsers_status_rule`,
+  `::test_a_batch_result_reads_its_batch_denominator_and_name`). A
+  nameless result is named by its database taxid, and by its NCBI taxid only
+  where the profile says taxids are NCBI's (V7), else "taxid N".
+- **Two Validation memos.** `validation._view_memo`: keyed on the results
+  folder's realpath, the freshness epoch, the sample, the applied batch
+  choice, the configuration keys the view reads (`blast_validation`,
+  `validation_method`, `minimap2_min_mapq`, `processing_mode`,
+  `visualization_only`), the backend's `running`, the watchlist signature,
+  `mapping_collection_signature` and the database profile flags; epoch 0
+  bypasses it; at most 16, least recently used first; a new epoch's view
+  drops the earlier epochs' views of the same folder; one lock per key;
+  only an `ok` view is kept (a diagnosis reads the genome manager and the
+  watchlist, which move no epoch). Beside it `_payload_memo` keeps a
+  memoised view's response bytes, served only for the view object they were
+  built from (a view rebuilt under the same key inside a stability window
+  is never masked) and dropped with it; at most 16, about 31 MB at
+  129 x 24. `validation_reads._parse_memo`: the capped parse (the
+  5,000-row table, the top subjects, the subject agreement, the mean
+  identity and the binned histograms, about 2.56 MB) per (TSV realpath,
+  mtime_ns, size, inode), at most 8; a parse failure is remembered per file
+  version and not retried until the file changes (ruling T3-a), a refused
+  open is not kept; the export parses the whole file per call. The batch-id
+  memo moved into the view with the batch enumeration (V9). All are wired
+  into both reset paths and the cache inventory
+  (`tests/test_viewmodels_validation.py::test_one_build_per_key`,
+  `::test_a_view_is_memoised_only_when_ok`, `::test_at_most_16_entries`,
+  `::test_concurrent_first_readers_build_once`,
+  `::test_a_hit_does_not_wait_behind_another_keys_build`,
+  `::test_older_epochs_are_dropped`, `::test_memo_is_reset_by_both_paths`,
+  `::test_the_batch_memo_is_reset_by_both_paths`,
+  `tests/test_viewmodels_validation_reads.py::test_an_unchanged_tsv_is_parsed_once`,
+  `::test_a_rewritten_tsv_is_parsed_again`,
+  `::test_the_memo_holds_at_most_8_files`,
+  `::test_a_failed_parse_is_remembered_per_file_version`,
+  `::test_memo_is_reset_by_both_paths`,
+  `tests/test_api_validation.py::test_the_kept_bytes_go_with_their_view`,
+  `::test_kept_bytes_are_served_only_for_the_view_they_were_built_from`,
+  `tests/test_cache_inventory.py`). A memo hit parses nothing, opens no file
+  and builds no response model
+  (`tests/test_api_validation.py::test_a_memo_hit_does_bounded_work`,
+  `::test_a_memo_hit_builds_no_response_model`); its 10 ms budget is the
+  serial `python -m scripts.perf.validation_request_time --check` (1.59 to
+  1.76 ms at 129 x 24).
+- **`validation-data-store` holds the view's JSON until plan 3f, one copy
+  of each row.** `validation_render.view_store` stores each row's slim
+  result dict under `results` (the keys the Genome Coverage and Consensus
+  callbacks read, unchanged) and the view's other fields under `view`;
+  `view_from_store` rebuilds the rows (about 41 ms at 6,192 rows). Storing
+  the rows beside the dicts made the store 4.87 MB at 129 x 24; it is
+  2.84 MB, within the slim rows plus 16 kB
+  (`tests/test_payload_budgets.py::TestValidationStoreHoldsOneCopy::test_the_view_adds_a_bounded_amount`,
+  `tests/test_validation_dual_rendering.py::test_the_store_holds_one_copy_of_each_row`,
+  `::test_the_coverage_and_consensus_callbacks_are_unchanged`). The store's
+  gate is unchanged (`::test_the_store_gate_still_skips_a_redundant_tick`,
+  `tests/test_validation_store_selfheal.py` unedited); a load failure is
+  stated (`::test_a_load_failure_says_so`).
+- **The Validation routes follow the data-page rules of plans 3a to 3d**:
+  one `hub.snapshot()` per response, the sample found in the hub's list and
+  a per-read route's taxid among that sample's BLAST results in the view the
+  query selects before any parser or file, nothing added to a tick, and a
+  failure or a view the response model refuses is the view's `error`
+  state, logged once per message
+  (`tests/test_api_validation.py::test_one_snapshot_per_response`,
+  `::test_unknown_sample_is_404_and_calls_no_parser`,
+  `::test_a_taxid_not_in_the_samples_results_is_404_and_opens_no_file`,
+  `::test_the_reads_route_accepts_the_database_taxid`,
+  `::test_routes_add_nothing_to_the_tick`,
+  `::test_a_view_that_cannot_be_serialised_is_the_error_state`,
+  `::test_the_same_failure_is_logged_once`). `/validation` sends only the
+  BLAST-class rows the page draws (ruling T4-a); its ceiling at 129 x 24 is
+  2,280,000 bytes (2,176,133 measured; the plan's 1 MB was not met, ruling
+  T4-c; 174,389 bytes at 129 x 2), a reads page at most 32 kB
+  (`::test_the_validation_payload_ceiling_at_129_x_24`,
+  `::test_payload_budgets`). The per-read detail describes the run so far,
+  also from the single-batch view, and says so (ruling T4-e;
+  `::test_in_the_batch_view_the_detail_is_the_run_so_far`). React refetches
+  the page on `run.status`, `results.changed`, `config.changed` and
+  `samples.changed`, and an open per-read detail with it (V8;
+  `frontend/src/validation/ValidationPage.test.tsx`, "results.changed
+  refetches the summary and the open per-read detail", "run.status
+  refetches a diagnosis").
+- **The page's DOM is bounded by the visible set**: cards capped at 30
+  until Show all, the chart, the table and the per-read detail render and
+  request only when opened, the table pages at 25, the per-read table shows
+  one server page, the per-read choice is a sample select and then that
+  sample's results (ruling T9-a; a list of every result held 3,120 options
+  at 129 x 24), and the chart draws at most the 100 lowest mean identities
+  with a sentence on the rest (ruling T9-b, `validation_texts.chart_selection`).
+  At 129 x 24: 1,198 elements closed (budget 3,000), 2,821 with the table
+  and the per-read detail open (budget 3,500), 3,555 with the chart as well
+  (recorded, ruling T9-d) (`tests/e2e/test_v2_validation.py::test_validation_dom_budget`,
+  `frontend/src/validation/ValidationPage.test.tsx`, "each section renders
+  and requests only when opened"; `tests/test_viewmodels_validation.py::test_the_chart_shows_the_100_lowest_identities_and_says_so`).
+  The Validation route chunk's budget is 20 kB gzip (10.7 kB).
+- **Twelve Validation corrections** (`docs/parity/validation.md`; Dash
+  takes all but V8 and V12,
+  `tests/test_validation_dual_rendering.py::test_the_corrections_reach_dash`).
+  V1: the summary states checks (sample and organism pairs) and species,
+  where "Species checked" counted results
+  (`tests/test_viewmodels_validation.py::test_the_summary_counts_checks_and_species`).
+  V2: the card filter offers the status words and Failed, not percentage
+  bands (`::test_the_status_filters_are_words_and_offer_failed`). V3: the
+  confidence call weighs the measured genome breadth (borrowed from the
+  coverage result of the same pair when the BLAST result has none, ruling
+  T3-d), never per-read query coverage, and states what it weighs
+  (`tests/test_viewmodels_validation_reads.py::test_the_confidence_never_uses_query_coverage`,
+  `::test_the_coverage_row_of_the_same_pair_lends_its_breadth`). V4: the
+  per-read TSV holds every read's best hit (`::test_the_export_holds_every_read`).
+  V5: a sample without results is stated as such
+  (`tests/test_viewmodels_validation.py::test_a_sample_without_results_is_stated_as_such`).
+  V6: no run-wide summary (`::test_the_run_wide_summary_is_not_sent`). V7: a
+  result at node 1392 on a database whose taxids are not NCBI's had been
+  labelled "Bacillus anthracis"
+  (`::test_a_result_is_never_labelled_by_a_raw_taxid_on_a_non_ncbi_database`).
+  V8 (React only): the open per-read detail follows the results. V9: the
+  batch-id memo is reset at a run boundary. V10: a total that was not
+  recorded is "N of --", not "N of 0 (0.0%)", and the explanation states
+  the cause (`::test_an_unrecorded_total_is_not_measured`). V11:
+  visualization-only mode reads the folder whatever `blast_validation`
+  says (`::test_visualization_only_reads_the_folder`). V12 (React only):
+  per-read E-values with two significant digits
+  (`tests/test_api_validation.py::test_the_evalue_text_has_two_significant_digits`).
+  Confirmed is drawn neutral-strong in React and green in Dash (ruling 4,
+  an owner question).
 
 Known limits of Phase 1:
 
@@ -3653,6 +3820,37 @@ Known limits of Phase 3d (2026-11-30, the Taxonomy page):
   stall of about 1.1 s (Sunburst) per hub interval is expected while
   results arrive.
 
+Known limits of Phase 3e (2026-11-30, the Validation page's shared view and
+its sequence-matching sub-tab):
+
+- The Genome Coverage and Consensus sub-tabs are Dash only until plan 3f;
+  React names them as in the current interface. `/validation` sends only
+  BLAST-class rows (ruling T4-a), so plan 3f must add a coverage route, and
+  the minimap2 summary's "both" double row (status counts can exceed
+  checks) is plan 3f's (ruling T2-b). Dash's coverage and consensus
+  selectors still name a nameless result through `watchlist_species_by_taxid`,
+  the map V7 gated for the sequence-matching part (`validation_tab.py`,
+  the two calls; no test).
+- The per-read detail reads the run-so-far BLAST file, also from the
+  single-batch view, where it says so; a result present only in one batch
+  has no per-read detail yet (ruling T4-e; an owner question).
+- The per-read table pages on the server (50 rows) with no column sort
+  (ruling 3); the results table has no AG Grid column filters (ruling 5).
+- The chart draws at most 100 bars, the 100 lowest mean identities (ruling
+  T9-b). Dash keeps its own chart (a bar per result), its grouped per-read
+  dropdown and its E-value grid: rulings T9-a to T9-c are React only.
+- Seven Dash sequence-matching callbacks each rebuild the view from the
+  store: about 250 ms of server CPU per store change at 129 x 24.
+- An open per-read detail also refetches on every `run.status` (with its
+  parse kept, about 2.5 ms at 50,000 reads).
+- `/validation` at 129 organisms by 24 samples is about 2.2 MB, about 703
+  bytes per result (ruling T4-c); a real run holds a few hundred results.
+- With all three Advanced sections open the page holds 3,555 elements,
+  above the 3,500 budgeted for the table and the per-read detail open
+  (ruling T9-d).
+- At 390 px the main column is about 140 px wide and the 200 px select
+  overflows (an app-shell question).
+
 ## Testing
 
 **CI runs on `dev`, and did not until 2026-07-29.** The nanometanf nf-test
@@ -3695,7 +3893,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-7512 tests passed on 2026-11-30 (192 skipped by default, 5 strict xfails
+7726 tests passed on 2026-11-30 (202 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.

@@ -467,7 +467,13 @@ computes no figure for them:
 - `BarChart` (`bars` of `{key, label, value}`): one bar per value; a null
   value has no bar and keeps its label and title. At most a fixed number of
   axis labels is drawn (96 bars are labelled every n-th), so the labels do
-  not overlap.
+  not overlap. Since plan 3e it takes an optional `ranges` (a `{low, high}`
+  or null per bar, drawn as a vertical line and listed in the hidden
+  table), a labelled `reference` line, and a `tone` per bar (`neutral` or
+  `caution`) that the caller sets from a field the API decided (the
+  Validation chart's `identity_below_reference`); the component decides no
+  threshold, and a caution bar is stated in words beside the chart, so
+  colour is not the only signal.
 - `Sparkline` (`values`, reference lines `refs`): the Base Quality card's
   mean quality per position with its Q20 and Q30 lines.
 
@@ -490,9 +496,18 @@ and never part of the first load. Use the SVG components for lines and bars
 with up to about a hundred values. `npm run size` checks the initial bundle
 and each lazy route's chunks (the route chunk and everything it can load
 outside the first load, identified from the chunk list the build writes to
-`node_modules/.tmp/chunks.json`): QC 20 kB (9.5 kB on 2026-11-30), Taxonomy
-425 kB (408.3 kB, of which the plotly chunk is 399.4 kB); it fails when
-plotly.js is reachable from the first load or is not exactly one chunk.
+`node_modules/.tmp/chunks.json`): QC 20 kB (9.5 kB on 2026-11-30, 10.2 kB
+at the end of plan 3e), Taxonomy 425 kB (408.3 kB, of which the plotly
+chunk is 399.4 kB), Validation 20 kB (10.7 kB); it fails when plotly.js is
+reachable from the first load or is not exactly one chunk.
+
+The Validation page (plan 3e) draws its match-quality chart and its three
+per-read histograms with `BarChart`. The histograms are binned in Python
+(30 bins over every read, with the bin labels written there), so the
+browser receives at most 30 numbers per histogram and never the reads. The
+match-quality chart draws the bars Python chose (`chart_keys`: at most 100,
+the lowest mean identities) with a sentence on the rest, because a bar per
+result was 27,488 elements at 129 organisms by 24 samples.
 
 Which to use. A page draws with `PlotlyFigure` when Python computes the
 figure's layout: the Taxonomy page's Sankey, whose node positions come from

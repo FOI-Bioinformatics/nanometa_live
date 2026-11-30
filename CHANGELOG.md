@@ -8,8 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Fixes from the feedback on the October 2026 Barcelona exercise (run on
 v0.18.0), the typed HTTP API, and a read-only preview of a new interface at
-`/v2` (its shell, Dashboard, Organisms, Reports, Quality Control and
-Taxonomy pages).
+`/v2` (its shell, Dashboard, Organisms, Reports, Quality Control, Taxonomy
+and Validation pages).
 
 ### Fixed
 
@@ -190,9 +190,44 @@ Taxonomy pages).
   selected levels do not draw, whose reads are then in an unmarked
   ancestor (a subspecies under the default levels, a serovar such as
   *S.* Typhi under any levels, a species under Overview).
+- **Validation tab: statements that were not what it measured** (found
+  while the tab's shared view and sequence-matching sub-tab were ported;
+  the Dash sub-tab now renders the same view as `/v2/validation`). On a
+  database whose taxids are not NCBI's a result without a name could be
+  labelled through the NCBI taxid of another organism (a result at node
+  1392 read "Bacillus anthracis"); the NCBI taxid now names a result only
+  where the database profile says taxids are NCBI's. A check whose read
+  total was not recorded read "40 of 0 (0.0%)" and "Weak match", with a
+  summary of "no validation data" beside validated reads; it reads "40 of
+  --" and says the total was not recorded. "Species checked" counted
+  results; the summary states checks (sample and organism pairs) and
+  species. The status filter's percentage labels omitted the identity,
+  read and breadth rules and offered no Failed; it offers the status words
+  and Failed. A sample without results read as the run-level diagnosis
+  ("Waiting for validation results"); it states the sample and how many
+  results other samples hold. A folder opened in visualization-only mode
+  with validation off read "No validation results in this results folder"
+  over results on disk. The per-read confidence call weighed per-read
+  query coverage as if it were the share of the reference covered; it
+  weighs the genome breadth minimap2 measured, or leaves that part out and
+  says so. The per-read export holds every read's best hit, not the 5,000
+  shown, and the batch-id memo is cleared at a run boundary. The
+  checklist is `docs/parity/validation.md` (corrections V1 to V12).
 
 ### Added
 
+- **A Validation page in the `/v2` preview** (`/v2/validation`, read-only):
+  the shared view (heading, scope and criteria lines, help card, the
+  cumulative or single-batch view, every diagnosis) and the sequence-
+  matching (BLAST) sub-tab: the summary, the result cards with their status
+  filter, sort and Show all, and, in sections opened on request, the
+  match-quality chart (at most the 100 lowest mean identities), the
+  results table and the per-read detail of one result (confidence call,
+  three histograms binned on the server, reference subjects and one page
+  of reads), with the CSV and per-read TSV exports. The Genome Coverage
+  and Consensus sub-tabs remain in the Dash interface. HTTP API additions:
+  `GET /validation`, `GET /samples/{sample}/validation`, their CSV exports,
+  `GET /samples/{sample}/validation/{taxid}/reads` and its TSV export.
 - **A Taxonomy page in the `/v2` preview** (`/v2/taxonomy`, read-only): the
   Flow View (Sankey) and Ring View (Sunburst) with Dash's controls (colour,
   minimum DNA sequences with Apply, organisms per level, height, domains,
@@ -287,13 +322,18 @@ Taxonomy pages).
 
 ### Changed
 
+- **The Dash Validation tab's sequence-matching sub-tab renders from the
+  same view as the API** (`viewmodels/validation.py`,
+  `viewmodels/validation_reads.py`); the Validation store holds that view
+  with one copy of each result, and the Genome Coverage and Consensus
+  sub-tabs read it as before.
 - **The Dash Taxonomy tab renders from the same view as the API**
   (`viewmodels/taxonomy.py`), so the two interfaces draw the same figure;
   the chart builders return the figure with its caption and legend as data
   and Dash puts them back into the figure as before.
 - **The `/v2` build checks each page's chunks against a size budget**
-  (Quality Control 20 kB, Taxonomy 425 kB gzip) and fails when plotly.js
-  could reach the first load. `maplibre-gl`, a dependency of plotly.js, is
+  (Quality Control 20 kB, Taxonomy 425 kB, Validation 20 kB gzip) and
+  fails when plotly.js could reach the first load. `maplibre-gl`, a dependency of plotly.js, is
   overridden to 6.20.0, which carries no known advisory.
 - **The Dash Dashboard, Pathogen Report and Reports tab render from the
   same view models as the API** (`viewmodels/dashboard.py`, `notices.py`,
