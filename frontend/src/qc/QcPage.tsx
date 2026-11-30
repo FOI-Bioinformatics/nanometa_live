@@ -29,7 +29,7 @@ type View = QcResponse['view']
  * the API sent them, in the tone and with the icon of its state
  * (qcStateStyle); a failed read is also an alert.
  */
-function QcStateNotice({ state, title, message }: { state: Exclude<View['state'], 'ok'>; title: string; message: string }) {
+export function QcStateNotice({ state, title, message }: { state: Exclude<View['state'], 'ok'>; title: string; message: string }) {
   const s = qcStateStyle(state)
   return (
     <p
@@ -78,7 +78,7 @@ function qcExportHref(sample: string | null): string {
  * what the page shows: it is then disabled, as the Organisms export is, and
  * carries the stale words as its title and description.
  */
-function ExportLink({ sample, staleSince }: { sample: string | null; staleSince: number | null }) {
+function ExportLink({ href, staleSince }: { href: string; staleSince: number | null }) {
   const reasonId = useId()
   if (staleSince !== null) {
     const reason = staleWords(staleSince)
@@ -94,7 +94,7 @@ function ExportLink({ sample, staleSince }: { sample: string | null; staleSince:
   }
   return (
     <div className="nm-qc-export">
-      <a href={qcExportHref(sample)} download>
+      <a href={href} download>
         <IconDownload size={16} aria-hidden="true" />
         {WORDS.exportReport}
       </a>
@@ -102,7 +102,20 @@ function ExportLink({ sample, staleSince }: { sample: string | null; staleSince:
   )
 }
 
-function UnknownSample({ detail }: { detail: string | null }) {
+/**
+ * The Export QC Report link of the selected sample's view, disabled while
+ * that view is not current (as QueryFrame decides it: data shown while the
+ * connection is lost or after a failed refetch). `hrefOf` names the file
+ * (qcExportHref; the catalogue's examples link to a blank page).
+ */
+export function QcExport({ sample, hrefOf = qcExportHref }: { sample: string | null; hrefOf?: (sample: string | null) => string }) {
+  const query = useQc(sample ?? undefined)
+  const connection = useConnection()
+  const staleSince = query.data !== undefined && (connection === 'lost' || query.isError) ? query.dataUpdatedAt : null
+  return <ExportLink href={hrefOf(sample)} staleSince={staleSince} />
+}
+
+export function UnknownSample({ detail }: { detail: string | null }) {
   return (
     <div className="nm-qc-unknown">
       <p>{detail ?? OWN_WORDS.unknownSample}</p>
@@ -119,20 +132,18 @@ function UnknownSample({ detail }: { detail: string | null }) {
  * they have queries of their own and stay while the sample changes. The
  * technical statistics are the selected view's again, read from the same
  * query once it has data, so a failed or loading view is stated once. The help card is static and is
- * drawn in every state.
+ * drawn in every state. The page's sections without its visually hidden
+ * h1 (the catalogue draws them under its own h1); `exportHref` as QcExport's
+ * `hrefOf`.
  */
-export function QcPage() {
+export function QcPageBody({ exportHref }: { exportHref?: (sample: string | null) => string }) {
   const [sample] = useSelectedSample()
   const query = useQc(sample ?? undefined)
   const serverNow = useServerNow()
   const error = query.error
   const unknown = query.data === undefined && error instanceof ApiError && error.status === 404
-  const connection = useConnection()
-  // As QueryFrame decides it: data shown while the connection is lost or after a failed refetch.
-  const staleSince = query.data !== undefined && (connection === 'lost' || query.isError) ? query.dataUpdatedAt : null
   return (
-    <div className="nm-qc-page">
-      <VisuallyHidden><h1>{WORDS.page}</h1></VisuallyHidden>
+    <>
       {unknown ? (
         <UnknownSample detail={error.detail} />
       ) : (
@@ -140,7 +151,7 @@ export function QcPage() {
           <QueryFrame query={query} errorText={OWN_WORDS.qcError}>
             {(data) => <QcLoaded view={data.view} serverNow={serverNow} />}
           </QueryFrame>
-          <div data-qc-part="export"><ExportLink sample={sample} staleSince={staleSince} /></div>
+          <div data-qc-part="export"><QcExport sample={sample} hrefOf={exportHref} /></div>
         </>
       )}
       <div data-qc-part="table"><QcSampleBreakdown /></div>
@@ -154,6 +165,16 @@ export function QcPage() {
         </div>
       )}
       <div data-qc-part="help"><QcHelp /></div>
+    </>
+  )
+}
+
+/** The Quality Control page: its h1 and its sections. */
+export function QcPage() {
+  return (
+    <div className="nm-qc-page">
+      <VisuallyHidden><h1>{WORDS.page}</h1></VisuallyHidden>
+      <QcPageBody />
     </div>
   )
 }

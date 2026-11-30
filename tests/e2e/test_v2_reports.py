@@ -1,6 +1,8 @@
 """The Reports page at /v2/reports and the pipeline report files it serves,
-against a live server, in headless Chromium; and the accessibility and
-offline checks for /v2/, /v2/reports and the open Pathogen Report.
+against a live server, in headless Chromium; the accessibility and offline
+checks for /v2/, /v2/reports and the open Pathogen Report; and the embedded
+MultiQC frame of the Dash Reports tab (the application's Dash interface at
+"/").
 
 A pipeline report is HTML the pipeline (or a tool it ran) wrote, and the
 application serves it as it is. The probe report below is written into the
@@ -302,3 +304,141 @@ def test_multiqc_frame_follows_its_file_not_the_results(live_server, context, re
     expect(final).to_have_text("Final report")
     assert page.evaluate("document.querySelector('iframe.nm-rep-frame').dataset.mark ?? null") is None
     assert seen["multiqc"] == 2, seen
+
+
+# --------------------------------------------------------------------------- #
+# The Dash Reports tab (the current interface at "/")
+# --------------------------------------------------------------------------- #
+
+DASH_FRAME = "#reports-content iframe"
+_V = re.compile(r"[?&]v=([^&\"]+)")
+_CHANGED = re.compile(r'"changedPropIds":\[([^\]]*)\]')
+
+
+def _is_reports_call(request) -> bool:
+    """A Dash callback request whose outputs name the Reports tab's content."""
+    return (request.url.endswith("/_dash-update-component")
+            and "reports-content" in (request.post_data or ""))
+
+
+def _is_reports_render(response) -> bool:
+    """A render of the Reports tab: an answered call (a skipped render answers 204)."""
+    return _is_reports_call(response.request) and response.status == 200
+
+
+def _changed_by_a_render(page, server, report, until, what: str, at: float) -> int:
+    """Move ``report``'s mtime (a change of the watched results) until
+    ``until()`` holds; the number of changes it took (at most three).
+
+    One change usually suffices. More are needed when the render it caused
+    was discarded by the browser: dash-renderer drops the result of a
+    callback that is called again while it executes (an interval tick
+    landing in that window), and the newer call, fired by the interval
+    alone, finds the fingerprint marked rendered by the dropped one and
+    answers 204, so the tab stays as it was until the fingerprint next
+    changes (see the task 11 report of plan 3c)."""
+    import os
+    from .test_v2_dashboard import wait_until
+    for attempt in range(1, 4):
+        with page.expect_response(_is_reports_render, timeout=30_000):
+            os.utime(report, (at + attempt, at + attempt))
+            server.hub.wake()
+        try:
+            wait_until(until, 8, what)
+            return attempt
+        except AssertionError:
+            continue
+    raise AssertionError(f"three results changes did not lead to {what}")
+
+
+def test_dash_multiqc_frame_follows_its_file_not_the_results(live_server, context, reports_dataset):
+    """The Dash Reports tab keeps the embedded MultiQC frame, the same element
+    with the same src and without loading the report again, across a render
+    for a results change that leaves multiqc/ alone (a render that changes
+    the pipeline reports card above it, so it is seen to have been applied);
+    after the report file is rewritten, the next render changes the src (the
+    file's content stamp, ``v=``) and the frame loads the new report. Plan
+    3b's design (CLAUDE.md, "The embedded MultiQC frame is identified by its
+    file, never by the epoch"), observed in Chromium. multiqc/ is not a
+    watched folder, so in Dash the rewrite is picked up by the next render
+    the tab makes for another reason; here a change of the results."""
+    import os
+    import time
+    from urllib.parse import urlsplit
+    from .test_v2_dashboard import wait_until
+    server = live_server(reports_dataset, running=True, full_dash=True)
+    page = context.new_page()
+    loads, calls = [], []
+    page.on("request", lambda r: loads.append(r.url) if urlsplit(r.url).path == "/reports/multiqc" else None)
+    # What each call of the tab's render was fired by and what it answered:
+    # printed, so that a failure shows the sequence of renders.
+    page.on("request", lambda r: calls.append((round(time.time(), 2), "sent", _CHANGED.findall(
+        r.post_data or "")[:1])) if _is_reports_call(r) else None)
+    page.on("response", lambda r: calls.append((round(time.time(), 2), r.status, _V.findall(
+        r.text())[:1] if r.status == 200 else [])) if _is_reports_call(r.request) else None)
+    page.goto(server + "/")
+    expect = _expect()
+    try:
+        # A first visit opens the welcome dialog over the tabs; its button closes it.
+        page.locator("#close-welcome-modal").click()
+        expect(page.locator("#welcome-modal")).to_have_count(0)
+        page.wait_for_timeout(2000)            # the page's start-up callbacks are over
+        page.locator(".tab-reports").click()
+        frame = page.locator(DASH_FRAME)
+        results = reports_dataset.results_dir
+        report = next((results / "kraken2").glob("*.kraken2.report.txt"))
+        then = time.time() - 60
+        try:
+            wait_until(lambda: frame.count() == 1, 8, "the Reports tab's first render")
+            opening_changes = 0
+        except AssertionError:
+            # The tab switch's render was discarded (see _changed_by_a_render).
+            opening_changes = _changed_by_a_render(page, server, report, lambda: frame.count() == 1,
+                                                   "the Reports tab's first render", then - 20)
+        print(f"\nDash Reports tab opened; results changes needed for its first render: {opening_changes}")
+        probe = page.frame_locator(DASH_FRAME).locator("#probe")
+        expect(probe).to_have_text(re.compile(r"^\{"))
+        page.wait_for_timeout(2000)            # the first ticks' renders are over
+        first_src = frame.get_attribute("src")
+        stamp = _V.findall(first_src)
+        page.evaluate(f"document.querySelector({json.dumps(DASH_FRAME)}).dataset.mark = 'first'")
+        loaded = len(loads)
+        assert loaded >= 1 and stamp, (loads, first_src)
+        mark = lambda: page.evaluate(  # noqa: E731
+            f"document.querySelector({json.dumps(DASH_FRAME)})?.dataset.mark ?? null")
+        timeline = page.locator("#reports-content a[href^='/reports/exec_timeline']")
+        assert timeline.count() == 0
+
+        # A results change, with a new execution timeline beside it: the tab
+        # renders again and lists the timeline; the frame stays.
+        (results / "pipeline_info" / "execution_timeline_2026-11-30.html").write_text(
+            "<!doctype html><title>timeline</title>")
+        first_changes = _changed_by_a_render(page, server, report, lambda: timeline.count() == 1,
+                                             "the timeline in the pipeline reports card", then)
+        page.wait_for_timeout(500)
+        same, after_src, again = mark(), frame.get_attribute("src"), len(loads) - loaded
+        print(f"Dash MultiQC frame after a render for a results change ({first_changes} change(s)): "
+              f"the same element {same == 'first'}, src unchanged {after_src == first_src}, "
+              f"report loaded again {again} times")
+        assert same == "first"
+        assert after_src == first_src
+        assert again == 0, loads
+
+        # MultiQC rewrites its report; the next render names the new file.
+        page_report = results / "multiqc" / "multiqc_report.html"
+        page_report.write_text(PROBE_REPORT.replace("<h1>Probe report</h1>", "<h1>Final report</h1>"))
+        os.utime(page_report, (then + 30, then + 30))
+        second_changes = _changed_by_a_render(page, server, report,
+                                              lambda: frame.get_attribute("src") != first_src,
+                                              "the frame's src to change", then + 10)
+        new_src = frame.get_attribute("src")
+        expect(page.frame_locator(DASH_FRAME).locator("h1")).to_have_text("Final report")
+        new_stamp = _V.findall(new_src)
+        print(f"Dash MultiQC frame after the report was rewritten ({second_changes} change(s)): "
+              f"v {stamp[0]} -> {new_stamp[0]}, the same element {mark() == 'first'}, "
+              f"report loaded again {len(loads) - loaded} times")
+        assert new_stamp != stamp
+        assert urlsplit(new_src).path == urlsplit(first_src).path == "/reports/multiqc"
+        assert len(loads) == loaded + 1, loads
+    finally:
+        print(f"renders of the Reports tab (time, sent or status, fired by or v): {calls}")

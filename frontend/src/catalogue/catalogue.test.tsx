@@ -61,6 +61,10 @@ const FOUR_STATE_COMPONENTS = ['dashboard-tiles', 'waiting-banner', 'freshness-b
   'notice-list', 'throughput-tile', 'reports-page', 'reports-performance', 'reports-taxpasta', 'reports-assembly',
   'reports-pipeline', 'reports-multiqc']
 
+// The Quality Control page and each of its components: every one in loading, empty, stale and error.
+const QC_COMPONENTS = ['qc-page', 'qc-stage-strip', 'qc-guidance', 'qc-cards', 'qc-technical', 'qc-export',
+  'qc-sample-breakdown', 'qc-charts']
+
 async function settle() {
   // The entries' routers resolve their location asynchronously.
   for (let i = 0; i < 3; i++) await act(async () => flushMicrotasks())
@@ -147,6 +151,18 @@ describe('catalogue entries', () => {
     for (const state of ['loading', 'stale', 'error', 'gone']) expect(ids).toContain(`pathogen-report/${state}`)
   })
 
+  it('has an entry for every QC fixture and for each QC component in loading, empty, stale and error', () => {
+    for (const name of index.qc) expect(ids).toContain(fixtureId('qc-page', name))
+    for (const name of index.qc_samples) expect(ids).toContain(fixtureId('qc-sample-breakdown', name))
+    for (const name of index.qc_charts) expect(ids).toContain(fixtureId('qc-charts', name))
+    for (const component of QC_COMPONENTS) {
+      expect(groups.map((g) => g.id), component).toContain(component)
+      for (const state of ['loading', 'empty', 'stale', 'error']) expect(ids, `${component}/${state}`).toContain(`${component}/${state}`)
+    }
+    expect(ids).toContain('qc-page/unknown-sample')
+    expect(ids).toContain('qc-help/closed')
+  })
+
   it('keeps a fixture named like a state apart from that state', () => {
     expect(index.run_status).toContain('error')
     expect(fixtureId('header', 'error')).toBe('header/fixture.error')
@@ -214,7 +230,9 @@ describe('catalogue states', () => {
   })
 
   it('marks the new components\' stale entries as not current, with the time their example answer was received', async () => {
-    for (const id of [...FOUR_STATE_COMPONENTS.map((c) => `${c}/stale`), 'pathogen-report/stale']) {
+    // The QC export link is not a frame of its own: its stale state is the disabled link (tested below).
+    const qcFramed = QC_COMPONENTS.filter((c) => c !== 'qc-export')
+    for (const id of [...FOUR_STATE_COMPONENTS, ...qcFramed].map((c) => `${c}/stale`).concat('pathogen-report/stale')) {
       const { container, unmount } = await renderEntry(id)
       const marks = [...container.querySelectorAll('[data-stale-mark]')]
       expect(marks.length, id).toBeGreaterThan(0)
@@ -278,6 +296,33 @@ describe('catalogue states', () => {
     const rows = within(region).getAllByRole('row').slice(1)
     expect(rows).toHaveLength(card.sample_count)
     expect(rows[0]).toHaveTextContent(card.samples[0].display_name)
+  })
+
+  it('disables the QC export link of the stale entry with the time its example answer was received, and links no API', async () => {
+    let view = await renderEntry('qc-export/stale')
+    const off = view.container.querySelector('.nm-qc-export button') as HTMLElement
+    expect(off).toHaveAttribute('aria-disabled', 'true')
+    expect(off).toHaveAttribute('title', 'Not current, received 14:32:05')
+    view.unmount()
+    view = await renderEntry('qc-export/empty')
+    expect(view.container.querySelector('.nm-qc-export a')).toHaveAttribute('href', 'about:blank')
+    view.unmount()
+  })
+
+  it('draws the QC charts and the technical statistics open, from the fixture held', async () => {
+    let view = await renderEntry('qc-charts/seqkit')
+    expect(view.container.querySelectorAll('[data-qc-chart]')).toHaveLength(4)
+    view.unmount()
+    view = await renderEntry('qc-technical/stale')
+    const lines = [...view.container.querySelectorAll('[data-qc-line]')].map((l) => l.textContent)
+    expect(lines).toEqual(fixture('qc', 'all_samples').view.technical.map((l) => l.text))
+    view.unmount()
+    view = await renderEntry('qc-sample-breakdown/ninety_six')
+    expect(view.container.querySelectorAll('.nm-qc-st-table tbody tr')).toHaveLength(25)
+    view.unmount()
+    view = await renderEntry('qc-page/unknown-sample')
+    expect(screen.getByText('No sample named "nope" in the current results.')).toBeInTheDocument()
+    view.unmount()
   })
 
   it('shows the full list as no longer available', async () => {

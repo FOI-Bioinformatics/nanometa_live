@@ -8,7 +8,8 @@ import type { QueryKey } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 
 import {
-  ApiError, type AlertSamplesResponse, type AlertsResponse, type NoticesResponse, type ReportsResponse, type SamplesResponse,
+  ApiError, type AlertSamplesResponse, type AlertsResponse, type NoticesResponse, type QcResponse, type ReportsResponse,
+  type SamplesResponse,
 } from '../api/client'
 import type { Connection } from '../api/connection'
 import { keys } from '../api/queries'
@@ -47,6 +48,15 @@ import { WatchedBanner } from '../organisms/WatchedBanner'
 import { WatchedSection } from '../organisms/WatchedSection'
 import { FreshnessPart, OrganismPart, OrganismsPageBody, type Wiring } from './OrganismParts'
 import { ReportsPart } from './ReportsParts'
+import { Guidance } from '../qc/Guidance'
+import { QcCharts } from '../qc/QcCharts'
+import { QcHelp } from '../qc/QcHelp'
+import { QcStateNotice } from '../qc/QcPage'
+import { QcSampleBreakdown } from '../qc/QcSampleTable'
+import { QualityCards } from '../qc/QualityCards'
+import { StageStrip } from '../qc/StageStrip'
+import { TechnicalStats } from '../qc/TechnicalStats'
+import { QcExportPart, QcPagePart, QcPart } from './QcParts'
 
 /**
  * content: at the Dashboard's content width, on the page background.
@@ -95,6 +105,15 @@ const REPORTS_PARTS: [string, string, string][] = [
   ['reports-multiqc', 'Embedded MultiQC report', 'The MultiQC report in a sandboxed frame, when the pipeline wrote one; in these examples the frame shows a blank page.'],
 ]
 
+/** The Quality Control page's parts: group id, title, description. Each has the four states of the page's query. */
+const QC_PARTS: [string, string, string][] = [
+  ['qc-stage-strip', 'Stage strip', 'The reads before filtering, after filtering and classified, with the filter\'s change and the classification rate between them, and the age of the last data.'],
+  ['qc-guidance', 'Guidance banner', 'The banner under the strip that says what the quality figures suggest. Nothing is drawn without guidance.'],
+  ['qc-cards', 'Quality cards', 'The Base Quality and Read Statistics cards; a view without figures says why instead.'],
+  ['qc-technical', 'Technical statistics', 'The ten lines of the read filtering, the removal reasons, the classification and the files, in a closed section. Opened on load for the catalogue; in the interface it opens when its heading is chosen.'],
+  ['qc-export', 'Export QC Report', 'The link to the CSV of the selected view; disabled, with its reason, while the view shown is not current. It is drawn beside the view\'s frame, so it is there while the view loads or has failed. In these examples it leads to a blank page.'],
+]
+
 export const groups: Group[] = [
   { id: 'verdict-banner', title: 'Verdict banner',
     description: 'The verdict for all samples, in full, at the top of the Dashboard.' },
@@ -138,6 +157,15 @@ export const groups: Group[] = [
   { id: 'reports-page', title: 'Reports page',
     description: 'The Reports page: its parts in order, for each response fixture. Report links in these examples open a blank page.' },
   ...REPORTS_PARTS.map(([id, title, description]) => ({ id, title, description })),
+  { id: 'qc-page', title: 'Quality Control page',
+    description: 'The Quality Control page of All Samples: its parts in order, for each response fixture, with the Sample Breakdown of fixture qc_samples.every_status. The charts and the technical statistics are closed, as on opening the page. The unknown-sample entry is the server\'s answer HTTP 404. The export link in these examples leads to a blank page.' },
+  ...QC_PARTS.map(([id, title, description]) => ({ id, title, description })),
+  { id: 'qc-sample-breakdown', title: 'Sample Breakdown',
+    description: 'One row per sample with its quality figures and status, 25 to a page; the whole run, whatever sample is selected.' },
+  { id: 'qc-charts', title: 'Processing charts',
+    description: 'The four charts of the reads and bases processed, in a closed section that requests its data when first opened. Opened on load for the catalogue.' },
+  { id: 'qc-help', title: 'QC help',
+    description: 'The help card at the end of the page, of fixed text, and the control that opens the QC Help dialog.' },
 ]
 
 type FixtureGroup = keyof typeof index
@@ -630,6 +658,81 @@ function reportsPartEntries(): Entry[] {
   return out
 }
 
+// --- Quality Control page ---------------------------------------------------
+
+const qcContent = (node: ReactNode) => <div className="nm-qc-page">{node}</div>
+const QC_TABLE: [QueryKey, unknown] = [keys.qcTable, fixture('qc_samples', 'every_status')]
+
+const qcPage: DataComponent<'qc'> = {
+  id: 'qc-page', title: 'Quality Control page', fixtures: 'qc', queryKey: keys.qc(undefined), width: 'content',
+  staleFixture: 'all_samples', emptyFixture: 'no_results', extra: [QC_TABLE], view: () => <QcPagePart />,
+}
+
+type QcView = QcResponse['view']
+
+/**
+ * The drawings of the page's parts, by catalogue group id: the drawing, and
+ * whether the page draws anything for a view (the guidance banner is not
+ * drawn without guidance).
+ */
+const QC_DRAW: Record<string, [(v: QcView, serverNow: number | null) => ReactNode, (v: QcView) => boolean]> = {
+  'qc-stage-strip': [(v, now) => <StageStrip stage={v.stage} serverNow={now} />, () => true],
+  'qc-guidance': [(v) => <Guidance guidance={v.guidance} />, (v) => v.guidance.tone !== 'none'],
+  'qc-cards': [(v) => (v.state === 'ok' ? <QualityCards view={v} />
+    : <QcStateNotice state={v.state} title={v.title} message={v.message} />), () => true],
+  'qc-technical': [(v) => <OpenOnMount><TechnicalStats lines={v.technical} /></OpenOnMount>, () => true],
+}
+
+function qcPartEntries(): Entry[] {
+  const key = keys.qc(undefined)
+  const all = fixture('qc', 'all_samples')
+  const none = fixture('qc', 'no_results')
+  const out: Entry[] = [
+    entry(qcPage, 'unknown-sample', 'unknown sample', 'State set up for the catalogue: the request was answered HTTP 404.',
+      { failed: [[key, new ApiError(404, 'GET /samples/nope/qc answered HTTP 404 (catalogue)',
+        'No sample named "nope" in the current results.')]], answers: [QC_TABLE] }, qcPage.view(undefined)),
+  ]
+  for (const [id, title] of QC_PARTS) {
+    const c = { id, title, width: 'content' as const }
+    let view: ReactNode
+    let emptyCaption: string | undefined
+    if (id === 'qc-export') {
+      view = <QcExportPart />
+    } else {
+      const [draw, drawn] = QC_DRAW[id]
+      view = <QcPart draw={draw} />
+      emptyCaption = drawn(none.view) ? undefined
+        : 'The page does not draw this part for a view without it, so the frame below is empty.'
+    }
+    out.push(
+      entry(c, 'loading', TITLE.loading, `${LOADING_SOURCE} (the quality control response)`, { pending: true }, view),
+      entry(c, 'empty', TITLE.empty, emptySource('qc', 'no_results'), { answers: [[key, none]] }, view, emptyCaption),
+      entry(c, 'stale', TITLE.stale, staleSource('qc', 'all_samples'), { answers: [[key, all]], connection: 'lost' }, view),
+      entry(c, 'error', TITLE.error, ERROR_SOURCE, { failed: [[key, serverError(key)]] }, view),
+    )
+  }
+  return out
+}
+
+const qcSampleBreakdown: DataComponent<'qc_samples'> = {
+  id: 'qc-sample-breakdown', title: 'Sample Breakdown', fixtures: 'qc_samples', queryKey: keys.qcTable, width: 'content',
+  // The fixture named "empty" is the empty state's entry, not one of its own.
+  staleFixture: 'every_status', emptyFixture: 'empty', only: index.qc_samples.filter((n) => n !== 'empty'),
+  view: () => qcContent(<QcSampleBreakdown />),
+}
+
+const qcCharts: DataComponent<'qc_charts'> = {
+  id: 'qc-charts', title: 'Processing charts', fixtures: 'qc_charts', queryKey: keys.qcCharts, width: 'content',
+  staleFixture: 'seqkit', emptyFixture: 'empty', only: index.qc_charts.filter((n) => n !== 'empty'),
+  view: () => qcContent(<OpenOnMount><QcCharts /></OpenOnMount>),
+}
+
+const qcHelpComponent = { id: 'qc-help', title: 'QC help', width: 'content' as const }
+
+function qcHelpEntries(): Entry[] {
+  return [entry(qcHelpComponent, 'closed', 'the card and its control', 'Fixed text; no request.', {}, qcContent(<QcHelp />))]
+}
+
 const byGroup = (list: Entry[]) => groups.flatMap((g) => list.filter((e) => e.group === g.id))
 
 export const entries: Entry[] = byGroup([
@@ -657,4 +760,9 @@ export const entries: Entry[] = byGroup([
   ...reportEntries(),
   ...dataEntries(reportsPage),
   ...reportsPartEntries(),
+  ...dataEntries(qcPage),
+  ...qcPartEntries(),
+  ...dataEntries(qcSampleBreakdown),
+  ...dataEntries(qcCharts),
+  ...qcHelpEntries(),
 ])

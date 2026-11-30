@@ -205,6 +205,36 @@ def dataset_96x129(tmp_path) -> Dataset:
     return scale_dataset(tmp_path)
 
 
+def _report_total(report: Path) -> int:
+    """Unclassified plus root reads of a flat report: the reads Kraken2 saw."""
+    unclassified, root = report.read_text().splitlines()[:2]
+    return int(unclassified.split("\t")[1]) + int(root.split("\t")[1])
+
+
+def scale_qc_dataset(root: Path) -> Dataset:
+    """``scale_dataset`` with the QC output of a chopper run beside it.
+
+    Each barcode gets a SeqKit TSV of the filtered reads (as many as its
+    Kraken2 report holds, so the read sets agree) and one chopper counts file
+    stating those reads kept out of a few hundred more; the Kraken2 reports
+    and the watchlist are those of ``dataset_96x129``, so the Dashboard's
+    budgets measured on that tree are unchanged.
+    """
+    from tests.qc_trees import write_chopper, write_seqkit
+    dataset = scale_dataset(root)
+    for j, sample in enumerate(dataset.samples, start=1):
+        kept = _report_total(dataset.results_dir / "kraken2" / f"{sample}.kraken2.report.txt")
+        write_seqkit(str(dataset.results_dir), sample, kept, mean_len=900 + 7 * j)
+        write_chopper(str(dataset.results_dir), sample, kept, kept + 400 + j)
+    backdate(dataset.results_dir)
+    return dataset
+
+
+@pytest.fixture
+def dataset_96x129_qc(tmp_path) -> Dataset:
+    return scale_qc_dataset(tmp_path)
+
+
 TAXA_SAMPLES = ["barcode01", "barcode02", "barcode03", "barcode04"]
 TAXA_SPECIES = 3_100
 TAXA_GENERA = 600
@@ -265,6 +295,20 @@ class MockBackend:
         return dict(self.status)
 
 
+class FullDashBackend(MockBackend):
+    """What the application's Dash callbacks read besides the status: no
+    transition in progress, and None from any other method (no run to start,
+    stop or describe)."""
+
+    def transition_in_progress(self) -> bool:
+        return False
+
+    def __getattr__(self, name: str):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return lambda *args, **kwargs: None
+
+
 class LiveServer(str):
     """The base URL (a str), with the server's parts as attributes."""
 
@@ -307,7 +351,7 @@ class LiveServer(str):
 
 
 def _start_server(results, *, running: bool, watchlist: Optional[Path],
-                  config_dir: Path) -> LiveServer:
+                  config_dir: Path, full_dash: bool = False) -> LiveServer:
     import dash
     import uvicorn
     from dash import html
@@ -326,9 +370,14 @@ def _start_server(results, *, running: bool, watchlist: Optional[Path],
     if watchlist is not None:
         config["watchlist"] = {"custom_files": [str(watchlist)]}
 
-    dash_app = dash.Dash(__name__)
-    dash_app.layout = html.Div("end-to-end test")
-    backend = MockBackend(running)
+    backend = FullDashBackend(running) if full_dash else MockBackend(running)
+    if full_dash:
+        # The application's own Dash interface at "/", as the server serves it.
+        from nanometa_live.app.app import create_app
+        dash_app = create_app(dict(config), config["data_dir"], backend)
+    else:
+        dash_app = dash.Dash(__name__)
+        dash_app.layout = html.Div("end-to-end test")
     app = build_asgi_app(dash_app, backend, config, wsgi_workers=4)
     readiness = get_readiness_service()      # the one build_asgi_app wired
 
@@ -357,17 +406,19 @@ def _start_server(results, *, running: bool, watchlist: Optional[Path],
 
 
 class ServerFactory:
-    """``factory(results_dir, *, running=False, watchlist=None) -> LiveServer``."""
+    """``factory(results_dir, *, running=False, watchlist=None, full_dash=False) -> LiveServer``."""
 
     def __init__(self, config_root: Path):
         self._config_root = config_root
         self.servers: List[LiveServer] = []
 
     def __call__(self, results, *, running: bool = False,
-                 watchlist: Optional[Path] = None) -> LiveServer:
+                 watchlist: Optional[Path] = None,
+                 full_dash: bool = False) -> LiveServer:
         url = _start_server(
             results, running=running, watchlist=watchlist,
-            config_dir=self._config_root / f"server{len(self.servers)}")
+            config_dir=self._config_root / f"server{len(self.servers)}",
+            full_dash=full_dash)
         self.servers.append(url)
         return url
 
@@ -389,9 +440,11 @@ class ServerFactory:
 
 @pytest.fixture
 def live_server(tmp_path):
-    """``live_server(results_dir, *, running=False, watchlist=None) -> str``.
+    """``live_server(results_dir, *, running=False, watchlist=None, full_dash=False) -> str``.
 
-    ``results_dir`` may be a ``Dataset``, whose watchlist is then used. The
+    ``results_dir`` may be a ``Dataset``, whose watchlist is then used. With
+    ``full_dash`` the application's Dash interface (``create_app``) is
+    mounted at "/" in place of a bare Dash page. The
     returned base URL carries ``.hub``, ``.backend`` (its ``status`` is what
     ``get_status()`` returns) and ``.stop()``.
     """
