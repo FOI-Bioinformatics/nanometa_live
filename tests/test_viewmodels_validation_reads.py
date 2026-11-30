@@ -332,7 +332,7 @@ def test_a_missing_or_unreadable_tsv_is_a_state(tmp_path, caplog):
         assert spy.call_count == 0, "an unreadable file is not handed to the parser"
         warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
         assert len(warnings) == 1, "an error is logged once per message"
-        assert not vr._parse_memo, "a state is never kept"
+        assert vr._file_key(path) not in vr._parse_memo, "a refused open is never kept"
     finally:
         os.chmod(path, 0o644)
     assert vr.gather_reads(row=_row(), main_dir=str(results)).state == "ok"
@@ -356,3 +356,183 @@ def test_memo_is_reset_by_both_paths(tmp_path):
 def test_the_view_module_imports_no_web_framework():
     src = Path(vr.__file__).read_text()
     assert "pydantic" not in src and "fastapi" not in src
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 1: I1, I2, I3, M1-M3 (T3-c), T3-d
+# --------------------------------------------------------------------------- #
+
+PARSER_LOGGER = "nanometa_live.core.parsers.blast_validation_parser"
+
+
+def _garble(path: Path, line_no: int = 3) -> None:
+    """One non-numeric identity in an otherwise sound table."""
+    lines = path.read_text().splitlines()
+    cols = lines[line_no].split("\t")
+    cols[2] = "not-a-number"
+    lines[line_no] = "\t".join(cols)
+    path.write_text("\n".join(lines) + "\n")
+
+
+def test_a_failed_parse_is_remembered_per_file_version(tmp_path, caplog):
+    """I1 (T3-a): the parser runs, and logs its ERROR, once per file version."""
+    results = _results(tmp_path, n_reads=300)
+    path = _tsv(results)
+    _garble(path)
+    caplog.set_level(logging.DEBUG)
+    with _count_parses() as spy:
+        views = [vr.gather_reads(row=_row(), main_dir=str(results)) for _ in range(3)]
+    assert {v.state for v in views} == {"error"}
+    assert spy.call_count == 1
+    errors = [r for r in caplog.records
+              if r.name == PARSER_LOGGER and r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    # A changed file is parsed again.
+    _write(path, _lines(301, seed=4))
+    with _count_parses() as spy:
+        assert vr.gather_reads(row=_row(), main_dir=str(results)).state == "ok"
+    assert spy.call_count == 1
+
+
+def test_a_mostly_valid_file_could_not_be_parsed(tmp_path):
+    """I3: the reason does not claim the file holds no BLAST rows."""
+    results = _results(tmp_path, n_reads=300)
+    _garble(_tsv(results))
+    view = vr.gather_reads(row=_row(), main_dir=str(results))
+    assert view.message == (
+        "The per-read BLAST file could not be read: it could not be parsed as a BLAST table.")
+
+
+def _subject_lines(n_subjects: int):
+    """Reads spread over ``n_subjects`` accessions: subject i holds i + 1
+    reads for the first 20, one read each after that."""
+    out, read = [], 0
+    for s in range(n_subjects):
+        for _ in range(s + 1 if s < 20 else 1):
+            out.append("\t".join(str(v) for v in (
+                f"read_{read}", f"NZ_CP{100000 + s:06d}.1", 97.5, 1500, 3, 0, 1, 1500,
+                1, 1500, "1e-90", 2000.0 + read, 1520, 5000000, 98)))
+            read += 1
+    return out
+
+
+def test_the_subjects_are_capped_with_their_remainder(tmp_path):
+    """I2 (T3-b): 20 subjects by reads, the rest stated in one sentence; the
+    agreement is over every subject."""
+    results = tmp_path / "results"
+    _write(_tsv(results), _subject_lines(800))
+    view = vr.gather_reads(row=_row(), main_dir=str(results))
+    assert view.state == "ok"
+    assert len(view.top_subjects) == 20 and view.subjects_total == 800
+    assert view.top_subjects[0]["reads"] == 20
+    # 780 subjects of one read each.
+    assert view.subjects_remainder == "780 more subjects hold 780 reads."
+    total = 210 + 780
+    assert view.total_reads == total
+    full = parse_blast_per_read(_tsv(results), "barcode01", 562)
+    assert full["subject_agreement"] == pytest.approx(20 / total)
+    assert len(json.dumps(asdict(view))) < 32_000
+
+
+def test_the_remainder_sentence_has_singular_forms(tmp_path):
+    assert vr.subjects_remainder_text(1, 1) == "1 more subject holds 1 read."
+    assert vr.subjects_remainder_text(2, 1_204) == "2 more subjects hold 1,204 reads."
+    assert vr.subjects_remainder_text(0, 0) is None
+    results = tmp_path / "results"
+    _write(_tsv(results), _subject_lines(20))
+    view = vr.gather_reads(row=_row(), main_dir=str(results))
+    assert (view.subjects_total, view.subjects_remainder) == (20, None)
+
+
+def test_the_subjects_are_json_safe(tmp_path):
+    """M3: a subject whose reads carry no identity has a mean of None."""
+    results = tmp_path / "results"
+    lines = _lines(40, seed=5)
+    lines.append("\t".join(str(v) for v in (
+        "read_x", "NC_NAN", "nan", 500, 0, 0, 1, 500, 1, 500, "1e-50", 9000.0,
+        520, 5000000, 96)))
+    _write(_tsv(results), lines)
+    view = vr.gather_reads(row=_row(), main_dir=str(results))
+    assert view.state == "ok"
+    [nan_subject] = [s for s in view.top_subjects if s["sseqid"] == "NC_NAN"]
+    assert nan_subject["mean_pident"] is None
+    json.dumps(asdict(view), allow_nan=False)
+
+
+def test_an_unexpected_failure_states_its_type_only(tmp_path, caplog):
+    """M2: the response names the exception's type, never its text (which
+    may carry a server path); the log keeps the text."""
+    results = _results(tmp_path, n_reads=30)
+    caplog.set_level(logging.WARNING, logger=vr.__name__)
+    with patch.object(vr, "_compact", side_effect=RuntimeError("/srv/secret/path broke")):
+        view = vr.gather_reads(row=_row(), main_dir=str(results))
+    with patch.object(vr, "_parse", side_effect=RuntimeError("/srv/secret/path broke")):
+        tsv = vr.reads_tsv(row=_row(), main_dir=str(results))
+    assert view.state == "error"
+    assert view.message == vr.ERROR_PREFIX + "RuntimeError."
+    assert "/srv/secret" not in view.message and "/srv/secret" not in tsv
+    assert "RuntimeError" in tsv
+    assert any("/srv/secret/path broke" in r.getMessage() for r in caplog.records)
+
+
+def test_the_warning_names_the_file_once_per_file(tmp_path, caplog):
+    """M1: one WARNING per (file, message), naming the file."""
+    results = tmp_path / "results"
+    for taxid in (1, 2):
+        _write(_tsv(results, taxid=taxid), _lines(30, seed=taxid))
+        _garble(_tsv(results, taxid=taxid))
+    caplog.set_level(logging.WARNING, logger=vr.__name__)
+    for _ in range(2):
+        for taxid in (1, 2):
+            vr.gather_reads(row=_row(taxid=taxid), main_dir=str(results))
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 2
+    for taxid, line in zip((1, 2), warnings):
+        assert f"barcode01_taxid{taxid}.blast.tsv" in line
+
+
+def _coverage_row(sample="barcode01", taxid=562, method="minimap2", **over):
+    return _row(sample=sample, taxid=taxid, key=f"{sample}|{taxid}|minimap2",
+                method=method, method_class="minimap2" if method == "minimap2" else "blast",
+                **over)
+
+
+def test_the_coverage_row_of_the_same_pair_lends_its_breadth(tmp_path):
+    """T3-d: a BLAST row without its own reference coverage takes the one
+    minimap2 measured for the same sample and organism."""
+    results = _results(tmp_path, n_reads=200)
+    blast = _row(genome_breadth=None, read_alignment=0.95)
+    mm2 = _coverage_row(genome_breadth=0.62, coverage_concentrated=False)
+    other = _coverage_row(taxid=1280, genome_breadth=0.9)
+    sibling = vr.coverage_row_for((blast, other, mm2), blast)
+    assert sibling is mm2
+    view = vr.gather_reads(row=blast, main_dir=str(results), breadth_from=sibling)
+    assert "Broad reference coverage (62%, measured by minimap2)." in view.confidence_reasons
+    assert NOT_MEASURED_REASON not in view.confidence_reasons
+
+    concentrated = vr.gather_reads(
+        row=blast, main_dir=str(results),
+        breadth_from=_coverage_row(genome_breadth=0.01, coverage_concentrated=True))
+    assert any(r.startswith("Concentrated (amplicon-like) coverage (measured by minimap2):")
+               for r in concentrated.confidence_reasons)
+
+
+def test_without_a_measured_coverage_row_breadth_is_not_measured(tmp_path):
+    results = _results(tmp_path, n_reads=200)
+    blast = _row(genome_breadth=None)
+    unmeasured = _coverage_row(genome_breadth=None)
+    assert vr.coverage_row_for((blast, unmeasured), blast) is None
+    assert vr.coverage_row_for((blast, _coverage_row(taxid=1280, genome_breadth=0.5)),
+                               blast) is None
+    assert vr.coverage_row_for((blast,), blast) is None
+    view = vr.gather_reads(row=blast, main_dir=str(results),
+                           breadth_from=vr.coverage_row_for((blast,), blast))
+    assert NOT_MEASURED_REASON in view.confidence_reasons
+    # A coverage row of another pair is not used even when handed in.
+    stray = vr.gather_reads(row=blast, main_dir=str(results),
+                            breadth_from=_coverage_row(taxid=1280, genome_breadth=0.5))
+    assert NOT_MEASURED_REASON in stray.confidence_reasons
+    # The row's own measured breadth wins and is not attributed.
+    own = vr.gather_reads(row=_row(genome_breadth=0.3), main_dir=str(results),
+                          breadth_from=_coverage_row(genome_breadth=0.9))
+    assert "Partial reference coverage (30%)." in own.confidence_reasons

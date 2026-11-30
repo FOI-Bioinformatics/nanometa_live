@@ -29,7 +29,7 @@ import sys
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -52,7 +52,11 @@ HISTOGRAM_BINS = 30
 #: dash: app/tabs/validation_tab.py update_blast_detail
 NO_READS_MESSAGE = "No per-read BLAST data on disk for this organism."
 ERROR_PREFIX = "The per-read BLAST file could not be read: "
-UNPARSED_REASON = "it holds no BLAST rows that could be parsed."
+UNPARSED_REASON = "it could not be parsed as a BLAST table."
+#: Reference subjects sent; the rest are stated in one sentence.
+SUBJECTS_SHOWN = 20
+#: Appended to a breadth reason taken from the coverage row of the same pair.
+BREADTH_SOURCE = "measured by minimap2"
 #: The columns of the table and the export, in Dash's order.
 COLUMNS: Tuple[str, ...] = ("qseqid", "sseqid", "pident", "length", "bitscore",
                             "evalue", "qcovs")
@@ -62,6 +66,15 @@ HISTOGRAMS: Tuple[Tuple[str, str, str], ...] = (
     ("length", "Per-read alignment length", "Alignment length (bp)"),
     ("bitscore", "Per-read bitscore", "Bitscore"),
 )
+
+
+def subjects_remainder_text(subjects: int, reads: int) -> Optional[str]:
+    """The subjects beyond the first ``SUBJECTS_SHOWN``, in one sentence."""
+    if subjects <= 0:
+        return None
+    noun, verb = ("subject", "holds") if subjects == 1 else ("subjects", "hold")
+    unit = "read" if reads == 1 else "reads"
+    return f"{subjects:,} more {noun} {verb} {reads:,} {unit}."
 
 
 def sampled_note(returned_rows: int, total_reads: int) -> str:
@@ -101,8 +114,11 @@ class ReadsView:
     (no file, or an empty one) or ``error`` (``message`` says why).
     ``total_reads`` is the number of reads (best hit per read), which the
     histograms and the confidence cover; ``page.total`` is what the table
-    holds. The confidence fields are empty unless ``ok``. Treat as read-only:
-    the rows are shared with the memo."""
+    holds. ``top_subjects`` holds the first ``SUBJECTS_SHOWN`` subjects by
+    reads; ``subjects_total`` counts them all and ``subjects_remainder``
+    states the rest (None when nothing is left out). The confidence fields
+    are empty unless ``ok``. Treat as read-only: the rows are shared with
+    the memo."""
     state: str
     message: str
     key: str
@@ -113,6 +129,8 @@ class ReadsView:
     confidence_reasons: Tuple[str, ...]
     histograms: Tuple[Histogram, Histogram, Histogram]
     top_subjects: Tuple[Mapping[str, Any], ...]
+    subjects_total: int
+    subjects_remainder: Optional[str]
     page: ReadsPage
     sampled_note: Optional[str]
 
@@ -124,6 +142,8 @@ class _Parsed:
     total_reads: int
     records: Tuple[Mapping[str, Any], ...]
     top_subjects: Tuple[Mapping[str, Any], ...]
+    subjects_total: int
+    subjects_remainder: Optional[str]
     subject_agreement: float
     mean_identity: Optional[float]
     histograms: Tuple[Histogram, Histogram, Histogram]
@@ -164,13 +184,23 @@ def _record(rec: Mapping[str, Any]) -> Dict[str, Any]:
             "qcovs": _finite(rec.get("qcovs"))}
 
 
+def _subject(sub: Mapping[str, Any]) -> Dict[str, Any]:
+    return {"sseqid": str(sub.get("sseqid")), "reads": int(sub.get("reads") or 0),
+            "mean_pident": _finite(sub.get("mean_pident"))}
+
+
 def _compact(parsed: Mapping[str, Any]) -> _Parsed:
     dist = parsed["distributions"]
     identities = [v for v in (_finite(x) for x in dist["pident"]) if v is not None]
+    subjects = parsed["top_subjects"]  # by reads, descending
+    rest = subjects[SUBJECTS_SHOWN:]
     return _Parsed(
         total_reads=int(parsed["total_reads"]),
         records=tuple(_record(r) for r in parsed["records"]),
-        top_subjects=tuple(dict(s) for s in parsed["top_subjects"]),
+        top_subjects=tuple(_subject(s) for s in subjects[:SUBJECTS_SHOWN]),
+        subjects_total=len(subjects),
+        subjects_remainder=subjects_remainder_text(
+            len(rest), sum(int(s.get("reads") or 0) for s in rest)),
         subject_agreement=float(parsed.get("subject_agreement") or 0.0),
         mean_identity=sum(identities) / len(identities) if identities else None,
         histograms=tuple(_histogram(dist[name], title, x_label)
@@ -218,7 +248,6 @@ def _check_readable(path) -> None:
 
 
 def _parse(path, row: ValidationRow, max_rows: int) -> Mapping[str, Any]:
-    _check_readable(path)
     parsed = parse_blast_per_read(path, row.sample_id, row.taxid, max_rows=max_rows)
     if not parsed.get("records"):
         if not os.path.exists(path):
@@ -232,26 +261,31 @@ def _parse(path, row: ValidationRow, max_rows: int) -> Mapping[str, Any]:
 # --------------------------------------------------------------------------- #
 
 _PARSE_MEMO_MAX = 8
-#: Parses kept, by (realpath, mtime_ns, size, inode); least recently used first out.
-_parse_memo: "OrderedDict[tuple, _Parsed]" = OrderedDict()
+#: Parses kept, by (realpath, mtime_ns, size, inode); least recently used
+#: first out. A file version the parser could not read is kept as its
+#: ``_State``, so the parser runs (and logs) once per version.
+_parse_memo: "OrderedDict[tuple, Union[_Parsed, _State]]" = OrderedDict()
 #: Locks of the parses in flight, by key; an entry lives as long as its parse.
 _parse_computing: Dict[tuple, threading.Lock] = {}
 _parse_lock = threading.Lock()
 #: Messages already logged: each is logged once at WARNING.
-_logged_messages: "OrderedDict[str, None]" = OrderedDict()
+_logged_messages: "OrderedDict[Tuple[str, str], None]" = OrderedDict()
 _LOGGED_MAX = 64
 
 
-def _log_once(message: str, exc: Optional[BaseException] = None) -> None:
-    """WARNING once per distinct message; the traceback at DEBUG."""
-    logger.debug("Per-read BLAST: %s", message, exc_info=exc)
+def _log_once(path, message: str, exc: Optional[BaseException] = None) -> None:
+    """WARNING once per (file, message), naming the file and, for an
+    unexpected failure, the exception's text; the traceback at DEBUG."""
+    where = os.path.realpath(path) if path else "-"
+    line = f"{where}: {message}" + (f" ({exc})" if exc is not None else "")
+    logger.debug("Per-read BLAST %s", line, exc_info=exc)
     with _parse_lock:
-        if message in _logged_messages:
+        if (where, message) in _logged_messages:
             return
-        _logged_messages[message] = None
+        _logged_messages[(where, message)] = None
         while len(_logged_messages) > _LOGGED_MAX:
             _logged_messages.popitem(last=False)
-    logger.warning("Per-read BLAST: %s", message)
+    logger.warning("Per-read BLAST %s", line)
 
 
 def _parsed(path, row: ValidationRow) -> _Parsed:
@@ -260,32 +294,52 @@ def _parsed(path, row: ValidationRow) -> _Parsed:
         cached = _parse_memo.get(key)
         if cached is not None:
             _parse_memo.move_to_end(key)
-            return cached
+            return _held(cached)
         key_lock = _parse_computing.setdefault(key, threading.Lock())
     with key_lock:
         try:
             with _parse_lock:
                 cached = _parse_memo.get(key)
             if cached is not None:
-                return cached
-            compact = _compact(_parse(path, row, TABLE_MAX_ROWS))
+                return _held(cached)
+            _check_readable(path)  # a refused open is not kept
             try:
-                unchanged = _file_key(path) == key
-            except _State:
-                unchanged = False
-            if unchanged:  # a file rewritten during the parse is not kept
-                with _parse_lock:
-                    # An earlier version of this file is never asked for again.
-                    for old in [k for k in _parse_memo if k[0] == key[0]]:
-                        del _parse_memo[old]
-                    _parse_memo[key] = compact
-                    while len(_parse_memo) > _PARSE_MEMO_MAX:
-                        _parse_memo.popitem(last=False)
-            return compact
+                result: Union[_Parsed, _State] = _compact(_parse(path, row, TABLE_MAX_ROWS))
+            except _State as state:
+                if state.state != STATE_ERROR:
+                    raise
+                # The parser read this version and failed: kept, without
+                # the traceback, so it is not parsed (and logged) again.
+                result = _State(state.state, state.message)
+            _keep(path, key, result)
+            return _held(result)
         finally:
             with _parse_lock:
                 if _parse_computing.get(key) is key_lock:
                     del _parse_computing[key]
+
+
+def _held(entry: Union[_Parsed, _State]) -> _Parsed:
+    if isinstance(entry, _State):  # a fresh exception: the kept one is never raised
+        raise _State(entry.state, entry.message)
+    return entry
+
+
+def _keep(path, key: tuple, entry: Union[_Parsed, _State]) -> None:
+    """Keep ``entry`` unless the file changed during the parse."""
+    try:
+        unchanged = _file_key(path) == key
+    except _State:
+        unchanged = False
+    if not unchanged:
+        return
+    with _parse_lock:
+        # An earlier version of this file is never asked for again.
+        for old in [k for k in _parse_memo if k[0] == key[0]]:
+            del _parse_memo[old]
+        _parse_memo[key] = entry
+        while len(_parse_memo) > _PARSE_MEMO_MAX:
+            _parse_memo.popitem(last=False)
 
 
 def clear_reads_memo() -> None:
@@ -306,19 +360,56 @@ def _offset(value: Any) -> int:
         return 0
 
 
-def _confidence(row: ValidationRow, parsed: _Parsed) -> Dict[str, Any]:
+def coverage_row_for(rows: Sequence[ValidationRow],
+                     row: ValidationRow) -> Optional[ValidationRow]:
+    """The coverage row (method minimap2 or both) of ``row``'s sample and
+    organism in ``rows`` whose reference coverage was measured, else None."""
+    for other in rows:
+        if (other is not row and other.method in ("minimap2", "both")
+                and other.sample_id == row.sample_id and other.taxid == row.taxid
+                and _finite(other.genome_breadth) is not None):
+            return other
+    return None
+
+
+_BREADTH_PREFIXES = ("Broad reference coverage (", "Partial reference coverage (",
+                     "Narrow reference coverage (")
+_CONCENTRATED_PREFIX = "Concentrated (amplicon-like) coverage:"
+
+
+def _attributed(reason: str) -> str:
+    """A breadth reason that names minimap2 as its measurement."""
+    if reason.startswith(_BREADTH_PREFIXES) and reason.endswith("%)."):
+        return reason[:-2] + f", {BREADTH_SOURCE})."
+    if reason.startswith(_CONCENTRATED_PREFIX):
+        return (_CONCENTRATED_PREFIX[:-1] + f" ({BREADTH_SOURCE}):"
+                + reason[len(_CONCENTRATED_PREFIX):])
+    return reason
+
+
+def _confidence(row: ValidationRow, parsed: _Parsed,
+                breadth_from: Optional[ValidationRow]) -> Dict[str, Any]:
     """V3: the row's identity (else the reads' mean, as Dash), the read
-    count, the subject agreement and the measured reference coverage."""
+    count, the subject agreement and the measured reference coverage: the
+    row's own, else that of ``breadth_from`` when it is a coverage row of
+    the same sample and organism (T3-d)."""
     identity = row.identity_mean or parsed.mean_identity or 0.0
-    breadth = _finite(row.genome_breadth)
-    return classification_confidence(
+    source, borrowed = row, False
+    if _finite(row.genome_breadth) is None and breadth_from is not None \
+            and coverage_row_for((breadth_from,), row) is breadth_from:
+        source, borrowed = breadth_from, True
+    breadth = _finite(source.genome_breadth)
+    confidence = classification_confidence(
         mean_identity=float(identity),
         coverage_breadth=breadth or 0.0,
         subject_agreement=parsed.subject_agreement,
         n_reads=parsed.total_reads,
-        is_concentrated=breadth is not None and bool(row.coverage_concentrated),
+        is_concentrated=breadth is not None and bool(source.coverage_concentrated),
         breadth_measured=breadth is not None,
     )
+    if borrowed:
+        confidence["reasons"] = [_attributed(r) for r in confidence["reasons"]]
+    return confidence
 
 
 def _empty_view(row: ValidationRow, state: str, message: str, offset: int) -> ReadsView:
@@ -326,10 +417,20 @@ def _empty_view(row: ValidationRow, state: str, message: str, offset: int) -> Re
         state=state, message=message, key=row.key, species=row.species, total_reads=0,
         confidence_level="", confidence_score=0.0, confidence_reasons=(),
         histograms=tuple(Histogram(title, x_label, (), ()) for _n, title, x_label in HISTOGRAMS),
-        top_subjects=(), page=ReadsPage(offset, PAGE_SIZE, 0, ()), sampled_note=None)
+        top_subjects=(), subjects_total=0, subjects_remainder=None,
+        page=ReadsPage(offset, PAGE_SIZE, 0, ()), sampled_note=None)
 
 
-def gather_reads(*, row: ValidationRow, main_dir: str, offset: int = 0) -> ReadsView:
+def _unexpected(path, exc: BaseException) -> str:
+    """The message of an unexpected failure: the exception's type only (its
+    text may carry a server path); the text goes to the log."""
+    message = ERROR_PREFIX + type(exc).__name__ + "."
+    _log_once(path, message, exc)
+    return message
+
+
+def gather_reads(*, row: ValidationRow, main_dir: str, offset: int = 0,
+                 breadth_from: Optional[ValidationRow] = None) -> ReadsView:
     """The per-read detail of ``row`` (a BLAST-class result) under ``main_dir``,
     with the page of 50 rows from ``offset`` (a negative or unreadable offset
     is 0; one past the table gives an empty page). Never raises.
@@ -337,24 +438,30 @@ def gather_reads(*, row: ValidationRow, main_dir: str, offset: int = 0) -> Reads
     The parse (``parse_blast_per_read``, the table cut at 5,000 rows by
     bitscore, Dash's) is kept in ``_parse_memo`` per file version: (realpath,
     mtime_ns, size, inode), at most 8 files, least recently used out first,
-    one lock per key, a newer version of a file dropping the older. A file
-    rewritten during its parse, an absent or empty file (``no_reads``) and
-    one that cannot be opened or parsed (``error``) are not kept. The
-    confidence call is made per request (it depends on the row)."""
+    one lock per key, a newer version of a file dropping the older. A version
+    the parser could not read is kept as its ``error`` state, so it is parsed
+    once. A file rewritten during its parse, an absent or empty file
+    (``no_reads``) and one whose open is refused (``error``) are not kept.
+
+    ``breadth_from`` is the coverage row of the same sample and organism
+    (``coverage_row_for`` over the view's rows); its measured reference
+    coverage is weighed when ``row`` has none of its own, and the reason
+    says it was measured by minimap2. The confidence call is made per
+    request (it depends on the rows)."""
     offset = _offset(offset)
+    path = None
     try:
         if not main_dir:
             return _empty_view(row, STATE_NO_READS, NO_READS_MESSAGE, offset)
-        parsed = _parsed(blast_tsv_path(main_dir, row.sample_id, row.taxid), row)
+        path = blast_tsv_path(main_dir, row.sample_id, row.taxid)
+        parsed = _parsed(path, row)
+        confidence = _confidence(row, parsed, breadth_from)
     except _State as state:
         if state.state == STATE_ERROR:
-            _log_once(state.message)
+            _log_once(path, state.message)
         return _empty_view(row, state.state, state.message, offset)
     except Exception as exc:  # the error state, never an exception
-        message = ERROR_PREFIX + (str(exc) or type(exc).__name__)
-        _log_once(message, exc)
-        return _empty_view(row, STATE_ERROR, message, offset)
-    confidence = _confidence(row, parsed)
+        return _empty_view(row, STATE_ERROR, _unexpected(path, exc), offset)
     returned = len(parsed.records)
     return ReadsView(
         state=STATE_OK, message="", key=row.key, species=row.species,
@@ -363,6 +470,8 @@ def gather_reads(*, row: ValidationRow, main_dir: str, offset: int = 0) -> Reads
         confidence_score=float(confidence["score"]),
         confidence_reasons=tuple(confidence["reasons"]),
         histograms=parsed.histograms, top_subjects=parsed.top_subjects,
+        subjects_total=parsed.subjects_total,
+        subjects_remainder=parsed.subjects_remainder,
         page=ReadsPage(offset, PAGE_SIZE, returned,
                        parsed.records[offset:offset + PAGE_SIZE]),
         sampled_note=(sampled_note(returned, parsed.total_reads)
@@ -383,21 +492,31 @@ def reads_tsv(*, row: ValidationRow, main_dir: str) -> str:
     (``COLUMNS``; identity, bitscore and query coverage to one decimal, as
     Dash's export) (V4: Dash's export held only the 5,000 rows of the table).
     A file without reads gives a ``state``/``message`` table saying why.
-    Parsed on each call, not kept. Never raises."""
+    The full parse is not kept; a version the parser could not read is
+    (shared with ``gather_reads``), so it is not parsed again. Never raises."""
     import pandas as pd
+    path = None
     try:
         if not main_dir:
             return _state_tsv(STATE_NO_READS, NO_READS_MESSAGE)
         path = blast_tsv_path(main_dir, row.sample_id, row.taxid)
-        _file_key(path)
-        parsed = _parse(path, row, sys.maxsize)
+        key = _file_key(path)
+        with _parse_lock:
+            failed = _parse_memo.get(key)
+        if isinstance(failed, _State):
+            _held(failed)
+        _check_readable(path)
+        try:
+            parsed = _parse(path, row, sys.maxsize)
+        except _State as state:
+            if state.state == STATE_ERROR:
+                _keep(path, key, _State(state.state, state.message))
+            raise
         frame = pd.DataFrame(parsed["records"], columns=list(COLUMNS))
         return frame.to_csv(sep="\t", index=False, lineterminator="\n")
     except _State as state:
         if state.state == STATE_ERROR:
-            _log_once(state.message)
+            _log_once(path, state.message)
         return _state_tsv(state.state, state.message)
     except Exception as exc:
-        message = ERROR_PREFIX + (str(exc) or type(exc).__name__)
-        _log_once(message, exc)
-        return _state_tsv(STATE_ERROR, message)
+        return _state_tsv(STATE_ERROR, _unexpected(path, exc))
