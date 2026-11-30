@@ -1,8 +1,11 @@
+import { MantineProvider } from '@mantine/core'
 import { waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { renderWithProviders } from '../test/render'
+import { cssVariablesResolver, theme } from '../theme/theme'
 import { tokens } from '../theme/tokens'
+import { FIGURE_WORDS } from './figureWords'
 import { PlotlyFigure, type PlotlyFigureProps } from './PlotlyFigure'
 
 // The partial bundle is replaced by a recorder: jsdom cannot lay out a plot,
@@ -129,11 +132,39 @@ describe('PlotlyFigure', () => {
     }
   })
 
+  it('shows a skeleton in the figure area until the first draw', async () => {
+    // F3: while plotly.js loads and draws, the area under the caption is
+    // not blank; once drawn the skeleton goes and redraws show none.
+    let finish: (el: HTMLElement) => void = () => {}
+    plotly.react.mockImplementationOnce((el: HTMLElement & { on?: unknown }) => {
+      el.on = () => {}
+      return new Promise<HTMLElement>((resolve) => { finish = resolve })
+    })
+    const view = renderWithProviders(<PlotlyFigure figure={figure()} title="Taxonomy Sankey" />)
+    const fig = view.getByRole('figure', { name: 'Taxonomy Sankey' })
+    expect(fig.querySelector('[data-figure-loading]')).not.toBeNull()
+    expect(fig).toHaveAttribute('aria-busy', 'true')
+    await waitFor(() => expect(plotly.react).toHaveBeenCalledTimes(1))
+    expect(fig.querySelector('[data-figure-loading]')).not.toBeNull()
+    const el = plotly.react.mock.calls[0][0] as unknown as HTMLElement
+    finish(el)
+    await waitFor(() => expect(fig.querySelector('[data-figure-loading]')).toBeNull())
+    expect(fig).not.toHaveAttribute('aria-busy', 'true')
+    view.rerender(
+      <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver}>
+        <PlotlyFigure figure={{ ...figure(), layout: { ...figure().layout, height: 700 } }} title="Taxonomy Sankey" />
+      </MantineProvider>,
+    )
+    await waitFor(() => expect(plotly.react).toHaveBeenCalledTimes(2))
+    expect(fig.querySelector('[data-figure-loading]')).toBeNull()
+  })
+
   it('says so when plotly cannot draw the figure', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     plotly.react.mockRejectedValueOnce(new Error('bad figure'))
     const view = renderWithProviders(<PlotlyFigure figure={figure()} title="Taxonomy Sankey" />)
-    expect(await view.findByRole('alert')).toHaveTextContent('The figure could not be drawn.')
+    expect(await view.findByRole('alert')).toHaveTextContent(FIGURE_WORDS.drawFailed)
+    expect(view.container.querySelector('[data-figure-loading]')).toBeNull()
     expect(logged).toHaveBeenCalledWith('plotly.js could not draw the figure', expect.any(Error))
     logged.mockRestore()
   })

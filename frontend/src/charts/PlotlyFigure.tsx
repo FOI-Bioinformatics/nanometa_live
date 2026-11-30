@@ -6,11 +6,12 @@
 // app/layouts/classification_layout.py). plotly.js is loaded on first use
 // from its own chunk (plotly.ts).
 
-import { useComputedColorScheme } from '@mantine/core'
+import { Skeleton, useComputedColorScheme } from '@mantine/core'
 import type { PlotlyCore } from 'plotly.js/lib/core'
 import { useEffect, useRef, useState } from 'react'
 
 import { tokens } from '../theme/tokens'
+import { FIGURE_WORDS } from './figureWords'
 import { placeSankeyLabels } from './sankeyLabels'
 
 export interface PlotlyFigureProps {
@@ -37,7 +38,9 @@ const CONFIG = {
   },
 }
 
-const FAILED = 'The figure could not be drawn.'
+
+/** Height of the skeleton when the figure states none. */
+const SKELETON_HEIGHT = 400
 
 // plotly moves the Sankey's nodes to their new positions by a 500 ms
 // transition that starts after it reports the draw (plotly_afterplot), so
@@ -47,7 +50,13 @@ const TRANSITION_END_MS = 550
 
 let loading: Promise<PlotlyCore> | null = null
 
-/** The partial bundle, imported once and shared by every figure; a failed import is tried again. */
+/**
+ * The partial bundle, imported once and shared by every figure. A failed
+ * import is forgotten so that a later figure calls import() again, but
+ * Chromium keeps the failed module for the page's lifetime and rejects that
+ * call at once; reloading the page is what loads the chunk again
+ * (FIGURE_WORDS.loadFailed says so).
+ */
 function loadPlotly(): Promise<PlotlyCore> {
   loading ??= import('./plotly').then((m) => m.default).catch((err: unknown) => {
     loading = null
@@ -68,7 +77,10 @@ export function PlotlyFigure({ figure, title, className, onDrawn }: PlotlyFigure
   const scheme = useComputedColorScheme('light', { getInitialValueInEffect: false })
   const textColor = tokens.color[scheme].text
   const [plotly, setPlotly] = useState<PlotlyCore | null>(null)
-  const [failed, setFailed] = useState(false)
+  // Why nothing is drawn: plotly.js did not load, or rejected the figure.
+  const [failed, setFailed] = useState<'load' | 'draw' | null>(null)
+  // Until the first draw the area shows a skeleton (plotly.js may still be loading).
+  const [everDrawn, setEverDrawn] = useState(false)
   const drawnCallback = useRef(onDrawn)
   const listening = useRef(false)
   const drawn = useRef(false)
@@ -84,7 +96,7 @@ export function PlotlyFigure({ figure, title, className, onDrawn }: PlotlyFigure
       (p) => { if (live) setPlotly(() => p) },
       (err: unknown) => {
         console.error('plotly.js could not be loaded', err)
-        if (live) setFailed(true)
+        if (live) setFailed('load')
       },
     )
     return () => { live = false }
@@ -130,23 +142,32 @@ export function PlotlyFigure({ figure, title, className, onDrawn }: PlotlyFigure
         // The first draw's plotly_afterplot may come before the listener.
         placeSankeyLabels(el)
         drawn.current = true
-        setFailed(false)
+        setFailed(null)
+        setEverDrawn(true)
         drawnCallback.current?.()
       },
       (err: unknown) => {
         if (!live) return
         console.error('plotly.js could not draw the figure', err)
-        setFailed(true)
+        setFailed('draw')
       },
     )
     return () => { live = false }
   }, [plotly, figure, textColor])
 
   const height = typeof figure.layout.height === 'number' ? figure.layout.height : undefined
+  const loading = !everDrawn && failed === null
   return (
-    <figure className={className} aria-label={title} style={{ margin: 0 }}>
-      <div ref={root} data-plotly-root style={{ minHeight: failed ? undefined : height }} />
-      {failed ? <p role="alert">{FAILED}</p> : null}
+    <figure className={className} aria-label={title} aria-busy={loading || undefined}
+      style={{ margin: 0, position: 'relative' }}>
+      <div ref={root} data-plotly-root style={{ minHeight: failed !== null ? undefined : height }} />
+      {loading ? (
+        <div data-figure-loading aria-hidden="true" style={{ position: 'absolute', inset: 0 }}>
+          <Skeleton height={height ?? SKELETON_HEIGHT} animate={false} />
+        </div>
+      ) : null}
+      {failed === null ? null
+        : <p role="alert">{failed === 'load' ? FIGURE_WORDS.loadFailed : FIGURE_WORDS.drawFailed}</p>}
     </figure>
   )
 }

@@ -148,6 +148,55 @@ describe('TaxonomyPage', () => {
     expect(within(main()).getByRole('status')).toHaveTextContent(OWN_WORDS.updating)
   })
 
+  it('an answer that applies another list than the one requested shows the applied list', async () => {
+    // F1 (a): the server applies Bacteria alone whatever is asked; once its
+    // answer arrives the boxes show what it applied, not the click (C6).
+    const bacteria = withSettings(sankey, { domains: ['Bacteria'] })
+    const base = answers({})
+    const any = new Proxy(base, {
+      get: (target, path: string) => target[path] ?? (path.startsWith('/taxonomy') ? () => Response.json(bacteria) : undefined),
+    })
+    const { router } = await renderApp({ url: '/taxonomy?domains=Bacteria', answers: any })
+    await drawn()
+    await userEvent.click(within(main()).getByRole('button', { name: WORDS.advanced }))
+    const domains = within(main()).getByRole('group', { name: WORDS.domains })
+    await userEvent.click(within(domains).getByRole('checkbox', { name: WORDS.domainViruses }))
+    expect(router.state.location.search).toMatchObject({ domains: 'Bacteria,Viruses' })
+    await waitFor(() => expect(count('/api/v1/taxonomy?domains=Bacteria%2CViruses')).toBe(1))
+    await waitFor(() => expect(within(main()).queryByRole('status')).not.toHaveTextContent(OWN_WORDS.updating))
+    const checked = () => within(domains).getAllByRole('checkbox').filter((b) => (b as HTMLInputElement).checked)
+      .map((b) => (b as HTMLInputElement).value)
+    await waitFor(() => expect(checked()).toEqual(['Bacteria']))
+  })
+
+  it('going back to an earlier answer shows the list that answer applied', async () => {
+    // F1 (b): each settings change is a history entry; Back shows the cached
+    // earlier answer at once, and the boxes must show its list, not the list
+    // requested from it.
+    const base = answers({})
+    const any = new Proxy(base, {
+      get: (target, path: string) => target[path] ?? (path.startsWith('/taxonomy') ? () => {
+        const asked = new URLSearchParams(path.split('?')[1] ?? '').get('domains')
+        return Response.json(withSettings(sankey, { domains: (asked ?? 'Bacteria').split(',') as never }))
+      } : undefined),
+    })
+    const { router } = await renderApp({ url: '/taxonomy?domains=Bacteria', answers: any })
+    await drawn()
+    await userEvent.click(within(main()).getByRole('button', { name: WORDS.advanced }))
+    const domains = within(main()).getByRole('group', { name: WORDS.domains })
+    const checked = () => within(domains).getAllByRole('checkbox').filter((b) => (b as HTMLInputElement).checked)
+      .map((b) => (b as HTMLInputElement).value)
+    await userEvent.click(within(domains).getByRole('checkbox', { name: WORDS.domainViruses }))
+    await waitFor(() => expect(count('/api/v1/taxonomy?domains=Bacteria%2CViruses')).toBe(1))
+    await waitFor(() => expect(checked()).toEqual(['Bacteria', 'Viruses']))
+    await act(async () => {
+      router.history.back()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ domains: 'Bacteria' }))
+    await waitFor(() => expect(checked()).toEqual(['Bacteria']))
+  })
+
   it('a watched legend item is marked by its glyph and word, not colour alone', async () => {
     const body = fixture('taxonomy', 'watched')
     await renderApp({ url: '/taxonomy', answers: answers({ '/taxonomy': () => Response.json(body) }) })
@@ -231,6 +280,9 @@ describe('TaxonomyPage', () => {
     expect(within(main()).getByText(sankey.view.caption)).toBeInTheDocument()
     expect(within(main()).getByRole('status')).toHaveTextContent(OWN_WORDS.updating)
     expect(main().querySelector('[data-skeleton]')).toBeNull()
+    // F4: assistive technology holds back a live region's changes inside a
+    // busy element, so the status is in none.
+    expect(within(main()).getByRole('status').closest('[aria-busy="true"]')).toBeNull()
   })
 
   it('the controls offer the options of the current interface and write the URL at once', async () => {

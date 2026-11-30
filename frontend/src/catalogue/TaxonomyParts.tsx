@@ -43,6 +43,7 @@ export function ControlsPart({ view, open = false }: { view: View; open?: boolea
       presets={view.presets}
       hint={view.min_reads_hint}
       onChange={() => {}}
+      updating={false}
       advancedOpen={advancedOpen}
       onAdvancedToggle={() => setAdvancedOpen((o) => !o)}
     />

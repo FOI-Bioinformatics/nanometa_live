@@ -20,6 +20,8 @@ export interface TaxonomyControlsProps {
   hint: string
   /** Write these settings into the URL; undefined removes one. */
   onChange: (patch: TaxonomySettingsText) => void
+  /** True while the chart of other settings is requested and these settings' answer is shown. */
+  updating: boolean
   advancedOpen: boolean
   onAdvancedToggle: () => void
 }
@@ -64,21 +66,24 @@ function SelectField<V extends string | number>({ label, hint, value, options, o
   )
 }
 
-function CheckboxField<V extends string>({ legend, hint, value, options, onChange }: {
+function CheckboxField<V extends string>({ legend, hint, value, options, onChange, updating }: {
   legend: string
   hint?: string
   value: readonly V[]
   options: readonly { value: V; label: string }[]
   onChange: (next: V[]) => void
+  updating: boolean
 }) {
   const hintId = useId()
-  // The list last requested, and the answer it was requested on. While that
-  // answer is still the one shown (the chart of the request is loading), a
-  // second click builds on the requested list, not on the applied one, so no
-  // click is dropped, and the boxes show it. A new answer (a new `value`
-  // array) ends it: the boxes then show what the server applied (C6).
+  // The list last requested, and the answer it was requested on. Only while
+  // a request is in flight and that answer is still the one shown, a second
+  // click builds on the requested list, not on the applied one, so no click
+  // is dropped, and the boxes show it. Otherwise the boxes show what the
+  // server applied (C6): a new answer (a new `value` array) ends it, and so
+  // does an answer shown without a request, such as the cached earlier
+  // answer that history Back shows, which is the very array `on` holds.
   const [pending, setPending] = useState<{ on: readonly V[]; list: V[] } | null>(null)
-  const shown = pending !== null && pending.on === value ? pending.list : value
+  const shown = updating && pending !== null && pending.on === value ? pending.list : value
   const toggle = (v: V, on: boolean) => {
     // In the options' order, so that the URL reads broadest first.
     const next = options.map((o) => o.value).filter((o) => (o === v ? on : shown.includes(o)))
@@ -165,7 +170,7 @@ function levelLabel(code: string): string {
  * setting the server applied; every control except the minimum writes the
  * URL at once.
  */
-export function TaxonomyControls({ settings, presets, hint, onChange, advancedOpen, onAdvancedToggle }: TaxonomyControlsProps) {
+export function TaxonomyControls({ settings, presets, hint, onChange, updating, advancedOpen, onAdvancedToggle }: TaxonomyControlsProps) {
   const levelsId = useId()
   const viewName = useId()
   const custom = settings.preset === 'custom'
@@ -207,6 +212,7 @@ export function TaxonomyControls({ settings, presets, hint, onChange, advancedOp
               hint={WORDS.domainsHint}
               value={settings.domains}
               options={DOMAIN_OPTIONS}
+              updating={updating}
               // None or all means all: the parameter is then left out.
               onChange={(next) => onChange({
                 domains: next.length === 0 || next.length === DOMAIN_OPTIONS.length ? undefined : next.join(','),
@@ -230,6 +236,7 @@ export function TaxonomyControls({ settings, presets, hint, onChange, advancedOp
                   hint={WORDS.levelsHint}
                   value={settings.levels}
                   options={LEVEL_OPTIONS}
+                  updating={updating}
                   onChange={(next) => onChange({ levels: next.length === 0 ? undefined : next.join(',') })}
                 />
               ) : (

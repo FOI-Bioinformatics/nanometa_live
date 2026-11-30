@@ -31,7 +31,8 @@ export function TaxonomyStateNotice({ state, message }: { state: Exclude<View['s
 
 /**
  * What the chart leaves out (a report that could not be read, C2; watched
- * marking unavailable, C4), as the API words it: a caution, never red, which
+ * marking unavailable, C4; a watched subspecies the levels do not draw,
+ * ruling T8-a), as the API words it: a caution, never red, which
  * is kept for watched organisms.
  */
 function Notes({ notes }: { notes: readonly string[] }) {
@@ -89,28 +90,31 @@ export function TaxonomyChart({ view, updating }: { view: View; updating: boolea
     )
   }
   return (
-    <section className="nm-tax-chart" aria-labelledby={titleId} aria-busy={updating}>
+    <section className="nm-tax-chart" aria-labelledby={titleId}>
       <div className="nm-tax-chart-head">
         <h3 id={titleId}>{WORDS.chartTitle}</h3>
+        {/* Outside the busy part: a live region inside a busy element is not announced. */}
         <span role="status" className={updating ? 'nm-tax-updating' : undefined}>{updating ? OWN_WORDS.updating : ''}</span>
       </div>
-      {view.figure === null ? (
-        <>
-          <p className="nm-tax-empty">{view.empty_text}</p>
-          <Notes notes={view.notes} />
-        </>
-      ) : (
-        <>
-          <p className="nm-tax-caption">{view.caption}</p>
-          <Notes notes={view.notes} />
-          <PlotlyFigure
-            figure={view.figure as PlotlyFigureProps['figure']}
-            title={WORDS.chartTitle}
-            className="nm-tax-figure"
-          />
-          <Legend title={view.legend_title} items={view.legend} />
-        </>
-      )}
+      <div className="nm-tax-chart-body" aria-busy={updating}>
+        {view.figure === null ? (
+          <>
+            <p className="nm-tax-empty">{view.empty_text}</p>
+            <Notes notes={view.notes} />
+          </>
+        ) : (
+          <>
+            <p className="nm-tax-caption">{view.caption}</p>
+            <Notes notes={view.notes} />
+            <PlotlyFigure
+              figure={view.figure as PlotlyFigureProps['figure']}
+              title={WORDS.chartTitle}
+              className="nm-tax-figure"
+            />
+            <Legend title={view.legend_title} items={view.legend} />
+          </>
+        )}
+      </div>
     </section>
   )
 }

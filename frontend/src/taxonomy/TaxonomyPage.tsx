@@ -41,6 +41,7 @@ export function TaxonomyLoaded({ view, updating, onChange, advancedOpen, onAdvan
           presets={view.presets}
           hint={view.min_reads_hint}
           onChange={onChange}
+          updating={updating}
           advancedOpen={advancedOpen}
           onAdvancedToggle={onAdvancedToggle}
         />
