@@ -19,7 +19,6 @@ import plotly.express as px
 
 from nanometa_live.app.components.modern_components import EmptyStateMessage
 from nanometa_live.app.utils.plotly_theme import CHART_CONFIG
-from nanometa_live.viewmodels.qc_charts import CHART_TITLES
 
 
 def _qc_after_filtering_cards():
@@ -315,6 +314,10 @@ def _qc_per_sample_table():
 
 def _qc_detailed_plots_accordion():
     """Collapsible accordion of cumulative/per-batch processing charts."""
+    # Imported here: viewmodels.qc_charts imports the app package, whose
+    # import reaches this module through app.layouts.
+    from nanometa_live.viewmodels.qc_charts import CHART_TITLES
+
     # Empty placeholder plots, replaced by callbacks once data is loaded;
     # titled as the rendered charts are (CHART_TITLES).
     cumul_reads_fig = px.line(title=CHART_TITLES[0])

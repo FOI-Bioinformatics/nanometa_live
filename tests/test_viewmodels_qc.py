@@ -743,3 +743,22 @@ def test_the_filter_subtitle_names_the_filter_that_counted(trees):
         assert subtitle("nanoplot_only", "All Samples", qc_tool=tool) == label
     # Not configured: the configuration's default tool, chopper.
     assert subtitle("kraken_only", "All Samples") == "(Chopper)"
+
+
+@pytest.mark.parametrize("module", ["qc", "qc_cards", "qc_inputs", "qc_table",
+                                    "qc_charts"])
+def test_each_qc_view_module_can_be_imported_first(module):
+    """A QC view module imported first in a fresh interpreter (a script, a
+    single test file, a worker) loads. ``qc_charts`` reaches the app
+    package, whose import reaches ``app/layouts/qc_layout.py``; a
+    module-level import of ``qc_charts`` there met the module half
+    initialised and failed (found in plan 3c Task 12: running
+    ``tests/test_viewmodels_qc_charts.py`` alone failed at collection)."""
+    import subprocess
+    import sys
+
+    proc = subprocess.run(
+        [sys.executable, "-c", f"import nanometa_live.viewmodels.{module}"],
+        capture_output=True, text=True, timeout=120,
+        cwd=str(Path(__file__).resolve().parents[1]))
+    assert proc.returncode == 0, proc.stderr[-2000:]
