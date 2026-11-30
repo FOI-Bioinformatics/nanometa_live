@@ -16,7 +16,6 @@ run-wide summary), V7 (NCBI-taxid names only where taxids are NCBI's), V9
 """
 from __future__ import annotations
 
-import io
 import logging
 import os
 import re
@@ -43,11 +42,13 @@ from nanometa_live.core.taxonomy.database_profile import (
 )
 from nanometa_live.core.utils import loader_utils
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+from nanometa_live.viewmodels.validation_export import rows_csv, state_csv
 from nanometa_live.viewmodels.validation_texts import (
     NOT_MEASURED,
     ReadGroup,
     chart_empty_text,
     chart_selection,
+    coverage_rows,
     detail_text as _detail_text,
     read_groups,
     sample_without_results_text,
@@ -565,8 +566,7 @@ def _build_view(main_dir: str, label: str, config: Mapping[str, Any], backend_st
         blast_state, title, message, chart_text = _blast_part(
             rows, len(dicts) - len(chosen), label, config, batch_id is not None)
         base.update(blast=method_summary([r for r in rows if r.method_class == "blast"]),
-                    minimap2=method_summary([r for r in rows
-                                             if r.method in ("minimap2", "both")]))
+                    minimap2=method_summary(coverage_rows(rows)))
         blast_rows = [r for r in rows if r.method_class == "blast"]
         chart_keys, chart_remainder = chart_selection(blast_rows)
         return ValidationView(STATE_OK, "", diagnosis=None, blast_state=blast_state,
@@ -747,45 +747,19 @@ def memoised_payload(view: ValidationView, tag: Any,
     return data
 
 
-def _csv_values(r: ValidationRow) -> Dict[str, Any]:
-    """The cells the export takes from the row: not measured is None (an
-    empty cell, V10), the species is the name the screen shows."""
-    breadth = None if r.read_alignment is None else round(r.read_alignment * 100, 1)
-    return {"species": r.species, "total_reads": r.total_reads,
-            "percent_validated": r.percent_validated,
-            "percent_identity_mean": r.identity_mean, "percent_identity_min": r.identity_min,
-            "percent_identity_max": r.identity_max, "coverage_breadth": breadth}
-
-
 def validation_csv(view: ValidationView) -> str:
-    """The BLAST-class rows with the columns of Dash's Export Report (the
-    Store's fields in first-appearance order, Read Alignment as a
-    percentage); the measured values and the species come from the row, so
-    a value not measured is an empty cell, never 0 (V10). A view without
-    BLAST rows states its state and message instead."""
-    import csv
-    import pandas as pd
+    """The BLAST-class rows with the columns of Dash's Export Report
+    (``validation_export.rows_csv``: the Store's fields in first-appearance
+    order, Read Alignment as a percentage, a value not measured an empty
+    cell, never 0, V10). A view without BLAST rows states its state and
+    message instead."""
     rows = [r for r in view.rows if r.method_class == "blast"]
     if view.state != STATE_OK or not rows:
         message = view.message or view.blast_message or ""
         if view.diagnosis is not None:
             message = f"{view.diagnosis.title}: {view.message}"
-        buffer = io.StringIO()
-        writer = csv.writer(buffer, lineterminator="\n")
-        writer.writerow(("state", "message"))
-        writer.writerow((view.state if view.state != STATE_OK else view.blast_state, message))
-        return buffer.getvalue()
-    columns: list = []
-    for r in rows:
-        columns += [k for k in r.store if k not in columns]
-    if "species" not in columns:
-        columns.insert(columns.index("taxid") + 1 if "taxid" in columns else 0, "species")
-    df = pd.DataFrame([dict(r.store) for r in rows], columns=columns)
-    from_row = [_csv_values(r) for r in rows]
-    for column in from_row[0]:
-        if column in df.columns:
-            df[column] = pd.Series([v[column] for v in from_row], dtype=object)
-    return df.to_csv(index=False)
+        return state_csv(view.state if view.state != STATE_OK else view.blast_state, message)
+    return rows_csv(rows)
 
 
 def clear_validation_memo() -> None:

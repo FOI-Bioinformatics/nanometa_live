@@ -1,6 +1,7 @@
 """Texts and groupings of the Validation view that the browser shows as
 sent: the sentence of a selected sample without results (V5), a result
-card's detail line, the per-read selector's sample sections, the text of
+card's detail line, the per-read selector's sample sections, the one
+coverage-class result per check (V13 of plan 3f), the text of
 a result's mean alignment length (rulings T4-f(b), T4-f(c) of plan 3e),
 the match-quality chart's choice of bars and its sentences (ruling T9-b),
 and the summary's reads line (V10).
@@ -43,6 +44,26 @@ def read_groups(rows: Sequence[Any]) -> Tuple[ReadGroup, ...]:
         label = f"{sample} ({len(taxids)} species)"
         groups.append(ReadGroup(sample, len(taxids), f"-- {label} --", label))
     return tuple(groups)
+
+
+def coverage_rows(rows: Sequence[Any]) -> Tuple[Any, ...]:
+    """One coverage-class result per (sample, taxid), in the order the
+    checks first appear (V13 of plan 3f).
+
+    The parser reads an aggregate "both" entry with minimap2 fields as two
+    results of one check: a BLAST-class result and a separate minimap2
+    record. The minimap2 record is the coverage measurement and stands for
+    the check; a "both" result does so only when the check has no minimap2
+    record."""
+    chosen: "OrderedDict[Tuple[str, int], Any]" = OrderedDict()
+    for r in rows:
+        if r.method not in ("minimap2", "both"):
+            continue
+        pair = (r.sample_id, r.taxid)
+        held = chosen.get(pair)
+        if held is None or (held.method != "minimap2" and r.method == "minimap2"):
+            chosen[pair] = r
+    return tuple(chosen.values())
 
 
 def alignment_length_text(value: Optional[float]) -> str:
