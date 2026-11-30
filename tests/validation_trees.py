@@ -14,6 +14,7 @@ from pathlib import Path
 
 from tests.validation.generate_synthetic_data import (
     _blast_tsv_lines,
+    _generate_amplicon_paf_lines,
     _minimap2_stats_dict,
     generate_all_synthetic_data,
 )
@@ -169,6 +170,74 @@ TREES = {
     "minimap2_aggregate_beside_blast": (write_minimap2_aggregate_beside_blast, (), "both"),
     "failed_tsv": (write_failed_tsv, (), "both"),
     "on_demand": (write_on_demand_supersedes, (), "blast"),
+}
+
+
+def write_both_aggregate(results) -> None:
+    """An aggregate whose "both" entries the parser expands (plan 3f, V13 to
+    V15).
+
+    barcode01/1773: a "both" entry with minimap2 fields, read as a BLAST-class
+    result (3,200 of 3,500, Confirmed) and a separate minimap2 record (700 of
+    3,500, Low Confidence) of the same check. barcode01/1280: a "both" entry
+    without minimap2 fields, the pair's only coverage-class result.
+    barcode02/1639: minimap2, query coverage 0.95, no PAF (genome breadth not
+    measured). barcode02/263: minimap2, query coverage 0.5, an amplicon PAF
+    (genome breadth measured, concentrated)."""
+    vdir, _blast, mm2 = _dirs(results)
+    (vdir / "validation_results.json").write_text(json.dumps({
+        "timestamp": "2026-11-30T00:00:00", "validation_method": "both",
+        "results": {
+            "barcode01": {
+                "1773": {
+                    "species": "Mycobacterium tuberculosis", "validation_method": "both",
+                    "kraken_reads": 3500, "blast_hits": 3200, "hit_rate": 0.914,
+                    "avg_identity": 97.5, "avg_coverage": 0.90,
+                    "minimap2_mapped": 700, "minimap2_hit_rate": 0.2,
+                    "minimap2_identity": 96.0, "avg_mapq": 40.0,
+                    "ref_name": "NC_000962.3", "ref_length": 4411532},
+                "1280": {
+                    "species": "Staphylococcus aureus", "validation_method": "both",
+                    "kraken_reads": 300, "blast_hits": 280, "hit_rate": 0.933,
+                    "avg_identity": 98.0, "avg_coverage": 0.70, "avg_mapq": 50.0,
+                    "ref_name": "NC_007795.1", "ref_length": 2821361},
+            },
+            "barcode02": {
+                "1639": {
+                    "species": "Listeria monocytogenes", "validation_method": "minimap2",
+                    "kraken_reads": 400, "mapped_reads": 380, "hit_rate": 0.95,
+                    "avg_identity": 96.0, "avg_coverage": 0.95, "avg_mapq": 58.0},
+                "263": {
+                    "species": "Francisella tularensis", "validation_method": "minimap2",
+                    "kraken_reads": 400, "mapped_reads": 390, "hit_rate": 0.975,
+                    "avg_identity": 97.8, "avg_coverage": 0.50, "avg_mapq": 55.0},
+            },
+        },
+    }))
+    lines = _generate_amplicon_paf_lines("Francisella_tularensis_chr", 1892775,
+                                         435, 428, 200, seed=263)
+    (mm2 / "barcode02_taxid263.paf").write_text("\n".join(lines) + "\n")
+    _backdate(Path(results))
+
+
+def write_gtdb_coverage(results) -> None:
+    """Coverage results keyed by database taxids and carrying no species
+    name: barcode01/4005020 (*B. anthracis*'s database node) and
+    barcode01/1392 (on this database another organism's node)."""
+    _vdir, _blast, mm2 = _dirs(results)
+    for taxid in (GTDB_ANTHRACIS, NCBI_ANTHRACIS):
+        _stats(mm2 / f"barcode01_taxid{taxid}.minimap2_stats.json", "barcode01",
+               taxid, "", 300, 280, 97.0, 0.80, 50.0)
+    _backdate(Path(results))
+
+
+#: The trees of the coverage oracle (plan 3f,
+#: ``tests/fixtures/validation_coverage_oracle/record_oracle.py``): plan 3e's,
+#: the expanded "both" aggregate and the BLAST-only GTDB tree.
+COVERAGE_TREES = {
+    **TREES,
+    "both_aggregate": (write_both_aggregate, ("barcode01", "barcode02"), "both"),
+    "gtdb": (write_gtdb, (), "both"),
 }
 
 
