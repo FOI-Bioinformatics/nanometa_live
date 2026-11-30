@@ -329,6 +329,28 @@ def test_the_fasta_is_served_as_an_attachment(_isolated, tmp_path):
         assert "consensus FASTA" in r.json()["detail"]
 
 
+def test_the_fasta_headers_are_built_before_the_file_is_opened(_isolated, tmp_path):
+    """A failure building the attachment headers opens no FASTA, so no
+    handle is left open (C6)."""
+    results = _tree(tmp_path, write_consensus_cases, "cons")
+    from fastapi.testclient import TestClient
+    client, _hub = _build(results)
+    client = TestClient(client.app, raise_server_exceptions=False)
+    opened = []
+
+    def fasta_for(main_dir, row):
+        from nanometa_live.viewmodels.validation_consensus import fasta_for as real
+        handle = real(main_dir, row)
+        opened.append(handle)
+        return handle
+
+    with patch(f"{ROUTES}.fasta_for", side_effect=fasta_for), \
+            patch(f"{ROUTES}._attachment", side_effect=RuntimeError("headers")):
+        r = client.get("/api/v1/samples/barcode05/validation/263/consensus.fasta")
+    assert r.status_code == 500
+    assert opened == [], "the FASTA was opened before the headers were built"
+
+
 def test_a_fasta_outside_the_consensus_folder_is_refused(_isolated, tmp_path):
     """Review Focus 4 (V21): a FASTA that is a symbolic link to a file
     outside, and a consensus folder that is a link to a folder outside,

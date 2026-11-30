@@ -239,6 +239,8 @@ def _fasta_response(snap, session: ActiveSession, sample: str,
                 if r.sample_id == sample and r.taxid == int(taxid)), None)
     if row is None:
         raise _not_found("consensus", sample, taxid)
+    # The headers first: nothing between the open and the response can raise.
+    headers = _attachment(consensus_fasta_filename(sample, row.taxid))
     try:
         opened = fasta_for(snap.results_dir, row)
     except Exception as exc:  # refused like any FASTA that is not served
@@ -247,8 +249,7 @@ def _fasta_response(snap, session: ActiveSession, sample: str,
     if opened is None:
         raise HTTPException(status_code=404, detail=fasta_refused(sample, row.taxid),
                             headers=dict(_NOSNIFF))
-    return report_file_response(
-        opened, _attachment(consensus_fasta_filename(sample, row.taxid)))
+    return report_file_response(opened, headers)
 
 
 # --------------------------------------------------------------------------- #
