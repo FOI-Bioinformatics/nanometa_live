@@ -98,14 +98,25 @@ NO_CONFIG_DIAGNOSIS = ("no_config", "secondary", "No Configuration",
                        "No configuration loaded.", "")
 
 
-def sample_without_results_text(sample: str, others: int) -> str:
+#: The chart's empty sentence when every BLAST check failed: a failed check
+#: examined nothing, so "Reads were examined" would not hold.
+ALL_FAILED_TEXT = "Every BLAST check failed; see the result cards below."
+#: V10: the explanation of a check whose validated reads have no recorded
+#: total (the parser's UNCERTAIN, shown as Low Confidence).
+UNRECORDED_TOTAL_EXPLANATION = (
+    "The number of reads examined was not recorded, so the share validated is unknown.")
+
+
+def sample_without_results_text(sample: str, others: int, in_batch: bool = False) -> str:
     """V5: the sentence for a selected sample without results while
-    ``others`` results exist for other samples."""
+    ``others`` results exist for other samples (in the batch shown when
+    ``in_batch``)."""
     text = f"No validation results for {sample}."
+    where = " in this batch" if in_batch else ""
     if others == 1:
-        return f"{text} 1 result exists for other samples."
+        return f"{text} 1 result exists for other samples{where}."
     if others > 1:
-        return f"{text} {others} results exist for other samples."
+        return f"{text} {others} results exist for other samples{where}."
     return text
 
 
@@ -134,9 +145,10 @@ class ValidationRow:
     status_rank: int
     badge: str
     explanation: str
-    total_reads: int
+    total_reads: Optional[int]
     validated_reads: int
-    percent_validated: float
+    reads_text: str
+    percent_validated: Optional[float]
     percent_validated_text: str
     identity_mean: Optional[float]
     identity_min: Optional[float]
@@ -171,6 +183,7 @@ class MethodSummary:
     species: int
     reads_validated: int
     reads_total: int
+    checks_without_total: int
     reads_text: str
     failed_text: Optional[str]
     checks_text: str
@@ -389,16 +402,25 @@ def _row(d: Mapping[str, Any], names: Mapping[int, str], key: str) -> Validation
     hi = _measured(d.get("percent_identity_max"))
     lo = float(d.get("percent_identity_min", 0.0) or 0.0) if hi is not None else None
     breadth = _measured(d.get("coverage_breadth"))
-    pct = float(d.get("percent_validated", 0.0) or 0.0)
+    validated = int(d.get("validated_reads", 0) or 0)
+    total: Optional[int] = int(d.get("total_reads", 0) or 0)
+    pct: Optional[float] = float(d.get("percent_validated", 0.0) or 0.0)
+    if total == 0 and validated > 0:
+        # V10: reads were validated against a total that was not recorded
+        # (a TSV without its statistics file): not measured, never "of 0".
+        total, pct = None, None
+        if status == "low":
+            explanation = UNRECORDED_TOTAL_EXPLANATION
     length = int(d.get("reference_length", 0) or 0)
     return ValidationRow(
         key=key, sample_id=str(d.get("sample_id", "")), taxid=taxid,
         species=d.get("species") or names.get(taxid) or f"taxid {taxid}",
         method=method, method_class="minimap2" if method == "minimap2" else "blast",
         status=status, status_rank=status_rank(status), badge=badge,
-        explanation=explanation, total_reads=int(d.get("total_reads", 0) or 0),
-        validated_reads=int(d.get("validated_reads", 0) or 0),
-        percent_validated=pct, percent_validated_text=f"{pct:.1f}%",
+        explanation=explanation, total_reads=total, validated_reads=validated,
+        reads_text=f"{validated:,} of {NOT_MEASURED if total is None else f'{total:,}'}",
+        percent_validated=pct,
+        percent_validated_text=NOT_MEASURED if pct is None else f"{pct:.1f}%",
         identity_mean=mean, identity_min=lo, identity_max=hi,
         identity_text=NOT_MEASURED if mean is None else f"{mean:.1f}%",
         identity_range_text="" if hi is None else f"{lo:.1f}-{hi:.1f}",
@@ -428,13 +450,33 @@ def _rows(dicts: Sequence[Mapping[str, Any]], names: Mapping[int, str]):
     return tuple(rows)
 
 
+def _reads_text(rows: Sequence[ValidationRow]) -> str:
+    """The summary's reads line. V10: checks whose total was not recorded
+    are stated apart, never summed as a total of 0."""
+    recorded = [r for r in rows if r.total_reads is not None]
+    validated = sum(r.validated_reads for r in recorded)
+    total = sum(r.total_reads for r in recorded)
+    unrecorded = len(rows) - len(recorded)
+    shown = (f"{validated:,} of {total:,} reads validated "
+             f"({validated / total * 100:.1f}%)" if total > 0 else None)
+    if not unrecorded:
+        return shown or "Reads validated: -- (no validation data)"
+    more = sum(r.validated_reads for r in rows if r.total_reads is None)
+    checks = f"{unrecorded} check{'s' if unrecorded != 1 else ''}"
+    if shown is None:
+        return (f"{validated + more:,} reads validated; the total examined was not "
+                f"recorded for {checks}.")
+    return (f"{shown}; {more:,} more reads validated in {checks} whose total "
+            "examined was not recorded.")
+
+
 def method_summary(rows: Sequence[ValidationRow]) -> MethodSummary:
-    """The counts and words of a summary card over ``rows`` (V1)."""
+    """The counts and words of a summary card over ``rows`` (V1, V10)."""
     counts = {s: 0 for s in STATUS_WORDS}
     for r in rows:
         counts[r.status] += 1
     validated = sum(r.validated_reads for r in rows)
-    total = sum(r.total_reads for r in rows)
+    total = sum(r.total_reads for r in rows if r.total_reads is not None)
     failed = counts["failed"]
     checks = len({(r.sample_id, r.taxid) for r in rows})
     species = len({r.taxid for r in rows})
@@ -442,9 +484,8 @@ def method_summary(rows: Sequence[ValidationRow]) -> MethodSummary:
         confirmed=counts["confirmed"], partial=counts["partial"], low=counts["low"],
         no_data=counts["no_data"], failed=failed, checks=checks, species=species,
         reads_validated=validated, reads_total=total,
-        reads_text=(f"{validated:,} of {total:,} reads validated "
-                    f"({validated / total * 100:.1f}%)" if total > 0
-                    else "Reads validated: -- (no validation data)"),
+        checks_without_total=sum(1 for r in rows if r.total_reads is None),
+        reads_text=_reads_text(rows),
         failed_text=(f"{failed} validation{'s' if failed != 1 else ''} failed "
                      "(the check itself did not complete); see the run log."
                      if failed else None),
@@ -463,15 +504,25 @@ def sort_rows(rows: Sequence[ValidationRow], sort_key: str = "percent_validated"
     return sorted(rows, key=lambda r: (r.status_rank, -(getattr(r, attr) or 0.0)))
 
 
-def _blast_part(rows, all_count: int, label: str, config):
+def _chart_empty_text(blast: Sequence[ValidationRow]) -> Optional[str]:
+    """Why the match-quality chart has no bar, None when it has one. A
+    failed check examined nothing, so when every check failed the chart
+    does not say that reads were examined."""
+    if any(r.identity_mean is not None for r in blast):
+        return None
+    if all(r.status == "failed" for r in blast):
+        return ALL_FAILED_TEXT
+    return EXAMINED_NO_IDENTITY_TEXT
+
+
+def _blast_part(rows, all_count: int, label: str, config, in_batch: bool = False):
     """(blast_state, title, message, chart empty text)."""
     blast = [r for r in rows if r.method_class == "blast"]
     if not rows:
         return ("sample_without_results", SAMPLE_WITHOUT_RESULTS_TITLE,
-                sample_without_results_text(label, all_count), NO_IDENTITY_TEXT)
+                sample_without_results_text(label, all_count, in_batch), NO_IDENTITY_TEXT)
     if blast:
-        examined = not any(r.identity_mean is not None for r in blast)
-        return "results", None, None, EXAMINED_NO_IDENTITY_TEXT if examined else None
+        return "results", None, None, _chart_empty_text(blast)
     if str(config.get("validation_method", "") or "").lower() == "minimap2":
         return "not_run", BLAST_NOT_RUN_TITLE, BLAST_NOT_RUN_MESSAGE, NO_IDENTITY_TEXT
     return "none", NO_BLAST_TITLE, NO_BLAST_MESSAGE, NO_IDENTITY_TEXT
@@ -532,7 +583,7 @@ def _build_view(main_dir: str, label: str, config: Mapping[str, Any], backend_st
             d for d in dicts if d.get("sample_id") == label]
         rows = _rows(chosen, _name_map(trust_raw))
         blast_state, title, message, chart_text = _blast_part(
-            rows, len(dicts) - len(chosen), label, config)
+            rows, len(dicts) - len(chosen), label, config, batch_id is not None)
         base.update(blast=method_summary([r for r in rows if r.method_class == "blast"]),
                     minimap2=method_summary([r for r in rows
                                              if r.method in ("minimap2", "both")]))
@@ -645,7 +696,10 @@ def gather_validation(*, config: Optional[Mapping[str, Any]], backend_status,
         base = _base(label, config, batch_choice)
         if not config:
             return _diagnostic(*NO_CONFIG_DIAGNOSIS, base)
-        if not _blast_enabled(config) or not results_dir_ok:
+        # V11: in visualization-only mode the folder decides, not the
+        # setting, which describes the next run.
+        enabled = bool(config.get("visualization_only")) or _blast_enabled(config)
+        if not enabled or not results_dir_ok:
             return _diagnosis_view(config, results_dir_ok, backend_status, base)
         flags = dict(profile) if profile is not None else loaded_database_flags()
         trust_raw = profile_flags(flags)[0]

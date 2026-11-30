@@ -138,12 +138,19 @@ def _summary_expectation(rec, summary):
     assert rest[0] == "Species checked: " and int(rest[1]) == summary.checks
     assert summary.checks_text == (
         f"Checks: {summary.checks} (sample and organism pairs); species: {summary.species}")
+    if summary.checks_without_total:
+        # V10: Dash summed the unrecorded totals as 0 ("Reads validated: --
+        # (no validation data)" beside validated reads); the view states them.
+        assert "no validation data" not in summary.reads_text
+        assert "the total examined was not recorded" in summary.reads_text \
+            or "whose total examined was not recorded" in summary.reads_text
+        return
     assert " ".join(rest[2:]) == summary.reads_text
 
 
 def _card_texts(row):
     out = [row.species, row.badge, row.explanation, "Reads validated",
-           f"{row.validated_reads:,} of {row.total_reads:,}",
+           row.reads_text,
            f"({row.percent_validated_text})", "Mean identity", row.identity_text,
            "95%+ is a strong match", "Read Alignment %", row.read_alignment_text,
            "Higher = stronger"]
@@ -164,7 +171,19 @@ def _check_cards(rec, view):
             if gv != ev and gv.startswith("taxid "):
                 assert ev == "Unknown"  # a nameless result is named by its taxid
                 continue
+            if gv != ev and _v10_card(gv, ev):
+                continue
             _same_or_not_measured(gv, ev, "card")
+
+
+def _v10_card(view_text, dash_text):
+    """V10: a total that was not recorded is "N of --", its share "(--)" and
+    the low-confidence explanation says why, where Dash showed "N of 0",
+    "(0.0%)" and "Weak match - treat with caution"."""
+    return ((view_text.endswith(" of --") and dash_text == view_text[:-2] + "0")
+            or (view_text, dash_text) == ("(--)", "(0.0%)")
+            or (view_text, dash_text) == (vv.UNRECORDED_TOTAL_EXPLANATION,
+                                          "Weak match - treat with caution"))
 
 
 def _check_chart(rec, view):
@@ -198,7 +217,8 @@ def _check_table(rec, view):
         mine = {
             "species": row.species, "sample_id": row.sample_id,
             "total_reads": row.total_reads, "validated_reads": row.validated_reads,
-            "percent_validated": round(row.percent_validated, 1),
+            "percent_validated": (None if row.percent_validated is None
+                                  else round(row.percent_validated, 1)),
             "percent_identity_mean": (None if row.identity_mean is None
                                       else round(row.identity_mean, 1)),
             "identity_range": row.identity_range_text,
@@ -221,8 +241,10 @@ def _check_table(rec, view):
 def test_the_view_states_what_dash_shows(trees, case):
     """Against the oracle, except the rows marked as corrections: V1 (the
     check and species counts), V5 (barcode04, a sample without results),
-    a value not measured (None and "--" where Dash showed 0 or "0.0%"), and
-    a result without a name (its taxid where Dash showed "Unknown")."""
+    V10 (a total that was not recorded: "N of --", "(--)", its explanation
+    and the summary's reads line), a value not measured (None and "--"
+    where Dash showed 0 or "0.0%"), and a result without a name (its taxid
+    where Dash showed "Unknown")."""
     results, sample, batch, config = _case_args(case, trees)
     rec = _restore(ORACLE[case], results)
     view = vv.gather_validation(config=config, backend_status={"running": False},
@@ -707,3 +729,94 @@ def test_the_view_module_imports_no_web_framework():
 def test_a_view_is_plain_data(trees):
     view = _view(trees["synthetic"])
     json.dumps(asdict(view), default=dict)
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 1: V10, V11, V5 in a batch, the chart over failed checks
+# --------------------------------------------------------------------------- #
+
+def test_an_unrecorded_total_is_not_measured(trees, tmp_path):
+    """V10: validated reads against a total of 0 mean the total was not
+    recorded (a TSV without its statistics file): None and "--", never
+    "of 0" or 0.0%, and the summary states the validated reads."""
+    view = _view(trees["minimap2_aggregate_beside_blast"])
+    [row] = _blast_rows(view)
+    assert (row.validated_reads, row.total_reads, row.reads_text) == (40, None, "40 of --")
+    assert (row.percent_validated, row.percent_validated_text) == (None, "--")
+    assert (row.status, row.badge) == ("low", "Low Confidence")
+    assert row.explanation == (
+        "The number of reads examined was not recorded, so the share validated is unknown.")
+    assert row.store["total_reads"] == 0  # the Store row stays as the parser made it
+    assert view.blast.checks_without_total == 1
+    assert view.blast.reads_text == (
+        "40 reads validated; the total examined was not recorded for 1 check.")
+
+    view = _view(trees["failed_tsv"])
+    rows = {r.taxid: r for r in _blast_rows(view)}
+    assert (rows[1280].reads_text, rows[1280].explanation) == (
+        "25 of --", vv.UNRECORDED_TOTAL_EXPLANATION)
+    assert (rows[562].reads_text, rows[562].status, rows[562].explanation) == (
+        "5 of --", "failed", "Check did not complete")
+    assert view.blast.reads_text == (
+        "30 reads validated; the total examined was not recorded for 2 checks.")
+    # The minimap2 rows of that tree carry their totals.
+    assert view.minimap2.checks_without_total == 0
+
+    # Recorded and unrecorded totals in one summary.
+    results = tmp_path / "results"
+    vdir = results / "validation"
+    (vdir / "blast").mkdir(parents=True)
+    (vdir / "validation_results.json").write_text(json.dumps({
+        "validation_method": "blast", "results": {"barcode01": {"562": {
+            "species": "Escherichia coli", "kraken_reads": 20, "blast_hits": 18,
+            "hit_rate": 0.9, "avg_identity": 99.0}}}}))
+    tsv = vdir / "blast" / "barcode02_taxid1280.blast.tsv"
+    tsv.write_text("".join(
+        f"read_{i}\tref\t98.0\t500\t1\t0\t1\t500\t1\t500\t1e-50\t900\n"
+        for i in range(40)))
+    t = time.time() - 120
+    os.utime(tsv, (t, t))
+    assert _view(results).blast.reads_text == (
+        "18 of 20 reads validated (90.0%); 40 more reads validated in 1 check "
+        "whose total examined was not recorded.")
+
+
+def test_visualization_only_reads_the_folder(trees, tmp_path):
+    """V11: a folder opened without a run is read whatever blast_validation
+    says (the setting describes the next run)."""
+    results = trees["synthetic"]
+    config = config_for(results, blast_validation=False, visualization_only=True)
+    view = _view(results, config=config)
+    assert view.state == "ok" and view.blast_state == "results" and len(view.rows) == 7
+    empty = tmp_path / "results"
+    empty.mkdir()
+    view = _view(empty, config=config_for(empty, blast_validation=False,
+                                          visualization_only=True))
+    assert view.state == "diagnostic" and view.diagnosis.code == "no_results_viz"
+    assert view.message.startswith("No validation results in this results folder.")
+
+
+def test_a_sample_without_results_in_a_batch_counts_that_batch(trees, tmp_path):
+    view = _view(trees["synthetic"], "barcode02", view_mode="batch", batch="1")
+    assert view.blast_message == (
+        "No validation results for barcode02. "
+        "2 results exist for other samples in this batch.")
+    results = _batch_tree(tmp_path, 3)
+    view = _view(results, "barcode02", view_mode="batch", batch="2")
+    assert view.blast_message == (
+        "No validation results for barcode02. "
+        "1 result exists for other samples in this batch.")
+
+
+def test_the_chart_does_not_say_failed_checks_were_examined(tmp_path):
+    from tests.validation_trees import FAILED_TSV
+    results = tmp_path / "results"
+    (results / "validation" / "blast").mkdir(parents=True)
+    tsv = results / "validation" / "blast" / "barcode01_taxid562.blast.tsv"
+    tsv.write_text(FAILED_TSV)
+    t = time.time() - 120
+    os.utime(tsv, (t, t))
+    view = _view(results)
+    assert [r.status for r in _blast_rows(view)] == ["failed"]
+    assert view.identity_chart_empty_text == (
+        "Every BLAST check failed; see the result cards below.")
