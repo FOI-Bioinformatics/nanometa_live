@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useCallback } from 'react'
 
 import { ApiError, validationQuery } from '../api/client'
-import { useValidation } from '../api/queries'
+import { useLastValidationOfSelection, useValidation } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { validateValidationSearch, type ValidationSearch } from '../router'
 import { useSelectedSample } from '../shell/useSelectedSample'
@@ -35,8 +35,9 @@ export function UnknownSample({ detail }: { detail: string | null }) {
  * help card. The view and batch in the URL are sent as their literal text
  * and the server states what it applied; the card filter and sort are
  * applied in the browser over the rows the API sent. Each selection and view
- * has its own query, so a new sample starts from loading. The page's
- * sections without its visually hidden h1.
+ * has its own query: a new sample starts from loading, and another view or
+ * batch of the same sample keeps the previous view under an "Updating" mark
+ * until it arrives. The page's sections without its visually hidden h1.
  */
 export function ValidationPageBody() {
   const [sample] = useSelectedSample()
@@ -47,15 +48,21 @@ export function ValidationPageBody() {
   const onChange = useCallback((patch: Partial<ValidationSearch>) => {
     void navigate({ to: '.', search: (prev: Record<string, unknown>) => ({ ...prev, ...patch }) } as never)
   }, [navigate])
+  const last = useLastValidationOfSelection(sample ?? undefined)
   const error = answer.error
   const unknown = answer.data === undefined && error instanceof ApiError && error.status === 404
-  const view = answer.data?.view
+  // The banner lines and the view controls come from the answer shown (the
+  // previous view of this selection while another is requested), else from
+  // the last answer held for this selection, so that a view whose request
+  // failed still offers the way back.
+  const view = answer.data?.view ?? (unknown ? undefined : last?.view)
+  const updating = answer.isPlaceholderData
   return (
     <>
       <div data-val-part="heading"><ValidationHeading /></div>
       <div data-val-part="banner"><ValidationBanner view={view} /></div>
       {view?.batch.available ? (
-        <div data-val-part="view"><BatchControls batch={view.batch} onChange={onChange} /></div>
+        <div data-val-part="view"><BatchControls batch={view.batch} updating={updating} onChange={onChange} /></div>
       ) : null}
       <div data-val-part="subtabs"><SubTabs /></div>
       {unknown ? (
@@ -63,7 +70,7 @@ export function ValidationPageBody() {
       ) : (
         <QueryFrame query={answer} errorText={OWN_WORDS.validationError}>
           {(data, stale) => (
-            <>
+            <div className="nm-val-shown" aria-busy={updating}>
               <div data-val-part="summary"><BlastSummary view={data.view} /></div>
               {data.view.state === 'ok' && data.view.blast_state === 'results' ? (
                 <div data-val-part="cards">
@@ -78,7 +85,7 @@ export function ValidationPageBody() {
                   />
                 </div>
               ) : null}
-            </>
+            </div>
           )}
         </QueryFrame>
       )}

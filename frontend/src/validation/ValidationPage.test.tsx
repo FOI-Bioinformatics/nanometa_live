@@ -129,6 +129,9 @@ describe('ValidationPage', () => {
       const box = title.closest('[data-blast-state]') as HTMLElement
       expect(box.getAttribute('data-blast-state')).toBe(body.view.blast_state)
       expect(box).toHaveTextContent(body.view.blast_message!)
+      // The information icon: the shield with a check is the Confirmed icon on this page.
+      expect(box.querySelector('svg.tabler-icon-info-circle')).not.toBeNull()
+      expect(box.querySelector('svg.tabler-icon-shield-check')).toBeNull()
       expect(within(main()).queryByRole('region', { name: WORDS.summaryTitle })).toBeNull()
       expect(within(main()).queryByRole('combobox', { name: WORDS.filterBy })).toBeNull()
       unmount()
@@ -304,8 +307,8 @@ describe('ValidationPage', () => {
     await userEvent.click(within(main()).getByRole('radio', { name: WORDS.viewBatch }))
     expect(router.state.location.search).toMatchObject({ view: 'batch' })
     const select = await within(main()).findByRole('combobox', { name: OWN_WORDS.batchChoice })
-    expect(within(main()).getByRole('radio', { name: WORDS.viewBatch })).toBeChecked()
-    expect(select).toHaveValue('1')
+    await waitFor(() => expect(within(main()).getByRole('radio', { name: WORDS.viewBatch })).toBeChecked())
+    await waitFor(() => expect(select).toHaveValue('1'))
     expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(batch.view.batch.options.map((o) => o.label))
     await userEvent.selectOptions(select, '2')
     expect(router.state.location.search).toMatchObject({ view: 'batch', batch: '2' })
@@ -319,6 +322,68 @@ describe('ValidationPage', () => {
     await renderApp({ url: '/validation', answers: answers({ '/validation': () => Response.json(failed) }) })
     await within(main()).findAllByRole('article')
     expect(within(main()).queryByRole('radio', { name: WORDS.viewCumulative })).toBeNull()
+  })
+
+  it('the view controls stay mounted and keep focus while the next view loads', async () => {
+    const batch = fixture('validation', 'batch')
+    let release: (r: Response) => void = () => {}
+    const next = () => new Promise<Response>((resolve) => { release = resolve })
+    const { router } = await renderApp({
+      url: '/validation',
+      answers: answers({
+        '/validation': () => Response.json(populated),
+        '/validation?view=batch': next,
+        '/validation?view=batch&batch=2': pending,
+      }),
+    })
+    const single = await within(main()).findByRole('radio', { name: WORDS.viewBatch })
+    await userEvent.click(single)
+    expect(router.state.location.search).toMatchObject({ view: 'batch' })
+    // The same control is still there, with focus, and shows the choice; the
+    // previous view stays under the Updating mark, banner lines included.
+    expect(within(main()).getByRole('radio', { name: WORDS.viewBatch })).toBe(single)
+    expect(single).toHaveFocus()
+    expect(single).toBeChecked()
+    expect(within(main()).getByRole('status')).toHaveTextContent(OWN_WORDS.updating)
+    expect(within(main()).getByText(populated.view.scope_text)).toBeInTheDocument()
+    expect(within(main()).getByText(populated.view.criteria_text)).toBeInTheDocument()
+    expect(within(main()).getByRole('region', { name: WORDS.summaryTitle })).toBeInTheDocument()
+    expect(main().querySelector('[data-skeleton]')).toBeNull()
+    await act(async () => {
+      release(Response.json(batch))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    const select = await within(main()).findByRole('combobox', { name: OWN_WORDS.batchChoice })
+    expect(within(main()).getByRole('status')).not.toHaveTextContent(OWN_WORDS.updating)
+    select.focus()
+    await userEvent.selectOptions(select, '2')
+    expect(router.state.location.search).toMatchObject({ view: 'batch', batch: '2' })
+    expect(within(main()).getByRole('combobox', { name: OWN_WORDS.batchChoice })).toBe(select)
+    expect(select).toHaveFocus()
+    expect(select).toHaveValue('2')
+    expect(within(main()).getByRole('status')).toHaveTextContent(OWN_WORDS.updating)
+    expect(within(main()).getAllByRole('article')).toHaveLength(batch.view.rows.length)
+  })
+
+  it('a failing fetch of the next view keeps the view controls with the error, and Cumulative returns', async () => {
+    const { router } = await renderApp({
+      url: '/validation',
+      answers: answers({
+        '/validation': () => Response.json(populated),
+        '/validation?view=batch': () => Response.json({ detail: 'boom' }, { status: 500 }),
+      }),
+    })
+    await userEvent.click(await within(main()).findByRole('radio', { name: WORDS.viewBatch }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(await within(main()).findByText(OWN_WORDS.validationError)).toBeInTheDocument()
+    expect(within(main()).getByText(populated.view.scope_text)).toBeInTheDocument()
+    const cumulative = within(main()).getByRole('radio', { name: WORDS.viewCumulative })
+    await userEvent.click(cumulative)
+    expect(router.state.location.search).not.toHaveProperty('view')
+    expect(await within(main()).findAllByRole('article')).toHaveLength(populated.view.rows.length)
+    expect(within(main()).queryByText(OWN_WORDS.validationError)).toBeNull()
   })
 
   it('a new sample starts from loading', async () => {

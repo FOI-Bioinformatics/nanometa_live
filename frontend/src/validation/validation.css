@@ -113,6 +113,20 @@
   font-size: 14px;
 }
 
+.nm-val-shown {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nm-val-updating {
+  padding: 0 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
 .nm-val-subtabs {
   display: flex;
   flex-wrap: wrap;

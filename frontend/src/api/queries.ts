@@ -6,9 +6,9 @@
 // on the same key, and keepPreviousData is deliberately not used, because it
 // would show one organism's samples under another's taxid while a new key loads.
 
-import { skipToken, useQuery, type Query } from '@tanstack/react-query'
+import { skipToken, useQuery, useQueryClient, type Query } from '@tanstack/react-query'
 
-import { api, ApiError, type ReportRoute, type TaxonomyResponse } from './client'
+import { api, ApiError, type ReportRoute, type TaxonomyResponse, type ValidationResponse } from './client'
 import { keys } from './keys'
 
 export { keys }
@@ -166,18 +166,47 @@ export function useTaxonomy(sample: string | undefined, query: string) {
   })
 }
 
+/** The selection a validation key names: its tag and, for one sample, the sample. */
+function validationSelection(key: readonly unknown[]): string {
+  return JSON.stringify(key[1] === 'sample' ? key.slice(1, 3) : key.slice(1, 2))
+}
+
 /**
  * The Validation page of one sample, or of All Samples when `sample` is
  * undefined, with the view settings in `query` (validationQuery of the URL's
- * settings). Each selection and view has its own key, so a new sample or view
- * starts from loading, never from another one's results. A 404 (no such
- * sample) is not retried.
+ * settings). Each selection and view has its own key. While another view or
+ * batch of the same selection is requested, the previous answer stays on
+ * screen (`isPlaceholderData`), so the view controls stay where the operator
+ * is working; a new selection starts from loading, never from another
+ * sample's results. A 404 (no such sample) is not retried.
  */
 export function useValidation(sample: string | undefined, query: string) {
+  const queryKey = keys.validation(sample, query)
   return useQuery({
     ...shared,
     retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
-    queryKey: keys.validation(sample, query),
+    queryKey,
     queryFn: () => api.validation(sample, query),
+    placeholderData: (previous: ValidationResponse | undefined, previousQuery?: Query<ValidationResponse, Error, ValidationResponse, readonly unknown[]>) =>
+      previousQuery !== undefined && validationSelection(previousQuery.queryKey) === validationSelection(queryKey) ? previous : undefined,
   })
+}
+
+/**
+ * The most recent answer held for any view of this selection (undefined: All
+ * Samples), or undefined. The page draws its view controls and banner from it
+ * when the requested view failed before answering, so the operator can choose
+ * another view; it is never shown as that view's results.
+ */
+export function useLastValidationOfSelection(sample: string | undefined): ValidationResponse | undefined {
+  const client = useQueryClient()
+  const prefix = keys.validation(sample, '').slice(0, sample === undefined ? 2 : 3)
+  let latest: { at: number; data: ValidationResponse } | undefined
+  for (const q of client.getQueryCache().findAll({ queryKey: prefix })) {
+    const data = q.state.data as ValidationResponse | undefined
+    if (data !== undefined && (latest === undefined || q.state.dataUpdatedAt > latest.at)) {
+      latest = { at: q.state.dataUpdatedAt, data }
+    }
+  }
+  return latest?.data
 }

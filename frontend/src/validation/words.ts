@@ -168,4 +168,7 @@ export const OWN_WORDS = {
   batchChoice: 'Batch',
   // The accessible name of a card's progress bar, which Dash draws without one.
   percentValidated: 'Share of reads validated',
+  // The mark on the previous view while the view or batch the operator chose
+  // is requested; Dash shows a spinner over the cards instead.
+  updating: 'Updating',
 }
