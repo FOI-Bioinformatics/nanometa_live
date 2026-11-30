@@ -296,8 +296,10 @@ class _State(Exception):
 
 
 def _unreadable(exc: OSError) -> _State:
-    # strerror, not str(exc): the message must not carry the server's path.
-    return _State(STATE_ERROR, ERROR_PREFIX + (exc.strerror or type(exc).__name__) + ".")
+    # The type only: neither str(exc) (the server's path) nor its strerror
+    # (whatever text the platform or a caller put there) reaches a response.
+    logger.debug("Per-read file not readable: %s", exc)
+    return _State(STATE_ERROR, ERROR_PREFIX + type(exc).__name__ + ".")
 
 
 def _file_key(path) -> tuple:

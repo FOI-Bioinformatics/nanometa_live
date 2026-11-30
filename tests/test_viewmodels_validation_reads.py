@@ -327,7 +327,7 @@ def test_a_missing_or_unreadable_tsv_is_a_state(tmp_path, caplog):
             first = vr.gather_reads(row=_row(), main_dir=str(results))
             second = vr.gather_reads(row=_row(), main_dir=str(results))
         assert first.state == second.state == "error"
-        assert "Permission denied" in first.message
+        assert "PermissionError" in first.message, "the type only (C4)"
         assert str(tmp_path) not in first.message, "no server path in the message"
         assert spy.call_count == 0, "an unreadable file is not handed to the parser"
         warnings = [r for r in caplog.records if r.levelno == logging.WARNING]

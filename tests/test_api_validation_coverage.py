@@ -570,6 +570,18 @@ def test_error_messages_carry_the_type_only(_isolated, tmp_path, caplog):
         with patch(f"{ROUTES}.fasta_for", side_effect=boom):
             r = client.get("/api/v1/samples/barcode05/validation/263/consensus.fasta")
         assert r.status_code == 404 and SECRET not in r.text
+        # A per-read file the server cannot open: the OSError's type, never
+        # its strerror (which a platform may fill with any text).
+        from nanometa_live.viewmodels import validation_reads as vr
+        vr.clear_reads_memo()
+        refused = PermissionError(13, SECRET)
+        with patch.object(vr, "open", side_effect=refused, create=True):
+            for path in ("/samples/barcode01/validation/1773/reads",
+                         "/samples/barcode01/validation/1773/reads/export"):
+                r = client.get(f"/api/v1{path}")
+                assert r.status_code == 200, (path, r.status_code)
+                assert SECRET not in r.text, (path, r.text)
+                assert "PermissionError" in r.text, (path, r.text)
     logged = [rec.getMessage() for rec in caplog.records if SECRET in rec.getMessage()]
     assert logged
 
