@@ -66,7 +66,6 @@ from nanometa_live.app.tabs.validation_tab_helpers import (  # noqa: E402
     _compute_summary,
     _create_empty_identity_plot,
     _load_real_coverage,
-    _enumerate_batch_ids,
     _batch_selector_state,
     build_validation_store,
 )

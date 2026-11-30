@@ -342,8 +342,8 @@ def test_on_demand_aggregate_supersedes_pipeline_blast(tmp_path):
 # Cumulative / per-batch realtime drill-down
 # ---------------------------------------------------------------------------
 
-from nanometa_live.app.tabs.validation_tab_helpers import (
-    _enumerate_batch_ids, _load_real_coverage)
+from nanometa_live.app.tabs.validation_tab_helpers import _load_real_coverage
+from nanometa_live.viewmodels.validation import enumerate_batch_ids
 
 _PAF_LINE = "r1\t100\t0\t100\t+\tref1\t1000\t0\t100\t100\t100\t60\n"
 
@@ -371,16 +371,16 @@ def _write_batch_blast(results_dir, sample, taxid, batch_id):
 
 
 def test_enumerate_batch_ids_empty_without_batch_dir(tmp_path):
-    assert _enumerate_batch_ids({"results_output_directory": str(tmp_path)}) == []
+    assert enumerate_batch_ids(str(tmp_path)) == ()
 
 
 def test_enumerate_batch_ids_most_recent_first(tmp_path):
     _write_batch_minimap2(tmp_path, "barcode14", 263, "batch_1000")
     _write_batch_minimap2(tmp_path, "barcode14", 263, "batch_2000")
     _write_batch_blast(tmp_path, "barcode14", 263, "batch_3000")
-    assert _enumerate_batch_ids({"results_output_directory": str(tmp_path)}) == [
+    assert enumerate_batch_ids(str(tmp_path)) == (
         "batch_3000", "batch_2000", "batch_1000",
-    ]
+    )
 
 
 def test_get_validation_results_batch_id_reads_batch_dir(tmp_path):
@@ -415,9 +415,9 @@ def test_enumerate_batch_ids_numeric_sort(tmp_path):
     recent first), not lexically (which would put '9' before '58')."""
     for b in ["3", "9", "30", "58"]:
         _write_batch_minimap2(tmp_path, "barcode14", 263, b)
-    assert _enumerate_batch_ids({"results_output_directory": str(tmp_path)}) == [
+    assert enumerate_batch_ids(str(tmp_path)) == (
         "58", "30", "9", "3",
-    ]
+    )
 
 
 def test_batch_selector_numeric_labels_and_default(tmp_path):

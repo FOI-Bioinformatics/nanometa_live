@@ -164,13 +164,11 @@ def simulate_poll(
     from nanometa_live.core.parsers.blast_validation_parser import (
         get_validation_parser,
     )
-    from nanometa_live.app.tabs.validation_tab_helpers import (
-        _enumerate_batch_ids,
-    )
+    from nanometa_live.viewmodels.validation import enumerate_batch_ids
     validation_results = len(
         get_validation_parser(main_dir).get_validation_results())
     validation_batches_seen = len(
-        _enumerate_batch_ids({"results_dir_override": main_dir}))
+        enumerate_batch_ids(main_dir))
 
     return PollResult(
         kraken_loads=kraken_loads,

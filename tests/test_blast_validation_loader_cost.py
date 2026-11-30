@@ -114,7 +114,7 @@ class TestEquivalenceAndCost:
 
 
 class TestBatchEnumerationGateAndCap:
-    """_enumerate_batch_ids iterated + regexed EVERY file in the batch
+    """enumerate_batch_ids iterated + regexed EVERY file in the batch
     dirs on every fingerprint tick -- the dirs grow as pairs x batches
     (millions at the envelope). The id set only changes when a file is
     added, which bumps the dir mtime, so a dir-mtime memo makes the
@@ -136,9 +136,9 @@ class TestBatchEnumerationGateAndCap:
         return {"results_dir_override": str(tmp_path)}
 
     def test_repeat_call_does_not_iterate(self, tmp_path):
-        from nanometa_live.app.tabs import validation_tab_helpers as vth
+        from nanometa_live.viewmodels import validation as vv
         cfg = self._batch_tree(tmp_path)
-        vth._enumerate_batch_ids(cfg)
+        vv.enumerate_batch_ids(cfg["results_dir_override"])
 
         calls = {"n": 0}
         orig = os.scandir
@@ -148,21 +148,21 @@ class TestBatchEnumerationGateAndCap:
             return orig(*a, **kw)
 
         with patch.object(os, "scandir", counting):
-            ids = vth._enumerate_batch_ids(cfg)
+            ids = vv.enumerate_batch_ids(cfg["results_dir_override"])
         assert calls["n"] == 0, "unchanged batch dirs must be memoized"
-        assert ids == ["4", "3", "2", "1", "0"]
+        assert ids == ("4", "3", "2", "1", "0")
 
     def test_new_batch_file_invalidates(self, tmp_path):
-        from nanometa_live.app.tabs import validation_tab_helpers as vth
+        from nanometa_live.viewmodels import validation as vv
         cfg = self._batch_tree(tmp_path)
-        assert len(vth._enumerate_batch_ids(cfg)) == 5
+        assert len(vv.enumerate_batch_ids(cfg["results_dir_override"])) == 5
         bdir = tmp_path / "validation" / "blast" / "batch"
         f = bdir / "barcode01_taxid500_9.blast.tsv"
         f.write_text("x\n")
         t = time.time() - 60
         os.utime(f, (t, t))
         os.utime(bdir, (t, t))
-        assert vth._enumerate_batch_ids(cfg)[0] == "9"
+        assert vv.enumerate_batch_ids(cfg["results_dir_override"])[0] == "9"
 
     def test_dropdown_caps_with_a_stated_label(self, tmp_path):
         from nanometa_live.app.tabs import validation_tab_helpers as vth

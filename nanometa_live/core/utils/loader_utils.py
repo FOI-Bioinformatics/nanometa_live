@@ -403,6 +403,9 @@ def _clear_run_memos():
     # And the counts of the real-time batch snapshots the QC view reads.
     from nanometa_live.viewmodels.qc_inputs import clear_processed_files_memo
     clear_processed_files_memo()
+    # And the Validation views and the batch-id lists of the batch folders.
+    from nanometa_live.viewmodels.validation import clear_validation_memo
+    clear_validation_memo()
     # The parsed on-demand validation results belong to the run whose
     # on_demand_validation/ folder they were read from.
     from nanometa_live.app.utils.on_demand_results import (

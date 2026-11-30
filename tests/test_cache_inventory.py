@@ -51,6 +51,7 @@ WATCHED_MODULES = [
     "viewmodels/qc_charts.py",
     "viewmodels/qc_inputs.py",
     "viewmodels/taxonomy.py",
+    "viewmodels/validation.py",
 ]
 
 # Names covered by clear_all_loader_caches and/or instrument.reset_caches,
@@ -79,7 +80,7 @@ COVERED_OR_EXEMPT = {
     "_memo",             # organisms_memo (harness reset + epoch eviction)
     "_sample_lists",     # organisms_memo (clear_sample_organisms, both paths)
     "_TAXONOMY_CACHE",   # kraken2_helpers (harness reset + single-DB evict)
-    "_batch_ids_memo",   # validation_tab_helpers (dir-mtime keyed, bounded)
+    "_batch_ids_memo",   # viewmodels/validation (clear_validation_memo, both paths)
     "_progress_memo",    # batch_progress (clear_batch_progress_memo, both paths)
     "_freshness_memo",   # freshness (clear_freshness_memo, both paths)
     "_od_results_cache",  # on_demand_results (clear_on_demand_results_cache, both paths)
@@ -89,13 +90,14 @@ COVERED_OR_EXEMPT = {
     "_sample_table_memo",  # viewmodels/dashboard (clear_sample_table_memo, both paths)
     "_charts_memo",      # viewmodels/qc_charts (clear_qc_charts_memo, both paths)
     "_snapshot_counts",  # viewmodels/qc_inputs (clear_processed_files_memo, both paths)
-    "_view_memo",        # viewmodels/taxonomy (clear_taxonomy_memo, both paths)
+    "_view_memo",        # viewmodels/taxonomy (clear_taxonomy_memo) and
+                         # viewmodels/validation (clear_validation_memo), both paths
     # exempt: not caches
     "_computing",           # viewmodels/notices: locks of computations in flight, removed when each ends
     "_table_computing",     # viewmodels/dashboard and qc_table: locks of table builds in flight, removed when each ends
     "_charts_computing",    # viewmodels/qc_charts: locks of chart builds in flight, removed when each ends
-    "_view_computing",      # viewmodels/taxonomy: locks of view builds in flight, removed when each ends
-    "_logged_messages",     # viewmodels/taxonomy: log dedup, at most 64, cleared with the memo
+    "_view_computing",      # viewmodels/taxonomy and validation: locks of view builds in flight, removed when each ends
+    "_logged_messages",     # viewmodels/taxonomy and validation: log dedup, at most 64, cleared with the memo
     "_logged_failures",     # viewmodels/notices: log dedup, at most 8, cleared with the memo
     "_saturation_warned",   # once-per-path warning dedup, tiny, harmless
     "_fallback_served_paths",  # classification_loaders: transience marker, cleared with the frame cache

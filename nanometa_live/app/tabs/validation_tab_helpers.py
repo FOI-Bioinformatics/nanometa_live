@@ -9,7 +9,6 @@ validation_tab.py re-exports these names.
 """
 
 import logging
-import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -23,6 +22,7 @@ from nanometa_live.core.parsers.paf_coverage_parser import (
     CoverageData,
 )
 from nanometa_live.app.layouts.validation_layout import create_validation_result_card
+from nanometa_live.viewmodels.validation import BATCH_DROPDOWN_CAP, enumerate_batch_ids
 
 
 def _result_card(result, *, show_coverage_button, default_method):
@@ -675,7 +675,10 @@ def _batch_selector_state(config: Optional[dict], view_mode: Optional[str],
     single-batch view.
     """
     hidden = {"display": "none"}
-    batch_ids = _enumerate_batch_ids(config)
+    batch_ids = []
+    if config:
+        from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
+        batch_ids = list(enumerate_batch_ids(resolve_outdir_for_fingerprint(config)))
     if not batch_ids:
         return hidden, hidden, [], None
     total = len(batch_ids)
@@ -693,71 +696,6 @@ def _batch_selector_state(config: Optional[dict], view_mode: Optional[str],
     value = current_value if current_value in shown else shown[0]
     col_style = {} if view_mode == "batch" else hidden
     return {}, col_style, options, value
-
-
-#: Most recent batch ids offered in the drill-down dropdown. A cap on a
-#: NAVIGATION list, stated with a "latest N of M" notice row -- never
-#: hidden state. The batch dirs grow as pairs x batches; nobody scrolls
-#: a dropdown of thousands.
-BATCH_DROPDOWN_CAP = 100
-
-# Dir-mtime memo for the batch-id enumeration (round 3): per-batch files
-# are write-once, so the ID SET only changes when a file is added, which
-# bumps its directory's mtime. Keyed on the resolved results dir.
-_batch_ids_memo: dict = {}
-
-
-def _enumerate_batch_ids(config: Optional[dict]) -> List[str]:
-    """List batch ids that have preserved per-batch validation outputs.
-
-    Scans ``validation/minimap2/batch`` and ``validation/blast/batch`` for the
-    realtime per-batch files named ``<sample>_taxid<tid>_<batch_id>.<ext>`` and
-    returns the distinct ``<batch_id>`` values, most recent first. Empty when no
-    per-batch data exists (e.g. a batch-mode run), so the UI can hide the
-    per-batch option.
-    """
-    if not config:
-        return []
-    from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
-    results_dir = resolve_outdir_for_fingerprint(config)
-    if not results_dir:
-        return []
-
-    batch_dirs = [Path(results_dir) / "validation" / tool / "batch"
-                  for tool in ("minimap2", "blast")]
-
-    def _dir_state(p: Path):
-        try:
-            return p.stat().st_mtime_ns
-        except OSError:
-            return -1
-
-    dir_state = tuple(_dir_state(p) for p in batch_dirs)
-    hit = _batch_ids_memo.get(results_dir)
-    if hit is not None and hit[0] == dir_state:
-        return list(hit[1])
-
-    # <sample>_taxid<digits>_<batch_id>.<ext>  -> capture <batch_id>
-    pattern = re.compile(r"_taxid\d+_(?P<batch>.+?)\.(?:paf|blast\.tsv|minimap2_stats\.json|blast_stats\.json)$")
-    batch_ids: set = set()
-    for batch_dir in batch_dirs:
-        if not batch_dir.is_dir():
-            continue
-        for f in batch_dir.iterdir():
-            m = pattern.search(f.name)
-            if m:
-                batch_ids.add(m.group("batch"))
-    # batch_id is the per-sample batch sequence number assigned by nanometanf's
-    # taxonomic_classification (an integer counter, 0,1,2,... incremented as each
-    # batch arrives; a given organism appears only in the batches its reads
-    # landed in, so the set is sparse). Sort numerically so the most recent batch
-    # is first; fall back to lexical for any non-numeric id scheme.
-    if batch_ids and all(b.isdigit() for b in batch_ids):
-        ordered = sorted(batch_ids, key=int, reverse=True)
-    else:
-        ordered = sorted(batch_ids, reverse=True)
-    _batch_ids_memo[results_dir] = (dir_state, ordered)
-    return list(ordered)
 
 
 def _create_empty_identity_plot(message: str = "No identity data available") -> go.Figure:
