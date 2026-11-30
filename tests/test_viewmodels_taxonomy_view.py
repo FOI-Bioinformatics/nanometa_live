@@ -271,7 +271,8 @@ def test_a_watched_subspecies_reaches_the_chart(trees, monkeypatch):
     the chart's rows; where the subspecies level is drawn (Subspecies Focus)
     its node is kept under a minimum above its reads and marked, with its
     species and genus, on both charts. Under the default levels, which stop
-    at species, its reads are in its species node (20 of them)."""
+    at species, its reads are in its species node (20 of them), which is not
+    marked (ruling T8-a)."""
     results, _entries, sample = trees["small"]
     _install(monkeypatch, SUBSPECIES_WATCHLIST)
     label = f"{SUBSPECIES} (high)"
@@ -292,10 +293,15 @@ def test_a_watched_subspecies_reaches_the_chart(trees, monkeypatch):
     assert sunburst["marker"]["line"]["color"][j] == WATCHED_COLOR
     assert label in sunburst["customdata"][j][3]
 
-    standard = _view(results, sample, view="sankey").figure["data"][0]["node"]
+    default = _view(results, sample, view="sankey")
+    standard = default.figure["data"][0]["node"]
     rows = {cd[3]: cd for cd in standard["customdata"]}
     assert SUBSPECIES not in rows
     assert rows["Francisella tularensis"][0] == 20
+    # Ruling T8-a (owner question 5): the species node that carries the
+    # subspecies' reads is not marked, and the legend names no watched item.
+    assert WATCHED_COLOR not in standard["color"]
+    assert not any(item.watched for item in default.legend)
 
 
 # --------------------------------------------------------------------------- #

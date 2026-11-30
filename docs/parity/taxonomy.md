@@ -1,7 +1,7 @@
 ---
 page: Taxonomy
 dash_tab: classification-tab
-state: in progress
+state: complete
 ---
 
 # Taxonomy page parity checklist
