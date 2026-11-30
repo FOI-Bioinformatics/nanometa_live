@@ -111,7 +111,7 @@ def _int_text(value: Any) -> Optional[int]:
     if isinstance(value, bool) or not isinstance(value, str):
         return None
     text = value.strip()
-    if not text.isascii() or not text.isdigit():
+    if len(text) > 9 or not text.isascii() or not text.isdigit():
         return None
     return int(text)
 

@@ -137,3 +137,11 @@ def test_dash_callbacks_use_the_view_model(monkeypatch):
     assert (value, hint) == (777, "sentinel")
     monkeypatch.setattr(tx, "TAXONOMY_PRESETS", {"standard": ("D",)})
     assert preset_fn("standard") == ["D"]
+
+
+def test_an_over_long_number_is_malformed_not_an_error():
+    default = norm({})
+    assert norm({"min_reads": "9" * 5000}) == default
+    assert norm({"max_taxa": "9" * 5000}) == default
+    assert norm({"min_reads": "9" * 10}) == default
+    assert norm({"min_reads": "999999999"}).min_reads == 999999999
