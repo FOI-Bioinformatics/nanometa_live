@@ -221,8 +221,11 @@ four are the plan's; the fifth comes from ruling T8-a.
    marked on the chart, in Dash and React alike; its species node carries
    its reads unmarked, and no watched legend item is shown. It is marked
    only under Subspecies Focus. The verdict banner and the alert panel still
-   name it. Should a displayed ancestor be marked as containing a watched
-   taxon? Pinned as it is:
+   name it, and since the whole-branch review the view's notes state it
+   ("1 watched subspecies is counted within its species; choose Subspecies
+   Focus to mark it."; section "Fixes from the whole-branch review"). Should
+   a displayed ancestor be marked as containing a watched taxon? Pinned as
+   it is:
    `tests/test_viewmodels_taxonomy_view.py::test_a_watched_subspecies_reaches_the_chart`.
 
 Carried from plan 3c and not answered: question 6 there, the lost Dash
@@ -266,9 +269,9 @@ only.
 | C1 | Every cause of an empty chart (no results folder, a sample without output, a report not yet readable, every read unclassified) read one message, "No Classification Data Yet ... Check that a sample is selected and the pipeline is running"; each is its own view state with its own words (`no_results`, `no_output`, `not_measured`, and `ok` with no figure and a sentence) | TAX-43, TAX-48 | `tests/test_viewmodels_taxonomy_view.py::test_each_empty_cause_is_its_own_state`, `::test_filters_that_leave_nothing_are_stated`, `::test_not_measured_is_worded_by_its_cause` |
 | C2 | A report that could not be read was not mentioned, so the chart's read count left it out silently; the notes carry the verdict's `unreadable_reports_clause` | TAX-49 | `tests/test_viewmodels_taxonomy_view.py::test_an_unreadable_report_is_stated` |
 | C3 | A loader or builder exception was drawn as the chart's only label ("Error: ...") and logged at ERROR on every render; it is the `error` state, logged once per message | TAX-50 | `tests/test_viewmodels_taxonomy_view.py::test_a_builder_failure_is_the_error_state_logged_once`; `tests/test_api_taxonomy.py::test_the_same_failure_is_logged_once` |
-| C4 | A failure to match watched organisms returned an empty watched set without a word, so a watched organism could fall under the cap or the floor unannounced; the notes say that the marking is unavailable and why | TAX-51 | `tests/test_viewmodels_taxonomy_view.py::test_a_watched_lookup_failure_is_stated` |
+| C4 | A failure to match watched organisms returned an empty watched set without a word, so a watched organism could fall under the cap or the floor unannounced; the notes say that the marking is unavailable and why | TAX-51 | `tests/test_viewmodels_taxonomy_view.py::test_a_watched_lookup_failure_is_stated`, `::test_a_view_built_after_a_watched_lookup_failure_is_not_kept` |
 | C5 | A row's watched label was looked up by its raw report taxid as an NCBI taxid; on a database whose taxids are not NCBI's that labelled a row with another entry's name and threat level. Gated on `taxids_are_ncbi` | TAX-52 | `tests/test_viewmodels_taxonomy_view.py::test_a_row_is_never_labelled_by_a_raw_taxid_on_a_non_ncbi_database`; `tests/test_taxonomy_dual_rendering.py::test_c5_a_raw_taxid_labels_no_row_on_a_non_ncbi_database` |
-| C6 | Dash's controls can show something other than what was drawn (an empty level or domain box draws the defaults; an auto-scaled minimum is drawn while the box may lag); React shows the applied settings the response states | TAX-53 | `frontend/src/taxonomy/TaxonomyPage.test.tsx` > "shows the applied settings, not the URL's", > "a second checkbox click while the first is requested keeps both" |
+| C6 | Dash's controls can show something other than what was drawn (an empty level or domain box draws the defaults; an auto-scaled minimum is drawn while the box may lag); React shows the applied settings the response states | TAX-53 | `frontend/src/taxonomy/TaxonomyPage.test.tsx` > "shows the applied settings, not the URL's", > "a second checkbox click while the first is requested keeps both", > "an answer that applies another list than the one requested shows the applied list", > "going back to an earlier answer shows the list that answer applied" |
 
 C5's outcome. The plan made C5 conditional on a test (Task 4). Before any
 change, `_watched_taxa` was probed on a database with no NCBI profile
@@ -363,6 +366,52 @@ dark theme. It was not a Dash defect, since Dash has no dark theme.
 - **Two banner landmarks in the catalogue** (Task 8): the page's heading
   wrapper `<header>` inside `<main>` counted as a second banner in jsdom
   once the page entered the catalogue; it is a `<div>` (ruling T8-b).
+
+## Fixes from the whole-branch review
+
+The whole-branch review (a server seat and a frontend seat, range
+`7ceaa01..fbedfc7`) returned "with fixes": two Important findings (S1, F1)
+and minors, of which the controller's ruling put S2, S3, S4, F2, F3, F4,
+F6, F7 and F8 in the same fix wave, with a note for ruling T8-a; F5, F9 and
+the remaining ledger minors stay deferred. Each item below was shown
+failing before the change (RED) and passing after it (GREEN), except where
+stated; the commits are `f86ac03` (server), `9a74845` (frontend) and
+`cb6ac05` (catalogue figure and browser tests).
+
+| Item | Change | Test |
+|---|---|---|
+| S1 (Important) | A view built while the watched organisms could not be identified (C4: state `ok`, nothing protected) was memoised and outlived its cause within the epoch, so a grafted watched organism below the floor stayed off the chart under the "could not be identified" note. `_build_view` now returns whether the view may be kept, and such a view is not | `tests/test_viewmodels_taxonomy_view.py::test_a_view_built_after_a_watched_lookup_failure_is_not_kept` (RED: `the view of a failed watched lookup outlived its cause`, `assert 0 == 1`) |
+| S2 | A `not_measured` view was memoised, so a report made readable without moving the epoch (permissions: the ctime moves, the mtime does not) kept its "No report could be read" message while the verdict recovered. Not kept now | `::test_a_not_measured_view_is_not_kept` (RED: `assert 0 == 1`, no rebuild) |
+| S3 | Dash headed every `not_measured` view "No Classification Data Yet", also when reports are unreadable, which waiting does not mend. Such a view is headed "Classification Report Could Not Be Read" | `::test_the_dash_heading_of_not_measured_follows_its_cause` (RED: `'Yet' is contained here`) |
+| S4 | The memo kept views of earlier epochs of the same folder, which can never be asked for again (about 2.2 MB per uncapped view, about 70 MB at 32). A new epoch's insert drops them; another folder's views stay | `::test_a_new_epoch_drops_the_older_views_of_the_same_folder` (RED: the epoch-5 entries remained) |
+| T8-a note | The view adds a note, decided in Python, when watched subspecies are in the report and the selected levels do not draw their rank: "1 watched subspecies is counted within its species; choose Subspecies Focus to mark it." (plural: "N watched subspecies are counted within their species; choose Subspecies Focus to mark them."). Only S1 is counted (S2 and S3 are drawn under no preset). Dash shows it in the notes line as it shows C4's; React shows `view.notes`; the figure is unchanged, and the oracle and the API fixtures are unchanged | `::test_a_watched_subspecies_not_drawn_is_stated`, `::test_the_subspecies_note_counts_its_subspecies` (RED: no note; no `watched_subspecies_note`); `tests/test_taxonomy_dual_rendering.py::test_dash_states_a_watched_subspecies_the_levels_do_not_draw` (written after the change) |
+| F1 (Important) | The pending checkbox list was used whenever the answer it was made on was shown, also when that answer was shown again without a request (history Back to a cached answer gives back the same settings array), so the boxes contradicted the chart. It is used only while a request is in flight (`updating`) | `frontend/src/taxonomy/TaxonomyPage.test.tsx` > "going back to an earlier answer shows the list that answer applied" (RED: `+ "Viruses"`); > "an answer that applies another list than the one requested shows the applied list" (passed before the change; it fails when both guards are removed, checked by a deliberate change, reverted) |
+| F2 | A plotly chunk that could not be loaded read "The figure could not be drawn." with no remedy, and the comment said a failed import is tried again (Chromium keeps the failed module; only a reload helps). The load failure has its own words ("... the chart code did not load. Reload the page to try again.", `charts/figureWords.ts`), and the comment is corrected | `frontend/src/charts/PlotlyFigureLoad.test.tsx` > "says the figure code did not load and that a reload is the remedy" (RED: no such words) |
+| F3 | The figure area was blank under the caption while plotly.js loaded. A skeleton of the figure's height is shown, with `aria-busy` on the figure, until the first draw | `frontend/src/charts/PlotlyFigure.test.tsx` > "shows a skeleton in the figure area until the first draw" (RED: no skeleton) |
+| F4 | `aria-busy` was on the section holding the "Updating" status, and assistive technology holds back a live region inside a busy element. It is on the chart's body only, beside the status | > "a settings change keeps the previous chart under an Updating mark" (RED: the status had an `aria-busy="true"` ancestor) |
+| F6 | The catalogue's recorded figures were built with `create_sankey_data` (Dash's form, Sankey labels `#1F2937`) and described as the API's form, and the entry said the Sankey's trace colour "is kept in both themes". Re-recorded through `build_sankey` / `build_sunburst` and `plotly.io.to_json` as `gather_taxonomy` serialises them (the only difference: no `textfont.color`); the comment and the description are corrected; the entry count is unchanged | `tests/e2e/test_v2_taxonomy.py::test_plotly_figure_draws_under_the_csp` (passes on the new figure; no RED: a recording) |
+| F7 | Review Focus 5 (dark-scheme Sankey labels readable) was pinned only by a mocked vitest. In the browser, each labelled node's computed fill equals the theme's text colour, in both schemes | `tests/e2e/test_v2_taxonomy.py::test_sankey_labels_take_the_themes_text_colour` (passed at once; with the wrapper's font colour removed by a deliberate change it failed, `{'rgb(73, 80, 87)'} == {'rgb(26, 29, 33)'}`; reverted) |
+| F8 | `test_uncapped_chart_draws_at_96` asserted only that something was drawn. For the Sankey it now asserts that the drawn `.sankey-node` count equals the figure's node labels (3,607 of 3,607) | `tests/e2e/test_v2_taxonomy.py::test_uncapped_chart_draws_at_96` (an added assertion that held; no RED) |
+
+Documentation: CLAUDE.md and "Known limits" above gain F10 (the selects
+and radios during a request) and F11 (the uncapped chart during a live
+run); the checklist rows TAX-17, TAX-43, TAX-51, TAX-53 and TAX-55 cite the
+new tests. Owner question 5 stays open.
+
+Gates of the fix wave, 2026-11-30 12:10 to 12:18, this machine, serially:
+full suite 7512 passed, 192 skipped, 5 xfailed in 63.65 s (1-minute load
+3.2 at the start, 8.9 at the end); code-size OK (177 baselined); per-poll
+cost gate OK (load 8.4 to 7.5); `dump_api_fixtures.py --check` exit 0;
+frontend typecheck and lint exit 0 with no warning, 77 files and 615 tests
+passed, build, and size (initial 183.6 kB JavaScript and 40.3 kB CSS gzip,
+Quality Control route 9.5 kB, Taxonomy route 408.5 kB of 425 kB; load 7.1
+to 6.5); the browser suite 70 passed in 264.0 s (load 6.1 at the start,
+3.1 at the end). Recorded there: a control change at 96 samples, median
+175.3 ms of ten (163.9 to 191.2; load 3.0); the uncapped Sankey 3,607 of
+3,607 nodes drawn, longest main-thread stall 423 ms; the uncapped Sunburst
+stall 1,094 ms; payloads 102,720 / 117,537 / 596,635 / 467,420 bytes. The
+parity, words and decision-record fences passed after the documentation
+changes.
 
 ## Corrections to statements made during the work
 
@@ -518,7 +567,18 @@ what an operator sees are under "Known limits".
 - **The green lineage hue** `#008300` in `LINEAGE_PALETTE`, beside React's
   rule that green marks an earned ALL CLEAR (question 2).
 - **A watched subspecies is not marked under the default levels** (TAX-17,
-  question 5).
+  question 5); the view's notes say so since the whole-branch review. Only
+  S1 is counted: S2 and S3 are drawn under no preset, so they are not
+  mentioned.
+- **The selects and radios during a request** show the previous answer's
+  applied values (C6), for about 0.2 to 2.5 s, so a changed select appears
+  to return to its previous value until the new chart arrives; the
+  checkboxes alone keep the requested list while a request is in flight
+  (final review, F10).
+- **The uncapped chart during a live run was not measured** (final review,
+  F11). Each `results.changed` refetches and redraws it, so at 96 samples a
+  main-thread stall of about 1.1 s (Sunburst) per hub interval is expected
+  while results arrive.
 - **The lost Dash render** now also in `update_classification_plot`
   (ruling 6; defect 8).
 - **A 5xx or network failure for new settings hides the controls**: the

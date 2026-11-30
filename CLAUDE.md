@@ -3300,13 +3300,22 @@ The API changes only by addition within v1.
   settings, the active watchlist signature, `kraken_db`, the database
   profile flags, the taxid mappings (`mapping_collection_signature`, the
   verdict memo's definition), `has_output` and the hint. Epoch 0 bypasses
-  it; at most 32 views, least recently used evicted first; one lock per key,
-  so a hit never waits behind another key's build; an error view is not
-  kept; wired into both reset paths and the cache inventory
+  it; at most 32 views, least recently used evicted first, and a new
+  epoch's view drops the earlier epochs' views of the same folder (an
+  uncapped view holds about 2.2 MB); one lock per key, so a hit never waits
+  behind another key's build. Not kept: an error view, a `not_measured`
+  view (a report made readable by a change of permissions moves no epoch),
+  and a view built while the watched organisms could not be identified
+  (C4; kept, it hid a grafted watched organism after its cause cleared,
+  final review of plan 3d, S1). Wired into both reset paths and the cache
+  inventory
   (`tests/test_viewmodels_taxonomy_view.py::test_one_build_per_key`,
   `::test_at_most_32_entries`, `::test_concurrent_first_readers_build_once`,
   `::test_a_hit_does_not_wait_behind_another_keys_build`,
   `::test_a_mapping_change_in_one_epoch_rebuilds`,
+  `::test_a_view_built_after_a_watched_lookup_failure_is_not_kept`,
+  `::test_a_not_measured_view_is_not_kept`,
+  `::test_a_new_epoch_drops_the_older_views_of_the_same_folder`,
   `::test_memo_is_reset_by_both_paths`, `tests/test_cache_inventory.py`).
   A memo hit reads no report and builds no figure
   (`tests/test_api_taxonomy.py::test_a_memo_hit_does_bounded_work`); its
@@ -3596,6 +3605,14 @@ Known limits of Phase 3d (2026-11-30, the Taxonomy page):
   the chart in Dash or React; its species node carries its reads unmarked
   (ruling T8-a, TAX-17;
   `tests/test_viewmodels_taxonomy_view.py::test_a_watched_subspecies_reaches_the_chart`).
+  The view's notes say so ("N watched subspecies are counted within their
+  species; choose Subspecies Focus to mark them.", decided in Python, shown
+  by both interfaces;
+  `::test_a_watched_subspecies_not_drawn_is_stated`,
+  `tests/test_taxonomy_dual_rendering.py::test_dash_states_a_watched_subspecies_the_levels_do_not_draw`).
+  Only S1 is counted: S2 and S3 are drawn under no preset, so the note's
+  advice would not hold for them, and they are not mentioned. Whether to
+  mark the displayed ancestor is owner question 5.
 - The lost-render pattern above now also covers the Dash Taxonomy tab:
   `update_classification_plot` calls `interval_tick_is_redundant` and
   `mark_rendered` before the result reaches the browser (ruling 6 kept it).
@@ -3610,6 +3627,17 @@ Known limits of Phase 3d (2026-11-30, the Taxonomy page):
   sample count's source; a named preset against `custom` with the same
   levels).
 - The Export button and dialog are Phase 4; plotly's download button stays.
+- During a request for new settings the selects and radios show the
+  previous answer's applied values (C6: what the shown chart was drawn
+  with), for about 0.2 to 2.5 s, so a select appears to return to its
+  previous value until the answer arrives; the checkboxes alone keep the
+  requested list while a request is in flight
+  (`frontend/src/taxonomy/TaxonomyPage.test.tsx`, "a second checkbox click
+  while the first is requested keeps both").
+- The uncapped chart during a live run was not measured. Each
+  `results.changed` refetches and redraws it, so at 96 samples a main-thread
+  stall of about 1.1 s (Sunburst) per hub interval is expected while
+  results arrive.
 
 ## Testing
 
@@ -3653,7 +3681,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-7504 tests passed on 2026-11-30 (190 skipped by default, 5 strict xfails
+7512 tests passed on 2026-11-30 (192 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.
