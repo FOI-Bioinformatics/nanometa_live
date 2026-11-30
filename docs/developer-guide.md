@@ -295,7 +295,7 @@ npm run typecheck    # tsc -b, strict
 npm run lint         # oxlint
 npm test             # vitest (jsdom)
 npm run build        # writes ../nanometa_live/web/dist
-npm run size         # initial gzip budget: JavaScript 250 kB, CSS 60 kB
+npm run size         # gzip budgets: initial JS 250 kB, CSS 60 kB; QC 20 kB, Taxonomy 425 kB
 npm run gen:api      # regenerate src/api/schema.d.ts from docs/api/openapi-v1.json
 npm run check:api    # fail when schema.d.ts differs from the committed schema
 ```
@@ -480,13 +480,18 @@ is `NO_VALUE` (`charts/text.ts`). They have no zoom, pan or image download
 values. The Reports page's read trend (`frontend/src/reports/ReadTrend.tsx`)
 is the earlier example of the same approach.
 
-plotly.js is not a dependency of the frontend. It is expected with the
-Taxonomy page (plan 3d), whose Sankey needs a layout engine; there the
-figure is to be computed in Python and plotly.js loaded only in that page's
-lazy chunk. Use the SVG components for lines and bars with up to about a
-hundred values; the QC route's chunk was 9.15 kB gzip JavaScript with them
-(budget 20 kB; measured from Vite's build output, which `npm run size` does
-not check: it checks only the initial bundle).
+plotly.js 3.5.0 (the version Python's plotly 6.7.0 bundles;
+`tests/test_plotly_versions_agree.py`) is a dependency for figures built in
+Python, the Taxonomy page's Sankey and Sunburst. `src/charts/plotly.ts` is a
+partial bundle (core, Sankey, Sunburst) that `PlotlyFigure` loads with a
+dynamic import, so it is one chunk shared by every page that draws a figure
+and never part of the first load. Use the SVG components for lines and bars
+with up to about a hundred values. `npm run size` checks the initial bundle
+and each lazy route's chunks (the route chunk and everything it can load
+outside the first load, identified from the chunk list the build writes to
+`node_modules/.tmp/chunks.json`): QC 20 kB (9.4 kB on 2026-11-30), Taxonomy
+425 kB (the plotly chunk alone, 399.4 kB, until the route exists); it fails
+when plotly.js is reachable from the first load.
 
 ### Browser tests
 

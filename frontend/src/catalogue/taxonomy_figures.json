@@ -1,0 +1,1100 @@
+{
+ "sankey": {
+  "data": [
+   {
+    "arrangement": "fixed",
+    "domain": {
+     "x": [
+      0.0,
+      1.0
+     ],
+     "y": [
+      0.02,
+      0.98
+     ]
+    },
+    "link": {
+     "color": [
+      "rgba(42,120,214,0.55)",
+      "rgba(235,104,52,0.55)",
+      "rgba(27,175,122,0.25)",
+      "rgba(42,120,214,0.55)",
+      "rgba(235,104,52,0.55)",
+      "rgba(235,104,52,0.25)",
+      "rgba(27,175,122,0.25)",
+      "rgba(42,120,214,0.55)",
+      "rgba(235,104,52,0.55)",
+      "rgba(42,120,214,0.4)",
+      "rgba(235,104,52,0.25)",
+      "rgba(27,175,122,0.25)",
+      "rgba(42,120,214,0.55)",
+      "rgba(235,104,52,0.55)",
+      "rgba(42,120,214,0.4)",
+      "rgba(180,35,24,0.4)",
+      "rgba(235,104,52,0.25)",
+      "rgba(27,175,122,0.25)"
+     ],
+     "hovertemplate": "<b>%{source.customdata[3]}</b> (%{source.customdata[2]}) contains <b>%{target.customdata[3]}</b> (%{target.customdata[2]})<br>DNA sequences: %{value:,.0f}<extra></extra>",
+     "source": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      4,
+      5,
+      6,
+      7,
+      6,
+      8,
+      9,
+      10,
+      11,
+      12,
+      11,
+      13,
+      14
+     ],
+     "target": [
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20
+     ],
+     "value": [
+      600,
+      280,
+      20,
+      600,
+      260,
+      20,
+      20,
+      500,
+      260,
+      100,
+      20,
+      20,
+      500,
+      200,
+      100,
+      60,
+      20,
+      20
+     ]
+    },
+    "node": {
+     "color": [
+      "#2a78d6",
+      "#eb6834",
+      "#1baf7a",
+      "#2a78d6",
+      "#eb6834",
+      "#1baf7a",
+      "#2a78d6",
+      "#eb6834",
+      "#eb6834",
+      "#1baf7a",
+      "#2a78d6",
+      "#eb6834",
+      "#2a78d6",
+      "#eb6834",
+      "#1baf7a",
+      "#2a78d6",
+      "#eb6834",
+      "#2a78d6",
+      "#B42318",
+      "#eb6834",
+      "#1baf7a"
+     ],
+     "customdata": [
+      [
+       600,
+       60.0,
+       "Phylum",
+       "Pseudomonadota",
+       60.0,
+       ""
+      ],
+      [
+       280,
+       28.000000000000004,
+       "Phylum",
+       "Bacillota",
+       28.000000000000004,
+       ""
+      ],
+      [
+       20,
+       2.0,
+       "Phylum",
+       "Ascomycota",
+       2.0,
+       ""
+      ],
+      [
+       600,
+       60.0,
+       "Class",
+       "Gammaproteobacteria",
+       100.0,
+       ""
+      ],
+      [
+       280,
+       28.000000000000004,
+       "Class",
+       "Bacilli",
+       100.0,
+       ""
+      ],
+      [
+       20,
+       2.0,
+       "Class",
+       "Saccharomycetes",
+       100.0,
+       ""
+      ],
+      [
+       600,
+       60.0,
+       "Family",
+       "Enterobacteriaceae",
+       100.0,
+       ""
+      ],
+      [
+       260,
+       26.0,
+       "Family",
+       "Bacillaceae",
+       92.85714285714286,
+       ""
+      ],
+      [
+       20,
+       2.0,
+       "Family",
+       "Listeriaceae",
+       7.142857142857142,
+       ""
+      ],
+      [
+       20,
+       2.0,
+       "Family",
+       "Saccharomycetaceae",
+       100.0,
+       ""
+      ],
+      [
+       500,
+       50.0,
+       "Genus",
+       "Escherichia",
+       83.33333333333334,
+       ""
+      ],
+      [
+       260,
+       26.0,
+       "Genus",
+       "Bacillus",
+       100.0,
+       ""
+      ],
+      [
+       100,
+       10.0,
+       "Genus",
+       "Klebsiella",
+       16.666666666666664,
+       ""
+      ],
+      [
+       20,
+       2.0,
+       "Genus",
+       "Listeria",
+       100.0,
+       ""
+      ],
+      [
+       20,
+       2.0,
+       "Genus",
+       "Saccharomyces",
+       100.0,
+       ""
+      ],
+      [
+       500,
+       50.0,
+       "Species",
+       "Escherichia coli",
+       100.0,
+       ""
+      ],
+      [
+       200,
+       20.0,
+       "Species",
+       "Bacillus subtilis",
+       76.92307692307693,
+       ""
+      ],
+      [
+       100,
+       10.0,
+       "Species",
+       "Klebsiella pneumoniae",
+       100.0,
+       ""
+      ],
+      [
+       60,
+       6.0,
+       "Species",
+       "Bacillus anthracis",
+       23.076923076923077,
+       "<br><b style='color:#B42318'>On the watchlist</b>: Bacillus anthracis (critical)"
+      ],
+      [
+       20,
+       2.0,
+       "Species",
+       "Listeria monocytogenes",
+       100.0,
+       ""
+      ],
+      [
+       20,
+       2.0,
+       "Species",
+       "Saccharomyces cerevisiae",
+       100.0,
+       ""
+      ]
+     ],
+     "hovertemplate": "<b>%{customdata[3]}</b><br>Level: <i>%{customdata[2]}</i><br>DNA sequences: <b>%{customdata[0]:,.0f}</b><br>Of all reads: <b>%{customdata[1]:.2f}%</b><br>Of parent: <b>%{customdata[4]:.1f}%</b>%{customdata[5]}<extra></extra>",
+     "label": [
+      "Pseudomonadota",
+      "Bacillota",
+      "Ascomycota",
+      "Gammaproteobacteria",
+      "Bacilli",
+      "Saccharomycetes",
+      "Enterobacteriaceae",
+      "Bacillaceae",
+      "Listeriaceae",
+      "Saccharomycetaceae",
+      "Escherichia",
+      "Bacillus",
+      "Klebsiella",
+      "Listeria",
+      "Saccharomyces",
+      "E. coli",
+      "B. subtilis",
+      "K. pneumoniae",
+      "\u26a0 B. anthracis",
+      "L. monocytogenes",
+      "S. cerevisiae"
+     ],
+     "line": {
+      "color": "#FFFFFF",
+      "width": 0.5
+     },
+     "pad": 30,
+     "thickness": 22,
+     "x": [
+      0.001,
+      0.001,
+      0.001,
+      0.24325,
+      0.24325,
+      0.24325,
+      0.4855,
+      0.4855,
+      0.4855,
+      0.4855,
+      0.72775,
+      0.72775,
+      0.72775,
+      0.72775,
+      0.72775,
+      0.97,
+      0.97,
+      0.97,
+      0.97,
+      0.97,
+      0.97
+     ],
+     "y": [
+      0.33366666666666667,
+      0.8215777777777777,
+      0.9879111111111112,
+      0.33366666666666667,
+      0.8215777777777777,
+      0.9879111111111112,
+      0.3336666666666667,
+      0.810488888888889,
+      0.9657333333333336,
+      0.9957333333333336,
+      0.27822222222222226,
+      0.810488888888889,
+      0.6108888888888889,
+      0.9657333333333334,
+      0.9957333333333335,
+      0.27822222222222226,
+      0.7772222222222224,
+      0.6108888888888889,
+      0.9213777777777779,
+      0.9657333333333334,
+      0.9957333333333335
+     ]
+    },
+    "textfont": {
+     "color": "#1F2937",
+     "family": "Arial, sans-serif",
+     "size": 11
+    },
+    "type": "sankey"
+   }
+  ],
+  "layout": {
+   "font": {
+    "family": "Arial, sans-serif"
+   },
+   "height": 600,
+   "margin": {
+    "b": 50,
+    "l": 20,
+    "r": 20,
+    "t": 80
+   },
+   "paper_bgcolor": "white",
+   "plot_bgcolor": "white",
+   "template": {
+    "data": {
+     "bar": [
+      {
+       "marker": {
+        "line": {
+         "color": "#343a40",
+         "width": 0.5
+        }
+       },
+       "opacity": 0.9,
+       "type": "bar"
+      }
+     ],
+     "indicator": [
+      {
+       "number": {
+        "font": {
+         "color": "#343a40",
+         "size": 36
+        }
+       },
+       "title": {
+        "font": {
+         "color": "#6c757d",
+         "size": 14
+        }
+       },
+       "type": "indicator"
+      }
+     ],
+     "pie": [
+      {
+       "marker": {
+        "line": {
+         "color": "#ffffff",
+         "width": 2
+        }
+       },
+       "textfont": {
+        "size": 11
+       },
+       "type": "pie"
+      }
+     ],
+     "scatter": [
+      {
+       "marker": {
+        "line": {
+         "color": "#ffffff",
+         "width": 1
+        }
+       },
+       "type": "scatter"
+      }
+     ]
+    },
+    "layout": {
+     "annotationdefaults": {
+      "font": {
+       "color": "#495057",
+       "size": 11
+      },
+      "showarrow": false
+     },
+     "colorway": [
+      "#007bff",
+      "#28a745",
+      "#dc3545",
+      "#ffc107",
+      "#17a2b8",
+      "#6f42c1",
+      "#fd7e14",
+      "#20c997",
+      "#e83e8c",
+      "#6c757d"
+     ],
+     "font": {
+      "color": "#495057",
+      "family": "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+      "size": 13
+     },
+     "hoverlabel": {
+      "bgcolor": "#ffffff",
+      "bordercolor": "#ced4da",
+      "font": {
+       "color": "#495057",
+       "family": "Inter, system-ui, sans-serif",
+       "size": 12
+      },
+      "namelength": -1
+     },
+     "hovermode": "closest",
+     "legend": {
+      "bgcolor": "rgba(255, 255, 255, 0.8)",
+      "bordercolor": "#dee2e6",
+      "borderwidth": 1,
+      "font": {
+       "color": "#495057",
+       "size": 11
+      },
+      "orientation": "h",
+      "x": 0.5,
+      "xanchor": "center",
+      "y": -0.2,
+      "yanchor": "bottom"
+     },
+     "margin": {
+      "b": 60,
+      "l": 60,
+      "r": 40,
+      "t": 60
+     },
+     "paper_bgcolor": "#ffffff",
+     "plot_bgcolor": "#ffffff",
+     "title": {
+      "font": {
+       "color": "#343a40",
+       "family": "Inter, system-ui, sans-serif",
+       "size": 20
+      },
+      "x": 0.5,
+      "xanchor": "center",
+      "yanchor": "top"
+     },
+     "transition": {
+      "duration": 300,
+      "easing": "cubic-in-out"
+     },
+     "uirevision": "nanometa",
+     "xaxis": {
+      "gridcolor": "#e9ecef",
+      "gridwidth": 1,
+      "linecolor": "#ced4da",
+      "linewidth": 1,
+      "showgrid": true,
+      "tickfont": {
+       "color": "#6c757d",
+       "size": 12
+      },
+      "title": {
+       "font": {
+        "color": "#495057",
+        "size": 13
+       }
+      },
+      "zeroline": true,
+      "zerolinecolor": "#ced4da",
+      "zerolinewidth": 1
+     },
+     "yaxis": {
+      "gridcolor": "#e9ecef",
+      "gridwidth": 1,
+      "linecolor": "#ced4da",
+      "linewidth": 1,
+      "showgrid": true,
+      "tickfont": {
+       "color": "#6c757d",
+       "size": 12
+      },
+      "title": {
+       "font": {
+        "color": "#495057",
+        "size": 13
+       }
+      },
+      "zeroline": true,
+      "zerolinecolor": "#ced4da",
+      "zerolinewidth": 1
+     }
+    }
+   }
+  }
+ },
+ "sunburst": {
+  "data": [
+   {
+    "branchvalues": "total",
+    "customdata": [
+     [
+      "Root",
+      900,
+      90.0,
+      ""
+     ],
+     [
+      "Phylum",
+      600,
+      60.0,
+      ""
+     ],
+     [
+      "Phylum",
+      280,
+      28.000000000000004,
+      ""
+     ],
+     [
+      "Phylum",
+      20,
+      2.0,
+      ""
+     ],
+     [
+      "Class",
+      600,
+      60.0,
+      ""
+     ],
+     [
+      "Class",
+      280,
+      28.000000000000004,
+      ""
+     ],
+     [
+      "Class",
+      20,
+      2.0,
+      ""
+     ],
+     [
+      "Family",
+      600,
+      60.0,
+      ""
+     ],
+     [
+      "Family",
+      260,
+      26.0,
+      ""
+     ],
+     [
+      "Family",
+      20,
+      2.0,
+      ""
+     ],
+     [
+      "Family",
+      20,
+      2.0,
+      ""
+     ],
+     [
+      "Genus",
+      500,
+      50.0,
+      ""
+     ],
+     [
+      "Genus",
+      260,
+      26.0,
+      ""
+     ],
+     [
+      "Genus",
+      100,
+      10.0,
+      ""
+     ],
+     [
+      "Genus",
+      20,
+      2.0,
+      ""
+     ],
+     [
+      "Genus",
+      20,
+      2.0,
+      ""
+     ],
+     [
+      "Species",
+      500,
+      50.0,
+      ""
+     ],
+     [
+      "Species",
+      200,
+      20.0,
+      ""
+     ],
+     [
+      "Species",
+      100,
+      10.0,
+      ""
+     ],
+     [
+      "Species",
+      60,
+      6.0,
+      "<br><b style='color:#B42318'>On the watchlist</b>: Bacillus anthracis (critical)"
+     ],
+     [
+      "Species",
+      20,
+      2.0,
+      ""
+     ],
+     [
+      "Species",
+      20,
+      2.0,
+      ""
+     ]
+    ],
+    "hovertemplate": "<b>%{label}</b><br><span style='color:#9CA3AF'>Level: %{customdata[0]}</span><br>DNA sequences: <b>%{customdata[1]:,.0f}</b><br>Of all reads: <b>%{customdata[2]:.1f}%</b><br>Of parent: <b>%{percentParent:.1%}</b>%{customdata[3]}<extra></extra>",
+    "ids": [
+     "root",
+     "P_Pseudomonadota",
+     "P_Bacillota",
+     "P_Ascomycota",
+     "C_Gammaproteobacteria",
+     "C_Bacilli",
+     "C_Saccharomycetes",
+     "F_Enterobacteriaceae",
+     "F_Bacillaceae",
+     "F_Listeriaceae",
+     "F_Saccharomycetaceae",
+     "G_Escherichia",
+     "G_Bacillus",
+     "G_Klebsiella",
+     "G_Listeria",
+     "G_Saccharomyces",
+     "S_Escherichia coli",
+     "S_Bacillus subtilis",
+     "S_Klebsiella pneumoniae",
+     "S_Bacillus anthracis",
+     "S_Listeria monocytogenes",
+     "S_Saccharomyces cerevisiae"
+    ],
+    "insidetextfont": {
+     "color": [
+      "#1F2937",
+      "#FFFFFF",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937",
+      "#1F2937"
+     ],
+     "family": "Arial, sans-serif",
+     "size": 11
+    },
+    "insidetextorientation": "auto",
+    "labels": [
+     "Classified reads",
+     "Pseudomonadota",
+     "Bacillota",
+     "Ascomycota",
+     "Gammaproteobacteria",
+     "Bacilli",
+     "Saccharomycetes",
+     "Enterobacteriaceae",
+     "Bacillaceae",
+     "Listeriaceae",
+     "Saccharomycetaceae",
+     "Escherichia",
+     "Bacillus",
+     "Klebsiella",
+     "Listeria",
+     "Saccharomyces",
+     "Escherichia coli",
+     "Bacillus subtilis",
+     "Klebsiella pneumoniae",
+     "\u26a0 Bacillus anthracis",
+     "Listeria monocytogenes",
+     "Saccharomyces cerevisiae"
+    ],
+    "marker": {
+     "colors": [
+      "#E5E7EB",
+      "#2a78d6",
+      "#eb6834",
+      "#1baf7a",
+      "#4a8cdc",
+      "#ee7f52",
+      "#3dbb8e",
+      "#6aa0e2",
+      "#f19571",
+      "#f19571",
+      "#5fc7a2",
+      "#8ab5e8",
+      "#f4ac8f",
+      "#8ab5e8",
+      "#f4ac8f",
+      "#82d3b6",
+      "#8ab5e8",
+      "#f4ac8f",
+      "#8ab5e8",
+      "#f4ac8f",
+      "#f4ac8f",
+      "#82d3b6"
+     ],
+     "line": {
+      "color": [
+       "white",
+       "white",
+       "white",
+       "white",
+       "white",
+       "white",
+       "white",
+       "white",
+       "white",
+       "white",
+       "white",
+       "white",
+       "white",
+       "white",
+       "white",
+       "white",
+       "white",
+       "white",
+       "white",
+       "#B42318",
+       "white",
+       "white"
+      ],
+      "width": [
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       1.5,
+       3,
+       1.5,
+       1.5
+      ]
+     }
+    },
+    "maxdepth": 6,
+    "parents": [
+     "",
+     "root",
+     "root",
+     "root",
+     "P_Pseudomonadota",
+     "P_Bacillota",
+     "P_Ascomycota",
+     "C_Gammaproteobacteria",
+     "C_Bacilli",
+     "C_Bacilli",
+     "C_Saccharomycetes",
+     "F_Enterobacteriaceae",
+     "F_Bacillaceae",
+     "F_Enterobacteriaceae",
+     "F_Listeriaceae",
+     "F_Saccharomycetaceae",
+     "G_Escherichia",
+     "G_Bacillus",
+     "G_Klebsiella",
+     "G_Bacillus",
+     "G_Listeria",
+     "G_Saccharomyces"
+    ],
+    "type": "sunburst",
+    "values": [
+     900,
+     600,
+     280,
+     20,
+     600,
+     280,
+     20,
+     600,
+     260,
+     20,
+     20,
+     500,
+     260,
+     100,
+     20,
+     20,
+     500,
+     200,
+     100,
+     60,
+     20,
+     20
+    ]
+   }
+  ],
+  "layout": {
+   "font": {
+    "family": "Arial, sans-serif"
+   },
+   "height": 720,
+   "margin": {
+    "b": 55,
+    "l": 20,
+    "r": 20,
+    "t": 80
+   },
+   "paper_bgcolor": "white",
+   "plot_bgcolor": "white",
+   "template": {
+    "data": {
+     "bar": [
+      {
+       "marker": {
+        "line": {
+         "color": "#343a40",
+         "width": 0.5
+        }
+       },
+       "opacity": 0.9,
+       "type": "bar"
+      }
+     ],
+     "indicator": [
+      {
+       "number": {
+        "font": {
+         "color": "#343a40",
+         "size": 36
+        }
+       },
+       "title": {
+        "font": {
+         "color": "#6c757d",
+         "size": 14
+        }
+       },
+       "type": "indicator"
+      }
+     ],
+     "pie": [
+      {
+       "marker": {
+        "line": {
+         "color": "#ffffff",
+         "width": 2
+        }
+       },
+       "textfont": {
+        "size": 11
+       },
+       "type": "pie"
+      }
+     ],
+     "scatter": [
+      {
+       "marker": {
+        "line": {
+         "color": "#ffffff",
+         "width": 1
+        }
+       },
+       "type": "scatter"
+      }
+     ]
+    },
+    "layout": {
+     "annotationdefaults": {
+      "font": {
+       "color": "#495057",
+       "size": 11
+      },
+      "showarrow": false
+     },
+     "colorway": [
+      "#007bff",
+      "#28a745",
+      "#dc3545",
+      "#ffc107",
+      "#17a2b8",
+      "#6f42c1",
+      "#fd7e14",
+      "#20c997",
+      "#e83e8c",
+      "#6c757d"
+     ],
+     "font": {
+      "color": "#495057",
+      "family": "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+      "size": 13
+     },
+     "hoverlabel": {
+      "bgcolor": "#ffffff",
+      "bordercolor": "#ced4da",
+      "font": {
+       "color": "#495057",
+       "family": "Inter, system-ui, sans-serif",
+       "size": 12
+      },
+      "namelength": -1
+     },
+     "hovermode": "closest",
+     "legend": {
+      "bgcolor": "rgba(255, 255, 255, 0.8)",
+      "bordercolor": "#dee2e6",
+      "borderwidth": 1,
+      "font": {
+       "color": "#495057",
+       "size": 11
+      },
+      "orientation": "h",
+      "x": 0.5,
+      "xanchor": "center",
+      "y": -0.2,
+      "yanchor": "bottom"
+     },
+     "margin": {
+      "b": 60,
+      "l": 60,
+      "r": 40,
+      "t": 60
+     },
+     "paper_bgcolor": "#ffffff",
+     "plot_bgcolor": "#ffffff",
+     "title": {
+      "font": {
+       "color": "#343a40",
+       "family": "Inter, system-ui, sans-serif",
+       "size": 20
+      },
+      "x": 0.5,
+      "xanchor": "center",
+      "yanchor": "top"
+     },
+     "transition": {
+      "duration": 300,
+      "easing": "cubic-in-out"
+     },
+     "uirevision": "nanometa",
+     "xaxis": {
+      "gridcolor": "#e9ecef",
+      "gridwidth": 1,
+      "linecolor": "#ced4da",
+      "linewidth": 1,
+      "showgrid": true,
+      "tickfont": {
+       "color": "#6c757d",
+       "size": 12
+      },
+      "title": {
+       "font": {
+        "color": "#495057",
+        "size": 13
+       }
+      },
+      "zeroline": true,
+      "zerolinecolor": "#ced4da",
+      "zerolinewidth": 1
+     },
+     "yaxis": {
+      "gridcolor": "#e9ecef",
+      "gridwidth": 1,
+      "linecolor": "#ced4da",
+      "linewidth": 1,
+      "showgrid": true,
+      "tickfont": {
+       "color": "#6c757d",
+       "size": 12
+      },
+      "title": {
+       "font": {
+        "color": "#495057",
+        "size": 13
+       }
+      },
+      "zeroline": true,
+      "zerolinecolor": "#ced4da",
+      "zerolinewidth": 1
+     }
+    }
+   },
+   "uniformtext": {
+    "minsize": 9,
+    "mode": "hide"
+   }
+  }
+ }
+}

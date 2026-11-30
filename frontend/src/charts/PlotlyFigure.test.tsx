@@ -1,0 +1,110 @@
+import { waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { renderWithProviders } from '../test/render'
+import { tokens } from '../theme/tokens'
+import { PlotlyFigure, type PlotlyFigureProps } from './PlotlyFigure'
+
+// The partial bundle is replaced by a recorder: jsdom cannot lay out a plot,
+// and these tests are about what the wrapper hands to plotly.
+const plotly = vi.hoisted(() => {
+  const handlers: Record<string, (() => void)[]> = {}
+  const api = {
+    handlers,
+    react: vi.fn(async (el: HTMLElement & { on?: unknown }) => {
+      el.on = (name: string, fn: () => void) => {
+        ;(handlers[name] ??= []).push(fn)
+      }
+      return el
+    }),
+    purge: vi.fn(),
+    Plots: { resize: vi.fn() },
+  }
+  return api
+})
+vi.mock('./plotly', () => ({ default: plotly }))
+
+const placed = vi.hoisted(() => vi.fn())
+vi.mock('./sankeyLabels', () => ({ placeSankeyLabels: placed }))
+
+function figure(): PlotlyFigureProps['figure'] {
+  return {
+    data: [{ type: 'sankey', node: { label: ['root', 'Bacteria'], color: ['#888', '#d62728'] } }],
+    layout: {
+      height: 600,
+      margin: { l: 10, r: 10, t: 10, b: 10 },
+      paper_bgcolor: 'white',
+      plot_bgcolor: '#fafafa',
+      font: { size: 12, family: 'Arial' },
+    },
+  }
+}
+
+beforeEach(() => {
+  plotly.react.mockClear()
+  plotly.purge.mockClear()
+  placed.mockClear()
+  for (const k of Object.keys(plotly.handlers)) delete plotly.handlers[k]
+})
+
+describe('PlotlyFigure', () => {
+  it('draws the figure it is given and purges it on unmount', async () => {
+    const fig = figure()
+    const onDrawn = vi.fn()
+    const view = renderWithProviders(<PlotlyFigure figure={fig} title="Taxonomy Sankey" onDrawn={onDrawn} />)
+    await waitFor(() => expect(plotly.react).toHaveBeenCalledTimes(1))
+    const [el, data] = plotly.react.mock.calls[0] as unknown as [HTMLElement, unknown[]]
+    expect(el).toBe(view.getByRole('figure', { name: 'Taxonomy Sankey' }).querySelector('[data-plotly-root]'))
+    expect(data).toEqual(fig.data)
+    await waitFor(() => expect(onDrawn).toHaveBeenCalledTimes(1))
+    // The labels are placed after each redraw plotly reports.
+    expect(plotly.handlers.plotly_afterplot).toHaveLength(1)
+    const before = placed.mock.calls.length
+    plotly.handlers.plotly_afterplot[0]()
+    expect(placed).toHaveBeenCalledTimes(before + 1)
+    expect(placed).toHaveBeenLastCalledWith(el)
+    view.unmount()
+    expect(plotly.purge).toHaveBeenCalledWith(el)
+  })
+
+  it('overrides only the backgrounds and the font colour', async () => {
+    const fig = figure()
+    const original = structuredClone(fig)
+    renderWithProviders(<PlotlyFigure figure={fig} title="Taxonomy Sankey" />)
+    await waitFor(() => expect(plotly.react).toHaveBeenCalledTimes(1))
+    const [, data, layout] = plotly.react.mock.calls[0] as unknown as [HTMLElement, unknown[], Record<string, unknown>]
+    expect(data).toEqual(original.data)
+    expect(layout).toEqual({
+      ...original.layout,
+      paper_bgcolor: 'rgba(0,0,0,0)',
+      plot_bgcolor: 'rgba(0,0,0,0)',
+      font: { size: 12, family: 'Arial', color: tokens.color.light.text },
+    })
+    // The figure it was given is left as it was.
+    expect(fig).toEqual(original)
+  })
+
+  it('keeps plotly\'s download button and drops the logo', async () => {
+    renderWithProviders(<PlotlyFigure figure={figure()} title="Taxonomy Sankey" />)
+    await waitFor(() => expect(plotly.react).toHaveBeenCalledTimes(1))
+    const config = plotly.react.mock.calls[0][3 as 0]
+    expect(config).toEqual({
+      displayModeBar: true,
+      modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d'],
+      displaylogo: false,
+      responsive: true,
+      toImageButtonOptions: {
+        format: 'svg', filename: 'taxonomy_visualization', height: 800, width: 1200, scale: 2,
+      },
+    })
+  })
+
+  it('says so when plotly cannot draw the figure', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    plotly.react.mockRejectedValueOnce(new Error('bad figure'))
+    const view = renderWithProviders(<PlotlyFigure figure={figure()} title="Taxonomy Sankey" />)
+    expect(await view.findByRole('alert')).toHaveTextContent('The figure could not be drawn.')
+    expect(logged).toHaveBeenCalledWith('plotly.js could not draw the figure', expect.any(Error))
+    logged.mockRestore()
+  })
+})

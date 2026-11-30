@@ -57,6 +57,7 @@ import { QualityCards } from '../qc/QualityCards'
 import { StageStrip } from '../qc/StageStrip'
 import { TechnicalStats } from '../qc/TechnicalStats'
 import { QcExportPart, QcPagePart, QcPart } from './QcParts'
+import { RecordedTaxonomyFigures } from './PlotlyParts'
 
 /**
  * content: at the Dashboard's content width, on the page background.
@@ -166,6 +167,8 @@ export const groups: Group[] = [
     description: 'The four charts of the reads and bases processed, in a closed section that requests its data when first opened. Opened on load for the catalogue.' },
   { id: 'qc-help', title: 'QC help',
     description: 'The help card at the end of the page, of fixed text, and the control that opens the QC Help dialog.' },
+  { id: 'plotly-figures', title: 'Figures drawn by plotly',
+    description: 'Figures built in Python and drawn in the browser by plotly.js, which is loaded when the first such figure is drawn. The backgrounds are made transparent and the layout\'s font takes the theme\'s text colour; nothing else of the figure is changed, so a text colour a trace sets itself (the Sankey\'s node labels) is kept in both themes.' },
 ]
 
 type FixtureGroup = keyof typeof index
@@ -733,6 +736,16 @@ function qcHelpEntries(): Entry[] {
   return [entry(qcHelpComponent, 'closed', 'the card and its control', 'Fixed text; no request.', {}, qcContent(<QcHelp />))]
 }
 
+const plotlyComponent = { id: 'plotly-figures', title: 'Figures drawn by plotly', width: 'content' as const }
+
+function plotlyEntries(): Entry[] {
+  return [entry(plotlyComponent, 'recorded', 'a Sankey and a Sunburst of an example tree',
+    'Example data: figures recorded from the Taxonomy tab\'s Python builders on a small tree with one watched organism '
+    + '(catalogue/taxonomy_figures.json), without title or annotations; no request.',
+    {}, <RecordedTaxonomyFigures />,
+    'The figures are example data recorded once from the Python builders; nothing in them comes from the current run.')]
+}
+
 const byGroup = (list: Entry[]) => groups.flatMap((g) => list.filter((e) => e.group === g.id))
 
 export const entries: Entry[] = byGroup([
@@ -765,4 +778,5 @@ export const entries: Entry[] = byGroup([
   ...dataEntries(qcSampleBreakdown),
   ...dataEntries(qcCharts),
   ...qcHelpEntries(),
+  ...plotlyEntries(),
 ])
