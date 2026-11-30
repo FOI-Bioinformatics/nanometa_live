@@ -335,7 +335,9 @@ class ValidationReadsViewModel(BaseModel):
     table holds only the top reads; ``horizon_note`` that the detail is the
     run so far, when it is shown from the single-batch view.
     ``confidence_level_text`` and ``confidence_score_text`` are the level
-    and the score as Dash writes them (empty unless ok)."""
+    and the score as Dash writes them (empty unless ok);
+    ``confidence_help`` states, in one sentence, what the confidence call
+    weighs."""
     state: ValidationReadsState
     message: str
     key: str
@@ -353,6 +355,7 @@ class ValidationReadsViewModel(BaseModel):
     horizon_note: Optional[str]
     confidence_level_text: str
     confidence_score_text: str
+    confidence_help: str
 
     @classmethod
     def from_view(cls, v: ReadsView) -> "ValidationReadsViewModel":
@@ -370,7 +373,8 @@ class ValidationReadsViewModel(BaseModel):
             page=ValidationReadsPageView.from_view(v.page),
             sampled_note=v.sampled_note, horizon_note=v.horizon_note,
             confidence_level_text=v.confidence_level_text,
-            confidence_score_text=v.confidence_score_text)
+            confidence_score_text=v.confidence_score_text,
+            confidence_help=v.confidence_help)
 
 
 class ValidationReadsResponse(BaseModel):

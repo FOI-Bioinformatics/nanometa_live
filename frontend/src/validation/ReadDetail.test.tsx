@@ -100,6 +100,15 @@ describe('ReadDetail', () => {
     expect(styles(block)).not.toMatch(/tone-(ok|danger)/)
   })
 
+  it('the confidence call states what it weighs in the sentence the API sends', async () => {
+    // A sentinel: the sentence is Python's (VAL-90), never written by the browser.
+    const body: ValidationReadsResponse = { ...ok, reads: { ...ok.reads, confidence_help: 'HELP-SENTINEL' } }
+    await openDetail({ [READS]: () => Response.json(body) })
+    const help = await within(region()).findByText('HELP-SENTINEL')
+    expect(help.closest('[data-confidence]')).not.toBeNull()
+    expect(ok.reads.confidence_help).toMatch(/heuristic, not a statistical interval/)
+  })
+
   it("the three histograms are drawn from the API's bins", async () => {
     // Each bin's label is drawn as sent; sentinels no browser could derive.
     const body: ValidationReadsResponse = {

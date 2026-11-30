@@ -12,13 +12,11 @@ from dash import html
 
 from nanometa_live.app.tabs.validation_tab_helpers import (
     _CARD_LIST_INITIAL_LIMIT,
-    _blast_tsv_path,
     _build_coverage_selector_options,
     _build_paginated_card_list,
     _compute_summary,
     _create_empty_identity_plot,
     _filter_by_method,
-    _filter_results_by_sample,
     _format_criteria_text,
     _format_scope_text,
     _load_real_coverage,
@@ -95,16 +93,6 @@ class TestFilterByMethod:
     def test_minimap2_includes_both(self):
         out = _filter_by_method(RESULTS, "minimap2")
         assert {r["validation_method"] for r in out} == {"minimap2", "both"}
-
-
-class TestFilterBySample:
-    def test_all_samples_no_filter(self):
-        assert len(_filter_results_by_sample(RESULTS, "All Samples")) == 3
-        assert len(_filter_results_by_sample(RESULTS, None)) == 3
-
-    def test_specific_sample(self):
-        out = _filter_results_by_sample(RESULTS, "bc02")
-        assert [r["taxid"] for r in out] == [1392]
 
 
 class TestFormatText:
@@ -206,40 +194,42 @@ class TestEmptyIdentityPlot:
 
 
 class TestBlastTsvPath:
-    """B9: the per-read detail panel must find both the canonical
-    <sample>_taxid<tid>.blast.tsv and the no-prefix legacy <sample>_<tid> name."""
+    """B9: the per-read detail must find both the canonical
+    <sample>_taxid<tid>.blast.tsv and the no-prefix legacy <sample>_<tid> name.
+    Since plan 3e Task 8 the detail resolves the file through the per-read
+    view, with the parser module's ``blast_tsv_path``."""
 
-    def _cfg(self, root):
-        return {"results_output_directory": str(root)}
+    def _path(self, root):
+        from nanometa_live.core.parsers.blast_validation_parser import blast_tsv_path
+        return blast_tsv_path(str(root), "barcode01", "562")
 
     def test_canonical_name(self, tmp_path):
         d = tmp_path / "validation" / "blast"
         d.mkdir(parents=True)
         (d / "barcode01_taxid562.blast.tsv").write_text("x")
-        path, sample, taxid = _blast_tsv_path(self._cfg(tmp_path), "barcode01_562")
+        path = self._path(tmp_path)
         assert path.name == "barcode01_taxid562.blast.tsv"
-        assert path.exists() and sample == "barcode01" and taxid == 562
+        assert path.exists()
 
     def test_legacy_no_prefix_name(self, tmp_path):
         d = tmp_path / "validation" / "blast"
         d.mkdir(parents=True)
         (d / "barcode01_562.blast.tsv").write_text("x")  # legacy: no 'taxid'
-        path, sample, taxid = _blast_tsv_path(self._cfg(tmp_path), "barcode01_562")
+        path = self._path(tmp_path)
         assert path.name == "barcode01_562.blast.tsv"
-        assert path.exists() and taxid == 562
+        assert path.exists()
 
     def test_prefers_canonical_when_both_exist(self, tmp_path):
         d = tmp_path / "validation" / "blast"
         d.mkdir(parents=True)
         (d / "barcode01_taxid562.blast.tsv").write_text("x")
         (d / "barcode01_562.blast.tsv").write_text("x")
-        path, _s, _t = _blast_tsv_path(self._cfg(tmp_path), "barcode01_562")
-        assert path.name == "barcode01_taxid562.blast.tsv"
+        assert self._path(tmp_path).name == "barcode01_taxid562.blast.tsv"
 
     def test_missing_falls_back_to_canonical_name(self, tmp_path):
         # Neither file exists -> return the canonical path so the "not found"
         # message references the expected name.
-        path, _s, _t = _blast_tsv_path(self._cfg(tmp_path), "barcode01_562")
+        path = self._path(tmp_path)
         assert path.name == "barcode01_taxid562.blast.tsv"
         assert not path.exists()
 

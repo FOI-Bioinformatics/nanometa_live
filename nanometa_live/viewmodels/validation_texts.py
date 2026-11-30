@@ -20,8 +20,7 @@ NOT_MEASURED = "--"
 class ReadGroup:
     """One sample's section of the per-read selector: ``count`` distinct
     organisms among its BLAST results, ``header`` Dash's section label
-    (dash: app/tabs/validation_tab_helpers.py
-    _build_blast_detail_selector_options)."""
+    (drawn by app/tabs/validation_render.py ``detail_options``)."""
     sample: str
     count: int
     header: str
@@ -73,3 +72,15 @@ def detail_text(d: Mapping[str, Any]) -> str:
         length = d.get("reference_length") or 0
         bits.append(f"Ref: {accession}" + (f" ({length / 1e6:.2f} Mbp)" if length > 0 else ""))
     return " | ".join(bits)
+
+
+def row_key_parts(key: Any) -> Optional[Tuple[str, int]]:
+    """(sample, taxid) of a Validation row's ``key`` (``"{sample}|{taxid}|
+    {class}"``, possibly followed by ``"#N"``; ``validation._rows``); None
+    for any other value."""
+    if not isinstance(key, str):
+        return None
+    parts = key.rsplit("|", 2)
+    if len(parts) != 3 or not parts[1].isdigit():
+        return None
+    return parts[0], int(parts[1])

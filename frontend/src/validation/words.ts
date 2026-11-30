@@ -80,7 +80,7 @@ export const WORDS = {
   sortBy: 'Sort By:',
   // dash: nanometa_live/app/layouts/validation_layout.py
   exportReport: 'Export Report',
-  // dash: nanometa_live/app/tabs/validation_tab.py
+  // dash: nanometa_live/app/tabs/validation_render.py
   noMatch: (filter: string) => `No BLAST results match the filter: ${filter}`,
 
   /** A result card's three figures and their hints. */
@@ -110,11 +110,11 @@ export const WORDS = {
   matchTitle: 'Match % Distribution (Advanced)',
   // dash: nanometa_live/app/layouts/validation_layout.py
   matchIntro: 'How closely the sample DNA matches each species\' reference genome. Scores above 95% are strong matches; below 90% should be treated with caution.',
-  // dash: nanometa_live/app/tabs/validation_tab.py
+  // dash: nanometa_live/app/tabs/validation_render.py
   chartTitle: 'Match Quality by Species',
-  // dash: nanometa_live/app/tabs/validation_tab.py
+  // dash: nanometa_live/app/tabs/validation_render.py
   chartY: 'Match Quality (%)',
-  // dash: nanometa_live/app/tabs/validation_tab.py
+  // dash: nanometa_live/app/tabs/validation_render.py
   chartX: 'Species',
 
   /** The results table: its section, its twelve columns and their tooltips. */

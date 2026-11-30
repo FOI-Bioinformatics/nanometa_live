@@ -2,32 +2,26 @@
 Validation tab callbacks for Nanometa Live v2.1.
 
 Split into BLAST (read validation) and minimap2 (coverage validation)
-sub-tab callbacks matching the two-panel layout.
+sub-tab callbacks matching the two-panel layout. The shared Store holds the
+Validation view (``viewmodels/validation.py``); the sequence-matching
+callbacks draw it through ``validation_render`` (plan 3e), the Genome
+Coverage and Consensus callbacks read its result rows as before.
 """
 
 import os
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
 from datetime import datetime
 
 from dash import Dash, Input, Output, State, ctx, no_update, html, ALL
 from dash.exceptions import PreventUpdate
 import dash_bootstrap_components as dbc
-import plotly.graph_objects as go
 import pandas as pd
 
 from nanometa_live.app.utils.debounce import (
-    should_skip_update, interval_tick_is_redundant,
     interval_tick_is_redundant_store, fp_to_store,
-    mark_rendered,
 )
-from nanometa_live.core.parsers.blast_validation_parser import BlastValidationParser
-from nanometa_live.core.parsers.paf_coverage_parser import parse_paf_coverage, aggregate_contig_coverage, CoverageData
-from nanometa_live.app.layouts.validation_layout import (
-    create_validation_status_card,
-    create_validation_result_card,
-)
+from nanometa_live.app.layouts.validation_layout import create_validation_status_card
 from nanometa_live.app.components.coverage_plots import (
     create_coverage_depth_figure,
     create_cumulative_coverage_figure,
@@ -36,10 +30,9 @@ from nanometa_live.app.components.coverage_plots import (
     create_empty_coverage_figure,
 )
 from nanometa_live.app.utils.callback_helpers import log_callback_error
-from nanometa_live.app.tabs.validation_status_helpers import (
-    build_validation_status_payload,
-    empty_state_view,
-)
+from nanometa_live.app.tabs.validation_status_helpers import empty_state_view
+from nanometa_live.app.tabs import validation_render as render
+from nanometa_live.viewmodels.validation import validation_csv
 
 logger = logging.getLogger(__name__)
 
@@ -60,11 +53,9 @@ from nanometa_live.app.tabs.validation_tab_helpers import (  # noqa: E402
     sort_results_validated_first,
     watchlist_species_by_taxid,
     _filter_by_method,
-    _filter_results_by_sample,
     _format_scope_text,
     _format_criteria_text,
     _compute_summary,
-    _create_empty_identity_plot,
     _load_real_coverage,
     _batch_selector_state,
     build_validation_store,
@@ -77,20 +68,6 @@ from nanometa_live.app.tabs.consensus_helpers import (  # noqa: E402
 from nanometa_live.core.parsers.consensus_parser import (  # noqa: E402
     collect_consensus_results,
     read_consensus_fasta,
-)
-from nanometa_live.app.tabs.validation_tab_helpers import (  # noqa: E402
-    _build_blast_detail_selector_options,
-    _blast_tsv_path,
-)
-from nanometa_live.core.parsers.blast_validation_parser import parse_blast_per_read  # noqa: E402
-from nanometa_live.core.parsers.blast_confidence import classification_confidence  # noqa: E402
-from nanometa_live.app.components.blast_detail_plots import (  # noqa: E402
-    create_identity_histogram_figure,
-    create_length_histogram_figure,
-    create_bitscore_histogram_figure,
-    render_confidence,
-    top_subjects_columns,
-    per_read_columns,
 )
 
 
@@ -183,8 +160,7 @@ def register_validation_callbacks(app: Dash):
         except Exception as e:
             log_callback_error("load_validation_data", e)
             # Do not stamp the memo on failure -- the next tick must retry.
-            return {"results": [], "summary": {},
-                    "message": f"Error loading data: {e}",
+            return {"results": [], "message": f"Error loading data: {e}",
                     "selected_sample": selected_sample}, no_update
 
     @app.callback(
@@ -218,34 +194,9 @@ def register_validation_callbacks(app: Dash):
         Input("validation-data-store", "data"),
     )
     def update_blast_summary(data):
-        """Render summary card for BLAST results."""
-        if not data or not data.get("results"):
-            status = data.get("status") if data else None
-            if status:
-                children = [html.I(className="bi bi-info-circle me-2"),
-                            html.Strong(status.get("headline", ""))]
-                detail = status.get("detail")
-                if detail:
-                    children.append(html.Div(detail, className="small mt-1"))
-                return dbc.Alert(children, color=status.get("severity", "info"))
-            message = data.get("message") if data else None
-            if not message:
-                return ""
-            return dbc.Alert([html.I(className="bi bi-info-circle me-2"), html.Span(message)],
-                             color="info", className="text-center")
-
-        blast_results = _filter_by_method(data["results"], "blast")
-        counts = _compute_summary(blast_results)
-        return create_validation_status_card(
-            confirmed=counts["confirmed"],
-            partial=counts["partial"],
-            low_confidence=counts["low_confidence"],
-            no_data=counts["no_data"],
-            total=len(blast_results),
-            reads_validated=counts["reads_validated"],
-            reads_total=counts["reads_total"],
-            failed=counts["failed"],
-        )
+        """The summary of the stored view's BLAST-class results, or why
+        there are none."""
+        return render.summary(render.view_from_store(data))
 
     @app.callback(
         [
@@ -257,54 +208,10 @@ def register_validation_callbacks(app: Dash):
         State("app-config", "data"),
     )
     def update_blast_empty_state(data, config):
-        """Show or hide the BLAST empty-state message, with context-appropriate text."""
-        from nanometa_live.app.components.modern_components import EmptyStateMessage
-
-        hidden = {"display": "none"}
-        visible = {"display": "block"}
-
-        if not data:
-            return visible, EmptyStateMessage(
-                title="No Validation Results",
-                message="Waiting for validation data...",
-                icon="bi-shield-check",
-            ), hidden
-
-        if not data.get("results"):
-            status = data.get("status") or {}
-            message = status.get("message") or data.get("message") or "No BLAST validation results available."
-            title, icon = empty_state_view(status, message)
-            return visible, EmptyStateMessage(title=title, message=message, icon=icon), hidden
-
-        blast_results = _filter_by_method(data["results"], "blast")
-        if blast_results:
-            return hidden, [], visible
-
-        # No BLAST results, but other (minimap2) validation data IS present.
-        # The single most common reason an operator "doesn't see BLAST
-        # validation" is that the run used validation_method=minimap2 (the GUI
-        # default), so BLAST was never executed -- yet the old message ("No
-        # BLAST read validation results found") implied BLAST ran and found
-        # nothing. Make the empty state explain the actual cause so the operator
-        # knows to switch the method rather than assume a failure or a bug.
-        method = str((config or {}).get("validation_method", "") or "").lower()
-        if method == "minimap2":
-            return visible, EmptyStateMessage(
-                title="BLAST Not Run",
-                message=(
-                    "BLAST validation was not run for this analysis — the "
-                    "validation method is set to 'minimap2'. The Genome Coverage "
-                    "tab shows the minimap2 results. To add BLAST read-level "
-                    "confirmation, set the validation method to 'both' (or "
-                    "'blast') in the Configuration tab and re-run."
-                ),
-                icon="bi-shield-check",
-            ), hidden
-        return visible, EmptyStateMessage(
-            title="No BLAST Results",
-            message="No BLAST read validation results found for the current sample.",
-            icon="bi-shield-check",
-        ), hidden
+        """Show or hide the BLAST empty state with the view's words: the
+        diagnosis, "BLAST Not Run", "No BLAST Results" or the sentence of a
+        sample without results."""
+        return render.empty_state(render.view_from_store(data))
 
     @app.callback(
         Output("blast-results-container", "children"),
@@ -316,37 +223,9 @@ def register_validation_callbacks(app: Dash):
         ],
     )
     def update_blast_cards(data, status_filter, sort_by, show_all):
-        """Render BLAST result cards with filtering and sorting."""
-        if not data or not data.get("results"):
-            return ""
-
-        results = _filter_by_method(data["results"], "blast")
-
-        if status_filter and status_filter != "all":
-            results = [r for r in results if r.get("status") == status_filter]
-
-        if not results:
-            return dbc.Alert(
-                f"No BLAST results match the filter: {status_filter}",
-                color="info",
-                className="text-center",
-            )
-
-        # Confirmed/validated results float to the top regardless of sort key.
-        try:
-            results = sort_results_validated_first(results, sort_by or "percent_validated")
-        except Exception:
-            logger.debug("Failed to sort validation results by %s; leaving unsorted", sort_by, exc_info=True)
-
-        cards = [
-            _result_card(result, show_coverage_button=False, default_method="blast")
-            for result in results
-        ]
-
-        return _build_paginated_card_list(
-            cards, show_all=bool(show_all),
-            show_all_button_id="blast-show-all-btn",
-        )
+        """Render the stored view's BLAST result cards, filtered and sorted."""
+        return render.cards(render.view_from_store(data), status_filter, sort_by,
+                            show_all)
 
     @app.callback(
         Output("blast-show-all", "data"),
@@ -362,138 +241,16 @@ def register_validation_callbacks(app: Dash):
         Input("validation-data-store", "data"),
     )
     def update_blast_identity_plot(data):
-        """Create identity distribution plot for BLAST results."""
-        if not data or not data.get("results"):
-            return _create_empty_identity_plot()
-
-        results = _filter_by_method(data["results"], "blast")
-
-        species_names = []
-        identity_means = []
-        identity_mins = []
-        identity_maxs = []
-
-        for result in results:
-            if result.get("percent_identity_mean", 0) > 0:
-                species_names.append(result.get("species", "Unknown")[:30])
-                identity_means.append(result.get("percent_identity_mean", 0))
-                identity_mins.append(result.get("percent_identity_min", 0))
-                identity_maxs.append(result.get("percent_identity_max", 0))
-
-        if not species_names:
-            # Distinguish "no BLAST results" from "results examined but none
-            # matched a reference above 0% identity" (examined-and-negative) so
-            # the plot is not misread as missing data when the cards below show
-            # rejected/low-confidence rows.
-            if results:
-                return _create_empty_identity_plot(
-                    "Reads were examined but no BLAST match reached a positive "
-                    "identity — see the result cards below for per-species status."
-                )
-            return _create_empty_identity_plot()
-
-        # Color bars by identity level: green >= 95, amber 90-95, red < 90
-        bar_colors = []
-        for v in identity_means:
-            if v >= 95:
-                bar_colors.append("#28a745")
-            elif v >= 90:
-                bar_colors.append("#fd7e14")
-            else:
-                bar_colors.append("#dc3545")
-
-        # Only include error bars when min/max data is available.
-        # The aggregate JSON path only provides mean identity; min/max
-        # stay at 0 and would produce negative error bar values.
-        has_range = any(mx > 0 for mx in identity_maxs)
-        error_y_cfg = dict(
-            type="data",
-            symmetric=False,
-            array=[max(0, mx - mn) for mn, mx in zip(identity_means, identity_maxs)],
-            arrayminus=[max(0, mn - mi) for mn, mi in zip(identity_means, identity_mins)],
-            color="#6c757d",
-            thickness=1.5,
-            visible=has_range,
-        )
-
-        fig = go.Figure()
-        fig.add_trace(go.Bar(
-            x=species_names,
-            y=identity_means,
-            error_y=error_y_cfg,
-            marker_color=bar_colors,
-            marker_line_width=0,
-            text=[f"{v:.1f}%" for v in identity_means],
-            textposition="outside",
-            textfont=dict(size=11, color="#374151"),
-            hovertemplate=(
-                "<b>%{x}</b><br>"
-                "Mean identity: %{y:.1f}%<br>"
-                + ("Range: %{customdata[0]:.1f}% - %{customdata[1]:.1f}%" if has_range
-                   else "Min/max range not available")
-                + "<extra></extra>"
-            ),
-            customdata=list(zip(identity_mins, identity_maxs)),
-        ))
-
-        fig.update_layout(
-            title=dict(
-                text="Match Quality by Species",
-                font=dict(size=14, color="#374151"),
-            ),
-            xaxis_title="Species",
-            yaxis_title="Match Quality (%)",
-            yaxis_range=[0, 108],
-            showlegend=False,
-            template="nanometa",
-            margin=dict(l=50, r=30, t=50, b=100),
-            font=dict(family="Arial, sans-serif", size=12),
-            bargap=0.3,
-        )
-        fig.add_hline(
-            y=90,
-            line_dash="dash",
-            line_color="#6c757d",
-            line_width=1,
-            annotation_text="90% minimum for confidence",
-            annotation_position="top right",
-            annotation_font_size=10,
-            annotation_font_color="#6c757d",
-        )
-        return fig
+        """The match-quality chart of the stored view."""
+        return render.identity_figure(render.view_from_store(data))
 
     @app.callback(
         Output("blast-stats-table", "rowData"),
         Input("validation-data-store", "data"),
     )
     def update_blast_table(data):
-        """Populate the BLAST statistics table."""
-        if not data or not data.get("results"):
-            return []
-
-        results = sort_results_validated_first(
-            _filter_by_method(data["results"], "blast"), "percent_validated"
-        )
-        table_data = []
-        for result in results:
-            table_data.append({
-                "species": result.get("species", "Unknown"),
-                "sample_id": result.get("sample_id", ""),
-                "total_reads": result.get("total_reads", 0),
-                "validated_reads": result.get("validated_reads", 0),
-                "percent_validated": round(result.get("percent_validated", 0), 1),
-                "percent_identity_mean": round(result.get("percent_identity_mean", 0), 1),
-                "identity_range": (
-                    f"{result.get('percent_identity_min', 0):.1f}-{result.get('percent_identity_max', 0):.1f}"
-                    if result.get("percent_identity_max", 0) else ""
-                ),
-                "alignment_length_mean": round(result.get("alignment_length_mean", 0), 0),
-                "coverage_breadth": round(result.get("coverage_breadth", 0) * 100, 1),
-                "reference_accession": result.get("reference_accession", ""),
-                "reference_length": result.get("reference_length", 0),
-                "status": result.get("status", "no_data"),
-            })
-        return table_data
+        """The Detailed Results rows of the stored view."""
+        return render.table_rows(render.view_from_store(data))
 
     @app.callback(
         Output("download-blast-report", "data"),
@@ -504,32 +261,29 @@ def register_validation_callbacks(app: Dash):
         prevent_initial_call=True,
     )
     def export_blast_report(n_clicks, data, config):
-        """Export BLAST validation results to CSV.
+        """Export the stored view's BLAST results to CSV (``validation_csv``).
 
-        Returns ``(download, toast)``. A failed or empty export emits a toast
-        on the ``notification-trigger`` channel so the operator gets explicit
-        feedback instead of a button click that silently does nothing.
+        Returns ``(download, toast)``. An export with nothing to export, or
+        one that fails, emits a toast on the ``notification-trigger``
+        channel so the operator gets explicit feedback instead of a button
+        click that silently does nothing.
         """
-        if not n_clicks or not data or not data.get("results"):
+        if not n_clicks or not data:
             return no_update, no_update
 
         try:
-            blast_results = _filter_by_method(data["results"], "blast")
-            if not blast_results:
+            view = render.view_from_store(data)
+            if view is None or not any(r.method_class == "blast" for r in view.rows):
                 return no_update, {
                     "title": "Nothing to Export",
                     "message": "No BLAST validation results are available to export.",
                     "color": "warning",
                 }
-
-            df = pd.DataFrame(blast_results)
-            if "coverage_breadth" in df.columns:
-                df["coverage_breadth"] = (df["coverage_breadth"] * 100).round(1)
             analysis_name = config.get("analysis_name", "analysis") if config else "analysis"
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             filename = f"blast_validation_{analysis_name}_{timestamp}.csv"
-
-            return dict(content=df.to_csv(index=False), filename=filename, type="text/csv"), no_update
+            return dict(content=validation_csv(view), filename=filename,
+                        type="text/csv"), no_update
 
         except Exception as e:
             log_callback_error("export_blast_report", e)
@@ -863,10 +617,9 @@ def register_validation_callbacks(app: Dash):
         State("blast-detail-selector", "value"),
     )
     def populate_blast_detail_selector(data, current_value):
-        """Populate the per-read detail selector from BLAST results."""
-        return _build_blast_detail_selector_options(
-            data, current_value, species_by_taxid=watchlist_species_by_taxid()
-        )
+        """The per-read selector of the stored view: its sample sections and
+        names (V7), preserving the current choice while it is offered."""
+        return render.detail_options(render.view_from_store(data), current_value)
 
     @app.callback(
         [
@@ -887,66 +640,16 @@ def register_validation_callbacks(app: Dash):
         ],
     )
     def update_blast_detail(selected_key, data, config):
-        """Parse one organism's BLAST reads and render the detail panel.
+        """The per-read detail of the chosen result (``gather_reads``).
 
-        This is the ONLY place ``parse_blast_per_read`` runs -- gated on an
-        explicit selector inside a collapsed accordion, never on the poll path.
+        Gated on an explicit selector inside a collapsed accordion, never on
+        the poll path; the parse is kept per file version by the view.
         """
-        from nanometa_live.app.tabs.qc_tab_helpers import _is_amplicon_mode
-
-        empty_fig = go.Figure().update_layout(template="nanometa")
-        blank = ("", empty_fig, empty_fig, empty_fig, [], [], [], [], "")
-        if not selected_key:
-            return blank
-
-        tsv_path, sample_id, taxid = _blast_tsv_path(config, selected_key)
-        if tsv_path is None:
-            return blank
         try:
-            parsed = parse_blast_per_read(tsv_path, sample_id or "", taxid or 0)
+            return render.detail(selected_key, data, config)
         except Exception as e:
             log_callback_error("update_blast_detail", e)
-            return blank
-
-        if not parsed.get("records"):
-            note = "No per-read BLAST data on disk for this organism."
-            return ("", empty_fig, empty_fig, empty_fig, [], [], [], [], note)
-
-        dist = parsed["distributions"]
-        # Mean identity + breadth from the matching result dict (already loaded).
-        result = next(
-            (r for r in (data or {}).get("results", [])
-             if f"{r.get('sample_id','')}_{r.get('taxid','')}" == selected_key),
-            {},
-        )
-        mean_identity = float(result.get("percent_identity_mean", 0.0) or 0.0)
-        if not mean_identity and dist["pident"]:
-            mean_identity = sum(dist["pident"]) / len(dist["pident"])
-        coverage_breadth = float(result.get("coverage_breadth", 0.0) or 0.0)
-        confidence = classification_confidence(
-            mean_identity=mean_identity,
-            coverage_breadth=coverage_breadth,
-            subject_agreement=parsed.get("subject_agreement", 0.0),
-            n_reads=parsed.get("total_reads", 0),
-            is_concentrated=_is_amplicon_mode(config),
-        )
-
-        note = ""
-        if parsed.get("sampled"):
-            note = (f"Showing the top {parsed['returned_rows']:,} reads by bitscore "
-                    f"of {parsed['total_reads']:,} total (plots use all reads).")
-
-        return (
-            render_confidence(confidence),
-            create_identity_histogram_figure(dist),
-            create_length_histogram_figure(dist),
-            create_bitscore_histogram_figure(dist),
-            top_subjects_columns(),
-            parsed["top_subjects"],
-            per_read_columns(),
-            parsed["records"],
-            note,
-        )
+            return render.detail(None, None, None)
 
     @app.callback(
         Output("download-perread-tsv", "data"),
@@ -957,31 +660,14 @@ def register_validation_callbacks(app: Dash):
         prevent_initial_call=True,
     )
     def export_perread_tsv(n_clicks, selected_key, config):
-        """Export the per-read records for the selected organism as TSV."""
+        """Export every read's best hit of the chosen result as TSV."""
         if not n_clicks:
             return no_update, no_update
-        tsv_path, sample_id, taxid = _blast_tsv_path(config, selected_key)
-        if tsv_path is None:
-            return no_update, {
-                "title": "Nothing to Export",
-                "message": "Select a species first.",
-                "color": "warning",
-            }
         try:
-            parsed = parse_blast_per_read(tsv_path, sample_id or "", taxid or 0)
-            if not parsed.get("records"):
-                return no_update, {
-                    "title": "Nothing to Export",
-                    "message": "No per-read BLAST data for this organism.",
-                    "color": "warning",
-                }
-            df = pd.DataFrame(parsed["records"])
-            filename = f"{sample_id}_taxid{taxid}_per_read.tsv"
-            return (
-                dict(content=df.to_csv(sep="\t", index=False), filename=filename,
-                     type="text/tab-separated-values"),
-                no_update,
-            )
+            download, toast = render.reads_export(selected_key, config)
+            if download is None:
+                return no_update, toast
+            return download, no_update
         except Exception as e:
             log_callback_error("export_perread_tsv", e)
             return no_update, {
@@ -1132,6 +818,3 @@ def register_validation_callbacks(app: Dash):
                 "color": "danger",
             }
 
-
-# _load_real_coverage was moved to validation_tab_helpers.py and is re-exported
-# in the import block near the top of this module.

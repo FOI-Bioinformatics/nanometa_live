@@ -46,6 +46,26 @@ def enabled_config(synth_results):
     return {"blast_validation": True, "results_output_directory": synth_results}
 
 
+def _view_store(config, sample=None):
+    """The validation store as ``load_validation_data`` writes it: the view
+    of ``config``'s results for ``sample`` (plan 3e Task 8)."""
+    from nanometa_live.app.tabs.validation_tab_helpers import build_validation_store
+    return build_validation_store(config, {"running": False}, sample, None)
+
+
+def _diagnostic_store(code, title, headline):
+    """The store of a view whose diagnosis is ``code``."""
+    import dataclasses
+    from nanometa_live.app.tabs.validation_render import view_store
+    from nanometa_live.viewmodels.validation import Diagnosis, gather_validation
+    view = gather_validation(config={"blast_validation": True,
+                                     "results_output_directory": "/no/such/dir"},
+                             backend_status=None, sample=None, main_dir=None)
+    view = dataclasses.replace(view, diagnosis=Diagnosis(code, "info", title, headline, ""),
+                               message=headline)
+    return view_store(view, None)
+
+
 @contextmanager
 def _vt_ctx(triggered_id):
     """Patch validation_tab.ctx (module-local) with a given triggered_id."""
@@ -76,7 +96,7 @@ class TestLoadValidationData:
         with _vt_ctx("results-fingerprint"):
             out, _ = fn({"fp": "a"}, None, 0, "cumulative", None, None, None,
                         None)
-        assert out["message"] == "No configuration loaded"
+        assert out["message"] == "No configuration loaded."
 
     def test_missing_results_dir(self, validation_app):
         fn = self._fn(validation_app)
@@ -148,41 +168,43 @@ class TestEmptyStateCallbacks:
 
     def test_blast_disabled_state(self, validation_app):
         style, children, section = self._blast_fn(validation_app)(
-            {"results": [], "message": "Validation is disabled. Enable it in Configuration tab."}, {})
+            _view_store({"blast_validation": False}), {})
         assert style == {"display": "block"}
         assert "Disabled" in self._title(children)
         assert section == {"display": "none"}
 
     def test_blast_waiting_state(self, validation_app):
         style, children, section = self._blast_fn(validation_app)(
-            {"results": [], "message": "Waiting for validation results from pipeline..."}, {})
+            _diagnostic_store("waiting", "Awaiting Results",
+                              "Waiting for validation results from the pipeline."), {})
         assert "Awaiting" in self._title(children)
 
-    def test_blast_has_results_hides_empty(self, validation_app):
+    def test_blast_has_results_hides_empty(self, validation_app, enabled_config):
         style, children, section = self._blast_fn(validation_app)(
-            {"results": [{"validation_method": "blast", "species": "X"}]}, {})
+            _view_store(enabled_config), {})
         assert style == {"display": "none"}
         assert section == {"display": "block"}
 
-    def test_blast_empty_explains_minimap2_method(self, validation_app):
+    def test_blast_empty_explains_minimap2_method(self, validation_app, enabled_config):
         # The likeliest real cause of "I don't see BLAST validation": the run
         # used the GUI-default validation_method=minimap2, so BLAST never ran.
         # minimap2 results are present; the BLAST empty state must say BLAST was
         # NOT RUN (and how to enable it), not "found nothing".
-        data = {"results": [{"validation_method": "minimap2", "species": "F. tularensis"}]}
+        config = dict(enabled_config, validation_method="minimap2")
         style, children, section = self._blast_fn(validation_app)(
-            data, {"validation_method": "minimap2"})
+            _view_store(config, "barcode02"), config)
         assert style == {"display": "block"} and section == {"display": "none"}
         title = self._title(children)
         assert "Not Run" in title
         assert "minimap2" in title.lower() or "both" in str(children).lower()
 
-    def test_blast_empty_generic_when_method_includes_blast(self, validation_app):
+    def test_blast_empty_generic_when_method_includes_blast(self, validation_app,
+                                                            enabled_config):
         # method=both but no blast results yet (e.g. still processing) -> the
         # generic "No BLAST Results", NOT the "not run" message.
-        data = {"results": [{"validation_method": "minimap2", "species": "X"}]}
+        config = dict(enabled_config, validation_method="both")
         _s, children, _sec = self._blast_fn(validation_app)(
-            data, {"validation_method": "both"})
+            _view_store(config, "barcode02"), config)
         assert "No BLAST Results" in self._title(children)
 
     def test_coverage_disabled_state(self, validation_app):
@@ -213,20 +235,16 @@ class TestBlastIdentityPlotEmptyStates:
         return str(fig.layout.annotations[0].text) if fig.layout.annotations else ""
 
     def test_no_results_generic_message(self, validation_app):
-        fig = self._fn(validation_app)({"results": []})
+        fig = self._fn(validation_app)(_view_store({"blast_validation": False}))
         assert "No identity data" in self._msg(fig)
 
-    def test_all_zero_identity_examined_message(self, validation_app):
-        # A real BLAST result that was examined but matched nothing (0 identity).
-        data = {"results": [{"validation_method": "blast", "species": "E. coli",
-                             "percent_identity_mean": 0.0, "status": "low_confidence"}]}
-        fig = self._fn(validation_app)(data)
+    def test_all_zero_identity_examined_message(self, validation_app, enabled_config):
+        # A real BLAST result that was examined but matched nothing (barcode03).
+        fig = self._fn(validation_app)(_view_store(enabled_config, "barcode03"))
         assert "examined" in self._msg(fig).lower()
 
-    def test_positive_identity_renders_bars(self, validation_app):
-        data = {"results": [{"validation_method": "blast", "species": "E. coli",
-                             "percent_identity_mean": 97.0}]}
-        fig = self._fn(validation_app)(data)
+    def test_positive_identity_renders_bars(self, validation_app, enabled_config):
+        fig = self._fn(validation_app)(_view_store(enabled_config, "barcode05"))
         # A real bar trace, not the empty annotation.
         assert fig.data and len(fig.data[0].x) == 1
 
@@ -238,16 +256,13 @@ class TestBlastCardsStatusFilter:
     def _fn(self, app):
         return get_callback_fn(app, "blast-results-container")
 
-    def test_no_match_shows_message(self, validation_app):
-        data = {"results": [{"validation_method": "blast", "species": "E. coli",
-                             "status": "low_confidence", "percent_validated": 0}]}
+    def test_no_match_shows_message(self, validation_app, enabled_config):
+        data = _view_store(enabled_config, "barcode03")  # one Low Confidence result
         out = self._fn(validation_app)(data, "confirmed", "percent_validated", False)
         assert "No BLAST results match" in str(out)
 
-    def test_matching_status_renders_cards(self, validation_app):
-        data = {"results": [{"validation_method": "blast", "species": "E. coli",
-                             "status": "confirmed", "percent_validated": 90,
-                             "percent_identity_mean": 97.0}]}
+    def test_matching_status_renders_cards(self, validation_app, enabled_config):
+        data = _view_store(enabled_config, "barcode05")  # one Confirmed result
         out = self._fn(validation_app)(data, "confirmed", "percent_validated", False)
         assert "No BLAST results match" not in str(out)
 

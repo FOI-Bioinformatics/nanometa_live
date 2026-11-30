@@ -4472,8 +4472,12 @@
         "type": "object"
       },
       "ValidationReadsViewModel": {
-        "description": "The per-read detail of one BLAST result. ``state`` is ok, no_reads\nor error (``message`` says why). ``total_reads`` counts the reads (best\nhit per read) that the histograms and the confidence call cover; the\nconfidence fields are empty unless ok. ``top_subjects`` holds the first\n20 subjects by reads, ``subjects_total`` counts them all and\n``subjects_remainder`` states the rest; ``sampled_note`` says when the\ntable holds only the top reads; ``horizon_note`` that the detail is the\nrun so far, when it is shown from the single-batch view.\n``confidence_level_text`` and ``confidence_score_text`` are the level\nand the score as Dash writes them (empty unless ok).",
+        "description": "The per-read detail of one BLAST result. ``state`` is ok, no_reads\nor error (``message`` says why). ``total_reads`` counts the reads (best\nhit per read) that the histograms and the confidence call cover; the\nconfidence fields are empty unless ok. ``top_subjects`` holds the first\n20 subjects by reads, ``subjects_total`` counts them all and\n``subjects_remainder`` states the rest; ``sampled_note`` says when the\ntable holds only the top reads; ``horizon_note`` that the detail is the\nrun so far, when it is shown from the single-batch view.\n``confidence_level_text`` and ``confidence_score_text`` are the level\nand the score as Dash writes them (empty unless ok);\n``confidence_help`` states, in one sentence, what the confidence call\nweighs.",
         "properties": {
+          "confidence_help": {
+            "title": "Confidence Help",
+            "type": "string"
+          },
           "confidence_level": {
             "enum": [
               "high",
@@ -4600,7 +4604,8 @@
           "sampled_note",
           "horizon_note",
           "confidence_level_text",
-          "confidence_score_text"
+          "confidence_score_text",
+          "confidence_help"
         ],
         "title": "ValidationReadsViewModel",
         "type": "object"

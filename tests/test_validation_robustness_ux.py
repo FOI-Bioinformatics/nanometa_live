@@ -110,13 +110,15 @@ def test_export_blast_empty_emits_warning_toast():
     assert "BLAST" in toast["message"]
 
 
-def test_export_blast_success_returns_csv_no_toast():
+def test_export_blast_success_returns_csv_no_toast(tmp_path):
+    from nanometa_live.app.tabs.validation_tab_helpers import build_validation_store
+    from tests.validation_trees import write_synthetic
     fn = get_callback_fn(_validation_app(), "download-blast-report")
-    data = {"results": [{
-        "species": "Escherichia coli", "sample_id": "barcode01",
-        "validation_method": "blast", "total_reads": 100,
-        "validated_reads": 90, "percent_validated": 90.0,
-    }]}
+    write_synthetic(tmp_path)
+    # The store holds the Validation view (plan 3e Task 8).
+    data = build_validation_store({"blast_validation": True,
+                                   "results_output_directory": str(tmp_path)},
+                                  None, "barcode01", None)
     download, toast = fn(1, data, {"analysis_name": "demo"})
     assert toast is no_update
     assert download["filename"].startswith("blast_validation_demo_")

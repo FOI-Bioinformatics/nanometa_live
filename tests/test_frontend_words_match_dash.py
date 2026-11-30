@@ -385,6 +385,7 @@ DASH_VALIDATION_FILES = (
     "nanometa_live/app/tabs/validation_tab.py",
     "nanometa_live/app/tabs/validation_tab_helpers.py",
     "nanometa_live/app/tabs/validation_status_helpers.py",
+    "nanometa_live/app/tabs/validation_render.py",
     "nanometa_live/viewmodels/validation.py",
 )
 

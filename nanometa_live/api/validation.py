@@ -30,11 +30,10 @@ message, never a 500. A view in its error state was logged by the view
 model and is not logged again here.
 """
 
-import dataclasses
 import logging
 import re
 import threading
-from typing import Any, Dict, NamedTuple, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from fastapi import (
     APIRouter, Depends, HTTPException, Path, Query, Request, Response)
@@ -46,14 +45,13 @@ from nanometa_live.api.organisms import _find_sample, safe_export_name
 from nanometa_live.api.session import ActiveSession
 from nanometa_live.viewmodels.validation import (
     ALL_SAMPLES, ERROR_PREFIX, NO_BATCHES, REFERENCE_IDENTITY, SORT_OPTIONS,
-    STATE_ERROR, STATUS_FILTERS, ValidationRow, ValidationView, method_summary,
+    STATE_ERROR, STATUS_FILTERS, ValidationView, method_summary,
     gather_validation, memoised_payload, normalise_validation_query,
     validation_csv)
 from nanometa_live.viewmodels.validation_reads import (
-    ERROR_PREFIX as READS_ERROR_PREFIX, HISTOGRAMS, PAGE_SIZE,
-    NOT_IN_RUN_SO_FAR_MESSAGE, RUN_SO_FAR_NOTE, STATE_ERROR as
-    READS_STATE_ERROR, STATE_NO_READS, Histogram, ReadsPage, ReadsView,
-    coverage_row_for, gather_reads, not_in_run_so_far, reads_tsv, state_tsv)
+    ERROR_PREFIX as READS_ERROR_PREFIX, STATE_ERROR as READS_STATE_ERROR,
+    ReadsTarget, blast_row, error_reads, run_so_far_target, state_tsv,
+    target_reads, target_tsv)
 
 logger = logging.getLogger(__name__)
 
@@ -145,19 +143,6 @@ def error_view(sample: Optional[str], message: str) -> ValidationView:
         reference_identity=REFERENCE_IDENTITY)
 
 
-def error_reads(message: str, offset: int = 0) -> ReadsView:
-    """The per-read error state with ``message``, for a failure before a
-    result was found."""
-    return ReadsView(
-        state=READS_STATE_ERROR, message=message, key="", species="",
-        total_reads=0, confidence_level="", confidence_score=0.0,
-        confidence_reasons=(),
-        histograms=tuple(Histogram(title, x_label, (), ())
-                         for _n, title, x_label in HISTOGRAMS),
-        top_subjects=(), subjects_total=0, subjects_remainder=None,
-        page=ReadsPage(offset, PAGE_SIZE, 0, ()), sampled_note=None)
-
-
 def _view(snap, session: ActiveSession, sample: Optional[str],
           raw: Dict[str, Any]) -> ValidationView:
     """The view of ``sample`` (None: all samples) on the snapshot's folder
@@ -212,54 +197,22 @@ def _no_result(sample: str, taxid: str) -> HTTPException:
                 "in the current results."))
 
 
-class _Target(NamedTuple):
-    """What a per-read route reads. ``shown`` is the result in the view the
-    query selects; ``row`` the run-so-far (cumulative) result of the same
-    sample and organism, whose file, identity, breadth and read count the
-    detail describes, with its coverage row ``coverage``; ``note`` the
-    horizon note of the single-batch view; ``error`` a view's error message
-    when no result could be looked up."""
-    shown: Optional[ValidationRow]
-    row: Optional[ValidationRow]
-    coverage: Optional[ValidationRow]
-    note: Optional[str]
-    error: Optional[str]
-
-
-def _blast_row(view: ValidationView, sample: str,
-               taxid: int) -> Optional[ValidationRow]:
-    return next((r for r in view.rows if r.method_class == "blast"
-                 and r.sample_id == sample and r.taxid == taxid), None)
-
-
 def _target(snap, session: ActiveSession, sample: str, taxid: str,
-            raw: Dict[str, Any]) -> _Target:
+            raw: Dict[str, Any]) -> ReadsTarget:
     """The result of ``sample`` and ``taxid`` in the view the query ``raw``
     selects, as the page's; 404 when that view holds none (T4-d), and
-    before any view is asked for when the taxid is not a number.
-
-    The detail always describes the run so far (ruling T4-e): from the
-    single-batch view it reads the cumulative view's result of the same
-    sample and organism, which may not exist yet, and carries
-    ``RUN_SO_FAR_NOTE``. A view in its error state gives no result."""
+    before any view is asked for when the taxid is not a number. What the
+    detail then reads is ``run_so_far_target``'s (ruling T4-e). A view in
+    its error state gives no result."""
     if not _TAXID.fullmatch(taxid):
         raise _no_result(sample, taxid)
     view = _view(snap, session, sample, raw)
     if view.state == STATE_ERROR:
-        return _Target(None, None, None, None, view.message)
-    number = int(taxid)
-    shown = _blast_row(view, sample, number)
+        return ReadsTarget(None, None, None, None, view.message)
+    shown = blast_row(view, sample, int(taxid))
     if shown is None:
         raise _no_result(sample, taxid)
-    if view.batch.mode != "batch":
-        return _Target(shown, shown, coverage_row_for(view.rows, shown),
-                       None, None)
-    cumulative = _view(snap, session, sample, {})
-    if cumulative.state == STATE_ERROR:
-        return _Target(shown, None, None, RUN_SO_FAR_NOTE, cumulative.message)
-    row = _blast_row(cumulative, sample, number)
-    coverage = None if row is None else coverage_row_for(cumulative.rows, row)
-    return _Target(shown, row, coverage, RUN_SO_FAR_NOTE, None)
+    return run_so_far_target(view, shown, lambda: _view(snap, session, sample, {}))
 
 
 def _reads_response(snap, session: ActiveSession, sample: str, taxid: str,
@@ -267,14 +220,7 @@ def _reads_response(snap, session: ActiveSession, sample: str, taxid: str,
     offset = raw.get("offset")
     target = _target(snap, session, sample, taxid, raw)
     try:
-        if target.error is not None:
-            reads = error_reads(target.error)
-        elif target.row is None:
-            reads = not_in_run_so_far(target.shown, offset)
-        else:
-            reads = gather_reads(row=target.row, main_dir=snap.results_dir,
-                                 offset=offset, breadth_from=target.coverage)
-        reads = dataclasses.replace(reads, horizon_note=target.note)
+        reads = target_reads(target, snap.results_dir, offset)
     except Exception as exc:  # a state the detail can describe, not a 500
         _log_failure("Validation reads", exc)
         reads = error_reads(READS_ERROR_PREFIX + _message(exc))
@@ -292,12 +238,7 @@ def _reads_tsv_response(snap, session: ActiveSession, sample: str,
                         taxid: str, raw: Dict[str, Any]) -> Response:
     target = _target(snap, session, sample, taxid, raw)
     try:
-        if target.error is not None:
-            text = state_tsv(READS_STATE_ERROR, target.error)
-        elif target.row is None:
-            text = state_tsv(STATE_NO_READS, NOT_IN_RUN_SO_FAR_MESSAGE)
-        else:
-            text = reads_tsv(row=target.row, main_dir=snap.results_dir)
+        text = target_tsv(target, snap.results_dir)
     except Exception as exc:
         _log_failure("Validation reads export", exc)
         text = state_tsv(READS_STATE_ERROR,

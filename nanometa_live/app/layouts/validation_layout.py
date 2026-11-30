@@ -6,12 +6,55 @@ Split into two sub-tabs:
 2. Coverage Validation (minimap2) - genome coverage depth and breadth
 """
 
+from typing import Optional, Tuple
+
 from dash import html, dcc
 import dash_bootstrap_components as dbc
 import dash_ag_grid as dag
 
 from nanometa_live.app.components.modern_components import EmptyStateMessage
 from nanometa_live.app.utils.plotly_theme import CHART_CONFIG
+
+
+def _count(value: int, word: str, colour: str) -> dbc.Col:
+    return dbc.Col([
+        html.Div([
+            html.H2(str(value), className=f"text-{colour} mb-0"),
+            html.Small(word, className="text-muted")
+        ], className="text-center")
+    ], md=3)
+
+
+def status_card_frame(confirmed: int, partial: int, low_confidence: int,
+                      no_data: int, failed_text, footer_left, footer_right) -> dbc.Card:
+    """The "Validation Summary" card: the four status counts in Dash's
+    colours, the failure line when ``failed_text`` is set, and a footer of
+    two parts (the checks, the reads)."""
+    return dbc.Card([
+        dbc.CardHeader([
+            html.I(className="bi bi-shield-check me-2"),
+            html.H5("Validation Summary", className="mb-0 d-inline")
+        ]),
+        dbc.CardBody([
+            dbc.Row([
+                _count(confirmed, "Confirmed", "success"),
+                _count(partial, "Partial", "warning"),
+                _count(low_confidence, "Low Confidence", "danger"),
+                _count(no_data, "No Data", "secondary"),
+            ]),
+        ] + ([
+            html.Div([
+                html.I(className="bi bi-x-octagon me-2"),
+                failed_text,
+            ], className="text-danger small text-center mt-2"),
+        ] if failed_text else []) + [
+            html.Hr(className="my-3"),
+            dbc.Row([
+                dbc.Col([footer_left], md=6, className="text-center text-md-end"),
+                dbc.Col([footer_right], md=6, className="text-center text-md-start"),
+            ]),
+        ])
+    ], className="mb-4")
 
 
 def create_validation_status_card(
@@ -24,115 +67,48 @@ def create_validation_status_card(
     reads_total: int = 0,
     failed: int = 0,
 ) -> dbc.Card:
-    """
-    Create a summary card showing validation status counts plus the
-    aggregate read totals.
+    """The summary card of the Genome Coverage sub-tab (plan 3f ports it).
 
-    The status counts (top row) tell the operator how many *species*
-    fell into each confidence tier. The aggregate read row underneath
-    answers a different question -- "of the reads we tested across
-    those species, how many actually validated?" -- which is the
-    metric clinical users keep asking for ("show absolute reads
-    confirmed AND the percentage").
-
-    Args:
-        confirmed: Number of confirmed detections (>=80% validated reads)
-        partial: Number of partial confirmations (50-80%)
-        low_confidence: Low confidence detections (<50%)
-        no_data: Species with no validation data
-        total: Total species checked
-        reads_validated: Reads that passed validation across all species
-        reads_total: Total reads tested by the validation flow
-            (Kraken2-classified reads handed to BLAST/minimap2)
-        failed: Validations whose process failed; named on a line of its
-            own when non-zero (it used to be counted as No Data)
-
-    Returns:
-        dbc.Card component
+    The status counts tell the operator how many results fell into each
+    confidence tier; the footer states how many were checked and the read
+    totals ("is this 5/5 reads or 5000/10000 reads?"). A failed check is
+    named on a line of its own when there is one.
     """
     pct_validated = (
         (reads_validated / reads_total * 100.0) if reads_total > 0 else 0.0
     )
-
-    return dbc.Card([
-        dbc.CardHeader([
-            html.I(className="bi bi-shield-check me-2"),
-            html.H5("Validation Summary", className="mb-0 d-inline")
-        ]),
-        dbc.CardBody([
-            # Per-tier species counts. The H2 captions give a quick
-            # at-a-glance read across the four confidence buckets.
-            dbc.Row([
-                dbc.Col([
-                    html.Div([
-                        html.H2(str(confirmed), className="text-success mb-0"),
-                        html.Small("Confirmed", className="text-muted")
-                    ], className="text-center")
-                ], md=3),
-                dbc.Col([
-                    html.Div([
-                        html.H2(str(partial), className="text-warning mb-0"),
-                        html.Small("Partial", className="text-muted")
-                    ], className="text-center")
-                ], md=3),
-                dbc.Col([
-                    html.Div([
-                        html.H2(str(low_confidence), className="text-danger mb-0"),
-                        html.Small("Low Confidence", className="text-muted")
-                    ], className="text-center")
-                ], md=3),
-                dbc.Col([
-                    html.Div([
-                        html.H2(str(no_data), className="text-secondary mb-0"),
-                        html.Small("No Data", className="text-muted")
-                    ], className="text-center")
-                ], md=3),
-            ]),
-        ] + ([
-            html.Div([
-                html.I(className="bi bi-x-octagon me-2"),
-                f"{failed} validation{'s' if failed != 1 else ''} failed "
-                "(the check itself did not complete); see the run log.",
-            ], className="text-danger small text-center mt-2"),
-        ] if failed else []) + [
-            html.Hr(className="my-3"),
-            # Aggregate footer. Two lines: species-checked count, then
-            # the actual read totals so operators can answer "is this
-            # 5/5 reads or 5000/10000 reads?". Without absolute counts
-            # the species-tier badges above are easy to misinterpret.
-            dbc.Row([
-                dbc.Col([
-                    html.Small([
-                        html.Strong("Species checked: "),
-                        str(total),
-                    ], className="text-muted d-block"),
-                ], md=6, className="text-center text-md-end"),
-                dbc.Col([
-                    html.Small([
-                        html.Strong(
-                            f"{reads_validated:,} of {reads_total:,}",
-                            className="me-1",
-                        ),
-                        html.Span(
-                            "reads validated",
-                            className="me-1 text-muted",
-                        ),
-                        html.Span(
-                            f"({pct_validated:.1f}%)",
-                            className="text-muted",
-                        ),
-                    ], className="d-block") if reads_total > 0 else html.Small(
-                        "Reads validated: -- (no validation data)",
-                        className="text-muted d-block",
-                    ),
-                ], md=6, className="text-center text-md-start"),
-            ]),
-        ])
-    ], className="mb-4")
+    failed_text = (f"{failed} validation{'s' if failed != 1 else ''} failed "
+                   "(the check itself did not complete); see the run log."
+                   if failed else None)
+    footer_left = html.Small([
+        html.Strong("Species checked: "),
+        str(total),
+    ], className="text-muted d-block")
+    footer_right = html.Small([
+        html.Strong(
+            f"{reads_validated:,} of {reads_total:,}",
+            className="me-1",
+        ),
+        html.Span(
+            "reads validated",
+            className="me-1 text-muted",
+        ),
+        html.Span(
+            f"({pct_validated:.1f}%)",
+            className="text-muted",
+        ),
+    ], className="d-block") if reads_total > 0 else html.Small(
+        "Reads validated: -- (no validation data)",
+        className="text-muted d-block",
+    )
+    return status_card_frame(confirmed, partial, low_confidence, no_data,
+                             failed_text, footer_left, footer_right)
 
 
 def _create_blast_tab() -> dbc.Tab:
     """Create the Read Validation (BLAST) sub-tab."""
+    # Imported here: the view module imports the app's tab helpers.
+    from nanometa_live.viewmodels.validation import SORT_OPTIONS, STATUS_FILTERS
     return dbc.Tab(
         label="Sequence Matching",
         tab_id="blast-tab",
@@ -163,13 +139,9 @@ def _create_blast_tab() -> dbc.Tab:
                             dbc.Label("Filter by Status:", className="fw-bold"),
                             dcc.Dropdown(
                                 id="blast-status-filter",
-                                options=[
-                                    {"label": "All", "value": "all"},
-                                    {"label": "Confirmed (>80%)", "value": "confirmed"},
-                                    {"label": "Partial (50-80%)", "value": "partial"},
-                                    {"label": "Low Confidence (<50%)", "value": "low"},
-                                    {"label": "No Data", "value": "no_data"},
-                                ],
+                                # V2: the status words, with Failed.
+                                options=[{"label": label, "value": value}
+                                         for label, value in STATUS_FILTERS],
                                 value="all",
                                 clearable=False,
                             )
@@ -178,12 +150,8 @@ def _create_blast_tab() -> dbc.Tab:
                             dbc.Label("Sort By:", className="fw-bold"),
                             dcc.Dropdown(
                                 id="blast-sort-select",
-                                options=[
-                                    {"label": "Validation %", "value": "percent_validated"},
-                                    {"label": "Read Count", "value": "validated_reads"},
-                                    {"label": "Identity %", "value": "percent_identity_mean"},
-                                    {"label": "Species Name", "value": "species"},
-                                ],
+                                options=[{"label": label, "value": value}
+                                         for label, value in SORT_OPTIONS],
                                 value="percent_validated",
                                 clearable=False,
                             )
@@ -682,6 +650,7 @@ def create_validation_layout() -> html.Div:
     Returns:
         html.Div containing the validation visualization components
     """
+    from nanometa_live.viewmodels.validation_reads import CONFIDENCE_HELP
     return html.Div([dbc.Container([
         # Page title
         html.H4("Species Confirmation Results", className="mb-3"),
@@ -865,6 +834,10 @@ def create_validation_layout() -> html.Div:
                         ])
                     ], md=6)
                 ]),
+                html.P([
+                    html.Strong("Classification confidence (per-read detail): "),
+                    CONFIDENCE_HELP,
+                ], className="text-muted small mb-2"),
                 html.Hr(),
                 html.P([
                     html.Strong("Important: "),
@@ -875,6 +848,111 @@ def create_validation_layout() -> html.Div:
         ], className="mb-4", style={"backgroundColor": "#f8f9fa"}),
 
     ], fluid=True)], className="p-4")
+
+
+#: Dash's icon and colour of each status (the React colour corrections do
+#: not reach Dash; ruling 4 of plan 3e).
+STATUS_STYLE = {
+    "confirmed": {"icon": "bi-check-circle-fill", "color": "success",
+                  "border": "border-success"},
+    "partial": {"icon": "bi-exclamation-circle-fill", "color": "warning",
+                "border": "border-warning"},
+    "low": {"icon": "bi-x-circle-fill", "color": "danger", "border": "border-danger"},
+    "no_data": {"icon": "bi-question-circle-fill", "color": "secondary",
+                "border": "border-secondary"},
+    "failed": {"icon": "bi-exclamation-triangle-fill", "color": "dark",
+               "border": "border-dark"},
+}
+
+
+def _metric(label: str, value: str, hint: str, color: Optional[str] = None,
+            value_hint: bool = False) -> dbc.Col:
+    """One of a card's three metric columns."""
+    return dbc.Col([
+        html.Div([
+            html.Small(label, className="text-muted d-block"),
+            html.Strong(value, style={"fontSize": "1.2rem"}),
+            html.Small(
+                hint,
+                className=(f"text-{color} d-block" if value_hint else "text-muted d-block"),
+                style=({"fontSize": "0.85rem", "fontWeight": "500"} if value_hint
+                       else {"fontSize": "0.75rem"}),
+            ),
+        ])
+    ], md=4)
+
+
+def result_card_frame(*, species: str, status: str, badge: str, explanation: str,
+                      reads_text: str, percent_text: str, identity_text: str,
+                      metric: Tuple[str, str, str], detail_text: str,
+                      progress: float, sample_id: str,
+                      coverage_index: Optional[str] = None) -> dbc.Card:
+    """A result card in Dash's colours, from its texts: the species and the
+    status badge, the explanation, the reads validated with their share, the
+    mean identity, one method metric (``metric``: label, value, hint), the
+    detail line when there is one, the progress bar and the sample. A
+    "View Coverage" button is drawn when ``coverage_index`` is set."""
+    config = STATUS_STYLE.get(status, STATUS_STYLE["no_data"])
+    detail_line = (
+        html.Div(
+            html.Small(detail_text, className="text-muted",
+                       style={"fontSize": "0.75rem"}),
+            className="mt-2",
+        )
+        if detail_text else ""
+    )
+    return dbc.Card([
+        dbc.CardHeader([
+            dbc.Row([
+                dbc.Col([
+                    html.I(className=f"bi {config['icon']} text-{config['color']} me-2"),
+                    html.Strong(species, style={"fontSize": "1.1rem"}),
+                ], md=8),
+                dbc.Col([
+                    dbc.Badge(badge, color=config["color"], className="float-end"),
+                ], md=4, className="text-end")
+            ])
+        ], className=f"py-2 {config['border']}"),
+        dbc.CardBody([
+            html.Div([
+                html.Small(
+                    explanation,
+                    className=f"text-{config['color']}",
+                    style={"fontSize": "12px", "fontWeight": "500"}
+                )
+            ], className="mb-2"),
+            # The reads validated (count and share), the mean identity, and
+            # the method's own metric.
+            dbc.Row([
+                _metric("Reads validated", reads_text, f"({percent_text})",
+                        config["color"], value_hint=True),
+                _metric("Mean identity", identity_text, "95%+ is a strong match"),
+                _metric(*metric),
+            ]),
+            detail_line,
+            html.Div([
+                dbc.Progress(
+                    value=progress,
+                    color=config["color"],
+                    className="mt-3",
+                    style={"height": "8px"}
+                )
+            ])
+        ]),
+        dbc.CardFooter([
+            html.Small([
+                html.Span(f"Sample: {sample_id}", className="me-3") if sample_id else "",
+            ], className="text-muted d-inline"),
+            dbc.Button(
+                [html.I(className="bi bi-bar-chart-line me-1"), "View Coverage"],
+                id={"type": "view-coverage-btn", "index": coverage_index},
+                color="info",
+                size="sm",
+                outline=True,
+                className="float-end",
+            ) if coverage_index is not None else html.Span(),
+        ], className="py-1")
+    ], className=f"mb-3 {config['border']}", style={"borderLeftWidth": "6px"})
 
 
 def create_validation_result_card(
@@ -897,209 +975,35 @@ def create_validation_result_card(
     reference_accession: str = "",
     reference_length: int = 0,
 ) -> dbc.Card:
-    """
-    Create a card displaying validation results for a single species.
+    """A result card of the Genome Coverage sub-tab (plan 3f ports it), from
+    the store's numbers; the sequence-matching sub-tab draws its cards from
+    the view (``app/tabs/validation_render.py``).
 
     Args:
-        species: Species name
-        taxid: Taxonomy ID
-        status: Validation status (confirmed, partial, low, no_data)
-        percent_validated: Percentage of reads validated
-        percent_identity: Mean identity percentage
-        total_reads: Total reads from Kraken2
-        validated_reads: Reads validated by BLAST
         coverage: Mean query alignment coverage fraction (0-1, from BLAST qcovs)
-        sample_id: Sample identifier
-        validation_method: Validation method used (blast or minimap2)
-        avg_mapq: Average mapping quality (minimap2)
+        validation_method: blast, both or minimap2 (minimap2 shows the
+            mapping quality, 0-60, in place of the read alignment)
         show_coverage_button: Whether to show the View Coverage button
-
-    Returns:
-        dbc.Card component
     """
-    status_config = {
-        "confirmed": {
-            "icon": "bi-check-circle-fill",
-            "color": "success",
-            "badge": "Confirmed",
-            "border": "border-success"
-        },
-        "partial": {
-            "icon": "bi-exclamation-circle-fill",
-            "color": "warning",
-            "badge": "Partial",
-            "border": "border-warning"
-        },
-        "low": {
-            "icon": "bi-x-circle-fill",
-            "color": "danger",
-            "badge": "Low Confidence",
-            "border": "border-danger"
-        },
-        "no_data": {
-            "icon": "bi-question-circle-fill",
-            "color": "secondary",
-            "badge": "No Data",
-            "border": "border-secondary"
-        },
-        "failed": {
-            "icon": "bi-exclamation-triangle-fill",
-            "color": "dark",
-            "badge": "Failed",
-            "border": "border-dark"
-        }
-    }
-
-    config = status_config.get(status, status_config["no_data"])
-
-    # Optional secondary detail, shown only for fields that are actually
-    # populated so the line stays empty (and hidden) for sparse results.
-    # These come from the enriched validation parse (identity range +
-    # alignment length from blast.tsv, reference identity/size from the
-    # aggregate JSON) -- previously parsed but never surfaced.
-    _detail_bits = []
-    if percent_identity_max > 0 and percent_identity_max != percent_identity_min:
-        _detail_bits.append(f"Identity range {percent_identity_min:.1f}-{percent_identity_max:.1f}%")
-    if alignment_length_mean > 0:
-        _detail_bits.append(f"Mean align {alignment_length_mean:.0f} bp")
-    if coverage_depth_mean > 0:
-        _detail_bits.append(f"Mean depth {coverage_depth_mean:.1f}x")
-    if reference_accession:
-        ref = reference_accession
-        if reference_length > 0:
-            ref += f" ({reference_length / 1e6:.2f} Mbp)"
-        _detail_bits.append(f"Ref: {ref}")
-    _detail_line = (
-        html.Div(
-            html.Small(" | ".join(_detail_bits), className="text-muted",
-                       style={"fontSize": "0.75rem"}),
-            className="mt-2",
-        )
-        if _detail_bits else ""
-    )
-
-    # Plain-language explanation for the status
-    status_explanation = {
-        "confirmed": "Strong match to reference genome",
-        "partial": "Some evidence, may need more data",
-        "low": "Weak match - treat with caution",
-        "no_data": "Confirmation not yet available",
-        "failed": "Check did not complete",
-    }
-
-    return dbc.Card([
-        dbc.CardHeader([
-            dbc.Row([
-                dbc.Col([
-                    html.I(className=f"bi {config['icon']} text-{config['color']} me-2"),
-                    html.Strong(species, style={"fontSize": "1.1rem"}),
-                ], md=8),
-                dbc.Col([
-                    dbc.Badge(
-                        config["badge"],
-                        color=config["color"],
-                        className="float-end"
-                    ),
-                ], md=4, className="text-end")
-            ])
-        ], className=f"py-2 {config['border']}"),
-        dbc.CardBody([
-            # Status explanation
-            html.Div([
-                html.Small(
-                    status_explanation.get(status, ""),
-                    className=f"text-{config['color']}",
-                    style={"fontSize": "12px", "fontWeight": "500"}
-                )
-            ], className="mb-2"),
-            # Three operator-facing metrics. The previous layout had
-            # four columns where "Confirmed %" and "Sequences X/Y"
-            # were two views of the same number; operators had to
-            # mentally combine them to interpret. The new column 1
-            # shows BOTH the absolute count (primary, since it
-            # conveys statistical scale -- "5/5" vs "500/500" reads
-            # very differently) and the percentage (secondary, for
-            # at-a-glance comparison across cards).
-            dbc.Row([
-                # Validated reads -- absolute count + percentage in
-                # one place
-                dbc.Col([
-                    html.Div([
-                        html.Small(
-                            "Reads validated",
-                            className="text-muted d-block",
-                        ),
-                        html.Strong(
-                            f"{validated_reads:,} of {total_reads:,}",
-                            style={"fontSize": "1.2rem"},
-                        ),
-                        html.Small(
-                            f"({percent_validated:.1f}%)",
-                            className=f"text-{config['color']} d-block",
-                            style={"fontSize": "0.85rem", "fontWeight": "500"},
-                        ),
-                    ])
-                ], md=4),
-                # Mean identity across the validated reads
-                dbc.Col([
-                    html.Div([
-                        html.Small(
-                            "Mean identity",
-                            className="text-muted d-block",
-                        ),
-                        html.Strong(
-                            f"{percent_identity:.1f}%",
-                            style={"fontSize": "1.2rem"},
-                        ),
-                        html.Small(
-                            "95%+ is a strong match",
-                            className="text-muted d-block",
-                            style={"fontSize": "0.75rem"},
-                        ),
-                    ])
-                ], md=4),
-                # Method-conditional: minimap2 mapq (0-60 scale) or
-                # BLAST read-alignment % (qcovs averaged across
-                # validated reads).
-                dbc.Col([
-                    html.Div([
-                        html.Small(
-                            "Mapping Confidence" if validation_method == "minimap2" else "Read Alignment %",
-                            className="text-muted d-block"
-                        ),
-                        html.Strong(
-                            f"{avg_mapq:.0f} / 60" if validation_method == "minimap2" else f"{coverage*100:.1f}%",
-                            style={"fontSize": "1.2rem"}
-                        ),
-                        html.Small(
-                            "30+ reliable" if validation_method == "minimap2" else "Higher = stronger",
-                            className="text-muted d-block",
-                            style={"fontSize": "0.75rem"},
-                        ),
-                    ])
-                ], md=4),
-            ]),
-            _detail_line,
-            html.Div([
-                dbc.Progress(
-                    value=percent_validated,
-                    color=config["color"],
-                    className="mt-3",
-                    style={"height": "8px"}
-                )
-            ])
-        ]),
-        dbc.CardFooter([
-            html.Small([
-                html.Span(f"Sample: {sample_id}", className="me-3") if sample_id else "",
-            ], className="text-muted d-inline"),
-            dbc.Button(
-                [html.I(className="bi bi-bar-chart-line me-1"), "View Coverage"],
-                id={"type": "view-coverage-btn", "index": f"{sample_id}_{taxid}"},
-                color="info",
-                size="sm",
-                outline=True,
-                className="float-end",
-            ) if show_coverage_button else html.Span(),
-        ], className="py-1")
-    ], className=f"mb-3 {config['border']}", style={"borderLeftWidth": "6px"})
+    from nanometa_live.viewmodels.validation import STATUS_WORDS
+    from nanometa_live.viewmodels.validation_texts import detail_text
+    badge = STATUS_WORDS.get(status, STATUS_WORDS["no_data"])[0]
+    explanation = STATUS_WORDS[status][1] if status in STATUS_WORDS else ""
+    if validation_method == "minimap2":
+        metric = ("Mapping Confidence", f"{avg_mapq:.0f} / 60", "30+ reliable")
+    else:
+        metric = ("Read Alignment %", f"{coverage*100:.1f}%", "Higher = stronger")
+    return result_card_frame(
+        species=species, status=status, badge=badge, explanation=explanation,
+        reads_text=f"{validated_reads:,} of {total_reads:,}",
+        percent_text=f"{percent_validated:.1f}%",
+        identity_text=f"{percent_identity:.1f}%", metric=metric,
+        detail_text=detail_text({
+            "percent_identity_min": percent_identity_min,
+            "percent_identity_max": percent_identity_max,
+            "alignment_length_mean": alignment_length_mean,
+            "coverage_depth_mean": coverage_depth_mean,
+            "reference_accession": reference_accession,
+            "reference_length": reference_length}),
+        progress=percent_validated, sample_id=sample_id,
+        coverage_index=f"{sample_id}_{taxid}" if show_coverage_button else None)

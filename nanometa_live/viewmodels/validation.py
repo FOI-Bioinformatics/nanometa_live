@@ -9,13 +9,10 @@ the rows with their status words, the two method summaries, the empty and
 diagnostic states, the scope and criteria lines and the batch choice. It
 opens no validation file itself.
 
-Corrections to the Dash tab (plan 3e): the summary states its checks and its
-species (V1); the status filters are the status words and offer Failed (V2);
-a selected sample without results is stated as such (V5); the run-wide
-summary is not computed (V6); a result without a name is named through an
-NCBI taxid only on a database whose taxids are NCBI's (V7); the batch-id
-memo is cleared on a run switch (V9). A value that was not measured is None
-and its text "--", never 0.
+Corrections of plan 3e, which Dash takes too: V1 (checks and species), V2
+(status-word filters with Failed), V5 (a sample without results), V6 (no
+run-wide summary), V7 (NCBI-taxid names only where taxids are NCBI's), V9
+(batch memo reset). A value not measured is None and "--", never 0.
 """
 from __future__ import annotations
 
@@ -107,8 +104,7 @@ NO_CONFIG_DIAGNOSIS = ("no_config", "secondary", "No Configuration",
                        "No configuration loaded.", "")
 
 
-#: The chart's empty sentence when every BLAST check failed: a failed check
-#: examined nothing, so "Reads were examined" would not hold.
+#: The chart's empty sentence when every BLAST check failed (none examined).
 ALL_FAILED_TEXT = "Every BLAST check failed; see the result cards below."
 #: V10: the explanation of a check whose validated reads have no recorded
 #: total (the parser's UNCERTAIN, shown as Low Confidence).
@@ -226,10 +222,9 @@ class ValidationView:
     ``rows`` are in the parser's order (the chart's order); ``sort_rows``
     gives the cards' and the table's. ``identity_chart_empty_text`` says why
     the match-quality chart has no bar, None when it has one;
-    ``reference_label`` names the chart's line at ``reference_identity`` and
-    ``identity_below_reference_text`` states how many results are below it
-    (None when none is).
-    ``read_groups`` are the per-read selector's sample sections."""
+    ``reference_label`` names the chart's line at ``reference_identity``,
+    ``identity_below_reference_text`` how many results are below it (None
+    when none is); ``read_groups`` are the per-read selector's sections."""
     state: str
     message: str
     sample: str
@@ -544,12 +539,17 @@ def _texts(label: str, config: Mapping[str, Any]) -> Tuple[str, str]:
     return _format_scope_text(label), _format_criteria_text(config)
 
 
-def _base(label, config, batch: BatchState) -> Dict[str, Any]:
-    scope, criteria = _texts(label, config)
+def _base(label, config, batch: BatchState, texts=None) -> Dict[str, Any]:
+    scope, criteria = texts or _texts(label, config)
     return dict(sample=label, scope_text=scope, criteria_text=criteria, batch=batch,
                 blast=_EMPTY_SUMMARY, minimap2=_EMPTY_SUMMARY,
                 status_filters=STATUS_FILTERS, sort_options=SORT_OPTIONS,
                 reference_identity=REFERENCE_IDENTITY)
+
+
+def _error(message: str, base) -> ValidationView:
+    return ValidationView(STATE_ERROR, message, diagnosis=None, blast_state="none",
+                          blast_message=None, blast_title=None, rows=(), **base)
 
 
 def _diagnostic(code, severity, title, headline, detail, base) -> ValidationView:
@@ -600,8 +600,7 @@ def _build_view(main_dir: str, label: str, config: Mapping[str, Any], backend_st
     except Exception as exc:  # the error state, never an exception
         message = ERROR_PREFIX + (str(exc) or type(exc).__name__)
         _log_once(message, exc)
-        return ValidationView(STATE_ERROR, message, diagnosis=None, blast_state="none",
-                              blast_message=None, blast_title=None, rows=(), **base), False
+        return _error(message, base), False
 
 
 #: Messages already logged: each is logged once at WARNING.
@@ -611,10 +610,8 @@ _VIEW_MEMO_MAX = 16
 _view_memo: "OrderedDict[tuple, ValidationView]" = OrderedDict()
 #: Locks of the builds in flight, by key; an entry lives as long as its build.
 _view_computing: Dict[tuple, threading.Lock] = {}
-#: A serialised form of a memoised view (the API's response bytes), by (the
-#: view's memo key, the caller's tag), held with the view object it was
-#: built from. An entry lives only while its view is in ``_view_memo``;
-#: cleared with it.
+#: A memoised view's serialised form, by (memo key, caller's tag), held with
+#: the view object it was built from, as long as ``_view_memo`` holds it.
 _payload_memo: "OrderedDict[tuple, Tuple[ValidationView, bytes]]" = OrderedDict()
 _view_lock = threading.Lock()
 
@@ -730,30 +727,23 @@ def gather_validation(*, config: Optional[Mapping[str, Any]], backend_status,
     except Exception as exc:  # the error state, never an exception
         message = ERROR_PREFIX + (str(exc) or type(exc).__name__)
         _log_once(message, exc)
-        scope, criteria = "", ""
+        texts = ("", "")
         try:
-            scope, criteria = _texts(label, config)
+            texts = _texts(label, config)
         except Exception:  # noqa: BLE001 - the error view must still be built
             pass
-        return ValidationView(STATE_ERROR, message, sample=label, scope_text=scope,
-                              criteria_text=criteria, batch=batch_choice, diagnosis=None,
-                              blast_state="none", blast_message=None, blast_title=None,
-                              rows=(), blast=_EMPTY_SUMMARY, minimap2=_EMPTY_SUMMARY,
-                              status_filters=STATUS_FILTERS, sort_options=SORT_OPTIONS,
-                              reference_identity=REFERENCE_IDENTITY)
+        return _error(message, _base(label, config, batch_choice, texts))
 
 
 def memoised_payload(view: ValidationView, tag: Any,
                      build: Callable[[], bytes]) -> bytes:
     """``build()``, kept beside ``view`` while the memo holds it.
 
-    The caller's serialised form of a view (the API's response bytes,
-    ``tag`` naming what else they hold) is built once per memoised view, so
-    a memo hit costs no serialisation. A view the memo does not hold (a
-    diagnosis, an error, epoch 0) is built each time and not kept. Kept
-    bytes are served only for the view object they were built from: a view
-    rebuilt under the same key gets its own. Entries of views the memo has
-    dropped are dropped on the next insert."""
+    The caller's serialised form (the API's response bytes, ``tag`` naming
+    what else they hold) is built once per memoised view; a view the memo
+    does not hold is built each time. Kept bytes are served only for the
+    view object they were built from; entries of dropped views go on the
+    next insert."""
     with _view_lock:
         key = next((k for k, v in _view_memo.items() if v is view), None)
         if key is not None:

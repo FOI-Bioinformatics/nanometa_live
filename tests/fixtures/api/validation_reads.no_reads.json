@@ -1,6 +1,7 @@
 {
   "epoch": 7,
   "reads": {
+    "confidence_help": "The confidence call is a heuristic, not a statistical interval: it weighs the reads' mean identity, their agreement on one reference subject, the share of the reference genome covered when minimap2 measured it, and the number of reads (fewer than 10 cannot give high).",
     "confidence_level": "",
     "confidence_level_text": "",
     "confidence_reasons": [],

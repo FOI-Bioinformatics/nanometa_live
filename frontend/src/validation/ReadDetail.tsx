@@ -21,7 +21,10 @@ type View = ValidationResponse['view']
 type Row = View['rows'][number]
 type Reads = ValidationReadsResponse['reads']
 
-/** The level word (the API's), the score as Dash writes it and the reasons verbatim; never green or red. */
+/**
+ * The level word (the API's), the score as Dash writes it, the reasons and the sentence on what the call weighs
+ * (`confidence_help`), all verbatim; never green or red.
+ */
 function Confidence({ reads }: { reads: Reads }) {
   const s = validationConfidenceStyle(reads.confidence_level)
   return (
@@ -37,6 +40,7 @@ function Confidence({ reads }: { reads: Reads }) {
         <span className="nm-val-muted">{WORDS.confidenceScore(reads.confidence_score_text)}</span>
       </p>
       <ul>{reads.confidence_reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+      <p className="nm-val-muted" data-confidence-help="">{reads.confidence_help}</p>
     </section>
   )
 }

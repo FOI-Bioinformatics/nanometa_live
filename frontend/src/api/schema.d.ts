@@ -2470,9 +2470,13 @@ export interface components {
          *     table holds only the top reads; ``horizon_note`` that the detail is the
          *     run so far, when it is shown from the single-batch view.
          *     ``confidence_level_text`` and ``confidence_score_text`` are the level
-         *     and the score as Dash writes them (empty unless ok).
+         *     and the score as Dash writes them (empty unless ok);
+         *     ``confidence_help`` states, in one sentence, what the confidence call
+         *     weighs.
          */
         ValidationReadsViewModel: {
+            /** Confidence Help */
+            confidence_help: string;
             /**
              * Confidence Level
              * @enum {string}

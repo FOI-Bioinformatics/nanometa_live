@@ -28,8 +28,8 @@ import os
 import sys
 import threading
 from collections import OrderedDict
-from dataclasses import dataclass
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
+from dataclasses import dataclass, replace
+from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple, Union
 
 from decimal import Decimal
 
@@ -40,7 +40,11 @@ from nanometa_live.core.parsers.blast_validation_parser import (
     blast_tsv_path,
     parse_blast_per_read,
 )
-from nanometa_live.viewmodels.validation import ValidationRow
+from nanometa_live.viewmodels.validation import (
+    STATE_ERROR as VIEW_STATE_ERROR,
+    ValidationRow,
+    ValidationView,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +70,13 @@ NOT_IN_RUN_SO_FAR_MESSAGE = (
     "hold this result yet.")
 #: The text of a value that was not measured.
 NOT_MEASURED = "--"
+#: VAL-90 (correction V3): what the confidence call weighs, in one sentence
+#: for both interfaces (``classification_confidence``).
+CONFIDENCE_HELP = (
+    "The confidence call is a heuristic, not a statistical interval: it weighs "
+    "the reads' mean identity, their agreement on one reference subject, the "
+    "share of the reference genome covered when minimap2 measured it, and the "
+    "number of reads (fewer than 10 cannot give high).")
 #: Appended to a breadth reason taken from the coverage row of the same pair.
 BREADTH_SOURCE = "measured by minimap2"
 #: The columns of the table and the export, in Dash's order.
@@ -172,7 +183,8 @@ class ReadsView:
     states the rest (None when nothing is left out). The confidence fields
     are empty unless ``ok``; ``confidence_level_text`` and
     ``confidence_score_text`` are Dash's words for them
-    (``confidence_texts``). ``horizon_note`` says that the detail is the
+    (``confidence_texts``), and ``confidence_help`` states what the call
+    weighs (``CONFIDENCE_HELP``). ``horizon_note`` says that the detail is the
     run so far when it is shown from the single-batch view, else None.
     Treat as read-only: the rows are shared with the memo."""
     state: str
@@ -192,6 +204,7 @@ class ReadsView:
     horizon_note: Optional[str] = None
     confidence_level_text: str = ""
     confidence_score_text: str = ""
+    confidence_help: str = CONFIDENCE_HELP
 
 
 @dataclass(frozen=True)
@@ -498,13 +511,21 @@ def confidence_texts(level: str, score: float) -> Tuple[str, str]:
     return level.upper(), f"{score:.2f}"
 
 
-def _empty_view(row: ValidationRow, state: str, message: str, offset: int) -> ReadsView:
+def _empty_view(row: Optional[ValidationRow], state: str, message: str, offset: int,
+                limit: int = PAGE_SIZE) -> ReadsView:
     return ReadsView(
-        state=state, message=message, key=row.key, species=row.species, total_reads=0,
+        state=state, message=message, key="" if row is None else row.key,
+        species="" if row is None else row.species, total_reads=0,
         confidence_level="", confidence_score=0.0, confidence_reasons=(),
         histograms=tuple(Histogram(title, x_label, (), ()) for _n, title, x_label in HISTOGRAMS),
         top_subjects=(), subjects_total=0, subjects_remainder=None,
-        page=ReadsPage(offset, PAGE_SIZE, 0, ()), sampled_note=None)
+        page=ReadsPage(offset, limit, 0, ()), sampled_note=None)
+
+
+def error_reads(message: str, offset: int = 0) -> ReadsView:
+    """The per-read error state with ``message``, for a failure before a
+    result was found."""
+    return _empty_view(None, STATE_ERROR, message, _offset(offset))
 
 
 def not_in_run_so_far(row: ValidationRow, offset: Any = 0) -> ReadsView:
@@ -523,10 +544,12 @@ def _unexpected(path, exc: BaseException) -> str:
 
 
 def gather_reads(*, row: ValidationRow, main_dir: str, offset: int = 0,
-                 breadth_from: Optional[ValidationRow] = None) -> ReadsView:
+                 breadth_from: Optional[ValidationRow] = None,
+                 limit: int = PAGE_SIZE) -> ReadsView:
     """The per-read detail of ``row`` (a BLAST-class result) under ``main_dir``,
-    with the page of 50 rows from ``offset`` (a negative or unreadable offset
-    is 0; one past the table gives an empty page). Never raises.
+    with the page of ``limit`` rows (50; Dash's grid, which pages itself,
+    asks for the whole table) from ``offset`` (a negative or unreadable
+    offset is 0; one past the table gives an empty page). Never raises.
 
     The parse (``parse_blast_per_read``, the table cut at 5,000 rows by
     bitscore, Dash's) is kept in ``_parse_memo`` per file version: (realpath,
@@ -545,16 +568,16 @@ def gather_reads(*, row: ValidationRow, main_dir: str, offset: int = 0,
     path = None
     try:
         if not main_dir:
-            return _empty_view(row, STATE_NO_READS, NO_READS_MESSAGE, offset)
+            return _empty_view(row, STATE_NO_READS, NO_READS_MESSAGE, offset, limit)
         path = blast_tsv_path(main_dir, row.sample_id, row.taxid)
         parsed = _parsed(path, row)
         confidence = _confidence(row, parsed, breadth_from)
     except _State as state:
         if state.state == STATE_ERROR:
             _log_once(path, state.message)
-        return _empty_view(row, state.state, state.message, offset)
+        return _empty_view(row, state.state, state.message, offset, limit)
     except Exception as exc:  # the error state, never an exception
-        return _empty_view(row, STATE_ERROR, _unexpected(path, exc), offset)
+        return _empty_view(row, STATE_ERROR, _unexpected(path, exc), offset, limit)
     returned = len(parsed.records)
     level_text, score_text = confidence_texts(str(confidence["level"]),
                                               float(confidence["score"]))
@@ -567,8 +590,8 @@ def gather_reads(*, row: ValidationRow, main_dir: str, offset: int = 0,
         histograms=parsed.histograms, top_subjects=parsed.top_subjects,
         subjects_total=parsed.subjects_total,
         subjects_remainder=parsed.subjects_remainder,
-        page=ReadsPage(offset, PAGE_SIZE, returned,
-                       parsed.records[offset:offset + PAGE_SIZE]),
+        page=ReadsPage(offset, limit, returned,
+                       parsed.records[offset:offset + limit]),
         sampled_note=(sampled_note(returned, parsed.total_reads)
                       if parsed.total_reads > returned else None),
         confidence_level_text=level_text, confidence_score_text=score_text,
@@ -617,3 +640,69 @@ def reads_tsv(*, row: ValidationRow, main_dir: str) -> str:
         return state_tsv(state.state, state.message)
     except Exception as exc:
         return state_tsv(STATE_ERROR, _unexpected(path, exc))
+
+
+# --------------------------------------------------------------------------- #
+# The result a detail reads (ruling T4-e), for the API and Dash
+# --------------------------------------------------------------------------- #
+
+@dataclass(frozen=True)
+class ReadsTarget:
+    """What a per-read detail reads. ``shown`` is the result in the view the
+    page shows; ``row`` the run-so-far (cumulative) result of the same
+    sample and organism, whose file, identity, breadth and read count the
+    detail describes, with its coverage row ``coverage``; ``note`` the
+    horizon note of the single-batch view; ``error`` a view's error message
+    when no result could be looked up."""
+    shown: Optional[ValidationRow]
+    row: Optional[ValidationRow]
+    coverage: Optional[ValidationRow]
+    note: Optional[str]
+    error: Optional[str]
+
+
+def blast_row(view: ValidationView, sample: str, taxid: int) -> Optional[ValidationRow]:
+    """The BLAST-class result of ``sample`` and ``taxid`` in ``view``."""
+    return next((r for r in view.rows if r.method_class == "blast"
+                 and r.sample_id == sample and r.taxid == taxid), None)
+
+
+def run_so_far_target(view: ValidationView, shown: ValidationRow,
+                      cumulative: Callable[[], ValidationView]) -> ReadsTarget:
+    """The result the detail of ``shown`` (a BLAST-class result of ``view``)
+    reads. The detail always describes the run so far (ruling T4-e): from
+    the single-batch view it reads the result of the same sample and
+    organism in the cumulative view (``cumulative()``), which may not exist
+    yet, and carries ``RUN_SO_FAR_NOTE``. A cumulative view in its error
+    state gives no result."""
+    if view.batch.mode != "batch":
+        return ReadsTarget(shown, shown, coverage_row_for(view.rows, shown), None, None)
+    run = cumulative()
+    if run.state == VIEW_STATE_ERROR:
+        return ReadsTarget(shown, None, None, RUN_SO_FAR_NOTE, run.message)
+    row = blast_row(run, shown.sample_id, shown.taxid)
+    coverage = None if row is None else coverage_row_for(run.rows, row)
+    return ReadsTarget(shown, row, coverage, RUN_SO_FAR_NOTE, None)
+
+
+def target_reads(target: ReadsTarget, main_dir: str, offset: Any = 0,
+                 limit: int = PAGE_SIZE) -> ReadsView:
+    """The per-read detail of ``target``, with its horizon note."""
+    if target.error is not None:
+        reads = error_reads(target.error)
+    elif target.row is None:
+        reads = not_in_run_so_far(target.shown, offset)
+    else:
+        reads = gather_reads(row=target.row, main_dir=main_dir, offset=offset,
+                             breadth_from=target.coverage, limit=limit)
+    return replace(reads, horizon_note=target.note)
+
+
+def target_tsv(target: ReadsTarget, main_dir: str) -> str:
+    """The per-read export of ``target`` (``reads_tsv``), or a
+    ``state``/``message`` table saying why there is none."""
+    if target.error is not None:
+        return state_tsv(STATE_ERROR, target.error)
+    if target.row is None:
+        return state_tsv(STATE_NO_READS, NOT_IN_RUN_SO_FAR_MESSAGE)
+    return reads_tsv(row=target.row, main_dir=main_dir)

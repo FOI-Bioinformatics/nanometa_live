@@ -436,8 +436,8 @@ _READ_FILE_CALLS = [
     f"{READS_MODULE}.parse_blast_per_read",
     f"{READS_MODULE}.blast_tsv_path",
     f"{READS_MODULE}._check_readable",
-    f"{ROUTE_MODULE}.gather_reads",
-    f"{ROUTE_MODULE}.reads_tsv",
+    f"{READS_MODULE}.gather_reads",
+    f"{READS_MODULE}.reads_tsv",
 ]
 
 
@@ -526,8 +526,8 @@ def test_a_malformed_offset_is_never_an_error(_isolated, tmp_path, offset,
 
 _PARSERS = [
     f"{ROUTE_MODULE}.gather_validation",
-    f"{ROUTE_MODULE}.gather_reads",
-    f"{ROUTE_MODULE}.reads_tsv",
+    f"{READS_MODULE}.gather_reads",
+    f"{READS_MODULE}.reads_tsv",
     f"{VIEW_MODULE}._build_view",
     f"{VIEW_MODULE}.get_validation_parser",
     f"{VIEW_MODULE}.enumerate_batch_ids",
@@ -592,7 +592,6 @@ def test_routes_add_nothing_to_the_tick(_isolated, tmp_path):
     names = [
         f"{ROUTE_MODULE}.gather_validation",
         f"{ROUTE_MODULE}.normalise_validation_query",
-        f"{ROUTE_MODULE}.gather_reads",
         f"{VIEW_MODULE}.gather_validation",
         f"{VIEW_MODULE}._build_view",
         f"{VIEW_MODULE}.get_validation_parser",
@@ -746,7 +745,7 @@ def test_a_view_that_cannot_be_serialised_is_the_error_state(_isolated,
                     "error", vv.ERROR_PREFIX + SERIALISE_FAILED, sample,
                     []), path
     reads = vr.gather_reads(row=good.rows[0], main_dir=results)
-    with patch(f"{ROUTE_MODULE}.gather_reads",
+    with patch(f"{READS_MODULE}.gather_reads",
                return_value=dataclasses.replace(reads, state="weird")):
         r = _get(client, "/samples/barcode01/validation/1773/reads")["reads"]
     assert (r["state"], r["message"]) == (
@@ -796,8 +795,7 @@ def test_the_read_selector_groups_are_dashs(_isolated, tmp_path):
     """T4-f(b): the per-read selector's sample headers and counts come from
     Python, in Dash's words and order (distinct organisms among a sample's
     BLAST results, samples in the order of the results)."""
-    from nanometa_live.app.tabs.validation_tab_helpers import (
-        _build_blast_detail_selector_options)
+    from nanometa_live.app.tabs.validation_render import detail_options
     from nanometa_live.viewmodels import validation as vv
     results = _synthetic(tmp_path)
     client, hub = _build(results)
@@ -808,8 +806,7 @@ def test_the_read_selector_groups_are_dashs(_isolated, tmp_path):
         view = vv.gather_validation(
             config=client.app.state.session.effective_config(snap.status),
             backend_status=snap.status, sample=sample, main_dir=results)
-        options, _value = _build_blast_detail_selector_options(
-            {"results": [dict(r.store) for r in view.rows]}, None)
+        options, _value = detail_options(view, None)
         assert [g["header"] for g in groups] == [
             o["label"] for o in options if o.get("disabled")]
     groups = _get(client, "/validation")["view"]["read_groups"]
@@ -927,7 +924,7 @@ def test_an_unexpected_export_failure_is_the_error_views_csv(_isolated,
         r = client.get("/api/v1/validation/export")
     assert r.status_code == 200
     assert r.text == vv.validation_csv(error_view(None, "boom"))
-    with patch(f"{ROUTE_MODULE}.reads_tsv", side_effect=RuntimeError("bad")):
+    with patch(f"{READS_MODULE}.reads_tsv", side_effect=RuntimeError("bad")):
         r = client.get(
             "/api/v1/samples/barcode01/validation/1773/reads/export")
     assert r.status_code == 200

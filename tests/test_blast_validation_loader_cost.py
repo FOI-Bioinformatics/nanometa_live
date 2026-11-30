@@ -166,10 +166,11 @@ class TestBatchEnumerationGateAndCap:
 
     def test_dropdown_caps_with_a_stated_label(self, tmp_path):
         from nanometa_live.app.tabs import validation_tab_helpers as vth
-        cfg = self._batch_tree(tmp_path, batches=vth.BATCH_DROPDOWN_CAP + 20)
+        from nanometa_live.viewmodels.validation import BATCH_DROPDOWN_CAP
+        cfg = self._batch_tree(tmp_path, batches=BATCH_DROPDOWN_CAP + 20)
         controls, col, options, value = vth._batch_selector_state(
             cfg, "batch", None)
-        assert len(options) == vth.BATCH_DROPDOWN_CAP + 1, (
+        assert len(options) == BATCH_DROPDOWN_CAP + 1, (
             "cap plus one disabled 'latest N of M' notice row")
         notice = options[-1]
         assert notice.get("disabled")

@@ -16,14 +16,17 @@ from dash import html
 import dash_bootstrap_components as dbc
 import plotly.graph_objects as go
 
-from nanometa_live.core.parsers.blast_validation_parser import blast_tsv_path
 from nanometa_live.core.parsers.paf_coverage_parser import (
     parse_paf_coverage,
     aggregate_contig_coverage,
     CoverageData,
 )
 from nanometa_live.app.layouts.validation_layout import create_validation_result_card
-from nanometa_live.viewmodels.validation import BATCH_DROPDOWN_CAP, enumerate_batch_ids
+from nanometa_live.viewmodels.validation import (
+    batch_state,
+    enumerate_batch_ids,
+    gather_validation,
+)
 
 
 def _result_card(result, *, show_coverage_button, default_method):
@@ -232,88 +235,6 @@ def _build_coverage_selector_options(
     return options, first_value
 
 
-def _build_blast_detail_selector_options(
-    data: Optional[Dict[str, Any]],
-    current_value: Optional[str],
-    species_by_taxid: Optional[Dict[Any, str]] = None,
-):
-    """Per-sample grouped options for the BLAST per-read detail selector.
-
-    Mirrors ``_build_coverage_selector_options`` but keeps BLAST results
-    (method ``blast``/``both``), so the heavy per-read parse is driven by an
-    explicit choice rather than running for every species.
-    """
-    if not data or not data.get("results"):
-        return [], None
-
-    name_map = species_by_taxid or {}
-    per_sample: Dict[str, List[Dict[str, Any]]] = {}
-    sample_order: List[str] = []
-    seen = set()
-    for r in data["results"]:
-        if r.get("validation_method", "blast") == "minimap2":
-            continue
-        sample_id = r.get("sample_id", "")
-        taxid = r.get("taxid", "")
-        key = f"{sample_id}_{taxid}"
-        if key in seen:
-            continue
-        seen.add(key)
-        species = (
-            r.get("species")
-            or name_map.get(taxid)
-            or name_map.get(str(taxid))
-        )
-        label = f"{species} (taxid {taxid})" if species else f"taxid {taxid}"
-        entry = {"label": label, "value": key, "_rank": status_rank(r.get("status"))}
-        if sample_id not in per_sample:
-            per_sample[sample_id] = []
-            sample_order.append(sample_id)
-        per_sample[sample_id].append(entry)
-
-    options: List[Dict[str, Any]] = []
-    for sample_id in sample_order:
-        options.append({
-            "label": f"-- {sample_id} ({len(per_sample[sample_id])} species) --",
-            "value": f"__header__:{sample_id}",
-            "disabled": True,
-        })
-        entries = sorted(per_sample[sample_id], key=lambda e: e["_rank"])
-        for e in entries:
-            e.pop("_rank", None)
-        options.extend(entries)
-
-    valid_values = {o["value"] for o in options if not o.get("disabled")}
-    if current_value and current_value in valid_values:
-        return options, current_value
-    first_value = next((o["value"] for o in options if not o.get("disabled")), None)
-    return options, first_value
-
-
-def _blast_tsv_path(config: Optional[dict], selected_key: Optional[str]):
-    """Resolve the flat ``validation/blast/<sample>_taxid<tid>.blast.tsv``.
-
-    Returns a ``(path, sample_id, taxid)`` tuple, or ``(None, None, None)`` when
-    the key/config is unusable. Mirrors ``_load_real_coverage`` key parsing.
-    """
-    if not config or not selected_key:
-        return None, None, None
-    from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
-    results_dir = resolve_outdir_for_fingerprint(config)
-    if not results_dir:
-        return None, None, None
-    parts = selected_key.rsplit("_", 1)
-    if len(parts) != 2:
-        return None, None, None
-    sample_id, taxid_str = parts
-    path = blast_tsv_path(results_dir, sample_id, taxid_str)
-    try:
-        taxid = int(taxid_str)
-    except (TypeError, ValueError):
-        taxid = 0
-    return path, sample_id, taxid
-
-
 def _build_paginated_card_list(
     cards: List[Any],
     show_all: bool,
@@ -380,26 +301,6 @@ def _filter_by_method(results, method):
         return [r for r in results if r.get("validation_method", "blast") != "minimap2"]
     else:  # minimap2
         return [r for r in results if r.get("validation_method") in ("minimap2", "both")]
-
-
-def _filter_results_by_sample(results, selected_sample):
-    """Filter validation results to a single sample.
-
-    Treats ``"All Samples"`` and any falsy value as "no filter applied"
-    -- matches the convention used by ``load_kraken_data`` on the
-    Dashboard and Organism tabs.
-
-    Args:
-        results: List of result dicts (each with ``sample_id``).
-        selected_sample: The current value of the ``selected-sample``
-            store, or None / ``"All Samples"``.
-
-    Returns:
-        Filtered list of result dicts.
-    """
-    if not selected_sample or selected_sample == "All Samples":
-        return list(results)
-    return [r for r in results if r.get("sample_id") == selected_sample]
 
 
 def _format_scope_text(selected_sample):
@@ -508,63 +409,20 @@ def _compute_summary(results):
 
 
 def build_validation_store(config, backend_status, selected_sample, batch_id):
-    """Read the validation results tree into the store payload.
-
-    Pure of Dash: the callback supplies the store values and renders the
-    result. Returns the diagnostic empty payload whenever there is nothing
-    to show -- including a successful parse that yielded zero results, which
-    is a real state (validation ran but had no reference genomes to run
-    against) and must not be reported with wording implying it did run.
+    """The Store payload of the Validation view of ``selected_sample``
+    (``gather_validation``; the batch view when ``batch_id`` is set), as
+    ``validation_render.view_store`` writes it: the rows' slim result dicts
+    under ``results`` for the Genome Coverage callbacks, and the view under
+    ``view`` for the sequence-matching ones. The results folder is resolved
+    from ``config`` as everywhere in the app, so an override-only config
+    reaches its results before the first Start (2026-08-18 realtime audit).
     """
-    import os
-
-    from nanometa_live.core.parsers.blast_validation_parser import (
-        get_validation_parser,
-    )
-
-    if not config:
-        return {"results": [], "summary": {}, "message": "No configuration loaded",
-                "selected_sample": selected_sample}
-
-    # One resolution for "which results dir drives the app" -- including the
-    # results_dir_override fallback. Reading results_output_directory alone
-    # dead-ends on any config that has not been through Start yet (2026-08-18
-    # realtime audit: a full live run reported "Results directory not found").
-    from nanometa_live.app.utils.outdir_resolution import (
-        resolve_outdir_for_fingerprint,
-    )
-    results_dir = resolve_outdir_for_fingerprint(config)
-    results_dir_ok = bool(results_dir and os.path.isdir(results_dir))
-    empty = (config, results_dir_ok, backend_status, selected_sample)
-
-    if not config.get("blast_validation", False) or not results_dir_ok:
-        return empty_validation_payload(*empty)
-
-    # Shared instance so the parser's mtime-keyed results cache survives
-    # across ticks; a fresh instance per call kept it permanently cold.
-    parser = get_validation_parser(results_dir)
-    if not parser.has_validation_data():
-        return empty_validation_payload(*empty)
-
-    results = parser.get_validation_results(batch_id=batch_id)
-    # The cumulative summary is run-wide; in single-batch view the per-method
-    # summary cards recompute from results, so skip it.
-    summary = {} if batch_id else parser.get_validation_summary()
-
-    # ``All Samples`` and empty sentinel values mean "no filter".
-    # Round 3: entries ship without their empty fields (None/[]/"") --
-    # every consumer reads via .get(), and at the pairs envelope the
-    # dead fields were roughly a third of a multi-MB store payload.
-    results_dicts = _filter_results_by_sample(
-        [_slim_result_dict(r.to_dict()) for r in results], selected_sample)
-    logger.info("Loaded %d validation results from %s",
-                len(results_dicts), results_dir)
-
-    if not results_dicts:
-        return empty_validation_payload(*empty)
-
-    return {"results": results_dicts, "summary": summary, "message": None,
-            "selected_sample": selected_sample}
+    from nanometa_live.app.tabs.validation_render import view_store
+    view = gather_validation(
+        config=config, backend_status=backend_status, sample=selected_sample,
+        main_dir=None, view_mode="batch" if batch_id else "cumulative",
+        batch=batch_id)
+    return view_store(view, selected_sample)
 
 
 def _slim_result_dict(d: dict) -> dict:
@@ -575,26 +433,6 @@ def _slim_result_dict(d: dict) -> dict:
     are kept -- 0.0 is a real measurement, not an absence.
     """
     return {k: v for k, v in d.items() if v is not None and v != [] and v != ""}
-
-
-def empty_validation_payload(config, results_dir_ok, backend_status,
-                             selected_sample):
-    """Build the validation-store payload for a run with no results.
-
-    Carries the diagnostic status (disabled / no_species / missing_dbs /
-    running / waiting) so the panel can say WHY nothing was confirmed
-    rather than showing wording that implies validation ran and found
-    nothing.
-    """
-    from nanometa_live.app.tabs.validation_status_helpers import (
-        build_validation_status_payload,
-    )
-    status = build_validation_status_payload(
-        config, results_dir_ok, backend_status,
-        has_results=False, results_count=0,
-    )
-    return {"results": [], "summary": {}, "message": status["message"],
-            "status": status, "selected_sample": selected_sample}
 
 
 def _load_real_coverage(
@@ -658,36 +496,25 @@ def _load_real_coverage(
 
 def _batch_selector_state(config: Optional[dict], view_mode: Optional[str],
                           current_value: Optional[str]):
-    """Compute the view-controls visibility, batch-dropdown column visibility,
-    options, and value from the available per-batch outputs.
-
-    Returns ``(controls_style, col_style, options, value)``. The whole control
-    row is hidden when no per-batch data exists (batch-mode run / pre-realtime),
-    so default behaviour is unchanged; the batch dropdown shows only in
-    single-batch view.
-    """
+    """``(controls_style, col_style, options, value)`` of the view-mode row
+    from the view's batch choice (``batch_state``): the row is hidden
+    without per-batch outputs (a batch-mode run), the batch dropdown shows
+    only in the single-batch view, and the overflow sentence is a disabled
+    option."""
     hidden = {"display": "none"}
-    batch_ids = []
+    batch_ids: Tuple[str, ...] = ()
     if config:
         from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
-        batch_ids = list(enumerate_batch_ids(resolve_outdir_for_fingerprint(config)))
-    if not batch_ids:
+        batch_ids = enumerate_batch_ids(resolve_outdir_for_fingerprint(config))
+    state = batch_state(batch_ids, "batch", current_value)
+    if not state.available:
         return hidden, hidden, [], None
-    total = len(batch_ids)
-    shown = batch_ids[:BATCH_DROPDOWN_CAP]
-    # Label numeric batch ids as "Batch N" for clarity; keep raw label otherwise.
-    options = [
-        {"label": (f"Batch {b}" if b.isdigit() else b), "value": b}
-        for b in shown
-    ]
-    if total > len(shown):
-        options.append({
-            "label": f"...showing latest {len(shown)} of {total} batches",
-            "value": "__overflow__", "disabled": True,
-        })
-    value = current_value if current_value in shown else shown[0]
+    options = [{"label": label, "value": value} for label, value in state.options]
+    if state.overflow_text:
+        options.append({"label": state.overflow_text, "value": "__overflow__",
+                        "disabled": True})
     col_style = {} if view_mode == "batch" else hidden
-    return {}, col_style, options, value
+    return {}, col_style, options, state.batch
 
 
 def _create_empty_identity_plot(message: str = "No identity data available") -> go.Figure:
