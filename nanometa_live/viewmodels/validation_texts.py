@@ -20,10 +20,13 @@ NOT_MEASURED = "--"
 class ReadGroup:
     """One sample's section of the per-read selector: ``count`` distinct
     organisms among its BLAST results, ``header`` Dash's section label
-    (drawn by app/tabs/validation_render.py ``detail_options``)."""
+    (drawn by app/tabs/validation_render.py ``detail_options``) and
+    ``label`` the same words without the dashes, the option of React's
+    sample select (ruling T9-a of plan 3e)."""
     sample: str
     count: int
     header: str
+    label: str
 
 
 def read_groups(rows: Sequence[Any]) -> Tuple[ReadGroup, ...]:
@@ -33,9 +36,11 @@ def read_groups(rows: Sequence[Any]) -> Tuple[ReadGroup, ...]:
     for r in rows:
         if r.method_class == "blast":
             organisms.setdefault(r.sample_id, set()).add(r.taxid)
-    return tuple(ReadGroup(sample, len(taxids),
-                           f"-- {sample} ({len(taxids)} species) --")
-                 for sample, taxids in organisms.items())
+    groups = []
+    for sample, taxids in organisms.items():
+        label = f"{sample} ({len(taxids)} species)"
+        groups.append(ReadGroup(sample, len(taxids), f"-- {label} --", label))
+    return tuple(groups)
 
 
 def alignment_length_text(value: Optional[float]) -> str:

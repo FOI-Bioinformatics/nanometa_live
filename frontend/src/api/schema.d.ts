@@ -2396,13 +2396,17 @@ export interface components {
         /**
          * ValidationReadGroupView
          * @description One sample's section of the per-read selector: ``count`` distinct
-         *     organisms among its BLAST results and Dash's section label.
+         *     organisms among its BLAST results, Dash's section label (``header``)
+         *     and the same words without the dashes (``label``), the option of the
+         *     sample select.
          */
         ValidationReadGroupView: {
             /** Count */
             count: number;
             /** Header */
             header: string;
+            /** Label */
+            label: string;
             /** Sample */
             sample: string;
         };
@@ -2659,7 +2663,10 @@ export interface components {
          *     ``read_groups`` are the per-read selector's sample sections, in order.
          *     ``reference_label`` names the chart's line at ``reference_identity``;
          *     ``identity_below_reference_text`` states how many results have a mean
-         *     identity below it, null when none has.
+         *     identity below it, null when none has. ``chart_keys`` are the keys of
+         *     the results the chart draws, in its order (at most 100: the lowest mean
+         *     identities when more were measured), and ``chart_remainder_text`` says
+         *     how many it leaves to the table, null when it draws them all.
          */
         ValidationViewModel: {
             batch: components["schemas"]["ValidationBatchView"];
@@ -2673,6 +2680,10 @@ export interface components {
             blast_state: "results" | "not_run" | "none" | "sample_without_results";
             /** Blast Title */
             blast_title: string | null;
+            /** Chart Keys */
+            chart_keys: string[];
+            /** Chart Remainder Text */
+            chart_remainder_text: string | null;
             /** Criteria Text */
             criteria_text: string;
             diagnosis: components["schemas"]["ValidationDiagnosisView"] | null;

@@ -48,24 +48,29 @@ describe('ReadDetail', () => {
   beforeEach(() => installStreamFakes())
   afterEach(() => uninstallStreamFakes())
 
-  it('the per-read selector lists BLAST results grouped by sample', async () => {
+  it('the per-read choice is a sample, then one of its BLAST results', async () => {
+    // Ruling T9-a: two selects in place of one grouped list, so the page
+    // holds one sample's results, not one option per result of the run.
     const unnamed: Row = { ...populated.view.rows[2], key: 'barcode03|99|blast', taxid: 99, species: 'taxid 99', status_rank: 4 }
-    const body: ValidationResponse = { ...populated, view: { ...populated.view, rows: [...populated.view.rows, unnamed] } }
+    const body: ValidationResponse = {
+      ...populated,
+      view: {
+        ...populated.view,
+        rows: [...populated.view.rows, unnamed],
+        // A sentinel label: the sample select shows the API's words.
+        read_groups: populated.view.read_groups.map((g) => (g.sample === 'barcode03' ? { ...g, label: 'SENTINEL barcode03' } : g)),
+      },
+    }
     const { router } = await openDetail({ '/validation': () => Response.json(body) })
-    const select = within(region()).getByRole('combobox', { name: WORDS.readsChoice })
-    const options = within(select).getAllByRole('option')
-    expect(options.map((o) => [o.textContent, (o as HTMLOptionElement).disabled])).toEqual([
-      ['-- barcode01 (2 species) --', true],
-      ['Mycobacterium tuberculosis (taxid 1773)', false],
-      ['Staphylococcus aureus (taxid 1280)', false],
-      ['-- barcode03 (1 species) --', true],
-      ['Escherichia coli (taxid 562)', false],
-      ['taxid 99', false],
-      ['-- barcode05 (1 species) --', true],
-      ['Francisella tularensis (taxid 263)', false],
-    ])
-    // The first entry by default, and its detail requested.
-    expect(select).toHaveValue('barcode01|1773|blast')
+    const group = within(region()).getByRole('group', { name: WORDS.readsChoice })
+    const sample = within(group).getByRole('combobox', { name: OWN_WORDS.readsSample })
+    const organism = () => within(group).getByRole('combobox', { name: OWN_WORDS.readsOrganism })
+    const labels = (select: HTMLElement) => within(select).getAllByRole('option').map((o) => o.textContent)
+    expect(labels(sample)).toEqual(['barcode01 (2 species)', 'SENTINEL barcode03', 'barcode05 (1 species)'])
+    expect(labels(organism())).toEqual(['Mycobacterium tuberculosis (taxid 1773)', 'Staphylococcus aureus (taxid 1280)'])
+    // The first sample's first entry by default, and its detail requested.
+    expect(sample).toHaveValue('barcode01')
+    expect(organism()).toHaveValue('barcode01|1773|blast')
     expect(await within(region()).findByText(ok.reads.confidence_reasons[0])).toBeInTheDocument()
     expect(count(`/api/v1${READS}`)).toBe(1)
     // A choice is written into the URL as the row's key and requests its detail.
@@ -73,11 +78,19 @@ describe('ReadDetail', () => {
     vi.mocked(fetch).mockImplementation(async (input) => {
       const path = String(input).replace(/^\/api\/v1/, '')
       if (path === '/samples/barcode01/validation/1280/reads') return Response.json(aureus)
+      if (path === '/samples/barcode03/validation/562/reads') return Response.json(aureus)
       return answers({ '/validation': () => Response.json(body) })[path]()
     })
-    await userEvent.selectOptions(select, 'barcode01|1280|blast')
+    await userEvent.selectOptions(organism(), 'barcode01|1280|blast')
     expect(router.state.location.search).toMatchObject({ read: 'barcode01|1280|blast' })
     expect(await within(region()).findByText(aureus.reads.message)).toBeInTheDocument()
+    // Another sample chooses its first entry, in status order; the sample
+    // shown follows the URL's result.
+    await userEvent.selectOptions(sample, 'barcode03')
+    expect(router.state.location.search).toMatchObject({ read: 'barcode03|562|blast' })
+    expect(sample).toHaveValue('barcode03')
+    expect(labels(organism())).toEqual(['Escherichia coli (taxid 562)', 'taxid 99'])
+    expect(organism()).toHaveValue('barcode03|562|blast')
   })
 
   it('the detail shows the confidence level, score and reasons verbatim', async () => {
@@ -195,7 +208,7 @@ describe('ReadDetail', () => {
         ? Response.json(fixture('validation_reads', 'borrowed_coverage'))
         : Response.json({ detail: 'No such result.' }, { status: 404 })),
     }, '/validation?read=barcode01%7C1280%7Cblast')
-    const select = within(region()).getByRole('combobox', { name: WORDS.readsChoice })
+    const select = within(region()).getByRole('combobox', { name: OWN_WORDS.readsOrganism })
     expect(select).toHaveValue('barcode01|1280|blast')
     await within(region()).findByRole('table', { name: WORDS.readsTableTitle })
     expect(count(`/api/v1${READS}`)).toBe(0)

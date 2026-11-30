@@ -5,8 +5,10 @@ import { WORDS } from './words'
 type View = ValidationResponse['view']
 
 /**
- * "Match Quality by Species": one bar per BLAST result whose mean identity
- * was measured, in the order of the results, labelled by species and sample
+ * "Match Quality by Species": one bar per BLAST result Python chose for the
+ * chart (chart_keys: every result whose mean identity was measured, in the
+ * order of the results, up to 100; past that the 100 lowest, with the API's
+ * sentence on the rest, chart_remainder_text), labelled by species and sample
  * (the current interface labels by species alone, so two samples' results of
  * one species could not be told apart). A bar carries its minimum to maximum
  * range only when both were measured, and the line at the view's reference
@@ -16,7 +18,13 @@ type View = ValidationResponse['view']
  * signal. Without a bar, the API's sentence says why.
  */
 export function MatchQualityChart({ view }: { view: View }) {
-  const measured = view.rows.filter((r) => r.identity_mean !== null)
+  const byKey = new Map(view.rows.map((r) => [r.key, r]))
+  // The results Python chose for the chart, in its order (ruling T9-b): every
+  // measured result up to 100, otherwise the 100 lowest mean identities.
+  const measured = view.chart_keys.flatMap((key) => {
+    const r = byKey.get(key)
+    return r !== undefined && r.identity_mean !== null ? [r] : []
+  })
   if (measured.length === 0) {
     return <p className="nm-val-chart-empty" data-chart-empty="">{view.identity_chart_empty_text ?? ''}</p>
   }
@@ -40,6 +48,9 @@ export function MatchQualityChart({ view }: { view: View }) {
         ranges={ranges}
         reference={{ value: view.reference_identity, label: view.reference_label }}
       />
+      {view.chart_remainder_text ? (
+        <p className="nm-val-muted" data-chart-remainder="">{view.chart_remainder_text}</p>
+      ) : null}
       {view.identity_below_reference_text ? (
         <p className="nm-val-below" data-below-reference="">{view.identity_below_reference_text}</p>
       ) : null}

@@ -13,7 +13,7 @@ import { PAGER_WORDS } from '../components/pagerWords'
 import { QueryFrame } from '../components/QueryFrame'
 import type { Stale } from '../components/StateFrame'
 import { toneStyle, validationConfidenceStyle } from '../theme/tone'
-import { appliedView, chosenRead, readOptions, readsExportHref, type ExportHrefs } from './cards'
+import { appliedView, chosenRead, readSamples, readsExportHref, type ExportHrefs } from './cards'
 import { ExportLink } from './ExportLink'
 import { OWN_WORDS, WORDS } from './words'
 
@@ -198,31 +198,48 @@ export interface ReadDetailProps {
 }
 
 /**
- * The per-read detail: the selector of the BLAST results grouped by sample
- * under the headers the API sends (headers are not selectable, as in the
- * current interface), the first entry chosen by default; then the chosen
- * result's reads export (every read's best hit) and its detail from GET
- * .../reads (the confidence call, three histograms of the API's bins, the
- * reference subjects, one page of 50 reads with the way to the next). Mounted only while its section is
- * open, which is what requests the detail; an open detail follows every
- * event that refetches the page (V8).
+ * The per-read detail: the choice of a sample (its label as the API sends
+ * it), then of one of that sample's BLAST results (ruling T9-a: two selects
+ * in place of the current interface's one list grouped by sample, which
+ * held an option per result of the run), the first sample's first entry
+ * by default; the sample shown is the chosen result's, and choosing a
+ * sample chooses its first entry. Then the chosen result's reads export
+ * (every read's best hit) and its detail from GET .../reads (the
+ * confidence call, three histograms of the API's bins, the reference
+ * subjects, one page of 50 reads with the way to the next). Mounted only
+ * while its section is open, which is what requests the detail; an open
+ * detail follows every event that refetches the page (V8).
  */
 export function ReadDetail({ view, read, onChoose, stale, updating, readsHref = readsExportHref }: ReadDetailProps) {
-  const selectId = useId()
-  const options = readOptions(view)
-  const row = chosenRead(options, read)
-  const label = options.find((o) => o.kind === 'entry' && o.row.key === row?.key)?.label
+  const sampleId = useId()
+  const organismId = useId()
+  const legendId = useId()
+  const samples = readSamples(view)
+  const row = chosenRead(samples, read)
+  const current = samples.find((s) => s.sample === row?.sample_id)
+  const label = current?.entries.find((e) => e.row.key === row?.key)?.label
   return (
     <div className="nm-val-detail-section">
       <div className="nm-val-controls">
-        <div className="nm-val-field">
-          <label htmlFor={selectId} className="nm-val-label">{WORDS.readsChoice}</label>
-          <select id={selectId} className="nm-val-select" value={row?.key ?? ''} onChange={(e) => onChoose(e.currentTarget.value)}>
-            {options.map((o) => (o.kind === 'header'
-              ? <option key={`header:${o.sample}`} value={`header:${o.sample}`} disabled>{o.label}</option>
-              : <option key={o.row.key} value={o.row.key}>{o.label}</option>))}
-          </select>
-        </div>
+        <fieldset className="nm-val-fieldset nm-val-read-choice" aria-labelledby={legendId}>
+          <legend id={legendId} className="nm-val-label">{WORDS.readsChoice}</legend>
+          <div className="nm-val-field">
+            <label htmlFor={sampleId} className="nm-val-label">{OWN_WORDS.readsSample}</label>
+            <select id={sampleId} className="nm-val-select" value={current?.sample ?? ''}
+              onChange={(e) => {
+                const first = samples.find((s) => s.sample === e.currentTarget.value)?.entries[0]
+                if (first !== undefined) onChoose(first.row.key)
+              }}>
+              {samples.map((s) => <option key={s.sample} value={s.sample}>{s.label}</option>)}
+            </select>
+          </div>
+          <div className="nm-val-field">
+            <label htmlFor={organismId} className="nm-val-label">{OWN_WORDS.readsOrganism}</label>
+            <select id={organismId} className="nm-val-select" value={row?.key ?? ''} onChange={(e) => onChoose(e.currentTarget.value)}>
+              {(current?.entries ?? []).map((e) => <option key={e.row.key} value={e.row.key}>{e.label}</option>)}
+            </select>
+          </div>
+        </fieldset>
         {row === null ? null : (
           <ExportLink href={readsHref(row, view.batch)} label={WORDS.exportReads} stale={stale} updating={updating} subject={label} />
         )}

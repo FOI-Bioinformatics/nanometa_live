@@ -279,6 +279,11 @@ export const OWN_WORDS = {
   // link would download the view the server holds next. Dash has no such
   // state.
   exportWhileUpdating: 'Updating: the export follows the view once it has loaded.',
+  // The per-read choice is two selects (ruling T9-a): Dash has one list
+  // under the label "Species / Sample:", which names the pair here.
+  readsSample: 'Sample to show',
+  // The second select of the per-read choice: one sample's results (T9-a).
+  readsOrganism: 'Species in that sample',
   // The error of the per-read request this page makes; Dash parses the file
   // inside its callback and shows nothing on failure.
   readsError: 'The per-read detail could not be loaded.',

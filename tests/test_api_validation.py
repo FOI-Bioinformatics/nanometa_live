@@ -812,11 +812,11 @@ def test_the_read_selector_groups_are_dashs(_isolated, tmp_path):
     groups = _get(client, "/validation")["view"]["read_groups"]
     assert groups == [
         {"sample": "barcode01", "count": 2,
-         "header": "-- barcode01 (2 species) --"},
+         "header": "-- barcode01 (2 species) --", "label": "barcode01 (2 species)"},
         {"sample": "barcode03", "count": 1,
-         "header": "-- barcode03 (1 species) --"},
+         "header": "-- barcode03 (1 species) --", "label": "barcode03 (1 species)"},
         {"sample": "barcode05", "count": 1,
-         "header": "-- barcode05 (1 species) --"}]
+         "header": "-- barcode05 (1 species) --", "label": "barcode05 (1 species)"}]
 
 
 def test_decimals_travel_with_their_text(_isolated, tmp_path):
@@ -842,11 +842,16 @@ def test_decimals_travel_with_their_text(_isolated, tmp_path):
 
 
 @pytest.mark.parametrize("value, text", [
-    (None, "--"), (0.0, "0"), (1e-50, "1e-50"), (2.3e-5, "0.000023"),
-    (1e-6, "0.000001"), (1.5e-7, "1.5e-7"), (123.0, "123"), (0.5, "0.5"),
-    (1e21, "1e+21"), (1.25e22, "1.25e+22"), (float("nan"), "--")])
-def test_the_evalue_text_is_the_grids(value, text):
-    """Dash's grid shows the E-value as JavaScript writes a number."""
+    (None, "--"), (0.0, "0"), (9.999999999999999e-51, "1.0e-50"), (1e-50, "1.0e-50"),
+    (2.3e-5, "2.3e-5"), (1e-6, "1.0e-6"), (1.5e-7, "1.5e-7"), (1.25e-7, "1.2e-7"),
+    (123.0, "1.2e+2"), (0.5, "5.0e-1"), (1e21, "1.0e+21"), (1.25e22, "1.2e+22"),
+    (float("nan"), "--"), (float("inf"), "--")])
+def test_the_evalue_text_has_two_significant_digits(value, text):
+    """Correction V12 (ruling T9-c): an E-value is written with two
+    significant digits in scientific notation, the exponent without leading
+    zeros; "0" for zero; "--" when not measured or not finite. Dash's grid
+    wrote the number as JavaScript does, so a float such as
+    9.999999999999999e-51 showed sixteen digits."""
     from nanometa_live.viewmodels import validation_reads as vr
     assert vr.evalue_text(value) == text
 

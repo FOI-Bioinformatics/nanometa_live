@@ -4295,7 +4295,7 @@
         "type": "object"
       },
       "ValidationReadGroupView": {
-        "description": "One sample's section of the per-read selector: ``count`` distinct\norganisms among its BLAST results and Dash's section label.",
+        "description": "One sample's section of the per-read selector: ``count`` distinct\norganisms among its BLAST results, Dash's section label (``header``)\nand the same words without the dashes (``label``), the option of the\nsample select.",
         "properties": {
           "count": {
             "title": "Count",
@@ -4303,6 +4303,10 @@
           },
           "header": {
             "title": "Header",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
             "type": "string"
           },
           "sample": {
@@ -4313,7 +4317,8 @@
         "required": [
           "sample",
           "count",
-          "header"
+          "header",
+          "label"
         ],
         "title": "ValidationReadGroupView",
         "type": "object"
@@ -4964,7 +4969,7 @@
         "type": "object"
       },
       "ValidationViewModel": {
-        "description": "The Validation page of one sample or of all samples together.\n\n``state`` is ok, diagnostic (``diagnosis`` says why there are no\nresults) or error (``message`` says why). ``blast_state`` is results,\nnot_run, none or sample_without_results, with ``blast_title`` and\n``blast_message`` when there is no BLAST result to show. ``rows`` are\nthe BLAST-class results in the parser's order; ``blast`` summarises\nthem and ``minimap2`` the coverage results, which are not sent. ``identity_chart_empty_text`` says why the\nmatch-quality chart has no bar, null when it has one;\n``reference_identity`` is the identity floor of the Confirmed status.\n``read_groups`` are the per-read selector's sample sections, in order.\n``reference_label`` names the chart's line at ``reference_identity``;\n``identity_below_reference_text`` states how many results have a mean\nidentity below it, null when none has.",
+        "description": "The Validation page of one sample or of all samples together.\n\n``state`` is ok, diagnostic (``diagnosis`` says why there are no\nresults) or error (``message`` says why). ``blast_state`` is results,\nnot_run, none or sample_without_results, with ``blast_title`` and\n``blast_message`` when there is no BLAST result to show. ``rows`` are\nthe BLAST-class results in the parser's order; ``blast`` summarises\nthem and ``minimap2`` the coverage results, which are not sent. ``identity_chart_empty_text`` says why the\nmatch-quality chart has no bar, null when it has one;\n``reference_identity`` is the identity floor of the Confirmed status.\n``read_groups`` are the per-read selector's sample sections, in order.\n``reference_label`` names the chart's line at ``reference_identity``;\n``identity_below_reference_text`` states how many results have a mean\nidentity below it, null when none has. ``chart_keys`` are the keys of\nthe results the chart draws, in its order (at most 100: the lowest mean\nidentities when more were measured), and ``chart_remainder_text`` says\nhow many it leaves to the table, null when it draws them all.",
         "properties": {
           "batch": {
             "$ref": "#/components/schemas/ValidationBatchView"
@@ -5003,6 +5008,24 @@
               }
             ],
             "title": "Blast Title"
+          },
+          "chart_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Chart Keys",
+            "type": "array"
+          },
+          "chart_remainder_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chart Remainder Text"
           },
           "criteria_text": {
             "title": "Criteria Text",
@@ -5121,7 +5144,9 @@
           "identity_chart_empty_text",
           "read_groups",
           "reference_label",
-          "identity_below_reference_text"
+          "identity_below_reference_text",
+          "chart_keys",
+          "chart_remainder_text"
         ],
         "title": "ValidationViewModel",
         "type": "object"

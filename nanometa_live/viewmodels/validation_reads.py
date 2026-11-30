@@ -31,7 +31,6 @@ from collections import OrderedDict
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple, Union
 
-from decimal import Decimal
 
 import numpy as np
 
@@ -98,28 +97,19 @@ def decimal_text(value: Any) -> str:
 
 
 def evalue_text(value: Any) -> str:
-    """The E-value as Dash's grid shows it: the number as JavaScript writes
-    it (shortest round-trip digits; fixed notation from 1e-6 to below 1e21,
-    exponential outside, e.g. "1e-50", "1.5e-7", "1e+21"); "--" when not
-    measured."""
+    """The E-value with two significant digits in scientific notation, the
+    exponent without leading zeros ("1.0e-50", "2.3e-5", "1.2e+2"); "0" for
+    zero; "--" when not measured or not finite. Correction V12 (ruling T9-c
+    of plan 3e): Dash's grid writes the number as JavaScript does, so a
+    float such as 9.999999999999999e-51 showed sixteen digits."""
     number = _finite(value)
     if number is None:
         return NOT_MEASURED
     if number == 0:
         return "0"
-    sign = "-" if number < 0 else ""
-    digits_t, exp = Decimal(repr(abs(number))).normalize().as_tuple()[1:]
-    digits = "".join(str(d) for d in digits_t)
-    point = exp + len(digits)          # the decimal point's position
-    if -6 < point <= 21:
-        if point <= 0:
-            return f"{sign}0.{'0' * -point}{digits}"
-        if point >= len(digits):
-            return f"{sign}{digits}{'0' * (point - len(digits))}"
-        return f"{sign}{digits[:point]}.{digits[point:]}"
-    mantissa = digits[0] + (f".{digits[1:]}" if len(digits) > 1 else "")
-    power = point - 1
-    return f"{sign}{mantissa}e{'+' if power > 0 else '-'}{abs(power)}"
+    mantissa, exponent = f"{number:.1e}".split("e")
+    power = int(exponent)
+    return f"{mantissa}e{'-' if power < 0 else '+'}{abs(power)}"
 
 
 def read_row_texts(record: Mapping[str, Any]) -> Dict[str, str]:

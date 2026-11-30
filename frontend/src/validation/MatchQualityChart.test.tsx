@@ -32,6 +32,8 @@ describe('MatchQualityChart', () => {
       reference_identity: 90,
       reference_label: '90% minimum for confidence',
       identity_below_reference_text: null,
+      chart_keys: ['a', 'b'],
+      chart_remainder_text: null,
     }
     const { container } = renderWithProviders(<MatchQualityChart view={view} />)
     // One bar per measured identity, in the order of the results; no bar
@@ -69,6 +71,7 @@ describe('MatchQualityChart', () => {
         row({ key: 'b', identity_mean: 95, identity_below_reference: true }),
       ],
       identity_below_reference_text: below,
+      chart_keys: ['a', 'b'],
     }
     const { container, unmount } = renderWithProviders(<MatchQualityChart view={view} />)
     expect(bars(container).map((b) => b.getAttribute('data-tone'))).toEqual(['neutral', 'caution'])
@@ -83,12 +86,36 @@ describe('MatchQualityChart', () => {
     expect(silent.container.textContent).not.toMatch(/below the/)
   })
 
+  it('the chart draws exactly the results Python chose, in its order, and states the rest verbatim', () => {
+    // Ruling T9-b: past 100 measured results Python chooses the bars (the
+    // lowest mean identities) and their order; the browser chooses nothing.
+    const rest = 'SENTINEL: the API states how many results the chart leaves to the table.'
+    const view: View = {
+      ...populated,
+      rows: [
+        row({ key: 'a', identity_mean: 97 }),
+        row({ key: 'b', identity_mean: 85 }),
+        row({ key: 'c', identity_mean: 91 }),
+        row({ key: 'd', identity_mean: null, identity_min: null, identity_max: null, identity_below_reference: null }),
+      ],
+      chart_keys: ['c', 'a', 'gone'],
+      chart_remainder_text: rest,
+    }
+    const { container, unmount } = renderWithProviders(<MatchQualityChart view={view} />)
+    expect(bars(container).map((b) => b.getAttribute('data-bar'))).toEqual(['c', 'a'])
+    expect(container.querySelector('[data-chart-remainder]')).toHaveTextContent(new RegExp(`^${rest}$`))
+    unmount()
+    const all = renderWithProviders(<MatchQualityChart view={{ ...view, chart_remainder_text: null }} />)
+    expect(all.container.querySelector('[data-chart-remainder]')).toBeNull()
+  })
+
   it("the chart says why it is empty, in the API's words", () => {
     const text = 'Every BLAST check failed; see the result cards below.'
     const view: View = {
       ...populated,
       rows: populated.rows.map((r) => ({ ...r, identity_mean: null, identity_min: null, identity_max: null, identity_below_reference: null })),
       identity_chart_empty_text: text,
+      chart_keys: [],
     }
     const { container } = renderWithProviders(<MatchQualityChart view={view} />)
     expect(screen.getByText(text)).toBeInTheDocument()

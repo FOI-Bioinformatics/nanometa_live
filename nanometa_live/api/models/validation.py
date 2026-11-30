@@ -177,14 +177,17 @@ class ValidationRowView(BaseModel):
 
 class ValidationReadGroupView(BaseModel):
     """One sample's section of the per-read selector: ``count`` distinct
-    organisms among its BLAST results and Dash's section label."""
+    organisms among its BLAST results, Dash's section label (``header``)
+    and the same words without the dashes (``label``), the option of the
+    sample select."""
     sample: str
     count: int
     header: str
+    label: str
 
     @classmethod
     def from_view(cls, g: ReadGroup) -> "ValidationReadGroupView":
-        return cls(sample=g.sample, count=g.count, header=g.header)
+        return cls(sample=g.sample, count=g.count, header=g.header, label=g.label)
 
 
 class ValidationViewModel(BaseModel):
@@ -201,7 +204,10 @@ class ValidationViewModel(BaseModel):
     ``read_groups`` are the per-read selector's sample sections, in order.
     ``reference_label`` names the chart's line at ``reference_identity``;
     ``identity_below_reference_text`` states how many results have a mean
-    identity below it, null when none has.
+    identity below it, null when none has. ``chart_keys`` are the keys of
+    the results the chart draws, in its order (at most 100: the lowest mean
+    identities when more were measured), and ``chart_remainder_text`` says
+    how many it leaves to the table, null when it draws them all.
     """
     state: ValidationState
     message: str
@@ -223,6 +229,8 @@ class ValidationViewModel(BaseModel):
     read_groups: List[ValidationReadGroupView]
     reference_label: str
     identity_below_reference_text: Optional[str]
+    chart_keys: List[str]
+    chart_remainder_text: Optional[str]
 
     @classmethod
     def from_view(cls, v: ValidationView) -> "ValidationViewModel":
@@ -245,7 +253,8 @@ class ValidationViewModel(BaseModel):
             read_groups=[ValidationReadGroupView.from_view(g)
                          for g in v.read_groups],
             reference_label=v.reference_label,
-            identity_below_reference_text=v.identity_below_reference_text)
+            identity_below_reference_text=v.identity_below_reference_text,
+            chart_keys=list(v.chart_keys), chart_remainder_text=v.chart_remainder_text)
 
 
 class ValidationResponse(BaseModel):

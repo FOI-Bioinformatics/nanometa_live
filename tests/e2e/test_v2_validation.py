@@ -389,10 +389,10 @@ def validation_scale_server(live_server, dataset_validation_129x24):
 
 
 # The element count of the page, of the <option> elements of the per-read
-# selector, and of the Advanced sections' bodies.
+# choice's two selects, and of the table's and the per-read part.
 DOM_PARTS = """() => ({
     page: document.querySelectorAll('*').length,
-    selector_options: document.querySelectorAll('[data-val-part=reads] select option').length,
+    choice_options: document.querySelectorAll('[data-val-part=reads] select option').length,
     table: document.querySelectorAll('[data-val-part=table] *').length,
     reads: document.querySelectorAll('[data-val-part=reads] *').length,
 })"""
@@ -402,7 +402,8 @@ def _dom_at_scale(server, page) -> dict:
     """Open the page at 129 x 24 with the 50,000-read result chosen for the
     per-read detail; count the elements once no skeleton is left and the
     count has held still for one second: closed, then with the results
-    table and the per-read detail open (the parts of that count too)."""
+    table and the per-read detail open (the parts of that count too: the
+    per-read choice's options, the table, the per-read part)."""
     page.goto(server + BIG_READS_URL)
     _validation_ready(page, server, server.view)
     expect = _expect()
@@ -419,36 +420,31 @@ def _dom_at_scale(server, page) -> dict:
 
 def test_validation_dom_budget(validation_scale_server, page):
     """At 129 x 24: at most 3,000 elements with the Advanced sections closed
-    (30 cards of 3,096 drawn). The count with the table and the per-read
-    detail open, and with the match-quality chart open as well (a bar per
-    result), are recorded here; the budget of 3,500 with the table and the
-    detail open is the next test's."""
+    (30 cards of 3,096 drawn); at most 3,500 with the results table and the
+    per-read detail open (ruling T9-a: the per-read choice is a sample and
+    then one of its results, not one option per result of the run). With
+    the match-quality chart open as well (ruling T9-b: the 100 lowest mean
+    identities, and the API's sentence on the rest) the count is recorded,
+    not asserted: 3,555 on 2026-11-30, 55 above 3,500 (each bar is drawn
+    with its range and a row of the chart's hidden table); reported for a
+    ruling."""
     server = validation_scale_server
+    view = server.view
     counts = _dom_at_scale(server, page)
     _open_sections(page, SECTIONS[:1])
-    bars = [r for r in server.view["rows"] if r["identity_mean"] is not None]
-    _expect()(page.get_by_role("region", name=SECTIONS[0]).locator("[data-bar]")).to_have_count(
-        len(bars), timeout=60_000)
-    with_chart = wait_until(lambda: page.evaluate(STABLE_COUNT), 30, "the element count to hold still")
+    chart = page.get_by_role("region", name=SECTIONS[0])
+    _expect()(chart.locator("[data-bar]")).to_have_count(len(view["chart_keys"]))
+    assert chart.locator("[data-bar]").evaluate_all(
+        "(els) => els.map((e) => e.dataset.bar)") == view["chart_keys"]
+    _expect()(chart.locator("[data-chart-remainder]")).to_have_text(view["chart_remainder_text"])
+    all_open = wait_until(lambda: page.evaluate(STABLE_COUNT), 15, "the element count to hold still")
     print(f"\nDOM elements on /v2/validation at 129 x 24: {counts['closed']} with the sections closed, "
           f"{counts['opened']} with the table and the per-read detail open (parts {counts['parts']}), "
-          f"{with_chart} with the chart open as well ({len(bars)} bars; recorded, not a budget); "
+          f"{all_open} with the chart open as well ({len(view['chart_keys'])} bars; recorded, "
+          f"not asserted); "
           f"{_load1()}; {_uptime()}")
+    assert len(view["chart_keys"]) == 100
     assert counts["closed"] <= DOM_CLOSED_BUDGET
-
-
-@pytest.mark.xfail(strict=True, reason=(
-    "Open finding (plan 3e Task 9, for a ruling): with the results table and the "
-    "per-read detail open the page holds about 5,780 elements at 129 x 24, of "
-    "which 3,120 are the <option> elements of the per-read selector (one per "
-    "BLAST result and one header per sample, as Dash's grouped selector lists "
-    "them); without them about 2,660. The budget is 3,500."))
-def test_validation_dom_budget_with_sections_open(validation_scale_server, page):
-    """At 129 x 24: at most 3,500 elements with the results table and the
-    per-read detail open, the detail showing the 50,000-read result."""
-    counts = _dom_at_scale(validation_scale_server, page)
-    print(f"\nDOM elements on /v2/validation at 129 x 24, table and per-read detail open: "
-          f"{counts['opened']} (parts {counts['parts']}); {_load1()}")
     assert counts["opened"] <= DOM_OPEN_BUDGET
 
 

@@ -27,6 +27,8 @@
     "blast_message": null,
     "blast_state": "none",
     "blast_title": null,
+    "chart_keys": [],
+    "chart_remainder_text": null,
     "criteria_text": "Confirmed: hit rate >= 80% of classified reads, mean identity >= 90% and at least 10 validated reads; coverage results must also cover at least 5% of the reference genome (focused, amplicon-like coverage excepted). Partial: hit rate >= 50%. Low Confidence: below that. Minimap2 alignments with MAPQ >= 10 are counted (pipeline setting minimap2_min_mapq).",
     "diagnosis": {
       "code": "running_realtime",

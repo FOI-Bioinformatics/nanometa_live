@@ -224,7 +224,10 @@ class ValidationView:
     the match-quality chart has no bar, None when it has one;
     ``reference_label`` names the chart's line at ``reference_identity``,
     ``identity_below_reference_text`` how many results are below it (None
-    when none is); ``read_groups`` are the per-read selector's sections."""
+    when none is); ``read_groups`` are the per-read selector's sections.
+    ``chart_keys`` are the keys of the BLAST results the chart draws, in
+    the chart's order, and ``chart_remainder_text`` says how many it leaves
+    to the table (None when it draws every measured result; ruling T9-b)."""
     state: str
     message: str
     sample: str
@@ -245,6 +248,8 @@ class ValidationView:
     read_groups: Tuple[ReadGroup, ...] = ()
     reference_label: str = REFERENCE_LABEL
     identity_below_reference_text: Optional[str] = None
+    chart_keys: Tuple[str, ...] = ()
+    chart_remainder_text: Optional[str] = None
 
 
 # --------------------------------------------------------------------------- #
@@ -502,6 +507,30 @@ def identity_below_reference_text(rows: Sequence[ValidationRow]) -> Optional[str
     return f"{n} results have a mean identity below the {REFERENCE_LABEL}."
 
 
+#: The most bars the match-quality chart draws (ruling T9-b of plan 3e): a
+#: bar per result made the chart 27,488 elements at 129 organisms by 24
+#: samples; the table lists every result.
+CHART_CAP = 100
+
+
+def chart_selection(rows: Sequence[ValidationRow]) -> Tuple[Tuple[str, ...], Optional[str]]:
+    """(keys of the results the chart draws, the sentence on the rest).
+
+    Every result whose mean identity was measured, in the results' order,
+    up to ``CHART_CAP``; past it the ``CHART_CAP`` with the lowest mean
+    identity (the ones that call for caution), ties by status rank and then
+    key, still in the results' order, with a sentence that says how many of
+    how many are drawn. None when every measured result is drawn."""
+    measured = [r for r in rows if r.identity_mean is not None]
+    if len(measured) <= CHART_CAP:
+        return tuple(r.key for r in measured), None
+    lowest = sorted(measured, key=lambda r: (r.identity_mean, r.status_rank, r.key))[:CHART_CAP]
+    chosen = {r.key for r in lowest}
+    return (tuple(r.key for r in measured if r.key in chosen),
+            f"Showing the {CHART_CAP} results with the lowest mean identity of "
+            f"{len(measured):,}; the table lists all.")
+
+
 def _chart_empty_text(blast: Sequence[ValidationRow]) -> Optional[str]:
     """Why the match-quality chart has no bar, None when it has one. A
     failed check examined nothing, so when every check failed the chart
@@ -590,12 +619,15 @@ def _build_view(main_dir: str, label: str, config: Mapping[str, Any], backend_st
         base.update(blast=method_summary([r for r in rows if r.method_class == "blast"]),
                     minimap2=method_summary([r for r in rows
                                              if r.method in ("minimap2", "both")]))
+        blast_rows = [r for r in rows if r.method_class == "blast"]
+        chart_keys, chart_remainder = chart_selection(blast_rows)
         return ValidationView(STATE_OK, "", diagnosis=None, blast_state=blast_state,
                               blast_message=message, blast_title=title, rows=rows,
                               identity_chart_empty_text=chart_text,
                               read_groups=read_groups(rows),
                               identity_below_reference_text=identity_below_reference_text(
-                                  [r for r in rows if r.method_class == "blast"]),
+                                  blast_rows),
+                              chart_keys=chart_keys, chart_remainder_text=chart_remainder,
                               **base), True
     except Exception as exc:  # the error state, never an exception
         message = ERROR_PREFIX + (str(exc) or type(exc).__name__)

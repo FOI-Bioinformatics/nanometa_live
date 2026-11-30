@@ -868,3 +868,65 @@ def test_the_view_carries_the_line_its_label_and_the_below_text(trees):
             None if r.identity_mean is None else r.identity_mean < 90.0)
     assert view.identity_below_reference_text == vv.identity_below_reference_text(blast)
 
+
+
+# --------------------------------------------------------------------------- #
+# Rulings T9-a and T9-b (plan 3e Task 9): the per-read sample label, the
+# chart's selection
+# --------------------------------------------------------------------------- #
+
+def _numbered(n: int, **fields):
+    """``n`` BLAST rows of barcode01, taxids 1..n, mean identity 80 + i/10."""
+    return [_a_row(taxid=i, percent_identity_mean=80.0 + i / 10, **fields)
+            for i in range(1, n + 1)]
+
+
+def test_a_read_group_carries_its_plain_label():
+    """T9-a: the per-read sample select names each sample in words, beside
+    Dash's section header, which keeps its dashes."""
+    from nanometa_live.viewmodels.validation_texts import read_groups
+    rows = [_a_row(taxid=562), _a_row(taxid=1280), _a_row(sample_id="barcode02")]
+    assert [(g.sample, g.count, g.label, g.header) for g in read_groups(rows)] == [
+        ("barcode01", 2, "barcode01 (2 species)", "-- barcode01 (2 species) --"),
+        ("barcode02", 1, "barcode02 (1 species)", "-- barcode02 (1 species) --")]
+
+
+def test_the_chart_shows_every_measured_result_up_to_100():
+    """T9-b: up to 100 measured results, the chart draws each, in the
+    results' order, and states no remainder; a result not measured has no
+    bar."""
+    rows = _numbered(100) + [_a_row(taxid=999)]
+    keys, text = vv.chart_selection(rows)
+    assert keys == tuple(r.key for r in rows[:100])
+    assert text is None
+    assert vv.chart_selection([]) == ((), None)
+
+
+def test_the_chart_shows_the_100_lowest_identities_and_says_so():
+    """T9-b: past 100 measured results the chart draws the 100 with the
+    lowest mean identity, ties by status rank and then key, in the results'
+    order, and says how many it leaves to the table."""
+    rows = _numbered(150)
+    tie_low_rank = _a_row(taxid=2001, percent_identity_mean=80.1, status="confirmed")
+    tie_key = _a_row(taxid=2000, percent_identity_mean=80.1)
+    rows = [tie_low_rank, tie_key] + rows + [_a_row(taxid=3000)]
+    keys, text = vv.chart_selection(rows)
+    assert len(keys) == vv.CHART_CAP == 100
+    chosen = sorted((r for r in rows if r.identity_mean is not None),
+                    key=lambda r: (r.identity_mean, r.status_rank, r.key))[:100]
+    assert set(keys) == {r.key for r in chosen}
+    assert keys == tuple(r.key for r in rows if r.key in set(keys))
+    assert tie_low_rank.key in keys and tie_key.key in keys
+    # The highest identities are left to the table.
+    assert "barcode01|230|blast" not in keys and "barcode01|1|blast" in keys
+    assert text == ("Showing the 100 results with the lowest mean identity of 152; "
+                    "the table lists all.")
+    many = _numbered(3096 // 3)
+    assert vv.chart_selection(many)[1] == (
+        "Showing the 100 results with the lowest mean identity of 1,032; the table lists all.")
+
+
+def test_the_view_carries_the_chart_selection(trees):
+    view = _view(trees["synthetic"])
+    assert (view.chart_keys, view.chart_remainder_text) == vv.chart_selection(_blast_rows(view))
+    assert view.chart_keys and view.chart_remainder_text is None

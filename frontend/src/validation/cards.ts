@@ -76,37 +76,37 @@ export interface ExportHrefs {
 
 export const API_EXPORTS: ExportHrefs = { report: validationExportHref, reads: readsExportHref }
 
-/** One line of the per-read selector: a sample's header (not selectable) or a result. */
-export type ReadOption =
-  | { kind: 'header'; label: string; sample: string }
-  | { kind: 'entry'; label: string; row: Row }
+/** One sample of the per-read choice: its label as the API sends it and its entries. */
+export interface ReadSample {
+  sample: string
+  label: string
+  entries: { label: string; row: Row }[]
+}
 
 /**
- * The per-read selector as the current interface builds it
- * (_build_blast_detail_selector_options): for each of the view's
- * read_groups, in order, its header as sent, then one entry per organism
- * of that sample (its first result), ordered by status rank, labelled
+ * The per-read choice (ruling T9-a): for each of the view's read_groups, in
+ * order, the sample with its label as sent, and one entry per organism of
+ * that sample (its first result), ordered by status rank as the current
+ * interface orders them (_build_blast_detail_selector_options), labelled
  * "{species} (taxid N)", or "taxid N" for a result the view could not name
  * (the view then sends that text as its species).
  */
-export function readOptions(view: View): ReadOption[] {
-  const options: ReadOption[] = []
-  for (const group of view.read_groups) {
+export function readSamples(view: View): ReadSample[] {
+  return view.read_groups.map((group) => {
     const firsts = new Map<number, Row>()
     for (const r of view.rows) {
       if (r.sample_id === group.sample && !firsts.has(r.taxid)) firsts.set(r.taxid, r)
     }
-    options.push({ kind: 'header', label: group.header, sample: group.sample })
-    for (const row of [...firsts.values()].sort((a, b) => a.status_rank - b.status_rank)) {
+    const entries = [...firsts.values()].sort((a, b) => a.status_rank - b.status_rank).map((row) => {
       const unnamed = row.species === WORDS.readEntryUnnamed(row.taxid)
-      options.push({ kind: 'entry', row, label: unnamed ? row.species : WORDS.readEntry(row.species, row.taxid) })
-    }
-  }
-  return options
+      return { row, label: unnamed ? row.species : WORDS.readEntry(row.species, row.taxid) }
+    })
+    return { sample: group.sample, label: group.label, entries }
+  })
 }
 
 /** The result the per-read detail shows: the URL's key when it is an entry, otherwise the first entry, or none. */
-export function chosenRead(options: readonly ReadOption[], key: string | undefined): Row | null {
-  const entries = options.flatMap((o) => (o.kind === 'entry' ? [o.row] : []))
+export function chosenRead(samples: readonly ReadSample[], key: string | undefined): Row | null {
+  const entries = samples.flatMap((s) => s.entries.map((e) => e.row))
   return entries.find((r) => r.key === key) ?? entries[0] ?? null
 }

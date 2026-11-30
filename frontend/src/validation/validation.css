@@ -552,3 +552,14 @@
   font-size: 14px;
   font-weight: 700;
 }
+
+/* The per-read choice (ruling T9-a): its legend above the two selects. */
+.nm-val-read-choice {
+  align-items: flex-end;
+}
+
+.nm-val-read-choice legend {
+  float: none;
+  width: 100%;
+  margin: 0 0 4px;
+}

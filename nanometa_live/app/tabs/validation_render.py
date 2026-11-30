@@ -135,6 +135,7 @@ def view_from_store(data: Any) -> Optional[ValidationView]:
             "status_filters": _pairs(v["status_filters"]),
             "sort_options": _pairs(v["sort_options"]),
             "read_groups": tuple(ReadGroup(**g) for g in v["read_groups"]),
+            "chart_keys": tuple(v.get("chart_keys") or ()),
         })
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         logger.debug("validation store holds no view: %s", exc)
