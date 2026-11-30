@@ -279,6 +279,20 @@ def dataset_3100_taxa(tmp_path) -> Dataset:
     return taxa_dataset(tmp_path)
 
 
+@pytest.fixture
+def dataset_96x3100(tmp_path) -> Dataset:
+    """96 barcodes, each a report of the same 3,100 species in seven ranks,
+    and a watchlist of 129 of them by database taxid, all present: the
+    Taxonomy page's worst case (``tests.taxonomy_trees.scale_tree``).
+
+    ``dataset_96x129`` is left as it is: the budgets of the earlier pages
+    were measured on it.
+    """
+    from tests.taxonomy_trees import scale_tree
+    tree = scale_tree(tmp_path)
+    return Dataset(tree.results, tree.watchlist, list(tree.samples))
+
+
 # --------------------------------------------------------------------------- #
 # The live server
 # --------------------------------------------------------------------------- #

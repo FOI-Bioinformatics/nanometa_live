@@ -9,7 +9,7 @@ import type { ReactNode } from 'react'
 
 import {
   ApiError, type AlertSamplesResponse, type AlertsResponse, type NoticesResponse, type QcResponse, type ReportsResponse,
-  type SamplesResponse,
+  type SamplesResponse, type TaxonomyResponse,
 } from '../api/client'
 import type { Connection } from '../api/connection'
 import { keys } from '../api/queries'
@@ -58,6 +58,8 @@ import { StageStrip } from '../qc/StageStrip'
 import { TechnicalStats } from '../qc/TechnicalStats'
 import { QcExportPart, QcPagePart, QcPart } from './QcParts'
 import { RecordedTaxonomyFigures } from './PlotlyParts'
+import { TaxonomyChart } from '../taxonomy/TaxonomyChart'
+import { ControlsPart, HelpPart, TaxonomyPagePart, TaxonomyPart } from './TaxonomyParts'
 
 /**
  * content: at the Dashboard's content width, on the page background.
@@ -115,6 +117,13 @@ const QC_PARTS: [string, string, string][] = [
   ['qc-export', 'Export QC Report', 'The link to the CSV of the selected view; disabled, with its reason, while the view shown is not current. It is drawn beside the view\'s frame, so it is there while the view loads or has failed. In these examples it leads to a blank page.'],
 ]
 
+/** The Taxonomy page's parts: group id, title, description. */
+const TAXONOMY_PARTS: [string, string, string][] = [
+  ['taxonomy-controls', 'Chart settings', 'The view, colour, minimum reads, organisms per level and height controls, and the closed Advanced Settings; they show the settings the server applied. Changes send nothing in these examples.'],
+  ['taxonomy-chart', 'Classification chart', 'The chart\'s title, caption, notes, figure and legend; the empty text when nothing is left to draw; the view\'s state when there is no chart. The previous chart stays under an Updating mark while new settings are requested.'],
+  ['taxonomy-help', 'Taxonomy help section', 'The How to Read This Visualization section at the end of the page, of fixed text for the Sankey and for the Sunburst, closed at first. Opened on load for the catalogue in two entries.'],
+]
+
 export const groups: Group[] = [
   { id: 'verdict-banner', title: 'Verdict banner',
     description: 'The verdict for all samples, in full, at the top of the Dashboard.' },
@@ -167,6 +176,9 @@ export const groups: Group[] = [
     description: 'The four charts of the reads and bases processed, in a closed section that requests its data when first opened. Opened on load for the catalogue.' },
   { id: 'qc-help', title: 'QC help',
     description: 'The help card at the end of the page, of fixed text, and the control that opens the QC Help dialog.' },
+  { id: 'taxonomy-page', title: 'Taxonomy page',
+    description: 'The Taxonomy page of All Samples: its parts in order, for the Sankey and the Sunburst fixtures, with the settings the server applied (every fixture is drawn in the Classification chart group). The help is closed, as on opening the page. The unknown-sample entry is the server\'s answer HTTP 404. A setting changed in these examples asks for a chart the catalogue does not send, so the entry then shows the failed request.' },
+  ...TAXONOMY_PARTS.map(([id, title, description]) => ({ id, title, description })),
   { id: 'plotly-figures', title: 'Figures drawn by plotly',
     description: 'Figures built in Python and drawn in the browser by plotly.js, which is loaded when the first such figure is drawn. The backgrounds are made transparent and the layout\'s font takes the theme\'s text colour; nothing else of the figure is changed, so a text colour a trace sets itself (the Sankey\'s node labels) is kept in both themes.' },
 ]
@@ -736,6 +748,69 @@ function qcHelpEntries(): Entry[] {
   return [entry(qcHelpComponent, 'closed', 'the card and its control', 'Fixed text; no request.', {}, qcContent(<QcHelp />))]
 }
 
+// --- Taxonomy page ----------------------------------------------------------
+
+const TAXONOMY_KEY = keys.taxonomy(undefined, '')
+
+const taxonomyPage: DataComponent<'taxonomy'> = {
+  id: 'taxonomy-page', title: 'Taxonomy page', fixtures: 'taxonomy', queryKey: TAXONOMY_KEY, width: 'content',
+  staleFixture: 'sankey', emptyFixture: 'filtered_to_nothing', only: ['sankey', 'sunburst'],
+  view: () => <TaxonomyPagePart />,
+}
+
+// Every fixture is drawn by the chart, which shows each view state; the page
+// and its controls are drawn for two (each holds labels whose look-up jsdom
+// makes across the whole catalogue, so fewer copies keep its tests fast).
+const taxonomyChart: DataComponent<'taxonomy'> = {
+  id: 'taxonomy-chart', title: 'Classification chart', fixtures: 'taxonomy', queryKey: TAXONOMY_KEY, width: 'content',
+  staleFixture: 'sankey', emptyFixture: 'filtered_to_nothing',
+  view: () => <TaxonomyPart draw={(v) => <TaxonomyChart view={v} updating={false} />} />,
+}
+
+type TaxonomyView = TaxonomyResponse['view']
+
+function taxonomyPartEntries(): Entry[] {
+  const sankey = fixture('taxonomy', 'sankey')
+  const none = fixture('taxonomy', 'filtered_to_nothing')
+  const out: Entry[] = [
+    entry(taxonomyPage, 'unknown-sample', 'unknown sample', 'State set up for the catalogue: the request was answered HTTP 404.',
+      { failed: [[TAXONOMY_KEY, new ApiError(404, 'GET /samples/nope/taxonomy answered HTTP 404 (catalogue)',
+        'No sample named "nope" in the current results.')]] }, taxonomyPage.view(undefined)),
+  ]
+  for (const [id, title] of TAXONOMY_PARTS) {
+    const c = { id, title, width: 'content' as const }
+    if (id === 'taxonomy-help') {
+      out.push(
+        entry(c, 'closed', 'closed, as on opening the page', 'Fixed text; no request.', {}, <HelpPart view="sankey" />),
+        entry(c, 'sankey', 'opened, for the Sankey', 'Fixed text; no request.', {},
+          <OpenOnMount><HelpPart view="sankey" /></OpenOnMount>),
+        entry(c, 'sunburst', 'opened, for the Sunburst', 'Fixed text; no request.', {},
+          <OpenOnMount><HelpPart view="sunburst" /></OpenOnMount>),
+      )
+      continue
+    }
+    if (id === 'taxonomy-chart') continue          // taxonomyChart, a data component
+    const view = <TaxonomyPart draw={(v: TaxonomyView) => <ControlsPart view={v} />} />
+    out.push(
+      entry(c, 'loading', TITLE.loading, `${LOADING_SOURCE} (the taxonomy response)`, { pending: true }, view),
+      entry(c, 'empty', TITLE.empty, emptySource('taxonomy', 'filtered_to_nothing'), { answers: [[TAXONOMY_KEY, none]] }, view),
+      entry(c, 'stale', TITLE.stale, staleSource('taxonomy', 'sankey'),
+        { answers: [[TAXONOMY_KEY, sankey]], connection: 'lost' }, view),
+      entry(c, 'error', TITLE.error, ERROR_SOURCE, { failed: [[TAXONOMY_KEY, serverError(TAXONOMY_KEY)]] }, view),
+    )
+  }
+  const watched = fixture('taxonomy', 'watched')
+  out.push(
+    entry({ id: 'taxonomy-controls', title: 'Chart settings', width: 'content' }, 'advanced-open',
+      'Advanced Settings opened', `${fromFixture('taxonomy', 'sankey')}; Advanced Settings opened on load for the catalogue.`,
+      { answers: [[TAXONOMY_KEY, sankey]] }, <TaxonomyPart draw={(v) => <ControlsPart view={v} open />} />),
+    entry({ id: 'taxonomy-chart', title: 'Classification chart', width: 'content' }, 'updating',
+      'new settings requested (Updating)', `${fromFixture('taxonomy', 'watched')}, held while the chart of new settings is requested.`,
+      { answers: [[TAXONOMY_KEY, watched]] }, <TaxonomyPart draw={(v) => <TaxonomyChart view={v} updating />} />),
+  )
+  return out
+}
+
 const plotlyComponent = { id: 'plotly-figures', title: 'Figures drawn by plotly', width: 'content' as const }
 
 function plotlyEntries(): Entry[] {
@@ -778,5 +853,8 @@ export const entries: Entry[] = byGroup([
   ...dataEntries(qcSampleBreakdown),
   ...dataEntries(qcCharts),
   ...qcHelpEntries(),
+  ...dataEntries(taxonomyPage),
+  ...dataEntries(taxonomyChart),
+  ...taxonomyPartEntries(),
   ...plotlyEntries(),
 ])

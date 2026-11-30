@@ -11,7 +11,30 @@ import catalogueCss from './catalogue.css?raw'
 import { CataloguePage } from './CataloguePage'
 import { entries, fixtureId, groups } from './entries'
 
+// The partial plotly.js bundle is replaced by a recorder: jsdom cannot lay
+// out a plot, and drawing the catalogue's figures there took minutes. The
+// figures are drawn in Chromium by tests/e2e/test_v2_taxonomy.py and
+// scripts/capture_catalogue.py.
+const plotly = vi.hoisted(() => ({
+  react: vi.fn(async (el: HTMLElement & { on?: unknown }) => {
+    el.on = () => {}
+    return el
+  }),
+  purge: vi.fn(),
+  Plots: { resize: vi.fn(async () => {}) },
+}))
+vi.mock('../charts/plotly', () => ({ default: plotly }))
+
 const ids = entries.map((e) => e.id)
+
+/**
+ * The buttons whose text is `text`, found without the accessible-name
+ * computation of getByRole. Over the whole catalogue (about 430 buttons and
+ * 27,000 elements) jsdom computes each button's labels by walking the tree
+ * once for every label with a `for` attribute, and a role query by name took
+ * minutes (169 s for the Retry buttons once the Taxonomy entries were added).
+ */
+const buttonsByText = (text: string) => [...document.querySelectorAll('button')].filter((b) => b.textContent === text)
 
 const NOTICE = 'Examples only. Everything below this line is built from fixed example data to show how the '
   + 'interface looks. Nothing here comes from the current run. The run\'s own state is in the bar above.'
@@ -64,6 +87,9 @@ const FOUR_STATE_COMPONENTS = ['dashboard-tiles', 'waiting-banner', 'freshness-b
 // The Quality Control page and each of its components: every one in loading, empty, stale and error.
 const QC_COMPONENTS = ['qc-page', 'qc-stage-strip', 'qc-guidance', 'qc-cards', 'qc-technical', 'qc-export',
   'qc-sample-breakdown', 'qc-charts']
+
+// The Taxonomy page and each of its components: every one in loading, empty, stale and error.
+const TAXONOMY_COMPONENTS = ['taxonomy-page', 'taxonomy-controls', 'taxonomy-chart']
 
 async function settle() {
   // The entries' routers resolve their location asynchronously.
@@ -161,6 +187,18 @@ describe('catalogue entries', () => {
     }
     expect(ids).toContain('qc-page/unknown-sample')
     expect(ids).toContain('qc-help/closed')
+  })
+
+  it('has an entry for every taxonomy fixture and for each taxonomy component in its states', () => {
+    for (const name of index.taxonomy) expect(ids).toContain(fixtureId('taxonomy-chart', name))
+    for (const name of ['sankey', 'sunburst']) expect(ids).toContain(fixtureId('taxonomy-page', name))
+    for (const component of TAXONOMY_COMPONENTS) {
+      expect(groups.map((g) => g.id), component).toContain(component)
+      for (const state of ['loading', 'empty', 'stale', 'error']) expect(ids, `${component}/${state}`).toContain(`${component}/${state}`)
+    }
+    for (const id of ['taxonomy-page/unknown-sample', 'taxonomy-controls/advanced-open', 'taxonomy-chart/updating',
+      'taxonomy-help/closed', 'taxonomy-help/sankey', 'taxonomy-help/sunburst']) expect(ids).toContain(id)
+    for (const e of entries.filter((x) => x.group.startsWith('taxonomy-'))) expect(e.source, e.id).not.toBe('')
   })
 
   it('keeps a fixture named like a state apart from that state', () => {
@@ -325,6 +363,44 @@ describe('catalogue states', () => {
     view.unmount()
   })
 
+  it('draws the taxonomy entries from the fixture held: the chart, its caption and legend, the state, the opened parts', async () => {
+    const sankey = fixture('taxonomy', 'sankey').view
+    let view = await renderEntry('taxonomy-page/sankey')
+    expect(view.container.querySelector('.nm-tax-caption')).toHaveTextContent(sankey.caption)
+    expect([...view.container.querySelectorAll('.nm-tax-legend li')].map((li) => li.textContent))
+      .toEqual(sankey.legend.map((item) => item.label))
+    expect(view.container.querySelector('figure.nm-tax-figure')).not.toBeNull()
+    view.unmount()
+    for (const name of ['error', 'no_output', 'no_results', 'not_measured']) {
+      view = await renderEntry(fixtureId('taxonomy-chart', name))
+      expect(view.container.querySelector('[data-view-state]'), name)
+        .toHaveTextContent(fixture('taxonomy', name).view.message)
+      view.unmount()
+    }
+    view = await renderEntry('taxonomy-chart/empty')
+    expect(view.container.querySelector('.nm-tax-empty')).toHaveTextContent(
+      fixture('taxonomy', 'filtered_to_nothing').view.empty_text as string)
+    view.unmount()
+    view = await renderEntry('taxonomy-chart/updating')
+    expect(screen.getByRole('status')).toHaveTextContent('Updating')
+    view.unmount()
+    view = await renderEntry('taxonomy-controls/advanced-open')
+    expect(screen.getByRole('group', { name: 'Show Life Domains:' })).toBeInTheDocument()
+    view.unmount()
+    view = await renderEntry('taxonomy-help/sunburst')
+    expect(screen.getByRole('heading', { name: 'Reading the Sunburst Chart' })).toBeInTheDocument()
+    view.unmount()
+    view = await renderEntry('taxonomy-page/unknown-sample')
+    expect(screen.getByText('No sample named "nope" in the current results.')).toBeInTheDocument()
+    view.unmount()
+    for (const id of TAXONOMY_COMPONENTS.map((c) => `${c}/stale`)) {
+      view = await renderEntry(id)
+      const marks = [...view.container.querySelectorAll('[data-stale-mark]')]
+      expect(marks.length, id).toBeGreaterThan(0)
+      view.unmount()
+    }
+  })
+
   it('shows the full list as no longer available', async () => {
     await renderEntry('alert-samples/gone')
     expect(screen.getByRole('alert')).toHaveTextContent('This list is no longer available')
@@ -354,7 +430,9 @@ describe('catalogue page', () => {
     vi.stubGlobal('fetch', fetchMock)
     render(inMantine(<CataloguePage />))
     await settle()
-    for (const retry of screen.getAllByRole('button', { name: 'Retry' })) await userEvent.click(retry)
+    const retries = buttonsByText('Retry')
+    expect(retries.length).toBeGreaterThan(0)
+    for (const retry of retries) await userEvent.click(retry)
     await settle()
     expect(FakeEventSource.instances).toHaveLength(0)
     expect(FakeBroadcastChannel.instances).toHaveLength(0)
@@ -415,9 +493,14 @@ describe('catalogue page', () => {
     await settle()
     const scheme = () => document.documentElement.getAttribute('data-mantine-color-scheme')
     expect(scheme()).toBe('light')
-    await userEvent.click(screen.getByRole('button', { name: 'Show the dark theme' }))
+    const toggle = (text: string) => {
+      const found = buttonsByText(text)
+      expect(found).toHaveLength(1)
+      return found[0]
+    }
+    await userEvent.click(toggle('Show the dark theme'))
     expect(scheme()).toBe('dark')
-    await userEvent.click(screen.getByRole('button', { name: 'Show the light theme' }))
+    await userEvent.click(toggle('Show the light theme'))
     expect(scheme()).toBe('light')
   }, 90_000)
 })

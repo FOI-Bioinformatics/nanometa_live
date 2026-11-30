@@ -73,10 +73,10 @@ export function TaxonomyPageBody() {
   const unknown = answer.data === undefined && error instanceof ApiError && error.status === 404
   return (
     <>
-      <header data-tax-part="heading" className="nm-tax-header">
+      <div data-tax-part="heading" className="nm-tax-header">
         <h2>{WORDS.heading}</h2>
         <p className="nm-tax-muted">{WORDS.subtitle}</p>
-      </header>
+      </div>
       {unknown ? (
         <UnknownSample detail={error.detail} />
       ) : (

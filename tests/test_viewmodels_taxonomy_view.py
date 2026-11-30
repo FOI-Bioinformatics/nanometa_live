@@ -260,6 +260,44 @@ def test_a_grafted_watched_organism_is_kept_and_labelled(trees, monkeypatch):
     assert any(p.endswith("Bacillus_A") for p in sunburst["parents"][j:j + 1])
 
 
+SUBSPECIES = "Francisella tularensis subsp. holarctica"
+SUBSPECIES_WATCHLIST = [{"name": SUBSPECIES, "taxid": 119857, "threat_level": "high",
+                         "enabled": True}]
+
+
+def test_a_watched_subspecies_reaches_the_chart(trees, monkeypatch):
+    """TAX-17: species includes subspecies (``SPECIES_RANKS``). A watchlist
+    entry for a subspecies (S1, 18 reads in the small tree) is identified on
+    the chart's rows; where the subspecies level is drawn (Subspecies Focus)
+    its node is kept under a minimum above its reads and marked, with its
+    species and genus, on both charts. Under the default levels, which stop
+    at species, its reads are in its species node (20 of them)."""
+    results, _entries, sample = trees["small"]
+    _install(monkeypatch, SUBSPECIES_WATCHLIST)
+    label = f"{SUBSPECIES} (high)"
+
+    sankey = _view(results, sample, view="sankey", preset="subspecies_focus", min_reads="50")
+    assert sankey.state == "ok" and sankey.settings.levels == ("G", "S", "S1")
+    node = sankey.figure["data"][0]["node"]
+    names = [cd[3] for cd in node["customdata"]]
+    i = names.index(SUBSPECIES)
+    assert node["color"][i] == WATCHED_COLOR
+    assert label in node["customdata"][i][5]
+    assert {"Francisella", "Francisella tularensis"} <= set(names)     # with its lineage
+    assert any(item.watched for item in sankey.legend)
+
+    sunburst = _view(results, sample, view="sunburst", preset="subspecies_focus",
+                     min_reads="50").figure["data"][0]
+    j = next(k for k, lab in enumerate(sunburst["labels"]) if SUBSPECIES in lab)
+    assert sunburst["marker"]["line"]["color"][j] == WATCHED_COLOR
+    assert label in sunburst["customdata"][j][3]
+
+    standard = _view(results, sample, view="sankey").figure["data"][0]["node"]
+    rows = {cd[3]: cd for cd in standard["customdata"]}
+    assert SUBSPECIES not in rows
+    assert rows["Francisella tularensis"][0] == 20
+
+
 # --------------------------------------------------------------------------- #
 # Review focus 2: no usable Kraken2 database
 # --------------------------------------------------------------------------- #
