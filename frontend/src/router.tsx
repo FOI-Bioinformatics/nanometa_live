@@ -85,6 +85,26 @@ export function validateTaxonomySearch(search: Record<string, unknown>): Taxonom
   return out
 }
 
+/**
+ * The Validation page's settings as the literal text of the URL: the view
+ * and batch, which the server applies and states, and the card filter, the
+ * card sort and the result whose reads are shown, which the page checks
+ * against the choices the response offers. The first value of a repeated
+ * parameter; nothing is interpreted here.
+ */
+export type ValidationSearch = { view?: string; batch?: string; status?: string; sort?: string; read?: string }
+
+export function validateValidationSearch(search: Record<string, unknown>): ValidationSearch {
+  // Every key is returned, as in validateRootSearch.
+  return {
+    view: firstText(search.view),
+    batch: firstText(search.batch),
+    status: firstText(search.status),
+    sort: firstText(search.sort),
+    read: firstText(search.read),
+  }
+}
+
 const rootRoute = createRootRoute({
   validateSearch: validateRootSearch,
   component: AppShell,
@@ -140,8 +160,18 @@ const taxonomyRoute = createRoute({
   component: lazyRouteComponent(() => import('./taxonomy/TaxonomyPage'), 'TaxonomyPage'),
 })
 
-const routeTree = rootRoute.addChildren([dashboardRoute, organismsRoute, taxonomyRoute, qcRoute, reportsRoute,
-  catalogueRoute])
+// The Validation page is its own chunk. Its settings (the view, the batch,
+// the card filter and sort, the result whose reads are shown) are search
+// parameters of this route, kept as the URL's literal text.
+const validationRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/validation',
+  validateSearch: validateValidationSearch,
+  component: lazyRouteComponent(() => import('./validation/ValidationPage'), 'ValidationPage'),
+})
+
+const routeTree = rootRoute.addChildren([dashboardRoute, organismsRoute, taxonomyRoute, qcRoute, validationRoute,
+  reportsRoute, catalogueRoute])
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, basepath: '/v2', history, ...rootSearchOptions })

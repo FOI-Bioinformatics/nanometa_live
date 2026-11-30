@@ -273,6 +273,19 @@ describe('INVALIDATES', () => {
     expect(keys.qc('all')).not.toEqual(keys.qc(undefined))
   })
 
+  it('the Validation page follows the results, the configuration, the sample list and the run status', () => {
+    for (const type of ['results.changed', 'config.changed', 'samples.changed', 'run.status'] as const) {
+      expect(marks(type, keys.validationAll), type).toBe(true)
+    }
+    expect(marks('verdict.changed', keys.validationAll)).toBe(false)
+    const prefix = JSON.stringify(keys.validationAll).slice(0, -1)
+    for (const key of [keys.validation(undefined, ''), keys.validation('all', '?view=batch')]) {
+      expect(JSON.stringify(key).startsWith(prefix + ','), JSON.stringify(key)).toBe(true)
+    }
+    expect(keys.validation('all', '')).not.toEqual(keys.validation(undefined, ''))
+    expect(keys.validation(undefined, '')).not.toEqual(keys.validation(undefined, '?view=batch'))
+  })
+
   it('one prefix covers the tiles of All Samples and of every sample, apart from the table', () => {
     const prefix = JSON.stringify(keys.dashboardAll).slice(0, -1)
     expect(JSON.stringify(keys.dashboard(undefined)).startsWith(prefix)).toBe(true)

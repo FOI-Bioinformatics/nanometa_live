@@ -26,6 +26,12 @@
 //     page built on 2026-11-30: 408.5 kB for the route (the page's chunk
 //     7.5 kB, PlotlyFigure 1.5 kB, a shared icon chunk, plotly 399.4 kB),
 //     whose next 25 kB step is again 425, so the budget is kept.
+//   Validation 15, provisional (plan 3e ruling P1): the route measured
+//     5.1 kB by this script on 2026-11-30 with the header, the view choice,
+//     the summary and the result cards (the page's chunk and a shared icon
+//     chunk), plus 5 kB, 10.1 kB, rounded up to the next 5 kB. Task 7 adds
+//     the match-quality chart, the results table and the per-read detail to
+//     the same chunk and sets the final budget by the same rule.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -36,6 +42,7 @@ const BUDGET_KB = { js: 250, css: 60 }
 const PLOTLY_MODULE = 'src/charts/plotly.ts'
 const ROUTES = [
   { name: 'Quality Control', budget: 20, modules: [{ path: 'src/qc/QcPage.tsx', required: true }] },
+  { name: 'Validation', budget: 15, modules: [{ path: 'src/validation/ValidationPage.tsx', required: true }] },
   {
     name: 'Taxonomy',
     budget: 425,

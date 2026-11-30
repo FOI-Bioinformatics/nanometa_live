@@ -20,6 +20,8 @@ export type QcResponse = Schemas['QcResponse']
 export type QcTableResponse = Schemas['QcTableResponse']
 export type QcChartsResponse = Schemas['QcChartsResponse']
 export type TaxonomyResponse = Schemas['TaxonomyResponse']
+export type ValidationResponse = Schemas['ValidationResponse']
+export type ValidationReadsResponse = Schemas['ValidationReadsResponse']
 export type Health = Schemas['Health']
 
 /**
@@ -42,6 +44,29 @@ export function taxonomyQuery(settings: TaxonomySettingsText): string {
     const value = settings[name]
     if (value === undefined) continue
     for (const v of Array.isArray(value) ? value : [value]) params.append(name, v)
+  }
+  const text = params.toString()
+  return text ? `?${text}` : ''
+}
+
+/**
+ * The Validation page's view settings, in the order of the server's query
+ * parameters (VIEW_PARAMS in nanometa_live/api/validation.py). The card
+ * filter and sort are the page's own and are not sent.
+ */
+export const VALIDATION_PARAMS = ['view', 'batch'] as const
+export type ValidationParam = (typeof VALIDATION_PARAMS)[number]
+export type ValidationSettingsText = Partial<Record<ValidationParam, string>>
+
+/**
+ * The query string of the view settings, '' when none is set, in a fixed
+ * order. The server normalises the values and states what it applied.
+ */
+export function validationQuery(settings: ValidationSettingsText): string {
+  const params = new URLSearchParams()
+  for (const name of VALIDATION_PARAMS) {
+    const value = settings[name]
+    if (value !== undefined) params.append(name, value)
   }
   const text = params.toString()
   return text ? `?${text}` : ''
@@ -124,4 +149,12 @@ export const api = {
   /** The Taxonomy page of one sample (undefined: All Samples) with the query of its settings (taxonomyQuery). */
   taxonomy: (sample: string | undefined, query: string) =>
     get<TaxonomyResponse>(`${sample === undefined ? '/taxonomy' : `/samples/${encodeURIComponent(sample)}/taxonomy`}${query}`),
+  /** The Validation page of one sample (undefined: All Samples) with the query of its view settings (validationQuery). */
+  validation: (sample: string | undefined, query: string) =>
+    get<ValidationResponse>(`${validationPath(sample)}${query}`),
+}
+
+/** The Validation page's route of one sample, or of All Samples (undefined). */
+export function validationPath(sample: string | undefined): string {
+  return sample === undefined ? '/validation' : `/samples/${encodeURIComponent(sample)}/validation`
 }

@@ -165,3 +165,19 @@ export function useTaxonomy(sample: string | undefined, query: string) {
       previousQuery !== undefined && taxonomySelection(previousQuery.queryKey) === taxonomySelection(queryKey) ? previous : undefined,
   })
 }
+
+/**
+ * The Validation page of one sample, or of All Samples when `sample` is
+ * undefined, with the view settings in `query` (validationQuery of the URL's
+ * settings). Each selection and view has its own key, so a new sample or view
+ * starts from loading, never from another one's results. A 404 (no such
+ * sample) is not retried.
+ */
+export function useValidation(sample: string | undefined, query: string) {
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    queryKey: keys.validation(sample, query),
+    queryFn: () => api.validation(sample, query),
+  })
+}

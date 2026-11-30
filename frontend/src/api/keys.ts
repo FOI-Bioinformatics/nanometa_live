@@ -48,4 +48,10 @@ export const keys = {
   taxonomyAll: ['taxonomy'],
   taxonomy: (sample: string | undefined, query: string) =>
     (sample === undefined ? ['taxonomy', 'all', query] : ['taxonomy', 'sample', sample, query]) as readonly unknown[],
+  // The Validation page: one prefix for every validation query. A key holds
+  // the selection (tagged as the organisms keys are) and the query of the
+  // URL's view settings (cumulative or one batch).
+  validationAll: ['validation'],
+  validation: (sample: string | undefined, query: string) =>
+    (sample === undefined ? ['validation', 'all', query] : ['validation', 'sample', sample, query]) as readonly unknown[],
 } as const

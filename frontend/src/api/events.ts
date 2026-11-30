@@ -32,22 +32,25 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   // Nextflow reports are written at the run's end into folders the results
   // fingerprint does not watch, and the end arrives as a run.status. So does
   // the QC view of a selection: chopper's counts, the batch snapshots and the
-  // inbox count sit outside the watched folders.
-  'run.status': [keys.runStatus, keys.dashboardAll, keys.notices, keys.reports, keys.qcViewAll],
+  // inbox count sit outside the watched folders. A Validation diagnosis
+  // depends on whether a run is active (a memo hit costs milliseconds).
+  'run.status': [keys.runStatus, keys.dashboardAll, keys.notices, keys.reports, keys.qcViewAll,
+    keys.validationAll],
   'results.changed': [keys.verdict, keys.alerts, keys.samples, keys.organismsAll,
     keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll,
-    keys.taxonomyAll],
+    keys.taxonomyAll, keys.validationAll],
   // Every query whose answer depends on the configuration or the watchlist.
   // Run status is left out: when the configuration changes the run view, the
   // hub publishes run.status for it.
   'config.changed': [keys.verdict, keys.alerts, keys.samples, keys.readiness, keys.organismsAll,
     keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll,
-    keys.taxonomyAll],
+    keys.taxonomyAll, keys.validationAll],
   // The Taxonomy chart follows the results, the configuration (the watchlist
   // marks watched taxa, the minimum-reads default) and the sample list (the
-  // default minimum of All Samples scales with it); not the run status.
+  // default minimum of All Samples scales with it); not the run status. The
+  // Validation page states how many results other samples hold.
   'samples.changed': [keys.samples, keys.organismsAll, keys.dashboardAll, keys.sampleTable, keys.notices,
-    keys.reportAll, keys.qcViewAll, keys.taxonomyAll],
+    keys.reportAll, keys.qcViewAll, keys.taxonomyAll, keys.validationAll],
   // The report reads the alert panel, which the verdict's change announces.
   'verdict.changed': [keys.verdict, keys.alerts, keys.organismsAll, keys.reportAll],
   'readiness.changed': [keys.readiness],

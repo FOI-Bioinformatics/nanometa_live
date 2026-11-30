@@ -8,11 +8,14 @@ import {
   IconCircleDashed,
   IconCircleMinus,
   IconClock,
+  IconDatabaseExclamation,
   IconEye,
+  IconFolderX,
   IconGauge,
   IconHelpCircle,
   IconHourglass,
   IconInfoCircle,
+  IconSettingsExclamation,
   IconShieldCheck,
   IconShieldExclamation,
   IconShieldOff,
@@ -419,4 +422,72 @@ const QC_GUIDANCE: Record<QcGuidanceTone, { tone: Plain; Icon: Icon }> = {
 export function qcGuidanceStyle(tone: QcGuidanceTone): Styled<Plain> {
   const { tone: t, Icon } = QC_GUIDANCE[tone]
   return styled(t, Icon)
+}
+
+type ValidationStatus = components['schemas']['ValidationRowView']['status']
+
+// A Validation result's colour and icon, from the status Python sends; the
+// badge word beside it is the API's (row.badge). Dash colours Confirmed
+// green, Low Confidence red and Failed dark (plan 3e ruling 4); here green is
+// reserved for an earned ALL CLEAR, and a confirmed select agent is not
+// reassuring. Confirmed is neutral and drawn strong (a heavier badge and
+// border, its word and a shield with a check); Partial, Low Confidence and
+// Failed are cautions told apart by word and icon; No Data is neutral.
+const VALIDATION_STATUS: Record<ValidationStatus, { tone: Plain; Icon: Icon; strong: boolean }> = {
+  confirmed: { tone: 'neutral', Icon: IconShieldCheck, strong: true },
+  partial: { tone: 'caution', Icon: IconShieldExclamation, strong: false },
+  low: { tone: 'caution', Icon: IconShieldX, strong: false },
+  failed: { tone: 'caution', Icon: IconShieldOff, strong: false },
+  no_data: { tone: 'neutral', Icon: IconShieldQuestion, strong: false },
+}
+
+export function validationStatusStyle(status: ValidationStatus): Styled<Plain> & { strong: boolean } {
+  const { tone, Icon, strong } = VALIDATION_STATUS[status]
+  return { ...styled(tone, Icon), strong }
+}
+
+type ValidationDiagnosis = components['schemas']['ValidationDiagnosisView']
+
+// A Validation diagnosis (why there are no results), from the severity and
+// code Python sends; the title, headline and detail are the API's. Dash
+// draws the severity as a Bootstrap alert colour: secondary is plain, info
+// is info and warning a caution; none is red or green. The icon follows the
+// code, as Dash's empty-state panel chooses it (_EMPTY_STATE_VIEW).
+const DIAGNOSIS_TONES: Record<ValidationDiagnosis['severity'], Plain> = {
+  secondary: 'neutral',
+  info: 'info',
+  warning: 'caution',
+}
+
+const DIAGNOSIS_ICONS: Record<ValidationDiagnosis['code'], Icon> = {
+  no_config: IconSettingsExclamation,
+  disabled: IconShieldOff,
+  no_results_viz: IconShieldOff,
+  no_results_dir: IconFolderX,
+  no_species: IconShieldOff,
+  missing_dbs: IconDatabaseExclamation,
+  running_realtime: IconHourglass,
+  running_batch: IconHourglass,
+  waiting: IconHourglass,
+}
+
+export function validationDiagnosisStyle(code: ValidationDiagnosis['code'], severity: ValidationDiagnosis['severity']): Styled<Plain> {
+  return styled(DIAGNOSIS_TONES[severity], DIAGNOSIS_ICONS[code])
+}
+
+type ValidationBlastState = Exclude<components['schemas']['ValidationViewModel']['blast_state'], 'results'>
+
+// The BLAST section's state when it holds no BLAST result (BLAST Not Run, No
+// BLAST Results, a sample without results): plain. Dash draws a shield with
+// a check here; it is the Confirmed icon on this page, so these states take
+// the information icon instead.
+const VALIDATION_BLAST_STATES: Record<ValidationBlastState, { tone: Plain; Icon: Icon }> = {
+  not_run: { tone: 'neutral', Icon: IconInfoCircle },
+  none: { tone: 'neutral', Icon: IconInfoCircle },
+  sample_without_results: { tone: 'neutral', Icon: IconInfoCircle },
+}
+
+export function validationBlastStateStyle(state: ValidationBlastState): Styled<Plain> {
+  const { tone, Icon } = VALIDATION_BLAST_STATES[state]
+  return styled(tone, Icon)
 }

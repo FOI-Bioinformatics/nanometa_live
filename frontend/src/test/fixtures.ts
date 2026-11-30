@@ -19,6 +19,8 @@ type Bodies = {
   qc_samples: Schemas['QcTableResponse']
   qc_charts: Schemas['QcChartsResponse']
   taxonomy: Schemas['TaxonomyResponse']
+  validation: Schemas['ValidationResponse']
+  validation_reads: Schemas['ValidationReadsResponse']
 }
 type Index = Record<keyof Bodies, string[]>
 export type BodyOf<G extends keyof Bodies> = Bodies[G]

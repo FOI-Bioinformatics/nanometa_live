@@ -1,0 +1,432 @@
+/* The Validation page. Sizes follow the 8 px grid and the three text sizes
+   (12, 14, 18 px); colours are the theme's variables, so one rule serves
+   light and dark. Nothing here is green or red: a status is told by its word
+   and icon (plan 3e ruling 4). */
+
+.nm-val-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1120px;
+}
+
+.nm-val-page p {
+  margin: 0;
+}
+
+.nm-val-muted {
+  color: var(--nm-text-muted);
+}
+
+.nm-val-title {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.nm-val-header p {
+  font-size: 14px;
+}
+
+.nm-val-section-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.nm-val-banner {
+  padding: 8px 16px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  font-size: 14px;
+}
+
+.nm-val-banner-title {
+  margin-bottom: 8px !important;
+}
+
+.nm-val-banner ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.nm-val-banner li span {
+  margin-left: 4px;
+}
+
+.nm-val-view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.nm-val-fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.nm-val-fieldset legend {
+  float: left;
+  margin-right: 8px;
+  padding: 0;
+}
+
+.nm-val-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-val-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.nm-val-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nm-val-field small {
+  font-size: 12px;
+}
+
+.nm-val-select {
+  min-width: 200px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.nm-val-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-bottom: 1px solid var(--nm-border);
+}
+
+.nm-val-subtab {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 4px 16px 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--nm-text-muted);
+}
+
+.nm-val-subtab:disabled {
+  cursor: not-allowed;
+}
+
+.nm-val-subtab-current {
+  justify-content: center;
+  font-weight: 600;
+  color: var(--nm-text);
+  border-bottom: 3px solid var(--nm-tone-neutral-border);
+}
+
+.nm-val-subtab-hint {
+  font-size: 12px;
+}
+
+.nm-val-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.nm-val-notice > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nm-val-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+}
+
+.nm-val-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.nm-val-count {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.nm-val-count-value {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-val-count small {
+  font-size: 12px;
+}
+
+.nm-val-failed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.nm-val-rule {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--nm-border);
+}
+
+.nm-val-summary-lines {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 24px;
+  font-size: 14px;
+}
+
+.nm-val-results {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nm-val-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 16px;
+}
+
+.nm-val-export {
+  margin-left: auto;
+}
+
+.nm-val-export a,
+.nm-val-export-off {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.nm-val-export-off {
+  color: var(--nm-text-muted);
+  cursor: not-allowed;
+}
+
+.nm-val-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nm-val-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 1px solid;
+  border-left-width: 6px;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+}
+
+/* Confirmed is neutral, drawn strong: a heavier edge and badge, beside its word and icon. */
+.nm-val-card[data-strength='strong'] {
+  border-width: 2px;
+  border-left-width: 8px;
+}
+
+.nm-val-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-val-card-title {
+  flex: 1;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.nm-val-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nm-val-card[data-strength='strong'] .nm-val-badge {
+  border-width: 2px;
+  font-weight: 700;
+}
+
+.nm-val-explanation {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.nm-val-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+}
+
+.nm-val-figure {
+  display: flex;
+  flex-direction: column;
+}
+
+.nm-val-figure small {
+  font-size: 12px;
+}
+
+.nm-val-figure-value {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-val-detail {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.nm-val-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--nm-tone-neutral-bg);
+  overflow: hidden;
+}
+
+.nm-val-bar > div {
+  height: 100%;
+}
+
+.nm-val-card-foot {
+  font-size: 12px;
+}
+
+.nm-val-nomatch {
+  padding: 8px 16px;
+  border: 1px solid var(--nm-tone-info-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-tone-info-bg);
+  color: var(--nm-tone-info-fg);
+  text-align: center;
+  font-size: 14px;
+}
+
+.nm-val-cards-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--nm-border);
+  font-size: 12px;
+}
+
+.nm-val-link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--nm-text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.nm-val-help {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+}
+
+.nm-val-help-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 16px;
+  font-size: 14px;
+}
+
+.nm-val-help-heading {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-val-help ul {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+
+.nm-val-help li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.nm-val-help p {
+  font-size: 14px;
+}
+
+.nm-val-unknown {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

@@ -6,8 +6,7 @@ import { renderWithData } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { Navigation } from './Navigation'
 
-const LATER = { Monitoring: ['Validation'],
-  'Set-up': ['Configuration', 'Watchlist', 'Preparation', 'Deployment'] }
+const LATER = { 'Set-up': ['Configuration', 'Watchlist', 'Preparation', 'Deployment'] }
 
 describe('Navigation', () => {
   beforeEach(() => installStreamFakes())
@@ -52,6 +51,14 @@ describe('Navigation', () => {
     const link = within(nav).getByRole('link', { name: 'Taxonomy' })
     expect(link.getAttribute('href')).toBe('/v2/taxonomy?sample=barcode02')
     expect(within(nav).queryByRole('button', { name: /^Taxonomy/ })).toBeNull()
+  })
+
+  it('Validation is a link between Quality Control and Reports, and keeps the selected sample', async () => {
+    await renderWithData(<Navigation />, { url: '/?sample=barcode02' })
+    const nav = screen.getByRole('navigation')
+    const link = within(nav).getByRole('link', { name: 'Validation' })
+    expect(link.getAttribute('href')).toBe('/v2/validation?sample=barcode02')
+    expect(within(nav).queryByRole('button', { name: /^Validation/ })).toBeNull()
   })
 
   it('shows the other pages as disabled controls with the hint visible', async () => {
