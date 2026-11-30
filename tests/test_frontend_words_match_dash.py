@@ -248,8 +248,8 @@ DASH_ORGANISM_FILES = (
 )
 
 
-def own_entries(source: str) -> list[tuple[str, bool, str | None]]:
-    """(name, has a reason comment, text) of each entry of OWN_WORDS.
+def own_entries(source: str, const: str = "OWN_WORDS") -> list[tuple[str, bool, str | None]]:
+    """(name, has a reason comment, text) of each entry of ``const`` (OWN_WORDS).
 
     A reason is a `//` comment line directly above the entry (the lines of a
     comment block above it count as one reason). Text is None for a line the
@@ -259,7 +259,7 @@ def own_entries(source: str) -> list[tuple[str, bool, str | None]]:
     inside = False
     has_reason = False
     for number, line in enumerate(source.splitlines(), start=1):
-        if line.startswith("export const OWN_WORDS"):
+        if line.startswith(f"export const {const} "):
             inside = True
             continue
         if not inside:
@@ -285,10 +285,11 @@ def own_entries(source: str) -> list[tuple[str, bool, str | None]]:
 OWN_SUBSTRING_MIN = 12
 
 
-def own_problems(source: str, root: Path = ROOT, files=DASH_ORGANISM_FILES) -> list[str]:
+def own_problems(source: str, root: Path = ROOT, files=DASH_ORGANISM_FILES,
+                 const: str = "OWN_WORDS") -> list[str]:
     texts = [_python_text(root / f) for f in files if (root / f).is_file()]
     problems = []
-    for name, reason, text in own_entries(source):
+    for name, reason, text in own_entries(source, const):
         if text is None:
             problems.append(f"{name}: cannot be read")
             continue
@@ -390,3 +391,39 @@ def test_a_word_only_in_a_comment_or_docstring_is_not_dash_text(tmp_path):
                              tmp_path) == [], text
     own = "export const OWN_WORDS = {\n  // reason\n  a: 'No Watched Organisms',\n}\n"
     assert own_problems(own, tmp_path, ("x.py",)) == []
+
+
+# ---- The words of shared components -------------------------------------------
+
+COMPONENTS = ROOT / "frontend" / "src" / "components"
+PAGER_WORDS = COMPONENTS / "pagerWords.ts"
+PAGE_DIRS = ("dashboard", "organisms", "qc", "reports", "report", "shell")
+_PAGE_IMPORT = re.compile(r"from '\.\./(%s)/" % "|".join(PAGE_DIRS))
+
+
+def test_shared_components_import_nothing_from_a_page():
+    """A component under frontend/src/components/ is used by several pages;
+    it takes its words from a module beside it, not from one page's words."""
+    found = [f"{p.name}: {m.group(0)}"
+             for p in sorted(COMPONENTS.glob("*.ts*"))
+             for m in _PAGE_IMPORT.finditer(p.read_text(encoding="utf-8"))]
+    assert found == []
+
+
+def test_pager_words_carry_a_reason_and_are_not_dash_text():
+    """The pager's words are its own (the grids of Dash draw their own
+    controls): each has a reason, and none is text a Dash page writes."""
+    source = PAGER_WORDS.read_text(encoding="utf-8")
+    names = [name for name, _r, _t in own_entries(source, "PAGER_WORDS")]
+    assert names == ["rowsPerPage", "previousPage", "nextPage", "pageOf"]
+    files = DASH_ORGANISM_FILES + DASH_DASHBOARD_FILES + DASH_QC_FILES
+    assert own_problems(source, files=files, const="PAGER_WORDS") == []
+
+
+def test_no_page_repeats_the_pager_words():
+    """The pager's words have one definition: no page's words file keeps a copy."""
+    pager = {name for name, _r, _t in own_entries(
+        PAGER_WORDS.read_text(encoding="utf-8"), "PAGER_WORDS")}
+    for path in WORDS_FILES:
+        own = {name for name, _r, _t in own_entries(path.read_text(encoding="utf-8"))}
+        assert own & pager == set(), path

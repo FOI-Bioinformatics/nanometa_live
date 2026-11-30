@@ -260,11 +260,6 @@ export const OWN_WORDS = {
   noticesNotComputed: 'No system alerts have been computed for these results.',
   // A sample table without rows; Dash shows an empty grid.
   noSamplesInTable: 'No samples in this results folder yet',
-  // The table's page controls; Dash's grid draws its own.
-  rowsPerPage: 'Rows per page',
-  previousPage: 'Previous page',
-  nextPage: 'Next page',
-  pageOf: (page: number, pages: number) => `Page ${page} of ${pages}`,
   // The bands of the freshness badge have no word in Dash; a screen reader needs one.
   bandFresh: 'recent',
   bandAgeing: 'ageing',

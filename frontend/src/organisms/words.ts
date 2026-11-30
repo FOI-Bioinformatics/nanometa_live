@@ -215,10 +215,6 @@ export const OWN_WORDS = {
   bandAgeing: 'ageing',
   bandOld: 'old',
   bandUnknown: 'age unknown',
-  // The grid library of Dash pages itself; this table has its own controls.
-  previousPage: 'Previous page',
-  nextPage: 'Next page',
-  pageOf: (page: number, pages: number) => `Page ${page} of ${pages}`,
   // Shown when the server sends no sentence with its 404.
   unknownSample: 'No such sample in the current results.',
   // The server answers 404 for a sample it does not hold; the way back.

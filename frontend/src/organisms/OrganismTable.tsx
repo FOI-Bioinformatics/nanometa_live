@@ -3,7 +3,8 @@ import { useId, useMemo, useState } from 'react'
 
 import type { components } from '../api/schema'
 import { Count } from '../components/Count'
-import { OWN_WORDS, WORDS } from './words'
+import { PAGER_WORDS } from '../components/pagerWords'
+import { WORDS } from './words'
 import './organisms.css'
 
 type View = components['schemas']['OrganismsViewModel']
@@ -97,11 +98,11 @@ export function OrganismTable({ rows, view }: { rows: readonly Row[]; view: Pick
       {pages > 1 ? (
         <div className="nm-org-pager">
           <button type="button" className="nm-org-toggle" disabled={current === 0} onClick={() => setPage(current - 1)}>
-            {OWN_WORDS.previousPage}
+            {PAGER_WORDS.previousPage}
           </button>
-          <span>{OWN_WORDS.pageOf(current + 1, pages)}</span>
+          <span>{PAGER_WORDS.pageOf(current + 1, pages)}</span>
           <button type="button" className="nm-org-toggle" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>
-            {OWN_WORDS.nextPage}
+            {PAGER_WORDS.nextPage}
           </button>
         </div>
       ) : null}
