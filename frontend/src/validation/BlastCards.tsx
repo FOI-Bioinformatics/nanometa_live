@@ -3,7 +3,7 @@ import { useId, useMemo, useState } from 'react'
 import type { ValidationResponse } from '../api/client'
 import type { Stale } from '../components/StateFrame'
 import { validationStatusStyle } from '../theme/tone'
-import { ALL, CARD_CAP, chosen, sortRows, validationExportHref } from './cards'
+import { ALL, CARD_CAP, chosen, sortRows, validationExportHref, type ExportHrefs } from './cards'
 import { ExportLink } from './ExportLink'
 import { OWN_WORDS, WORDS } from './words'
 
@@ -48,14 +48,17 @@ function ResultCard({ row }: { row: Row }) {
       data-strength={s.strong ? 'strong' : 'plain'}
       style={{ borderColor: s.border }}
     >
-      <header className="nm-val-card-head">
+      {/* A div, not a header: inside an article a header has no role in the
+          browser, but the testing library's role table calls it a banner, and the
+          catalogue draws these cards beside the shell's one banner. */}
+      <div className="nm-val-card-head">
         <s.Icon size={18} aria-hidden="true" style={{ color: s.fg, flex: 'none' }} />
         <h3 id={titleId} className="nm-val-card-title">{row.species}</h3>
         <span className="nm-val-badge" data-badge style={{ background: s.bg, color: s.fg, borderColor: s.border }}>
           <s.Icon size={14} aria-hidden="true" />
           {row.badge}
         </span>
-      </header>
+      </div>
       <p className="nm-val-explanation" style={{ color: s.fg }}>{row.explanation}</p>
       <div className="nm-val-figures">
         <Figure label={WORDS.readsValidated} value={row.reads_text} note={`(${row.percent_validated_text})`} noteColor={s.fg} />
@@ -111,6 +114,8 @@ export interface BlastCardsProps {
   updating: boolean
   /** The selection and view the cards belong to: "Show all" lasts while this and the filter and sort stay. */
   scope: string
+  /** Where Export Report leads; the API's CSV of the view shown unless given. */
+  exportHref?: ExportHrefs['report']
 }
 
 /**
@@ -120,7 +125,9 @@ export interface BlastCardsProps {
  * cards only, as in the current interface. Drawn only when the view holds
  * BLAST results.
  */
-export function BlastCards({ view, status, sort, onChange, sample, stale, updating, scope }: BlastCardsProps) {
+export function BlastCards({
+  view, status, sort, onChange, sample, stale, updating, scope, exportHref = validationExportHref,
+}: BlastCardsProps) {
   const filter = chosen(status, view.status_filters)
   const order = chosen(sort, view.sort_options)
   const [showAllFor, setShowAllFor] = useState<string | null>(null)
@@ -141,7 +148,7 @@ export function BlastCards({ view, status, sort, onChange, sample, stale, updati
           onChange={(v) => onChange({ status: first(view.status_filters, v) })} />
         <Choice label={WORDS.sortBy} value={order} options={view.sort_options}
           onChange={(v) => onChange({ sort: first(view.sort_options, v) })} />
-        <ExportLink href={validationExportHref(sample, view.batch)} label={WORDS.exportReport} stale={stale} updating={updating} />
+        <ExportLink href={exportHref(sample, view.batch)} label={WORDS.exportReport} stale={stale} updating={updating} />
       </div>
       <hr className="nm-val-rule" />
       {total === 0 ? (

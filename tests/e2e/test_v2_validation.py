@@ -1,17 +1,30 @@
 """The Validation page at /v2/validation against a live server, in headless
 Chromium: it loads on the five-barcode synthetic validation tree with no
-request outside the server's origin, and axe finds nothing on it in either
-colour scheme, with every card shown and with the Failed filter applied.
+request outside the server's origin; axe finds nothing on it in either
+colour scheme, with every card shown, with the Low Confidence filter and
+with the Failed filter applied (a check that failed, Review Focus 4), and
+with the three Advanced sections open; the exports download under the names
+the API gives them.
 
-Plan 3e Task 9 adds the browser tests at scale (129 watched organisms by 24
-samples) and the latency of a report change.
+The working budgets are measured on the validation tree of 129 watched
+organisms by 24 samples (``dataset_validation_129x24``, ruling P3) and the
+latency on the synthetic tree; every timing is printed with the 1-minute
+load average and ``uptime``, because this machine is often loaded by other
+work.
 """
 
 import json
+import os
+import re
+import time
+from collections import Counter
+from urllib.request import urlopen
 
 import pytest
 
 from .conftest import _same_origin, new_context
+from .test_v2_dashboard import wait_until
+from .test_v2_qc import BODY_SIZES, LATENCY_BOUND_S, LATENCY_ROUNDS, STABLE_COUNT, _load1, _spread, _uptime
 
 pytestmark = pytest.mark.e2e
 
@@ -36,9 +49,26 @@ def validation_results(tmp_path):
     return results
 
 
-def _validation_ready(page, server) -> dict:
-    """Wait for the summary and the cards the API describes; return the view."""
-    view = server.get_json("/api/v1/validation")["view"]
+@pytest.fixture
+def validation_results_with_failed(validation_results):
+    """The synthetic tree with one check that failed: barcode04/562's BLAST
+    file has a text identity column, so the parse raises (Failed); its
+    minimap2 statistics name the organism and give the read total, as
+    ``tests.validation_trees.write_failed_tsv`` writes them for barcode01.
+    The aggregate does not list barcode04, so the file is read from disk."""
+    from tests.validation_trees import FAILED_TSV, _backdate, _stats
+    vdir = validation_results / "validation"
+    (vdir / "blast" / "barcode04_taxid562.blast.tsv").write_text(FAILED_TSV)
+    _stats(vdir / "minimap2" / "barcode04_taxid562.minimap2_stats.json", "barcode04", 562,
+           "Escherichia coli", 300, 250, 97.0, 0.80, 50.0)
+    _backdate(validation_results)
+    return validation_results
+
+
+def _validation_ready(page, server, view=None) -> dict:
+    """Wait for the summary and the cards the API describes (``view``, read
+    from the API when not given); return the view."""
+    view = view or server.get_json("/api/v1/validation")["view"]
     assert view["state"] == "ok" and view["blast_state"] == "results", view
     expect = _expect()
     summary = page.get_by_role("region", name="Validation Summary")
@@ -68,10 +98,32 @@ def _describe(violations) -> str:
                        for v in violations])
 
 
+SECTIONS = ("Match % Distribution (Advanced)", "Detailed Results Table (Advanced)",
+            "Per-read Detail (Advanced)")
+
+
+def _open_sections(page, titles=SECTIONS):
+    """Open the named Advanced sections and wait for what each draws."""
+    expect = _expect()
+    for title in titles:
+        page.get_by_role("button", name=title).click()
+        expect(page.get_by_role("region", name=title)).to_be_visible()
+    if SECTIONS[1] in titles:
+        expect(page.get_by_role("table", name=SECTIONS[1]).locator("tbody tr").first).to_be_visible()
+    if SECTIONS[2] in titles:
+        detail = page.get_by_role("region", name=SECTIONS[2])
+        expect(detail.get_by_role("table", name="Per-read detail")).to_be_visible()
+    expect(page.locator("[data-skeleton]")).to_have_count(0)
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_validation_page_axe_in_both_schemes(live_server, browser, run_axe, scheme,
-                                             validation_results):
-    server = live_server(validation_results)
+                                             validation_results_with_failed):
+    """axe in each colour scheme: the page as it opens, the cards filtered to
+    Low Confidence, the cards filtered to Failed (a check that failed,
+    Review Focus 4), and the three Advanced sections open; no request leaves
+    the server's origin meanwhile."""
+    server = live_server(validation_results_with_failed)
     context = new_context(browser, scheme)
     found, outside = {}, []
     try:
@@ -84,18 +136,29 @@ def test_validation_page_axe_in_both_schemes(live_server, browser, run_axe, sche
         assert page.evaluate(
             "document.documentElement.getAttribute('data-mantine-color-scheme')") == scheme
         found["page"] = run_axe(page)
-        page.get_by_role("combobox", name="Filter by Status:").select_option("low")
-        low = [r for r in view["rows"] if r["status"] == "low"]
-        _expect()(page.locator(f"{PAGE} article")).to_have_count(min(CARD_CAP, len(low)))
-        found["filtered"] = run_axe(page)
+        status = page.get_by_role("combobox", name="Filter by Status:")
+        cards = page.locator(f"{PAGE} article")
+        for name in ("low", "failed"):
+            status.select_option(name)
+            chosen = [r for r in view["rows"] if r["status"] == name]
+            assert chosen, (name, [r["status"] for r in view["rows"]])
+            _expect()(cards).to_have_count(min(CARD_CAP, len(chosen)))
+            _expect()(cards.first).to_have_attribute("data-status", name)
+            found[name] = run_axe(page)
+        status.select_option("all")
+        _expect()(cards).to_have_count(min(CARD_CAP, len(view["rows"])))
+        _open_sections(page)
+        page.wait_for_timeout(500)          # anything late would be requested by now
+        found["sections_open"] = run_axe(page)
     finally:
         context.close()
     for name, violations in found.items():
         print(f"\naxe validation {name} {scheme}: " + (
             ", ".join(f"{v['id']} ({v['impact']}, {len(v['nodes'])} nodes)" for v in violations)
             or "no violations"))
+    print(f"requests outside the origin ({scheme}): {outside}")
     assert outside == [], outside
-    assert found == {"page": [], "filtered": []}, "\n".join(
+    assert found == {"page": [], "low": [], "failed": [], "sections_open": []}, "\n".join(
         f"{name}: {_describe(v)}" for name, v in found.items() if v)
 
 
@@ -144,3 +207,340 @@ def test_sections_request_once_when_opened(live_server, page, run_axe, validatio
           f"axe with the sections open: {len(found)} violations")
     assert len(reads()) == 1, sent
     assert found == [], _describe(found)
+
+
+# --------------------------------------------------------------------------- #
+# The exports, the requests per run.status, the latency on the synthetic tree
+# --------------------------------------------------------------------------- #
+
+def _attachment(server, href: str):
+    """The file name the API gives ``href`` (Content-Disposition) and its body."""
+    with urlopen(server + href, timeout=30) as response:
+        disposition = response.headers.get("Content-Disposition", "")
+        body = response.read()
+    found = re.search(r'filename="([^"]+)"', disposition)
+    assert found, disposition
+    return found.group(1), body
+
+
+def test_the_exports_download(live_server, page, validation_results):
+    """Export Report (the CSV of the view shown) and Export reads (TSV) (every
+    read of the chosen result) download in the browser under the names the
+    API sets, with the API's bytes, not empty."""
+    server = live_server(validation_results)
+    page.goto(server + "/v2/validation")
+    _validation_ready(page, server)
+    links = {"report": page.get_by_role("link", name="Export Report")}
+    _open_sections(page, (SECTIONS[2],))
+    links["reads"] = page.get_by_role("region", name=SECTIONS[2]).get_by_role(
+        "link", name="Export reads (TSV)", exact=False)
+    got = {}
+    for what, link in links.items():
+        href = link.get_attribute("href")
+        with page.expect_download() as info:
+            link.click()
+        download = info.value
+        with open(download.path(), "rb") as fh:
+            data = fh.read()
+        name, body = _attachment(server, href)
+        got[what] = (href, download.suggested_filename, len(data), len(data.splitlines()))
+        assert download.suggested_filename == name, (what, download.suggested_filename, name)
+        assert data and data == body, what
+    print(f"\nexports (href, file name, bytes, lines): {got}")
+    assert got["report"][0] == "/api/v1/validation/export"
+    assert got["report"][1] == "blast_validation_all_samples.csv"
+    assert re.fullmatch(r"/api/v1/samples/barcode\d+/validation/\d+/reads/export", got["reads"][0]), got
+    assert re.fullmatch(r"barcode\d+_taxid\d+_per_read\.tsv", got["reads"][1]), got
+
+
+READS_ROUTE = re.compile(r"^/api/v1/samples/[^/]+/validation/\d+/reads$")
+# A run.status marks stale the run status and every validation query
+# (INVALIDATES, frontend/src/api/events.ts): on this page the view of the
+# selection and, while it is open, the per-read detail.
+RUN_STATUS_REFETCH = {"/api/v1/run/status", "/api/v1/validation", "<reads>"}
+
+
+def test_requests_per_run_status(live_server, page, validation_results):
+    """What one run.status event costs the Validation page with the per-read
+    detail open: one read of the run status, of the view and of the open
+    detail, and nothing else. Requests are counted for 2 s after each of
+    three status changes the hub is woken for."""
+    server = live_server(validation_results, running=True)
+    page.goto(server + "/v2/validation")
+    _validation_ready(page, server)
+    _open_sections(page, (SECTIONS[2],))
+    page.wait_for_timeout(2000)        # the first events' refetches are over
+    sent = []
+
+    def note(request):
+        if "/api/v1/" not in request.url or request.url.endswith(("/api/v1/events", "/api/v1/health")):
+            return
+        path = re.sub(r"^https?://[^/]+", "", request.url).split("?")[0]
+        sent.append("<reads>" if READS_ROUTE.match(path) else path)
+
+    page.on("request", note)
+    rounds = []
+    for i in range(3):
+        sent.clear()
+        with page.expect_request(lambda r: r.url.endswith("/api/v1/run/status")):
+            server.backend.status = {"running": True, "files_processed": 10 + i}
+            server.hub.wake()
+        page.wait_for_timeout(2000)
+        rounds.append(Counter(sent))
+    print(f"\nAPI requests per run.status on /v2/validation, per-read detail open (3 rounds): "
+          f"{[dict(sorted(r.items())) for r in rounds]}; {_load1()}")
+    for r in rounds:
+        assert set(r) == RUN_STATUS_REFETCH, r
+        assert all(n <= 2 for n in r.values()), r
+
+
+# Records each text of the summary's reads line with the time (ms since the
+# epoch) it appeared.
+WATCH_SUMMARY = """() => {
+    const seen = []
+    window.__nmSummary = seen
+    const note = () => {
+        const el = document.querySelector('.nm-val-page .nm-val-summary .nm-val-summary-lines span:last-child')
+        const text = el === null ? null : el.textContent
+        if (seen.length === 0 || seen[seen.length - 1][1] !== text) seen.push([Date.now(), text])
+    }
+    note()
+    new MutationObserver(note).observe(document.body,
+        {childList: true, subtree: true, characterData: true})
+}"""
+
+
+def _rewrite_tsv(path, reads: int, seed: int, age_s: float = 2.0) -> float:
+    """Replace a per-pair BLAST TSV in place with ``reads`` reads at 98%,
+    its mtime ``age_s`` in the past; the time of the write."""
+    from tests.validation.generate_synthetic_data import _blast_tsv_lines
+    staging = path.parent.parent.parent / f".{path.name}.staging"
+    staging.write_text("\n".join(_blast_tsv_lines(reads, 98.0, seed=seed)) + "\n")
+    then = time.time() - age_s
+    os.utime(staging, (then, then))
+    os.replace(staging, path)
+    return time.time()
+
+
+def test_a_report_change_reaches_the_summary_within_3_s(live_server, page, validation_results):
+    """Review Focus 5 in the browser: a per-pair BLAST TSV rewritten in place
+    during a run reaches the summary's reads line within 3 s. The file is
+    barcode05/263's, which the aggregate does not list for BLAST (it holds
+    that pair's minimap2 result only), so the parser reads it from disk. The
+    method of the QC and Taxonomy latency tests: the mtime is set 2 s in the
+    past, past the stability window, so what is measured is hub tick,
+    results.changed, refetch of /validation, redraw; from the write to the
+    new line on screen (a MutationObserver records when each text appeared).
+    Five rounds, each a different read count."""
+    server = live_server(validation_results, running=True)
+    page.goto(server + "/v2/validation")
+    view = _validation_ready(page, server)
+    page.evaluate(WATCH_SUMMARY)
+    tsv = validation_results / "validation" / "blast" / "barcode05_taxid263.blast.tsv"
+    assert tsv.is_file()
+    before = view["blast"]["reads_text"]
+    elapsed = []
+    for i in range(LATENCY_ROUNDS):
+        written = _rewrite_tsv(tsv, 400 + 37 * i, seed=100 + i)
+        after = wait_until(lambda: (lambda t: t if t != before else None)(
+            server.get_json("/api/v1/validation")["view"]["blast"]["reads_text"]), 15,
+            "the API to count the rewritten file")
+        wait_until(lambda: any(t == after for _at, t in page.evaluate("window.__nmSummary")), 15,
+                   "the summary to show the new count")
+        shown_at = next(at for at, t in page.evaluate("window.__nmSummary") if t == after) / 1000.0
+        elapsed.append(shown_at - written)
+        before = after
+    print(f"\nrewritten-TSV-to-summary latency (synthetic tree, run active), s: "
+          f"{_spread(elapsed)}; {_load1()}; {_uptime()}")
+    assert max(elapsed) <= LATENCY_BOUND_S, elapsed
+
+
+# --------------------------------------------------------------------------- #
+# The working budgets at 129 watched organisms by 24 samples
+# --------------------------------------------------------------------------- #
+
+SCALE_SAMPLES = 24
+SCALE_ROWS = 129 * SCALE_SAMPLES
+DOM_CLOSED_BUDGET = 3_000
+DOM_OPEN_BUDGET = 3_500
+#: Ruling T4-c: GET /validation at 129 x 24 is a recorded ceiling (the
+#: measured 2,070,304 bytes with about 10% headroom), not the plan's 1 MB.
+VALIDATION_CEILING = 2_280_000
+READS_PAGE_BUDGET = 32_000
+REDRAW_BUDGET_MS = 100
+#: barcode01's first organism, whose BLAST file holds 50,000 reads
+#: (tests.validation_trees.scale_tree), the one Confirmed result; chosen
+#: for the per-read detail through the URL's ``read``.
+BIG_READS_KEY = "barcode01|4000000|blast"
+BIG_READS_URL = "/v2/validation?read=" + BIG_READS_KEY.replace("|", "%7C")
+
+
+@pytest.fixture
+def validation_scale_server(live_server, dataset_validation_129x24):
+    server = live_server(dataset_validation_129x24)
+    view = server.get_json("/api/v1/validation")["view"]
+    # The scale this part is about, as the application computed it.
+    assert view["state"] == "ok" and view["blast_state"] == "results", view["state"]
+    assert len(view["rows"]) == SCALE_ROWS
+    assert len(server.get_json("/api/v1/samples")["samples"]) == SCALE_SAMPLES
+    assert BIG_READS_KEY in {r["key"] for r in view["rows"]}
+    server.view = view
+    return server
+
+
+# The element count of the page, of the <option> elements of the per-read
+# selector, and of the Advanced sections' bodies.
+DOM_PARTS = """() => ({
+    page: document.querySelectorAll('*').length,
+    selector_options: document.querySelectorAll('[data-val-part=reads] select option').length,
+    table: document.querySelectorAll('[data-val-part=table] *').length,
+    reads: document.querySelectorAll('[data-val-part=reads] *').length,
+})"""
+
+
+def _dom_at_scale(server, page) -> dict:
+    """Open the page at 129 x 24 with the 50,000-read result chosen for the
+    per-read detail; count the elements once no skeleton is left and the
+    count has held still for one second: closed, then with the results
+    table and the per-read detail open (the parts of that count too)."""
+    page.goto(server + BIG_READS_URL)
+    _validation_ready(page, server, server.view)
+    expect = _expect()
+    expect(page.locator("[data-skeleton]")).to_have_count(0)
+    assert page.locator(f"{PAGE} table").count() == 0
+    closed = wait_until(lambda: page.evaluate(STABLE_COUNT), 15, "the element count to hold still")
+    _open_sections(page, SECTIONS[1:])
+    expect(page.get_by_role("table", name=SECTIONS[1]).locator("tbody tr")).to_have_count(25)
+    expect(page.get_by_role("region", name=SECTIONS[2]).locator("[data-reads-key]")).to_have_attribute(
+        "data-reads-key", BIG_READS_KEY)
+    opened = wait_until(lambda: page.evaluate(STABLE_COUNT), 15, "the element count to hold still")
+    return {"closed": closed, "opened": opened, "parts": page.evaluate(DOM_PARTS)}
+
+
+def test_validation_dom_budget(validation_scale_server, page):
+    """At 129 x 24: at most 3,000 elements with the Advanced sections closed
+    (30 cards of 3,096 drawn). The count with the table and the per-read
+    detail open, and with the match-quality chart open as well (a bar per
+    result), are recorded here; the budget of 3,500 with the table and the
+    detail open is the next test's."""
+    server = validation_scale_server
+    counts = _dom_at_scale(server, page)
+    _open_sections(page, SECTIONS[:1])
+    bars = [r for r in server.view["rows"] if r["identity_mean"] is not None]
+    _expect()(page.get_by_role("region", name=SECTIONS[0]).locator("[data-bar]")).to_have_count(
+        len(bars), timeout=60_000)
+    with_chart = wait_until(lambda: page.evaluate(STABLE_COUNT), 30, "the element count to hold still")
+    print(f"\nDOM elements on /v2/validation at 129 x 24: {counts['closed']} with the sections closed, "
+          f"{counts['opened']} with the table and the per-read detail open (parts {counts['parts']}), "
+          f"{with_chart} with the chart open as well ({len(bars)} bars; recorded, not a budget); "
+          f"{_load1()}; {_uptime()}")
+    assert counts["closed"] <= DOM_CLOSED_BUDGET
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "Open finding (plan 3e Task 9, for a ruling): with the results table and the "
+    "per-read detail open the page holds about 5,780 elements at 129 x 24, of "
+    "which 3,120 are the <option> elements of the per-read selector (one per "
+    "BLAST result and one header per sample, as Dash's grouped selector lists "
+    "them); without them about 2,660. The budget is 3,500."))
+def test_validation_dom_budget_with_sections_open(validation_scale_server, page):
+    """At 129 x 24: at most 3,500 elements with the results table and the
+    per-read detail open, the detail showing the 50,000-read result."""
+    counts = _dom_at_scale(validation_scale_server, page)
+    print(f"\nDOM elements on /v2/validation at 129 x 24, table and per-read detail open: "
+          f"{counts['opened']} (parts {counts['parts']}); {_load1()}")
+    assert counts["opened"] <= DOM_OPEN_BUDGET
+
+
+# From a change of the card filter or sort to the first card naming
+# `expected`; null after 5 s. The select is found by its label's text.
+TIMED_CHOICE = """async ([label, value, expected]) => {
+    const field = [...document.querySelectorAll('.nm-val-page .nm-val-field')]
+        .find((f) => f.querySelector('label')?.textContent === label)
+    const select = field.querySelector('select')
+    const first = () => {
+        const card = document.querySelector('.nm-val-page article')
+        return card === null ? null : card.dataset.key
+    }
+    const started = performance.now()
+    select.value = value
+    select.dispatchEvent(new Event('change', {bubbles: true}))
+    while (first() !== expected) {
+        if (performance.now() - started > 5000) return null
+        await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    return performance.now() - started
+}"""
+
+# The number each numeric sort choice orders by (SORT_NUMBERS,
+# frontend/src/validation/cards.ts).
+SORT_NUMBERS = {"percent_validated": "percent_validated", "validated_reads": "validated_reads",
+                "percent_identity_mean": "identity_mean"}
+# Changes from the default (All, Validation %); each moves the first card.
+CHOICES = [("status", "low"), ("sort", "species"), ("sort", "validated_reads"),
+           ("status", "confirmed"), ("status", "low"), ("sort", "percent_validated"),
+           ("sort", "species"), ("status", "all"), ("status", "low"), ("sort", "percent_validated")]
+
+
+def _first_card(rows, status: str, sort: str) -> str:
+    """The key of the first card: sortRows of cards.ts over the filtered rows."""
+    shown = rows if status == "all" else [r for r in rows if r["status"] == status]
+    if sort == "species":
+        key = lambda r: (r["status_rank"], r["species"])  # noqa: E731
+    else:
+        key = lambda r: (r["status_rank"], -(r[SORT_NUMBERS[sort]] or 0))  # noqa: E731
+    return sorted(shown, key=key)[0]["key"]
+
+
+def test_filter_and_sort_redraw_within_100_ms_without_a_request(validation_scale_server, page):
+    """At 129 x 24 (3,096 results in the browser), from a change of the card
+    filter or the sort to the first card of the new order on screen: within
+    100 ms each, and no request (the filter and the sort are applied in the
+    browser over the rows the API sent). Ten changes."""
+    server = validation_scale_server
+    rows = server.view["rows"]
+    page.goto(server + "/v2/validation")
+    _validation_ready(page, server, server.view)
+    page.wait_for_timeout(1000)            # the first events' refetches are over
+    sent = []
+    page.on("request", lambda r: sent.append(r.url) if "/api/v1/" in r.url and not r.url.endswith(
+        ("/api/v1/events", "/api/v1/health")) else None)
+    labels = {"status": "Filter by Status:", "sort": "Sort By:"}
+    state = {"status": "all", "sort": "percent_validated"}
+    previous = _first_card(rows, **state)
+    assert page.locator(f"{PAGE} article").first.get_attribute("data-key") == previous
+    timings = []
+    for control, value in CHOICES:
+        state[control] = value
+        expected = _first_card(rows, **state)
+        # A change whose first card stays would be timed as done at once.
+        assert expected != previous, f"the first card stays {expected} ({state})"
+        ms = page.evaluate(TIMED_CHOICE, [labels[control], value, expected])
+        assert ms is not None, f"the first card never became {expected} ({state})"
+        timings.append(ms)
+        previous = expected
+    page.wait_for_timeout(500)             # a request made by a change would be sent by now
+    print(f"\ncard filter or sort change to redraw at 129 x 24, ms: "
+          f"{[round(t, 1) for t in timings]}; {_spread(timings)}; requests meanwhile: {sent}; "
+          f"{_load1()}; {_uptime()}")
+    assert sent == [], sent
+    assert max(timings) <= REDRAW_BUDGET_MS, timings
+
+
+def test_payload_budgets_in_the_browser(validation_scale_server, page):
+    """The body sizes the page receives at 129 x 24: GET /validation within
+    the ceiling of ruling T4-c (2,280,000 bytes), one page of the reads of
+    the 50,000-read result within 32,000 bytes."""
+    server = validation_scale_server
+    page.goto(server + BIG_READS_URL)
+    _validation_ready(page, server, server.view)
+    _open_sections(page, (SECTIONS[2],))
+    reads = "/api/v1/samples/barcode01/validation/4000000/reads"
+    sizes = wait_until(lambda: (lambda s: s if s.get("/api/v1/validation") and s.get(reads) else None)(
+        page.evaluate(BODY_SIZES)), 15, "the two responses in the resource timing")
+    print(f"\nbody bytes in the browser at 129 x 24 (decoded, resource timing): "
+          f"/validation {sizes['/api/v1/validation']} "
+          f"({sizes['/api/v1/validation'] / SCALE_ROWS:.0f} per result), "
+          f"reads page {sizes[reads]}; {_load1()}")
+    assert sizes["/api/v1/validation"] <= VALIDATION_CEILING
+    assert sizes[reads] <= READS_PAGE_BUDGET

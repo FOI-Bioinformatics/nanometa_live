@@ -12,6 +12,7 @@ import { useSelectedSample } from '../shell/useSelectedSample'
 import { Advanced } from './Advanced'
 import { BatchControls } from './BatchControls'
 import { BlastCards } from './BlastCards'
+import { API_EXPORTS, type ExportHrefs } from './cards'
 import { BlastSummary } from './BlastSummary'
 import { BlastTable } from './BlastTable'
 import { MatchQualityChart } from './MatchQualityChart'
@@ -43,9 +44,11 @@ export function UnknownSample({ detail }: { detail: string | null }) {
  * applied in the browser over the rows the API sent. Each selection and view
  * has its own query: a new sample starts from loading, and another view or
  * batch of the same sample keeps the previous view under an "Updating" mark
- * until it arrives. The page's sections without its visually hidden h1.
+ * until it arrives. The page's sections without its visually hidden h1;
+ * the exports lead to the API's routes unless `exportHrefs` says otherwise
+ * (the catalogue's examples lead to a blank page).
  */
-export function ValidationPageBody() {
+export function ValidationPageBody({ exportHrefs = API_EXPORTS }: { exportHrefs?: ExportHrefs } = {}) {
   const [sample] = useSelectedSample()
   const search = validateValidationSearch(useSearch({ strict: false }) as Record<string, unknown>)
   const query = validationQuery({ view: search.view, batch: search.batch })
@@ -91,6 +94,7 @@ export function ValidationPageBody() {
                     stale={stale}
                     updating={updating}
                     scope={`${sample ?? ''}|${query}`}
+                    exportHref={exportHrefs.report}
                   />
                 </div>
               ) : null}
@@ -115,6 +119,7 @@ export function ValidationPageBody() {
                           onChoose={(key) => onChange({ read: key })}
                           stale={stale}
                           updating={updating}
+                          readsHref={exportHrefs.reads}
                         />
                       )}
                     </Advanced>

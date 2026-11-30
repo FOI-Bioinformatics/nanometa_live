@@ -13,7 +13,7 @@ import { PAGER_WORDS } from '../components/pagerWords'
 import { QueryFrame } from '../components/QueryFrame'
 import type { Stale } from '../components/StateFrame'
 import { toneStyle, validationConfidenceStyle } from '../theme/tone'
-import { appliedView, chosenRead, readOptions, readsExportHref } from './cards'
+import { appliedView, chosenRead, readOptions, readsExportHref, type ExportHrefs } from './cards'
 import { ExportLink } from './ExportLink'
 import { OWN_WORDS, WORDS } from './words'
 
@@ -193,6 +193,8 @@ export interface ReadDetailProps {
   stale: Stale
   /** True while another view or batch replaces the one shown: the export is disabled. */
   updating: boolean
+  /** Where Export reads (TSV) leads; the API's TSV of the chosen result unless given. */
+  readsHref?: ExportHrefs['reads']
 }
 
 /**
@@ -205,7 +207,7 @@ export interface ReadDetailProps {
  * open, which is what requests the detail; an open detail follows every
  * event that refetches the page (V8).
  */
-export function ReadDetail({ view, read, onChoose, stale, updating }: ReadDetailProps) {
+export function ReadDetail({ view, read, onChoose, stale, updating, readsHref = readsExportHref }: ReadDetailProps) {
   const selectId = useId()
   const options = readOptions(view)
   const row = chosenRead(options, read)
@@ -222,7 +224,7 @@ export function ReadDetail({ view, read, onChoose, stale, updating }: ReadDetail
           </select>
         </div>
         {row === null ? null : (
-          <ExportLink href={readsExportHref(row, view.batch)} label={WORDS.exportReads} stale={stale} updating={updating} subject={label} />
+          <ExportLink href={readsHref(row, view.batch)} label={WORDS.exportReads} stale={stale} updating={updating} subject={label} />
         )}
       </div>
       {row === null ? null : <Detail key={row.key} row={row} view={view} />}

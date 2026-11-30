@@ -64,6 +64,18 @@ export function readsExportHref(row: Row, batch: View['batch']): string {
   return `${API_BASE}${validationReadsPath(row.sample_id, row.taxid)}/export${validationQuery(appliedView(batch))}`
 }
 
+/**
+ * Where the page's two exports lead: the API's export routes. The
+ * catalogue's examples lead to a blank page instead, so that an example
+ * never downloads the current run's results.
+ */
+export interface ExportHrefs {
+  report: (sample: string | null, batch: View['batch']) => string
+  reads: (row: Row, batch: View['batch']) => string
+}
+
+export const API_EXPORTS: ExportHrefs = { report: validationExportHref, reads: readsExportHref }
+
 /** One line of the per-read selector: a sample's header (not selectable) or a result. */
 export type ReadOption =
   | { kind: 'header'; label: string; sample: string }

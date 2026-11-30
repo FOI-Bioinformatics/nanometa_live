@@ -9,7 +9,7 @@ import type { ReactNode } from 'react'
 
 import {
   ApiError, type AlertSamplesResponse, type AlertsResponse, type NoticesResponse, type QcResponse, type ReportsResponse,
-  type SamplesResponse, type TaxonomyResponse,
+  type SamplesResponse, type TaxonomyResponse, type ValidationResponse, validationReadsQuery,
 } from '../api/client'
 import type { Connection } from '../api/connection'
 import { keys } from '../api/queries'
@@ -60,6 +60,16 @@ import { QcExportPart, QcPagePart, QcPart } from './QcParts'
 import { RecordedTaxonomyFigures } from './PlotlyParts'
 import { TaxonomyChart } from '../taxonomy/TaxonomyChart'
 import { ControlsPart, HelpPart, TaxonomyPagePart, TaxonomyPart } from './TaxonomyParts'
+import type { Stale } from '../components/StateFrame'
+import { BatchControls } from '../validation/BatchControls'
+import { BlastSummary } from '../validation/BlastSummary'
+import { BlastTable } from '../validation/BlastTable'
+import { appliedView } from '../validation/cards'
+import { MatchQualityChart } from '../validation/MatchQualityChart'
+import { ValidationBanner } from '../validation/ValidationHeader'
+import { ValidationHelp } from '../validation/ValidationHelp'
+import { WORDS as VALIDATION_WORDS } from '../validation/words'
+import { CardsPart, OpenedSection, ReadsSection, ValidationPagePart, ValidationPart } from './ValidationParts'
 
 /**
  * content: at the Dashboard's content width, on the page background.
@@ -124,6 +134,16 @@ const TAXONOMY_PARTS: [string, string, string][] = [
   ['taxonomy-help', 'Taxonomy help section', 'The How to Read This Visualization section at the end of the page, of fixed text for the Sankey and for the Sunburst, closed at first. Opened on load for the catalogue in two entries.'],
 ]
 
+/** The Validation page's parts: group id, title, description. Each has the four states of the page's query. */
+const VALIDATION_PARTS: [string, string, string][] = [
+  ['validation-banner', 'Scope banner', 'What the page covers: the scope, the sample filter with the scope line and the status thresholds with the criteria line, both as the API sends them; before the first answer they are left out.'],
+  ['validation-batch', 'View choice', 'Cumulative (run so far) or Single batch, with the batch select; drawn only when the results folder holds per-batch files. A change sends nothing in these examples.'],
+  ['validation-summary', 'Summary', 'The four status counts, the failure line when a check failed, the checks and species line and the reads line; a view without BLAST results states why instead (a diagnosis, BLAST Not Run, a sample without results).'],
+  ['validation-cards', 'Result cards', 'One card per BLAST result under the filter, the sort and Export Report, at most 30 until Show all; drawn only when the view holds BLAST results. The filter and the sort are applied in the browser over the rows sent; in these examples the export leads to a blank page.'],
+  ['validation-chart', 'Match % Distribution', 'The mean identity of each result as a bar, with its range and the reference line, in a closed Advanced section. Opened on load for the catalogue; in the interface it opens when its heading is chosen.'],
+  ['validation-table', 'Detailed Results Table', 'One row per BLAST result under twelve columns, 25 to a page, sorted in the browser, in a closed Advanced section. Opened on load for the catalogue.'],
+]
+
 export const groups: Group[] = [
   { id: 'verdict-banner', title: 'Verdict banner',
     description: 'The verdict for all samples, in full, at the top of the Dashboard.' },
@@ -179,6 +199,13 @@ export const groups: Group[] = [
   { id: 'taxonomy-page', title: 'Taxonomy page',
     description: 'The Taxonomy page of All Samples: its parts in order, for the Sankey and the Sunburst fixtures, with the settings the server applied (every fixture is drawn in the Classification chart group). The help is closed, as on opening the page. The unknown-sample entry is the server\'s answer HTTP 404. A setting changed in these examples asks for a chart the catalogue does not send, so the entry then shows the failed request.' },
   ...TAXONOMY_PARTS.map(([id, title, description]) => ({ id, title, description })),
+  { id: 'validation-page', title: 'Validation page',
+    description: 'The Validation page (Sequence Matching): its parts in order, for each response fixture; the two fixtures of one sample with that sample selected. The three Advanced sections are closed, as on opening the page. The unknown-sample entry is the server\'s answer HTTP 404. The export links in these examples lead to a blank page.' },
+  ...VALIDATION_PARTS.map(([id, title, description]) => ({ id, title, description })),
+  { id: 'validation-reads', title: 'Per-read Detail',
+    description: 'The per-read selector and the chosen result\'s detail from a request of its own (the confidence call, three histograms, the reference subjects, one page of reads), in a closed Advanced section that requests the detail when first opened. Opened on load for the catalogue, for each per-read fixture with a validation fixture that holds its result. In these examples the reads export leads to a blank page.' },
+  { id: 'validation-help', title: 'Validation help',
+    description: 'The help card at the end of the page, of fixed text.' },
   { id: 'plotly-figures', title: 'Figures drawn by plotly',
     description: 'Figures built in Python and drawn in the browser by plotly.js, which is loaded when the first such figure is drawn. The backgrounds are made transparent and the layout\'s font takes the theme\'s text colour; nothing else of the figure is changed. The figures arrive as the API sends them, in which the Sankey\'s node labels set no colour of their own, so they take the theme\'s text colour in both themes.' },
 ]
@@ -821,6 +848,147 @@ function plotlyEntries(): Entry[] {
     'The figures are example data recorded once from the Python builders; nothing in them comes from the current run.')]
 }
 
+// --- Validation page ----------------------------------------------------------
+
+const VALIDATION_KEY = keys.validation(undefined, '')
+type ValidationView = ValidationResponse['view']
+const ignore = () => {}
+const hasResults = (v: ValidationView) => v.state === 'ok' && v.blast_state === 'results'
+const NOT_DRAWN = 'The page does not draw this part for a view without it, so the frame below is empty.'
+
+// The fixtures of one sample are drawn with that sample selected (its own
+// query key and the URL's sample); the others are All Samples.
+const ALL_SAMPLES_VIEW = fixture('validation', 'populated').view.sample
+const SAMPLE_FIXTURES = index.validation.filter((n) => fixture('validation', n).view.sample !== ALL_SAMPLES_VIEW)
+
+const validationPage: DataComponent<'validation'> = {
+  id: 'validation-page', title: 'Validation page', fixtures: 'validation', queryKey: VALIDATION_KEY, width: 'content',
+  staleFixture: 'populated', emptyFixture: 'waiting', only: index.validation.filter((n) => !SAMPLE_FIXTURES.includes(n)),
+  view: () => <ValidationPagePart />,
+}
+
+/** The drawings of the page's parts, by catalogue group id: the drawing, and whether the page draws it for a view. */
+const VALIDATION_DRAW: Record<string, [(v: ValidationView, stale: Stale) => ReactNode, (v: ValidationView) => boolean]> = {
+  'validation-banner': [(v) => <ValidationBanner view={v} />, () => true],
+  'validation-batch': [(v) => (v.batch.available ? <BatchControls batch={v.batch} updating={false} onChange={ignore} /> : null),
+    (v) => v.batch.available],
+  'validation-summary': [(v) => <BlastSummary view={v} />, () => true],
+  'validation-cards': [(v, stale) => (hasResults(v) ? <CardsPart view={v} stale={stale} /> : null), hasResults],
+  'validation-chart': [(v) => (hasResults(v) ? (
+    <OpenedSection title={VALIDATION_WORDS.matchTitle} intro={VALIDATION_WORDS.matchIntro}>
+      {() => <MatchQualityChart view={v} />}
+    </OpenedSection>) : null), hasResults],
+  'validation-table': [(v) => (hasResults(v) ? (
+    <OpenedSection title={VALIDATION_WORDS.tableTitle} intro={VALIDATION_WORDS.tableIntro}>
+      {() => <BlastTable rows={v.rows} />}
+    </OpenedSection>) : null), hasResults],
+}
+
+function validationPartEntries(): Entry[] {
+  const populated = fixture('validation', 'populated')
+  const none = fixture('validation', 'waiting')
+  const unknownKey = keys.validation('nope', '')
+  const out: Entry[] = [
+    ...SAMPLE_FIXTURES.map((name) => {
+      const body = fixture('validation', name)
+      const sample = body.view.sample
+      return entry(validationPage, name, words(name), `${fromFixture('validation', name)}, with ?sample=${sample} in the URL`,
+        { answers: [[keys.validation(sample, ''), body]], url: `/?sample=${sample}` }, <ValidationPagePart />)
+    }),
+    entry(validationPage, 'unknown-sample', 'unknown sample',
+      'State set up for the catalogue: the request was answered HTTP 404, with ?sample=nope in the URL.',
+      { failed: [[unknownKey, new ApiError(404, 'GET /samples/nope/validation answered HTTP 404 (catalogue)',
+        'No sample named "nope" in the current results.')]], url: '/?sample=nope' }, <ValidationPagePart />),
+  ]
+  for (const [id, title] of VALIDATION_PARTS) {
+    const c = { id, title, width: 'content' as const }
+    const [draw, drawn] = VALIDATION_DRAW[id]
+    const view = <ValidationPart draw={draw} />
+    out.push(
+      entry(c, 'loading', TITLE.loading, `${LOADING_SOURCE} (the validation response)`, { pending: true }, view),
+      entry(c, 'empty', TITLE.empty, emptySource('validation', 'waiting'), { answers: [[VALIDATION_KEY, none]] }, view,
+        drawn(none.view) ? undefined : NOT_DRAWN),
+      entry(c, 'stale', TITLE.stale, staleSource('validation', 'populated'),
+        { answers: [[VALIDATION_KEY, populated]], connection: 'lost' }, view),
+      entry(c, 'error', TITLE.error, ERROR_SOURCE, { failed: [[VALIDATION_KEY, serverError(VALIDATION_KEY)]] }, view),
+    )
+  }
+  const batch = fixture('validation', 'batch')
+  const failed = fixture('validation', 'failed')
+  // The four results of populated, repeated to 35, each with a key of its own.
+  const capped: ValidationResponse = {
+    ...populated,
+    view: {
+      ...populated.view,
+      rows: Array.from({ length: 35 }, (_, i) => ({ ...populated.view.rows[i % populated.view.rows.length], key: `catalogue-${i}` })),
+    },
+  }
+  out.push(
+    entry({ id: 'validation-batch', title: 'View choice', width: 'content' }, 'batch', 'a single batch shown',
+      fromFixture('validation', 'batch'), { answers: [[VALIDATION_KEY, batch]] }, <ValidationPart draw={VALIDATION_DRAW['validation-batch'][0]} />),
+    entry({ id: 'validation-cards', title: 'Result cards', width: 'content' }, 'failed-filter', 'filtered to Failed',
+      `${fromFixture('validation', 'failed')}, with the filter set to Failed for the catalogue.`,
+      { answers: [[VALIDATION_KEY, failed]] },
+      <ValidationPart draw={(v, stale) => <CardsPart view={v} stale={stale} status="failed" />} />),
+    entry({ id: 'validation-cards', title: 'Result cards', width: 'content' }, 'capped', 'more than 30 results (Show all)',
+      `${fromFixture('validation', 'populated')}, set up for the catalogue with its four results repeated to 35.`,
+      { answers: [[VALIDATION_KEY, capped]] }, <ValidationPart draw={VALIDATION_DRAW['validation-cards'][0]} />),
+  )
+  return out
+}
+
+const readsComponent = { id: 'validation-reads', title: 'Per-read Detail', width: 'content' as const }
+
+/** The validation fixture holding a per-read fixture's result (populated first), and that result. */
+function readsHolder(key: string): { name: string; body: ValidationResponse; row: ValidationView['rows'][number] } {
+  for (const name of ['populated', ...index.validation]) {
+    const body = fixture('validation', name)
+    const row = body.view.rows.find((r) => r.key === key)
+    if (row !== undefined) return { name, body, row }
+  }
+  throw new Error(`no validation fixture holds the result ${key}`)
+}
+
+function readsKey(row: ValidationView['rows'][number], view: ValidationView): QueryKey {
+  return keys.validationReads(row.sample_id, row.taxid, validationReadsQuery(appliedView(view.batch), 0))
+}
+
+const readsView = (key: string) => <ValidationPart draw={(v, stale) => <ReadsSection view={v} stale={stale} read={key} />} />
+
+function readsEntries(): Entry[] {
+  const out = index.validation_reads.map((name) => {
+    const reads = fixture('validation_reads', name)
+    const { name: holder, body, row } = readsHolder(reads.reads.key)
+    return entry(readsComponent, fixtureId(readsComponent.id, name).slice(readsComponent.id.length + 1), words(name),
+      `${fromFixture('validation_reads', name)}, with ${fromFixture('validation', holder)} holding its result`,
+      { answers: [[VALIDATION_KEY, body], [readsKey(row, body.view), reads]] }, readsView(reads.reads.key))
+  })
+  const ok = fixture('validation_reads', 'ok')
+  const none = fixture('validation_reads', 'no_reads')
+  const held = readsHolder(ok.reads.key)
+  const empty = readsHolder(none.reads.key)
+  const page: [QueryKey, unknown] = [VALIDATION_KEY, held.body]
+  out.push(
+    entry(readsComponent, 'loading', TITLE.loading, `${fromFixture('validation', held.name)}. ${LOADING_SOURCE} (the per-read response)`,
+      { answers: [page], pending: true }, readsView(ok.reads.key)),
+    entry(readsComponent, 'empty', TITLE.empty, emptySource('validation_reads', 'no_reads'),
+      { answers: [[VALIDATION_KEY, empty.body], [readsKey(empty.row, empty.body.view), none]] }, readsView(none.reads.key)),
+    entry(readsComponent, 'stale', TITLE.stale, staleSource('validation_reads', 'ok'),
+      { answers: [page, [readsKey(held.row, held.body.view), ok]], connection: 'lost' }, readsView(ok.reads.key)),
+    entry(readsComponent, 'error', TITLE.error, `${fromFixture('validation', held.name)}. ${ERROR_SOURCE}`,
+      { answers: [page], failed: [[readsKey(held.row, held.body.view), serverError(readsKey(held.row, held.body.view))]] },
+      readsView(ok.reads.key)),
+  )
+  return out
+}
+
+const validationHelpComponent = { id: 'validation-help', title: 'Validation help', width: 'content' as const }
+
+function validationHelpEntries(): Entry[] {
+  return [entry(validationHelpComponent, 'closed', 'the card', 'Fixed text; no request.', {},
+    <div className="nm-val-page"><ValidationHelp /></div>)]
+}
+
 const byGroup = (list: Entry[]) => groups.flatMap((g) => list.filter((e) => e.group === g.id))
 
 export const entries: Entry[] = byGroup([
@@ -857,4 +1025,8 @@ export const entries: Entry[] = byGroup([
   ...dataEntries(taxonomyChart),
   ...taxonomyPartEntries(),
   ...plotlyEntries(),
+  ...dataEntries(validationPage),
+  ...validationPartEntries(),
+  ...readsEntries(),
+  ...validationHelpEntries(),
 ])

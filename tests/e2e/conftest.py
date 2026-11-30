@@ -293,6 +293,27 @@ def dataset_96x3100(tmp_path) -> Dataset:
     return Dataset(tree.results, tree.watchlist, list(tree.samples))
 
 
+@pytest.fixture
+def dataset_validation_129x24(tmp_path) -> Dataset:
+    """The validation tree of plan 3e's working budgets (ruling P3): 129
+    watched organisms by 24 samples, every pair with a BLAST and a minimap2
+    result and two batches, built by ``scripts/perf/fixtures.py`` exactly as
+    tests/test_api_validation.py builds it (``tests.validation_trees.scale_tree``;
+    barcode01's first organism holds 50,000 reads). The watchlist names the
+    129 organisms by the tree's database taxids (``scale_entries``), so the
+    view holds results and not the "no species" diagnosis.
+    """
+    from tests.validation_trees import scale_entries, scale_tree
+    results = Path(scale_tree(tmp_path / "validation"))
+    watchlist = write_watchlist(tmp_path / "watchlist.yaml", [
+        {"name": e["name"], "taxid_ncbi": e["taxid"], "db_taxid": e["db_taxid"],
+         "threat_level": e["threat_level"], "alert_threshold": 10}
+        for e in scale_entries()])
+    samples = sorted({p.name.split(".")[0].split("_")[0]
+                      for p in (results / "kraken2").glob("*.kraken2.report.txt")})
+    return Dataset(results, watchlist, samples)
+
+
 # --------------------------------------------------------------------------- #
 # The live server
 # --------------------------------------------------------------------------- #

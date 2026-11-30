@@ -91,6 +91,10 @@ const QC_COMPONENTS = ['qc-page', 'qc-stage-strip', 'qc-guidance', 'qc-cards', '
 // The Taxonomy page and each of its components: every one in loading, empty, stale and error.
 const TAXONOMY_COMPONENTS = ['taxonomy-page', 'taxonomy-controls', 'taxonomy-chart']
 
+// The Validation page and each of its components: every one in loading, empty, stale and error.
+const VALIDATION_COMPONENTS = ['validation-page', 'validation-banner', 'validation-batch', 'validation-summary',
+  'validation-cards', 'validation-chart', 'validation-table', 'validation-reads']
+
 async function settle() {
   // The entries' routers resolve their location asynchronously.
   for (let i = 0; i < 3; i++) await act(async () => flushMicrotasks())
@@ -199,6 +203,18 @@ describe('catalogue entries', () => {
     for (const id of ['taxonomy-page/unknown-sample', 'taxonomy-controls/advanced-open', 'taxonomy-chart/updating',
       'taxonomy-help/closed', 'taxonomy-help/sankey', 'taxonomy-help/sunburst']) expect(ids).toContain(id)
     for (const e of entries.filter((x) => x.group.startsWith('taxonomy-'))) expect(e.source, e.id).not.toBe('')
+  })
+
+  it('has an entry for every validation and validation_reads fixture and for each validation component in its states', () => {
+    for (const name of index.validation) expect(ids).toContain(fixtureId('validation-page', name))
+    for (const name of index.validation_reads) expect(ids).toContain(fixtureId('validation-reads', name))
+    for (const component of VALIDATION_COMPONENTS) {
+      expect(groups.map((g) => g.id), component).toContain(component)
+      for (const state of ['loading', 'empty', 'stale', 'error']) expect(ids, `${component}/${state}`).toContain(`${component}/${state}`)
+    }
+    for (const id of ['validation-page/unknown-sample', 'validation-batch/batch', 'validation-cards/failed-filter',
+      'validation-cards/capped', 'validation-help/closed']) expect(ids).toContain(id)
+    for (const e of entries.filter((x) => x.group.startsWith('validation-'))) expect(e.source, e.id).not.toBe('')
   })
 
   it('keeps a fixture named like a state apart from that state', () => {
@@ -401,6 +417,56 @@ describe('catalogue states', () => {
     }
   })
 
+  it('draws the validation entries from the fixture held: the summary, the diagnoses, the cards, the opened sections, the reads', async () => {
+    const populated = fixture('validation', 'populated').view
+    let view = await renderEntry('validation-page/populated')
+    expect(view.container.querySelector('.nm-val-summary')).toHaveTextContent(populated.blast.checks_text)
+    expect(view.container.querySelectorAll('article.nm-val-card')).toHaveLength(populated.rows.length)
+    // The three Advanced sections are closed, as on opening the page.
+    expect(view.container.querySelectorAll('[role="region"].nm-val-advanced-body')).toHaveLength(0)
+    view.unmount()
+    for (const name of index.validation) {
+      const v = fixture('validation', name).view
+      if (v.diagnosis === null) continue
+      view = await renderEntry(fixtureId('validation-page', name))
+      expect(view.container.querySelector('[data-diagnosis]')?.getAttribute('data-diagnosis'), name).toBe(v.diagnosis.code)
+      view.unmount()
+    }
+    view = await renderEntry('validation-cards/failed-filter')
+    const failed = [...view.container.querySelectorAll('article.nm-val-card')].map((a) => a.getAttribute('data-status'))
+    expect(failed.length).toBeGreaterThan(0)
+    expect(new Set(failed)).toEqual(new Set(['failed']))
+    view.unmount()
+    view = await renderEntry('validation-cards/capped')
+    expect(view.container.querySelectorAll('article.nm-val-card')).toHaveLength(30)
+    expect(buttonsByText('Show all 35')).toHaveLength(1)
+    view.unmount()
+    view = await renderEntry('validation-chart/stale')
+    expect(view.container.querySelectorAll('[data-bar]').length).toBeGreaterThan(0)
+    view.unmount()
+    view = await renderEntry('validation-table/stale')
+    expect(view.container.querySelectorAll('.nm-val-table tbody tr')).toHaveLength(populated.rows.length)
+    view.unmount()
+    view = await renderEntry('validation-batch/batch')
+    expect(view.container.querySelector('.nm-val-view select')).not.toBeNull()
+    view.unmount()
+    for (const name of index.validation_reads) {
+      const reads = fixture('validation_reads', name).reads
+      view = await renderEntry(fixtureId('validation-reads', name))
+      expect(view.container.querySelector('[data-reads-key]')?.getAttribute('data-reads-key'), name).toBe(reads.key)
+      view.unmount()
+    }
+    view = await renderEntry('validation-page/unknown-sample')
+    expect(screen.getByText('No sample named "nope" in the current results.')).toBeInTheDocument()
+    view.unmount()
+    for (const id of VALIDATION_COMPONENTS.map((c) => `${c}/stale`)) {
+      view = await renderEntry(id)
+      const marks = [...view.container.querySelectorAll('[data-stale-mark]')]
+      expect(marks.length, id).toBeGreaterThan(0)
+      view.unmount()
+    }
+  })
+
   it('shows the full list as no longer available', async () => {
     await renderEntry('alert-samples/gone')
     expect(screen.getByRole('alert')).toHaveTextContent('This list is no longer available')
@@ -440,7 +506,9 @@ describe('catalogue page', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   }, 90_000)
 
-  // Renders every entry of the catalogue (313 since plan 3c; 259 when timed): measured 11.4 s on this machine at load 21 (3.7 s for 143 entries at load 6 to 8); 30 s is too close.
+  // Renders every entry of the catalogue (401 since plan 3e): 33.2 s on this machine at load 13 with the
+  // article found by role and name, 22.6 s for the 346 entries before plan 3e (11.4 s for 313 at load 21);
+  // with the article's name read from its aria-labelledby (see below), 8.4 s at load 13. 30 s is too close.
   it('lists every group in its contents and gives every entry its id as an anchor and as text', async () => {
     render(inMantine(<CataloguePage />))
     await settle()
@@ -456,7 +524,11 @@ describe('catalogue page', () => {
       expect(within(article).getByRole('link', { name: e.id }).getAttribute('href')).toBe(`#${e.id}`)
       // The entry is named by its title, which is not a heading: the framed
       // component's own headings follow the group's h2 without a skipped level.
-      expect(screen.getByRole('article', { name: e.title })).toBe(article)
+      // The name is read from aria-labelledby: a role query by name over the
+      // whole catalogue computes every article's name for each entry, and the
+      // labelled selects of the Validation entries made that 10 s slower.
+      expect(article.tagName, e.id).toBe('ARTICLE')
+      expect(document.getElementById(article.getAttribute('aria-labelledby') ?? '')?.textContent, e.id).toBe(e.title)
       expect(within(article).queryByRole('heading', { name: e.title })).toBeNull()
     }  }, 90_000)
 
