@@ -48,6 +48,7 @@
   "overrides": {
     "openapi-typescript": {
       "typescript": "$typescript"
-    }
+    },
+    "maplibre-gl": "6.20.0"
   }
 }

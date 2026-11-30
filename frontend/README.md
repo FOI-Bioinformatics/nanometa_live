@@ -43,6 +43,18 @@ release job builds it before the wheel and the sdist, and both ship it, so
 an installed package needs no Node. Without a build, `/v2` answers 404 with
 the build command and the Dash interface is unaffected.
 
+## Dependency overrides
+
+`plotly.js` is pinned to exactly 3.5.0, the version Python's plotly bundles
+(`tests/test_plotly_versions_agree.py`). It depends on `maplibre-gl ^4.7.1`,
+and every maplibre-gl release up to 6.4.0 carries a critical advisory
+(GHSA-jrc7-96c5-q579), which fails `npm audit --omit=dev` in the dependency
+health workflow. The `overrides` entry in `package.json` therefore moves
+`maplibre-gl` to 6.20.0. No maplibre JavaScript is in any chunk: the partial
+bundle (`src/charts/plotly.ts`) registers only the Sankey and Sunburst traces,
+and only maplibre's stylesheet reaches the build, through the unconditional
+CSS import in plotly's `src/registry.js` (the lazy `plotly-*.css` chunk).
+
 ## Rules
 
 - Components render the wording and tones Python sends; only words for a
