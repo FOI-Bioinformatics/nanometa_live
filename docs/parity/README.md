@@ -28,7 +28,7 @@ state: in progress
 `Status` is exactly one of:
 
 - `ported`, `ported with correction`, `added in React`: the evidence names a test.
-- `left out: plan 3b`, `left out: Phase 4`: evidence is a sentence saying why.
+- `left out: plan 3b`, `left out: plan 3f`, `left out: Phase 4`: evidence is a sentence saying why.
 - `not ported: <reason>`: evidence is a sentence.
 - `open`: not yet decided or built; the evidence cell is empty.
 

@@ -24,6 +24,7 @@ FIXED_STATUSES = {
     "ported with correction",
     "added in React",
     "left out: plan 3b",
+    "left out: plan 3f",
     "left out: Phase 4",
     "open",
 }
@@ -319,6 +320,14 @@ def test_a_bad_status_is_refused():
     assert check_statuses(rows)
     front, rows = load(make_text([row(1, "not ported: dissolves", "A sentence.")]))
     assert check_statuses(rows) == []
+
+
+def test_left_out_plan_3f_is_a_status_and_other_plans_are_not():
+    _f, rows = load(make_text([row(1, "left out: plan 3f", "Genome Coverage is plan 3f.")]))
+    assert check_statuses(rows) == []
+    assert check_evidence(rows, ROOT) == []
+    _f, rows = load(make_text([row(1, "left out: plan 3g", "Genome Coverage is plan 3g.")]))
+    assert check_statuses(rows) == ["TST-01: unknown status 'left out: plan 3g'"]
 
 
 def test_a_left_out_row_needs_a_sentence():
