@@ -94,6 +94,8 @@ COVERED_OR_EXEMPT = {
     "_view_memo",        # viewmodels/taxonomy (clear_taxonomy_memo) and
                          # viewmodels/validation (clear_validation_memo), both paths
     "_parse_memo",       # viewmodels/validation_reads (clear_reads_memo, both paths)
+    "_payload_memo",     # viewmodels/validation (clear_validation_memo, both
+                         # paths; an entry lives only while its view is memoised)
     # exempt: not caches
     "_parse_computing",     # viewmodels/validation_reads: locks of parses in flight, removed when each ends
     "_computing",           # viewmodels/notices: locks of computations in flight, removed when each ends

@@ -27,7 +27,7 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
 from nanometa_live.app.tabs.validation_status_helpers import (
     build_validation_status_payload,
@@ -604,6 +604,10 @@ _VIEW_MEMO_MAX = 16
 _view_memo: "OrderedDict[tuple, ValidationView]" = OrderedDict()
 #: Locks of the builds in flight, by key; an entry lives as long as its build.
 _view_computing: Dict[tuple, threading.Lock] = {}
+#: A serialised form of a memoised view (the API's response bytes), by (the
+#: view's memo key, the caller's tag). An entry lives only while its view is
+#: in ``_view_memo``; cleared with it.
+_payload_memo: "OrderedDict[tuple, bytes]" = OrderedDict()
 _view_lock = threading.Lock()
 
 
@@ -731,6 +735,35 @@ def gather_validation(*, config: Optional[Mapping[str, Any]], backend_status,
                               reference_identity=REFERENCE_IDENTITY)
 
 
+def memoised_payload(view: ValidationView, tag: Any,
+                     build: Callable[[], bytes]) -> bytes:
+    """``build()``, kept beside ``view`` while the memo holds it.
+
+    The caller's serialised form of a view (the API's response bytes,
+    ``tag`` naming what else they hold) is built once per memoised view, so
+    a memo hit costs no serialisation. A view the memo does not hold (a
+    diagnosis, an error, epoch 0) is built each time and not kept. Entries
+    of views the memo has dropped are dropped on the next insert."""
+    with _view_lock:
+        key = next((k for k, v in _view_memo.items() if v is view), None)
+        if key is not None:
+            hit = _payload_memo.get((key, tag))
+            if hit is not None:
+                _payload_memo.move_to_end((key, tag))
+                return hit
+    data = build()
+    if key is None:
+        return data
+    with _view_lock:
+        if _view_memo.get(key) is view:
+            for old in [k for k in _payload_memo if k[0] not in _view_memo]:
+                del _payload_memo[old]
+            _payload_memo[(key, tag)] = data
+            while len(_payload_memo) > _VIEW_MEMO_MAX:
+                _payload_memo.popitem(last=False)
+    return data
+
+
 def validation_csv(view: ValidationView) -> str:
     """The BLAST-class rows as Dash's Export Report wrote them: the Store's
     fields as columns in first-appearance order, Read Alignment
@@ -759,6 +792,7 @@ def clear_validation_memo() -> None:
     perf cold cells)."""
     with _view_lock:
         _view_memo.clear()
+        _payload_memo.clear()
         _logged_messages.clear()
     with _batch_lock:
         _batch_ids_memo.clear()

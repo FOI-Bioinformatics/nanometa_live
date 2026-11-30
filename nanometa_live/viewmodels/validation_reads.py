@@ -479,7 +479,8 @@ def gather_reads(*, row: ValidationRow, main_dir: str, offset: int = 0,
     )
 
 
-def _state_tsv(state: str, message: str) -> str:
+def state_tsv(state: str, message: str) -> str:
+    """A ``state``/``message`` table: the export of a result without reads."""
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter="\t", lineterminator="\n")
     writer.writerow(("state", "message"))
@@ -498,7 +499,7 @@ def reads_tsv(*, row: ValidationRow, main_dir: str) -> str:
     path = None
     try:
         if not main_dir:
-            return _state_tsv(STATE_NO_READS, NO_READS_MESSAGE)
+            return state_tsv(STATE_NO_READS, NO_READS_MESSAGE)
         path = blast_tsv_path(main_dir, row.sample_id, row.taxid)
         key = _file_key(path)
         with _parse_lock:
@@ -517,6 +518,6 @@ def reads_tsv(*, row: ValidationRow, main_dir: str) -> str:
     except _State as state:
         if state.state == STATE_ERROR:
             _log_once(path, state.message)
-        return _state_tsv(state.state, state.message)
+        return state_tsv(state.state, state.message)
     except Exception as exc:
-        return _state_tsv(STATE_ERROR, _unexpected(path, exc))
+        return state_tsv(STATE_ERROR, _unexpected(path, exc))

@@ -4554,7 +4554,7 @@
         "type": "object"
       },
       "ValidationRowView": {
-        "description": "One result. ``key`` is unique in the view; ``taxid`` is the\npipeline's (the database taxid on a flextaxd/GTDB build); ``method`` is\nthe method the result names (blast, minimap2 or both) and\n``method_class`` the sub-tab it belongs to. ``status_rank`` orders\nConfirmed first and Failed last.",
+        "description": "One sequence-matching result. ``key`` is unique in the view;\n``taxid`` is the pipeline's (the database taxid on a flextaxd/GTDB\nbuild) and names the result in the per-read routes; ``method`` is the\nmethod the result names (blast or both). ``status_rank`` orders\nConfirmed first and Failed last.",
         "properties": {
           "alignment_length_mean": {
             "anyOf": [
@@ -4567,50 +4567,17 @@
             ],
             "title": "Alignment Length Mean"
           },
-          "avg_mapq": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Avg Mapq"
-          },
           "badge": {
             "title": "Badge",
             "type": "string"
-          },
-          "coverage_concentrated": {
-            "title": "Coverage Concentrated",
-            "type": "boolean"
           },
           "detail_text": {
             "title": "Detail Text",
             "type": "string"
           },
-          "errors": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Errors",
-            "type": "array"
-          },
           "explanation": {
             "title": "Explanation",
             "type": "string"
-          },
-          "genome_breadth": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Genome Breadth"
           },
           "identity_max": {
             "anyOf": [
@@ -4659,14 +4626,6 @@
           },
           "method": {
             "title": "Method",
-            "type": "string"
-          },
-          "method_class": {
-            "enum": [
-              "blast",
-              "minimap2"
-            ],
-            "title": "Method Class",
             "type": "string"
           },
           "percent_validated": {
@@ -4767,7 +4726,6 @@
           "taxid",
           "species",
           "method",
-          "method_class",
           "status",
           "status_rank",
           "badge",
@@ -4785,13 +4743,9 @@
           "alignment_length_mean",
           "read_alignment",
           "read_alignment_text",
-          "avg_mapq",
           "reference_accession",
           "reference_length",
-          "genome_breadth",
-          "coverage_concentrated",
-          "detail_text",
-          "errors"
+          "detail_text"
         ],
         "title": "ValidationRowView",
         "type": "object"
@@ -4909,7 +4863,7 @@
         "type": "object"
       },
       "ValidationViewModel": {
-        "description": "The Validation page of one sample or of all samples together.\n\n``state`` is ok, diagnostic (``diagnosis`` says why there are no\nresults) or error (``message`` says why). ``blast_state`` is results,\nnot_run, none or sample_without_results, with ``blast_title`` and\n``blast_message`` when there is no BLAST result to show. ``rows`` are\nin the parser's order, both method classes; ``blast`` and ``minimap2``\nsummarise them. ``identity_chart_empty_text`` says why the\nmatch-quality chart has no bar, null when it has one;\n``reference_identity`` is the identity floor of the Confirmed status.",
+        "description": "The Validation page of one sample or of all samples together.\n\n``state`` is ok, diagnostic (``diagnosis`` says why there are no\nresults) or error (``message`` says why). ``blast_state`` is results,\nnot_run, none or sample_without_results, with ``blast_title`` and\n``blast_message`` when there is no BLAST result to show. ``rows`` are\nthe BLAST-class results in the parser's order; ``blast`` summarises\nthem and ``minimap2`` the coverage results, which are not sent. ``identity_chart_empty_text`` says why the\nmatch-quality chart has no bar, null when it has one;\n``reference_identity`` is the identity floor of the Confirmed status.",
         "properties": {
           "batch": {
             "$ref": "#/components/schemas/ValidationBatchView"
@@ -6583,7 +6537,7 @@
     },
     "/api/v1/samples/{sample}/validation/{taxid}/reads": {
       "get": {
-        "description": "The per-read detail of one BLAST result of the cumulative view:\nthe histograms, the confidence call, the reference subjects and the\npage of 50 reads from ``offset``. A taxid that is not among the\nsample's BLAST results, or is not a number, is 404.",
+        "description": "The per-read detail of one BLAST result of the view that\n``view`` and ``batch`` select (as on ``GET /validation``): the\nhistograms, the confidence call, the reference subjects and the page\nof 50 reads from ``offset``. The reads are those of the result's\ncumulative BLAST file, as in Dash. A taxid that is not among the\nsample's BLAST results of that view, or is not a number, is 404.",
         "operationId": "validation_reads_api_v1_samples__sample__validation__taxid__reads_get",
         "parameters": [
           {
@@ -6604,6 +6558,42 @@
               "description": "The pipeline's taxid of the result (the database taxid on a flextaxd/GTDB build)",
               "title": "Taxid",
               "type": "string"
+            }
+          },
+          {
+            "description": "cumulative or batch; anything else is cumulative",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "cumulative or batch; anything else is cumulative",
+              "title": "View"
+            }
+          },
+          {
+            "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+            "in": "query",
+            "name": "batch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+              "title": "Batch"
             }
           },
           {
@@ -6655,7 +6645,7 @@
     },
     "/api/v1/samples/{sample}/validation/{taxid}/reads/export": {
       "get": {
-        "description": "Every read's best hit of one BLAST result as TSV, not only the\nrows of the table.",
+        "description": "Every read's best hit of one BLAST result as TSV, not only the\nrows of the table; the result is looked up as on the per-read\nroute.",
         "operationId": "validation_reads_export_api_v1_samples__sample__validation__taxid__reads_export_get",
         "parameters": [
           {
@@ -6676,6 +6666,42 @@
               "description": "The pipeline's taxid of the result (the database taxid on a flextaxd/GTDB build)",
               "title": "Taxid",
               "type": "string"
+            }
+          },
+          {
+            "description": "cumulative or batch; anything else is cumulative",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "cumulative or batch; anything else is cumulative",
+              "title": "View"
+            }
+          },
+          {
+            "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+            "in": "query",
+            "name": "batch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+              "title": "Batch"
             }
           }
         ],

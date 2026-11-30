@@ -625,10 +625,12 @@ export interface paths {
         };
         /**
          * Validation Reads
-         * @description The per-read detail of one BLAST result of the cumulative view:
-         *     the histograms, the confidence call, the reference subjects and the
-         *     page of 50 reads from ``offset``. A taxid that is not among the
-         *     sample's BLAST results, or is not a number, is 404.
+         * @description The per-read detail of one BLAST result of the view that
+         *     ``view`` and ``batch`` select (as on ``GET /validation``): the
+         *     histograms, the confidence call, the reference subjects and the page
+         *     of 50 reads from ``offset``. The reads are those of the result's
+         *     cumulative BLAST file, as in Dash. A taxid that is not among the
+         *     sample's BLAST results of that view, or is not a number, is 404.
          */
         get: operations["validation_reads_api_v1_samples__sample__validation__taxid__reads_get"];
         put?: never;
@@ -649,7 +651,8 @@ export interface paths {
         /**
          * Validation Reads Export
          * @description Every read's best hit of one BLAST result as TSV, not only the
-         *     rows of the table.
+         *     rows of the table; the result is looked up as on the per-read
+         *     route.
          */
         get: operations["validation_reads_export_api_v1_samples__sample__validation__taxid__reads_export_get"];
         put?: never;
@@ -2485,29 +2488,21 @@ export interface components {
         };
         /**
          * ValidationRowView
-         * @description One result. ``key`` is unique in the view; ``taxid`` is the
-         *     pipeline's (the database taxid on a flextaxd/GTDB build); ``method`` is
-         *     the method the result names (blast, minimap2 or both) and
-         *     ``method_class`` the sub-tab it belongs to. ``status_rank`` orders
+         * @description One sequence-matching result. ``key`` is unique in the view;
+         *     ``taxid`` is the pipeline's (the database taxid on a flextaxd/GTDB
+         *     build) and names the result in the per-read routes; ``method`` is the
+         *     method the result names (blast or both). ``status_rank`` orders
          *     Confirmed first and Failed last.
          */
         ValidationRowView: {
             /** Alignment Length Mean */
             alignment_length_mean: number | null;
-            /** Avg Mapq */
-            avg_mapq: number | null;
             /** Badge */
             badge: string;
-            /** Coverage Concentrated */
-            coverage_concentrated: boolean;
             /** Detail Text */
             detail_text: string;
-            /** Errors */
-            errors: string[];
             /** Explanation */
             explanation: string;
-            /** Genome Breadth */
-            genome_breadth: number | null;
             /** Identity Max */
             identity_max: number | null;
             /** Identity Mean */
@@ -2522,11 +2517,6 @@ export interface components {
             key: string;
             /** Method */
             method: string;
-            /**
-             * Method Class
-             * @enum {string}
-             */
-            method_class: "blast" | "minimap2";
             /** Percent Validated */
             percent_validated: number | null;
             /** Percent Validated Text */
@@ -2614,8 +2604,8 @@ export interface components {
          *     results) or error (``message`` says why). ``blast_state`` is results,
          *     not_run, none or sample_without_results, with ``blast_title`` and
          *     ``blast_message`` when there is no BLAST result to show. ``rows`` are
-         *     in the parser's order, both method classes; ``blast`` and ``minimap2``
-         *     summarise them. ``identity_chart_empty_text`` says why the
+         *     the BLAST-class results in the parser's order; ``blast`` summarises
+         *     them and ``minimap2`` the coverage results, which are not sent. ``identity_chart_empty_text`` says why the
          *     match-quality chart has no bar, null when it has one;
          *     ``reference_identity`` is the identity floor of the Confirmed status.
          */
@@ -3623,6 +3613,10 @@ export interface operations {
     validation_reads_api_v1_samples__sample__validation__taxid__reads_get: {
         parameters: {
             query?: {
+                /** @description cumulative or batch; anything else is cumulative */
+                view?: string | null;
+                /** @description Under view=batch: a listed batch id; otherwise the newest batch */
+                batch?: string | null;
                 /** @description The first row of the page of 50; a negative or non-numeric value is 0 */
                 offset?: string | null;
             };
@@ -3665,7 +3659,12 @@ export interface operations {
     };
     validation_reads_export_api_v1_samples__sample__validation__taxid__reads_export_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description cumulative or batch; anything else is cumulative */
+                view?: string | null;
+                /** @description Under view=batch: a listed batch id; otherwise the newest batch */
+                batch?: string | null;
+            };
             header?: never;
             path: {
                 sample: string;

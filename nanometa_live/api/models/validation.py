@@ -2,8 +2,13 @@
 
 ``ValidationViewModel`` mirrors ``viewmodels.validation.ValidationView`` and
 ``ValidationReadsViewModel`` mirrors ``viewmodels.validation_reads.ReadsView``,
-field for field; each nested model mirrors one dataclass of those modules.
-``ValidationRow.store`` (the result as Dash's Store holds it) is not sent.
+field for field; each nested model mirrors one dataclass of those modules,
+with one exception (ruling T4-a): the page draws the sequence-matching
+results only, so ``rows`` holds the BLAST-class rows (``method_class``
+"blast"), and a row carries the texts the page shows and the numbers it
+sorts or draws by. The coverage rows and their fields (mapping quality,
+genome breadth, the Dash Store's dict) stay in the view for Dash; the
+minimap2 summary's counts are sent.
 A pair of texts (a choice's label and its value) travels as an object with
 ``label`` and ``value``. A number that was not measured is null, never 0; a
 decimal quantity of a row travels beside its text.
@@ -22,7 +27,6 @@ ValidationState = Literal["ok", "diagnostic", "error"]
 ValidationBlastState = Literal["results", "not_run", "none",
                                "sample_without_results"]
 ValidationStatus = Literal["confirmed", "partial", "low", "no_data", "failed"]
-ValidationMethodClass = Literal["blast", "minimap2"]
 ValidationViewMode = Literal["cumulative", "batch"]
 #: The diagnoses a view without results can carry
 #: (``compute_validation_status`` with no results, and no configuration).
@@ -110,17 +114,16 @@ class ValidationSummaryView(BaseModel):
 
 
 class ValidationRowView(BaseModel):
-    """One result. ``key`` is unique in the view; ``taxid`` is the
-    pipeline's (the database taxid on a flextaxd/GTDB build); ``method`` is
-    the method the result names (blast, minimap2 or both) and
-    ``method_class`` the sub-tab it belongs to. ``status_rank`` orders
+    """One sequence-matching result. ``key`` is unique in the view;
+    ``taxid`` is the pipeline's (the database taxid on a flextaxd/GTDB
+    build) and names the result in the per-read routes; ``method`` is the
+    method the result names (blast or both). ``status_rank`` orders
     Confirmed first and Failed last."""
     key: str
     sample_id: str
     taxid: int
     species: str
     method: str
-    method_class: ValidationMethodClass
     status: ValidationStatus
     status_rank: int
     badge: str
@@ -138,20 +141,15 @@ class ValidationRowView(BaseModel):
     alignment_length_mean: Optional[float]
     read_alignment: Optional[float]
     read_alignment_text: str
-    avg_mapq: Optional[float]
     reference_accession: str
     reference_length: Optional[int]
-    genome_breadth: Optional[float]
-    coverage_concentrated: bool
     detail_text: str
-    errors: List[str]
 
     @classmethod
     def from_view(cls, r: ValidationRow) -> "ValidationRowView":
         return cls(
             key=r.key, sample_id=r.sample_id, taxid=r.taxid,
-            species=r.species, method=r.method, method_class=r.method_class,
-            status=r.status, status_rank=r.status_rank, badge=r.badge,
+            species=r.species, method=r.method, status=r.status, status_rank=r.status_rank, badge=r.badge,
             explanation=r.explanation, total_reads=r.total_reads,
             validated_reads=r.validated_reads, reads_text=r.reads_text,
             percent_validated=r.percent_validated,
@@ -161,12 +159,9 @@ class ValidationRowView(BaseModel):
             identity_range_text=r.identity_range_text,
             alignment_length_mean=r.alignment_length_mean,
             read_alignment=r.read_alignment,
-            read_alignment_text=r.read_alignment_text, avg_mapq=r.avg_mapq,
+            read_alignment_text=r.read_alignment_text,
             reference_accession=r.reference_accession,
-            reference_length=r.reference_length,
-            genome_breadth=r.genome_breadth,
-            coverage_concentrated=r.coverage_concentrated,
-            detail_text=r.detail_text, errors=list(r.errors))
+            reference_length=r.reference_length, detail_text=r.detail_text)
 
 
 class ValidationViewModel(BaseModel):
@@ -176,8 +171,8 @@ class ValidationViewModel(BaseModel):
     results) or error (``message`` says why). ``blast_state`` is results,
     not_run, none or sample_without_results, with ``blast_title`` and
     ``blast_message`` when there is no BLAST result to show. ``rows`` are
-    in the parser's order, both method classes; ``blast`` and ``minimap2``
-    summarise them. ``identity_chart_empty_text`` says why the
+    the BLAST-class results in the parser's order; ``blast`` summarises
+    them and ``minimap2`` the coverage results, which are not sent. ``identity_chart_empty_text`` says why the
     match-quality chart has no bar, null when it has one;
     ``reference_identity`` is the identity floor of the Confirmed status.
     """
@@ -209,7 +204,8 @@ class ValidationViewModel(BaseModel):
                        else ValidationDiagnosisView.from_view(v.diagnosis)),
             blast_state=v.blast_state, blast_message=v.blast_message,
             blast_title=v.blast_title,
-            rows=[ValidationRowView.from_view(r) for r in v.rows],
+            rows=[ValidationRowView.from_view(r) for r in v.rows
+                  if r.method_class == "blast"],
             blast=ValidationSummaryView.from_view(v.blast),
             minimap2=ValidationSummaryView.from_view(v.minimap2),
             status_filters=_choices(v.status_filters),

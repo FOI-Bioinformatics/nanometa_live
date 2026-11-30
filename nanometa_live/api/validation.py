@@ -21,8 +21,10 @@ refused with a 422.
 A per-read route names a result by its sample and its taxid, the
 pipeline's taxid as the result carries it (the database taxid on a
 flextaxd/GTDB build). The taxid is used only after it is found among that
-sample's BLAST-class results in the cumulative view; otherwise the answer is
-404 with a sentence and no file is opened. An unexpected failure, or a view
+sample's BLAST-class results in the view the route's ``view`` and ``batch``
+select (as on the page); otherwise the answer is 404 with a sentence and no
+file is opened. The page's response sends the BLAST-class rows only, and a
+memoised view's response bytes are kept beside it (``memoised_payload``). An unexpected failure, or a view
 the response model refuses, is the view's error state, logged once per
 message, never a 500. A view in its error state was logged by the view
 model and is not logged again here.
@@ -44,11 +46,12 @@ from nanometa_live.api.session import ActiveSession
 from nanometa_live.viewmodels.validation import (
     ALL_SAMPLES, ERROR_PREFIX, NO_BATCHES, REFERENCE_IDENTITY, SORT_OPTIONS,
     STATE_ERROR, STATUS_FILTERS, ValidationRow, ValidationView, method_summary,
-    gather_validation, normalise_validation_query, validation_csv)
+    gather_validation, memoised_payload, normalise_validation_query,
+    validation_csv)
 from nanometa_live.viewmodels.validation_reads import (
     ERROR_PREFIX as READS_ERROR_PREFIX, HISTOGRAMS, PAGE_SIZE,
     STATE_ERROR as READS_STATE_ERROR, Histogram, ReadsPage, ReadsView,
-    _state_tsv, coverage_row_for, gather_reads, reads_tsv)
+    coverage_row_for, gather_reads, reads_tsv, state_tsv)
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +64,7 @@ _SAMPLE_404 = {404: {"description": "No such sample in the current results"}}
 _RESULT_404 = {404: {"description": "No such sample in the current results, "
                                     "or no BLAST result of that taxid in it"}}
 _CSV_MEDIA = "text/csv; charset=utf-8"
+_JSON_MEDIA = "application/json"
 _TSV_MEDIA = "text/tab-separated-values; charset=utf-8"
 #: The query parameters of the page and of the per-read detail.
 VIEW_PARAMS = ("view", "batch")
@@ -168,14 +172,24 @@ def _view(snap, session: ActiveSession, sample: Optional[str],
         return error_view(sample, _message(exc))
 
 
-def _response(snap, sample: Optional[str],
-              view: ValidationView) -> ValidationResponse:
+def _json(snap, view: ValidationView) -> bytes:
+    return ValidationResponse.from_view(
+        snap.epoch, snap.results_dir, view).model_dump_json().encode("utf-8")
+
+
+def _response(snap, sample: Optional[str], view: ValidationView) -> Response:
+    """The response's JSON. For a view the memo holds, the bytes are built
+    once and kept beside it (``memoised_payload``, tagged with the
+    snapshot's epoch and folder), so a memo hit builds no response model
+    (ruling T4-b). A view the model refuses is the error view with
+    ``SERIALISE_FAILED``."""
     try:
-        return ValidationResponse.from_view(snap.epoch, snap.results_dir, view)
+        body = memoised_payload(view, (snap.epoch, snap.results_dir),
+                                lambda: _json(snap, view))
     except Exception as exc:  # a view the model refuses, not a 500
         _log_failure("Validation", exc)
-        return ValidationResponse.from_view(
-            snap.epoch, snap.results_dir, error_view(sample, SERIALISE_FAILED))
+        body = _json(snap, error_view(sample, SERIALISE_FAILED))
+    return Response(content=body, media_type=_JSON_MEDIA)
 
 
 def _csv_response(view: ValidationView, sample: Optional[str]) -> Response:
@@ -196,15 +210,18 @@ def _no_result(sample: str, taxid: str) -> HTTPException:
                 "in the current results."))
 
 
-def _result(snap, session: ActiveSession, sample: str,
-            taxid: str) -> Tuple[Optional[ValidationRow], ValidationView]:
-    """(the BLAST-class row of ``sample`` and ``taxid`` in the cumulative
-    view, the view); 404 when the view holds no such row. A view in its
-    error state gives no row: the caller answers with its message. A taxid
-    that is not a number is 404 before the view is asked for."""
+def _result(snap, session: ActiveSession, sample: str, taxid: str,
+            raw: Dict[str, Any]
+            ) -> Tuple[Optional[ValidationRow], ValidationView]:
+    """(the BLAST-class row of ``sample`` and ``taxid`` in the view the
+    query ``raw`` selects, as the page's; the view). 404 when the view holds
+    no such row, so a result present only in one batch opens from that
+    batch's view. A view in its error state gives no row: the caller
+    answers with its message. A taxid that is not a number is 404 before
+    the view is asked for."""
     if not _TAXID.fullmatch(taxid):
         raise _no_result(sample, taxid)
-    view = _view(snap, session, sample, {})
+    view = _view(snap, session, sample, raw)
     if view.state == STATE_ERROR:
         return None, view
     number = int(taxid)
@@ -218,7 +235,7 @@ def _result(snap, session: ActiveSession, sample: str,
 def _reads_response(snap, session: ActiveSession, sample: str, taxid: str,
                     raw: Dict[str, Any]) -> ValidationReadsResponse:
     offset = raw.get("offset")
-    row, view = _result(snap, session, sample, taxid)
+    row, view = _result(snap, session, sample, taxid, raw)
     try:
         if row is None:
             reads = error_reads(view.message)
@@ -240,16 +257,16 @@ def _reads_response(snap, session: ActiveSession, sample: str, taxid: str,
 
 
 def _reads_tsv_response(snap, session: ActiveSession, sample: str,
-                        taxid: str) -> Response:
-    row, view = _result(snap, session, sample, taxid)
+                        taxid: str, raw: Dict[str, Any]) -> Response:
+    row, view = _result(snap, session, sample, taxid, raw)
     try:
         if row is None:
-            text = _state_tsv("error", view.message)
+            text = state_tsv("error", view.message)
         else:
             text = reads_tsv(row=row, main_dir=snap.results_dir)
     except Exception as exc:
         _log_failure("Validation reads export", exc)
-        text = _state_tsv("error", READS_ERROR_PREFIX + _message(exc))
+        text = state_tsv("error", READS_ERROR_PREFIX + _message(exc))
     return Response(content=text.encode("utf-8"), media_type=_TSV_MEDIA,
                     headers=_attachment(reads_export_filename(sample,
                                                               int(taxid))))
@@ -291,7 +308,7 @@ def _add_page_routes(router: APIRouter, hub: StateHub,
 
     @router.get("/validation", response_model=ValidationResponse,
                 dependencies=view_doc)
-    def validation(request: Request) -> ValidationResponse:
+    def validation(request: Request) -> Response:
         """The Validation page for all samples together.
 
         ``view`` and ``batch`` are applied as ``gather_validation`` reads
@@ -307,7 +324,7 @@ def _add_page_routes(router: APIRouter, hub: StateHub,
                 response_model=ValidationResponse, responses=_SAMPLE_404,
                 dependencies=view_doc)
     def sample_validation(sample: str,
-                          request: Request) -> ValidationResponse:
+                          request: Request) -> Response:
         """The Validation page for one sample of the current results, with
         the query of ``GET /validation``."""
         snap = hub.snapshot()
@@ -339,7 +356,8 @@ def _add_page_routes(router: APIRouter, hub: StateHub,
 
 def _add_reads_routes(router: APIRouter, hub: StateHub,
                       session: ActiveSession) -> None:
-    offset_doc = [Depends(_documented_offset)]
+    view_doc = [Depends(_documented_view)]
+    offset_doc = [Depends(_documented_view), Depends(_documented_offset)]
     tsv_doc = {200: {"description": "Every read's best hit as TSV",
                      "content": {"text/tab-separated-values": {}}}}
     taxid_doc = ("The pipeline's taxid of the result (the database taxid "
@@ -352,23 +370,28 @@ def _add_reads_routes(router: APIRouter, hub: StateHub,
             sample: str, request: Request,
             taxid: str = Path(..., description=taxid_doc),
     ) -> ValidationReadsResponse:
-        """The per-read detail of one BLAST result of the cumulative view:
-        the histograms, the confidence call, the reference subjects and the
-        page of 50 reads from ``offset``. A taxid that is not among the
-        sample's BLAST results, or is not a number, is 404."""
+        """The per-read detail of one BLAST result of the view that
+        ``view`` and ``batch`` select (as on ``GET /validation``): the
+        histograms, the confidence call, the reference subjects and the page
+        of 50 reads from ``offset``. The reads are those of the result's
+        cumulative BLAST file, as in Dash. A taxid that is not among the
+        sample's BLAST results of that view, or is not a number, is 404."""
         snap = hub.snapshot()
         name = _find_sample(snap, sample).name
         return _reads_response(snap, session, name, taxid,
-                               _raw(request, READS_PARAMS))
+                               _raw(request, VIEW_PARAMS + READS_PARAMS))
 
     @router.get("/samples/{sample}/validation/{taxid}/reads/export",
                 response_class=Response,
-                responses={**tsv_doc, **_RESULT_404})
+                responses={**tsv_doc, **_RESULT_404}, dependencies=view_doc)
     def validation_reads_export(
-            sample: str, taxid: str = Path(..., description=taxid_doc),
+            sample: str, request: Request,
+            taxid: str = Path(..., description=taxid_doc),
     ) -> Response:
         """Every read's best hit of one BLAST result as TSV, not only the
-        rows of the table."""
+        rows of the table; the result is looked up as on the per-read
+        route."""
         snap = hub.snapshot()
         name = _find_sample(snap, sample).name
-        return _reads_tsv_response(snap, session, name, taxid)
+        return _reads_tsv_response(snap, session, name, taxid,
+                                   _raw(request, VIEW_PARAMS))

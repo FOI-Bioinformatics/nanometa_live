@@ -28,6 +28,7 @@ from fastapi.testclient import TestClient
 
 from tests import qc_trees
 from tests.organism_trees import build_watchlist_manager
+from tests.validation.generate_synthetic_data import _blast_tsv_lines
 from tests.validation_trees import (
     GTDB_ANTHRACIS, GTDB_ENTRIES, NCBI_ANTHRACIS, SCALE_ORGANISMS,
     SCALE_SAMPLES, config_for, scale_entries, scale_reads_taxid, scale_tree,
@@ -118,8 +119,19 @@ def _expected(client, hub, sample, *, view_mode="cumulative", batch=None):
     return ValidationViewModel.from_view(view).model_dump(mode="json")
 
 
-def _blast_keys(view):
-    return [r["key"] for r in view["rows"] if r["method_class"] == "blast"]
+def _keys(view):
+    return [r["key"] for r in view["rows"]]
+
+
+#: T4-a: the fields of a result the page draws: its texts, and the numbers
+#: it sorts or draws by.
+API_ROW_FIELDS = {
+    "key", "sample_id", "taxid", "species", "method", "status", "status_rank",
+    "badge", "explanation", "total_reads", "validated_reads", "reads_text",
+    "percent_validated", "percent_validated_text", "identity_mean",
+    "identity_min", "identity_max", "identity_text", "identity_range_text",
+    "alignment_length_mean", "read_alignment", "read_alignment_text",
+    "reference_accession", "reference_length", "detail_text"}
 
 
 # --------------------------------------------------------------------------- #
@@ -141,11 +153,33 @@ def test_both_routes_are_the_views_of_gather_validation(_isolated, tmp_path):
     assert one["view"] == _expected(client, hub, "barcode01")
     assert (allv["view"]["sample"], one["view"]["sample"]) == (
         "All Samples", "barcode01")
-    assert _blast_keys(one["view"]) == ["barcode01|1773|blast",
-                                        "barcode01|1280|blast"]
+    assert _keys(one["view"]) == ["barcode01|1773|blast",
+                                  "barcode01|1280|blast"]
     assert allv["view"]["batch"]["available"] is True
     assert allv["view"]["batch"]["options"] == [
         {"label": "Batch 2", "value": "2"}, {"label": "Batch 1", "value": "1"}]
+
+
+def test_the_response_holds_only_the_blast_rows_the_page_draws(_isolated,
+                                                              tmp_path):
+    """T4-a: no minimap2-class row is sent (plan 3f adds a coverage
+    route), each row carries ``API_ROW_FIELDS`` only, and the minimap2
+    summary's counts still come with the view."""
+    from nanometa_live.viewmodels import validation as vv
+    results = _synthetic(tmp_path)
+    client, hub = _build(results)
+    snap = hub.snapshot()
+    view = vv.gather_validation(
+        config=client.app.state.session.effective_config(snap.status),
+        backend_status=snap.status, sample=None, main_dir=results)
+    body = _get(client, "/validation")["view"]
+    assert _keys(body) == [r.key for r in view.rows
+                           if r.method_class == "blast"]
+    assert not any(k.endswith("|minimap2") for k in _keys(body))
+    assert all(set(r) == API_ROW_FIELDS for r in body["rows"])
+    assert (body["minimap2"]["checks"], body["minimap2"]["confirmed"]) == (
+        view.minimap2.checks, view.minimap2.confirmed)
+    assert body["minimap2"]["checks"] > 0
 
 
 def test_the_batch_view_is_applied_and_stated(_isolated, tmp_path):
@@ -330,6 +364,37 @@ def test_the_reads_route_accepts_the_database_taxid(_isolated, monkeypatch,
     assert r.headers["content-disposition"] == (
         f'attachment; filename="barcode01_taxid{GTDB_ANTHRACIS}'
         '_per_read.tsv"')
+
+
+def test_the_reads_routes_take_the_pages_view_and_batch(_isolated, tmp_path):
+    """T4-d: a result present only in batch 1 is not in the cumulative view
+    (404) and opens from the single-batch view; the export likewise. The
+    file read is the cumulative TSV, as in Dash's detail panel."""
+    from nanometa_live.viewmodels import validation_reads as vr
+    results = _synthetic(tmp_path)
+    batch = Path(results) / "validation" / "blast" / "batch"
+    (batch / "barcode02_taxid562_1.blast.tsv").write_text(
+        "\n".join(_blast_tsv_lines(40, 97.0, seed=3)) + "\n")
+    qc_trees.backdate(results)
+    client, _hub = _build(results)
+    base = "/api/v1/samples/barcode02/validation/562/reads"
+    for suffix in ("", "/export"):
+        assert client.get(base + suffix).status_code == 404, suffix
+        r = client.get(base + suffix + "?view=batch&batch=1")
+        assert r.status_code == 200, (suffix, r.text)
+    reads = client.get(base + "?view=batch&batch=1").json()["reads"]
+    assert (reads["key"], reads["state"]) == ("barcode02|562|blast",
+                                             vr.STATE_NO_READS)
+    ok = client.get("/api/v1/samples/barcode01/validation/1773/reads"
+                    "?view=batch&batch=1&offset=50").json()["reads"]
+    assert (ok["state"], ok["page"]["offset"]) == ("ok", 50)
+
+
+def test_the_state_table_is_a_public_name():
+    from nanometa_live.viewmodels import validation_reads as vr
+    assert vr.state_tsv("no_reads", "none").splitlines() == [
+        "state\tmessage", "no_reads\tnone"]
+    assert not hasattr(vr, "_state_tsv")
 
 
 _READ_FILE_CALLS = [
@@ -550,6 +615,52 @@ def test_a_memo_hit_does_bounded_work(_isolated, tmp_path):
         assert counts["builtins.open"] == 0, (path, counts)
 
 
+def test_a_memo_hit_builds_no_response_model(_isolated, tmp_path):
+    """T4-b: the second request for a memoised view is served from the bytes
+    kept with it; no response model is built and the body is the same."""
+    from nanometa_live.api.models import ValidationViewModel
+    results = _synthetic(tmp_path)
+    client, _hub = _build(results)
+    for path in ("/validation", "/samples/barcode01/validation?view=batch"):
+        first = client.get(f"/api/v1{path}")
+        with patch.object(ValidationViewModel, "from_view",
+                          wraps=ValidationViewModel.from_view) as built:
+            second = client.get(f"/api/v1{path}")
+        assert built.call_count == 0, path
+        assert second.content == first.content
+        assert second.json()["view"]["state"] == "ok"
+
+
+def test_the_kept_bytes_go_with_their_view(_isolated, monkeypatch, tmp_path):
+    """A view not kept by the memo (a diagnosis; epoch 0) is serialised on
+    each request; a new loader epoch, or a reset, drops the kept bytes."""
+    from nanometa_live.api.models import ValidationViewModel
+    from nanometa_live.core.utils import loader_utils
+    from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+    from nanometa_live.viewmodels import validation as vv
+    results = _synthetic(tmp_path)
+    client, _hub = _build(results, blast_validation=False)
+
+    def builds(path, n=2):
+        with patch.object(ValidationViewModel, "from_view",
+                          wraps=ValidationViewModel.from_view) as built:
+            for _ in range(n):
+                assert client.get(f"/api/v1{path}").status_code == 200
+        return built.call_count
+
+    assert builds("/validation") == 2          # a diagnosis is not kept
+    assert not vv._payload_memo
+    client, _hub = _build(results)
+    assert builds("/validation") == 1
+    assert len(vv._payload_memo) == 1
+    monkeypatch.setattr(loader_utils, "_freshness_epoch",
+                        loader_utils._freshness_epoch + 1)
+    assert builds("/validation", 1) == 1       # a new epoch: a new view
+    assert len(vv._payload_memo) == 1          # the old view's bytes gone
+    clear_all_loader_caches()
+    assert not vv._payload_memo
+
+
 def test_a_view_that_cannot_be_serialised_is_the_error_state(_isolated,
                                                             tmp_path):
     """A view the response model refuses (a state or a status outside the
@@ -720,12 +831,12 @@ def test_models_carry_exactly_the_dataclass_fields(module, dc_name,
     assert dc_fields == set(getattr(models, model_name).model_fields)
 
 
-def test_a_row_carries_every_field_but_the_store():
+def test_a_row_carries_the_fields_the_page_draws():
     from nanometa_live.api import models
     from nanometa_live.viewmodels.validation import ValidationRow
     dc_fields = {f.name for f in dataclasses.fields(ValidationRow)}
-    assert dc_fields - {"store"} == set(
-        models.ValidationRowView.model_fields)
+    assert set(models.ValidationRowView.model_fields) == API_ROW_FIELDS
+    assert API_ROW_FIELDS <= dc_fields
 
 
 def test_the_literals_are_the_view_models_words():
@@ -755,9 +866,10 @@ def test_the_query_parameters_are_documented_as_text():
              "/api/v1/samples/{sample}/validation": {"view", "batch"},
              "/api/v1/validation/export": {"view", "batch"},
              "/api/v1/samples/{sample}/validation/export": {"view", "batch"},
-             "/api/v1/samples/{sample}/validation/{taxid}/reads": {"offset"},
-             "/api/v1/samples/{sample}/validation/{taxid}/reads/export":
-                 set()}
+             "/api/v1/samples/{sample}/validation/{taxid}/reads": {
+                 "view", "batch", "offset"},
+             "/api/v1/samples/{sample}/validation/{taxid}/reads/export": {
+                 "view", "batch"}}
     for path, names in paths.items():
         params = schema["paths"][path]["get"].get("parameters", [])
         query = {p["name"]: p for p in params if p["in"] == "query"}
@@ -774,9 +886,12 @@ def test_the_query_parameters_are_documented_as_text():
 # At scale: 129 watched organisms by 24 samples
 # --------------------------------------------------------------------------- #
 
-#: The working budgets of plan 3e (bytes).
-VALIDATION_BUDGET = 1_000_000
+#: The working budget of a reads page (bytes), and the ceiling of
+#: ``GET /validation`` at 129 x 24 set by ruling T4-c: the measured
+#: 1,960,103 bytes with about 10% headroom (the plan's 1 MB budget is not
+#: met at this scale).
 READS_PAGE_BUDGET = 32_000
+VALIDATION_CEILING = 2_150_000
 
 
 @pytest.fixture(scope="module")
@@ -800,13 +915,13 @@ def _size(client, path):
 
 def test_payload_budgets(_isolated, monkeypatch, scale):
     """A reads page within 32,000 bytes; the page's sizes at 129 x 24
-    printed (the 1 MB budget of ``GET /validation`` is pinned by
-    ``test_the_validation_payload_is_within_1_mb_at_129_x_24``)."""
+    printed (the ceiling of ``GET /validation`` is pinned by
+    ``test_the_validation_payload_ceiling_at_129_x_24``)."""
     client = _scale_client(scale, monkeypatch, _isolated)
     size, body = _size(client, "/validation")
     rows = len(body["view"]["rows"])
     assert body["view"]["state"] == "ok"
-    assert rows == 2 * SCALE_ORGANISMS * SCALE_SAMPLES
+    assert rows == SCALE_ORGANISMS * SCALE_SAMPLES
     one, one_body = _size(client, "/samples/barcode01/validation")
     page, reads = _size(client, f"/samples/barcode01/validation/"
                                 f"{scale_reads_taxid()}/reads")
@@ -818,16 +933,22 @@ def test_payload_budgets(_isolated, monkeypatch, scale):
     assert page <= READS_PAGE_BUDGET, page
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Measured at 4.6 MB (6,192 rows of about 750 bytes) on 2026-11-30; above "
-    "the 1 MB working budget of plan 3e, reported for a ruling as plan 3d's "
-    "T5-a"))
-def test_the_validation_payload_is_within_1_mb_at_129_x_24(_isolated,
-                                                           monkeypatch,
-                                                           scale):
+def test_the_validation_payload_ceiling_at_129_x_24(_isolated, monkeypatch,
+                                                   scale):
+    """Ruling T4-c: ``GET /validation`` at 129 watched organisms by 24
+    samples was measured at 1,960,103 bytes on 2026-11-30, 3,096 BLAST
+    results of about 633 bytes each (the response carries the BLAST rows
+    with the fields the page draws, T4-a). That is above the 1 MB working
+    budget, so the measured figure is pinned with about 10% headroom. The
+    realistic sizes measured the same day on the same generator: 129
+    watched by 2 samples, 165,191 bytes (258 results); 20 watched by 24
+    samples, 305,503 bytes (480 results); one sample of the 129 x 24 tree is
+    within the 1 MB budget as well (``test_payload_budgets`` prints it)."""
     client = _scale_client(scale, monkeypatch, _isolated)
-    size, _body = _size(client, "/validation")
-    assert size <= VALIDATION_BUDGET, size
+    size, body = _size(client, "/validation")
+    print(f"\nGET /validation at 129 x 24: {size} bytes")
+    assert len(body["view"]["rows"]) == SCALE_ORGANISMS * SCALE_SAMPLES
+    assert size <= VALIDATION_CEILING, size
 
 
 # --------------------------------------------------------------------------- #
