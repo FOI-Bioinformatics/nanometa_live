@@ -624,6 +624,40 @@ def test_the_same_failure_is_logged_once(_isolated, tmp_path, caplog):
                     if f"same {target}" in x.getMessage()]) == 1, target
 
 
+def test_a_loader_failure_is_logged_once_per_message(_isolated, tmp_path,
+                                                     caplog):
+    """The view models catch a loader's failure and return their error
+    state (logged at DEBUG there), so the routes log the error state they
+    receive: one WARNING per message, across repeated requests, and a
+    second one for a different message (final review of plan 3c, item 1)."""
+    results = _tree(tmp_path, "fastp")
+    client, _hub = _build(results)
+    cases = (
+        ("nanometa_live.viewmodels.qc_inputs.load_fastp_data", "/qc"),
+        ("nanometa_live.viewmodels.qc_table.sample_statistics_records",
+         "/qc/samples"),
+        ("nanometa_live.viewmodels.qc_charts._collect", "/qc/charts"),
+    )
+    for target, path in cases:
+        for message in ("first", "second"):
+            text = f"{message} loader failure of {path}"
+            caplog.clear()
+            with patch(target, side_effect=RuntimeError(text)), \
+                    caplog.at_level("WARNING", logger="nanometa_live.api.qc"):
+                for _ in range(3):
+                    response = client.get(f"/api/v1{path}")
+                    assert response.status_code == 200
+            body = response.json()
+            state = (body["view"]["state"] if path == "/qc"
+                     else body["table" if path == "/qc/samples"
+                               else "charts"]["state"])
+            assert state == "error", (path, body)
+            warnings = [x for x in caplog.records
+                        if x.levelname == "WARNING" and text in x.getMessage()]
+            assert len(warnings) == 1, (path, message,
+                                        [x.getMessage() for x in caplog.records])
+
+
 # --------------------------------------------------------------------------- #
 # Budgets at 96 samples
 # --------------------------------------------------------------------------- #

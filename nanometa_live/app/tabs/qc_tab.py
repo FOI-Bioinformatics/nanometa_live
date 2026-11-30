@@ -14,6 +14,7 @@ by ``qc_render.py`` and ``build_qc_figures``.
 import glob
 import os
 import logging
+import threading
 from datetime import datetime
 
 from dash import Dash, Input, Output, State, no_update, ctx
@@ -41,7 +42,8 @@ from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerp
 from nanometa_live.viewmodels.qc import gather_qc, qc_csv
 from nanometa_live.viewmodels.qc_charts import gather_qc_charts
 from nanometa_live.viewmodels.qc_inputs import _UNSET, inbox_files_from_status
-from nanometa_live.viewmodels.qc_table import gather_qc_table
+from nanometa_live.viewmodels.qc_table import (
+    STATE_ERROR as TABLE_STATE_ERROR, gather_qc_table)
 
 
 def _fastp_files_for_sample(fastp_dir: str, selected_sample):
@@ -102,6 +104,27 @@ def _per_sample_inputs(*, tab_gated: bool):
     if tab_gated:
         inputs.append(Input("tabs", "active_tab"))
     return inputs
+
+
+#: Sample Breakdown failure messages already logged in this process. A log
+#: record, not render state: which tab sees the error is decided by the
+#: table view each render returns.
+_table_failures_logged: set = set()
+_table_failures_lock = threading.Lock()
+#: Distinct messages remembered; the set is emptied when it grows past this.
+_TABLE_FAILURES_MAX = 64
+
+
+def _warn_table_failure_once(message: str) -> None:
+    """Warn once per distinct message, as the API routes do (final review
+    of plan 3c, item 1); it was logged at ERROR on every render."""
+    with _table_failures_lock:
+        if message in _table_failures_logged:
+            return
+        if len(_table_failures_logged) >= _TABLE_FAILURES_MAX:
+            _table_failures_logged.clear()
+        _table_failures_logged.add(message)
+    logging.getLogger(__name__).warning("QC table: %s", message)
 
 
 def _skip(memo_key, fingerprint, active_tab=None, *, tab_gated=True):
@@ -415,8 +438,8 @@ def _register_table_and_cards(app: Dash):
         from the table view (built once per results folder and epoch)."""
         _skip("qc_per_sample_table", _fingerprint, active_tab)
         table = gather_qc_table(config=config or {}, main_dir=_main_dir(config))
-        if table.state == "error":
-            logging.error(table.message)
+        if table.state == TABLE_STATE_ERROR:
+            _warn_table_failure_once(table.message)
         return table_row_data(table)
 
     @app.callback(

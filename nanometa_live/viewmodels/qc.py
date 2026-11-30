@@ -69,6 +69,8 @@ NO_RESULTS_MESSAGE = ("Select a sample or start an analysis to view quality "
                       "metrics")
 NOT_MEASURED_MESSAGE = "No quality output could be read for this sample yet."
 ERROR_TITLE = "Quality data could not be read"
+#: ``QcView.state`` of a failed load (``error_qc_view``).
+STATE_ERROR = "error"
 
 #: The stage strip's words, as Dash showed them before plan 3c Task 10
 #: (``app/tabs/qc_render.render_stage_strip`` renders them now).
@@ -532,7 +534,8 @@ def error_qc_view(sample: Optional[str], message: str) -> QcView:
     """The ``error`` state: for a load that raised, and for a caller that
     caught a failure of its own (the API route). The first line names the
     cause, as Dash's does."""
-    return _empty_view(_sample_label(sample), "error", ERROR_TITLE, message,
+    return _empty_view(_sample_label(sample), STATE_ERROR, ERROR_TITLE,
+                       message,
                        _unmeasured_lines(first=f"error ({message})"))
 
 

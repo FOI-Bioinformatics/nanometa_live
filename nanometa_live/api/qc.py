@@ -25,7 +25,8 @@ from nanometa_live.api.models import (
     QcChartsResponse, QcResponse, QcTableResponse)
 from nanometa_live.api.organisms import _find_sample, safe_export_name
 from nanometa_live.api.session import ActiveSession
-from nanometa_live.viewmodels.qc import QcView, error_qc_view, gather_qc, qc_csv
+from nanometa_live.viewmodels.qc import (
+    STATE_ERROR as QC_STATE_ERROR, QcView, error_qc_view, gather_qc, qc_csv)
 from nanometa_live.viewmodels.qc_charts import (
     ERROR_PREFIX as CHARTS_ERROR_PREFIX, SOURCE_NONE, STATE_ERROR as
     CHARTS_STATE_ERROR, QcCharts, gather_qc_charts)
@@ -57,18 +58,35 @@ def _message(exc: Exception) -> str:
     return str(exc) or type(exc).__name__
 
 
-def _log_failure(what: str, exc: Exception) -> None:
-    """Warn once per distinct message; the traceback goes to DEBUG."""
-    message = f"{what}: {_message(exc)}"
+def _warn_once(what: str, message: str) -> None:
+    """Warn once per distinct (``what``, ``message``)."""
+    key = f"{what}: {message}"
     with _logged_lock:
-        first = message not in _logged_failures
+        first = key not in _logged_failures
         if first:
             if len(_logged_failures) >= _LOGGED_FAILURES_MAX:
                 _logged_failures.clear()
-            _logged_failures.add(message)
+            _logged_failures.add(key)
     if first:
-        logger.warning("%s response failed: %s", what, _message(exc))
+        logger.warning("%s response failed: %s", what, message)
+
+
+def _log_failure(what: str, exc: Exception) -> None:
+    """Warn once per distinct message; the traceback goes to DEBUG."""
+    _warn_once(what, _message(exc))
     logger.debug("%s response failure", what, exc_info=True)
+
+
+def _log_error_state(what: str, state: str, error_state: str,
+                     message: str) -> None:
+    """Warn once per message when a view model returned its error state.
+
+    ``gather_qc``, ``gather_qc_table`` and ``gather_qc_charts`` catch a
+    loader's failure themselves and log it at DEBUG only (a background or
+    Dash caller may not want it), so the route is where the failure is
+    reported (final review of plan 3c, item 1)."""
+    if state == error_state:
+        _warn_once(what, message)
 
 
 def qc_export_filename(sample: Optional[str]) -> str:
@@ -86,7 +104,7 @@ def _view(snap, session: ActiveSession, sample: Optional[str],
     """The view of ``sample`` (None: all samples) on the snapshot's folder;
     an unexpected failure is the error view."""
     try:
-        return gather_qc(
+        view = gather_qc(
             config=session.effective_config(snap.status),
             main_dir=snap.results_dir, sample=sample, has_output=has_output,
             data_changed_at=snap.data_changed_at,
@@ -94,6 +112,8 @@ def _view(snap, session: ActiveSession, sample: Optional[str],
     except Exception as exc:  # a state the page can describe, not a 500
         _log_failure("QC", exc)
         return error_qc_view(sample, _message(exc))
+    _log_error_state("QC", view.state, QC_STATE_ERROR, view.message)
+    return view
 
 
 def _csv_response(view: QcView, sample: Optional[str]) -> Response:
@@ -145,6 +165,9 @@ def _table_response(snap, session: ActiveSession) -> QcTableResponse:
     except Exception as exc:  # the table can say it could not be built
         _log_failure("QC table", exc)
         table = _failed_table(_message(exc))
+    else:
+        _log_error_state("QC table", table.state, TABLE_STATE_ERROR,
+                         table.message)
     try:
         return QcTableResponse.from_view(snap.epoch, snap.results_dir, table)
     except Exception as exc:  # a table the model refuses, not a 500
@@ -163,6 +186,9 @@ def _charts_response(snap, session: ActiveSession) -> QcChartsResponse:
     except Exception as exc:  # the charts can say they could not be built
         _log_failure("QC charts", exc)
         charts = _failed_charts(_message(exc))
+    else:
+        _log_error_state("QC charts", charts.state, CHARTS_STATE_ERROR,
+                         charts.message)
     try:
         return QcChartsResponse.from_view(snap.epoch, snap.results_dir,
                                           charts)

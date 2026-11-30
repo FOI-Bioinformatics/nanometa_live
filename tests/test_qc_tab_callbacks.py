@@ -329,3 +329,28 @@ def test_worker_uses_the_handed_over_counts(qc_app, tmp_path, _fresh_loaders):
         result = fn({"n": 1, "chopper": [150, 120]}, "fp-hand", "barcode01",
                     config, {"running": False}, None)
     assert "Raw reads (before filtering): 150" in " | ".join(result[:10])
+
+
+# --------------------------------------------------------------------------- #
+# A failed Sample Breakdown is logged once per message (final review of
+# plan 3c, item 1): it was logged at ERROR on every non-redundant render.
+# --------------------------------------------------------------------------- #
+
+def test_a_failed_table_is_logged_once_per_message(qc_app, populated_config,
+                                                   caplog):
+    from nanometa_live.viewmodels.qc_table import clear_qc_table_memo
+    fn = get_callback_fn(qc_app, "per-sample-table")
+    for message in ("first table failure", "second table failure"):
+        caplog.clear()
+        with patch("nanometa_live.viewmodels.qc_table."
+                   "sample_statistics_records",
+                   side_effect=RuntimeError(message)), \
+                caplog.at_level("WARNING"):
+            for n in range(3):
+                clear_qc_table_memo()
+                with ctx_trigger("results-fingerprint"):
+                    fn(f"fp-{message}-{n}", "All Samples", n, "qc-tab",
+                       populated_config, {"running": True})
+        logged = [r for r in caplog.records
+                  if r.levelno >= 30 and message in r.getMessage()]
+        assert len(logged) == 1, [r.getMessage() for r in caplog.records]
