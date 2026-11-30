@@ -4740,10 +4740,14 @@
         "type": "object"
       },
       "ValidationCoverageResponse": {
-        "description": "``sample`` and ``batch`` are what the query applied (the Validation\nview's).",
+        "description": "``sample`` and ``batch`` are what the query applied (the Validation\nview's); ``scope_text`` and ``criteria_text`` are that view's banner\nlines, so the page's banner needs no second request.",
         "properties": {
           "batch": {
             "$ref": "#/components/schemas/ValidationBatchView"
+          },
+          "criteria_text": {
+            "title": "Criteria Text",
+            "type": "string"
           },
           "epoch": {
             "title": "Epoch",
@@ -4757,6 +4761,10 @@
             "title": "Sample",
             "type": "string"
           },
+          "scope_text": {
+            "title": "Scope Text",
+            "type": "string"
+          },
           "section": {
             "$ref": "#/components/schemas/ValidationCoverageSectionView"
           }
@@ -4765,6 +4773,8 @@
           "epoch",
           "results_dir",
           "sample",
+          "scope_text",
+          "criteria_text",
           "batch",
           "section"
         ],

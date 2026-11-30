@@ -1,0 +1,412 @@
+{
+  "cases": [
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": null
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": ""
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": " "
+    },
+    {
+      "accepted": true,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "0"
+    },
+    {
+      "accepted": true,
+      "applied": 1,
+      "name": "min_mapq",
+      "text": "1"
+    },
+    {
+      "accepted": true,
+      "applied": 5,
+      "name": "min_mapq",
+      "text": "5"
+    },
+    {
+      "accepted": true,
+      "applied": 10,
+      "name": "min_mapq",
+      "text": "10"
+    },
+    {
+      "accepted": true,
+      "applied": 60,
+      "name": "min_mapq",
+      "text": "60"
+    },
+    {
+      "accepted": false,
+      "applied": 60,
+      "name": "min_mapq",
+      "text": "61"
+    },
+    {
+      "accepted": false,
+      "applied": 60,
+      "name": "min_mapq",
+      "text": "1000"
+    },
+    {
+      "accepted": false,
+      "applied": 60,
+      "name": "min_mapq",
+      "text": "1001"
+    },
+    {
+      "accepted": false,
+      "applied": 60,
+      "name": "min_mapq",
+      "text": "5000"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "-1"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "-5000"
+    },
+    {
+      "accepted": true,
+      "applied": 5,
+      "name": "min_mapq",
+      "text": "+5"
+    },
+    {
+      "accepted": true,
+      "applied": 7,
+      "name": "min_mapq",
+      "text": " 7 "
+    },
+    {
+      "accepted": true,
+      "applied": 12,
+      "name": "min_mapq",
+      "text": "\t12\n"
+    },
+    {
+      "accepted": true,
+      "applied": 3,
+      "name": "min_mapq",
+      "text": "\u000b3\f"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "\u00a05"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "2.5"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "5.0"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "1e2"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "abc"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "0x10"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "1_000"
+    },
+    {
+      "accepted": true,
+      "applied": 5,
+      "name": "min_mapq",
+      "text": "000000005"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "0000000005"
+    },
+    {
+      "accepted": false,
+      "applied": 60,
+      "name": "min_mapq",
+      "text": "999999999"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "1000000000"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "\uff11\uff12"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "\u0663"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "--5"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "+-5"
+    },
+    {
+      "accepted": false,
+      "applied": 0,
+      "name": "min_mapq",
+      "text": "5 5"
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": null
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": ""
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": " "
+    },
+    {
+      "accepted": false,
+      "applied": 1,
+      "name": "depth",
+      "text": "0"
+    },
+    {
+      "accepted": true,
+      "applied": 1,
+      "name": "depth",
+      "text": "1"
+    },
+    {
+      "accepted": true,
+      "applied": 5,
+      "name": "depth",
+      "text": "5"
+    },
+    {
+      "accepted": true,
+      "applied": 10,
+      "name": "depth",
+      "text": "10"
+    },
+    {
+      "accepted": true,
+      "applied": 60,
+      "name": "depth",
+      "text": "60"
+    },
+    {
+      "accepted": true,
+      "applied": 61,
+      "name": "depth",
+      "text": "61"
+    },
+    {
+      "accepted": true,
+      "applied": 1000,
+      "name": "depth",
+      "text": "1000"
+    },
+    {
+      "accepted": false,
+      "applied": 1000,
+      "name": "depth",
+      "text": "1001"
+    },
+    {
+      "accepted": false,
+      "applied": 1000,
+      "name": "depth",
+      "text": "5000"
+    },
+    {
+      "accepted": false,
+      "applied": 1,
+      "name": "depth",
+      "text": "-1"
+    },
+    {
+      "accepted": false,
+      "applied": 1,
+      "name": "depth",
+      "text": "-5000"
+    },
+    {
+      "accepted": true,
+      "applied": 5,
+      "name": "depth",
+      "text": "+5"
+    },
+    {
+      "accepted": true,
+      "applied": 7,
+      "name": "depth",
+      "text": " 7 "
+    },
+    {
+      "accepted": true,
+      "applied": 12,
+      "name": "depth",
+      "text": "\t12\n"
+    },
+    {
+      "accepted": true,
+      "applied": 3,
+      "name": "depth",
+      "text": "\u000b3\f"
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": "\u00a05"
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": "2.5"
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": "5.0"
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": "1e2"
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": "abc"
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": "0x10"
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": "1_000"
+    },
+    {
+      "accepted": true,
+      "applied": 5,
+      "name": "depth",
+      "text": "000000005"
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": "0000000005"
+    },
+    {
+      "accepted": false,
+      "applied": 1000,
+      "name": "depth",
+      "text": "999999999"
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": "1000000000"
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": "\uff11\uff12"
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": "\u0663"
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": "--5"
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": "+-5"
+    },
+    {
+      "accepted": false,
+      "applied": 10,
+      "name": "depth",
+      "text": "5 5"
+    }
+  ]
+}

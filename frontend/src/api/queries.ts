@@ -181,15 +181,17 @@ function validationSelection(key: readonly unknown[]): string {
  * batch of the same selection is requested, the previous answer stays on
  * screen (`isPlaceholderData`), so the view controls stay where the operator
  * is working; a new selection starts from loading, never from another
- * sample's results. A 404 (no such sample) is not retried.
+ * sample's results. A 404 (no such sample) is not retried. Requested only
+ * while `enabled` (the Sequence Matching sub-tab is shown).
  */
-export function useValidation(sample: string | undefined, query: string) {
+export function useValidation(sample: string | undefined, query: string, enabled = true) {
   const queryKey = keys.validation(sample, query)
   return useQuery({
     ...shared,
     retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
     queryKey,
     queryFn: () => api.validation(sample, query),
+    enabled,
     placeholderData: (previous: ValidationResponse | undefined, previousQuery?: Query<ValidationResponse, Error, ValidationResponse, readonly unknown[]>) =>
       previousQuery !== undefined && validationSelection(previousQuery.queryKey) === validationSelection(queryKey) ? previous : undefined,
   })
@@ -245,6 +247,30 @@ export function useValidationCoverage(sample: string | undefined, query: string,
   })
 }
 
+/** The most recent of the answers held under `prefix`, or undefined. */
+function latestUnder<T>(client: ReturnType<typeof useQueryClient>, prefix: readonly unknown[]): T | undefined {
+  let latest: { at: number; data: T } | undefined
+  for (const q of client.getQueryCache().findAll({ queryKey: prefix })) {
+    const data = q.state.data as T | undefined
+    if (data !== undefined && (latest === undefined || q.state.dataUpdatedAt > latest.at)) {
+      latest = { at: q.state.dataUpdatedAt, data }
+    }
+  }
+  return latest?.data
+}
+
+/**
+ * The most recent Genome Coverage answer held for any view of this
+ * selection (undefined: All Samples), or undefined: the coverage sub-tab
+ * draws its banner and view controls from it when the requested view failed
+ * before answering, as the Sequence Matching sub-tab does with
+ * useLastValidationOfSelection.
+ */
+export function useLastValidationCoverageOfSelection(sample: string | undefined): ValidationCoverageResponse | undefined {
+  const client = useQueryClient()
+  return latestUnder(client, keys.validationCoverage(sample, '').slice(0, sample === undefined ? 3 : 4))
+}
+
 /**
  * The most recent answer held for any view of this selection (undefined: All
  * Samples), or undefined. The page draws its view controls and banner from it
@@ -253,13 +279,5 @@ export function useValidationCoverage(sample: string | undefined, query: string,
  */
 export function useLastValidationOfSelection(sample: string | undefined): ValidationResponse | undefined {
   const client = useQueryClient()
-  const prefix = keys.validation(sample, '').slice(0, sample === undefined ? 2 : 3)
-  let latest: { at: number; data: ValidationResponse } | undefined
-  for (const q of client.getQueryCache().findAll({ queryKey: prefix })) {
-    const data = q.state.data as ValidationResponse | undefined
-    if (data !== undefined && (latest === undefined || q.state.dataUpdatedAt > latest.at)) {
-      latest = { at: q.state.dataUpdatedAt, data }
-    }
-  }
-  return latest?.data
+  return latestUnder(client, keys.validation(sample, '').slice(0, sample === undefined ? 2 : 3))
 }

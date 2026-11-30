@@ -229,11 +229,12 @@ interface Draft {
 
 /**
  * The confidence (MAPQ) filter and the depth threshold, applied together:
- * each starts from the URL's value (its default when the URL has none, or
- * one outside its range), and Apply writes both into the URL when each is a
- * whole number within its range (0 to 60, 1 to 1000); otherwise it writes
- * nothing and says why beside the number refused. The draft lasts while the
- * URL's values stay.
+ * each starts from what the server applies to the URL's text (the default
+ * when there is none or it is not one integer, the nearest bound outside
+ * the range), and Apply writes both into the URL when each is a whole
+ * number within its range (0 to 60, 1 to 1000) by the server's grammar;
+ * otherwise it writes nothing and says why beside the number refused. The
+ * draft lasts while the URL's values stay.
  */
 function NumbersForm({ search, onChange }: {
   search: ValidationSearch

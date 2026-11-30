@@ -5,7 +5,9 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useCallback, useState } from 'react'
 
 import { ApiError, validationQuery } from '../api/client'
-import { useLastValidationOfSelection, useValidation, useValidationCoverage } from '../api/queries'
+import {
+  useLastValidationCoverageOfSelection, useLastValidationOfSelection, useValidation, useValidationCoverage,
+} from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { validateValidationSearch, type ValidationSearch } from '../router'
 import { useSelectedSample } from '../shell/useSelectedSample'
@@ -55,40 +57,45 @@ function notFound(query: { data: unknown; error: Error | null }): ApiError | und
  * the exports lead to the API's routes unless `exportHrefs` says otherwise
  * (the catalogue's examples lead to a blank page). The URL parameter `tab`
  * chooses the Genome Coverage sub-tab (CoverageTab), which has its own query
- * of the same selection and view and is requested only while shown; the
- * banner and the view controls stay the shared view's.
+ * of the same selection and view; each sub-tab's query is requested only
+ * while it is shown, and the banner and the view controls come from the
+ * shown sub-tab's answer.
  */
 export function ValidationPageBody({ exportHrefs = API_EXPORTS }: { exportHrefs?: ExportHrefs } = {}) {
   const [sample] = useSelectedSample()
   const search = validateValidationSearch(useSearch({ strict: false }) as Record<string, unknown>)
   const query = validationQuery({ view: search.view, batch: search.batch })
   const tab = chosenTab(search.tab)
-  const answer = useValidation(sample ?? undefined, query)
+  // Each sub-tab requests its own route only: the Genome Coverage response
+  // carries the banner lines and the batch choice itself.
+  const answer = useValidation(sample ?? undefined, query, tab !== 'coverage')
   const coverage = useValidationCoverage(sample ?? undefined, query, tab === 'coverage')
   const navigate = useNavigate()
   const onChange = useCallback((patch: Partial<ValidationSearch>) => {
     void navigate({ to: '.', search: (prev: Record<string, unknown>) => ({ ...prev, ...patch }) } as never)
   }, [navigate])
   const last = useLastValidationOfSelection(sample ?? undefined)
+  const lastCoverage = useLastValidationCoverageOfSelection(sample ?? undefined)
   const [open, setOpen] = useState({ chart: false, table: false, reads: false })
   const toggle = (part: keyof typeof open) => () => setOpen((o) => ({ ...o, [part]: !o[part] }))
-  // A 404 of either request shown (no such sample) is the server's sentence.
-  const unknownError = (tab === 'coverage' ? notFound(coverage) : undefined) ?? notFound(answer)
+  // A 404 of the request shown (no such sample) is the server's sentence.
+  const unknownError = tab === 'coverage' ? notFound(coverage) : notFound(answer)
   const unknown = unknownError !== undefined
-  // The banner lines and the view controls come from the answer shown (the
-  // previous view of this selection while another is requested), else from
-  // the last answer held for this selection, so that a view whose request
-  // failed still offers the way back. The Genome Coverage sub-tab keeps the
-  // shared view for them.
-  const view = answer.data?.view ?? (unknown ? undefined : last?.view)
-  const updating = answer.isPlaceholderData || (tab === 'coverage' && coverage.isPlaceholderData)
+  // The banner lines and the view controls come from the sub-tab's answer
+  // shown (the previous view of this selection while another is requested),
+  // else from the last answer of that sub-tab held for this selection, so
+  // that a view whose request failed still offers the way back.
+  const held = tab === 'coverage'
+    ? (coverage.data ?? (unknown ? undefined : lastCoverage))
+    : (answer.data?.view ?? (unknown ? undefined : last?.view))
+  const updating = tab === 'coverage' ? coverage.isPlaceholderData : answer.isPlaceholderData
   const scope = `${sample ?? ''}|${query}`
   return (
     <>
       <div data-val-part="heading"><ValidationHeading /></div>
-      <div data-val-part="banner"><ValidationBanner view={view} /></div>
-      {view?.batch.available ? (
-        <div data-val-part="view"><BatchControls batch={view.batch} updating={updating} onChange={onChange} /></div>
+      <div data-val-part="banner"><ValidationBanner view={held} /></div>
+      {held?.batch.available ? (
+        <div data-val-part="view"><BatchControls batch={held.batch} updating={updating} onChange={onChange} /></div>
       ) : null}
       <div data-val-part="subtabs"><SubTabs tab={tab} /></div>
       {unknown ? (

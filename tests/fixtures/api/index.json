@@ -117,6 +117,7 @@
   ],
   "rules": [
     "age_label",
+    "coverage_numbers",
     "duration_label",
     "organism_filter"
   ],

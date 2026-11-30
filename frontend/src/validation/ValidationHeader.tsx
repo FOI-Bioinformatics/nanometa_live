@@ -5,7 +5,8 @@ import type { ValidationResponse } from '../api/client'
 import type { ValidationTab } from './coverage'
 import { OWN_WORDS, WORDS } from './words'
 
-type View = ValidationResponse['view']
+/** The banner's two lines, as the Validation view and the Genome Coverage response both send them. */
+type BannerLines = Pick<ValidationResponse['view'], 'scope_text' | 'criteria_text'>
 
 /** The heading and the introduction, in the words of the current interface. */
 export function ValidationHeading() {
@@ -21,10 +22,11 @@ export function ValidationHeading() {
  * The banner that says what the page covers: the scope (enabled watchlist
  * organisms with a reference genome), the sample filter with the scope line
  * and the status thresholds with the criteria line. Both lines are the
- * API's; before the first answer, and in a view without them, they are left
- * out.
+ * API's (the Validation view's, or on the Genome Coverage sub-tab the
+ * coverage response's); before the first answer, and in a view without
+ * them, they are left out.
  */
-export function ValidationBanner({ view }: { view: View | undefined }) {
+export function ValidationBanner({ view }: { view: BannerLines | undefined }) {
   const titleId = useId()
   return (
     <section className="nm-val-banner" aria-labelledby={titleId}>

@@ -19,33 +19,44 @@ export function chosenTab(text: string | undefined): ValidationTab {
 
 /**
  * The confidence (MAPQ) filter and the depth threshold: their ranges and
- * defaults, Dash's number inputs' bounds and values, which the server also
+ * defaults, Dash's number inputs' bounds and values, which the server
  * applies (normalise_coverage_query in
  * nanometa_live/viewmodels/validation_coverage_detail.py).
  */
 export const MAPQ = { min: 0, max: 60, initial: 0 } as const
 export const DEPTH = { min: 1, max: 1000, initial: 10 } as const
 
+type NumberRange = { min: number; max: number; initial: number }
+
 /**
- * The whole number a field holds when it is one within `range`: optional
- * ASCII whitespace around ASCII digits with an optional sign, nothing else;
- * otherwise null. The browser refuses a number this does not accept before
- * Apply; the server normalises whatever reaches it anyway.
+ * The integer a text holds by the server's query grammar (_int_value): an
+ * optional sign and one to nine ASCII digits, with the six ASCII whitespace
+ * characters around them; otherwise null.
  */
-export function wholeNumberIn(text: string, range: { min: number; max: number }): number | null {
-  const m = /^[ \t\n\r\f\v]*([+-]?[0-9]+)[ \t\n\r\f\v]*$/.exec(text)
-  if (m === null) return null
-  const n = Number(m[1])
-  return Number.isSafeInteger(n) && n >= range.min && n <= range.max ? n : null
+function integerText(text: string): number | null {
+  const m = /^[ \t\n\r\v\f]*([+-]?[0-9]{1,9})[ \t\n\r\v\f]*$/.exec(text)
+  return m === null ? null : Number(m[1])
 }
 
 /**
- * The number a control starts from: the URL's text when it is a whole number
- * within the range, otherwise the default.
+ * The whole number a field holds when Apply may take it as is: one integer
+ * by the server's grammar within `range` (coverage_number_accepted);
+ * otherwise null, and the browser refuses it before Apply.
  */
-export function startingNumber(text: string | undefined, range: { min: number; max: number; initial: number }): string {
-  const n = text === undefined ? null : wholeNumberIn(text, range)
-  return String(n ?? range.initial)
+export function wholeNumberIn(text: string, range: { min: number; max: number }): number | null {
+  const n = integerText(text)
+  return n !== null && n >= range.min && n <= range.max ? n : null
+}
+
+/**
+ * The number a control starts from: what the server applies to the URL's
+ * text (normalise_coverage_query): the default when there is no text or it
+ * is not one integer, the nearest bound when it lies outside the range.
+ * Held to tests/fixtures/api/rules.coverage_numbers.json.
+ */
+export function startingNumber(text: string | undefined, range: NumberRange): string {
+  const n = text === undefined ? null : integerText(text)
+  return String(n === null ? range.initial : Math.min(Math.max(n, range.min), range.max))
 }
 
 /** One sample of the result choice: its label as the API sends it and its entries, in the API's order. */

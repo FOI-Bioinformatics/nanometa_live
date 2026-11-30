@@ -16,7 +16,8 @@ fixed readiness timestamp, and no path of the machine that ran the script.
 
 The ``rules`` group is not a set of responses. Each file lists inputs of a
 rule that the browser also applies (which loaded organism rows pass the view
-filters; how an age is written) and the answers Python gives, so that the
+filters; how an age is written; the Genome Coverage numbers a URL gives and
+which the browser applies) and the answers Python gives, so that the
 TypeScript implementation can be held to every case.
 
 Run it after changing a response model, a view model or a state's wording,
@@ -1002,10 +1003,42 @@ def duration_label_rules() -> Dict[str, Any]:
         for s in _DURATIONS]}
 
 
+#: URL texts of the Genome Coverage numbers: absent (None), the bounds, out of
+#: range both ways, signs, ASCII and other whitespace, decimals, exponents,
+#: nine and ten digits, other digit forms and separators.
+_COVERAGE_NUMBER_TEXTS = [
+    None, "", " ", "0", "1", "5", "10", "60", "61", "1000", "1001", "5000", "-1", "-5000",
+    "+5", " 7 ", "\t12\n", "\x0b3\x0c", "\u00a05", "2.5", "5.0", "1e2", "abc", "0x10",
+    "1_000", "000000005", "0000000005", "999999999", "1000000000", "\uff11\uff12",
+    "\u0663", "--5", "+-5", "5 5",
+]
+
+
+def coverage_number_rules() -> Dict[str, Any]:
+    """For each URL text of the confidence filter (min_mapq) and the depth
+    threshold (depth): the integer the server applies
+    (``normalise_coverage_query``: default for a text that is not one
+    integer, nearest bound outside the range), which the form starts from,
+    and whether the browser may apply the text before Apply
+    (``coverage_number_accepted``). ``text`` null means the parameter is
+    absent."""
+    from nanometa_live.viewmodels.validation_coverage_detail import (
+        coverage_number_accepted, normalise_coverage_query)
+    cases = []
+    for name, position in (("min_mapq", 0), ("depth", 1)):
+        for text in _COVERAGE_NUMBER_TEXTS:
+            raw = {} if text is None else {name: text}
+            cases.append({"name": name, "text": text,
+                          "applied": normalise_coverage_query(raw)[position],
+                          "accepted": coverage_number_accepted(name, text)})
+    return {"cases": cases}
+
+
 def rule_fixtures() -> Dict[str, dict]:
     return {"rules.organism_filter": organism_filter_rules(),
             "rules.age_label": age_label_rules(),
-            "rules.duration_label": duration_label_rules()}
+            "rules.duration_label": duration_label_rules(),
+            "rules.coverage_numbers": coverage_number_rules()}
 
 
 # --------------------------------------------------------------------------- #

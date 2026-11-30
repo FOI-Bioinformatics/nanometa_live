@@ -2738,16 +2738,21 @@ export interface components {
         /**
          * ValidationCoverageResponse
          * @description ``sample`` and ``batch`` are what the query applied (the Validation
-         *     view's).
+         *     view's); ``scope_text`` and ``criteria_text`` are that view's banner
+         *     lines, so the page's banner needs no second request.
          */
         ValidationCoverageResponse: {
             batch: components["schemas"]["ValidationBatchView"];
+            /** Criteria Text */
+            criteria_text: string;
             /** Epoch */
             epoch: number;
             /** Results Dir */
             results_dir: string;
             /** Sample */
             sample: string;
+            /** Scope Text */
+            scope_text: string;
             section: components["schemas"]["ValidationCoverageSectionView"];
         };
         /**

@@ -562,3 +562,19 @@ def test_a_malformed_filter_or_threshold_never_raises(tree):
         assert d.state == "ok", (mapq, depth)
         assert (d.applied_min_mapq, d.applied_depth) == vcd.normalise_coverage_query(
             {"min_mapq": mapq, "depth": depth})
+
+
+@pytest.mark.parametrize("name,text,accepted", [
+    ("min_mapq", "0", True), ("min_mapq", "60", True), ("min_mapq", " +7\t", True),
+    ("min_mapq", "61", False), ("min_mapq", "-1", False), ("min_mapq", "2.5", False),
+    ("min_mapq", "", False), ("min_mapq", None, False), ("min_mapq", "0000000005", False),
+    ("depth", "1", True), ("depth", "1000", True), ("depth", "000000005", True),
+    ("depth", "0", False), ("depth", "1001", False), ("depth", "1_0", False),
+    ("depth", " 5", False), ("depth", "１２", False),
+])
+def test_a_number_is_accepted_before_apply_only_within_its_range(name, text, accepted):
+    """The rule the browser applies before Apply (Task 6 review, I2): one
+    integer by the query grammar (optional sign, at most 9 ASCII digits, the
+    six ASCII whitespace characters around it) within the parameter's range;
+    whatever it refuses, the server would clamp or default instead."""
+    assert vcd.coverage_number_accepted(name, text) is accepted

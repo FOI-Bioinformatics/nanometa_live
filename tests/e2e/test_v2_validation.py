@@ -383,6 +383,43 @@ def test_requests_per_run_status(live_server, page, validation_results):
         assert all(n <= 2 for n in r.values()), r
 
 
+def test_requests_per_run_status_on_the_coverage_tab(live_server, page, validation_results):
+    """What one run.status event costs the Genome Coverage sub-tab: one read
+    of the run status and of the coverage section, and never the BLAST
+    view's /api/v1/validation, at load or after (Task 6 review, I1: the
+    coverage response carries the banner lines and the batch choice).
+    Requests are counted for 2 s after each of three status changes."""
+    server = live_server(validation_results, running=True)
+    loaded = []
+    page.on("request", lambda r: loaded.append(re.sub(r"^https?://[^/]+", "", r.url).split("?")[0])
+            if "/api/v1/" in r.url else None)
+    page.goto(server + "/v2/validation?tab=coverage")
+    _coverage_ready(page, server)
+    page.wait_for_timeout(2000)        # the first events' refetches are over
+    assert "/api/v1/validation" not in loaded, loaded
+    sent = []
+
+    def note(request):
+        if "/api/v1/" not in request.url or request.url.endswith(("/api/v1/events", "/api/v1/health")):
+            return
+        sent.append(re.sub(r"^https?://[^/]+", "", request.url).split("?")[0])
+
+    page.on("request", note)
+    rounds = []
+    for i in range(3):
+        sent.clear()
+        with page.expect_request(lambda r: r.url.endswith("/api/v1/run/status")):
+            server.backend.status = {"running": True, "files_processed": 10 + i}
+            server.hub.wake()
+        page.wait_for_timeout(2000)
+        rounds.append(Counter(sent))
+    print(f"\nAPI requests per run.status on /v2/validation?tab=coverage (3 rounds): "
+          f"{[dict(sorted(r.items())) for r in rounds]}; {_load1()}")
+    for r in rounds:
+        assert set(r) == {"/api/v1/run/status", "/api/v1/validation/coverage"}, r
+        assert all(n <= 2 for n in r.values()), r
+
+
 # Records each text of the summary's reads line with the time (ms since the
 # epoch) it appeared.
 WATCH_SUMMARY = """() => {

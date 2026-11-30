@@ -89,8 +89,9 @@ describe('Genome Coverage tab', () => {
     const order = [...main().querySelectorAll('[data-val-part]')].map((el) => el.getAttribute('data-val-part'))
     expect(order).toEqual(['heading', 'banner', 'view', 'subtabs', 'coverage-summary', 'coverage-controls',
       'coverage-detail', 'coverage-cards', 'help'])
-    // The banner keeps the shared view's scope and criteria lines.
-    expect(within(main()).getByText(blast.view.scope_text)).toBeInTheDocument()
+    // The banner states the coverage response's scope and criteria lines.
+    expect(within(main()).getByText(body.scope_text)).toBeInTheDocument()
+    expect(within(main()).getByText(body.criteria_text)).toBeInTheDocument()
     expect(within(main()).queryByRole('combobox', { name: WORDS.filterBy })).toBeNull()
   })
 
@@ -349,6 +350,38 @@ describe('Genome Coverage tab', () => {
     expect(within(main()).queryAllByRole('article')).toHaveLength(0)
     expect(within(main()).queryByText(one.section.summary.checks_text)).toBeNull()
     expect(within(main()).queryByRole('spinbutton', { name: WORDS.mapqLabel })).toBeNull()
+  })
+
+  it('the coverage tab reads only its own route: the banner and the view controls come from it', async () => {
+    const body: ValidationCoverageResponse = {
+      ...populated, scope_text: 'SENTINEL scope line', criteria_text: 'SENTINEL criteria line',
+      batch: { ...populated.batch, options: [{ label: 'SENTINEL Batch 9', value: '9' }] },
+    }
+    const a = answers({ '/validation/coverage': () => Response.json(body) })
+    a['/validation?view=batch'] = pending
+    a['/validation/coverage?view=batch'] = pending
+    await renderApp({ url: '/validation?tab=coverage', answers: a })
+    const banner = await within(main()).findByRole('region', { name: WORDS.bannerTitle })
+    await waitFor(() => expect(banner).toHaveTextContent('SENTINEL scope line'))
+    expect(banner).toHaveTextContent('SENTINEL criteria line')
+    await userEvent.click(within(main()).getByRole('radio', { name: WORDS.viewBatch }))
+    expect(within(main()).getByRole('option', { name: 'SENTINEL Batch 9' })).toBeInTheDocument()
+    for (const type of ['results.changed', 'config.changed', 'samples.changed', 'run.status']) await emit(type)
+    expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0])).filter((u) => /\/api\/v1\/validation(\?|$)/.test(u))).toEqual([])
+  })
+
+  it("a coverage view whose request failed keeps the last answer's banner and view controls", async () => {
+    const a = answers({ '/validation/coverage': () => Response.json(populated) })
+    a['/validation/coverage?view=batch'] = () => Response.json({ detail: 'boom' }, { status: 500 })
+    await renderApp({ url: '/validation?tab=coverage', answers: a })
+    await within(main()).findAllByRole('article')
+    await userEvent.click(within(main()).getByRole('radio', { name: WORDS.viewBatch }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(await within(main()).findByText(OWN_WORDS.coverageError)).toBeInTheDocument()
+    expect(within(main()).getByRole('region', { name: WORDS.bannerTitle })).toHaveTextContent(populated.scope_text)
+    expect(within(main()).getByRole('radio', { name: WORDS.viewCumulative })).toBeInTheDocument()
   })
 
   it('results.changed, config.changed, samples.changed and run.status refetch the section', async () => {

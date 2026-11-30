@@ -172,6 +172,26 @@ def test_the_section_routes_are_the_views(_isolated, tmp_path):
     assert all(c["metric_label"] == "Mapping Confidence" for c in cards)
 
 
+def test_the_section_carries_the_banner_lines_of_its_view(_isolated, tmp_path):
+    """The response states the scope and criteria lines of the Validation
+    view the section is built from, so the Genome Coverage sub-tab draws the
+    page's banner without the /validation request (Task 6 review, I1); also
+    in a view that is not ok."""
+    results = _tree(tmp_path)
+    client, hub = _build(results)
+    for path, sample in (("/validation/coverage", None),
+                         ("/samples/barcode01/validation/coverage", "barcode01")):
+        body = _get(client, path)
+        _expected, view = _expected_section(client, hub, sample)
+        assert (body["scope_text"], body["criteria_text"]) == (view.scope_text, view.criteria_text)
+        assert body["scope_text"] and body["criteria_text"]
+    client, hub = _build(results, blast_validation=False)
+    body = _get(client, "/validation/coverage")
+    _expected, view = _expected_section(client, hub, None)
+    assert body["section"]["state"] == "diagnostic"
+    assert (body["scope_text"], body["criteria_text"]) == (view.scope_text, view.criteria_text)
+
+
 def test_the_section_states_are_data(_isolated, tmp_path):
     """not_run (method blast), the diagnosis of a disabled run and of a
     missing folder, and the error state: each a state of the section."""

@@ -124,10 +124,13 @@ class ValidationCoverageSectionView(BaseModel):
 
 class ValidationCoverageResponse(BaseModel):
     """``sample`` and ``batch`` are what the query applied (the Validation
-    view's)."""
+    view's); ``scope_text`` and ``criteria_text`` are that view's banner
+    lines, so the page's banner needs no second request."""
     epoch: int
     results_dir: str
     sample: str
+    scope_text: str
+    criteria_text: str
     batch: ValidationBatchView
     section: ValidationCoverageSectionView
 
@@ -135,6 +138,7 @@ class ValidationCoverageResponse(BaseModel):
     def from_view(cls, epoch: int, results_dir: str, view: ValidationView,
                   section: CoverageSection) -> "ValidationCoverageResponse":
         return cls(epoch=epoch, results_dir=results_dir, sample=view.sample,
+                   scope_text=view.scope_text, criteria_text=view.criteria_text,
                    batch=ValidationBatchView.from_view(view.batch),
                    section=ValidationCoverageSectionView.from_view(section))
 

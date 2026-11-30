@@ -207,6 +207,24 @@ def normalise_coverage_query(raw: Any) -> Tuple[int, int]:
     return mapq, depth
 
 
+#: Each number's range, by query parameter name.
+COVERAGE_NUMBER_RANGES = {"min_mapq": (0, MIN_MAPQ_MAX), "depth": (DEPTH_MIN, DEPTH_MAX)}
+
+
+def coverage_number_accepted(name: str, text: Any) -> bool:
+    """Whether the browser may apply ``text`` as the number ``name``
+    (min_mapq or depth) without a correction: one integer by the query
+    grammar of ``_int_value`` (an optional sign and at most 9 ASCII digits,
+    the six ASCII whitespace characters around them) within the parameter's
+    range. Anything else is refused before Apply; ``normalise_coverage_query``
+    would take the default or the nearest bound in its place. The browser's
+    copy is frontend/src/validation/coverage.ts, held to
+    tests/fixtures/api/rules.coverage_numbers.json."""
+    low, high = COVERAGE_NUMBER_RANGES[name]
+    value = _int_value(text) if isinstance(text, str) else None
+    return value is not None and low <= value <= high
+
+
 # --------------------------------------------------------------------------- #
 # The derived numbers (what the memo keeps)
 # --------------------------------------------------------------------------- #
