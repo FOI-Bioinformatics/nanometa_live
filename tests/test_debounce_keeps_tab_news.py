@@ -208,6 +208,40 @@ class TestAnIntervalTickWithNothingNewIsStillSkipped:
         clock["t"] += 2.0
         assert _rendered(lambda: _panel(dashboard_app, _ctx(INTERVAL), "1"))
 
+    def test_the_qc_tab_skips_a_redundant_interval_tick(self, tmp_path, clock):
+        """QC-82: on the Quality Control tab an interval tick that finds the
+        fingerprint already rendered builds no view (the strip, the table
+        and the charts) and the worker's gate hands nothing on."""
+        from nanometa_live.app.tabs import qc_tab
+
+        app = make_callback_app(qc_tab.register_qc_callbacks)
+        config = {"results_output_directory": str(tmp_path)}
+        strip = get_callback_fn(app, "qc-stage-strip")
+        table = get_callback_fn(app, "per-sample-table")
+        plots = get_callback_fn(app, "cumul-reads-graph")
+        gate = get_callback_fn(app, "qc-stats-due")
+        calls = [
+            (strip, ({"fp": "2"}, "All Samples", 1, config, {})),
+            (table, ({"fp": "2"}, "All Samples", 1, "qc-tab", config, {})),
+            (plots, ({"fp": "2"}, "All Samples", 1, "qc-tab", config, {})),
+        ]
+        with patch.object(qc_tab, "ctx", _ctx(FINGERPRINT)):
+            for fn, args in calls:
+                fn(*args)
+        with patch.object(qc_tab, "ctx", _ctx(INTERVAL)), \
+             patch.object(qc_tab, "gather_qc") as view, \
+             patch.object(qc_tab, "gather_qc_table") as rows, \
+             patch.object(qc_tab, "gather_qc_charts") as charts, \
+             patch.object(qc_tab, "load_chopper_counts") as counts:
+            for fn, args in calls:
+                with pytest.raises(PreventUpdate):
+                    fn(*args)
+            with pytest.raises(PreventUpdate):
+                gate({"fp": "2"}, "All Samples", 2, "2", {"n": 1},
+                     config)
+        for mock in (view, rows, charts, counts):
+            mock.assert_not_called()
+
     def test_the_sample_list_skips_a_redundant_interval_tick(self, clock):
         import dash
         from nanometa_live.app.callbacks.samples import register_samples

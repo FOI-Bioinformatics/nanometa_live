@@ -387,6 +387,31 @@ def test_status_and_cells_keep_their_own_thresholds(tmp_path):
     assert rows["barcode02"].status_label == "Complete"
 
 
+def test_the_strip_relaxes_in_amplicon_mode_and_the_table_does_not(tmp_path):
+    """QC-09, carried over for the project owner: the stage strip's
+    classification bands relax in amplicon mode (good from 50%, fair from
+    25%), the table's status (70/50) and rate cells (80/50) do not. A
+    sample at 60% classified in an amplicon run therefore reads Good on the
+    strip beside a fair cell and the status Review in the table."""
+    from nanometa_live.viewmodels.qc import CLASSIFICATION_BANDS, gather_qc
+
+    root = str(tmp_path)
+    write_kreport(root, "barcode01", 60, 40)
+    _backdate(root)
+    rows = {}
+    for amplicon, minlength in ((False, 1000), (True, 200)):
+        config = {"results_output_directory": root,
+                  "chopper_minlength": minlength}
+        strip = gather_qc(config=config, main_dir=root,
+                          sample="barcode01").stage
+        assert strip.classification_rate.level == (
+            LEVEL_GOOD if amplicon else LEVEL_FAIR)
+        [row] = qt.gather_qc_table(config=config, main_dir=None).rows
+        rows[amplicon] = (row.rate_cumul.level, row.status)
+    assert rows == {False: (LEVEL_FAIR, "review"), True: (LEVEL_FAIR, "review")}
+    assert CLASSIFICATION_BANDS == {False: (50.0, 80.0), True: (25.0, 50.0)}
+
+
 def test_status_rank_orders_issue_first(trees):
     # No Data has no classification rate to rank: its rank is None, which a
     # sort places last in either direction, as any value not measured.

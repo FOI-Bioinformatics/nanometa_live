@@ -745,6 +745,56 @@ def test_the_filter_subtitle_names_the_filter_that_counted(trees):
     assert subtitle("kraken_only", "All Samples") == "(Chopper)"
 
 
+def test_a_kept_count_above_the_raw_count_shows_no_impossible_share():
+    """QC-71: when the reads that passed exceed the raw count (two counts
+    taken at different moments of a running filter), the raw count is
+    raised to the passed count and removed reads to 0, so the lines never
+    state a pass rate above 100% or a negative removal."""
+    from nanometa_live.viewmodels.qc import build_technical_lines
+    from nanometa_live.viewmodels.qc_inputs import QcInputs
+
+    inputs = QcInputs(fastp_payloads=(), seqkit=None, chopper=(900, 1000),
+                      classified=None, unclassified=None)
+    lines = {line.key: line for line in build_technical_lines(inputs)}
+    assert lines["qc-reads-pre-filtering"].value == 1000
+    assert lines["qc-reads-passed"].text == (
+        "Reads that passed filtering: 1,000 (100.0%)")
+    assert lines["qc-reads-removed"].value == 0
+    assert lines["qc-reads-removed"].text.endswith(": 0 (0.0%)")
+
+
+def test_read_totals_are_root_plus_unclassified(tmp_path):
+    """QC-83: every read total of the page (the strip, the classified
+    line, the Sample Breakdown and the charts) is Kraken2's root plus
+    unclassified (``get_classification_stats``), never the sum of the
+    per-rank ``reads`` column. The report below lists only part of the
+    reads its root counts (as a pruned report does), so the two differ:
+    root plus unclassified is 1,000 and the column sums to 600."""
+    from nanometa_live.viewmodels.qc_charts import gather_qc_charts
+    from nanometa_live.viewmodels.qc_table import gather_qc_table
+
+    root = str(tmp_path)
+    _write(os.path.join(root, "kraken2", "barcode01.kraken2.report.txt"),
+           "10.00\t100\t100\tU\t0\tunclassified\n"
+           "90.00\t900\t0\tR\t1\troot\n"
+           "50.00\t500\t500\tS\t562\t  Escherichia coli\n")
+    _backdate(root)
+    config = {"results_output_directory": root, "main_dir": root}
+    from nanometa_live.core.utils.classification_loaders import load_kraken_data
+    assert int(load_kraken_data(root, "barcode01")["reads"].sum()) == 600
+
+    for sample in ("barcode01", "All Samples"):
+        view = _gather(config, sample)
+        assert view.stage.filtered.count == 1000, sample
+        assert view.stage.classified.count == 900, sample
+        assert _line(view, "qc-classified-reads").text == (
+            "Classified reads: 900 (90.0%)")
+    [row] = gather_qc_table(config=config, main_dir=None).rows
+    assert (row.reads_cumul, row.rate_cumul.value) == (1000, 90.0)
+    charts = gather_qc_charts(config=config, main_dir=None)
+    assert [(b.sample, b.reads) for b in charts.bars] == [("barcode01", 1000)]
+
+
 @pytest.mark.parametrize("module", ["qc", "qc_cards", "qc_inputs", "qc_table",
                                     "qc_charts"])
 def test_each_qc_view_module_can_be_imported_first(module):

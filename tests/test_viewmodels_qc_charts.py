@@ -386,6 +386,25 @@ def test_kraken_fallback_resolves_each_samples_tier(tmp_path):
         ("barcode01", 100), ("barcode02", 50)]
 
 
+@pytest.mark.xfail(strict=True, reason=(
+    "QC-98, carried over: freshness_map matches top-level kraken2/ files by "
+    "substring, so S1 also takes the time of S10's report"))
+def test_a_per_file_sample_is_dated_by_its_own_files(tmp_path):
+    """A Kraken2 point is dated by its own sample's output. In ``per_file``
+    mode a sample named S1 is a substring of S10, and the freshness map
+    gives S1 the newer time of S10's report (open, recorded in the plan 3c
+    note; the sample selector's ages use the same map)."""
+    root = str(tmp_path)
+    write_kreport(root, "S1.kraken2.report.txt", 60, 40, age=300)
+    write_kreport(root, "S10.kraken2.report.txt", 30, 20, age=100)
+    charts = _charts({"results_output_directory": root,
+                      "sample_handling": "per_file"})
+    s1 = os.path.getmtime(os.path.join(root, "kraken2", "S1.kraken2.report.txt"))
+    at = {p.sample: p.at for p in charts.points}
+    assert sorted(at) == ["S1", "S10"]
+    assert at["S1"] == pytest.approx(s1, abs=1e-3)
+
+
 def test_a_sample_without_a_file_time_has_a_bar_and_no_point(tmp_path):
     """A sample whose newest Kraken2 output the freshness map cannot date
     (a cumulative report nested in the sample's folder, which the map does

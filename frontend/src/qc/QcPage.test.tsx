@@ -64,6 +64,25 @@ describe('QcPage', () => {
     expect(named.getAttribute('href')).toBe('/api/v1/samples/bar%20code%2F1/qc/export')
   })
 
+  it('each part shows a loading state until its answer arrives', async () => {
+    const pending = () => new Promise<Response>(() => {})
+    await renderApp({ url: '/qc', answers: answers({ '/qc': pending, '/qc/samples': pending, '/qc/charts': pending }) })
+    await within(main()).findByRole('heading', { level: 1, name: WORDS.page })
+    // The strip, the guidance and the cards share the view's query: one skeleton stands for them.
+    const view = main().querySelector('[data-qc-part="export"]')?.previousElementSibling as HTMLElement
+    expect(view.matches('[data-skeleton]') || view.querySelector('[data-skeleton]') !== null).toBe(true)
+    expect(main().querySelector('[data-qc-part="strip"]')).toBeNull()
+    expect(main().querySelector('[data-qc-part="table"] [data-skeleton]')).not.toBeNull()
+    const charts = main().querySelector('[data-qc-part="charts"]') as HTMLElement
+    expect(charts.querySelector('[data-skeleton]')).toBeNull()
+    await act(async () => {
+      within(charts).getByRole('button', { name: WORDS.chartsTitle }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(charts.querySelector('[data-skeleton]')).not.toBeNull()
+    expect(charts.querySelector('[data-qc-chart]')).toBeNull()
+  })
+
   it("a failed view request states its error once", async () => {
     await renderApp({
       url: '/qc',
