@@ -328,6 +328,17 @@ def loaded_database_flags() -> dict:
     }
 
 
+def mapping_collection_signature(mapping_collection) -> "tuple | None":
+    """What a memo of watched-organism matching keys on for the taxid
+    mappings: the collection's identity and its number of mappings (None
+    without one). A rescan gives a new collection, an extension a new count;
+    neither moves a results file. Shared by the verdict's pathogen memo and
+    the Taxonomy view's memo."""
+    if not mapping_collection:
+        return None
+    return (id(mapping_collection), len(mapping_collection.mappings))
+
+
 def profile_flags(flags) -> "tuple":
     """``(taxids_are_ncbi, generates_gtdb_variants)`` from ``flags`` (the
     mapping ``loaded_database_flags`` returns), or from this process's

@@ -33,6 +33,7 @@ from nanometa_live.core.utils.alert_engine import (
     PASS_RATE_FROM_GRADE, PASS_RATE_FROM_QUALITY_SCORE, get_alert_engine,
 )
 from nanometa_live.core.taxonomy.ranks import species_rank_mask, count_organisms_found
+from nanometa_live.core.taxonomy.database_profile import mapping_collection_signature
 from nanometa_live.core.utils.attribution import (  # noqa: F401  (re-exported)
     ATTRIBUTION_LABEL,
     PER_SAMPLE_DISCOVERY_FLOOR,
@@ -2140,10 +2141,7 @@ def _pathogen_check_memo_key(
         (o.get("taxid"), o.get("name"), o.get("reads"), o.get("abundance"))
         for o in detected_organisms
     ))
-    mapping_sig = (
-        (id(mapping_collection), len(mapping_collection.mappings))
-        if mapping_collection else None
-    )
+    mapping_sig = mapping_collection_signature(mapping_collection)
     # The profile's two flags decide the matching; an override applied in
     # place keeps the collection's identity and size.
     profile_sig = (manager._database_taxids_are_ncbi(),

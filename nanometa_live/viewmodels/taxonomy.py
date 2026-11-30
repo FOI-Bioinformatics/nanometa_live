@@ -42,7 +42,9 @@ from nanometa_live.app.tabs.kraken2_helpers import (
 from nanometa_live.app.tabs.verdict_states import unreadable_reports_clause
 from nanometa_live.app.tabs.watched_names import _gtdb_forms, _normalised_name
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
-from nanometa_live.core.taxonomy.database_profile import loaded_database_flags, profile_flags
+from nanometa_live.core.taxonomy.database_profile import (
+    loaded_database_flags, mapping_collection_signature, profile_flags)
+from nanometa_live.core.taxonomy import taxid_mapping
 from nanometa_live.core.utils import loader_utils
 from nanometa_live.core.utils.classification_loaders import (
     load_kraken_data,
@@ -282,10 +284,21 @@ NO_RESULTS_MESSAGE = ("There is no results folder to read yet. Start an analysis
                       "open a results folder to see how the reads are classified.")
 NO_OUTPUT_MESSAGE = "This sample has produced no output."
 NOT_MEASURED_MESSAGE = "No report could be read for this sample yet."
+NOT_MEASURED_AGGREGATE_MESSAGE = "No report could be read yet."
 ERROR_PREFIX = "The classification chart could not be built: "
 #: C4: the watched organisms could not be identified; "{reason}" is why.
 WATCHED_UNAVAILABLE = ("Watched organisms could not be identified ({reason}); they are "
                        "not marked and may be hidden by the minimum-reads filter or the cap.")
+
+
+def not_measured_message(aggregate: bool, unreadable: int) -> str:
+    """Why nothing was loaded: no report readable yet, or reports the load
+    listed as unreadable (C2), which waiting does not mend."""
+    if not unreadable:
+        return NOT_MEASURED_AGGREGATE_MESSAGE if aggregate else NOT_MEASURED_MESSAGE
+    subject = "No report" if aggregate else "No report of this sample"
+    reports = "1 report is" if unreadable == 1 else f"{unreadable} reports are"
+    return f"{subject} could be read: {reports} unreadable."
 
 
 def all_unclassified_text(reads: int) -> str:
@@ -397,8 +410,9 @@ def _build_view(main_dir: str, label: str, settings: TaxonomySettings,
         if frame is None or frame.empty:
             if not has_output and not sample_has_report_file(main_dir, label):
                 return TaxonomyView(STATE_NO_OUTPUT, NO_OUTPUT_MESSAGE, notes=tuple(notes), **base)
-            return TaxonomyView(STATE_NOT_MEASURED, NOT_MEASURED_MESSAGE, notes=tuple(notes),
-                                **base)
+            return TaxonomyView(STATE_NOT_MEASURED,
+                                not_measured_message(label == ALL_SAMPLES, len(issues)),
+                                notes=tuple(notes), **base)
         if not _has_classified_reads(frame):
             column = "cumul_reads" if "cumul_reads" in frame.columns else "reads"
             total = int(frame[column].fillna(0).sum())
@@ -482,8 +496,9 @@ def gather_taxonomy(*, config: Optional[Mapping[str, Any]], sample: Optional[str
     minimum-reads hint. Runs in the caller's thread and never raises.
 
     Built once per (results folder realpath, loader freshness epoch, sample,
-    settings, active watchlist signature, ``kraken_db``, database flags,
-    ``has_output``, hint) in ``_view_memo``: at most 32 views, least recently
+    settings, active watchlist signature, ``kraken_db``, database flags, taxid
+    mappings (``mapping_collection_signature``), ``has_output``, hint) in
+    ``_view_memo``: at most 32 views, least recently
     used evicted first; epoch 0 (the freshness check never ran here)
     bypasses it; a view in the error state is not kept. Each key has its own
     lock, so readers of one key build once and a hit never waits behind
@@ -510,7 +525,9 @@ def gather_taxonomy(*, config: Optional[Mapping[str, Any]], sample: Optional[str
             return _build_view(*args)
         key = (os.path.realpath(main_dir), epoch, label, settings,
                get_watchlist_manager().watchlist_signature(), config.get("kraken_db") or "",
-               tuple(sorted(flags.items())), bool(has_output), hint, load_failure)
+               tuple(sorted(flags.items())),
+               mapping_collection_signature(taxid_mapping.get_mapping_collection()),
+               bool(has_output), hint, load_failure)
         return _memoised(key, args)
     except Exception as exc:  # the error state, never an exception (C3)
         message = ERROR_PREFIX + _reason(exc)

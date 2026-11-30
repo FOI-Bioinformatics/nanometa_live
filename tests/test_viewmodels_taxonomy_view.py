@@ -407,3 +407,57 @@ def test_memo_is_reset_by_both_paths(trees, monkeypatch, epoch):
         assert tx._view_memo
         reset()
         assert not tx._view_memo, reset
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 1
+# --------------------------------------------------------------------------- #
+
+def test_a_mapping_change_in_one_epoch_rebuilds(trees, monkeypatch, epoch):
+    """The watched set follows the taxid mappings: a mapping loaded or
+    extended after the first build moves no results file and no epoch."""
+    from nanometa_live.core.taxonomy.taxid_mapping import (
+        MappingConfidence, TaxidMapping, TaxidMappingCollection)
+    results, _entries, sample = trees["gtdb"]
+    # A name no report row carries: only a mapping can tie node 4005020 to it.
+    _install(monkeypatch, [{"name": "Anthrax agent", "taxid": 1392,
+                            "threat_level": "critical", "enabled": True}])
+    collection = TaxidMappingCollection(database_path="/tmp/db")
+    monkeypatch.setattr(
+        "nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
+        lambda: collection)
+
+    def names(view):
+        return [cd[3] for cd in view.figure["data"][0]["node"]["customdata"]]
+
+    before, built = _counted(results, sample)
+    assert built == 1 and "Bacillus_A anthracis" not in names(before)
+    collection.mappings[1392] = TaxidMapping(
+        ncbi_taxid=1392, canonical_name="Bacillus anthracis", db_taxid=4005020,
+        confidence=MappingConfidence.EXACT, match_score=0.95)
+    after, built = _counted(results, sample)
+    assert built == 1
+    assert "Bacillus_A anthracis" in names(after)
+
+
+@pytest.mark.parametrize("aggregate", [False, True], ids=["one_sample", "all_samples"])
+@pytest.mark.parametrize("unreadable", [False, True], ids=["not_yet", "unreadable"])
+def test_not_measured_is_worded_by_its_cause(tmp_path, monkeypatch, aggregate, unreadable):
+    _install(monkeypatch, [])
+    results = tmp_path / "results"
+    if unreadable:
+        from tests.taxonomy_trees import MALFORMED_REPORT, backdate
+        write_report(results, "barcode01", MALFORMED_REPORT)
+        write_report(results, "barcode02", MALFORMED_REPORT)
+        backdate(results)
+    else:  # inside the stability window: not readable yet
+        write_report(results, "barcode01", report_text(*small_taxonomy()))
+    got = _view(results, "All Samples" if aggregate else "barcode01")
+    assert got.state == "not_measured"
+    expected = {
+        (False, False): "No report could be read for this sample yet.",
+        (True, False): "No report could be read yet.",
+        (False, True): "No report of this sample could be read: 1 report is unreadable.",
+        (True, True): "No report could be read: 2 reports are unreadable.",
+    }[(aggregate, unreadable)]
+    assert got.message == expected
