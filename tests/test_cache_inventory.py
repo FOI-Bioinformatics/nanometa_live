@@ -54,6 +54,7 @@ WATCHED_MODULES = [
     "viewmodels/validation.py",
     "viewmodels/validation_reads.py",
     "viewmodels/validation_coverage_detail.py",
+    "viewmodels/validation_consensus.py",
 ]
 
 # Names covered by clear_all_loader_caches and/or instrument.reset_caches,
@@ -92,8 +93,9 @@ COVERED_OR_EXEMPT = {
     "_sample_table_memo",  # viewmodels/dashboard (clear_sample_table_memo, both paths)
     "_charts_memo",      # viewmodels/qc_charts (clear_qc_charts_memo, both paths)
     "_snapshot_counts",  # viewmodels/qc_inputs (clear_processed_files_memo, both paths)
-    "_view_memo",        # viewmodels/taxonomy (clear_taxonomy_memo) and
-                         # viewmodels/validation (clear_validation_memo), both paths
+    "_view_memo",        # viewmodels/taxonomy (clear_taxonomy_memo),
+                         # viewmodels/validation (clear_validation_memo) and
+                         # viewmodels/validation_consensus (clear_consensus_memo), both paths
     "_parse_memo",       # viewmodels/validation_reads (clear_reads_memo, both paths)
     "_detail_memo",      # viewmodels/validation_coverage_detail (clear_coverage_detail_memo, both paths)
     "_payload_memo",     # viewmodels/validation (clear_validation_memo, both
@@ -105,8 +107,8 @@ COVERED_OR_EXEMPT = {
     "_computing",           # viewmodels/notices: locks of computations in flight, removed when each ends
     "_table_computing",     # viewmodels/dashboard and qc_table: locks of table builds in flight, removed when each ends
     "_charts_computing",    # viewmodels/qc_charts: locks of chart builds in flight, removed when each ends
-    "_view_computing",      # viewmodels/taxonomy and validation: locks of view builds in flight, removed when each ends
-    "_logged_messages",     # viewmodels/taxonomy, validation, validation_reads and validation_coverage_detail: log dedup, at most 64, cleared with the memo
+    "_view_computing",      # viewmodels/taxonomy, validation and validation_consensus: locks of view builds in flight, removed when each ends
+    "_logged_messages",     # viewmodels/taxonomy, validation, validation_reads, validation_coverage_detail and validation_consensus: log dedup, at most 64, cleared with the memo
     "_logged_failures",     # viewmodels/notices: log dedup, at most 8, cleared with the memo
     "_saturation_warned",   # once-per-path warning dedup, tiny, harmless
     "_fallback_served_paths",  # classification_loaders: transience marker, cleared with the frame cache

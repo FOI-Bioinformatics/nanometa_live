@@ -179,7 +179,7 @@ def report_not_available(key: str) -> str:
     return f"The {spec['label']} is not available in the current results folder."
 
 
-def _real_folder(results_dir: Optional[str]) -> Optional[Path]:
+def real_folder(results_dir: Optional[str]) -> Optional[Path]:
     """The real path of ``results_dir`` when it is a folder, else None."""
     if not results_dir:
         return None
@@ -222,7 +222,7 @@ def resolve_report_path(results_dir: Optional[str], key: str) -> Optional[Path]:
     """
     if key not in _SPEC_BY_KEY:
         return None
-    base = _real_folder(results_dir)
+    base = real_folder(results_dir)
     return _resolve_beneath(base, key) if base is not None else None
 
 
@@ -304,26 +304,18 @@ class OpenedReport:
         yield (truncation_line(shown, self.size, self.relpath) + "\n").encode()
 
 
-def open_report_file(results_dir: Optional[str], key: str) -> Optional[OpenedReport]:
-    """Report ``key`` of ``results_dir`` opened for serving, or None.
+def open_file_beneath(base: Path, parts: Sequence[str], *, key: str,
+                      media_type: str, capped: bool = False) -> Optional[OpenedReport]:
+    """The regular file ``base/parts...`` opened for serving, or None.
 
-    The folder's real path is resolved once; ``_resolve_beneath`` decides
-    the file under it, and the open then starts again from that real path
-    (``_open_beneath``, no link followed, the folder included), so what is
-    served is the file the check named or nothing, never a file a link
-    swapped in between reaches.
+    ``base`` is a real folder (``real_folder``). The file is opened from a
+    handle on ``base``, one component at a time, without following any
+    symbolic link (``_open_beneath``), and refused unless it is a regular
+    file. The one walk of the Reports page's files and of the Validation
+    page's consensus FASTA (``viewmodels/validation_consensus.fasta_for``).
     """
-    if key not in _SPEC_BY_KEY:
-        return None
-    base = _real_folder(results_dir)
-    if base is None:
-        return None
-    resolved = _resolve_beneath(base, key)
-    if resolved is None:
-        return None
     try:
-        rel = resolved.relative_to(base)
-        fd = _open_beneath(str(base), rel.parts)
+        fd = _open_beneath(str(base), parts)
     except (OSError, ValueError):
         return None
     if fd is None:
@@ -334,6 +326,31 @@ def open_report_file(results_dir: Optional[str], key: str) -> Optional[OpenedRep
         os.close(fd)
         return None
     return OpenedReport(
-        key=key, relpath=rel.as_posix(), size=os.fstat(handle.fileno()).st_size,
-        media_type=media_type_for(resolved.name),
-        capped=_SPEC_BY_KEY[key]["kind"] == "text", handle=handle)
+        key=key, relpath="/".join(parts), size=os.fstat(handle.fileno()).st_size,
+        media_type=media_type, capped=capped, handle=handle)
+
+
+def open_report_file(results_dir: Optional[str], key: str) -> Optional[OpenedReport]:
+    """Report ``key`` of ``results_dir`` opened for serving, or None.
+
+    The folder's real path is resolved once; ``_resolve_beneath`` decides
+    the file under it, and the open then starts again from that real path
+    (``open_file_beneath``, no link followed, the folder included), so what
+    is served is the file the check named or nothing, never a file a link
+    swapped in between reaches.
+    """
+    if key not in _SPEC_BY_KEY:
+        return None
+    base = real_folder(results_dir)
+    if base is None:
+        return None
+    resolved = _resolve_beneath(base, key)
+    if resolved is None:
+        return None
+    try:
+        rel = resolved.relative_to(base)
+    except ValueError:
+        return None
+    return open_file_beneath(base, rel.parts, key=key,
+                             media_type=media_type_for(resolved.name),
+                             capped=_SPEC_BY_KEY[key]["kind"] == "text")

@@ -240,7 +240,9 @@ def coverage_section(view: ValidationView,
     return _section(view, "results", None, None, rows, view.minimap2)
 
 
-def _error_section(message: str) -> CoverageSection:
+def error_section(message: str) -> CoverageSection:
+    """The error state with ``message`` (a failed build, or a section the
+    response model refused)."""
     return CoverageSection(
         state=STATE_ERROR, message=message, diagnosis=None, coverage_state="none",
         coverage_title=NO_COVERAGE_DATA_TITLE, coverage_message=message,
@@ -262,7 +264,7 @@ def gather_coverage_section(*, config: Optional[Mapping[str, Any]], backend_stat
     except Exception as exc:  # the error state, never an exception
         message = ERROR_PREFIX + type(exc).__name__ + "."
         _log_once(message, exc)
-        return _error_section(message)
+        return error_section(message)
 
 
 def coverage_csv(section: CoverageSection, view: ValidationView) -> str:

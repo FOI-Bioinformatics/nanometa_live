@@ -451,3 +451,114 @@ def test_dash_reads_the_paf_the_file_rule_names(tree, tmp_path):
     assert (state, cov.ref_name) == ("ok", "named_ref")
     with patch.object(vth, "paf_path_for", return_value=None):
         assert vth._load_real_coverage("barcode01_1773", config, 0) == (None, "no_paf")
+
+
+# --------------------------------------------------------------------------- #
+# Carried from the review of Task 3 (fixed in Task 4)
+# --------------------------------------------------------------------------- #
+
+def _many_pafs(results: Path, n: int):
+    for i in range(n):
+        _paf(_mm2(results) / f"barcode{i:02d}_taxid1773.paf",
+             [_line(j, "ref", 20_000, j * 100, j * 100 + 1500) for j in range(20)])
+
+
+def test_at_most_16_entries(tmp_path):
+    results = tmp_path / "results"
+    _many_pafs(results, 17)
+    first = _detail(results, "barcode00")
+    for i in range(1, 16):
+        _detail(results, f"barcode{i:02d}")
+    assert len(vcd._detail_memo) == 16
+    _detail(results, "barcode00")          # a hit: now the most recently used
+    _detail(results, "barcode16")          # the 17th evicts barcode01's entry
+    assert len(vcd._detail_memo) == 16
+    with _count_parses() as spy:
+        assert _detail(results, "barcode00").stats == first.stats
+        assert spy.call_count == 0
+        _detail(results, "barcode01")
+        assert spy.call_count == 1
+
+
+def test_concurrent_first_readers_build_once(tmp_path, monkeypatch):
+    import threading
+    results = tmp_path / "results"
+    _many_pafs(results, 1)
+    built, real = [], vcd._derive
+
+    def derive(*args, **kwargs):
+        built.append(1)
+        time.sleep(0.2)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(vcd, "_derive", derive)
+    barrier, out = threading.Barrier(4), []
+
+    def read():
+        barrier.wait()
+        out.append(_detail(results, "barcode00"))
+
+    threads = [threading.Thread(target=read) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(built) == 1
+    assert len(out) == 4 and all(d == out[0] and d.state == "ok" for d in out)
+
+
+def test_a_hit_does_not_wait_behind_another_keys_build(tmp_path, monkeypatch):
+    import threading
+    results = tmp_path / "results"
+    _many_pafs(results, 2)
+    first = _detail(results, "barcode00")
+    entered, release = threading.Event(), threading.Event()
+    real = vcd._derive
+
+    def derive(*args, **kwargs):
+        entered.set()
+        release.wait(10)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(vcd, "_derive", derive)
+    builder = threading.Thread(target=lambda: _detail(results, "barcode01"))
+    builder.start()
+    out = []
+    reader = threading.Thread(target=lambda: out.append(_detail(results, "barcode00")))
+    try:
+        assert entered.wait(5)
+        reader.start()
+        reader.join(2)
+        assert not reader.is_alive(), "the hit waited behind another key's build"
+        assert out[0] == first
+    finally:
+        release.set()
+        builder.join()
+        if reader.ident is not None:
+            reader.join()
+
+
+def test_a_sample_or_batch_that_leaves_the_folder_names_no_paf(tmp_path):
+    """A sample or batch holding a path separator, or "." or "..", names no
+    PAF, even where the path it would build exists."""
+    results = tmp_path / "results"
+    _paf(_mm2(results) / "sub" / "x_taxid1773.paf", [_line(0, "ref", 10_000, 0, 5000)])
+    _paf(_mm2(results) / "barcode01_taxid1773.paf", [_line(0, "ref", 10_000, 0, 5000)])
+    assert vcd.paf_path_for(str(results), "barcode01", 1773, None)
+    for sample, batch in (("sub/x", None), ("..", None), (".", None),
+                          ("barcode01", "../../x"), ("barcode01", ".."),
+                          ("barcode01", "."), ("barcode01", "a/b")):
+        assert vcd.paf_path_for(str(results), sample, 1773, batch) is None, (sample, batch)
+    if os.altsep:
+        assert vcd.paf_path_for(str(results), f"sub{os.altsep}x", 1773, None) is None
+
+
+def test_a_malformed_filter_or_threshold_never_raises(tree):
+    """The detail never raises: a value that is not an integer takes its
+    default, as the query does."""
+    for mapq, depth in (("abc", None), (None, "x"), ([1, 2], {}), (1.5, "7")):
+        d = vcd.gather_coverage_detail(row=_row(), main_dir=str(tree), min_mapq=mapq,
+                                       depth=depth)
+        assert d.state == "ok", (mapq, depth)
+        assert (d.applied_min_mapq, d.applied_depth) == vcd.normalise_coverage_query(
+            {"min_mapq": mapq, "depth": depth})

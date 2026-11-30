@@ -414,6 +414,9 @@ def _clear_run_memos():
         clear_coverage_detail_memo,
     )
     clear_coverage_detail_memo()
+    # And the Consensus views.
+    from nanometa_live.viewmodels.validation_consensus import clear_consensus_memo
+    clear_consensus_memo()
     # The parsed on-demand validation results belong to the run whose
     # on_demand_validation/ folder they were read from.
     from nanometa_live.app.utils.on_demand_results import (

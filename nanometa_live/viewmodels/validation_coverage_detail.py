@@ -148,12 +148,22 @@ class CoverageDetail:
 # The file rule and the query
 # --------------------------------------------------------------------------- #
 
+def plain_file_part(name: Any) -> bool:
+    """A file-name part without a separator, other than "." and ".."."""
+    text = str(name or "")
+    if not text or text in (".", ".."):
+        return False
+    return os.sep not in text and not (os.altsep and os.altsep in text)
+
+
 def paf_path_for(main_dir: str, sample: str, taxid: int,
                  batch: Optional[str]) -> Optional[str]:
     """The PAF of ``sample`` and ``taxid`` under ``main_dir``: the first
     regular file of the cumulative PAF and the on-demand PAF, or, with
-    ``batch``, the batch's PAF. None when there is none."""
-    if not main_dir:
+    ``batch``, the batch's PAF. None when there is none, and when ``sample``
+    or ``batch`` holds a path separator or is "." or "..": such a name
+    cannot leave the folder the rule names."""
+    if not main_dir or not plain_file_part(sample) or (batch and not plain_file_part(batch)):
         return None
     mm2 = os.path.join(main_dir, "validation", "minimap2")
     if batch:
@@ -535,19 +545,35 @@ def _detail(row, entry: _Derived, min_mapq: int, depth: int,
         horizon_note=horizon)
 
 
+def error_detail(*, sample_id: str, message: str, min_mapq: int = MIN_MAPQ_DEFAULT,
+                 depth: int = DEPTH_DEFAULT, key: str = "", species: str = "",
+                 horizon: Optional[str] = None) -> CoverageDetail:
+    """The error state with ``message``, for a caller that has no result
+    to name (a Validation view that failed, a detail the response model
+    refused)."""
+    return CoverageDetail(
+        state=STATE_ERROR, message=message, key=key, species=species,
+        sample_id=sample_id, reference_text="", applied_min_mapq=min_mapq,
+        applied_depth=depth, depth=None, cumulative=None, histogram_edges=(),
+        histogram_counts=(), histogram_labels=(), histogram_mean=None,
+        histogram_mean_label="", histogram_note=None, stats=(), interpretation_level="none",
+        interpretation_text="", caveat=None, horizon_note=horizon)
+
+
 def gather_coverage_detail(*, row, main_dir: str, min_mapq: int, depth: int,
                            batch: Optional[str] = None) -> CoverageDetail:
     """The coverage detail of ``row`` (a coverage-class result of the
     Validation view; its ``species`` names it) under ``main_dir``, with the
-    MAPQ filter ``min_mapq`` and the depth threshold ``depth`` (brought into
-    0 to 60 and 1 to 1000). With ``batch``, the batch's PAF and a horizon
-    note. Runs in the caller's thread and never raises.
+    MAPQ filter ``min_mapq`` and the depth threshold ``depth`` (read as
+    ``normalise_coverage_query`` reads them: brought into 0 to 60 and 1 to
+    1000, a value that is not an integer taking its default). With
+    ``batch``, the batch's PAF and a horizon note. Runs in the caller's
+    thread and never raises.
 
     States: ok; filtered (a PAF without an alignment passing the filter, or
     without a well-formed line, Dash's sentence); no_paf (Dash's sentence);
     error (the exception's type; its text is logged once)."""
-    min_mapq = min(max(int(min_mapq), 0), MIN_MAPQ_MAX)
-    depth = min(max(int(depth), DEPTH_MIN), DEPTH_MAX)
+    min_mapq, depth = normalise_coverage_query({"min_mapq": min_mapq, "depth": depth})
     horizon = BATCH_HORIZON_NOTE.format(batch=batch) if batch else None
     path = None
     try:

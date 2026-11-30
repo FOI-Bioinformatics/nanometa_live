@@ -432,6 +432,56 @@ def _build_validation_layout(spec: FixtureSpec, root: Path) -> None:
             _write(mm2_dir / "batch" / f"{stem}_batch_{b}.paf", paf_line)
 
 
+#: The two references of plan 3f's coverage budgets: one 5 Mbp chromosome,
+#: and a draft assembly of 200 contigs of 25 kbp, both read at about 50x.
+LARGE_REFERENCE = {"n_contigs": 1, "contig_len": 5_000_000}
+MULTICONTIG_REFERENCE = {"n_contigs": 200, "contig_len": 25_000}
+
+
+def coverage_paf_text(n_contigs: int, contig_len: int, depth: int = 50,
+                      read_len: int = 2_750, seed: int = 1337) -> str:
+    """A PAF of reads of ``read_len`` bp spread at random over ``n_contigs``
+    contigs of ``contig_len`` bp, about ``depth``-fold over the whole
+    reference (5 Mbp at 50x: 90,909 alignments, about 5.5 MB). MAPQ is 0,
+    20, 40 or 60, so a confidence filter removes a share of them. Seeded and
+    deterministic."""
+    import random
+    rng = random.Random(seed)
+    per_contig = max(1, contig_len * depth // read_len)
+    lines = []
+    for c in range(n_contigs):
+        ref = "NC_PERF_5M" if n_contigs == 1 else f"ctg{c:03d}"
+        for i in range(per_contig):
+            start = rng.randint(0, contig_len - read_len)
+            mapq = rng.choice((0, 20, 40, 60))
+            lines.append(f"r{c}_{i}\t{read_len}\t0\t{read_len}\t+\t{ref}\t{contig_len}"
+                         f"\t{start}\t{start + read_len}\t{int(read_len * 0.95)}"
+                         f"\t{read_len}\t{mapq}\n")
+    return "".join(lines)
+
+
+def write_coverage_reference(root: Path, sample: str, taxid: int, *, n_contigs: int,
+                             contig_len: int, depth: int = 50, seed: int = 1337) -> Path:
+    """Write ``validation/minimap2/<sample>_taxid<taxid>.paf`` of
+    ``coverage_paf_text`` and its ``.minimap2_stats.json`` (so that the
+    Validation view lists the result), back-dated; returns the PAF's path."""
+    mm2_dir = Path(root) / "validation" / "minimap2"
+    mm2_dir.mkdir(parents=True, exist_ok=True)
+    stem = f"{sample}_taxid{taxid}"
+    text = coverage_paf_text(n_contigs, contig_len, depth=depth, seed=seed)
+    reads = text.count("\n")
+    paf = mm2_dir / f"{stem}.paf"
+    _write(paf, text)
+    _write(mm2_dir / f"{stem}.minimap2_stats.json", json.dumps({
+        "sample_id": sample, "taxid": taxid, "total_reads": reads,
+        "mapped_reads": reads, "hit_rate": 1.0, "avg_identity": 98.0,
+        "avg_coverage": 0.95, "avg_mapq": 30, "ref_name": "NC_PERF",
+        "ref_length": n_contigs * contig_len,
+    }))
+    backdate(mm2_dir)
+    return paf
+
+
 def _write_manifest(spec: FixtureSpec, root: Path) -> None:
     payload = {
         "samples": spec.sample_names,

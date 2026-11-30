@@ -431,3 +431,19 @@ CONSENSUS_TREES = {
                         ("barcode01", "barcode02", "barcode03", "barcode04", "barcode05")),
     "minimap2_only": (write_minimap2_only, ("barcode01",)),
 }
+
+
+def write_coverage_states(results) -> None:
+    """``write_coverage_pafs`` and the results the coverage detail's states
+    need: barcode05/562 (alignments of MAPQ 5 at most: filtered above 5),
+    barcode04/1773 (no PAF) and barcode04/1639 (a PAF that is not text:
+    error) as minimap2 results the Validation view lists."""
+    write_coverage_pafs(results)
+    mm2 = Path(results) / "validation" / "minimap2"
+    for sample, taxid, species in (("barcode05", 562, "Escherichia coli"),
+                                   ("barcode04", 1773, "Mycobacterium tuberculosis"),
+                                   ("barcode04", 1639, "Listeria monocytogenes")):
+        _stats(mm2 / f"{sample}_taxid{taxid}.minimap2_stats.json", sample, taxid,
+               species, 300, 280, 97.0, 0.80, 50.0)
+    (mm2 / "barcode04_taxid1639.paf").write_bytes(b"\xff\xfe\x00 not text\n" * 10)
+    _backdate(Path(results))
