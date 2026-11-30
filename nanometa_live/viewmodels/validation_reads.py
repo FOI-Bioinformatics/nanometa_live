@@ -168,7 +168,9 @@ class ReadsView:
     holds. ``top_subjects`` holds the first ``SUBJECTS_SHOWN`` subjects by
     reads; ``subjects_total`` counts them all and ``subjects_remainder``
     states the rest (None when nothing is left out). The confidence fields
-    are empty unless ``ok``. ``horizon_note`` says that the detail is the
+    are empty unless ``ok``; ``confidence_level_text`` and
+    ``confidence_score_text`` are Dash's words for them
+    (``confidence_texts``). ``horizon_note`` says that the detail is the
     run so far when it is shown from the single-batch view, else None.
     Treat as read-only: the rows are shared with the memo."""
     state: str
@@ -186,6 +188,8 @@ class ReadsView:
     page: ReadsPage
     sampled_note: Optional[str]
     horizon_note: Optional[str] = None
+    confidence_level_text: str = ""
+    confidence_score_text: str = ""
 
 
 @dataclass(frozen=True)
@@ -465,6 +469,15 @@ def _confidence(row: ValidationRow, parsed: _Parsed,
     return confidence
 
 
+def confidence_texts(level: str, score: float) -> Tuple[str, str]:
+    """The level and the score as Dash's confidence badge writes them
+    (dash: app/components/blast_detail_plots.py ``render_confidence``): the
+    level in capitals, the score to two decimals; empty without a call."""
+    if not level:
+        return "", ""
+    return level.upper(), f"{score:.2f}"
+
+
 def _empty_view(row: ValidationRow, state: str, message: str, offset: int) -> ReadsView:
     return ReadsView(
         state=state, message=message, key=row.key, species=row.species, total_reads=0,
@@ -523,6 +536,8 @@ def gather_reads(*, row: ValidationRow, main_dir: str, offset: int = 0,
     except Exception as exc:  # the error state, never an exception
         return _empty_view(row, STATE_ERROR, _unexpected(path, exc), offset)
     returned = len(parsed.records)
+    level_text, score_text = confidence_texts(str(confidence["level"]),
+                                              float(confidence["score"]))
     return ReadsView(
         state=STATE_OK, message="", key=row.key, species=row.species,
         total_reads=parsed.total_reads,
@@ -536,6 +551,7 @@ def gather_reads(*, row: ValidationRow, main_dir: str, offset: int = 0,
                        parsed.records[offset:offset + PAGE_SIZE]),
         sampled_note=(sampled_note(returned, parsed.total_reads)
                       if parsed.total_reads > returned else None),
+        confidence_level_text=level_text, confidence_score_text=score_text,
     )
 
 

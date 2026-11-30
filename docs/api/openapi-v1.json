@@ -4464,7 +4464,7 @@
         "type": "object"
       },
       "ValidationReadsViewModel": {
-        "description": "The per-read detail of one BLAST result. ``state`` is ok, no_reads\nor error (``message`` says why). ``total_reads`` counts the reads (best\nhit per read) that the histograms and the confidence call cover; the\nconfidence fields are empty unless ok. ``top_subjects`` holds the first\n20 subjects by reads, ``subjects_total`` counts them all and\n``subjects_remainder`` states the rest; ``sampled_note`` says when the\ntable holds only the top reads; ``horizon_note`` that the detail is the\nrun so far, when it is shown from the single-batch view.",
+        "description": "The per-read detail of one BLAST result. ``state`` is ok, no_reads\nor error (``message`` says why). ``total_reads`` counts the reads (best\nhit per read) that the histograms and the confidence call cover; the\nconfidence fields are empty unless ok. ``top_subjects`` holds the first\n20 subjects by reads, ``subjects_total`` counts them all and\n``subjects_remainder`` states the rest; ``sampled_note`` says when the\ntable holds only the top reads; ``horizon_note`` that the detail is the\nrun so far, when it is shown from the single-batch view.\n``confidence_level_text`` and ``confidence_score_text`` are the level\nand the score as Dash writes them (empty unless ok).",
         "properties": {
           "confidence_level": {
             "enum": [
@@ -4474,6 +4474,10 @@
               ""
             ],
             "title": "Confidence Level",
+            "type": "string"
+          },
+          "confidence_level_text": {
+            "title": "Confidence Level Text",
             "type": "string"
           },
           "confidence_reasons": {
@@ -4486,6 +4490,10 @@
           "confidence_score": {
             "title": "Confidence Score",
             "type": "number"
+          },
+          "confidence_score_text": {
+            "title": "Confidence Score Text",
+            "type": "string"
           },
           "histograms": {
             "items": {
@@ -4582,7 +4590,9 @@
           "subjects_remainder",
           "page",
           "sampled_note",
-          "horizon_note"
+          "horizon_note",
+          "confidence_level_text",
+          "confidence_score_text"
         ],
         "title": "ValidationReadsViewModel",
         "type": "object"
@@ -4610,7 +4620,7 @@
         "type": "object"
       },
       "ValidationRowView": {
-        "description": "One sequence-matching result. ``key`` is unique in the view;\n``taxid`` is the pipeline's (the database taxid on a flextaxd/GTDB\nbuild) and names the result in the per-read routes; ``method`` is the\nmethod the result names (blast or both). ``status_rank`` orders\nConfirmed first and Failed last.",
+        "description": "One sequence-matching result. ``key`` is unique in the view;\n``taxid`` is the pipeline's (the database taxid on a flextaxd/GTDB\nbuild) and names the result in the per-read routes; ``method`` is the\nmethod the result names (blast or both). ``status_rank`` orders\nConfirmed first and Failed last. ``identity_below_reference`` is\nwhether the mean identity is below the view's ``reference_identity``\n(null when it was not measured).",
         "properties": {
           "alignment_length_mean": {
             "anyOf": [
@@ -4638,6 +4648,17 @@
           "explanation": {
             "title": "Explanation",
             "type": "string"
+          },
+          "identity_below_reference": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity Below Reference"
           },
           "identity_max": {
             "anyOf": [
@@ -4800,6 +4821,7 @@
           "identity_max",
           "identity_text",
           "identity_range_text",
+          "identity_below_reference",
           "alignment_length_mean",
           "alignment_length_mean_text",
           "read_alignment",
@@ -4929,7 +4951,7 @@
         "type": "object"
       },
       "ValidationViewModel": {
-        "description": "The Validation page of one sample or of all samples together.\n\n``state`` is ok, diagnostic (``diagnosis`` says why there are no\nresults) or error (``message`` says why). ``blast_state`` is results,\nnot_run, none or sample_without_results, with ``blast_title`` and\n``blast_message`` when there is no BLAST result to show. ``rows`` are\nthe BLAST-class results in the parser's order; ``blast`` summarises\nthem and ``minimap2`` the coverage results, which are not sent. ``identity_chart_empty_text`` says why the\nmatch-quality chart has no bar, null when it has one;\n``reference_identity`` is the identity floor of the Confirmed status.\n``read_groups`` are the per-read selector's sample sections, in order.",
+        "description": "The Validation page of one sample or of all samples together.\n\n``state`` is ok, diagnostic (``diagnosis`` says why there are no\nresults) or error (``message`` says why). ``blast_state`` is results,\nnot_run, none or sample_without_results, with ``blast_title`` and\n``blast_message`` when there is no BLAST result to show. ``rows`` are\nthe BLAST-class results in the parser's order; ``blast`` summarises\nthem and ``minimap2`` the coverage results, which are not sent. ``identity_chart_empty_text`` says why the\nmatch-quality chart has no bar, null when it has one;\n``reference_identity`` is the identity floor of the Confirmed status.\n``read_groups`` are the per-read selector's sample sections, in order.\n``reference_label`` names the chart's line at ``reference_identity``;\n``identity_below_reference_text`` states how many results have a mean\nidentity below it, null when none has.",
         "properties": {
           "batch": {
             "$ref": "#/components/schemas/ValidationBatchView"
@@ -4983,6 +5005,17 @@
               }
             ]
           },
+          "identity_below_reference_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity Below Reference Text"
+          },
           "identity_chart_empty_text": {
             "anyOf": [
               {
@@ -5011,6 +5044,10 @@
           "reference_identity": {
             "title": "Reference Identity",
             "type": "number"
+          },
+          "reference_label": {
+            "title": "Reference Label",
+            "type": "string"
           },
           "rows": {
             "items": {
@@ -5069,7 +5106,9 @@
           "sort_options",
           "reference_identity",
           "identity_chart_empty_text",
-          "read_groups"
+          "read_groups",
+          "reference_label",
+          "identity_below_reference_text"
         ],
         "title": "ValidationViewModel",
         "type": "object"

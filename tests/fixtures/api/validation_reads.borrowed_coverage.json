@@ -2,12 +2,14 @@
   "epoch": 7,
   "reads": {
     "confidence_level": "high",
+    "confidence_level_text": "HIGH",
     "confidence_reasons": [
       "High sequence identity (97.7%).",
       "Reads agree on a single reference subject.",
       "Concentrated (amplicon-like) coverage (measured by minimap2): genome-wide breadth is expectedly low and not penalised. A short conserved region may match close relatives too."
     ],
     "confidence_score": 1.0,
+    "confidence_score_text": "1.00",
     "histograms": [
       {
         "counts": [

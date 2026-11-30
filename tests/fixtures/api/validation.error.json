@@ -38,6 +38,7 @@
     "blast_title": null,
     "criteria_text": "Confirmed: hit rate >= 80% of classified reads, mean identity >= 90% and at least 10 validated reads; coverage results must also cover at least 5% of the reference genome (focused, amplicon-like coverage excepted). Partial: hit rate >= 50%. Low Confidence: below that. Minimap2 alignments with MAPQ >= 10 are counted (pipeline setting minimap2_min_mapq).",
     "diagnosis": null,
+    "identity_below_reference_text": null,
     "identity_chart_empty_text": null,
     "message": "The validation results could not be read: the validation folder could not be read",
     "minimap2": {
@@ -57,6 +58,7 @@
     },
     "read_groups": [],
     "reference_identity": 90.0,
+    "reference_label": "90% minimum for confidence",
     "rows": [],
     "sample": "All Samples",
     "scope_text": "Currently showing: all samples (use the sample selector at the top of the dashboard to narrow to one).",

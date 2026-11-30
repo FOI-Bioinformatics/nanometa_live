@@ -2466,6 +2466,8 @@ export interface components {
          *     ``subjects_remainder`` states the rest; ``sampled_note`` says when the
          *     table holds only the top reads; ``horizon_note`` that the detail is the
          *     run so far, when it is shown from the single-batch view.
+         *     ``confidence_level_text`` and ``confidence_score_text`` are the level
+         *     and the score as Dash writes them (empty unless ok).
          */
         ValidationReadsViewModel: {
             /**
@@ -2473,10 +2475,14 @@ export interface components {
              * @enum {string}
              */
             confidence_level: "high" | "moderate" | "low" | "";
+            /** Confidence Level Text */
+            confidence_level_text: string;
             /** Confidence Reasons */
             confidence_reasons: string[];
             /** Confidence Score */
             confidence_score: number;
+            /** Confidence Score Text */
+            confidence_score_text: string;
             /** Histograms */
             histograms: components["schemas"]["ValidationHistogramView"][];
             /** Horizon Note */
@@ -2518,7 +2524,9 @@ export interface components {
          *     ``taxid`` is the pipeline's (the database taxid on a flextaxd/GTDB
          *     build) and names the result in the per-read routes; ``method`` is the
          *     method the result names (blast or both). ``status_rank`` orders
-         *     Confirmed first and Failed last.
+         *     Confirmed first and Failed last. ``identity_below_reference`` is
+         *     whether the mean identity is below the view's ``reference_identity``
+         *     (null when it was not measured).
          */
         ValidationRowView: {
             /** Alignment Length Mean */
@@ -2531,6 +2539,8 @@ export interface components {
             detail_text: string;
             /** Explanation */
             explanation: string;
+            /** Identity Below Reference */
+            identity_below_reference: boolean | null;
             /** Identity Max */
             identity_max: number | null;
             /** Identity Mean */
@@ -2640,6 +2650,9 @@ export interface components {
          *     match-quality chart has no bar, null when it has one;
          *     ``reference_identity`` is the identity floor of the Confirmed status.
          *     ``read_groups`` are the per-read selector's sample sections, in order.
+         *     ``reference_label`` names the chart's line at ``reference_identity``;
+         *     ``identity_below_reference_text`` states how many results have a mean
+         *     identity below it, null when none has.
          */
         ValidationViewModel: {
             batch: components["schemas"]["ValidationBatchView"];
@@ -2656,6 +2669,8 @@ export interface components {
             /** Criteria Text */
             criteria_text: string;
             diagnosis: components["schemas"]["ValidationDiagnosisView"] | null;
+            /** Identity Below Reference Text */
+            identity_below_reference_text: string | null;
             /** Identity Chart Empty Text */
             identity_chart_empty_text: string | null;
             /** Message */
@@ -2665,6 +2680,8 @@ export interface components {
             read_groups: components["schemas"]["ValidationReadGroupView"][];
             /** Reference Identity */
             reference_identity: number;
+            /** Reference Label */
+            reference_label: string;
             /** Rows */
             rows: components["schemas"]["ValidationRowView"][];
             /** Sample */

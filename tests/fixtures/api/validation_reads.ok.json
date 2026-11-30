@@ -2,12 +2,14 @@
   "epoch": 7,
   "reads": {
     "confidence_level": "high",
+    "confidence_level_text": "HIGH",
     "confidence_reasons": [
       "High sequence identity (97.5%).",
       "Reads agree on a single reference subject.",
       "Partial reference coverage (26%)."
     ],
     "confidence_score": 0.867,
+    "confidence_score_text": "0.87",
     "histograms": [
       {
         "counts": [

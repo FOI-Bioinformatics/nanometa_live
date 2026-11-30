@@ -122,7 +122,9 @@ class ValidationRowView(BaseModel):
     ``taxid`` is the pipeline's (the database taxid on a flextaxd/GTDB
     build) and names the result in the per-read routes; ``method`` is the
     method the result names (blast or both). ``status_rank`` orders
-    Confirmed first and Failed last."""
+    Confirmed first and Failed last. ``identity_below_reference`` is
+    whether the mean identity is below the view's ``reference_identity``
+    (null when it was not measured)."""
     key: str
     sample_id: str
     taxid: int
@@ -142,6 +144,7 @@ class ValidationRowView(BaseModel):
     identity_max: Optional[float]
     identity_text: str
     identity_range_text: str
+    identity_below_reference: Optional[bool]
     alignment_length_mean: Optional[float]
     alignment_length_mean_text: str
     read_alignment: Optional[float]
@@ -162,6 +165,7 @@ class ValidationRowView(BaseModel):
             identity_mean=r.identity_mean, identity_min=r.identity_min,
             identity_max=r.identity_max, identity_text=r.identity_text,
             identity_range_text=r.identity_range_text,
+            identity_below_reference=r.identity_below_reference,
             alignment_length_mean=r.alignment_length_mean,
             alignment_length_mean_text=alignment_length_text(
                 r.alignment_length_mean),
@@ -195,6 +199,9 @@ class ValidationViewModel(BaseModel):
     match-quality chart has no bar, null when it has one;
     ``reference_identity`` is the identity floor of the Confirmed status.
     ``read_groups`` are the per-read selector's sample sections, in order.
+    ``reference_label`` names the chart's line at ``reference_identity``;
+    ``identity_below_reference_text`` states how many results have a mean
+    identity below it, null when none has.
     """
     state: ValidationState
     message: str
@@ -214,6 +221,8 @@ class ValidationViewModel(BaseModel):
     reference_identity: float
     identity_chart_empty_text: Optional[str]
     read_groups: List[ValidationReadGroupView]
+    reference_label: str
+    identity_below_reference_text: Optional[str]
 
     @classmethod
     def from_view(cls, v: ValidationView) -> "ValidationViewModel":
@@ -234,7 +243,9 @@ class ValidationViewModel(BaseModel):
             reference_identity=v.reference_identity,
             identity_chart_empty_text=v.identity_chart_empty_text,
             read_groups=[ValidationReadGroupView.from_view(g)
-                         for g in v.read_groups])
+                         for g in v.read_groups],
+            reference_label=v.reference_label,
+            identity_below_reference_text=v.identity_below_reference_text)
 
 
 class ValidationResponse(BaseModel):
@@ -320,7 +331,9 @@ class ValidationReadsViewModel(BaseModel):
     20 subjects by reads, ``subjects_total`` counts them all and
     ``subjects_remainder`` states the rest; ``sampled_note`` says when the
     table holds only the top reads; ``horizon_note`` that the detail is the
-    run so far, when it is shown from the single-batch view."""
+    run so far, when it is shown from the single-batch view.
+    ``confidence_level_text`` and ``confidence_score_text`` are the level
+    and the score as Dash writes them (empty unless ok)."""
     state: ValidationReadsState
     message: str
     key: str
@@ -336,6 +349,8 @@ class ValidationReadsViewModel(BaseModel):
     page: ValidationReadsPageView
     sampled_note: Optional[str]
     horizon_note: Optional[str]
+    confidence_level_text: str
+    confidence_score_text: str
 
     @classmethod
     def from_view(cls, v: ReadsView) -> "ValidationReadsViewModel":
@@ -351,7 +366,9 @@ class ValidationReadsViewModel(BaseModel):
             subjects_total=v.subjects_total,
             subjects_remainder=v.subjects_remainder,
             page=ValidationReadsPageView.from_view(v.page),
-            sampled_note=v.sampled_note, horizon_note=v.horizon_note)
+            sampled_note=v.sampled_note, horizon_note=v.horizon_note,
+            confidence_level_text=v.confidence_level_text,
+            confidence_score_text=v.confidence_score_text)
 
 
 class ValidationReadsResponse(BaseModel):

@@ -35,6 +35,7 @@
       "severity": "info",
       "title": "Awaiting Results"
     },
+    "identity_below_reference_text": null,
     "identity_chart_empty_text": null,
     "message": "Waiting for validation results from the pipeline.",
     "minimap2": {
@@ -54,6 +55,7 @@
     },
     "read_groups": [],
     "reference_identity": 90.0,
+    "reference_label": "90% minimum for confidence",
     "rows": [],
     "sample": "All Samples",
     "scope_text": "Currently showing: all samples (use the sample selector at the top of the dashboard to narrow to one).",

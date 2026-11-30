@@ -132,7 +132,8 @@ API_ROW_FIELDS = {
     "identity_min", "identity_max", "identity_text", "identity_range_text",
     "alignment_length_mean", "alignment_length_mean_text", "read_alignment",
     "read_alignment_text",
-    "reference_accession", "reference_length", "detail_text"}
+    "reference_accession", "reference_length", "detail_text",
+    "identity_below_reference"}
 
 
 # --------------------------------------------------------------------------- #

@@ -38,6 +38,7 @@
     "blast_title": null,
     "criteria_text": "Confirmed: hit rate >= 80% of classified reads, mean identity >= 90% and at least 10 validated reads; coverage results must also cover at least 5% of the reference genome (focused, amplicon-like coverage excepted). Partial: hit rate >= 50%. Low Confidence: below that. Minimap2 alignments with MAPQ >= 10 are counted (pipeline setting minimap2_min_mapq).",
     "diagnosis": null,
+    "identity_below_reference_text": null,
     "identity_chart_empty_text": null,
     "message": "",
     "minimap2": {
@@ -63,6 +64,7 @@
       }
     ],
     "reference_identity": 90.0,
+    "reference_label": "90% minimum for confidence",
     "rows": [
       {
         "alignment_length_mean": 2213.4619678995114,
@@ -70,6 +72,7 @@
         "badge": "Low Confidence",
         "detail_text": "Identity range 92.4-100.0% | Mean align 2213 bp",
         "explanation": "The number of reads examined was not recorded, so the share validated is unknown.",
+        "identity_below_reference": false,
         "identity_max": 100.0,
         "identity_mean": 97.45815771109561,
         "identity_min": 92.37,

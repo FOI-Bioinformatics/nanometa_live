@@ -536,3 +536,16 @@ def test_without_a_measured_coverage_row_breadth_is_not_measured(tmp_path):
     own = vr.gather_reads(row=_row(genome_breadth=0.3), main_dir=str(results),
                           breadth_from=_coverage_row(genome_breadth=0.9))
     assert "Partial reference coverage (30%)." in own.confidence_reasons
+
+
+def test_the_confidence_is_sent_with_dashs_words(tmp_path):
+    """Dash writes the level in capitals and the score to two decimals;
+    the texts are empty when there is no call."""
+    assert vr.confidence_texts("high", 0.867) == ("HIGH", "0.87")
+    assert vr.confidence_texts("moderate", 0.5) == ("MODERATE", "0.50")
+    assert vr.confidence_texts("", 0.0) == ("", "")
+    view = vr.gather_reads(row=_row(genome_breadth=0.5), main_dir=str(_results(tmp_path, n_reads=200)))
+    assert view.state == "ok"
+    assert (view.confidence_level_text, view.confidence_score_text) == vr.confidence_texts(
+        view.confidence_level, view.confidence_score)
+    assert view.confidence_level_text == view.confidence_level.upper() != ""

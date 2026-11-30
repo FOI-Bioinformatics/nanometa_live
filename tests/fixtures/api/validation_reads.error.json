@@ -2,8 +2,10 @@
   "epoch": 7,
   "reads": {
     "confidence_level": "",
+    "confidence_level_text": "",
     "confidence_reasons": [],
     "confidence_score": 0.0,
+    "confidence_score_text": "",
     "histograms": [
       {
         "counts": [],

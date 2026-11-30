@@ -66,6 +66,9 @@ ERROR_PREFIX = "The validation results could not be read: "
 #: The identity floor of the status rule (Confirmed needs a mean identity of
 #: at least this); the match-quality chart draws it as its reference line.
 REFERENCE_IDENTITY = float(ValidationParser.MIN_IDENTITY_THRESHOLD)
+#: The label of the match-quality chart's reference line, in Dash's words
+#: (dash: app/tabs/validation_tab.py, ``annotation_text``).
+REFERENCE_LABEL = f"{REFERENCE_IDENTITY:.0f}% minimum for confidence"
 
 #: Card words by status (dash: app/layouts/validation_layout.py
 #: create_validation_result_card): (badge, explanation).
@@ -125,6 +128,9 @@ class ValidationRow:
     ``method_class`` is the parser's: ``minimap2`` for a minimap2 result,
     ``blast`` for a BLAST or a "both" result (the BLAST sub-tab shows the
     ``blast`` class). A value not measured is None with the text "--".
+    ``identity_below_reference`` is whether the mean identity is below
+    ``REFERENCE_IDENTITY`` (None when the identity was not measured): the
+    match-quality chart draws such a bar as a caution (ruling T7-a).
     ``store`` is the result as Dash's Store held it (``_slim_result_dict``),
     read by the coverage and consensus callbacks; not sent by the API.
     """
@@ -148,6 +154,7 @@ class ValidationRow:
     identity_max: Optional[float]
     identity_text: str
     identity_range_text: str
+    identity_below_reference: Optional[bool]
     alignment_length_mean: Optional[float]
     read_alignment: Optional[float]
     read_alignment_text: str
@@ -218,7 +225,10 @@ class ValidationView:
     ``blast_title`` and ``blast_message`` when there are no BLAST rows.
     ``rows`` are in the parser's order (the chart's order); ``sort_rows``
     gives the cards' and the table's. ``identity_chart_empty_text`` says why
-    the match-quality chart has no bar, None when it has one.
+    the match-quality chart has no bar, None when it has one;
+    ``reference_label`` names the chart's line at ``reference_identity`` and
+    ``identity_below_reference_text`` states how many results are below it
+    (None when none is).
     ``read_groups`` are the per-read selector's sample sections."""
     state: str
     message: str
@@ -238,6 +248,8 @@ class ValidationView:
     reference_identity: float
     identity_chart_empty_text: Optional[str] = None
     read_groups: Tuple[ReadGroup, ...] = ()
+    reference_label: str = REFERENCE_LABEL
+    identity_below_reference_text: Optional[str] = None
 
 
 # --------------------------------------------------------------------------- #
@@ -402,6 +414,7 @@ def _row(d: Mapping[str, Any], names: Mapping[int, str], key: str) -> Validation
         identity_mean=mean, identity_min=lo, identity_max=hi,
         identity_text=NOT_MEASURED if mean is None else f"{mean:.1f}%",
         identity_range_text="" if hi is None else f"{lo:.1f}-{hi:.1f}",
+        identity_below_reference=None if mean is None else mean < REFERENCE_IDENTITY,
         alignment_length_mean=_measured(d.get("alignment_length_mean")),
         read_alignment=breadth,
         read_alignment_text=NOT_MEASURED if breadth is None else f"{breadth * 100:.1f}%",
@@ -480,6 +493,18 @@ def sort_rows(rows: Sequence[ValidationRow], sort_key: str = "percent_validated"
     attr = {"percent_validated": "percent_validated", "validated_reads": "validated_reads",
             "percent_identity_mean": "identity_mean"}.get(sort_key, "percent_validated")
     return sorted(rows, key=lambda r: (r.status_rank, -(getattr(r, attr) or 0.0)))
+
+
+def identity_below_reference_text(rows: Sequence[ValidationRow]) -> Optional[str]:
+    """How many of ``rows`` have a mean identity below the chart's line, in
+    words, so that the caution colour of their bars is not the only signal;
+    None when none is."""
+    n = sum(1 for r in rows if r.identity_below_reference)
+    if n == 0:
+        return None
+    if n == 1:
+        return f"1 result has a mean identity below the {REFERENCE_LABEL}."
+    return f"{n} results have a mean identity below the {REFERENCE_LABEL}."
 
 
 def _chart_empty_text(blast: Sequence[ValidationRow]) -> Optional[str]:
@@ -568,7 +593,10 @@ def _build_view(main_dir: str, label: str, config: Mapping[str, Any], backend_st
         return ValidationView(STATE_OK, "", diagnosis=None, blast_state=blast_state,
                               blast_message=message, blast_title=title, rows=rows,
                               identity_chart_empty_text=chart_text,
-                              read_groups=read_groups(rows), **base), True
+                              read_groups=read_groups(rows),
+                              identity_below_reference_text=identity_below_reference_text(
+                                  [r for r in rows if r.method_class == "blast"]),
+                              **base), True
     except Exception as exc:  # the error state, never an exception
         message = ERROR_PREFIX + (str(exc) or type(exc).__name__)
         _log_once(message, exc)

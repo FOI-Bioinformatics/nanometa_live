@@ -820,3 +820,51 @@ def test_the_chart_does_not_say_failed_checks_were_examined(tmp_path):
     assert [r.status for r in _blast_rows(view)] == ["failed"]
     assert view.identity_chart_empty_text == (
         "Every BLAST check failed; see the result cards below.")
+
+
+# --------------------------------------------------------------------------- #
+# The match-quality chart and the per-read selector (plan 3e Task 7)
+# --------------------------------------------------------------------------- #
+
+def _a_row(**fields):
+    base = {"sample_id": "barcode01", "taxid": 562, "species": "Escherichia coli",
+            "validation_method": "blast", "status": "partial", "validated_reads": 10,
+            "total_reads": 20, "percent_validated": 50.0}
+    base.update(fields)
+    return vv._row(base, {}, f"{base['sample_id']}|{base['taxid']}|blast")
+
+
+def test_whether_a_result_is_below_the_identity_line_is_decided_in_python():
+    """Ruling T7-a: the chart's caution bars follow a field Python sets, so
+    the browser compares no numbers. Not measured is None, never False."""
+    assert vv.REFERENCE_IDENTITY == 90.0
+    assert _a_row(percent_identity_mean=89.9).identity_below_reference is True
+    assert _a_row(percent_identity_mean=90.0).identity_below_reference is False
+    assert _a_row(percent_identity_mean=97.5).identity_below_reference is False
+    assert _a_row(percent_identity_mean=0.0).identity_below_reference is None
+    assert _a_row().identity_below_reference is None
+
+
+def test_the_results_below_the_line_are_stated_in_words():
+    """Colour is never the only signal: the chart states how many results
+    have a mean identity below the line, with singular and plural forms,
+    and nothing when none is below it."""
+    low, high = _a_row(percent_identity_mean=85.0), _a_row(percent_identity_mean=95.0)
+    unmeasured = _a_row()
+    assert vv.identity_below_reference_text([high, unmeasured]) is None
+    assert vv.identity_below_reference_text([low, high]) == (
+        "1 result has a mean identity below the 90% minimum for confidence.")
+    assert vv.identity_below_reference_text([low, low, high]) == (
+        "2 results have a mean identity below the 90% minimum for confidence.")
+    assert vv.REFERENCE_LABEL == "90% minimum for confidence"
+
+
+def test_the_view_carries_the_line_its_label_and_the_below_text(trees):
+    view = _view(trees["synthetic"])
+    blast = _blast_rows(view)
+    assert view.reference_label == "90% minimum for confidence"
+    for r in blast:
+        assert r.identity_below_reference == (
+            None if r.identity_mean is None else r.identity_mean < 90.0)
+    assert view.identity_below_reference_text == vv.identity_below_reference_text(blast)
+
