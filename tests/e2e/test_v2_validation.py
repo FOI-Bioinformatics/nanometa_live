@@ -97,3 +97,50 @@ def test_validation_page_axe_in_both_schemes(live_server, browser, run_axe, sche
     assert outside == [], outside
     assert found == {"page": [], "filtered": []}, "\n".join(
         f"{name}: {_describe(v)}" for name, v in found.items() if v)
+
+
+def test_sections_request_once_when_opened(live_server, page, run_axe, validation_results):
+    """The three Advanced sections are closed when the page opens and draw
+    nothing; the chart and the table are drawn from the view already held,
+    with no request; the per-read detail is requested when its section is
+    first opened, and not again when it is closed and opened a second time.
+    axe finds nothing with the three sections open."""
+    server = live_server(validation_results)
+    sent = []
+    page.on("request", lambda r: sent.append(r.url) if "/api/v1/" in r.url else None)
+    page.goto(server + "/v2/validation")
+    view = _validation_ready(page, server)
+    expect = _expect()
+    page.wait_for_timeout(500)          # a request made at load would be sent by now
+    reads = lambda: [u for u in sent if "/reads" in u]  # noqa: E731
+    pages = lambda: [u for u in sent if u.split("?")[0].endswith("/api/v1/validation")]  # noqa: E731
+    assert reads() == [], sent
+    loaded = len(pages())
+    assert page.locator(f"{PAGE} [data-bar]").count() == 0
+    assert page.locator(f"{PAGE} table").count() == 0
+    titles = ("Match % Distribution (Advanced)", "Detailed Results Table (Advanced)",
+              "Per-read Detail (Advanced)")
+    for title in titles[:2]:
+        page.get_by_role("button", name=title).click()
+    bars = [r for r in view["rows"] if r["identity_mean"] is not None]
+    expect(page.locator(f"{PAGE} [data-bar]")).to_have_count(len(bars))
+    table = page.get_by_role("table", name="Detailed Results Table (Advanced)")
+    expect(table.locator("tbody tr")).to_have_count(min(25, len(view["rows"])))
+    toggle = page.get_by_role("button", name=titles[2])
+    toggle.click()
+    detail = page.get_by_role("region", name=titles[2])
+    expect(detail.get_by_role("table", name="Per-read detail")).to_be_visible()
+    expect(detail.get_by_role("link", name="Export reads (TSV)", exact=False)).to_be_visible()
+    page.wait_for_timeout(500)
+    assert len(reads()) == 1, sent
+    assert len(pages()) == loaded, sent
+    found = run_axe(page)
+    toggle.click()
+    expect(page.get_by_role("region", name=titles[2])).to_have_count(0)
+    toggle.click()
+    expect(detail.get_by_role("table", name="Per-read detail")).to_be_visible()
+    page.wait_for_timeout(500)
+    print(f"\n/v2/validation reads requests after opening twice: {len(reads())}; "
+          f"axe with the sections open: {len(found)} violations")
+    assert len(reads()) == 1, sent
+    assert found == [], _describe(found)

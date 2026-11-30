@@ -152,6 +152,25 @@ export const api = {
   /** The Validation page of one sample (undefined: All Samples) with the query of its view settings (validationQuery). */
   validation: (sample: string | undefined, query: string) =>
     get<ValidationResponse>(`${validationPath(sample)}${query}`),
+  /** The per-read detail of one BLAST result (its sample and taxid) with the query of validationReadsQuery. */
+  validationReads: (sample: string, taxid: number, query: string) =>
+    get<ValidationReadsResponse>(`${validationReadsPath(sample, taxid)}${query}`),
+}
+
+/** The per-read route of one BLAST result: its sample and the pipeline's taxid. */
+export function validationReadsPath(sample: string, taxid: number): string {
+  return `/samples/${encodeURIComponent(sample)}/validation/${encodeURIComponent(taxid)}/reads`
+}
+
+/**
+ * The per-read query string: the view settings (validationQuery) and the
+ * first row of the page, left out at 0.
+ */
+export function validationReadsQuery(settings: ValidationSettingsText, offset: number): string {
+  const params = new URLSearchParams(validationQuery(settings))
+  if (offset > 0) params.append('offset', String(offset))
+  const text = params.toString()
+  return text ? `?${text}` : ''
 }
 
 /** The Validation page's route of one sample, or of All Samples (undefined). */

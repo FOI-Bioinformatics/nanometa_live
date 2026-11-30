@@ -491,3 +491,22 @@ export function validationBlastStateStyle(state: ValidationBlastState): Styled<P
   const { tone, Icon } = VALIDATION_BLAST_STATES[state]
   return styled(tone, Icon)
 }
+
+type ConfidenceLevel = components['schemas']['ValidationReadsViewModel']['confidence_level']
+
+// The per-read classification confidence, from the level Python sends (its
+// word is the API's, confidence_level_text). Dash draws high green, moderate
+// amber and low red (plan 3e ruling 4, VAL-102); here high is neutral and
+// drawn strong, moderate and low are cautions told apart by word and icon,
+// and no call is plain.
+const VALIDATION_CONFIDENCE: Record<ConfidenceLevel, { tone: Plain; Icon: Icon; strong: boolean }> = {
+  high: { tone: 'neutral', Icon: IconShieldCheck, strong: true },
+  moderate: { tone: 'caution', Icon: IconShieldExclamation, strong: false },
+  low: { tone: 'caution', Icon: IconShieldX, strong: false },
+  '': { tone: 'neutral', Icon: IconShieldQuestion, strong: false },
+}
+
+export function validationConfidenceStyle(level: ConfidenceLevel): Styled<Plain> & { strong: boolean } {
+  const { tone, Icon, strong } = VALIDATION_CONFIDENCE[level]
+  return { ...styled(tone, Icon), strong }
+}

@@ -1,8 +1,12 @@
 // What the Validation page computes in the browser (plan 3e, "What the
 // browser computes"): the card filter's and sort's applied choices, the
-// cards' order and the export link of the view shown. No other rule.
+// cards' and the table's order, the per-read selector's entries and the
+// links of the view shown. No other rule.
 
-import { API_BASE, validationPath, validationQuery, type ValidationResponse } from '../api/client'
+import {
+  API_BASE, validationPath, validationQuery, validationReadsPath, type ValidationResponse, type ValidationSettingsText,
+} from '../api/client'
+import { WORDS } from './words'
 
 type View = ValidationResponse['view']
 type Row = View['rows'][number]
@@ -45,8 +49,52 @@ export function chosen(text: string | undefined, choices: View['status_filters']
   return choices.some((c) => c.value === text) ? (text as string) : (choices[0]?.value ?? '')
 }
 
+/** The view settings the server applied: the batch shown, or none for the cumulative view. */
+export function appliedView(batch: View['batch']): ValidationSettingsText {
+  return batch.mode === 'batch' ? { view: 'batch', batch: batch.batch ?? undefined } : {}
+}
+
 /** The CSV of the view shown: the selection, and the view and batch the server applied. */
 export function validationExportHref(sample: string | null, batch: View['batch']): string {
-  const query = batch.mode === 'batch' ? validationQuery({ view: 'batch', batch: batch.batch ?? undefined }) : ''
-  return `${API_BASE}${validationPath(sample ?? undefined)}/export${query}`
+  return `${API_BASE}${validationPath(sample ?? undefined)}/export${validationQuery(appliedView(batch))}`
+}
+
+/** The TSV of every read of one BLAST result, in the view the server applied. */
+export function readsExportHref(row: Row, batch: View['batch']): string {
+  return `${API_BASE}${validationReadsPath(row.sample_id, row.taxid)}/export${validationQuery(appliedView(batch))}`
+}
+
+/** One line of the per-read selector: a sample's header (not selectable) or a result. */
+export type ReadOption =
+  | { kind: 'header'; label: string; sample: string }
+  | { kind: 'entry'; label: string; row: Row }
+
+/**
+ * The per-read selector as the current interface builds it
+ * (_build_blast_detail_selector_options): for each of the view's
+ * read_groups, in order, its header as sent, then one entry per organism
+ * of that sample (its first result), ordered by status rank, labelled
+ * "{species} (taxid N)", or "taxid N" for a result the view could not name
+ * (the view then sends that text as its species).
+ */
+export function readOptions(view: View): ReadOption[] {
+  const options: ReadOption[] = []
+  for (const group of view.read_groups) {
+    const firsts = new Map<number, Row>()
+    for (const r of view.rows) {
+      if (r.sample_id === group.sample && !firsts.has(r.taxid)) firsts.set(r.taxid, r)
+    }
+    options.push({ kind: 'header', label: group.header, sample: group.sample })
+    for (const row of [...firsts.values()].sort((a, b) => a.status_rank - b.status_rank)) {
+      const unnamed = row.species === WORDS.readEntryUnnamed(row.taxid)
+      options.push({ kind: 'entry', row, label: unnamed ? row.species : WORDS.readEntry(row.species, row.taxid) })
+    }
+  }
+  return options
+}
+
+/** The result the per-read detail shows: the URL's key when it is an entry, otherwise the first entry, or none. */
+export function chosenRead(options: readonly ReadOption[], key: string | undefined): Row | null {
+  const entries = options.flatMap((o) => (o.kind === 'entry' ? [o.row] : []))
+  return entries.find((r) => r.key === key) ?? entries[0] ?? null
 }

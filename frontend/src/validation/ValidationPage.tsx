@@ -2,16 +2,20 @@ import './validation.css'
 
 import { VisuallyHidden } from '@mantine/core'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 
 import { ApiError, validationQuery } from '../api/client'
 import { useLastValidationOfSelection, useValidation } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { validateValidationSearch, type ValidationSearch } from '../router'
 import { useSelectedSample } from '../shell/useSelectedSample'
+import { Advanced } from './Advanced'
 import { BatchControls } from './BatchControls'
 import { BlastCards } from './BlastCards'
 import { BlastSummary } from './BlastSummary'
+import { BlastTable } from './BlastTable'
+import { MatchQualityChart } from './MatchQualityChart'
+import { ReadDetail } from './ReadDetail'
 import { SubTabs, ValidationBanner, ValidationHeading } from './ValidationHeader'
 import { ValidationHelp } from './ValidationHelp'
 import { OWN_WORDS, WORDS } from './words'
@@ -31,8 +35,10 @@ export function UnknownSample({ detail }: { detail: string | null }) {
  * sample (the root search parameter `sample`; absent means All Samples), in
  * the order of the current interface: the heading and introduction, the
  * scope banner, the view choice (when per-batch files exist), the sub-tabs,
- * the summary (or the state the API describes), the result cards and the
- * help card. The view and batch in the URL are sent as their literal text
+ * the summary (or the state the API describes), the result cards, the three
+ * closed "Advanced" sections (the match-quality chart, the results table
+ * and the per-read detail, each drawn and requested only while open; their
+ * open state lasts across samples and views) and the help card. The view and batch in the URL are sent as their literal text
  * and the server states what it applied; the card filter and sort are
  * applied in the browser over the rows the API sent. Each selection and view
  * has its own query: a new sample starts from loading, and another view or
@@ -49,6 +55,8 @@ export function ValidationPageBody() {
     void navigate({ to: '.', search: (prev: Record<string, unknown>) => ({ ...prev, ...patch }) } as never)
   }, [navigate])
   const last = useLastValidationOfSelection(sample ?? undefined)
+  const [open, setOpen] = useState({ chart: false, table: false, reads: false })
+  const toggle = (part: keyof typeof open) => () => setOpen((o) => ({ ...o, [part]: !o[part] }))
   const error = answer.error
   const unknown = answer.data === undefined && error instanceof ApiError && error.status === 404
   // The banner lines and the view controls come from the answer shown (the
@@ -81,9 +89,37 @@ export function ValidationPageBody() {
                     onChange={onChange}
                     sample={sample}
                     stale={stale}
+                    updating={updating}
                     scope={`${sample ?? ''}|${query}`}
                   />
                 </div>
+              ) : null}
+              {data.view.state === 'ok' && data.view.blast_state === 'results' ? (
+                <>
+                  <div data-val-part="chart">
+                    <Advanced title={WORDS.matchTitle} intro={WORDS.matchIntro} open={open.chart} onToggle={toggle('chart')}>
+                      {() => <MatchQualityChart view={data.view} />}
+                    </Advanced>
+                  </div>
+                  <div data-val-part="table">
+                    <Advanced title={WORDS.tableTitle} intro={WORDS.tableIntro} open={open.table} onToggle={toggle('table')}>
+                      {() => <BlastTable rows={data.view.rows} />}
+                    </Advanced>
+                  </div>
+                  <div data-val-part="reads">
+                    <Advanced title={WORDS.readsTitle} intro={WORDS.readsIntro} open={open.reads} onToggle={toggle('reads')}>
+                      {() => (
+                        <ReadDetail
+                          view={data.view}
+                          read={search.read}
+                          onChoose={(key) => onChange({ read: key })}
+                          stale={stale}
+                          updating={updating}
+                        />
+                      )}
+                    </Advanced>
+                  </div>
+                </>
               ) : null}
             </div>
           )}

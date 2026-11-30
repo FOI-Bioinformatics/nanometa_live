@@ -84,7 +84,7 @@ describe('ValidationPage', () => {
     expect(help.textContent).not.toMatch(/\b(green|amber|red)\b/i)
     // The parts in the order of the current interface.
     const order = [...main().querySelectorAll('[data-val-part]')].map((el) => el.getAttribute('data-val-part'))
-    expect(order).toEqual(['heading', 'banner', 'view', 'subtabs', 'summary', 'cards', 'help'])
+    expect(order).toEqual(['heading', 'banner', 'view', 'subtabs', 'summary', 'cards', 'chart', 'table', 'reads', 'help'])
   })
 
   it('each diagnosis shows its title, headline and detail, never red', async () => {
@@ -422,6 +422,92 @@ describe('ValidationPage', () => {
     expect(count('/api/v1/validation')).toBe(3)
     await emit('samples.changed')
     expect(count('/api/v1/validation')).toBe(4)
+  })
+
+  it('each section renders and requests only when opened', async () => {
+    const reads = '/api/v1/samples/barcode01/validation/1773/reads'
+    await renderApp({
+      url: '/validation',
+      answers: answers({
+        '/validation': () => Response.json(populated),
+        '/samples/barcode01/validation/1773/reads': () => Response.json(fixture('validation_reads', 'ok')),
+      }),
+    })
+    await within(main()).findByRole('region', { name: WORDS.summaryTitle })
+    const titles = [WORDS.matchTitle, WORDS.tableTitle, WORDS.readsTitle]
+    // Closed when the page opens, in Dash's order: no chart, no table, no request.
+    for (const title of titles) {
+      expect(within(main()).getByRole('button', { name: title })).toHaveAttribute('aria-expanded', 'false')
+      expect(within(main()).queryByRole('region', { name: title })).toBeNull()
+    }
+    expect(main().querySelector('[data-bar]')).toBeNull()
+    expect(within(main()).queryByRole('table')).toBeNull()
+    expect(count(reads)).toBe(0)
+    // The chart and the table are drawn from the view already held.
+    await userEvent.click(within(main()).getByRole('button', { name: WORDS.matchTitle }))
+    const chart = within(main()).getByRole('region', { name: WORDS.matchTitle })
+    expect(chart).toHaveTextContent(WORDS.matchIntro)
+    expect(chart.querySelectorAll('[data-bar]')).toHaveLength(populated.view.rows.filter((r) => r.identity_mean !== null).length)
+    await userEvent.click(within(main()).getByRole('button', { name: WORDS.tableTitle }))
+    const table = within(main()).getByRole('region', { name: WORDS.tableTitle })
+    expect(table).toHaveTextContent(WORDS.tableIntro)
+    expect(within(table).getAllByRole('row')).toHaveLength(populated.view.rows.length + 1)
+    expect(count('/api/v1/validation')).toBe(1)
+    expect(count(reads)).toBe(0)
+    // The per-read detail is requested once it is opened, and once only.
+    await userEvent.click(within(main()).getByRole('button', { name: WORDS.readsTitle }))
+    expect(within(main()).getByRole('region', { name: WORDS.readsTitle })).toHaveTextContent(WORDS.readsIntro)
+    await waitFor(() => expect(count(reads)).toBe(1))
+    await userEvent.click(within(main()).getByRole('button', { name: WORDS.readsTitle }))
+    expect(within(main()).queryByRole('region', { name: WORDS.readsTitle })).toBeNull()
+    await userEvent.click(within(main()).getByRole('button', { name: WORDS.readsTitle }))
+    expect(count(reads)).toBe(1)
+    expect(count('/api/v1/validation')).toBe(1)
+  })
+
+  it('results.changed refetches the summary and the open per-read detail', async () => {
+    const reads = '/api/v1/samples/barcode01/validation/1773/reads'
+    const ok = fixture('validation_reads', 'ok')
+    const later = { ...ok, reads: { ...ok.reads, confidence_reasons: ['A later reason.'] } }
+    let calls = 0
+    await renderApp({
+      url: '/validation',
+      answers: answers({
+        '/validation': () => Response.json(populated),
+        '/samples/barcode01/validation/1773/reads': () => Response.json(calls++ === 0 ? ok : later),
+      }),
+    })
+    await userEvent.click(await within(main()).findByRole('button', { name: WORDS.readsTitle }))
+    const region = within(main()).getByRole('region', { name: WORDS.readsTitle })
+    expect(await within(region).findByText(ok.reads.confidence_reasons[0])).toBeInTheDocument()
+    expect(count('/api/v1/validation')).toBe(1)
+    expect(count(reads)).toBe(1)
+    await emit('results.changed')
+    await waitFor(() => expect(within(region).getByText('A later reason.')).toBeInTheDocument())
+    expect(count('/api/v1/validation')).toBe(2)
+    expect(count(reads)).toBe(2)
+  })
+
+  it('the exports are disabled while the next view loads', async () => {
+    await renderApp({
+      url: '/validation',
+      answers: answers({
+        '/validation': () => Response.json(populated),
+        '/validation?view=batch': pending,
+        '/samples/barcode01/validation/1773/reads': () => Response.json(fixture('validation_reads', 'ok')),
+      }),
+    })
+    await userEvent.click(await within(main()).findByRole('button', { name: WORDS.readsTitle }))
+    expect(within(main()).getByRole('link', { name: WORDS.exportReport })).toBeInTheDocument()
+    expect(within(main()).getByRole('link', { name: /^Export reads \(TSV\)/ })).toBeInTheDocument()
+    await userEvent.click(within(main()).getByRole('radio', { name: WORDS.viewBatch }))
+    expect(within(main()).getByRole('status')).toHaveTextContent(OWN_WORDS.updating)
+    expect(within(main()).queryByRole('link', { name: WORDS.exportReport })).toBeNull()
+    expect(within(main()).queryByRole('link', { name: /^Export reads/ })).toBeNull()
+    const off = within(main()).getByRole('button', { name: WORDS.exportReport })
+    expect(off).toHaveAttribute('aria-disabled', 'true')
+    expect(off).toHaveAccessibleDescription(OWN_WORDS.exportWhileUpdating)
+    expect(within(main()).getByRole('button', { name: /^Export reads \(TSV\)/ })).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('run.status refetches a diagnosis', async () => {

@@ -1,46 +1,14 @@
-import { VisuallyHidden } from '@mantine/core'
-import { IconDownload } from '@tabler/icons-react'
 import { useId, useMemo, useState } from 'react'
 
 import type { ValidationResponse } from '../api/client'
-import { staleWords } from '../components/format'
 import type { Stale } from '../components/StateFrame'
 import { validationStatusStyle } from '../theme/tone'
 import { ALL, CARD_CAP, chosen, sortRows, validationExportHref } from './cards'
+import { ExportLink } from './ExportLink'
 import { OWN_WORDS, WORDS } from './words'
 
 type View = ValidationResponse['view']
 type Row = View['rows'][number]
-
-/**
- * Export Report: a plain link to the export route of the view shown, so the
- * browser makes the request and the server names the file. While the view is
- * not current the link would download what the server holds now: it is then
- * disabled and carries the stale words, as the QC export is.
- */
-function ExportLink({ href, stale }: { href: string; stale: Stale }) {
-  const reasonId = useId()
-  if (stale !== null) {
-    const reason = staleWords(stale.receivedAt)
-    return (
-      <div className="nm-val-export">
-        <button type="button" className="nm-val-export-off" aria-disabled="true" aria-describedby={reasonId} title={reason}>
-          <IconDownload size={16} aria-hidden="true" />
-          {WORDS.exportReport}
-        </button>
-        <VisuallyHidden id={reasonId}>{reason}</VisuallyHidden>
-      </div>
-    )
-  }
-  return (
-    <div className="nm-val-export">
-      <a href={href} download>
-        <IconDownload size={16} aria-hidden="true" />
-        {WORDS.exportReport}
-      </a>
-    </div>
-  )
-}
 
 function Figure({ label, value, note, hint, noteColor }: {
   label: string
@@ -139,6 +107,8 @@ export interface BlastCardsProps {
   onChange: (patch: { status?: string; sort?: string }) => void
   sample: string | null
   stale: Stale
+  /** True while the view or batch the operator chose replaces the one shown: the export is disabled. */
+  updating: boolean
   /** The selection and view the cards belong to: "Show all" lasts while this and the filter and sort stay. */
   scope: string
 }
@@ -150,7 +120,7 @@ export interface BlastCardsProps {
  * cards only, as in the current interface. Drawn only when the view holds
  * BLAST results.
  */
-export function BlastCards({ view, status, sort, onChange, sample, stale, scope }: BlastCardsProps) {
+export function BlastCards({ view, status, sort, onChange, sample, stale, updating, scope }: BlastCardsProps) {
   const filter = chosen(status, view.status_filters)
   const order = chosen(sort, view.sort_options)
   const [showAllFor, setShowAllFor] = useState<string | null>(null)
@@ -171,7 +141,7 @@ export function BlastCards({ view, status, sort, onChange, sample, stale, scope 
           onChange={(v) => onChange({ status: first(view.status_filters, v) })} />
         <Choice label={WORDS.sortBy} value={order} options={view.sort_options}
           onChange={(v) => onChange({ sort: first(view.sort_options, v) })} />
-        <ExportLink href={validationExportHref(sample, view.batch)} stale={stale} />
+        <ExportLink href={validationExportHref(sample, view.batch)} label={WORDS.exportReport} stale={stale} updating={updating} />
       </div>
       <hr className="nm-val-rule" />
       {total === 0 ? (

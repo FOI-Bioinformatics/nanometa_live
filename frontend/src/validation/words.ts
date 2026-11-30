@@ -105,6 +105,110 @@ export const WORDS = {
   // dash: nanometa_live/app/tabs/validation_tab_helpers.py
   showingAll: (total: number) => `Showing all ${total} results.`,
 
+  /** The match-quality section and its chart. */
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  matchTitle: 'Match % Distribution (Advanced)',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  matchIntro: 'How closely the sample DNA matches each species\' reference genome. Scores above 95% are strong matches; below 90% should be treated with caution.',
+  // dash: nanometa_live/app/tabs/validation_tab.py
+  chartTitle: 'Match Quality by Species',
+  // dash: nanometa_live/app/tabs/validation_tab.py
+  chartY: 'Match Quality (%)',
+  // dash: nanometa_live/app/tabs/validation_tab.py
+  chartX: 'Species',
+
+  /** The results table: its section, its twelve columns and their tooltips. */
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  tableTitle: 'Detailed Results Table (Advanced)',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  tableIntro: 'Full numerical results for each species checked. Use for reporting or technical review.',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  colSpecies: 'Species',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  colSample: 'Sample',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  colTotal: 'Total Seqs',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  colConfirmed: 'Confirmed',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  colConfirmedPct: 'Confirmed %',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  colMatch: 'Match %',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  colRange: 'Identity range',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  colAlign: 'Mean align (bp)',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  colReadAlignment: 'Read Alignment %',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  colReference: 'Reference',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  colGenome: 'Genome (bp)',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  colStatus: 'Status',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  tipTotal: 'Total sequences classified as this species',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  tipConfirmed: 'Sequences confirmed by reference comparison',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  tipConfirmedPct: 'Percentage of sequences confirmed. 80%+ is strong evidence.',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  tipMatch: 'Mean identity. 95%+ is a strong match.',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  tipRange: 'Minimum-maximum per-read identity across the alignments (from blast.tsv).',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  tipAlign: 'Mean alignment length in base pairs.',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  tipReadAlignment: 'Average percentage of each sequence that aligned to the reference. Higher = stronger matches. Computed per-method: BLAST uses qcovs, minimap2 uses span/qlen.',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  tipReference: 'Reference genome accession the reads were compared against.',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  tipGenome: 'Reference genome length in base pairs.',
+
+  /** The per-read detail. */
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  readsTitle: 'Per-read Detail (Advanced)',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  readsIntro: 'Read-level evidence for one organism: the spread of per-read identity, alignment length and bitscore, which reference subjects the reads hit, a derived confidence call, and the individual reads behind it.',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  readsChoice: 'Species / Sample:',
+  // dash: nanometa_live/app/tabs/validation_tab_helpers.py
+  readEntry: (species: string, taxid: number) => `${species} (taxid ${taxid})`,
+  // dash: nanometa_live/app/tabs/validation_tab_helpers.py
+  readEntryUnnamed: (taxid: number) => `taxid ${taxid}`,
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  exportReads: 'Export reads (TSV)',
+  // dash: nanometa_live/app/components/blast_detail_plots.py
+  confidenceLabel: 'Classification confidence: ',
+  // dash: nanometa_live/app/components/blast_detail_plots.py
+  confidenceScore: (score: string) => `(score ${score})`,
+  // dash: nanometa_live/app/components/blast_detail_plots.py
+  histogramY: 'Reads',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  subjectsTitle: 'Reference subjects',
+  // dash: nanometa_live/app/components/blast_detail_plots.py
+  colSubject: 'Reference subject',
+  // dash: nanometa_live/app/components/blast_detail_plots.py
+  colReads: 'Reads',
+  // dash: nanometa_live/app/components/blast_detail_plots.py
+  colMeanIdentity: 'Mean identity (%)',
+  // dash: nanometa_live/app/layouts/validation_layout.py
+  readsTableTitle: 'Per-read detail',
+  // dash: nanometa_live/app/components/blast_detail_plots.py
+  colRead: 'Read',
+  // dash: nanometa_live/app/components/blast_detail_plots.py
+  colBestHit: 'Best hit',
+  // dash: nanometa_live/app/components/blast_detail_plots.py
+  colIdentity: 'Identity (%)',
+  // dash: nanometa_live/app/components/blast_detail_plots.py
+  colLength: 'Aln length',
+  // dash: nanometa_live/app/components/blast_detail_plots.py
+  colBitscore: 'Bitscore',
+  // dash: nanometa_live/app/components/blast_detail_plots.py
+  colEvalue: 'E-value',
+  // dash: nanometa_live/app/components/blast_detail_plots.py
+  colQcov: 'Query cov (%)',
+
   /** The help card. */
   // dash: nanometa_live/app/layouts/validation_layout.py
   helpTitle: 'Understanding This Page',
@@ -171,4 +275,16 @@ export const OWN_WORDS = {
   // The mark on the previous view while the view or batch the operator chose
   // is requested; Dash shows a spinner over the cards instead.
   updating: 'Updating',
+  // Why an export is disabled while the view shown is being replaced: the
+  // link would download the view the server holds next. Dash has no such
+  // state.
+  exportWhileUpdating: 'Updating: the export follows the view once it has loaded.',
+  // The error of the per-read request this page makes; Dash parses the file
+  // inside its callback and shows nothing on failure.
+  readsError: 'The per-read detail could not be loaded.',
+  // The position of the per-read page, which the server pages (ruling 3);
+  // Dash's grid pages itself in the browser.
+  readsPage: (first: number, last: number, total: string) => `Reads ${first} to ${last} of ${total}`,
+  // The hidden table header of a histogram's bins; Dash's figure has none.
+  bin: 'Bin',
 }

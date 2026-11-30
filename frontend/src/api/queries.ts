@@ -8,7 +8,9 @@
 
 import { skipToken, useQuery, useQueryClient, type Query } from '@tanstack/react-query'
 
-import { api, ApiError, type ReportRoute, type TaxonomyResponse, type ValidationResponse } from './client'
+import {
+  api, ApiError, type ReportRoute, type TaxonomyResponse, type ValidationReadsResponse, type ValidationResponse,
+} from './client'
 import { keys } from './keys'
 
 export { keys }
@@ -189,6 +191,30 @@ export function useValidation(sample: string | undefined, query: string) {
     queryFn: () => api.validation(sample, query),
     placeholderData: (previous: ValidationResponse | undefined, previousQuery?: Query<ValidationResponse, Error, ValidationResponse, readonly unknown[]>) =>
       previousQuery !== undefined && validationSelection(previousQuery.queryKey) === validationSelection(queryKey) ? previous : undefined,
+  })
+}
+
+/**
+ * The per-read detail of one BLAST result (its sample and taxid) with the
+ * query of the view settings and the page (validationReadsQuery); requested
+ * only while `enabled` (its section is open). Each result and page has its
+ * own key. While another page of the same result is requested, the previous
+ * page stays on screen (`isPlaceholderData`); another result starts from
+ * loading. The detail reads the run-so-far file whatever the view, so
+ * another view of the same result also keeps it until the answer arrives. A
+ * 404 (the result left the view) is not retried.
+ */
+export function useValidationReads(sample: string, taxid: number, query: string, enabled: boolean) {
+  const queryKey = keys.validationReads(sample, taxid, query)
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    queryKey,
+    queryFn: () => api.validationReads(sample, taxid, query),
+    enabled,
+    placeholderData: (previous: ValidationReadsResponse | undefined, previousQuery?: Query<ValidationReadsResponse, Error, ValidationReadsResponse, readonly unknown[]>) =>
+      previousQuery !== undefined && previousQuery.queryKey[2] === sample && previousQuery.queryKey[3] === taxid
+        ? previous : undefined,
   })
 }
 

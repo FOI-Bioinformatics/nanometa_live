@@ -444,3 +444,111 @@
   flex-direction: column;
   gap: 8px;
 }
+
+/* The three closed "Advanced" sections: a heading that holds the button. */
+.nm-val-advanced {
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+}
+
+.nm-val-advanced-heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-val-advanced-heading button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nm-val-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px 16px 16px;
+  border-top: 1px solid var(--nm-border);
+  font-size: 14px;
+}
+
+.nm-val-chart-empty,
+.nm-val-below {
+  font-size: 14px;
+}
+
+.nm-val-cell-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.nm-val-detail-section,
+.nm-val-detail-body,
+.nm-val-subjects,
+.nm-val-reads {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-val-detail-body {
+  gap: 16px;
+}
+
+.nm-val-confidence {
+  padding: 8px 16px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.nm-val-confidence[data-strength='strong'] {
+  border-width: 2px;
+}
+
+.nm-val-confidence p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-val-confidence ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  font-size: 12px;
+}
+
+.nm-val-histograms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.nm-val-histogram {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nm-val-xlabel {
+  align-self: center;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-val-subheading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}

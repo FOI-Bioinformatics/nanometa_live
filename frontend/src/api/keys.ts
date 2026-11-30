@@ -54,4 +54,8 @@ export const keys = {
   validationAll: ['validation'],
   validation: (sample: string | undefined, query: string) =>
     (sample === undefined ? ['validation', 'all', query] : ['validation', 'sample', sample, query]) as readonly unknown[],
+  // The per-read detail of one BLAST result, under the same prefix so that
+  // every event that refetches the page refetches an open detail (V8).
+  validationReads: (sample: string, taxid: number, query: string) =>
+    ['validation', 'reads', sample, taxid, query] as readonly unknown[],
 } as const
