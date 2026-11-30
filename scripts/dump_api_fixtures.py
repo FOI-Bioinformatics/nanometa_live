@@ -51,7 +51,8 @@ SAMPLES_SERVER_TIME = 1790000000.0
 GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "organisms", "dashboard", "dashboard_samples", "notices",
           "pathogen_report", "reports", "qc", "qc_samples", "qc_charts",
-          "taxonomy", "validation", "validation_reads", "rules")
+          "taxonomy", "validation", "validation_reads", "validation_coverage",
+          "validation_coverage_detail", "validation_consensus", "rules")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -2150,6 +2151,147 @@ def validation_fixtures(root: Path) -> Dict[str, dict]:
 
 
 # --------------------------------------------------------------------------- #
+# Validation: Genome Coverage and Consensus (plan 3f)
+# --------------------------------------------------------------------------- #
+
+@contextlib.contextmanager
+def _coverage_context(entries=()) -> Iterator[None]:
+    """``_validation_context`` with the coverage and consensus modules'
+    warnings silenced too."""
+    from nanometa_live.core.parsers import paf_coverage_parser
+    from nanometa_live.viewmodels import validation_consensus as vcons
+    from nanometa_live.viewmodels import validation_coverage_detail as vcd
+    with _validation_context(list(entries)), \
+            patch.object(vcd.logger, "disabled", True), \
+            patch.object(vcons.logger, "disabled", True), \
+            patch.object(paf_coverage_parser.logger, "disabled", True), \
+            patch.object(logging.getLogger(
+                "nanometa_live.core.parsers.consensus_parser"), "disabled", True):
+        yield
+
+
+def _coverage_body(main_dir: str, sample: Optional[str], *,
+                   view_mode: str = "cumulative", batch=None, **config: Any):
+    """``GET /validation/coverage``'s body: the section of the Validation
+    view the route builds."""
+    from nanometa_live.api.models import ValidationCoverageResponse
+    from nanometa_live.viewmodels import validation as vv
+    from nanometa_live.viewmodels.validation_coverage import coverage_section
+    from tests.validation_trees import config_for
+    full = config_for(main_dir or "/nonexistent", **config)
+    with _coverage_context():
+        view = vv.gather_validation(
+            config=full, backend_status={"running": False}, sample=sample,
+            main_dir=main_dir, view_mode=view_mode, batch=batch,
+            profile=_NCBI_FLAGS)
+        section = coverage_section(view, full)
+    return ValidationCoverageResponse.from_view(
+        EPOCH, RESULTS_DIR, view, section).model_dump(mode="json")
+
+
+def _coverage_detail_body(main_dir: str, sample: str, taxid: int, *,
+                          min_mapq: int = 0, depth: int = 10, batch=None):
+    """``GET /samples/{sample}/validation/{taxid}/coverage``'s body."""
+    from nanometa_live.api.models import ValidationCoverageDetailResponse
+    from nanometa_live.viewmodels import validation as vv
+    from nanometa_live.viewmodels.validation_coverage_detail import (
+        gather_coverage_detail)
+    from nanometa_live.viewmodels.validation_texts import coverage_rows
+    from tests.validation_trees import config_for
+    with _coverage_context():
+        view = vv.gather_validation(
+            config=config_for(main_dir), backend_status={"running": False},
+            sample=sample, main_dir=main_dir,
+            view_mode="batch" if batch else "cumulative", batch=batch,
+            profile=_NCBI_FLAGS)
+        row = next(r for r in coverage_rows(view.rows) if r.taxid == taxid)
+        detail = gather_coverage_detail(row=row, main_dir=main_dir,
+                                        min_mapq=min_mapq, depth=depth,
+                                        batch=batch)
+    return ValidationCoverageDetailResponse.from_view(
+        EPOCH, RESULTS_DIR, detail).model_dump(mode="json")
+
+
+def _consensus_body(main_dir: str, sample: Optional[str], **config: Any):
+    """``GET /validation/consensus``'s body."""
+    from nanometa_live.api.models import ValidationConsensusResponse
+    from nanometa_live.viewmodels.validation_consensus import gather_consensus
+    from tests.validation_trees import config_for
+    with _coverage_context():
+        view = gather_consensus(
+            config=config_for(main_dir or "/nonexistent", **config),
+            backend_status={"running": False}, sample=sample,
+            main_dir=main_dir, profile=_NCBI_FLAGS)
+    return ValidationConsensusResponse.from_view(
+        EPOCH, RESULTS_DIR, view).model_dump(mode="json")
+
+
+def validation_coverage_fixtures(root: Path) -> Dict[str, dict]:
+    """The coverage section of every sample and of one, the single-batch
+    view, coverage not run, none confirmed, a sample without results, two
+    diagnoses and the error state; the detail of a whole-genome result, an
+    amplicon, every alignment below the filter, no PAF, a batch's PAF and a
+    PAF that cannot be read; the consensus of every sample and of one (a
+    masked share above 10%, a result without a consensus), not generated, a
+    sample without one, two diagnoses and the error state."""
+    from nanometa_live.viewmodels import validation as vv
+    from nanometa_live.viewmodels import validation_consensus as vcons
+    from tests import validation_trees as vt
+
+    def tree(name: str, writer) -> str:
+        results = root / f"validation_{name}" / "results"
+        writer(results)
+        return str(results)
+
+    cov = tree("coverage", vt.write_coverage_states)
+    blast_only = tree("blast_only", vt.write_gtdb)
+    cons = tree("consensus", vt.write_consensus_cases)
+    mm2 = tree("consensus_none", vt.write_minimap2_only)
+    never = str(root / "validation_never" / "results")
+
+    class Broken:
+        def get_validation_results(self, **kwargs):
+            raise OSError("the validation folder could not be read")
+
+    out = {f"validation_coverage.{name}": body for name, body in {
+        "populated": _coverage_body(cov, None),
+        "one_sample": _coverage_body(cov, "barcode01"),
+        "batch": _coverage_body(cov, None, view_mode="batch", batch="1"),
+        "not_run": _coverage_body(blast_only, None, method="blast"),
+        "none_confirmed": _coverage_body(cov, "barcode03"),
+        "sample_without_results": _coverage_body(cov, "barcode99"),
+        "disabled": _coverage_body(cov, None, blast_validation=False),
+        "no_folder": _coverage_body(never, None),
+    }.items()}
+    with patch.object(vv, "get_validation_parser", lambda main_dir: Broken()):
+        out["validation_coverage.error"] = _coverage_body(cov, None)
+    out.update({f"validation_coverage_detail.{name}": body for name, body in {
+        "whole_genome": _coverage_detail_body(cov, "barcode01", 1773),
+        "amplicon": _coverage_detail_body(cov, "barcode05", 263),
+        "filtered": _coverage_detail_body(cov, "barcode05", 562, min_mapq=10),
+        "no_paf": _coverage_detail_body(cov, "barcode04", 1773),
+        "batch": _coverage_detail_body(cov, "barcode01", 1773, batch="1"),
+        "error": _coverage_detail_body(cov, "barcode04", 1639),
+    }.items()})
+    out.update({f"validation_consensus.{name}": body for name, body in {
+        "populated": _consensus_body(cons, None),
+        "one_sample": _consensus_body(cons, "barcode02"),
+        "not_generated": _consensus_body(mm2, None, method="minimap2"),
+        "sample_without_results": _consensus_body(cons, "barcode99"),
+        "disabled": _consensus_body(cons, None, blast_validation=False),
+        "no_folder": _consensus_body(never, None),
+    }.items()})
+    with patch.object(vcons, "collect_consensus_results",
+                      side_effect=OSError("the consensus folder could not be read")):
+        out["validation_consensus.error"] = _consensus_body(cons, None)
+    states = {name: body.get("detail", {}).get("state") for name, body in out.items()}
+    assert states["validation_coverage_detail.filtered"] == "filtered"
+    assert states["validation_coverage_detail.error"] == "error"
+    assert out["validation_consensus.error"]["consensus"]["state"] == "error"
+    return out
+
+
+# --------------------------------------------------------------------------- #
 # Build
 # --------------------------------------------------------------------------- #
 
@@ -2213,6 +2355,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(qc_charts_fixtures(root))
         fixtures.update(taxonomy_fixtures(root))
         fixtures.update(validation_fixtures(root))
+        fixtures.update(validation_coverage_fixtures(root))
         fixtures.update(rule_fixtures())
     return fixtures
 

@@ -1,0 +1,230 @@
+{
+  "batch": {
+    "available": true,
+    "batch": null,
+    "mode": "cumulative",
+    "options": [
+      {
+        "label": "Batch 2",
+        "value": "2"
+      },
+      {
+        "label": "Batch 1",
+        "value": "1"
+      }
+    ],
+    "overflow_text": null
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "sample": "All Samples",
+  "section": {
+    "cards": [
+      {
+        "badge": "Confirmed",
+        "detail_text": "Ref: ref_contig",
+        "explanation": "Strong match to reference genome",
+        "genome_breadth": 0.832,
+        "genome_breadth_text": "83.2%",
+        "identity_text": "97.0%",
+        "key": "barcode05|562|minimap2",
+        "method": "minimap2",
+        "metric_hint": "30+ reliable",
+        "metric_label": "Mapping Confidence",
+        "metric_text": "50 / 60",
+        "percent_validated": 93.33,
+        "percent_validated_text": "93.3%",
+        "reads_text": "280 of 300",
+        "sample_id": "barcode05",
+        "species": "Escherichia coli",
+        "status": "confirmed",
+        "status_rank": 0,
+        "taxid": 562
+      },
+      {
+        "badge": "Confirmed",
+        "detail_text": "Ref: ref_contig",
+        "explanation": "Strong match to reference genome",
+        "genome_breadth": 0.2595463435378005,
+        "genome_breadth_text": "26.0%",
+        "identity_text": "98.0%",
+        "key": "barcode01|1773|minimap2",
+        "method": "minimap2",
+        "metric_hint": "30+ reliable",
+        "metric_label": "Mapping Confidence",
+        "metric_text": "55 / 60",
+        "percent_validated": 94.3,
+        "percent_validated_text": "94.3%",
+        "reads_text": "3,300 of 3,500",
+        "sample_id": "barcode01",
+        "species": "Mycobacterium tuberculosis",
+        "status": "confirmed",
+        "status_rank": 0,
+        "taxid": 1773
+      },
+      {
+        "badge": "Confirmed",
+        "detail_text": "Ref: ref_contig",
+        "explanation": "Strong match to reference genome",
+        "genome_breadth": 0.000496,
+        "genome_breadth_text": "0.05%",
+        "identity_text": "96.0%",
+        "key": "barcode02|1639|minimap2",
+        "method": "minimap2",
+        "metric_hint": "30+ reliable",
+        "metric_label": "Mapping Confidence",
+        "metric_text": "58 / 60",
+        "percent_validated": 95.19999999999999,
+        "percent_validated_text": "95.2%",
+        "reads_text": "4,000 of 4,200",
+        "sample_id": "barcode02",
+        "species": "Listeria monocytogenes",
+        "status": "confirmed",
+        "status_rank": 0,
+        "taxid": 1639
+      },
+      {
+        "badge": "Confirmed",
+        "detail_text": "Ref: ref_contig",
+        "explanation": "Strong match to reference genome",
+        "genome_breadth": 0.00022612302043296218,
+        "genome_breadth_text": "0.02%",
+        "identity_text": "97.8%",
+        "key": "barcode05|263|minimap2",
+        "method": "minimap2",
+        "metric_hint": "30+ reliable",
+        "metric_label": "Mapping Confidence",
+        "metric_text": "56 / 60",
+        "percent_validated": 96.1,
+        "percent_validated_text": "96.1%",
+        "reads_text": "3,650 of 3,800",
+        "sample_id": "barcode05",
+        "species": "Francisella tularensis",
+        "status": "confirmed",
+        "status_rank": 0,
+        "taxid": 263
+      },
+      {
+        "badge": "Confirmed",
+        "detail_text": "Ref: ref_contig",
+        "explanation": "Strong match to reference genome",
+        "genome_breadth": null,
+        "genome_breadth_text": "--",
+        "identity_text": "97.0%",
+        "key": "barcode04|1639|minimap2",
+        "method": "minimap2",
+        "metric_hint": "30+ reliable",
+        "metric_label": "Mapping Confidence",
+        "metric_text": "50 / 60",
+        "percent_validated": 93.33,
+        "percent_validated_text": "93.3%",
+        "reads_text": "280 of 300",
+        "sample_id": "barcode04",
+        "species": "Listeria monocytogenes",
+        "status": "confirmed",
+        "status_rank": 0,
+        "taxid": 1639
+      },
+      {
+        "badge": "Confirmed",
+        "detail_text": "Ref: ref_contig",
+        "explanation": "Strong match to reference genome",
+        "genome_breadth": null,
+        "genome_breadth_text": "--",
+        "identity_text": "97.0%",
+        "key": "barcode04|1773|minimap2",
+        "method": "minimap2",
+        "metric_hint": "30+ reliable",
+        "metric_label": "Mapping Confidence",
+        "metric_text": "50 / 60",
+        "percent_validated": 93.33,
+        "percent_validated_text": "93.3%",
+        "reads_text": "280 of 300",
+        "sample_id": "barcode04",
+        "species": "Mycobacterium tuberculosis",
+        "status": "confirmed",
+        "status_rank": 0,
+        "taxid": 1773
+      }
+    ],
+    "coverage_message": null,
+    "coverage_state": "results",
+    "coverage_title": null,
+    "diagnosis": null,
+    "entries": [
+      {
+        "key": "barcode01|1773|minimap2",
+        "label": "Mycobacterium tuberculosis (taxid 1773)",
+        "sample": "barcode01"
+      },
+      {
+        "key": "barcode02|1639|minimap2",
+        "label": "Listeria monocytogenes (taxid 1639)",
+        "sample": "barcode02"
+      },
+      {
+        "key": "barcode05|263|minimap2",
+        "label": "Francisella tularensis (taxid 263)",
+        "sample": "barcode05"
+      },
+      {
+        "key": "barcode05|562|minimap2",
+        "label": "Escherichia coli (taxid 562)",
+        "sample": "barcode05"
+      },
+      {
+        "key": "barcode04|1639|minimap2",
+        "label": "Listeria monocytogenes (taxid 1639)",
+        "sample": "barcode04"
+      },
+      {
+        "key": "barcode04|1773|minimap2",
+        "label": "Mycobacterium tuberculosis (taxid 1773)",
+        "sample": "barcode04"
+      }
+    ],
+    "message": "",
+    "selector": [
+      {
+        "count": 1,
+        "header": "-- barcode01 (1 species) --",
+        "label": "barcode01 (1 species)",
+        "sample": "barcode01"
+      },
+      {
+        "count": 1,
+        "header": "-- barcode02 (1 species) --",
+        "label": "barcode02 (1 species)",
+        "sample": "barcode02"
+      },
+      {
+        "count": 2,
+        "header": "-- barcode05 (2 species) --",
+        "label": "barcode05 (2 species)",
+        "sample": "barcode05"
+      },
+      {
+        "count": 2,
+        "header": "-- barcode04 (2 species) --",
+        "label": "barcode04 (2 species)",
+        "sample": "barcode04"
+      }
+    ],
+    "state": "ok",
+    "summary": {
+      "checks": 6,
+      "checks_text": "Checks: 6 (sample and organism pairs); species: 4",
+      "checks_without_total": 0,
+      "confirmed": 6,
+      "failed": 0,
+      "failed_text": null,
+      "low": 0,
+      "no_data": 0,
+      "partial": 0,
+      "reads_text": "11,790 of 12,400 reads validated (95.1%)",
+      "reads_total": 12400,
+      "reads_validated": 11790,
+      "species": 4
+    }
+  }
+}

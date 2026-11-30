@@ -1,0 +1,16 @@
+{
+  "consensus": {
+    "consensus_message": "No consensus sequences for barcode99. 7 consensus results exist for other samples.",
+    "consensus_state": "sample_without_results",
+    "consensus_title": "No Consensus Sequences",
+    "default_key": null,
+    "diagnosis": null,
+    "groups": [],
+    "message": "",
+    "rows": [],
+    "sample": "barcode99",
+    "state": "ok"
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo"
+}

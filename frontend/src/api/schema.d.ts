@@ -595,6 +595,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/samples/{sample}/validation/consensus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sample Validation Consensus
+         * @description The Consensus section of one sample of the current results.
+         */
+        get: operations["sample_validation_consensus_api_v1_samples__sample__validation_consensus_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/samples/{sample}/validation/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sample Validation Coverage
+         * @description The Genome Coverage section of one sample of the current results.
+         */
+        get: operations["sample_validation_coverage_api_v1_samples__sample__validation_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/samples/{sample}/validation/coverage/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sample Validation Coverage Export
+         * @description The cards of ``GET /samples/{sample}/validation/coverage`` as CSV.
+         */
+        get: operations["sample_validation_coverage_export_api_v1_samples__sample__validation_coverage_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/samples/{sample}/validation/export": {
         parameters: {
             query?: never;
@@ -608,6 +668,54 @@ export interface paths {
          *     CSV.
          */
         get: operations["sample_validation_export_api_v1_samples__sample__validation_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/samples/{sample}/validation/{taxid}/consensus.fasta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Validation Consensus Fasta
+         * @description The consensus FASTA of one result, as an attachment named
+         *     ``<sample>_taxid<taxid>_consensus.fasta``. Only a regular file
+         *     inside ``validation/consensus/`` of the results folder is served,
+         *     opened without following any link; anything else is 404.
+         */
+        get: operations["validation_consensus_fasta_api_v1_samples__sample__validation__taxid__consensus_fasta_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/samples/{sample}/validation/{taxid}/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Validation Coverage Detail
+         * @description The plots and statistics of one coverage result of the view that
+         *     ``view`` and ``batch`` select, under the confidence filter
+         *     ``min_mapq`` and the depth threshold ``depth`` (both stated as
+         *     applied). In the single-batch view the batch's PAF is read. A
+         *     taxid that is not among the sample's coverage results of that
+         *     view, or is not a number, is 404.
+         */
+        get: operations["validation_coverage_detail_api_v1_samples__sample__validation__taxid__coverage_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -706,6 +814,73 @@ export interface paths {
          *     failed read are states of ``view``, not HTTP errors.
          */
         get: operations["validation_api_v1_validation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/validation/consensus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Validation Consensus
+         * @description The Consensus section for all samples together: one row per
+         *     (sample, taxid) with its statistics, the selector's sections and
+         *     its default, and why there is no row (the Validation view's
+         *     diagnosis, or a sentence of its own).
+         */
+        get: operations["validation_consensus_api_v1_validation_consensus_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/validation/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Validation Coverage
+         * @description The Genome Coverage section for all samples together: the
+         *     summary, the cards, the selector, and why there is no card.
+         *     ``view`` and ``batch`` are applied as on ``GET /validation`` and
+         *     stated in ``batch``.
+         */
+        get: operations["validation_coverage_api_v1_validation_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/validation/coverage/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Validation Coverage Export
+         * @description The cards of ``GET /validation/coverage`` as CSV; a section
+         *     without cards states its state and message.
+         */
+        get: operations["validation_coverage_export_api_v1_validation_coverage_export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2341,6 +2516,317 @@ export interface components {
             value: string;
         };
         /**
+         * ValidationConsensusBadgeView
+         * @description One statistic of a consensus: its label, its text and its level
+         *     (caution: more than 10% of the consensus masked N).
+         */
+        ValidationConsensusBadgeView: {
+            /** Label */
+            label: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "neutral" | "caution";
+            /** Text */
+            text: string;
+        };
+        /** ValidationConsensusResponse */
+        ValidationConsensusResponse: {
+            consensus: components["schemas"]["ValidationConsensusViewModel"];
+            /** Epoch */
+            epoch: number;
+            /** Results Dir */
+            results_dir: string;
+        };
+        /**
+         * ValidationConsensusRowView
+         * @description One consensus result of a (sample, taxid). ``label`` is the
+         *     selector's entry; ``warning`` the sentence of a result without a
+         *     consensus (then no badge and an empty caption); ``caution_text`` states
+         *     a badge's caution.
+         */
+        ValidationConsensusRowView: {
+            /** Badges */
+            badges: components["schemas"]["ValidationConsensusBadgeView"][];
+            /** Caption */
+            caption: string;
+            /** Caution Text */
+            caution_text: string | null;
+            /** Has Sequence */
+            has_sequence: boolean;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Sample Id */
+            sample_id: string;
+            /** Species */
+            species: string;
+            /** Taxid */
+            taxid: number;
+            /** Warning */
+            warning: string | null;
+        };
+        /**
+         * ValidationConsensusViewModel
+         * @description The Consensus section of one selection. ``state`` is the Validation
+         *     view's (ok, diagnostic with ``diagnosis``) or error; ``consensus_state``
+         *     says why there is no row (``consensus_title`` and
+         *     ``consensus_message``, null with rows). ``groups`` are the selector's
+         *     sample sections and ``default_key`` the row first selected (the first
+         *     with a sequence).
+         */
+        ValidationConsensusViewModel: {
+            /** Consensus Message */
+            consensus_message: string | null;
+            /**
+             * Consensus State
+             * @enum {string}
+             */
+            consensus_state: "results" | "not_generated" | "sample_without_results" | "none";
+            /** Consensus Title */
+            consensus_title: string | null;
+            /** Default Key */
+            default_key: string | null;
+            diagnosis: components["schemas"]["ValidationDiagnosisView"] | null;
+            /** Groups */
+            groups: components["schemas"]["ValidationReadGroupView"][];
+            /** Message */
+            message: string;
+            /** Rows */
+            rows: components["schemas"]["ValidationConsensusRowView"][];
+            /** Sample */
+            sample: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "diagnostic" | "error";
+        };
+        /**
+         * ValidationCoverageCardView
+         * @description One coverage check (one per sample and taxid). ``metric_*`` is
+         *     Mapping Confidence; ``genome_breadth`` is the share of the reference
+         *     covered (0 to 1, null when not measured).
+         */
+        ValidationCoverageCardView: {
+            /** Badge */
+            badge: string;
+            /** Detail Text */
+            detail_text: string;
+            /** Explanation */
+            explanation: string;
+            /** Genome Breadth */
+            genome_breadth: number | null;
+            /** Genome Breadth Text */
+            genome_breadth_text: string;
+            /** Identity Text */
+            identity_text: string;
+            /** Key */
+            key: string;
+            /** Method */
+            method: string;
+            /** Metric Hint */
+            metric_hint: string;
+            /** Metric Label */
+            metric_label: string;
+            /** Metric Text */
+            metric_text: string;
+            /** Percent Validated */
+            percent_validated: number | null;
+            /** Percent Validated Text */
+            percent_validated_text: string;
+            /** Reads Text */
+            reads_text: string;
+            /** Sample Id */
+            sample_id: string;
+            /** Species */
+            species: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "confirmed" | "partial" | "low" | "no_data" | "failed";
+            /** Status Rank */
+            status_rank: number;
+            /** Taxid */
+            taxid: number;
+        };
+        /** ValidationCoverageDetailResponse */
+        ValidationCoverageDetailResponse: {
+            detail: components["schemas"]["ValidationCoverageDetailView"];
+            /** Epoch */
+            epoch: number;
+            /** Results Dir */
+            results_dir: string;
+        };
+        /**
+         * ValidationCoverageDetailView
+         * @description The coverage detail of one result. ``state`` is ok, filtered (no
+         *     alignment passes the confidence filter), no_paf or error, with
+         *     ``message`` the sentence of a state other than ok; without plots the
+         *     series are null and the lists empty. ``applied_min_mapq`` and
+         *     ``applied_depth`` are what the query applied. The histogram has one
+         *     more edge than counts and one label per count; ``histogram_note``
+         *     states the deepest positions it leaves out. ``interpretation_level``
+         *     is good, partial, low or none; ``caveat`` is the conserved-region
+         *     caveat of amplicon coverage; ``horizon_note`` names the batch shown in
+         *     the single-batch view.
+         */
+        ValidationCoverageDetailView: {
+            /** Applied Depth */
+            applied_depth: number;
+            /** Applied Min Mapq */
+            applied_min_mapq: number;
+            /** Caveat */
+            caveat: string | null;
+            cumulative: components["schemas"]["ValidationCoverageSeriesView"] | null;
+            depth: components["schemas"]["ValidationCoverageSeriesView"] | null;
+            /** Histogram Counts */
+            histogram_counts: number[];
+            /** Histogram Edges */
+            histogram_edges: number[];
+            /** Histogram Labels */
+            histogram_labels: string[];
+            /** Histogram Mean */
+            histogram_mean: number | null;
+            /** Histogram Mean Label */
+            histogram_mean_label: string;
+            /** Histogram Note */
+            histogram_note: string | null;
+            /** Horizon Note */
+            horizon_note: string | null;
+            /**
+             * Interpretation Level
+             * @enum {string}
+             */
+            interpretation_level: "good" | "partial" | "low" | "none";
+            /** Interpretation Text */
+            interpretation_text: string;
+            /** Key */
+            key: string;
+            /** Message */
+            message: string;
+            /** Reference Text */
+            reference_text: string;
+            /** Sample Id */
+            sample_id: string;
+            /** Species */
+            species: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "filtered" | "no_paf" | "error";
+            /** Stats */
+            stats: components["schemas"]["ValidationCoverageStatView"][];
+        };
+        /**
+         * ValidationCoverageEntryView
+         * @description One entry of the coverage selector: the card it opens (``key``), its
+         *     sample and the label shown.
+         */
+        ValidationCoverageEntryView: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Sample */
+            sample: string;
+        };
+        /**
+         * ValidationCoverageResponse
+         * @description ``sample`` and ``batch`` are what the query applied (the Validation
+         *     view's).
+         */
+        ValidationCoverageResponse: {
+            batch: components["schemas"]["ValidationBatchView"];
+            /** Epoch */
+            epoch: number;
+            /** Results Dir */
+            results_dir: string;
+            /** Sample */
+            sample: string;
+            section: components["schemas"]["ValidationCoverageSectionView"];
+        };
+        /**
+         * ValidationCoverageSectionView
+         * @description The Genome Coverage section of one selection. ``state`` is the
+         *     Validation view's (ok, diagnostic with ``diagnosis``, error);
+         *     ``coverage_state`` says why there is no card (``coverage_title`` and
+         *     ``coverage_message``, null with cards). ``summary`` counts each check
+         *     once; ``cards`` are in status order, then measured genome breadth;
+         *     ``selector`` are the selector's sample sections and ``entries`` its
+         *     entries, each sample's in status order.
+         */
+        ValidationCoverageSectionView: {
+            /** Cards */
+            cards: components["schemas"]["ValidationCoverageCardView"][];
+            /** Coverage Message */
+            coverage_message: string | null;
+            /**
+             * Coverage State
+             * @enum {string}
+             */
+            coverage_state: "results" | "not_run" | "none_confirmed" | "sample_without_results" | "none";
+            /** Coverage Title */
+            coverage_title: string | null;
+            diagnosis: components["schemas"]["ValidationDiagnosisView"] | null;
+            /** Entries */
+            entries: components["schemas"]["ValidationCoverageEntryView"][];
+            /** Message */
+            message: string;
+            /** Selector */
+            selector: components["schemas"]["ValidationReadGroupView"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "diagnostic" | "error";
+            summary: components["schemas"]["ValidationSummaryView"];
+        };
+        /**
+         * ValidationCoverageSeriesView
+         * @description One line plot: ``x`` positions (depth plot, at most about 5,000) or
+         *     depths (cumulative curve), ``y`` the values drawn. ``below`` are the
+         *     x-ranges of the runs of points below the depth threshold (empty on the
+         *     cumulative curve); ``x_range`` the amplicon zoom, else null;
+         *     ``threshold_label`` names the threshold line (empty on the cumulative
+         *     curve); ``note`` the cumulative curve's whole-genome share.
+         */
+        ValidationCoverageSeriesView: {
+            /** Below */
+            below: components["schemas"]["ValidationRangeView"][];
+            /** Note */
+            note: string | null;
+            /** Threshold Label */
+            threshold_label: string;
+            /** Title */
+            title: string;
+            /** X */
+            x: number[];
+            /** X Label */
+            x_label: string;
+            x_range: components["schemas"]["ValidationRangeView"] | null;
+            /** Y */
+            y: number[];
+            /** Y Label */
+            y_label: string;
+        };
+        /**
+         * ValidationCoverageStatView
+         * @description One statistic of the detail, as Dash states it.
+         */
+        ValidationCoverageStatView: {
+            /** Label */
+            label: string;
+            /** Tooltip */
+            tooltip: string;
+            /** Value Text */
+            value_text: string;
+        };
+        /**
          * ValidationDiagnosisView
          * @description Why there are no results, in Dash's words.
          */
@@ -2392,6 +2878,16 @@ export interface components {
             title: string;
             /** X Label */
             x_label: string;
+        };
+        /**
+         * ValidationRangeView
+         * @description An x-range of a plot, from ``start`` to ``end`` inclusive.
+         */
+        ValidationRangeView: {
+            /** End */
+            end: number;
+            /** Start */
+            start: number;
         };
         /**
          * ValidationReadGroupView
@@ -3637,6 +4133,130 @@ export interface operations {
             };
         };
     };
+    sample_validation_consensus_api_v1_samples__sample__validation_consensus_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sample: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationConsensusResponse"];
+                };
+            };
+            /** @description No such sample in the current results */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sample_validation_coverage_api_v1_samples__sample__validation_coverage_get: {
+        parameters: {
+            query?: {
+                /** @description cumulative or batch; anything else is cumulative */
+                view?: string | null;
+                /** @description Under view=batch: a listed batch id; otherwise the newest batch */
+                batch?: string | null;
+            };
+            header?: never;
+            path: {
+                sample: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationCoverageResponse"];
+                };
+            };
+            /** @description No such sample in the current results */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sample_validation_coverage_export_api_v1_samples__sample__validation_coverage_export_get: {
+        parameters: {
+            query?: {
+                /** @description cumulative or batch; anything else is cumulative */
+                view?: string | null;
+                /** @description Under view=batch: a listed batch id; otherwise the newest batch */
+                batch?: string | null;
+            };
+            header?: never;
+            path: {
+                sample: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The coverage results as CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                };
+            };
+            /** @description No such sample in the current results */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     sample_validation_export_api_v1_samples__sample__validation_export_get: {
         parameters: {
             query?: {
@@ -3663,6 +4283,95 @@ export interface operations {
                 };
             };
             /** @description No such sample in the current results */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    validation_consensus_fasta_api_v1_samples__sample__validation__taxid__consensus_fasta_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sample: string;
+                /** @description The pipeline's taxid of the result (the database taxid on a flextaxd/GTDB build) */
+                taxid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The consensus sequence as FASTA */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": unknown;
+                };
+            };
+            /** @description No such sample, no consensus result of that taxid in it, or its FASTA is not served */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    validation_coverage_detail_api_v1_samples__sample__validation__taxid__coverage_get: {
+        parameters: {
+            query?: {
+                /** @description cumulative or batch; anything else is cumulative */
+                view?: string | null;
+                /** @description Under view=batch: a listed batch id; otherwise the newest batch */
+                batch?: string | null;
+                /** @description The confidence filter, 0 to 60; anything else is the nearest bound, or 0 */
+                min_mapq?: string | null;
+                /** @description The depth threshold, 1 to 1000; anything else is the nearest bound, or 10 */
+                depth?: string | null;
+            };
+            header?: never;
+            path: {
+                sample: string;
+                /** @description The pipeline's taxid of the result (the database taxid on a flextaxd/GTDB build) */
+                taxid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationCoverageDetailResponse"];
+                };
+            };
+            /** @description No such sample in the current results, or no coverage result of that taxid in it */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3839,6 +4548,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    validation_consensus_api_v1_validation_consensus_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationConsensusResponse"];
+                };
+            };
+        };
+    };
+    validation_coverage_api_v1_validation_coverage_get: {
+        parameters: {
+            query?: {
+                /** @description cumulative or batch; anything else is cumulative */
+                view?: string | null;
+                /** @description Under view=batch: a listed batch id; otherwise the newest batch */
+                batch?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationCoverageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    validation_coverage_export_api_v1_validation_coverage_export_get: {
+        parameters: {
+            query?: {
+                /** @description cumulative or batch; anything else is cumulative */
+                view?: string | null;
+                /** @description Under view=batch: a listed batch id; otherwise the newest batch */
+                batch?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The coverage results as CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
                 };
             };
             /** @description Validation Error */

@@ -1,0 +1,22 @@
+{
+  "consensus": {
+    "consensus_message": "Validation is disabled. Enable it in the Configuration tab to confirm detections with BLAST and minimap2.",
+    "consensus_state": "none",
+    "consensus_title": "Validation Disabled",
+    "default_key": null,
+    "diagnosis": {
+      "code": "disabled",
+      "detail": "Enable it in the Configuration tab to confirm detections with BLAST and minimap2.",
+      "headline": "Validation is disabled.",
+      "severity": "secondary",
+      "title": "Validation Disabled"
+    },
+    "groups": [],
+    "message": "Validation is disabled. Enable it in the Configuration tab to confirm detections with BLAST and minimap2.",
+    "rows": [],
+    "sample": "All Samples",
+    "state": "diagnostic"
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo"
+}

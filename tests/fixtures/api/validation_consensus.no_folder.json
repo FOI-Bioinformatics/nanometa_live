@@ -1,0 +1,22 @@
+{
+  "consensus": {
+    "consensus_message": "Results directory not found. Start or configure a run before validation can produce results.",
+    "consensus_state": "none",
+    "consensus_title": "Results Directory Missing",
+    "default_key": null,
+    "diagnosis": {
+      "code": "no_results_dir",
+      "detail": "Start or configure a run before validation can produce results.",
+      "headline": "Results directory not found.",
+      "severity": "secondary",
+      "title": "Results Directory Missing"
+    },
+    "groups": [],
+    "message": "Results directory not found. Start or configure a run before validation can produce results.",
+    "rows": [],
+    "sample": "All Samples",
+    "state": "diagnostic"
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo"
+}

@@ -1,0 +1,82 @@
+{
+  "batch": {
+    "available": true,
+    "batch": "1",
+    "mode": "batch",
+    "options": [
+      {
+        "label": "Batch 2",
+        "value": "2"
+      },
+      {
+        "label": "Batch 1",
+        "value": "1"
+      }
+    ],
+    "overflow_text": null
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "sample": "All Samples",
+  "section": {
+    "cards": [
+      {
+        "badge": "Low Confidence",
+        "detail_text": "Ref: ref_contig",
+        "explanation": "Weak match - treat with caution",
+        "genome_breadth": 0.17664090388554363,
+        "genome_breadth_text": "17.7%",
+        "identity_text": "98.0%",
+        "key": "barcode01|1773|minimap2",
+        "method": "minimap2",
+        "metric_hint": "30+ reliable",
+        "metric_label": "Mapping Confidence",
+        "metric_text": "55 / 60",
+        "percent_validated": 34.29,
+        "percent_validated_text": "34.3%",
+        "reads_text": "1,200 of 3,500",
+        "sample_id": "barcode01",
+        "species": "Mycobacterium tuberculosis",
+        "status": "low",
+        "status_rank": 2,
+        "taxid": 1773
+      }
+    ],
+    "coverage_message": null,
+    "coverage_state": "results",
+    "coverage_title": null,
+    "diagnosis": null,
+    "entries": [
+      {
+        "key": "barcode01|1773|minimap2",
+        "label": "Mycobacterium tuberculosis (taxid 1773)",
+        "sample": "barcode01"
+      }
+    ],
+    "message": "",
+    "selector": [
+      {
+        "count": 1,
+        "header": "-- barcode01 (1 species) --",
+        "label": "barcode01 (1 species)",
+        "sample": "barcode01"
+      }
+    ],
+    "state": "ok",
+    "summary": {
+      "checks": 1,
+      "checks_text": "Checks: 1 (sample and organism pairs); species: 1",
+      "checks_without_total": 0,
+      "confirmed": 0,
+      "failed": 0,
+      "failed_text": null,
+      "low": 1,
+      "no_data": 0,
+      "partial": 0,
+      "reads_text": "1,200 of 3,500 reads validated (34.3%)",
+      "reads_total": 3500,
+      "reads_validated": 1200,
+      "species": 1
+    }
+  }
+}

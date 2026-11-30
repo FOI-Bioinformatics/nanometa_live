@@ -1,0 +1,16 @@
+{
+  "consensus": {
+    "consensus_message": "The consensus results could not be read: OSError.",
+    "consensus_state": "none",
+    "consensus_title": "No Consensus Sequences",
+    "default_key": null,
+    "diagnosis": null,
+    "groups": [],
+    "message": "The consensus results could not be read: OSError.",
+    "rows": [],
+    "sample": "All Samples",
+    "state": "error"
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo"
+}

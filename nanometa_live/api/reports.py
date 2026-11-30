@@ -16,6 +16,7 @@ a sentence, never a 500; a failure to build the page is the response's
 
 import logging
 import threading
+from typing import Dict, Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
@@ -64,9 +65,11 @@ class _ReportFileResponse(StreamingResponse):
     ``ClientDisconnect`` (ASGI 2.4) or a cancellation, past any background
     task, with the body generator left suspended."""
 
-    def __init__(self, opened: reports_loader.OpenedReport):
+    def __init__(self, opened: reports_loader.OpenedReport,
+                 headers: Optional[Dict[str, str]] = None):
         super().__init__(opened.chunks(), media_type=opened.media_type,
-                         headers=dict(reports_loader.REPORT_FILE_HEADERS))
+                         headers={**reports_loader.REPORT_FILE_HEADERS,
+                                  **(headers or {})})
         self._opened = opened
 
     async def __call__(self, scope, receive, send) -> None:
@@ -76,10 +79,12 @@ class _ReportFileResponse(StreamingResponse):
             self._opened.close()
 
 
-def report_file_response(opened: reports_loader.OpenedReport
+def report_file_response(opened: reports_loader.OpenedReport,
+                         headers: Optional[Dict[str, str]] = None
                          ) -> StreamingResponse:
-    """The response that serves ``opened``."""
-    return _ReportFileResponse(opened)
+    """The response that serves ``opened`` under ``REPORT_FILE_HEADERS``
+    and ``headers`` (the consensus FASTA adds its attachment name)."""
+    return _ReportFileResponse(opened, headers)
 
 
 def add_reports_routes(router: APIRouter, hub: StateHub,

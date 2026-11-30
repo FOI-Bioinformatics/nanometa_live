@@ -31,8 +31,9 @@ from nanometa_live.api.models import (  # noqa: E402
     PathogenReportResponse, QcChartsResponse, QcResponse, QcTableResponse,
     QualityLevel, ReadinessResponse, ReportState, ReportsResponse,
     RunStatusResponse, SampleGrade, SampleStatus, SampleTableResponse,
-    SamplesResponse, TaxonomyResponse, ValidationReadsResponse,
-    ValidationResponse, VerdictResponse)
+    SamplesResponse, TaxonomyResponse, ValidationConsensusResponse,
+    ValidationCoverageDetailResponse, ValidationCoverageResponse,
+    ValidationReadsResponse, ValidationResponse, VerdictResponse)
 from nanometa_live.viewmodels.pathogen_report_opening import (  # noqa: E402
     OPENED_FROM)
 from nanometa_live.viewmodels.alerts import Tier  # noqa: E402
@@ -49,7 +50,10 @@ MODELS = {"verdict": VerdictResponse, "alerts": AlertsResponse,
           "reports": ReportsResponse, "qc": QcResponse,
           "qc_samples": QcTableResponse, "qc_charts": QcChartsResponse,
           "taxonomy": TaxonomyResponse, "validation": ValidationResponse,
-          "validation_reads": ValidationReadsResponse}
+          "validation_reads": ValidationReadsResponse,
+          "validation_coverage": ValidationCoverageResponse,
+          "validation_coverage_detail": ValidationCoverageDetailResponse,
+          "validation_consensus": ValidationConsensusResponse}
 
 VERDICT_NAMES = {
     "standby", "screening", "all_clear", "all_clear_stopped_run",
@@ -138,7 +142,9 @@ def test_index_lists_exactly_the_files():
 _WITH_RESULTS_DIR = {"verdict", "alerts", "organisms", "dashboard",
                      "dashboard_samples", "notices", "pathogen_report",
                      "reports", "qc", "qc_samples", "qc_charts",
-                     "taxonomy", "validation", "validation_reads"}
+                     "taxonomy", "validation", "validation_reads",
+                     "validation_coverage", "validation_coverage_detail",
+                     "validation_consensus"}
 
 #: Case files of the shared rules: not responses, so no epoch.
 _RULE_GROUP = "rules"

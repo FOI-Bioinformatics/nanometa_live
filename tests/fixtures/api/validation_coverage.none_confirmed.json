@@ -1,0 +1,47 @@
+{
+  "batch": {
+    "available": true,
+    "batch": null,
+    "mode": "cumulative",
+    "options": [
+      {
+        "label": "Batch 2",
+        "value": "2"
+      },
+      {
+        "label": "Batch 1",
+        "value": "1"
+      }
+    ],
+    "overflow_text": null
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "sample": "barcode03",
+  "section": {
+    "cards": [],
+    "coverage_message": "minimap2 ran but confirmed no coverage for the detected organisms. Other validation results are shown on the BLAST tab.",
+    "coverage_state": "none_confirmed",
+    "coverage_title": "No Coverage Confirmed",
+    "diagnosis": null,
+    "entries": [],
+    "message": "",
+    "selector": [],
+    "state": "ok",
+    "summary": {
+      "checks": 0,
+      "checks_text": "Checks: 0 (sample and organism pairs); species: 0",
+      "checks_without_total": 0,
+      "confirmed": 0,
+      "failed": 0,
+      "failed_text": null,
+      "low": 0,
+      "no_data": 0,
+      "partial": 0,
+      "reads_text": "Reads validated: -- (no validation data)",
+      "reads_total": 0,
+      "reads_validated": 0,
+      "species": 0
+    }
+  }
+}

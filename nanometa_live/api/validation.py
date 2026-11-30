@@ -81,13 +81,20 @@ _TAXID = re.compile(r"[0-9]{1,18}")
 
 
 def _message(exc: Exception) -> str:
+    """What a response says of a failure: the exception's type only. Its
+    text can name files and folders, and goes to the log
+    (``_log_failure``)."""
+    return f"{type(exc).__name__}."
+
+
+def _log_text(exc: Exception) -> str:
     return str(exc) or type(exc).__name__
 
 
 def _log_failure(what: str, exc: Exception) -> None:
-    """Warn once per distinct (``what``, message); the traceback goes to
-    DEBUG."""
-    key = f"{what}: {_message(exc)}"
+    """Warn once per distinct (``what``, exception text); the traceback goes
+    to DEBUG."""
+    key = f"{what}: {_log_text(exc)}"
     with _logged_lock:
         first = key not in _logged_failures
         if first:
@@ -95,7 +102,7 @@ def _log_failure(what: str, exc: Exception) -> None:
                 _logged_failures.clear()
             _logged_failures.add(key)
     if first:
-        logger.warning("%s response failed: %s", what, _message(exc))
+        logger.warning("%s response failed: %s", what, _log_text(exc))
     logger.debug("%s response failure", what, exc_info=True)
 
 

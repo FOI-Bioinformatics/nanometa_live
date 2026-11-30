@@ -52,6 +52,16 @@ from nanometa_live.api.models.validation import (
     ValidationSeverity, ValidationState, ValidationStatus,
     ValidationSubjectView, ValidationSummaryView, ValidationViewMode,
     ValidationViewModel)
+from nanometa_live.api.models.validation_coverage import (
+    ValidationConsensusBadgeView, ValidationConsensusLevel,
+    ValidationConsensusResponse, ValidationConsensusRowView,
+    ValidationConsensusState, ValidationConsensusViewModel,
+    ValidationCoverageCardView, ValidationCoverageDetailResponse,
+    ValidationCoverageDetailState, ValidationCoverageDetailView,
+    ValidationCoverageEntryView, ValidationCoverageLevel,
+    ValidationCoverageResponse, ValidationCoverageSectionView,
+    ValidationCoverageSeriesView, ValidationCoverageStatView,
+    ValidationCoverageState, ValidationRangeView)
 from nanometa_live.api.models.verdict import (
     PathogenAttributionView, VerdictResponse, VerdictView)
 
@@ -97,4 +107,13 @@ __all__ = [
     "ValidationRowView", "ValidationSeverity", "ValidationState",
     "ValidationStatus", "ValidationSubjectView", "ValidationSummaryView",
     "ValidationViewMode", "ValidationViewModel",
+    "ValidationConsensusBadgeView", "ValidationConsensusLevel",
+    "ValidationConsensusResponse", "ValidationConsensusRowView",
+    "ValidationConsensusState", "ValidationConsensusViewModel",
+    "ValidationCoverageCardView", "ValidationCoverageDetailResponse",
+    "ValidationCoverageDetailState", "ValidationCoverageDetailView",
+    "ValidationCoverageEntryView", "ValidationCoverageLevel",
+    "ValidationCoverageResponse", "ValidationCoverageSectionView",
+    "ValidationCoverageSeriesView", "ValidationCoverageStatView",
+    "ValidationCoverageState", "ValidationRangeView",
 ]

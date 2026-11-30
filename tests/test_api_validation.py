@@ -273,12 +273,12 @@ def test_an_unexpected_failure_is_the_error_state(_isolated, tmp_path):
             assert body["results_dir"] == results
             v = body["view"]
             assert (v["state"], v["message"], v["sample"]) == (
-                "error", vv.ERROR_PREFIX + "boom", sample)
+                "error", vv.ERROR_PREFIX + "RuntimeError.", sample)
         r = client.get("/api/v1/samples/barcode01/validation/1773/reads")
         assert r.status_code == 200
         reads = r.json()["reads"]
         assert (reads["state"], reads["message"]) == (
-            "error", vv.ERROR_PREFIX + "boom")
+            "error", vv.ERROR_PREFIX + "RuntimeError.")
         assert client.get(
             "/api/v1/samples/nope/validation").status_code == 404
 
@@ -928,7 +928,7 @@ def test_an_unexpected_export_failure_is_the_error_views_csv(_isolated,
                side_effect=RuntimeError("boom")):
         r = client.get("/api/v1/validation/export")
     assert r.status_code == 200
-    assert r.text == vv.validation_csv(error_view(None, "boom"))
+    assert r.text == vv.validation_csv(error_view(None, "RuntimeError."))
     with patch(f"{READS_MODULE}.reads_tsv", side_effect=RuntimeError("bad")):
         r = client.get(
             "/api/v1/samples/barcode01/validation/1773/reads/export")

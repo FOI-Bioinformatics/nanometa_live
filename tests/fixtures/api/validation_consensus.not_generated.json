@@ -1,0 +1,16 @@
+{
+  "consensus": {
+    "consensus_message": "No consensus sequences available. Enable consensus generation in the pipeline (generate_consensus) to build a per-organism consensus from the read mapping.",
+    "consensus_state": "not_generated",
+    "consensus_title": "No Consensus Sequences",
+    "default_key": null,
+    "diagnosis": null,
+    "groups": [],
+    "message": "",
+    "rows": [],
+    "sample": "All Samples",
+    "state": "ok"
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo"
+}

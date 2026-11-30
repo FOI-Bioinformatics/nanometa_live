@@ -165,6 +165,34 @@
     "sample_without_results",
     "waiting"
   ],
+  "validation_consensus": [
+    "disabled",
+    "error",
+    "no_folder",
+    "not_generated",
+    "one_sample",
+    "populated",
+    "sample_without_results"
+  ],
+  "validation_coverage": [
+    "batch",
+    "disabled",
+    "error",
+    "no_folder",
+    "none_confirmed",
+    "not_run",
+    "one_sample",
+    "populated",
+    "sample_without_results"
+  ],
+  "validation_coverage_detail": [
+    "amplicon",
+    "batch",
+    "error",
+    "filtered",
+    "no_paf",
+    "whole_genome"
+  ],
   "validation_reads": [
     "borrowed_coverage",
     "error",

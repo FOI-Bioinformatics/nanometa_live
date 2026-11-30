@@ -4161,6 +4161,815 @@
         "title": "ValidationChoiceView",
         "type": "object"
       },
+      "ValidationConsensusBadgeView": {
+        "description": "One statistic of a consensus: its label, its text and its level\n(caution: more than 10% of the consensus masked N).",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "neutral",
+              "caution"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "text",
+          "level"
+        ],
+        "title": "ValidationConsensusBadgeView",
+        "type": "object"
+      },
+      "ValidationConsensusResponse": {
+        "properties": {
+          "consensus": {
+            "$ref": "#/components/schemas/ValidationConsensusViewModel"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "consensus"
+        ],
+        "title": "ValidationConsensusResponse",
+        "type": "object"
+      },
+      "ValidationConsensusRowView": {
+        "description": "One consensus result of a (sample, taxid). ``label`` is the\nselector's entry; ``warning`` the sentence of a result without a\nconsensus (then no badge and an empty caption); ``caution_text`` states\na badge's caution.",
+        "properties": {
+          "badges": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationConsensusBadgeView"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "caption": {
+            "title": "Caption",
+            "type": "string"
+          },
+          "caution_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caution Text"
+          },
+          "has_sequence": {
+            "title": "Has Sequence",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "sample_id": {
+            "title": "Sample Id",
+            "type": "string"
+          },
+          "species": {
+            "title": "Species",
+            "type": "string"
+          },
+          "taxid": {
+            "title": "Taxid",
+            "type": "integer"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          }
+        },
+        "required": [
+          "key",
+          "sample_id",
+          "taxid",
+          "species",
+          "label",
+          "has_sequence",
+          "warning",
+          "badges",
+          "caption",
+          "caution_text"
+        ],
+        "title": "ValidationConsensusRowView",
+        "type": "object"
+      },
+      "ValidationConsensusViewModel": {
+        "description": "The Consensus section of one selection. ``state`` is the Validation\nview's (ok, diagnostic with ``diagnosis``) or error; ``consensus_state``\nsays why there is no row (``consensus_title`` and\n``consensus_message``, null with rows). ``groups`` are the selector's\nsample sections and ``default_key`` the row first selected (the first\nwith a sequence).",
+        "properties": {
+          "consensus_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consensus Message"
+          },
+          "consensus_state": {
+            "enum": [
+              "results",
+              "not_generated",
+              "sample_without_results",
+              "none"
+            ],
+            "title": "Consensus State",
+            "type": "string"
+          },
+          "consensus_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consensus Title"
+          },
+          "default_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Key"
+          },
+          "diagnosis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValidationDiagnosisView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationReadGroupView"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationConsensusRowView"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "diagnostic",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "message",
+          "diagnosis",
+          "sample",
+          "consensus_state",
+          "consensus_title",
+          "consensus_message",
+          "rows",
+          "groups",
+          "default_key"
+        ],
+        "title": "ValidationConsensusViewModel",
+        "type": "object"
+      },
+      "ValidationCoverageCardView": {
+        "description": "One coverage check (one per sample and taxid). ``metric_*`` is\nMapping Confidence; ``genome_breadth`` is the share of the reference\ncovered (0 to 1, null when not measured).",
+        "properties": {
+          "badge": {
+            "title": "Badge",
+            "type": "string"
+          },
+          "detail_text": {
+            "title": "Detail Text",
+            "type": "string"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "genome_breadth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Genome Breadth"
+          },
+          "genome_breadth_text": {
+            "title": "Genome Breadth Text",
+            "type": "string"
+          },
+          "identity_text": {
+            "title": "Identity Text",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "metric_hint": {
+            "title": "Metric Hint",
+            "type": "string"
+          },
+          "metric_label": {
+            "title": "Metric Label",
+            "type": "string"
+          },
+          "metric_text": {
+            "title": "Metric Text",
+            "type": "string"
+          },
+          "percent_validated": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent Validated"
+          },
+          "percent_validated_text": {
+            "title": "Percent Validated Text",
+            "type": "string"
+          },
+          "reads_text": {
+            "title": "Reads Text",
+            "type": "string"
+          },
+          "sample_id": {
+            "title": "Sample Id",
+            "type": "string"
+          },
+          "species": {
+            "title": "Species",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "confirmed",
+              "partial",
+              "low",
+              "no_data",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_rank": {
+            "title": "Status Rank",
+            "type": "integer"
+          },
+          "taxid": {
+            "title": "Taxid",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "sample_id",
+          "taxid",
+          "species",
+          "method",
+          "status",
+          "status_rank",
+          "badge",
+          "explanation",
+          "reads_text",
+          "percent_validated",
+          "percent_validated_text",
+          "identity_text",
+          "metric_label",
+          "metric_text",
+          "metric_hint",
+          "genome_breadth",
+          "genome_breadth_text",
+          "detail_text"
+        ],
+        "title": "ValidationCoverageCardView",
+        "type": "object"
+      },
+      "ValidationCoverageDetailResponse": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ValidationCoverageDetailView"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "detail"
+        ],
+        "title": "ValidationCoverageDetailResponse",
+        "type": "object"
+      },
+      "ValidationCoverageDetailView": {
+        "description": "The coverage detail of one result. ``state`` is ok, filtered (no\nalignment passes the confidence filter), no_paf or error, with\n``message`` the sentence of a state other than ok; without plots the\nseries are null and the lists empty. ``applied_min_mapq`` and\n``applied_depth`` are what the query applied. The histogram has one\nmore edge than counts and one label per count; ``histogram_note``\nstates the deepest positions it leaves out. ``interpretation_level``\nis good, partial, low or none; ``caveat`` is the conserved-region\ncaveat of amplicon coverage; ``horizon_note`` names the batch shown in\nthe single-batch view.",
+        "properties": {
+          "applied_depth": {
+            "title": "Applied Depth",
+            "type": "integer"
+          },
+          "applied_min_mapq": {
+            "title": "Applied Min Mapq",
+            "type": "integer"
+          },
+          "caveat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caveat"
+          },
+          "cumulative": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValidationCoverageSeriesView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValidationCoverageSeriesView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "histogram_counts": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Histogram Counts",
+            "type": "array"
+          },
+          "histogram_edges": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Histogram Edges",
+            "type": "array"
+          },
+          "histogram_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Histogram Labels",
+            "type": "array"
+          },
+          "histogram_mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Histogram Mean"
+          },
+          "histogram_mean_label": {
+            "title": "Histogram Mean Label",
+            "type": "string"
+          },
+          "histogram_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Histogram Note"
+          },
+          "horizon_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon Note"
+          },
+          "interpretation_level": {
+            "enum": [
+              "good",
+              "partial",
+              "low",
+              "none"
+            ],
+            "title": "Interpretation Level",
+            "type": "string"
+          },
+          "interpretation_text": {
+            "title": "Interpretation Text",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "reference_text": {
+            "title": "Reference Text",
+            "type": "string"
+          },
+          "sample_id": {
+            "title": "Sample Id",
+            "type": "string"
+          },
+          "species": {
+            "title": "Species",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "filtered",
+              "no_paf",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "stats": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationCoverageStatView"
+            },
+            "title": "Stats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "message",
+          "key",
+          "species",
+          "sample_id",
+          "reference_text",
+          "applied_min_mapq",
+          "applied_depth",
+          "depth",
+          "cumulative",
+          "histogram_edges",
+          "histogram_counts",
+          "histogram_labels",
+          "histogram_mean",
+          "histogram_mean_label",
+          "histogram_note",
+          "stats",
+          "interpretation_level",
+          "interpretation_text",
+          "caveat",
+          "horizon_note"
+        ],
+        "title": "ValidationCoverageDetailView",
+        "type": "object"
+      },
+      "ValidationCoverageEntryView": {
+        "description": "One entry of the coverage selector: the card it opens (``key``), its\nsample and the label shown.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "sample",
+          "label"
+        ],
+        "title": "ValidationCoverageEntryView",
+        "type": "object"
+      },
+      "ValidationCoverageResponse": {
+        "description": "``sample`` and ``batch`` are what the query applied (the Validation\nview's).",
+        "properties": {
+          "batch": {
+            "$ref": "#/components/schemas/ValidationBatchView"
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          },
+          "section": {
+            "$ref": "#/components/schemas/ValidationCoverageSectionView"
+          }
+        },
+        "required": [
+          "epoch",
+          "results_dir",
+          "sample",
+          "batch",
+          "section"
+        ],
+        "title": "ValidationCoverageResponse",
+        "type": "object"
+      },
+      "ValidationCoverageSectionView": {
+        "description": "The Genome Coverage section of one selection. ``state`` is the\nValidation view's (ok, diagnostic with ``diagnosis``, error);\n``coverage_state`` says why there is no card (``coverage_title`` and\n``coverage_message``, null with cards). ``summary`` counts each check\nonce; ``cards`` are in status order, then measured genome breadth;\n``selector`` are the selector's sample sections and ``entries`` its\nentries, each sample's in status order.",
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationCoverageCardView"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "coverage_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage Message"
+          },
+          "coverage_state": {
+            "enum": [
+              "results",
+              "not_run",
+              "none_confirmed",
+              "sample_without_results",
+              "none"
+            ],
+            "title": "Coverage State",
+            "type": "string"
+          },
+          "coverage_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage Title"
+          },
+          "diagnosis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValidationDiagnosisView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationCoverageEntryView"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "selector": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationReadGroupView"
+            },
+            "title": "Selector",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "diagnostic",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ValidationSummaryView"
+          }
+        },
+        "required": [
+          "state",
+          "message",
+          "diagnosis",
+          "coverage_state",
+          "coverage_title",
+          "coverage_message",
+          "summary",
+          "cards",
+          "selector",
+          "entries"
+        ],
+        "title": "ValidationCoverageSectionView",
+        "type": "object"
+      },
+      "ValidationCoverageSeriesView": {
+        "description": "One line plot: ``x`` positions (depth plot, at most about 5,000) or\ndepths (cumulative curve), ``y`` the values drawn. ``below`` are the\nx-ranges of the runs of points below the depth threshold (empty on the\ncumulative curve); ``x_range`` the amplicon zoom, else null;\n``threshold_label`` names the threshold line (empty on the cumulative\ncurve); ``note`` the cumulative curve's whole-genome share.",
+        "properties": {
+          "below": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationRangeView"
+            },
+            "title": "Below",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "threshold_label": {
+            "title": "Threshold Label",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "x": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "X",
+            "type": "array"
+          },
+          "x_label": {
+            "title": "X Label",
+            "type": "string"
+          },
+          "x_range": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValidationRangeView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "y": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Y",
+            "type": "array"
+          },
+          "y_label": {
+            "title": "Y Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "below",
+          "x_range",
+          "title",
+          "x_label",
+          "y_label",
+          "threshold_label",
+          "note"
+        ],
+        "title": "ValidationCoverageSeriesView",
+        "type": "object"
+      },
+      "ValidationCoverageStatView": {
+        "description": "One statistic of the detail, as Dash states it.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "tooltip": {
+            "title": "Tooltip",
+            "type": "string"
+          },
+          "value_text": {
+            "title": "Value Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value_text",
+          "tooltip"
+        ],
+        "title": "ValidationCoverageStatView",
+        "type": "object"
+      },
       "ValidationDiagnosisView": {
         "description": "Why there are no results, in Dash's words.",
         "properties": {
@@ -4292,6 +5101,25 @@
           "labels"
         ],
         "title": "ValidationHistogramView",
+        "type": "object"
+      },
+      "ValidationRangeView": {
+        "description": "An x-range of a plot, from ``start`` to ``end`` inclusive.",
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "ValidationRangeView",
         "type": "object"
       },
       "ValidationReadGroupView": {
@@ -6611,6 +7439,203 @@
         "summary": "Sample Validation"
       }
     },
+    "/api/v1/samples/{sample}/validation/consensus": {
+      "get": {
+        "description": "The Consensus section of one sample of the current results.",
+        "operationId": "sample_validation_consensus_api_v1_samples__sample__validation_consensus_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationConsensusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such sample in the current results"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sample Validation Consensus"
+      }
+    },
+    "/api/v1/samples/{sample}/validation/coverage": {
+      "get": {
+        "description": "The Genome Coverage section of one sample of the current results.",
+        "operationId": "sample_validation_coverage_api_v1_samples__sample__validation_coverage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          },
+          {
+            "description": "cumulative or batch; anything else is cumulative",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "cumulative or batch; anything else is cumulative",
+              "title": "View"
+            }
+          },
+          {
+            "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+            "in": "query",
+            "name": "batch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+              "title": "Batch"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationCoverageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such sample in the current results"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sample Validation Coverage"
+      }
+    },
+    "/api/v1/samples/{sample}/validation/coverage/export": {
+      "get": {
+        "description": "The cards of ``GET /samples/{sample}/validation/coverage`` as CSV.",
+        "operationId": "sample_validation_coverage_export_api_v1_samples__sample__validation_coverage_export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          },
+          {
+            "description": "cumulative or batch; anything else is cumulative",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "cumulative or batch; anything else is cumulative",
+              "title": "View"
+            }
+          },
+          {
+            "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+            "in": "query",
+            "name": "batch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+              "title": "Batch"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "The coverage results as CSV"
+          },
+          "404": {
+            "description": "No such sample in the current results"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sample Validation Coverage Export"
+      }
+    },
     "/api/v1/samples/{sample}/validation/export": {
       "get": {
         "description": "The BLAST results of ``GET /samples/{sample}/validation`` as\nCSV.",
@@ -6684,6 +7709,182 @@
           }
         },
         "summary": "Sample Validation Export"
+      }
+    },
+    "/api/v1/samples/{sample}/validation/{taxid}/consensus.fasta": {
+      "get": {
+        "description": "The consensus FASTA of one result, as an attachment named\n``<sample>_taxid<taxid>_consensus.fasta``. Only a regular file\ninside ``validation/consensus/`` of the results folder is served,\nopened without following any link; anything else is 404.",
+        "operationId": "validation_consensus_fasta_api_v1_samples__sample__validation__taxid__consensus_fasta_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The pipeline's taxid of the result (the database taxid on a flextaxd/GTDB build)",
+            "in": "path",
+            "name": "taxid",
+            "required": true,
+            "schema": {
+              "description": "The pipeline's taxid of the result (the database taxid on a flextaxd/GTDB build)",
+              "title": "Taxid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {}
+            },
+            "description": "The consensus sequence as FASTA"
+          },
+          "404": {
+            "description": "No such sample, no consensus result of that taxid in it, or its FASTA is not served"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validation Consensus Fasta"
+      }
+    },
+    "/api/v1/samples/{sample}/validation/{taxid}/coverage": {
+      "get": {
+        "description": "The plots and statistics of one coverage result of the view that\n``view`` and ``batch`` select, under the confidence filter\n``min_mapq`` and the depth threshold ``depth`` (both stated as\napplied). In the single-batch view the batch's PAF is read. A\ntaxid that is not among the sample's coverage results of that\nview, or is not a number, is 404.",
+        "operationId": "validation_coverage_detail_api_v1_samples__sample__validation__taxid__coverage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The pipeline's taxid of the result (the database taxid on a flextaxd/GTDB build)",
+            "in": "path",
+            "name": "taxid",
+            "required": true,
+            "schema": {
+              "description": "The pipeline's taxid of the result (the database taxid on a flextaxd/GTDB build)",
+              "title": "Taxid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "cumulative or batch; anything else is cumulative",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "cumulative or batch; anything else is cumulative",
+              "title": "View"
+            }
+          },
+          {
+            "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+            "in": "query",
+            "name": "batch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+              "title": "Batch"
+            }
+          },
+          {
+            "description": "The confidence filter, 0 to 60; anything else is the nearest bound, or 0",
+            "in": "query",
+            "name": "min_mapq",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The confidence filter, 0 to 60; anything else is the nearest bound, or 0",
+              "title": "Min Mapq"
+            }
+          },
+          {
+            "description": "The depth threshold, 1 to 1000; anything else is the nearest bound, or 10",
+            "in": "query",
+            "name": "depth",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The depth threshold, 1 to 1000; anything else is the nearest bound, or 10",
+              "title": "Depth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationCoverageDetailResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such sample in the current results, or no coverage result of that taxid in it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validation Coverage Detail"
       }
     },
     "/api/v1/samples/{sample}/validation/{taxid}/reads": {
@@ -7120,6 +8321,155 @@
           }
         },
         "summary": "Validation"
+      }
+    },
+    "/api/v1/validation/consensus": {
+      "get": {
+        "description": "The Consensus section for all samples together: one row per\n(sample, taxid) with its statistics, the selector's sections and\nits default, and why there is no row (the Validation view's\ndiagnosis, or a sentence of its own).",
+        "operationId": "validation_consensus_api_v1_validation_consensus_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationConsensusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Validation Consensus"
+      }
+    },
+    "/api/v1/validation/coverage": {
+      "get": {
+        "description": "The Genome Coverage section for all samples together: the\nsummary, the cards, the selector, and why there is no card.\n``view`` and ``batch`` are applied as on ``GET /validation`` and\nstated in ``batch``.",
+        "operationId": "validation_coverage_api_v1_validation_coverage_get",
+        "parameters": [
+          {
+            "description": "cumulative or batch; anything else is cumulative",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "cumulative or batch; anything else is cumulative",
+              "title": "View"
+            }
+          },
+          {
+            "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+            "in": "query",
+            "name": "batch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+              "title": "Batch"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationCoverageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validation Coverage"
+      }
+    },
+    "/api/v1/validation/coverage/export": {
+      "get": {
+        "description": "The cards of ``GET /validation/coverage`` as CSV; a section\nwithout cards states its state and message.",
+        "operationId": "validation_coverage_export_api_v1_validation_coverage_export_get",
+        "parameters": [
+          {
+            "description": "cumulative or batch; anything else is cumulative",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "cumulative or batch; anything else is cumulative",
+              "title": "View"
+            }
+          },
+          {
+            "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+            "in": "query",
+            "name": "batch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+              "title": "Batch"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "The coverage results as CSV"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Validation Coverage Export"
       }
     },
     "/api/v1/validation/export": {
