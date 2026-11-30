@@ -379,3 +379,55 @@ def write_coverage_pafs(results) -> None:
     (od / "barcode04_1280_ondemand.paf").write_text(
         "\n".join(multicontig_paf_lines(n_contigs=3, seed=4)) + "\n")
     _backdate(Path(results))
+
+
+# --------------------------------------------------------------------------- #
+# Consensus results (plan 3f Task 4)
+# --------------------------------------------------------------------------- #
+
+def _consensus(cdir: Path, sample: str, taxid: int, species: str, *, start: int,
+               end: int, n_count: int, mean_depth: float = 40.0, ref_name: str = "ref_contig",
+               fasta: bool = True) -> None:
+    """One ``*.consensus_stats.json`` (and its FASTA when ``fasta``); ``end``
+    below ``start`` writes a result without a consensus (span 0)."""
+    from tests.validation.generate_synthetic_data import _consensus_fasta
+    span = max(0, end - start + 1)
+    stem = f"{sample}_taxid{taxid}"
+    (cdir / f"{stem}.consensus_stats.json").write_text(json.dumps({
+        "sample_id": sample, "taxid": taxid, "species": species,
+        "validation_method": "consensus", "ref_name": ref_name, "ref_length": 2_000_000,
+        "covered_start": start if span else 0, "covered_end": end if span else 0,
+        "span": span, "mean_depth": mean_depth if span else 0.0,
+        "min_depth_threshold": 10, "n_count": n_count, "consensus_length": span,
+        "total_reads": 900, "mapped_reads": 850 if span else 3}))
+    if fasta and span:
+        (cdir / f"{stem}.consensus.fasta").write_text(
+            _consensus_fasta(sample, taxid, ref_name, start, end, n_count, seed=taxid))
+
+
+def write_consensus_cases(results) -> None:
+    """The synthetic tree (barcode05/263 and barcode01/1773 with a
+    consensus) plus: barcode02/1639, 400 of 2,001 positions masked (20%);
+    barcode03/562, no consensus (span 0, no FASTA); barcode04/4005020 and
+    barcode04/1392, statistics without a species name (a GTDB database's
+    nodes); barcode02/263, statistics whose FASTA is missing."""
+    write_synthetic(results)
+    cdir = Path(results) / "validation" / "consensus"
+    _consensus(cdir, "barcode02", 1639, "Listeria monocytogenes", start=1000, end=3000,
+               n_count=400)
+    _consensus(cdir, "barcode03", 562, "Escherichia coli", start=1, end=0, n_count=0)
+    _consensus(cdir, "barcode04", GTDB_ANTHRACIS, "", start=500, end=1700, n_count=12)
+    _consensus(cdir, "barcode04", NCBI_ANTHRACIS, "", start=200, end=900, n_count=0)
+    _consensus(cdir, "barcode02", 263, "Francisella tularensis", start=435, end=863,
+               n_count=40, fasta=False)
+    _backdate(Path(results))
+
+
+#: The trees of the consensus oracle
+#: (``tests/fixtures/validation_consensus_oracle/record_oracle.py``):
+#: name -> (writer, samples recorded besides All Samples).
+CONSENSUS_TREES = {
+    "consensus_cases": (write_consensus_cases,
+                        ("barcode01", "barcode02", "barcode03", "barcode04", "barcode05")),
+    "minimap2_only": (write_minimap2_only, ("barcode01",)),
+}
