@@ -314,6 +314,32 @@ def dataset_validation_129x24(tmp_path) -> Dataset:
     return Dataset(results, watchlist, samples)
 
 
+#: The sample and the database taxid of the coverage result whose PAF is a
+#: 5 Mbp reference at about 50x in ``dataset_coverage_129x24``.
+LARGE_COVERAGE_SAMPLE = "barcode02"
+
+
+def large_coverage_taxid() -> int:
+    from scripts.perf.fixtures import _TAXID_VALIDATION_BASE
+    return _TAXID_VALIDATION_BASE
+
+
+@pytest.fixture
+def dataset_coverage_129x24(dataset_validation_129x24) -> Dataset:
+    """The validation tree of ``dataset_validation_129x24`` (129 watched
+    organisms by 24 samples, every pair with a BLAST and a minimap2 result,
+    each PAF one alignment) with one coverage result's PAF replaced by a
+    5 Mbp reference at about 50x (90,909 alignments): barcode02's first
+    organism, written by ``scripts/perf/fixtures.py``
+    ``write_coverage_reference`` with ``LARGE_REFERENCE``, as plan 3f Task 4
+    measured the detail. Only that one large PAF is written."""
+    from scripts.perf.fixtures import LARGE_REFERENCE, write_coverage_reference
+    write_coverage_reference(dataset_validation_129x24.results_dir, LARGE_COVERAGE_SAMPLE,
+                             large_coverage_taxid(), **LARGE_REFERENCE)
+    backdate(dataset_validation_129x24.results_dir)
+    return dataset_validation_129x24
+
+
 # --------------------------------------------------------------------------- #
 # The live server
 # --------------------------------------------------------------------------- #

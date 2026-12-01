@@ -6,6 +6,7 @@ import type { Stale } from '../components/StateFrame'
 import type { ValidationSearch } from '../router'
 import { consensusLevelStyle, toneStyle, validationConsensusStateStyle } from '../theme/tone'
 import { DiagnosisNotice, ErrorNotice } from './BlastSummary'
+import type { ExportHrefs } from './cards'
 import { chosenConsensus, consensusFastaHref, consensusSamples } from './consensus'
 import { ExportLink } from './ExportLink'
 import { OWN_WORDS, WORDS } from './words'
@@ -118,6 +119,8 @@ export interface ConsensusTabProps {
   search: ValidationSearch
   onChange: (patch: Partial<ValidationSearch>) => void
   stale: Stale
+  /** Where Download FASTA leads; the API's route of the chosen result unless given. */
+  fastaHref?: ExportHrefs['fasta']
 }
 
 /**
@@ -130,7 +133,7 @@ export interface ConsensusTabProps {
  * chosen result that has left the view is stated and nothing is shown in
  * its place.
  */
-export function ConsensusTab({ data, search, onChange, stale }: ConsensusTabProps) {
+export function ConsensusTab({ data, search, onChange, stale, fastaHref = consensusFastaHref }: ConsensusTabProps) {
   const view = data.consensus
   if (view.state === 'error') return <ErrorNotice message={view.message} />
   if (view.state === 'diagnostic' && view.diagnosis !== null) return <DiagnosisNotice diagnosis={view.diagnosis} />
@@ -144,7 +147,7 @@ export function ConsensusTab({ data, search, onChange, stale }: ConsensusTabProp
       <div className="nm-val-controls">
         <ResultChoice view={view} chosen={row} onChoose={(key) => onChange({ consensus: key })} />
         {row?.fasta_available ? (
-          <ExportLink href={consensusFastaHref(row)} label={WORDS.downloadFasta} stale={stale} updating={false} subject={row.label} />
+          <ExportLink href={fastaHref(row)} label={WORDS.downloadFasta} stale={stale} updating={false} subject={row.label} />
         ) : null}
       </div>
       {gone ? <p className="nm-val-muted" role="status" data-consensus-gone="">{OWN_WORDS.resultGone}</p> : null}

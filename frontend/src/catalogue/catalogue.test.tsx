@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core'
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -94,6 +94,9 @@ const TAXONOMY_COMPONENTS = ['taxonomy-page', 'taxonomy-controls', 'taxonomy-cha
 // The Validation page and each of its components: every one in loading, empty, stale and error.
 const VALIDATION_COMPONENTS = ['validation-page', 'validation-banner', 'validation-batch', 'validation-summary',
   'validation-cards', 'validation-chart', 'validation-table', 'validation-reads']
+
+// The Genome Coverage and Consensus sub-tabs and the coverage detail: every one in loading, empty, stale and error.
+const COVERAGE_COMPONENTS = ['validation-coverage', 'validation-coverage-detail', 'validation-consensus']
 
 async function settle() {
   // The entries' routers resolve their location asynchronously.
@@ -215,6 +218,19 @@ describe('catalogue entries', () => {
     for (const id of ['validation-page/unknown-sample', 'validation-batch/batch', 'validation-cards/failed-filter',
       'validation-cards/capped', 'validation-help/closed']) expect(ids).toContain(id)
     for (const e of entries.filter((x) => x.group.startsWith('validation-'))) expect(e.source, e.id).not.toBe('')
+  })
+
+  it('has an entry for every coverage, coverage detail and consensus fixture and for each of their components in its states', () => {
+    for (const name of index.validation_coverage) expect(ids).toContain(fixtureId('validation-coverage', name))
+    for (const name of index.validation_coverage_detail) expect(ids).toContain(fixtureId('validation-coverage-detail', name))
+    for (const name of index.validation_consensus) expect(ids).toContain(fixtureId('validation-consensus', name))
+    for (const component of COVERAGE_COMPONENTS) {
+      expect(groups.map((g) => g.id), component).toContain(component)
+      for (const state of ['loading', 'empty', 'stale', 'error']) expect(ids, `${component}/${state}`).toContain(`${component}/${state}`)
+    }
+    for (const id of ['validation-coverage/unknown-sample', 'validation-coverage/capped', 'validation-coverage/gone',
+      'validation-coverage-detail/updating', 'validation-consensus/unknown-sample', 'validation-consensus/gone']) expect(ids).toContain(id)
+    for (const e of entries.filter((x) => COVERAGE_COMPONENTS.includes(x.group))) expect(e.source, e.id).not.toBe('')
   })
 
   it('keeps a fixture named like a state apart from that state', () => {
@@ -467,11 +483,103 @@ describe('catalogue states', () => {
     }
   })
 
+  it('draws the coverage, coverage detail and consensus entries from the fixture held, each FASTA link blank', async () => {
+    const populated = fixture('validation_coverage', 'populated').section
+    let view = await renderEntry('validation-coverage/populated')
+    expect(view.container.querySelector('.nm-val-summary')).toHaveTextContent(populated.summary.checks_text)
+    expect(view.container.querySelectorAll('article.nm-val-card')).toHaveLength(Math.min(30, populated.cards.length))
+    // The first result is chosen, its plots drawn from the detail fixture that holds it.
+    const whole = fixture('validation_coverage_detail', 'whole_genome').detail
+    const region = view.container.querySelector('[data-val-part="coverage-detail"]')
+    expect(region?.getAttribute('data-coverage-key')).toBe(populated.entries[0].key)
+    expect(region?.querySelector(`[data-cov-detail-key="${whole.key}"]`)).not.toBeNull()
+    for (const plot of ['depth', 'cumulative', 'histogram']) expect(region?.querySelector(`[data-cov-plot="${plot}"] svg`), plot).not.toBeNull()
+    expect(view.container.querySelector('a[href="about:blank"]')).not.toBeNull()
+    view.unmount()
+    for (const name of index.validation_coverage) {
+      const s = fixture('validation_coverage', name).section
+      view = await renderEntry(fixtureId('validation-coverage', name))
+      if (s.state === 'diagnostic' && s.diagnosis !== null) {
+        expect(view.container.querySelector('[data-diagnosis]')?.getAttribute('data-diagnosis'), name).toBe(s.diagnosis.code)
+      } else if (s.state === 'ok' && s.coverage_state !== 'results') {
+        expect(view.container.querySelector('[data-coverage-state]')?.getAttribute('data-coverage-state'), name).toBe(s.coverage_state)
+      } else if (s.state === 'ok') {
+        expect(view.container.querySelectorAll('article.nm-val-card').length, name).toBe(Math.min(30, s.cards.length))
+      }
+      view.unmount()
+    }
+    view = await renderEntry('validation-coverage/capped')
+    expect(view.container.querySelectorAll('article.nm-val-card')).toHaveLength(30)
+    expect(buttonsByText('Show all 35')).toHaveLength(1)
+    view.unmount()
+    view = await renderEntry('validation-coverage/gone')
+    expect(view.container.querySelector('[data-coverage-gone]')).not.toBeNull()
+    expect(view.container.querySelector('[data-val-part="coverage-detail"]')).toBeNull()
+    view.unmount()
+    view = await renderEntry('validation-coverage/unknown-sample')
+    expect(screen.getByText('No sample named "nope" in the current results.')).toBeInTheDocument()
+    view.unmount()
+    for (const name of index.validation_coverage_detail) {
+      const d = fixture('validation_coverage_detail', name).detail
+      view = await renderEntry(fixtureId('validation-coverage-detail', name))
+      expect(view.container.querySelector('[data-cov-detail-key]')?.getAttribute('data-cov-detail-key'), name).toBe(d.key)
+      if (d.state === 'ok') {
+        expect(view.container.querySelectorAll('[data-cov-plot] svg').length, name).toBe(3)
+      } else {
+        expect(view.container.querySelector('[data-cov-state]')?.getAttribute('data-cov-state'), name).toBe(d.state)
+        expect(view.container.querySelector('[data-cov-state]'), name).toHaveTextContent(d.message)
+      }
+      view.unmount()
+    }
+    view = await renderEntry('validation-coverage-detail/updating')
+    // The second query is asked for after the first drawing (a timer).
+    await waitFor(() => expect(view.container.querySelector('.nm-val-updating')).not.toBeNull())
+    expect(view.container.querySelectorAll('[data-cov-plot] svg')).toHaveLength(3)
+    view.unmount()
+    const consensus = fixture('validation_consensus', 'populated').consensus
+    view = await renderEntry('validation-consensus/populated')
+    const row = consensus.rows.find((r) => r.key === consensus.default_key)
+    expect(row).toBeDefined()
+    expect(view.container.querySelector(`[data-consensus-key="${consensus.default_key}"]`)).not.toBeNull()
+    expect(view.container.querySelectorAll('[data-consensus-badge]')).toHaveLength(row?.badges.length ?? -1)
+    const fasta = [...view.container.querySelectorAll('a')].filter((a) => (a.textContent ?? '').startsWith('Download FASTA'))
+    expect(fasta).toHaveLength(1)
+    expect(fasta[0].getAttribute('href')).toBe('about:blank')
+    view.unmount()
+    for (const name of index.validation_consensus) {
+      const c = fixture('validation_consensus', name).consensus
+      view = await renderEntry(fixtureId('validation-consensus', name))
+      if (c.state === 'diagnostic' && c.diagnosis !== null) {
+        expect(view.container.querySelector('[data-diagnosis]')?.getAttribute('data-diagnosis'), name).toBe(c.diagnosis.code)
+      } else if (c.state === 'ok' && c.consensus_state !== 'results') {
+        expect(view.container.querySelector('[data-consensus-state]')?.getAttribute('data-consensus-state'), name).toBe(c.consensus_state)
+      } else if (c.state === 'ok') {
+        expect(view.container.querySelector(`[data-consensus-key="${c.default_key}"]`), name).not.toBeNull()
+      }
+      view.unmount()
+    }
+    view = await renderEntry('validation-consensus/gone')
+    expect(view.container.querySelector('[data-consensus-gone]')).not.toBeNull()
+    view.unmount()
+    for (const id of COVERAGE_COMPONENTS.map((c) => `${c}/stale`)) {
+      view = await renderEntry(id)
+      expect(view.container.querySelectorAll('[data-stale-mark]').length, id).toBeGreaterThan(0)
+      view.unmount()
+    }
+    for (const id of COVERAGE_COMPONENTS.map((c) => `${c}/error`)) {
+      view = await renderEntry(id)
+      expect(view.container.querySelector('[role="alert"]'), id).not.toBeNull()
+      view.unmount()
+    }
+  })
+
   it('shows the full list as no longer available', async () => {
     await renderEntry('alert-samples/gone')
     expect(screen.getByRole('alert')).toHaveTextContent('This list is no longer available')
   })
 
+  // Renders every entry of the catalogue: 3.4 s alone and 11.2 s in the full parallel suite at load 13
+  // (2026-12-01, 441 entries); see the note above 'catalogue marked as examples'.
   it('says in a caption, outside the frame, that the empty alert panel shows nothing', async () => {
     const entry = byId('alert-panel/empty')
     expect(entry.caption).toMatch(/shows nothing/)
@@ -482,7 +590,7 @@ describe('catalogue states', () => {
     expect((frame.querySelector('[data-entry-content]') as HTMLElement).textContent).toBe('')
     const caption = within(article).getByText(entry.caption as string, { exact: false })
     expect(frame.contains(caption)).toBe(false)
-  })
+  }, 90_000)
 })
 
 describe('catalogue page', () => {
@@ -552,7 +660,7 @@ describe('catalogue page', () => {
       }
     }
     expect(above).toEqual([])
-  })
+  }, 90_000)
 
   // Renders every entry of the catalogue (313 since plan 3c; 259 when timed): measured 27.0 s (every entry is re-rendered on the toggle) on this machine at load 21, and 31 s once (6.9 to 8.4 s for 143 entries at load 6 to 8); 30 s is too close.
   it('switches the whole page between the light and the dark theme', async () => {
@@ -577,7 +685,11 @@ describe('catalogue page', () => {
   }, 90_000)
 })
 
-describe('catalogue marked as examples', () => {
+// The tests below render every entry of the catalogue (441 since plan 3f, 401
+// before it): 5.5 to 8.9 s each on this machine at load 9 (2026-12-01), past
+// vitest's default of 5 s; one of them (the reports and links) took 29.9 s
+// against its 30 s. 90 s, as the other whole-catalogue tests.
+describe('catalogue marked as examples', { timeout: 90_000 }, () => {
   beforeEach(() => installStreamFakes())
   afterEach(() => uninstallStreamFakes())
 
@@ -650,7 +762,7 @@ describe('catalogue marked as examples', () => {
       const frame = (document.getElementById(e.id) as HTMLElement).querySelector('[data-entry-frame]') as HTMLElement
       expect(frame.querySelector('.nm-cat-tag')?.textContent, e.id).toBe('Example')
     }
-  }, 30_000)
+  }, 90_000)
 
   it('sets the document title while the catalogue is shown, and restores it after', async () => {
     document.title = 'Nanometa Live'
@@ -670,7 +782,8 @@ describe('catalogue marked as examples', () => {
   })
 })
 
-describe('catalogue route', () => {
+// Renders every entry of the catalogue; see the note above 'catalogue marked as examples'.
+describe('catalogue route', { timeout: 90_000 }, () => {
   beforeEach(() => installStreamFakes())
   afterEach(() => uninstallStreamFakes())
 

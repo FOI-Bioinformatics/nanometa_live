@@ -111,7 +111,7 @@ export function ValidationPageBody({ exportHrefs = API_EXPORTS }: { exportHrefs?
         <QueryFrame query={consensus} errorText={OWN_WORDS.consensusError}>
           {(data, stale) => (
             <div className="nm-val-shown" data-val-part="consensus">
-              <ConsensusTab data={data} search={search} onChange={onChange} stale={stale} />
+              <ConsensusTab data={data} search={search} onChange={onChange} stale={stale} fastaHref={exportHrefs.fasta} />
             </div>
           )}
         </QueryFrame>

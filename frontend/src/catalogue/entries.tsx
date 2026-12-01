@@ -9,7 +9,8 @@ import type { ReactNode } from 'react'
 
 import {
   ApiError, type AlertSamplesResponse, type AlertsResponse, type NoticesResponse, type QcResponse, type ReportsResponse,
-  type SamplesResponse, type TaxonomyResponse, type ValidationResponse, validationReadsQuery,
+  type SamplesResponse, type TaxonomyResponse, type ValidationConsensusResponse, type ValidationCoverageResponse,
+  type ValidationResponse, validationCoverageDetailQuery, validationQuery, validationReadsQuery,
 } from '../api/client'
 import type { Connection } from '../api/connection'
 import { keys } from '../api/queries'
@@ -69,7 +70,10 @@ import { MatchQualityChart } from '../validation/MatchQualityChart'
 import { ValidationBanner } from '../validation/ValidationHeader'
 import { ValidationHelp } from '../validation/ValidationHelp'
 import { WORDS as VALIDATION_WORDS } from '../validation/words'
-import { CardsPart, OpenedSection, ReadsSection, ValidationPagePart, ValidationPart } from './ValidationParts'
+import {
+  CardsPart, CoverageDetailPart, OpenedSection, ReadsSection, UpdatingCoverageDetail, ValidationPagePart, ValidationPart,
+  type CoverageResult,
+} from './ValidationParts'
 
 /**
  * content: at the Dashboard's content width, on the page background.
@@ -204,6 +208,12 @@ export const groups: Group[] = [
   ...VALIDATION_PARTS.map(([id, title, description]) => ({ id, title, description })),
   { id: 'validation-reads', title: 'Per-read Detail',
     description: 'The per-read selector and the chosen result\'s detail from a request of its own (the confidence call, three histograms, the reference subjects, one page of reads), in a closed Advanced section that requests the detail when first opened. Opened on load for the catalogue, for each per-read fixture with a validation fixture that holds its result. In these examples the reads export leads to a blank page.' },
+  { id: 'validation-coverage', title: 'Genome Coverage sub-tab',
+    description: 'The Validation page with the Genome Coverage sub-tab chosen (?tab=coverage in the URL), for each response fixture: the summary of the coverage checks (or the state the API describes), the result choice, the confidence filter and depth threshold with Apply, Export Report, the chosen result\'s plots and statistics, and the coverage cards, at most 30 until Show all. The first result is chosen when the URL names none; its plots are drawn from fixture validation_coverage_detail.whole_genome (batch: .batch) where that fixture holds it. A number changed and applied asks for plots the catalogue does not send. The export links in these examples lead to a blank page.' },
+  { id: 'validation-coverage-detail', title: 'Coverage plots and statistics',
+    description: 'One coverage result\'s plots and statistics from a request of its own: the statistics, the interpretation and the caveat as the API words them, the depth plot with the stretches below the threshold and the threshold line, the cumulative curve and the depth histogram; or the API\'s sentence when there is nothing to draw. Drawn for each detail fixture with the result of the coverage fixture that holds it. In the interface it is drawn under the result choice for the chosen result only.' },
+  { id: 'validation-consensus', title: 'Consensus sub-tab',
+    description: 'The Validation page with the Consensus sub-tab chosen (?tab=consensus in the URL), for each response fixture: the result choice, the chosen result\'s statistics with its badges, and Download FASTA when its file is on disk; or the state the API describes. The API\'s default result is shown when the URL names none. The FASTA links in these examples lead to a blank page.' },
   { id: 'validation-help', title: 'Validation help',
     description: 'The help card at the end of the page, of fixed text.' },
   { id: 'plotly-figures', title: 'Figures drawn by plotly',
@@ -982,6 +992,172 @@ function readsEntries(): Entry[] {
   return out
 }
 
+// --- Genome Coverage and Consensus sub-tabs ---------------------------------
+
+type CoverageSection = ValidationCoverageResponse['section']
+const coverageComponent = { id: 'validation-coverage', title: 'Genome Coverage sub-tab', width: 'content' as const }
+const coverageDetailComponent = { id: 'validation-coverage-detail', title: 'Coverage plots and statistics', width: 'content' as const }
+const consensusComponent = { id: 'validation-consensus', title: 'Consensus sub-tab', width: 'content' as const }
+
+/** The selection of a section or consensus fixture: its sample, or undefined for All Samples. */
+const selectionOf = (sample: string) => (sample === ALL_SAMPLES_VIEW ? undefined : sample)
+
+/** The URL of the page with `tab` chosen, the fixture's sample and view, and `extra` parameters. */
+function tabUrl(tab: string, sample: string | undefined, view: string, extra = ''): string {
+  const params = new URLSearchParams(view)
+  params.set('tab', tab)
+  if (sample !== undefined) params.set('sample', sample)
+  return `/?${params.toString()}${extra}`
+}
+
+/** The detail fixture of a coverage result in a view, if one holds it (batch for the single-batch view). */
+function detailFixtureFor(key: string | undefined, body: ValidationCoverageResponse): string | undefined {
+  if (key === undefined) return undefined
+  const name = body.batch.mode === 'batch' ? 'batch' : 'whole_genome'
+  return fixture('validation_coverage_detail', name).detail.key === key ? name : undefined
+}
+
+/** The page at ?tab=coverage holding `body`, with the first result's plots from its detail fixture when there is one. */
+function coverageSetup(body: ValidationCoverageResponse, extra = ''): Setup {
+  const sample = selectionOf(body.sample)
+  const view = validationQuery(appliedView(body.batch))
+  const answers: [QueryKey, unknown][] = [[keys.validationCoverage(sample, view), body]]
+  const first = body.section.cards.find((c) => c.key === body.section.entries[0]?.key)
+  const detail = detailFixtureFor(first?.key, body)
+  if (first !== undefined && detail !== undefined) {
+    answers.push([keys.validationCoverageDetail(first.sample_id, first.taxid, validationCoverageDetailQuery(appliedView(body.batch), {})),
+      fixture('validation_coverage_detail', detail)])
+  }
+  return { answers, url: tabUrl('coverage', sample, view, extra) }
+}
+
+function coverageEntries(): Entry[] {
+  const out = index.validation_coverage.map((name) => {
+    const body = fixture('validation_coverage', name)
+    const sample = selectionOf(body.sample)
+    return entry(coverageComponent, fixtureId(coverageComponent.id, name).slice(coverageComponent.id.length + 1), words(name),
+      `${fromFixture('validation_coverage', name)}${sample === undefined ? '' : `, with ?sample=${sample} in the URL`}`,
+      coverageSetup(body), <ValidationPagePart />)
+  })
+  const populated = fixture('validation_coverage', 'populated')
+  const allKey = keys.validationCoverage(undefined, '')
+  const unknownKey = keys.validationCoverage('nope', '')
+  // The six results of populated, repeated to 35, each with a key of its own.
+  const cards: CoverageSection['cards'] = Array.from({ length: 35 }, (_, i) => ({
+    ...populated.section.cards[i % populated.section.cards.length], key: `catalogue-${i}` }))
+  const capped: ValidationCoverageResponse = {
+    ...populated,
+    section: { ...populated.section, cards, entries: cards.map((c) => ({ key: c.key, sample: c.sample_id, label: c.species })) },
+  }
+  out.push(
+    entry(coverageComponent, 'loading', TITLE.loading, `${LOADING_SOURCE} (the coverage response)`,
+      { pending: true, url: '/?tab=coverage' }, <ValidationPagePart />),
+    entry(coverageComponent, 'empty', TITLE.empty, emptySource('validation_coverage', 'not_run'),
+      coverageSetup(fixture('validation_coverage', 'not_run')), <ValidationPagePart />),
+    entry(coverageComponent, 'stale', TITLE.stale, staleSource('validation_coverage', 'populated'),
+      { ...coverageSetup(populated), connection: 'lost' }, <ValidationPagePart />),
+    entry(coverageComponent, 'error', TITLE.error, ERROR_SOURCE,
+      { failed: [[allKey, serverError(allKey)]], url: '/?tab=coverage' }, <ValidationPagePart />),
+    entry(coverageComponent, 'unknown-sample', 'unknown sample',
+      'State set up for the catalogue: the request was answered HTTP 404, with ?sample=nope in the URL.',
+      { failed: [[unknownKey, new ApiError(404, 'GET /samples/nope/validation/coverage answered HTTP 404 (catalogue)',
+        'No sample named "nope" in the current results.')]], url: '/?tab=coverage&sample=nope' }, <ValidationPagePart />),
+    entry(coverageComponent, 'capped', 'more than 30 results (Show all)',
+      `${fromFixture('validation_coverage', 'populated')}, set up for the catalogue with its six results repeated to 35; no result's plots are answered.`,
+      { answers: [[allKey, capped]], url: '/?tab=coverage' }, <ValidationPagePart />),
+    entry(coverageComponent, 'gone', 'the chosen result has left the view',
+      `${fromFixture('validation_coverage', 'populated')}, with ?coverage=barcode99|1|minimap2 in the URL, a result the view does not hold.`,
+      coverageSetup(populated, '&coverage=barcode99%7C1%7Cminimap2'), <ValidationPagePart />),
+  )
+  return out
+}
+
+/** The coverage fixture holding a detail fixture's result (batch for the single-batch view), and that result. */
+function coverageHolder(name: string): { body: ValidationCoverageResponse; result: CoverageResult } {
+  const body = fixture('validation_coverage', name === 'batch' ? 'batch' : 'populated')
+  const key = fixture('validation_coverage_detail', name).detail.key
+  const card = body.section.cards.find((c) => c.key === key)
+  const label = body.section.entries.find((e) => e.key === key)?.label
+  if (card === undefined || label === undefined) throw new Error(`no coverage fixture holds the result ${key}`)
+  return { body, result: { resultKey: key, sample: card.sample_id, taxid: card.taxid, label } }
+}
+
+/** The detail query of a detail fixture: the holder's view and the filter and threshold it applied. */
+function detailQueryOf(name: string, body: ValidationCoverageResponse): string {
+  const d = fixture('validation_coverage_detail', name).detail
+  return validationCoverageDetailQuery(appliedView(body.batch), { min_mapq: String(d.applied_min_mapq), depth: String(d.applied_depth) })
+}
+
+function coverageDetailEntries(): Entry[] {
+  const keyOf = (name: string) => {
+    const { body, result } = coverageHolder(name)
+    return { result, query: detailQueryOf(name, body), key: keys.validationCoverageDetail(result.sample, result.taxid, detailQueryOf(name, body)) }
+  }
+  const out = index.validation_coverage_detail.map((name) => {
+    const { result, query, key } = keyOf(name)
+    const holder = name === 'batch' ? 'batch' : 'populated'
+    return entry(coverageDetailComponent, fixtureId(coverageDetailComponent.id, name).slice(coverageDetailComponent.id.length + 1),
+      words(name), `${fromFixture('validation_coverage_detail', name)}, the result of ${fromFixture('validation_coverage', holder)}`,
+      { answers: [[key, fixture('validation_coverage_detail', name)]] }, <CoverageDetailPart result={result} query={query} />)
+  })
+  const ok = keyOf('whole_genome')
+  const none = keyOf('no_paf')
+  const deeper = validationCoverageDetailQuery({}, { min_mapq: '0', depth: '30' })
+  out.push(
+    entry(coverageDetailComponent, 'loading', TITLE.loading, `${LOADING_SOURCE} (the coverage detail response)`,
+      { pending: true }, <CoverageDetailPart result={ok.result} query={ok.query} />),
+    entry(coverageDetailComponent, 'empty', TITLE.empty, emptySource('validation_coverage_detail', 'no_paf'),
+      { answers: [[none.key, fixture('validation_coverage_detail', 'no_paf')]] }, <CoverageDetailPart result={none.result} query={none.query} />),
+    entry(coverageDetailComponent, 'stale', TITLE.stale, staleSource('validation_coverage_detail', 'whole_genome'),
+      { answers: [[ok.key, fixture('validation_coverage_detail', 'whole_genome')]], connection: 'lost' },
+      <CoverageDetailPart result={ok.result} query={ok.query} />),
+    entry(coverageDetailComponent, 'error', TITLE.error, ERROR_SOURCE,
+      { failed: [[ok.key, serverError(ok.key)]] }, <CoverageDetailPart result={ok.result} query={ok.query} />),
+    entry(coverageDetailComponent, 'updating', 'another threshold requested (Updating)',
+      `${fromFixture('validation_coverage_detail', 'whole_genome')}, held while a threshold of 30 is requested; the catalogue never answers that request.`,
+      { answers: [[ok.key, fixture('validation_coverage_detail', 'whole_genome')]], pending: true },
+      <UpdatingCoverageDetail result={ok.result} from={ok.query} to={deeper} />),
+  )
+  return out
+}
+
+/** The page at ?tab=consensus holding `body`. */
+function consensusSetup(body: ValidationConsensusResponse, extra = ''): Setup {
+  const sample = selectionOf(body.consensus.sample)
+  return { answers: [[keys.validationConsensus(sample), body]], url: tabUrl('consensus', sample, '', extra) }
+}
+
+function consensusEntries(): Entry[] {
+  const out = index.validation_consensus.map((name) => {
+    const body = fixture('validation_consensus', name)
+    const sample = selectionOf(body.consensus.sample)
+    return entry(consensusComponent, fixtureId(consensusComponent.id, name).slice(consensusComponent.id.length + 1), words(name),
+      `${fromFixture('validation_consensus', name)}${sample === undefined ? '' : `, with ?sample=${sample} in the URL`}`,
+      consensusSetup(body), <ValidationPagePart />)
+  })
+  const populated = fixture('validation_consensus', 'populated')
+  const allKey = keys.validationConsensus(undefined)
+  const unknownKey = keys.validationConsensus('nope')
+  out.push(
+    entry(consensusComponent, 'loading', TITLE.loading, `${LOADING_SOURCE} (the consensus response)`,
+      { pending: true, url: '/?tab=consensus' }, <ValidationPagePart />),
+    entry(consensusComponent, 'empty', TITLE.empty, emptySource('validation_consensus', 'not_generated'),
+      consensusSetup(fixture('validation_consensus', 'not_generated')), <ValidationPagePart />),
+    entry(consensusComponent, 'stale', TITLE.stale, staleSource('validation_consensus', 'populated'),
+      { ...consensusSetup(populated), connection: 'lost' }, <ValidationPagePart />),
+    entry(consensusComponent, 'error', TITLE.error, ERROR_SOURCE,
+      { failed: [[allKey, serverError(allKey)]], url: '/?tab=consensus' }, <ValidationPagePart />),
+    entry(consensusComponent, 'unknown-sample', 'unknown sample',
+      'State set up for the catalogue: the request was answered HTTP 404, with ?sample=nope in the URL.',
+      { failed: [[unknownKey, new ApiError(404, 'GET /samples/nope/validation/consensus answered HTTP 404 (catalogue)',
+        'No sample named "nope" in the current results.')]], url: '/?tab=consensus&sample=nope' }, <ValidationPagePart />),
+    entry(consensusComponent, 'gone', 'the chosen result has left the view',
+      `${fromFixture('validation_consensus', 'populated')}, with ?consensus=barcode99|1 in the URL, a result the view does not hold.`,
+      consensusSetup(populated, '&consensus=barcode99%7C1'), <ValidationPagePart />),
+  )
+  return out
+}
+
 const validationHelpComponent = { id: 'validation-help', title: 'Validation help', width: 'content' as const }
 
 function validationHelpEntries(): Entry[] {
@@ -1028,5 +1204,8 @@ export const entries: Entry[] = byGroup([
   ...dataEntries(validationPage),
   ...validationPartEntries(),
   ...readsEntries(),
+  ...coverageEntries(),
+  ...coverageDetailEntries(),
+  ...consensusEntries(),
   ...validationHelpEntries(),
 ])

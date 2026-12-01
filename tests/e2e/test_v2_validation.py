@@ -820,3 +820,317 @@ def test_payload_budgets_in_the_browser(validation_scale_server, page):
           f"reads page {sizes[reads]}; {_load1()}")
     assert sizes["/api/v1/validation"] <= VALIDATION_CEILING
     assert sizes[reads] <= READS_PAGE_BUDGET
+
+
+# --------------------------------------------------------------------------- #
+# Genome Coverage and Consensus at scale (plan 3f Task 9)
+# --------------------------------------------------------------------------- #
+
+#: Plan 3f's working budgets: the DOM of the Genome Coverage sub-tab at
+#: 129 x 24 with a result's plots shown, one detail response, and the
+#: recorded ceiling of the coverage section at 129 x 24 (Task 4: the measured
+#: 1,944,602 bytes with about 10% headroom, as COVERAGE_CEILING in
+#: tests/test_api_validation_coverage.py).
+COVERAGE_DOM_BUDGET = 3_000
+COVERAGE_DETAIL_BUDGET = 96_000
+COVERAGE_CEILING = 2_140_000
+COVERAGE_ROUTE = "/api/v1/validation/coverage"
+
+
+def _large_card(section: dict) -> dict:
+    """The card of the coverage result whose PAF is the 5 Mbp reference at
+    about 50x (``dataset_coverage_129x24``)."""
+    from .conftest import LARGE_COVERAGE_SAMPLE, large_coverage_taxid
+    return next(c for c in section["cards"]
+                if c["sample_id"] == LARGE_COVERAGE_SAMPLE and c["taxid"] == large_coverage_taxid())
+
+
+def _detail_route(card: dict) -> str:
+    return f"/api/v1/samples/{card['sample_id']}/validation/{card['taxid']}/coverage"
+
+
+def _coverage_url(card: dict) -> str:
+    return "/v2/validation?tab=coverage&coverage=" + card["key"].replace("|", "%7C")
+
+
+@pytest.fixture
+def coverage_scale_server(live_server, dataset_coverage_129x24):
+    """The server on ``dataset_coverage_129x24``, with the coverage section
+    and the large result's card as the application computed them."""
+    server = live_server(dataset_coverage_129x24)
+    section = server.get_json(COVERAGE_ROUTE)["section"]
+    assert section["state"] == "ok" and section["coverage_state"] == "results", section["state"]
+    assert len(section["cards"]) == SCALE_ROWS
+    assert len(server.get_json("/api/v1/samples")["samples"]) == SCALE_SAMPLES
+    server.section = section
+    server.card = _large_card(section)
+    return server
+
+
+def _plots_drawn(page, card: dict) -> None:
+    """Wait for the chosen result's three plots and its statistics."""
+    expect = _expect()
+    region = page.locator("[data-val-part='coverage-detail']")
+    expect(region).to_have_attribute("data-coverage-key", card["key"])
+    for name in ("depth", "cumulative", "histogram"):
+        expect(region.locator(f"[data-cov-plot='{name}'] svg.nm-chart-svg")).to_have_count(1)
+    expect(region.locator("[data-cov-stats]")).to_be_visible()
+    expect(page.locator("[data-skeleton]")).to_have_count(0)
+
+
+# The element count of the coverage parts: the detail (its three plots and
+# the hidden tables), the cards, and the result choice's options.
+COVERAGE_PARTS = """() => ({
+    detail: document.querySelectorAll('[data-val-part=coverage-detail] *').length,
+    cards: document.querySelectorAll('[data-val-part=coverage-cards] *').length,
+    choice_options: document.querySelectorAll('[data-val-part=coverage-controls] select option').length,
+    below_bands: document.querySelectorAll('[data-cov-plot=depth] rect[data-marked]').length,
+})"""
+
+
+def test_coverage_dom_budget(coverage_scale_server, page):
+    """At 129 x 24 (3,096 coverage results) with the 5 Mbp, about 50x
+    result chosen and its three plots drawn: at most 3,000 elements, counted
+    once no skeleton is left and the count has held still for one second."""
+    server = coverage_scale_server
+    page.goto(server + _coverage_url(server.card))
+    _coverage_ready(page, server)
+    _plots_drawn(page, server.card)
+    count = wait_until(lambda: page.evaluate(STABLE_COUNT), 15, "the element count to hold still")
+    parts = page.evaluate(COVERAGE_PARTS)
+    print(f"\nDOM elements on /v2/validation?tab=coverage at 129 x 24 with the 5 Mbp result's plots shown: "
+          f"{count} (parts {parts}); {_load1()}; {_uptime()}")
+    assert count <= COVERAGE_DOM_BUDGET, (count, parts)
+
+
+def test_coverage_payload_budgets_in_the_browser(coverage_scale_server, page):
+    """The body sizes the Genome Coverage sub-tab receives at 129 x 24:
+    GET /validation/coverage within the recorded ceiling (2,140,000 bytes),
+    the 5 Mbp result's detail within 96,000 bytes; the BLAST view's
+    /validation is not requested on this sub-tab."""
+    server = coverage_scale_server
+    page.goto(server + _coverage_url(server.card))
+    _coverage_ready(page, server)
+    _plots_drawn(page, server.card)
+    detail = _detail_route(server.card)
+    sizes = wait_until(lambda: (lambda s: s if s.get(COVERAGE_ROUTE) and s.get(detail) else None)(
+        page.evaluate(BODY_SIZES)), 15, "the two responses in the resource timing")
+    print(f"\nbody bytes in the browser at 129 x 24 (decoded, resource timing): "
+          f"/validation/coverage {sizes[COVERAGE_ROUTE]} ({sizes[COVERAGE_ROUTE] / SCALE_ROWS:.0f} per card), "
+          f"5 Mbp detail {sizes[detail]}; {_load1()}")
+    assert "/api/v1/validation" not in sizes, sizes
+    assert sizes[COVERAGE_ROUTE] <= COVERAGE_CEILING
+    assert sizes[detail] <= COVERAGE_DETAIL_BUDGET
+
+
+# From the Apply click to the depth plot's threshold line titled `label`;
+# with the resource timing of the detail request it caused (duration and
+# server time: responseStart - requestStart). null after 15 s.
+TIMED_APPLY = """async ([label, query]) => {
+    const title = () => {
+        const el = document.querySelector("[data-cov-plot=depth] line[data-reference=y] title")
+        return el === null ? null : el.textContent
+    }
+    const button = [...document.querySelectorAll('.nm-val-numbers button')].find((b) => b.type === 'submit')
+    const started = performance.now()
+    button.click()
+    while (title() !== label) {
+        if (performance.now() - started > 15000) return null
+        await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    const shown = performance.now() - started
+    const entry = performance.getEntriesByType('resource').filter((e) => e.name.includes(query)).pop()
+    return {shown, request: entry ? entry.duration : null,
+            server: entry ? entry.responseStart - entry.requestStart : null}
+}"""
+
+THRESHOLDS = (25, 40, 5, 100, 15)
+
+
+def test_a_threshold_change_redraws_without_a_parse(coverage_scale_server, page, monkeypatch):
+    """At 129 x 24, the 5 Mbp, about 50x result's plots shown: each new
+    depth threshold applied is a request the detail memo answers (ruling 1:
+    the threshold is not in the memo's key), so the PAF is parsed once, on
+    the first look, and never for a threshold. The parse is counted in this
+    process, where the server runs; the memo holds one entry for the file.
+    Five thresholds; the time from Apply to the redrawn threshold line, and
+    the request's duration and server time, are recorded with the load
+    average (no browser budget is set; the memo hit's 10 ms budget is
+    checked serially by scripts/perf/validation_coverage_time.py --check)."""
+    from nanometa_live.viewmodels import validation_coverage_detail as vcd
+    parses = []
+    real = vcd.parse_paf_coverage
+
+    def counted(path, *args, **kwargs):
+        parses.append(str(path))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(vcd, "parse_paf_coverage", counted)
+    server = coverage_scale_server
+    card = server.card
+    page.goto(server + _coverage_url(card))
+    _coverage_ready(page, server)
+    _plots_drawn(page, card)
+    expect = _expect()
+    expect(page.locator("[data-cov-plot='depth'] line[data-reference='y'] title")).to_have_text("10x threshold")
+    first = page.evaluate("""(path) => {
+        const e = performance.getEntriesByType('resource').filter((x) => new URL(x.name).pathname === path).pop()
+        return e ? {request: e.duration, server: e.responseStart - e.requestStart} : null
+    }""", _detail_route(card))
+    assert len(parses) == 1, parses
+    timings = []
+    depth = page.get_by_role("spinbutton", name="Depth threshold:")
+    for value in THRESHOLDS:
+        depth.fill(str(value))
+        got = page.evaluate(TIMED_APPLY, [f"{value}x threshold", f"depth={value}"])
+        assert got is not None, f"the threshold line never read {value}x"
+        timings.append(got)
+    keys = [k for k in vcd._detail_memo if os.path.basename(str(k[0])).startswith(
+        f"{card['sample_id']}_taxid{card['taxid']}")]
+    print(f"\nfirst look at the 5 Mbp, about 50x detail (cold parse): {first}; "
+          f"threshold change to redraw, ms: {[round(t['shown'], 1) for t in timings]} "
+          f"({_spread([t['shown'] for t in timings])}); request ms: "
+          f"{[round(t['request'] or -1, 1) for t in timings]}; server ms: "
+          f"{[round(t['server'] or -1, 1) for t in timings]}; parses: {len(parses)}; "
+          f"memo entries for the file: {len(keys)}; {_load1()}; {_uptime()}")
+    assert len(parses) == 1, parses
+    assert len(keys) == 1, keys
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_three_sub_tabs_axe_at_scale_in_both_schemes(coverage_scale_server, browser, live_server,
+                                                     run_axe, scheme):
+    """axe on the three sub-tabs at 129 x 24, in each colour scheme: Sequence
+    Matching as it opens, Genome Coverage with the 5 Mbp result's plots
+    drawn (at most 50 below-threshold bands, the long series unlisted), and
+    Consensus (this tree has no consensus results, so the API's statement of
+    why); no request leaves the server's origin meanwhile."""
+    server = coverage_scale_server
+    context = new_context(browser, scheme)
+    found, outside = {}, []
+    try:
+        page = context.new_page()
+        page.on("request", lambda r: None if _same_origin(r.url, live_server.origins())
+                else outside.append(r.url))
+        page.goto(server + "/v2/validation")
+        _validation_ready(page, server)
+        page.evaluate("document.fonts.ready.then(() => true)")
+        assert page.evaluate(
+            "document.documentElement.getAttribute('data-mantine-color-scheme')") == scheme
+        found["blast"] = run_axe(page)
+        page.goto(server + _coverage_url(server.card))
+        _coverage_ready(page, server)
+        _plots_drawn(page, server.card)
+        found["coverage"] = run_axe(page)
+        page.goto(server + "/v2/validation?tab=consensus")
+        consensus = server.get_json("/api/v1/validation/consensus")["consensus"]
+        _expect()(page.locator(f"{PAGE} [data-consensus-state='{consensus['consensus_state']}']")).to_be_visible()
+        _expect()(page.locator("[data-skeleton]")).to_have_count(0)
+        page.wait_for_timeout(500)          # anything late would be requested by now
+        found["consensus"] = run_axe(page)
+    finally:
+        context.close()
+    for name, violations in found.items():
+        print(f"\naxe at 129 x 24 {name} {scheme}: " + (
+            ", ".join(f"{v['id']} ({v['impact']}, {len(v['nodes'])} nodes)" for v in violations)
+            or "no violations"))
+    print(f"requests outside the origin ({scheme}): {outside}; {_load1()}")
+    assert outside == [], outside
+    assert found == {"blast": [], "coverage": [], "consensus": []}, "\n".join(
+        f"{name}: {_describe(v)}" for name, v in found.items() if v)
+
+
+def _download(page, server, link):
+    """Click ``link``; the API's file name and bytes for its href, and the
+    browser's download of it."""
+    href = link.get_attribute("href")
+    with page.expect_download() as info:
+        link.click()
+    download = info.value
+    with open(download.path(), "rb") as fh:
+        data = fh.read()
+    name, body = _attachment(server, href)
+    return href, download.suggested_filename, name, data, body
+
+
+def test_the_coverage_export_and_the_fasta_download(live_server, page, validation_results):
+    """Export Report on the Genome Coverage sub-tab downloads the CSV of the
+    coverage section shown (V18: written from the rows) under the name the
+    API gives it, with the API's bytes, one line per card and a header; and
+    Download FASTA on the Consensus sub-tab downloads the chosen result's
+    consensus from the confined route (V21), as the API names it."""
+    server = live_server(validation_results)
+    page.goto(server + "/v2/validation?tab=coverage")
+    section = _coverage_ready(page, server)
+    href, suggested, name, data, body = _download(page, server, page.get_by_role("link", name="Export Report"))
+    print(f"\ncoverage export: {href}, {suggested}, {len(data)} bytes, {len(data.splitlines())} lines")
+    assert href == "/api/v1/validation/coverage/export"
+    assert suggested == name == "coverage_validation_all_samples.csv"
+    assert data and data == body
+    assert len(data.decode("utf-8").splitlines()) == len(section["cards"]) + 1
+    page.goto(server + "/v2/validation?tab=consensus")
+    view = _consensus_ready(page, server)
+    row = next(r for r in view["rows"] if r["key"] == view["default_key"])
+    href, suggested, name, data, body = _download(
+        page, server, page.get_by_role("link", name=re.compile(r"^Download FASTA")))
+    print(f"FASTA download: {href}, {suggested}, {len(data)} bytes")
+    assert href == f"/api/v1/samples/{row['sample_id']}/validation/{row['taxid']}/consensus.fasta"
+    assert suggested == name == f"{row['sample_id']}_taxid{row['taxid']}_consensus.fasta"
+    assert data and data == body and data.startswith(b">")
+
+
+def _write_coverage_stats(path, total: int, mapped: int, age_s: float = 2.0) -> float:
+    """Write a minimap2 statistics file (barcode04/562, which the aggregate
+    does not list, so the parser reads it from disk) by a rename, its mtime
+    ``age_s`` in the past; the time of the write."""
+    from tests.validation_trees import _minimap2_stats_dict
+    staging = path.parent.parent.parent / f".{path.name}.staging"
+    staging.write_text(json.dumps(_minimap2_stats_dict(
+        "barcode04", 562, "Escherichia coli", total, mapped, 97.0, 0.80, 50.0)))
+    then = time.time() - age_s
+    os.utime(staging, (then, then))
+    os.replace(staging, path)
+    return time.time()
+
+
+def test_a_report_change_reaches_the_coverage_summary_within_3_s(live_server, page, validation_results):
+    """A minimap2 statistics file written during a run reaches the Genome
+    Coverage summary's reads line within 3 s. The file is barcode04/562's,
+    which the aggregate does not list, so the parser reads it from disk; its
+    mtime is set 2 s in the past, past the stability window, so what is
+    measured is hub tick, results.changed, refetch of /validation/coverage,
+    redraw; from the write to the new line on screen (a MutationObserver
+    records when each text appeared). Five rounds, each a different read
+    count (the first creates the file).
+
+    The tree's files AND folders are back-dated first: the shared parser's
+    cache fingerprint is the newest mtime of the validation folder's
+    entries, and the synthetic tree back-dates its files only, so its
+    folders' mtimes are those of the fixture's writing; a file written 2 s
+    in the past within 2 s of that moved no fingerprint and was never read
+    (seen on 2026-12-01; a limit of the parser, reported in plan 3f Task 9's
+    report, not changed here)."""
+    from .conftest import backdate
+    backdate(validation_results)
+    server = live_server(validation_results, running=True)
+    page.goto(server + "/v2/validation?tab=coverage")
+    section = _coverage_ready(page, server)
+    page.evaluate(WATCH_SUMMARY)
+    stats = validation_results / "validation" / "minimap2" / "barcode04_taxid562.minimap2_stats.json"
+    assert not stats.exists()
+    before = section["summary"]["reads_text"]
+    elapsed = []
+    for i in range(LATENCY_ROUNDS):
+        total = 600 + 41 * i
+        written = _write_coverage_stats(stats, total, total - 50 - i)
+        after = wait_until(lambda: (lambda t: t if t != before else None)(
+            server.get_json(COVERAGE_ROUTE)["section"]["summary"]["reads_text"]), 15,
+            "the API to count the written file")
+        wait_until(lambda: any(t == after for _at, t in page.evaluate("window.__nmSummary")), 15,
+                   "the coverage summary to show the new count")
+        shown_at = next(at for at, t in page.evaluate("window.__nmSummary") if t == after) / 1000.0
+        elapsed.append(shown_at - written)
+        before = after
+    print(f"\nminimap2-statistics-to-coverage-summary latency (synthetic tree, run active), s: "
+          f"{_spread(elapsed)}; {_load1()}; {_uptime()}")
+    assert max(elapsed) <= LATENCY_BOUND_S, elapsed

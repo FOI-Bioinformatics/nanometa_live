@@ -5,9 +5,10 @@
 // coverage.ts). No other rule.
 
 import {
-  API_BASE, validationCoveragePath, validationPath, validationQuery, validationReadsPath, type ValidationCoverageResponse,
-  type ValidationResponse, type ValidationSettingsText,
+  API_BASE, validationCoveragePath, validationPath, validationQuery, validationReadsPath, type ValidationConsensusResponse,
+  type ValidationCoverageResponse, type ValidationResponse, type ValidationSettingsText,
 } from '../api/client'
+import { consensusFastaHref } from './consensus'
 import { WORDS } from './words'
 
 type View = ValidationResponse['view']
@@ -72,17 +73,20 @@ export function coverageExportHref(sample: string | null, batch: ValidationCover
 }
 
 /**
- * Where the page's three exports lead: the API's export routes. The
- * catalogue's examples lead to a blank page instead, so that an example
- * never downloads the current run's results.
+ * Where the page's three exports and the consensus FASTA lead: the API's
+ * routes. The catalogue's examples lead to a blank page instead, so that an
+ * example never downloads the current run's results.
  */
 export interface ExportHrefs {
   report: (sample: string | null, batch: View['batch']) => string
   reads: (row: Row, batch: View['batch']) => string
   coverage: (sample: string | null, batch: ValidationCoverageResponse['batch']) => string
+  fasta: (row: ValidationConsensusResponse['consensus']['rows'][number]) => string
 }
 
-export const API_EXPORTS: ExportHrefs = { report: validationExportHref, reads: readsExportHref, coverage: coverageExportHref }
+export const API_EXPORTS: ExportHrefs = {
+  report: validationExportHref, reads: readsExportHref, coverage: coverageExportHref, fasta: consensusFastaHref,
+}
 
 /** One sample of the per-read choice: its label as the API sends it and its entries. */
 export interface ReadSample {
