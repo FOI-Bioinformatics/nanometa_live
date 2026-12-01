@@ -918,3 +918,132 @@ class TestLayoutIsReprobedPerRead:
         assert p.validation_dir == tmp_path / "blast_validation"
         got = [(r.sample_id, r.taxid) for r in p.get_validation_results()]
         assert got == [("barcode01", 562)]
+
+
+class TestFingerprintSeesAddedAndRemovedFiles:
+    """A per-pair file added or removed is read on the next call, whatever
+    its mtime (plan 3f Task 9b).
+
+    The fingerprint was the newest mtime of the files and of some folders.
+    A file added with an mtime older than that maximum (a copy or move that
+    keeps the mtime; nanometanf tasks finishing out of order when Nextflow
+    publishes by symlink, so ``stat`` follows the link to the work file)
+    left it unchanged, and the cache served the previous result list until
+    another file changed: the new (sample, taxid) result stayed invisible.
+    ``validation/minimap2``'s own mtime was not part of it, so a coverage
+    result added there was missed on any filesystem; a BLAST result was
+    missed where the folder's mtime does not record the addition (folder
+    timestamps of 1 s or 2 s, an addition in the same tick as the last
+    read), which the tests reproduce by setting the folders' mtimes back.
+    """
+
+    @staticmethod
+    def _stats(path, sample, taxid, total):
+        path.write_text(json.dumps({
+            "sample_id": sample, "taxid": taxid, "species": f"species {taxid}",
+            "total_reads": total, "mapped_reads": total - 10,
+            "hit_rate": round((total - 10) / total, 4), "avg_identity": 97.0,
+            "avg_coverage": 0.8, "avg_mapq": 50.0, "ref_name": "ref"}))
+
+    #: One clock reading per test, so two paths aged by the same amount
+    #: carry the same mtime.
+    _now = None
+
+    def _age(self, path, seconds):
+        if self._now is None:
+            self._now = time.time()
+        t = self._now - seconds
+        os.utime(path, (t, t))
+
+    @staticmethod
+    def _pairs(parser):
+        return sorted((r.sample_id, r.taxid, r.validation_method)
+                      for r in parser.get_validation_results())
+
+    @pytest.fixture(autouse=True)
+    def _no_epoch(self, monkeypatch):
+        from nanometa_live.core.utils import loader_utils
+        monkeypatch.setattr(loader_utils, "_freshness_epoch", 0)
+
+    def _tree(self, tmp_path):
+        blast = tmp_path / "validation" / "blast"
+        mm2 = tmp_path / "validation" / "minimap2"
+        blast.mkdir(parents=True)
+        mm2.mkdir(parents=True)
+        _write_blast(blast / "barcode01_taxid562.blast.tsv", ROWS_12)
+        self._age(blast / "barcode01_taxid562.blast.tsv", 100)
+        self._stats(mm2 / "barcode01_taxid562.minimap2_stats.json", "barcode01", 562, 500)
+        self._age(mm2 / "barcode01_taxid562.minimap2_stats.json", 100)
+        for folder in (blast, mm2, blast.parent):
+            self._age(folder, 100)
+        return blast, mm2
+
+    def test_a_minimap2_file_added_with_an_older_mtime_is_read(self, tmp_path):
+        _blast, mm2 = self._tree(tmp_path)
+        p = ValidationParser(str(tmp_path))
+        assert self._pairs(p) == [("barcode01", 562, "blast"), ("barcode01", 562, "minimap2")]
+        added = mm2 / "barcode02_taxid263.minimap2_stats.json"
+        self._stats(added, "barcode02", 263, 400)
+        self._age(added, 300)  # older than every file of the tree
+        assert ("barcode02", 263, "minimap2") in self._pairs(p)
+
+    def test_a_blast_file_added_with_an_older_mtime_is_read(self, tmp_path):
+        blast, _mm2 = self._tree(tmp_path)
+        p = ValidationParser(str(tmp_path))
+        assert p.validation_dir == blast
+        assert ("barcode02", 263, "blast") not in self._pairs(p)
+        added = blast / "barcode02_taxid263.blast.tsv"
+        _write_blast(added, ROWS_12)
+        self._age(added, 300)
+        for folder in (blast, blast.parent):
+            self._age(folder, 100)  # the folders' mtimes do not record it
+        assert ("barcode02", 263, "blast") in self._pairs(p)
+
+    def test_a_removed_file_is_noticed(self, tmp_path):
+        _blast, mm2 = self._tree(tmp_path)
+        gone = mm2 / "barcode02_taxid263.minimap2_stats.json"
+        self._stats(gone, "barcode02", 263, 400)
+        self._age(gone, 300)
+        p = ValidationParser(str(tmp_path))
+        assert ("barcode02", 263, "minimap2") in self._pairs(p)
+        gone.unlink()
+        assert ("barcode02", 263, "minimap2") not in self._pairs(p)
+
+    def test_an_on_demand_result_added_with_an_older_mtime_is_read(self, tmp_path):
+        """on_demand_validation/ supersedes the pipeline's result in
+        ``get_validation_results`` and was not part of the fingerprint at
+        all, so an on-demand re-check never reached a cached parser."""
+        self._tree(tmp_path)
+        p = ValidationParser(str(tmp_path))
+        before = {(r.sample_id, r.taxid, r.validation_method): r.validated_reads
+                  for r in p.get_validation_results()}
+        od = tmp_path / "on_demand_validation"
+        od.mkdir()
+        rec = od / "barcode01_562_validation.json"
+        rec.write_text(json.dumps({
+            "sample_id": "barcode01", "taxid": 562, "species": "Escherichia coli",
+            "validation_method": "blast", "total_reads": 100, "validated_reads": 77,
+            "percent_validated": 77.0, "percent_identity_mean": 98.0}))
+        self._age(rec, 300)
+        self._age(od, 300)
+        after = {(r.sample_id, r.taxid, r.validation_method): r.validated_reads
+                 for r in p.get_validation_results()}
+        assert before[("barcode01", 562, "blast")] != 77
+        assert after[("barcode01", 562, "blast")] == 77
+
+    def test_an_addition_is_read_through_the_freshness_epoch(self, tmp_path, monkeypatch):
+        """The polled path: ``check_data_freshness`` moves the epoch on the
+        addition (it counts the files), and the parser's walk, asked again
+        under the new epoch, must see it too."""
+        from nanometa_live.core.utils import loader_utils
+        _blast, mm2 = self._tree(tmp_path)
+        loader_utils.check_data_freshness(str(tmp_path))
+        p = ValidationParser(str(tmp_path))
+        assert ("barcode02", 263, "minimap2") not in self._pairs(p)
+        epoch = loader_utils._freshness_epoch
+        added = mm2 / "barcode02_taxid263.minimap2_stats.json"
+        self._stats(added, "barcode02", 263, 400)
+        self._age(added, 300)
+        loader_utils.check_data_freshness(str(tmp_path))
+        assert loader_utils._freshness_epoch != epoch, "the epoch follows the addition"
+        assert ("barcode02", 263, "minimap2") in self._pairs(p)

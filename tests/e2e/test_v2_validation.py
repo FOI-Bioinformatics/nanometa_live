@@ -1101,17 +1101,9 @@ def test_a_report_change_reaches_the_coverage_summary_within_3_s(live_server, pa
     measured is hub tick, results.changed, refetch of /validation/coverage,
     redraw; from the write to the new line on screen (a MutationObserver
     records when each text appeared). Five rounds, each a different read
-    count (the first creates the file).
-
-    The tree's files AND folders are back-dated first: the shared parser's
-    cache fingerprint is the newest mtime of the validation folder's
-    entries, and the synthetic tree back-dates its files only, so its
-    folders' mtimes are those of the fixture's writing; a file written 2 s
-    in the past within 2 s of that moved no fingerprint and was never read
-    (seen on 2026-12-01; a limit of the parser, reported in plan 3f Task 9's
-    report, not changed here)."""
-    from .conftest import backdate
-    backdate(validation_results)
+    count (the first creates the file). The file's mtime lies before the
+    folders' (the synthetic tree back-dates its files only), which the
+    parser's fingerprint did not see until Task 9b."""
     server = live_server(validation_results, running=True)
     page.goto(server + "/v2/validation?tab=coverage")
     section = _coverage_ready(page, server)

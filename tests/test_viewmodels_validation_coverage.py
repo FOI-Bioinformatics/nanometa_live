@@ -480,3 +480,26 @@ def test_the_section_module_imports_no_web_framework():
 
 def test_a_section_is_plain_data(trees):
     json.dumps(asdict(_section(trees["both_aggregate"])), default=dict)
+
+
+def test_a_coverage_result_added_with_an_older_mtime_is_shown(tmp_path, monkeypatch):
+    """Task 9b: a minimap2 statistics file added with an mtime older than
+    every file of the tree (a copy that keeps its mtime, or a task that
+    finished out of order and was published by symlink) is a card on the
+    next build. The shared parser's fingerprint was the newest mtime, which
+    such a file does not move, so its cache kept the previous list."""
+    import os
+    import time
+    from tests.validation_trees import _stats, write_minimap2_only
+    monkeypatch.setattr(loader_utils, "_freshness_epoch", 0)
+    results = tmp_path / "results"
+    write_minimap2_only(results)
+    before = _section(results, method="minimap2")
+    assert [(c.sample_id, c.taxid) for c in before.cards if c.sample_id == "barcode03"] == []
+    added = results / "validation" / "minimap2" / "barcode03_taxid562.minimap2_stats.json"
+    _stats(added, "barcode03", 562, "Escherichia coli", 900, 850, 97.0, 0.80, 50.0)
+    then = time.time() - 600
+    os.utime(added, (then, then))
+    after = _section(results, method="minimap2")
+    assert ("barcode03", 562) in [(c.sample_id, c.taxid) for c in after.cards]
+    assert after.summary.checks == before.summary.checks + 1

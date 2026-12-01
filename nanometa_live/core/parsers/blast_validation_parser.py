@@ -39,6 +39,7 @@ Author: Nanometa Live Development Team
 
 import json
 import logging
+import os
 import threading
 from collections import OrderedDict
 from pathlib import Path
@@ -85,6 +86,49 @@ def reset_validation_parsers() -> None:
     """Drop the shared parsers (tests, run-switch cache clears)."""
     with _parser_singletons_lock:
         _parser_singletons.clear()
+
+
+def _stat_digest(folders: List[Path], files: List[Path]) -> tuple:
+    """``(newest mtime, entries, sum of mtime_ns, sum of sizes, sum of name
+    hashes)`` over ``files``, each of ``folders`` and every entry directly in
+    them; one ``stat`` per path, following symbolic links. A path that cannot
+    be stat'ed is left out, except a folder entry (a dangling link), which is
+    still counted by name. The sums are order-independent, so the digest
+    needs no sort. ``hash`` of a string varies between processes, which is
+    harmless for a cache that lives in one."""
+    latest = 0.0
+    count = mtimes = sizes = names = 0
+    mask = (1 << 64) - 1
+
+    def add(name: str, st) -> None:
+        nonlocal latest, count, mtimes, sizes, names
+        count += 1
+        names = (names + hash(name)) & mask
+        if st is None:
+            return
+        if st.st_mtime > latest:
+            latest = st.st_mtime
+        mtimes += st.st_mtime_ns
+        sizes += st.st_size
+
+    for path in files:
+        try:
+            add(str(path), os.stat(path))
+        except OSError:
+            continue
+    for folder in folders:
+        try:
+            add(str(folder), os.stat(folder))
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    try:
+                        est = entry.stat()
+                    except OSError:
+                        est = None
+                    add(entry.path, est)
+        except OSError:
+            continue
+    return (latest, count, mtimes, sizes, names)
 
 
 def _carried_mapq(entry: Dict[str, Any], method: Any) -> Optional[float]:
@@ -293,19 +337,19 @@ class ValidationParser:
         else:
             logger.debug(f"No validation directory found in {self.results_dir}")
 
-        # Per-instance results cache, invalidated on validation-dir mtime
-        # change. Closes P1-T06 from
-        # docs/audit-2026-04-28-throughput-gui.md, where
+        # Per-instance results cache, invalidated when the fingerprint of
+        # the files it reads changes (_validation_dir_fingerprint). Closes
+        # P1-T06 from docs/audit-2026-04-28-throughput-gui.md, where
         # validation_tab.load_validation_data() called has_validation_data
         # + get_validation_results + get_validation_summary inside one
         # tick -- three independent walks of the validation dir at
         # 24-barcode scale (100-200 file opens per tick). With the
         # cache, the second and third call now reuse the parsed list
         # if the directory's mtime is unchanged.
-        self._results_cache_mtime: Optional[float] = None
+        self._results_cache_mtime: Optional[tuple] = None
         self._results_cache: Optional[List["ValidationResult"]] = None
         self._fingerprint_epoch: Optional[int] = None
-        self._fingerprint_value: Optional[float] = None
+        self._fingerprint_value: Optional[tuple] = None
 
     #: Candidate layouts, most specific first.
     _VALIDATION_DIR_CANDIDATES = (
@@ -365,7 +409,7 @@ class ValidationParser:
                 dirs.append(direct)
         return dirs
 
-    def _cached_fingerprint(self) -> Optional[float]:
+    def _cached_fingerprint(self) -> Optional[tuple]:
         """The dir fingerprint, skipping the walk within one freshness epoch.
 
         The fingerprint walk stats every per-pair file (~3 per pair; ~37k
@@ -392,63 +436,58 @@ class ValidationParser:
         self._fingerprint_value = value
         return value
 
-    def _validation_dir_fingerprint(self) -> Optional[float]:
-        """Latest mtime under ``validation_dir``; ``None`` when missing."""
+    def _validation_dir_fingerprint(self) -> Optional[tuple]:
+        """A digest of the files ``get_validation_results`` reads; ``None``
+        when ``validation_dir`` is missing.
+
+        The folders scanned, each flat (one file per (sample, taxid)):
+        ``validation_dir``, ``validation/blast``, ``validation/minimap2`` and
+        ``on_demand_validation``, plus the aggregate
+        ``validation/validation_results.json`` one level above a method
+        folder. Each folder and each entry in it is stat'ed once (following
+        a symbolic link, as Nextflow publishes by link) and the digest is
+        ``(newest mtime, entries, sum of mtime_ns, sum of sizes, sum of name
+        hashes)``.
+
+        The newest mtime alone was the fingerprint until Task 9b of plan 3f.
+        A file added or removed with an mtime older than that maximum (a copy
+        or move that keeps the mtime; nanometanf tasks finishing out of order,
+        published by symbolic link, so ``stat`` reads the work file) left it
+        unchanged, and the cache served the previous list until another file
+        changed: a new result stayed invisible in both interfaces. The count
+        and the name sum see an addition, a removal or a rename whatever the
+        mtimes and whether or not a folder's own mtime records the change
+        (folder timestamps of 1 s or 2 s on some filesystems); the mtime and
+        size sums see an in-place rewrite, also one that sets an older mtime.
+        All five come from the stat calls the maximum already needed, so no
+        system call is added; ``os.scandir`` in place of ``Path.iterdir`` and
+        each folder scanned once (``validation_dir`` is usually
+        ``validation/blast``, which was scanned twice) make it cheaper than
+        the maximum it replaces. The newest mtime stays first, so an in-place
+        rewrite with a newer mtime still orders after the previous value.
+        ``on_demand_validation`` is part of it because an on-demand result
+        supersedes the pipeline's in ``get_validation_results``; it was not,
+        and an on-demand re-check never reached a parser whose cache was
+        filled. Per-batch files (``validation/<tool>/batch/``) are not read
+        through this cache; the ``batch`` folder's own stat is included as
+        an entry of its method folder, as before.
+        """
         if not self.validation_dir or not self.validation_dir.exists():
             return None
-        try:
-            latest = self.validation_dir.stat().st_mtime
-            for p in self.validation_dir.iterdir():
-                try:
-                    m = p.stat().st_mtime
-                    if m > latest:
-                        latest = m
-                except OSError:
-                    continue
-            # The authoritative aggregate JSON is written one level up at
-            # validation/validation_results.json (the loader prefers it), but
-            # validation_dir often resolves to validation/blast or
-            # validation/minimap2. Without folding the aggregate's mtime in, a
-            # realtime rewrite of validation_results.json never advances this
-            # fingerprint and the cache serves stale results.
-            for agg in (
-                self.validation_dir.parent / "validation_results.json",
-                self.results_dir / "validation" / "validation_results.json",
-            ):
-                try:
-                    if agg.exists():
-                        m = agg.stat().st_mtime
-                        if m > latest:
-                            latest = m
-                except OSError:
-                    continue
-            # Fold in the per-pair method files as well. In realtime mode the
-            # cumulative aggregator rewrites validation/{blast,minimap2}
-            # files IN PLACE every batch: the file mtime advances but no
-            # directory mtime does, so a fingerprint over directory entries
-            # alone goes stale -- and since nanometanf defers the aggregate
-            # JSON to end of session by default, these files are the only
-            # mid-run freshness signal. Both dirs are flat and small (one
-            # file per (sample, taxid)), so this stays cheap.
-            for method_dir in (
-                self.results_dir / "validation" / "blast",
-                self.results_dir / "validation" / "minimap2",
-            ):
-                if not method_dir.is_dir():
-                    continue
-                try:
-                    for p in method_dir.iterdir():
-                        try:
-                            m = p.stat().st_mtime
-                            if m > latest:
-                                latest = m
-                        except OSError:
-                            continue
-                except OSError:
-                    continue
-            return latest
-        except OSError:
-            return None
+        validation = self.results_dir / "validation"
+        folders: List[Path] = []
+        for folder in (self.validation_dir, validation / "blast",
+                       validation / "minimap2",
+                       self.results_dir / "on_demand_validation"):
+            if folder not in folders:
+                folders.append(folder)
+        files: List[Path] = []
+        for agg in (self.validation_dir.parent / "validation_results.json",
+                    validation / "validation_results.json"):
+            if agg not in files and agg.parent not in folders:
+                files.append(agg)
+
+        return _stat_digest(folders, files)
 
     def has_validation_data(self) -> bool:
         """Check if any validation data exists."""
