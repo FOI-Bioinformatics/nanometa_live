@@ -61,6 +61,36 @@ NO_CONSENSUS_TITLE = "No Consensus Sequences"
 NOT_GENERATED_MESSAGE = (
     "No consensus sequences available. Enable consensus generation in the pipeline "
     "(generate_consensus) to build a per-organism consensus from the read mapping.")
+#: S-M2 of the final review: the sentence when generation is already on.
+NOT_YET_WRITTEN_MESSAGE = (
+    "No consensus sequences available yet. Consensus generation is enabled; a "
+    "consensus is written to validation/consensus/ after the read mapping of an "
+    "organism, and none has been written so far.")
+NEEDS_READ_MAPPING_MESSAGE = (
+    "No consensus sequences available. Consensus generation is enabled, but a "
+    "consensus is built from the read mapping, and the validation method is BLAST, "
+    "which maps no reads. Choose minimap2 or both as the validation method to build "
+    "one.")
+
+
+def _not_generated_message(config: Optional[Mapping[str, Any]]) -> str:
+    """The sentence of a run that validated and wrote no consensus, by its
+    cause in ``config``: generation off (Dash's sentence), on with BLAST
+    alone (no read mapping builds one), or on with a method that maps reads
+    (none written yet)."""
+    from nanometa_live.core.config.config_loader import default_config
+    config = dict(config or {})
+    enabled = config.get("generate_consensus", False)
+    if isinstance(enabled, str):
+        enabled = enabled.strip().lower() in ("true", "yes", "y", "1")
+    if not enabled:
+        return NOT_GENERATED_MESSAGE
+    method = config.get("validation_method") or default_config()["validation_method"]
+    if str(method) == "blast":
+        return NEEDS_READ_MAPPING_MESSAGE
+    return NOT_YET_WRITTEN_MESSAGE
+
+
 #: Dash's warning for a result without a consensus
 #: (dash: app/tabs/consensus_helpers.py consensus_stats).
 NO_CONSENSUS_WARNING = (
@@ -270,10 +300,12 @@ def _others_text(sample: str, others: int) -> str:
 
 
 def _build(main_dir: str, label: str, trust_raw: bool, scope_text: str = "",
-           criteria_text: str = "") -> ConsensusView:
+           criteria_text: str = "",
+           not_generated: str = NOT_GENERATED_MESSAGE) -> ConsensusView:
     """The view of ``label`` from the statistics files under ``main_dir``,
-    uncached, with the Validation view's banner lines; raises on a failure
-    (``gather_consensus`` states it)."""
+    uncached, with the Validation view's banner lines and ``not_generated``
+    the sentence when no statistics file exists (``_not_generated_message``);
+    raises on a failure (``gather_consensus`` states it)."""
     lines = {"scope_text": scope_text, "criteria_text": criteria_text}
     cdir = Path(main_dir) / "validation" / "consensus"
     results = collect_consensus_results(Path(main_dir))
@@ -286,7 +318,7 @@ def _build(main_dir: str, label: str, trust_raw: bool, scope_text: str = "",
                                   NO_CONSENSUS_TITLE, _others_text(label, len(every))),
                            **lines)
         return replace(_empty(STATE_OK, "", None, label, "not_generated",
-                              NO_CONSENSUS_TITLE, NOT_GENERATED_MESSAGE), **lines)
+                              NO_CONSENSUS_TITLE, not_generated), **lines)
     return ConsensusView(
         state=STATE_OK, message="", diagnosis=None, sample=label,
         consensus_state="results", consensus_title=None, consensus_message=None,
@@ -296,7 +328,7 @@ def _build(main_dir: str, label: str, trust_raw: bool, scope_text: str = "",
 _VIEW_MEMO_MAX = 16
 #: Views by (results folder realpath, loader epoch, sample, watchlist
 #: signature, taxid mappings' signature, database flags, scope line,
-#: criteria line); only ok views.
+#: criteria line, not-generated sentence); only ok views.
 _view_memo: "OrderedDict[tuple, ConsensusView]" = OrderedDict()
 #: Locks of the builds in flight, by key; an entry lives as long as its build.
 _view_computing: Dict[tuple, threading.Lock] = {}
@@ -369,7 +401,8 @@ def gather_consensus(*, config: Optional[Mapping[str, Any]], backend_status,
     Built once per (results folder realpath, loader freshness epoch, sample,
     watchlist signature, taxid mappings' signature, database flags, the
     Validation view's scope and criteria lines, which follow the
-    configuration) in
+    configuration, and the not-generated sentence, which follows
+    ``generate_consensus`` and ``validation_method``) in
     ``_view_memo``: at most 16 views, least recently used evicted first; a
     new epoch's view drops the views of earlier epochs of the same folder;
     epoch 0 bypasses it; only an ok view is kept; one lock per key. The
@@ -386,7 +419,9 @@ def gather_consensus(*, config: Optional[Mapping[str, Any]], backend_status,
             main_dir = resolve_outdir_for_fingerprint(dict(config or {}))
         flags = dict(profile) if profile is not None else loaded_database_flags()
         trust_raw = profile_flags(flags)[0]
-        args = (main_dir, label, trust_raw, view.scope_text, view.criteria_text)
+        not_generated = _not_generated_message(config)
+        args = (main_dir, label, trust_raw, view.scope_text, view.criteria_text,
+                not_generated)
         epoch = loader_utils._freshness_epoch
         if epoch == 0:
             return _build(*args)
@@ -394,7 +429,8 @@ def gather_consensus(*, config: Optional[Mapping[str, Any]], backend_status,
         key = (os.path.realpath(main_dir), epoch, label,
                manager.watchlist_signature(manager.get_all_entries()),
                mapping_collection_signature(taxid_mapping.get_mapping_collection()),
-               tuple(sorted(flags.items())), view.scope_text, view.criteria_text)
+               tuple(sorted(flags.items())), view.scope_text, view.criteria_text,
+               not_generated)
         return _memoised(key, args)
     except Exception as exc:  # the error state, never an exception
         message = ERROR_PREFIX + type(exc).__name__ + "."

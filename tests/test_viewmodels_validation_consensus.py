@@ -195,6 +195,34 @@ def test_the_empty_states_follow_the_diagnosis(trees, tmp_path):
     assert (full.consensus_title, full.consensus_message) == (None, None)
 
 
+def test_the_not_generated_sentence_names_its_cause(trees, epoch):
+    """S-M2 of the final review: Dash's sentence asks the operator to enable
+    generate_consensus, which is false when it is already on. With it on and
+    a validation method that maps reads, no statistics file has been written
+    yet; with it on and BLAST alone, no read mapping builds one. Each is its
+    own sentence, also through the memo."""
+    layout_title, layout_message = ORACLE["layout_empty_texts"]
+    results = trees["minimap2_only"]
+    off = _consensus(results, method="minimap2")
+    assert (off.consensus_state, off.consensus_message) == ("not_generated", layout_message)
+    for method in ("minimap2", "both"):
+        on = _consensus(results, method=method, generate_consensus=True)
+        assert (on.state, on.consensus_state) == ("ok", "not_generated"), method
+        assert on.consensus_title == layout_title
+        assert on.consensus_message == vcons.NOT_YET_WRITTEN_MESSAGE, method
+        assert "Enable consensus generation" not in on.consensus_message
+    blast = _consensus(results, method="blast", generate_consensus=True)
+    assert (blast.state, blast.consensus_message) == ("ok", vcons.NEEDS_READ_MAPPING_MESSAGE)
+    assert vcons._not_generated_message(
+        {"generate_consensus": True, "validation_method": "blast"}) == (
+        vcons.NEEDS_READ_MAPPING_MESSAGE)
+    assert vcons._not_generated_message({"generate_consensus": "yes"}) == (
+        vcons.NOT_YET_WRITTEN_MESSAGE)
+    assert vcons._not_generated_message({}) == layout_message
+    # The memo keeps one view per cause.
+    assert _consensus(results, method="minimap2").consensus_message == layout_message
+
+
 def test_masked_n_above_10_percent_is_a_caution(trees):
     """V19: Dash computed a warning colour above 10% and ignored it. The
     level is sent with the badge, and a caution carries a sentence."""
