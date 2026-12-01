@@ -24,7 +24,7 @@
 - 4e: Preparation (readiness "Check Everything", database scan, mappings, genomes) and Deployment (bundles).
 - 4f: on-demand validation, Acknowledge and Dismiss.
 
-The order was set by the project owner on 2026-12-01 (Export moved before Watchlist). Phase 4's exit, "a run can be configured, started, stopped, continued and exported from `/v2` alone", is met at 4c. 4a delivers "started, stopped, continued".
+The order was proposed on 2026-12-01 and adopted pending the owner's confirmation (Export moved before Watchlist). Phase 4's exit, "a run can be configured, started, stopped, continued and exported from `/v2` alone", is met at 4c. 4a delivers "started, stopped, continued".
 
 **Tech Stack:** As plan 3f. No new dependency.
 
@@ -54,10 +54,10 @@ Other sources:
 1. **The token is an HttpOnly cookie set with the `/v2` page.**
    - `GET /v2` and `GET /v2/{path}` (the HTML answers only, not assets) set `nanometa_write=<token>; Path=/api/v1; HttpOnly; SameSite=Strict`. The token is `secrets.token_urlsafe(32)`, made once per process.
    - Every non-GET `/api/v1` route requires the cookie (compared with `hmac.compare_digest`), an `Origin` header naming the page's own origin, and a `Host` header in the allow-list. Otherwise it answers 403 with a sentence and changes nothing.
-   - The allow-list is `127.0.0.1`, `localhost` and `[::1]` with the server's port. Writes through the API are loopback-only whatever the bind address (owner's ruling, 2026-12-01). With `--host` set to a network address, a page loaded from that address can read but not change state; its write answers 403 with "Changes can be made only on the machine running Nanometa Live." 
+   - The allow-list is `127.0.0.1`, `localhost` and `[::1]` with the server's port. Writes through the API are loopback-only whatever the bind address (ruling of 2026-12-01, pending the owner's confirmation). With `--host` set to a network address, a page loaded from that address can read but not change state; its write answers 403 with "Changes can be made only on the machine running Nanometa Live." 
    - A server restart invalidates open tabs. Their writes answer 403 with "The server was restarted since this page was loaded. Reload the page to continue." The client shows it and offers a reload; nothing retries silently.
    - Why a cookie: the CSP refuses inline scripts, `index.html` is static, and `fetch` sends same-origin cookies by default. `SameSite=Strict` plus the Origin and Host checks cover cross-site requests and DNS rebinding.
-   - Dash's own POST routes take a same-origin check now (owner's ruling, 2026-12-01; Correction R11): a Flask `before_request` refuses a POST whose `Origin` does not name the request's own `Host`, or whose `Host` is neither a loopback name nor the `--host` value, with 403. Dash gets no token (every Dash interaction is a POST and Dash is removed in Phase 6), and a Dash page served to a network address keeps working, as today.
+   - Dash's own POST routes take a same-origin check now (ruling of 2026-12-01, pending the owner's confirmation; Correction R11): a Flask `before_request` refuses a POST whose `Origin` does not name the request's own `Host`, or whose `Host` is neither a loopback name nor the `--host` value, with 403. Dash gets no token (every Dash interaction is a POST and Dash is removed in Phase 6), and a Dash page served to a network address keeps working, as today.
 2. **`POST /run/start` launches the session's configuration**, the one the hub and every page describe (`session.effective_config`). The request carries no configuration.
    - It wins over a body configuration because 4b makes the configuration service the authority. Until then the last-writer-wins limit of Phase 1 stands, and the start response names the folder it will write to.
    - After a launch from the API, the session holds the launched configuration with its derived folder. The pages then follow the run after it ends (Correction R8).
@@ -78,7 +78,7 @@ Other sources:
    - The Stop confirmation and the collision dialog are Mantine modals.
    - Outcomes are shown in a notice region below the header, which announces through `aria-live="polite"`, plus `assertive` for a refusal or a failure.
    - There is no toast library and no new dependency.
-7. **Continue over a different input is refused** (owner's ruling, 2026-12-01; Correction R10). When the run record's input fingerprint differs from the configuration's (input folder, sample handling, processing mode, Kraken2 database), the collision offers Archive and Cancel only, and a `continue` decision is refused with code `input_differs` and the sentence "Continuing would mix results from two different inputs. Move the existing results to a subfolder, or choose another results folder." Dash takes it.
+7. **Continue over a different input is refused** (ruling of 2026-12-01, pending the owner's confirmation; Correction R10). When the run record's input fingerprint differs from the configuration's (input folder, sample handling, processing mode, Kraken2 database), the collision offers Archive and Cancel only, and a `continue` decision is refused with code `input_differs` and the sentence "Continuing would mix results from two different inputs. Move the existing results to a subfolder, or choose another results folder." Dash takes it.
 8. **Dash keeps its controls, ids and toasts**; only the decisions move.
    - Dash calls `plan_start` and reads the service's readiness.
    - Its completion toast follows the run's recorded stop reason, not a per-tab flag (Correction R4).
@@ -510,6 +510,6 @@ Each route:
 
 These are recorded here and in the note. The plan answers none of them.
 
-Questions 1 to 4 of the first draft were answered by the project owner on 2026-12-01: Continue over a different input is refused (ruling 7); Dash's POST takes a same-origin check, no token (ruling 1); API writes are loopback-only (ruling 1); Export is plan 4c. Open:
+Questions 1 to 4 of the first draft were answered on 2026-12-01 by recommendation, adopted pending the project owner's confirmation: Continue over a different input is refused (ruling 7); Dash's POST takes a same-origin check, no token (ruling 1); API writes are loopback-only (ruling 1); Export is plan 4c. Open:
 
 1. **Dash viewers on a network address.** A Dash page served to a `--host` address can still start and stop runs (only the new API is loopback-only). Should Dash's control callbacks refuse a non-loopback client as well, before Phase 6?
