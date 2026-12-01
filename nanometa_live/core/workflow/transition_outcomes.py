@@ -21,7 +21,12 @@ archived in its request thread before it launched.
 """
 
 import logging
+import os
 import threading
+try:
+    import fcntl
+except ImportError:
+    fcntl = None  # Windows: file locking not available
 from collections import OrderedDict
 from datetime import datetime
 from typing import Any, Callable, Dict, Optional, Tuple
@@ -73,7 +78,8 @@ class BackendTransitions:
     """Start and stop in a daemon thread, for :class:`BackendManager`.
 
     The host provides ``start``, ``stop``, ``can_resume``,
-    ``archive_existing_results``, ``status`` and ``config``, and calls
+    ``archive_existing_results``, ``read_orphan_run``, ``_orphan_message``,
+    ``_held_lock_message``, ``status`` and ``config``, and calls
     :meth:`_init_transitions` from its constructor.
     """
 
@@ -138,10 +144,20 @@ class BackendTransitions:
 
     def _start_transition(self, profile: Optional[str], resume: bool,
                           archive_outdir: Optional[str]) -> Tuple[bool, str]:
-        """What a start transition runs: archive if asked, then start."""
+        """What a start transition runs: archive if asked, then start.
+
+        Nothing is archived when ``start()`` would refuse for want of a
+        configuration or because a run is active, or when another pipeline
+        writes the folder (an orphan, or a lock another instance holds):
+        moving a live run's folders aside splits its results. The refusals
+        of ``setup_project`` and the pipeline launch come after the archive,
+        and their message names where the results went.
+        """
         archive_path = None
-        # A start that will be refused archives nothing.
         if archive_outdir and self.config and not self.status.get("running"):
+            busy = self._folder_in_use(archive_outdir)
+            if busy:
+                return False, busy
             try:
                 archive_path = self.archive_existing_results(archive_outdir)
             except OSError as exc:
@@ -149,11 +165,37 @@ class BackendTransitions:
                 return False, f"Archive failed: {type(exc).__name__}"
         fell_back = resume and not self.can_resume()
         success, message = self.start(profile=profile, resume=resume)
-        if success and archive_path:
+        if archive_path:
             message = f"{message}\nPrevious results archived to {archive_path}"
         if success and fell_back:
             message = f"{message} {RESUME_FELL_BACK}"
         return success, message
+
+    def _folder_in_use(self, outdir: str) -> Optional[str]:
+        """The refusal ``_acquire_lock`` would give for ``outdir``, or None.
+
+        The lock is probed, not taken: an existing lock file is opened for
+        reading (no file is created), a non-blocking exclusive ``flock`` is
+        tried and released at once, and the file is not written.
+        """
+        orphan = self.read_orphan_run(outdir)
+        if orphan:
+            return self._orphan_message(orphan)
+        lock_file = os.path.join(outdir, ".nanometa.lock")
+        if fcntl is None or not os.path.exists(lock_file):
+            return None
+        try:
+            with open(lock_file, "r") as probe:
+                try:
+                    fcntl.flock(probe.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return self._held_lock_message(lock_file)
+                fcntl.flock(probe.fileno(), fcntl.LOCK_UN)
+        except OSError as exc:
+            # The lock cannot be checked, so the folder is left as it is;
+            # _acquire_lock gives the same refusal when it cannot open it.
+            return f"Error acquiring lock: {exc}"
+        return None
 
     def start_async(self, profile: Optional[str] = None, resume: bool = False,
                     archive_outdir: Optional[str] = None,

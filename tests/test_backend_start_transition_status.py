@@ -385,7 +385,7 @@ class TestTransitionOutcomesById:
         assert toast["title"] == "Analysis Started"
         assert toast["message"] == f"ok\nPrevious results archived to {archive}"
 
-    def test_a_start_that_will_be_refused_archives_nothing(self, tmp_path):
+    def test_no_configuration_or_a_running_backend_archives_nothing(self, tmp_path):
         bm = BackendManager(str(tmp_path / "data"))
         outdir = tmp_path / "out"
         (outdir / "kraken2").mkdir(parents=True)
@@ -399,3 +399,110 @@ class TestTransitionOutcomesById:
         _wait_done(bm)
         assert bm.transition_outcome(tid)["message"] == "Backend is already running"
         assert sorted(p.name for p in outdir.iterdir()) == ["kraken2"]
+
+    @staticmethod
+    def _results(tmp_path):
+        outdir = tmp_path / "out"
+        (outdir / "kraken2").mkdir(parents=True)
+        (outdir / "kraken2" / "a.kraken2.report.txt").write_text("x")
+        return outdir
+
+    def test_an_archive_waits_while_another_instance_holds_the_lock(self, tmp_path):
+        import fcntl
+        import json
+        bm, calls = self._instant(tmp_path)
+        outdir = self._results(tmp_path)
+        lock_file = outdir / ".nanometa.lock"
+        holder = open(lock_file, "a+")
+        try:
+            fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            holder.write(json.dumps({"pid": os.getpid(), "user": "other"}))
+            holder.flush()
+            _, _, tid = bm.start_async(archive_outdir=str(outdir))
+            _wait_done(bm)
+            assert bm.transition_outcome(tid) == {
+                "kind": "start", "done": True, "success": False,
+                "message": BackendManager._held_lock_message(str(lock_file))}
+        finally:
+            holder.close()
+        assert calls == []
+        assert sorted(p.name for p in outdir.iterdir()) == [
+            ".nanometa.lock", "kraken2"]
+
+    def test_an_archive_waits_while_an_orphan_pipeline_writes_the_folder(
+            self, tmp_path):
+        import json
+        import subprocess
+        import sys
+        bm, calls = self._instant(tmp_path)
+        outdir = self._results(tmp_path)
+        proc = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"])
+        try:
+            (outdir / ".nanometa.lock").write_text(json.dumps({
+                "pid": 2_147_483_646, "nextflow_pid": proc.pid,
+                "nextflow_started_at": "2026-12-01T09:00:00"}))
+            orphan = BackendManager.read_orphan_run(str(outdir))
+            assert orphan is not None
+            _, _, tid = bm.start_async(archive_outdir=str(outdir))
+            _wait_done(bm)
+            assert bm.transition_outcome(tid)["message"] == (
+                BackendManager._orphan_message(orphan))
+            assert bm.transition_outcome(tid)["success"] is False
+        finally:
+            proc.kill()
+            proc.wait()
+        assert calls == []
+        assert sorted(p.name for p in outdir.iterdir()) == [
+            ".nanometa.lock", "kraken2"]
+
+    def test_the_lock_probe_leaves_the_folder_as_it_was(self, tmp_path):
+        import fcntl
+        bm, calls = self._instant(tmp_path)
+        outdir = self._results(tmp_path)
+        _, _, tid = bm.start_async(archive_outdir=str(outdir))
+        _wait_done(bm)
+        assert bm.transition_outcome(tid)["success"] is True
+        assert not (outdir / ".nanometa.lock").exists()
+        # A lock file nobody holds (a GUI that died) is no refusal, and the
+        # probe neither rewrites it nor keeps it locked.
+        self._results(tmp_path)
+        lock_file = outdir / ".nanometa.lock"
+        lock_file.write_text('{"pid": 2147483646}')
+        _, _, tid = bm.start_async(archive_outdir=str(outdir))
+        _wait_done(bm)
+        assert bm.transition_outcome(tid)["success"] is True
+        assert lock_file.read_text() == '{"pid": 2147483646}'
+        with open(lock_file, "a+") as probe:
+            fcntl.flock(probe.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert calls == [("start", False), ("start", False)]
+
+    def test_a_failed_start_after_an_archive_names_the_archive(self, tmp_path):
+        bm, _ = self._instant(tmp_path, (False, "Kraken database is required"))
+        outdir = self._results(tmp_path)
+        _, _, tid = bm.start_async(archive_outdir=str(outdir))
+        _wait_done(bm)
+        archive = next(p for p in outdir.iterdir()
+                       if p.name.startswith("_archive_"))
+        assert bm.transition_outcome(tid) == {
+            "kind": "start", "done": True, "success": False,
+            "message": ("Kraken database is required\n"
+                        f"Previous results archived to {archive}")}
+
+    def test_a_lock_that_cannot_be_checked_archives_nothing(self, tmp_path):
+        bm, calls = self._instant(tmp_path)
+        outdir = self._results(tmp_path)
+        lock_file = outdir / ".nanometa.lock"
+        lock_file.write_text("{}")
+        lock_file.chmod(0)
+        try:
+            _, _, tid = bm.start_async(archive_outdir=str(outdir))
+            _wait_done(bm)
+        finally:
+            lock_file.chmod(0o644)
+        result = bm.transition_outcome(tid)
+        assert result["success"] is False
+        assert result["message"].startswith("Error acquiring lock: ")
+        assert calls == []
+        assert sorted(p.name for p in outdir.iterdir()) == [
+            ".nanometa.lock", "kraken2"]

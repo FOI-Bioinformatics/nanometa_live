@@ -286,10 +286,11 @@ def register_start_stop(app, backend_manager):
                 no_update,
             )
 
-        # The same transition guard every other start path has (round 3):
-        # without it a double-click on Archive ran
-        # archive_existing_results TWICE -- two timestamped folders,
-        # results split -- before the second start_async was refused.
+        # The same transition guard every other start path has (round 3).
+        # It answers a double-click with Dash's own toast; what keeps a
+        # second decision from archiving is the backend's transition
+        # guard, because the archive runs inside the start transition
+        # (Correction R7).
         if backend_manager.transition_in_progress():
             return (
                 False,
