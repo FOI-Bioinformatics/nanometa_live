@@ -477,6 +477,21 @@ computes no figure for them:
 - `Sparkline` (`values`, reference lines `refs`): the Base Quality card's
   mean quality per position with its Q20 and Q30 lines.
 
+Plan 3f extended the two for the Validation page's coverage plots, each
+option drawn from what the API sends:
+
+- `LineChart` takes `filled` (one area per run), `marked` (x-ranges drawn
+  as amber bands, each with its text in the hidden table), `xRange` (points
+  outside are neither drawn nor listed), `references` (labelled horizontal
+  or vertical lines), a per-point `text` for the table, and `listed`
+  (false: the hidden table holds only the bands and the reference lines,
+  not the points; the depth plot's 5,000 points are never listed, and
+  Python says why in `table_note`).
+- `BarChart` takes a vertical `marker` (`{value, label}`) in an `xDomain`
+  (the histogram's first and last edge), for the depth histogram's mean.
+- `ChartTable` (`table.tsx`) takes `notes`, rendered as the table's footer
+  (bands, reference lines, the marker).
+
 Each draws a visually hidden table of the numbers it shows
 (`frontend/src/charts/table.tsx`), which is also what a screen reader
 reads. The charts use the neutral series colour of the design tokens and
@@ -497,8 +512,9 @@ with up to about a hundred values. `npm run size` checks the initial bundle
 and each lazy route's chunks (the route chunk and everything it can load
 outside the first load, identified from the chunk list the build writes to
 `node_modules/.tmp/chunks.json`): QC 20 kB (9.5 kB on 2026-11-30, 10.2 kB
-at the end of plan 3e), Taxonomy 425 kB (408.3 kB, of which the plotly
-chunk is 399.4 kB), Validation 20 kB (10.7 kB); it fails when plotly.js is
+at the end of plan 3e, 10.7 kB on 2026-12-01), Taxonomy 425 kB (408.3 kB,
+of which the plotly chunk is 399.4 kB), Validation 20 kB (10.7 kB at the end
+of plan 3e, 15.8 kB after plan 3f); it fails when plotly.js is
 reachable from the first load or is not exactly one chunk.
 
 The Validation page (plan 3e) draws its match-quality chart and its three
@@ -508,6 +524,18 @@ browser receives at most 30 numbers per histogram and never the reads. The
 match-quality chart draws the bars Python chose (`chart_keys`: at most 100,
 the lowest mean identities) with a sentence on the rest, because a bar per
 result was 27,488 elements at 129 organisms by 24 samples.
+
+The Genome Coverage sub-tab (plan 3f) draws the depth plot (a filled
+`LineChart` with the below-threshold stretches as bands, the threshold line
+and the amplicon zoom as `xRange`), the cumulative curve (a `LineChart`)
+and the depth histogram (a `BarChart` with the mean marker). Python sends
+at most about 5,000 depth points, at most 50 marked stretches (closer
+stretches joined, with a sentence), 50 histogram bins with their labels,
+and every title, label and note; a detail response for a 5 Mbp reference is
+about 77 kB. Python keeps the derived numbers per PAF version and MAPQ
+filter, so a threshold change parses nothing. Dash draws the same detail
+with plotly (`app/components/coverage_plots.py`) and keeps its range slider;
+React has no free zoom (plan 3f ruling 2).
 
 Which to use. A page draws with `PlotlyFigure` when Python computes the
 figure's layout: the Taxonomy page's Sankey, whose node positions come from

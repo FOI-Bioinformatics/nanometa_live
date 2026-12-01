@@ -62,7 +62,7 @@ NOT_GENERATED_MESSAGE = (
     "No consensus sequences available. Enable consensus generation in the pipeline "
     "(generate_consensus) to build a per-organism consensus from the read mapping.")
 #: Dash's warning for a result without a consensus
-#: (dash: app/tabs/consensus_helpers.py consensus_stats_badges).
+#: (dash: app/tabs/consensus_helpers.py consensus_stats).
 NO_CONSENSUS_WARNING = (
     "No consensus could be built for this organism - the read depth did not reach "
     "the threshold over any region.")

@@ -904,8 +904,8 @@ response at the default settings was 102,736 bytes, at `max_taxa=50`
 ### Validation
 
 Added by plan 3e (2026-11-30). The Validation page's shared view and its
-sequence-matching (BLAST) part; the Genome Coverage and Consensus parts are
-plan 3f. Computed in the request thread from the shared validation parser's
+sequence-matching (BLAST) part; the Genome Coverage and Consensus parts
+(plan 3f) are in the next section. Computed in the request thread from the shared validation parser's
 caches (`get_validation_parser(main_dir).get_validation_results`) and the
 view's memo, never in a hub tick. Each response reads one hub snapshot and
 hands its results folder to the view; a sample name is found in the hub's
@@ -957,7 +957,10 @@ Dash sub-tab renders from:
   `partial`, `low`, `no_data`, `failed`; `checks`, the (sample, organism)
   pairs, and `species`; `reads_validated`, `reads_total` over the recorded
   totals, `checks_without_total`; `checks_text`, `reads_text` and
-  `failed_text`). The coverage rows themselves are not sent.
+  `failed_text`). The coverage rows themselves are not sent. Since plan 3f
+the `minimap2` summary counts a "both" check once: a pair's minimap2 record
+stands for the check, and a "both" row only when the pair has no minimap2
+record (correction V13).
 - `status_filters` and `sort_options` (`{label, value}`; the filter offers
   the status words and Failed), `reference_identity` (90, the identity
   floor of Confirmed) and `reference_label`, `identity_below_reference_text`,
@@ -1006,6 +1009,123 @@ At 129 watched organisms by 24 samples (3,096 BLAST results) a response was
 2,176,133 bytes, about 703 per result; at 129 by 2, 174,389 bytes; a reads
 page of a 50,000-read result 14,389 bytes (2026-11-30;
 `docs/audit/react-validation-phase3e-2026-11-30.md`).
+
+### Validation: Genome Coverage and Consensus
+
+Added by plan 3f (2026-12-01). The Validation page's Genome Coverage and
+Consensus sub-tabs. The routes follow the rules of the section above: one
+hub snapshot per response, the sample found in the hub's list before any
+loader, page data computed in the request thread, a failure or a view the
+response model refuses the view's `error` state, and nothing answered 422.
+Every validation route's error message names the exception's type only
+(for example "The coverage file could not be read: PermissionError."); the
+exception text is logged once per message.
+
+| Route | Query | Answer |
+|---|---|---|
+| `GET /validation/coverage`, `GET /samples/{sample}/validation/coverage` | `view`, `batch` | the coverage section |
+| `GET /validation/coverage/export`, `GET /samples/{sample}/validation/coverage/export` | `view`, `batch` | CSV, `coverage_validation_<sample or all_samples>.csv` |
+| `GET /samples/{sample}/validation/{taxid}/coverage` | `view`, `batch`, `min_mapq`, `depth` | one result's plots and statistics |
+| `GET /validation/consensus`, `GET /samples/{sample}/validation/consensus` | none | the consensus view |
+| `GET /samples/{sample}/validation/{taxid}/consensus.fasta` | none | the FASTA, `text/plain`, attachment `<sample>_taxid<taxid>_consensus.fasta` |
+
+`min_mapq` is an integer from 0 to 60 (default 0) and `depth` an integer from
+1 to 1000 (default 10), read by `normalise_coverage_query`: a text that is
+one integer (optional sign, 1 to 9 ASCII digits) outside the range takes the
+nearest bound, anything else (a decimal, a repeated parameter) the default.
+The response states `applied_min_mapq` and `applied_depth`. The browser
+checks the two numbers before Apply by the same rule
+(`tests/fixtures/api/rules.coverage_numbers.json`).
+
+The section (`ValidationCoverageResponse`: `epoch`, `results_dir`, `sample`,
+`scope_text`, `criteria_text`, `batch`, `section`), built by
+`coverage_section` (`viewmodels/validation_coverage.py`) over the Validation
+view of the same query:
+
+- `state`, `message`, `diagnosis` as the Validation view's;
+  `coverage_state`: `results`, `not_run` (the method is BLAST only; it
+  takes precedence, as in Dash), `none_confirmed` (results exist, none of
+  them coverage-class), `sample_without_results`, or `none` (a diagnosis
+  or an error, worded in coverage terms), with `coverage_title` and
+  `coverage_message` in Dash's words ("Coverage Not Run", "No Coverage
+  Confirmed", "No Coverage Data").
+- `summary`: the coverage-class summary, one check per (sample, taxid).
+- `cards`: one per check, ordered by status rank, then measured genome
+  breadth, then per-read query coverage (V15); each with `badge`,
+  `explanation`, `reads_text`, `percent_validated` and its text,
+  `identity_text`, the metric Mapping Confidence (`metric_label`,
+  `metric_text`, "--" when the result carried no MAPQ, `metric_hint`) and
+  `genome_breadth` with `genome_breadth_text` (V14).
+- `selector` and `entries`: the result choice, a sample and then that
+  sample's results, with labels decided in Python (a nameless result is
+  "taxid N"; an NCBI taxid names a result only where the database's taxids
+  are NCBI's).
+
+The CSV holds the cards' rows; a value not measured is an empty cell,
+`coverage_breadth` is a percentage and `genome_breadth` the fraction the
+results hold.
+
+The detail (`ValidationCoverageDetailResponse`: `epoch`, `results_dir`,
+`detail`), built by `gather_coverage_detail`
+(`viewmodels/validation_coverage_detail.py`). The taxid must be among that
+sample's coverage-class results in the view the query selects (HTTP 404
+otherwise, and no file opened). The PAF is the one the file rule names:
+`validation/minimap2/<sample>_taxid<tid>.paf`, then
+`on_demand_validation/<sample>_<tid>_ondemand.paf`; in the single-batch view
+`validation/minimap2/batch/<sample>_taxid<tid>_<batch>.paf`.
+
+- `state`: `ok`, `filtered` (no alignment passes the MAPQ filter), `no_paf`
+  or `error`, with `message` in Dash's words.
+- `depth`: at most about 5,000 smoothed depth points (`x` integer
+  positions, `y`), `below` the stretches under the threshold as `{start,
+  end}` (at most 50; stretches closer than the drawn span divided by 600 are
+  joined, and `below_note` states it), `x_range` (the amplicon zoom, or
+  null), `title`, `x_label`, `y_label`, `threshold_label`, `below_label`,
+  `listed` and `table_note` (whether the hidden table lists the points, and
+  why not).
+- `cumulative`: the share of the reference at or above each depth, with its
+  `note` for concentrated coverage.
+- `histogram_edges` (51 edges, 50 bins up to the 99th percentile of covered
+  depth), `histogram_counts`, `histogram_labels`, `histogram_mean` and its
+  label, and `histogram_note` naming the positions deeper than the last bin
+  (V16).
+- `stats` (`label`, `value_text`, `tooltip`), `interpretation_level`
+  (`good`, `partial`, `low`, `none`) and `interpretation_text`, `caveat`,
+  `reference_text`, and `horizon_note` in the single-batch view.
+
+The derived numbers are kept per PAF version and MAPQ filter (at most 16
+entries; the depth threshold is applied to the kept points per request), so
+a threshold change parses nothing. At a 5 Mbp reference at about 50x a first
+request took 343 to 354 ms and a memo hit 2.62 to 4.27 ms (median of 20,
+load about 7), and the response is 77,445 bytes (2026-12-01;
+`docs/audit/react-validation-coverage-phase3f-2026-11-30.md`).
+
+The consensus view (`ValidationConsensusResponse`: `epoch`, `results_dir`,
+`consensus`), built by `gather_consensus`
+(`viewmodels/validation_consensus.py`) from the run-so-far results:
+
+- `state`, `message`, `diagnosis`, `sample`, `scope_text`, `criteria_text`;
+  `consensus_state`: `results`, `not_generated` (validation ran without
+  consensus generation), `sample_without_results` or `none`, with
+  `consensus_title` and `consensus_message` (V17).
+- `rows`: per result `key` (`"{sample}|{taxid}"`), `sample_id`, `taxid`,
+  `species`, `label`, `has_sequence`, `warning` (no consensus), `badges`
+  (`label`, `text`, `level`: `neutral` or `caution`; "Masked (N)" is a
+  caution above 10% of the consensus, V19), `caption`, `caution_text`,
+  `fasta_available` (a regular file the opener will serve) and `fasta_note`.
+- `groups` and `default_key` (the first result with a sequence).
+
+The FASTA is opened from the results folder's descriptor one component at a
+time without following a link, as the Reports page's files are
+(`reports_loader.open_file_beneath`), and only a regular file inside
+`validation/consensus/` is served, streamed with the report files' headers
+(sandbox CSP, `nosniff`, `no-store`) and the attachment header (V21). Any
+other answer is HTTP 404 with a sentence.
+
+At 129 watched organisms by 24 samples (3,096 coverage checks) the coverage
+section was 1,944,602 bytes, about 628 per card; one sample 81,777 bytes; a
+recorded ceiling of 2,140,000 bytes is pinned by
+`tests/test_api_validation_coverage.py::test_the_coverage_section_ceiling_at_129_x_24`.
 
 ### Readiness
 

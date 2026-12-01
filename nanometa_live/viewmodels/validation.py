@@ -71,8 +71,8 @@ REFERENCE_IDENTITY = float(ValidationParser.MIN_IDENTITY_THRESHOLD)
 #: (dash: app/tabs/validation_tab.py, ``annotation_text``).
 REFERENCE_LABEL = f"{REFERENCE_IDENTITY:.0f}% minimum for confidence"
 
-#: Card words by status (dash: app/layouts/validation_layout.py
-#: create_validation_result_card): (badge, explanation).
+#: Card words by status (dash: app/tabs/validation_render.py result_card,
+#: drawn through validation_layout.result_card_frame): (badge, explanation).
 STATUS_WORDS: Mapping[str, Tuple[str, str]] = {
     "confirmed": ("Confirmed", "Strong match to reference genome"),
     "partial": ("Partial", "Some evidence, may need more data"),
@@ -467,7 +467,7 @@ def method_summary(rows: Sequence[ValidationRow]) -> MethodSummary:
 
 
 def sort_rows(rows: Sequence[ValidationRow], sort_key: str = "percent_validated"):
-    """The cards' order (dash: sort_results_validated_first): status first
+    """The cards' order (dash: app/tabs/validation_render.py cards): status first
     (Confirmed to Failed), then the species name ascending or the chosen
     number descending (a number not measured counts as 0)."""
     if sort_key == "species":

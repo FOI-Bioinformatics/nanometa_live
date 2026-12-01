@@ -213,6 +213,33 @@ and Validation pages).
   says so. The per-read export holds every read's best hit, not the 5,000
   shown, and the batch-id memo is cleared at a run boundary. The
   checklist is `docs/parity/validation.md` (corrections V1 to V12).
+- **Validation tab, Genome Coverage and Consensus: statements that were
+  not what they measured** (found while the two sub-tabs were ported; the
+  Dash sub-tabs now render the same views as `/v2/validation`). The
+  coverage summary counted a "both" check twice, so its status counts could
+  exceed its checks; each check is counted once, also in the `minimap2`
+  summary of `GET /validation`. A "both" result in the coverage tab showed
+  BLAST's "Read Alignment %"; a coverage card shows Mapping Confidence and
+  the measured genome breadth, and a result whose source carried no MAPQ
+  reads "--" rather than "0 / 60". Coverage cards were sorted by per-read
+  query coverage under a "coverage" heading; they are sorted by status, then
+  measured genome breadth. The depth histogram stopped at the 99th
+  percentile without saying so; it states how many positions lie deeper.
+  The Consensus sub-tab had one empty text for every cause; it names the
+  cause. The coverage CSV wrote 0 for values not measured; it writes an
+  empty cell. The "Masked (N)" badge computed a warning above 10% and
+  ignored it; the caution is shown with a sentence. The FASTA download
+  opened the path the statistics implied without confining it; it opens
+  only a regular file inside `validation/consensus/` of the results folder.
+  The checklist is `docs/parity/validation.md` (corrections V13 to V21).
+- **A validation result file added with an older modification time is
+  read.** The validation parser's cache was fingerprinted by the newest
+  modification time in the validation folders, so a pair file published
+  with an older time than one already present (an mtime-preserving copy,
+  or tasks finishing out of order), a removed file other than the newest,
+  and any on-demand result were not read until something newer changed.
+  The fingerprint now also folds the entry count and the sums of the
+  entries' times, sizes and names, over `on_demand_validation/` as well.
 
 ### Added
 
@@ -224,10 +251,18 @@ and Validation pages).
   match-quality chart (at most the 100 lowest mean identities), the
   results table and the per-read detail of one result (confidence call,
   three histograms binned on the server, reference subjects and one page
-  of reads), with the CSV and per-read TSV exports. The Genome Coverage
-  and Consensus sub-tabs remain in the Dash interface. HTTP API additions:
-  `GET /validation`, `GET /samples/{sample}/validation`, their CSV exports,
-  `GET /samples/{sample}/validation/{taxid}/reads` and its TSV export.
+  of reads), with the CSV and per-read TSV exports; the Genome Coverage
+  sub-tab (summary, cards, the MAPQ filter and depth threshold, the depth
+  plot with the stretches below the threshold, the cumulative curve, the
+  depth histogram, the statistics and interpretation of one result, and
+  the CSV export) and the Consensus sub-tab (statistics of each consensus
+  and the FASTA download). HTTP API additions: `GET /validation`,
+  `GET /samples/{sample}/validation`, their CSV exports,
+  `GET /samples/{sample}/validation/{taxid}/reads` and its TSV export;
+  `GET /validation/coverage` and `GET /samples/{sample}/validation/coverage`
+  with their CSV exports, `GET /samples/{sample}/validation/{taxid}/coverage`,
+  `GET /validation/consensus`, `GET /samples/{sample}/validation/consensus`
+  and `GET /samples/{sample}/validation/{taxid}/consensus.fasta`.
 - **A Taxonomy page in the `/v2` preview** (`/v2/taxonomy`, read-only): the
   Flow View (Sankey) and Ring View (Sunburst) with Dash's controls (colour,
   minimum DNA sequences with Apply, organisms per level, height, domains,
@@ -325,8 +360,15 @@ and Validation pages).
 - **The Dash Validation tab's sequence-matching sub-tab renders from the
   same view as the API** (`viewmodels/validation.py`,
   `viewmodels/validation_reads.py`); the Validation store holds that view
-  with one copy of each result, and the Genome Coverage and Consensus
-  sub-tabs read it as before.
+  with one copy of each result. The Genome Coverage and Consensus sub-tabs
+  render from the coverage and consensus views as well
+  (`viewmodels/validation_coverage.py`, `validation_coverage_detail.py`,
+  `validation_consensus.py`); the coverage plots keep the derived numbers
+  per PAF version, so a change of the depth threshold no longer parses the
+  PAF again (the parse was 174 ms of a 5 Mbp reference's 1.3 s per change in
+  Dash, the rest the figures), and a
+  malformed PAF line is logged once per file version rather than once per
+  line and parse.
 - **The Dash Taxonomy tab renders from the same view as the API**
   (`viewmodels/taxonomy.py`), so the two interfaces draw the same figure;
   the chart builders return the figure with its caption and legend as data

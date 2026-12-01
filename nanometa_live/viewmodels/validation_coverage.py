@@ -66,8 +66,8 @@ NONE_CONFIRMED_MESSAGE = (
 NO_COVERAGE_DATA_TITLE = "No Coverage Data"
 _BLAST_TITLE = "No Validation Results"
 
-#: V14: the coverage metric of a card (dash: app/layouts/validation_layout.py
-#: create_validation_result_card, the minimap2 branch).
+#: V14: the coverage metric of a card (dash: app/tabs/validation_coverage_render.py
+#: coverage_card, which draws it through validation_layout.result_card_frame).
 MAPPING_CONFIDENCE_LABEL = "Mapping Confidence"
 MAPPING_CONFIDENCE_HINT = "30+ reliable"
 
@@ -170,7 +170,7 @@ def coverage_cards(rows: Sequence[ValidationRow]) -> Tuple[CoverageCard, ...]:
 
 def _entry_label(row: ValidationRow) -> str:
     """"{species} (taxid N)", or "taxid N" for a result the view could not
-    name (dash: _build_coverage_selector_options)."""
+    name (dash: app/tabs/validation_coverage_render.py selector)."""
     if row.species == f"taxid {row.taxid}":
         return row.species
     return f"{row.species} (taxid {row.taxid})"

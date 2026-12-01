@@ -1191,6 +1191,24 @@ minimap2 entry never blocks a blast.tsv. Regression-covered in
 only aggregate + on-disk blast.tsv must surface both) and the synthetic
 `barcode05/263` fixture (`tests/validation/`), which carries exactly that shape.
 
+**The parser's result cache is fingerprinted by a digest, not the newest
+mtime** (2026-12-01, plan 3f Task 9b). `_validation_dir_fingerprint` returns
+(newest mtime, entry count, sum of mtime_ns, sum of sizes, sum of name hashes)
+over `validation_dir`, `validation/blast`, `validation/minimap2`,
+`on_demand_validation` (each scanned once, flat) and the aggregate file
+(`_stat_digest`, no system call beyond the stats the maximum needed). The
+newest mtime alone missed a pair file added with an older mtime (an
+mtime-preserving copy, or tasks finishing out of order) and a removal of any
+file but the newest, until something newer changed, and
+`on_demand_validation/` was not in it at all, so an on-demand re-check never
+reached a filled cache. Measured at 129 x 24 (12,386 entries): 70.5 to 74.0 ms
+per call before, 41.1 to 42.4 ms after (load 7 to 14). Within one freshness
+epoch the fingerprint is reused (`_cached_fingerprint`), so the epoch's own
+blind spot applies (see "Known limits of Phase 3f"). The digest uses `hash()`
+of a name, which is randomised per process: never persist it. Pinned in
+`tests/test_blast_validation_parser.py::TestFingerprintSeesAddedAndRemovedFiles`
+and `tests/test_viewmodels_validation_coverage.py::test_a_coverage_result_added_with_an_older_mtime_is_shown`.
+
 ### Realtime cumulative validation + per-batch drill-down
 
 In realtime mode the pipeline keeps a run-so-far cumulative view per
@@ -1212,8 +1230,9 @@ later empty batch reset a confirmed organism to 0). Layout:
   — every batch retained for drill-down. `batch_id` is the realtime batch index.
 
 GUI side: a "View: Cumulative / Single batch" toggle (hidden unless a `batch/`
-dir exists) drives `get_validation_results(batch_id=…)` and
-`_load_real_coverage(batch_id=…)`; batch results come from
+dir exists) drives `get_validation_results(batch_id=…)` and the coverage
+detail's PAF (`validation_coverage_detail.paf_path_for(..., batch)`, the one
+file rule of both interfaces since plan 3f); batch results come from
 `core/parsers/validation_batch.py`. In batch processing mode (no `meta.batch_id`)
 nothing changes — the flat file is the result and the aggregator is skipped.
 Added 2026-06-02 (nanometanf + nanometa_live `validation-cumulative-realtime`).
@@ -2568,17 +2587,21 @@ Layout: `nanometa_live/viewmodels/` (`run.py`, `verdict.py`, `samples.py`,
 `pathogen_report_opening.py`, `reports.py`, `assembly.py`, `report_tiles.py`;
 plan 3c: `qc_inputs.py`, `qc_cards.py`, `qc.py`, `qc_table.py`, `qc_charts.py`;
 plan 3d: `taxonomy.py`; plan 3e: `validation.py`, `validation_texts.py`,
-`validation_reads.py`),
+`validation_reads.py`; plan 3f: `validation_coverage.py`,
+`validation_coverage_detail.py`, `validation_coverage_statements.py`,
+`validation_consensus.py`, `validation_export.py`),
 `nanometa_live/api/` (`session.py`, `hub.py`, `events.py`, `app.py`,
 `models/` (one module per page since plan 3b), `organisms.py`, `dashboard.py`,
-`reports.py`, `qc.py`, `taxonomy.py`, `validation.py`, `frontend.py`, `server.py`,
-`server_choice.py`),
+`reports.py`, `qc.py`, `taxonomy.py`, `validation.py`, `validation_coverage.py`,
+`frontend.py`, `server.py`, `server_choice.py`),
 `nanometa_live/web/` (stdlib only: Dash imports it), `frontend/` and
 `nanometa_live/app/assets/sse_client.js`. Dash renders the plan 3b views
 through `app/tabs/dashboard_render.py` and `app/tabs/reports_helpers.py`, and
 the plan 3c views through `app/tabs/qc_render.py`, the plan 3d view
-through `app/tabs/taxonomy_render.py`, and the plan 3e views through
-`app/tabs/validation_render.py`. The
+through `app/tabs/taxonomy_render.py`, the plan 3e views through
+`app/tabs/validation_render.py`, and the plan 3f views through
+`app/tabs/validation_coverage_render.py`, `app/components/coverage_plots.py`
+and `app/tabs/consensus_helpers.py`. The
 pydantic response models live in `api/models/`, which only `api/` imports;
 `viewmodels/` holds plain
 functions and dataclasses, because the Dash app imports it and must still
@@ -2595,7 +2618,12 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
 `/validation`, `/samples/{sample}/validation`, `/validation/export`,
 `/samples/{sample}/validation/export`,
 `/samples/{sample}/validation/{taxid}/reads`,
-`/samples/{sample}/validation/{taxid}/reads/export`, `/events`.
+`/samples/{sample}/validation/{taxid}/reads/export`,
+`/validation/coverage`, `/samples/{sample}/validation/coverage`,
+`/validation/coverage/export`, `/samples/{sample}/validation/coverage/export`,
+`/samples/{sample}/validation/{taxid}/coverage`, `/validation/consensus`,
+`/samples/{sample}/validation/consensus`,
+`/samples/{sample}/validation/{taxid}/consensus.fasta`, `/events`.
 Phase 2 added the three routes, the fields `RunStatusResponse.header`,
 `VerdictView.tone`, `attribution_label` and `attribution_failed_note`, and
 the event `readiness.changed`. Phase 3a (2026-11-28, the Organisms page) added
@@ -2633,6 +2661,14 @@ Phase 3e (2026-11-30, the Validation page's shared view and its sequence-
 matching (BLAST) sub-tab; note `docs/audit/react-validation-phase3e-2026-11-30.md`)
 added the six validation routes and their models (`api/models/validation.py`),
 no field on an existing model and no event type.
+Phase 3f (2026-12-01, the Validation page's Genome Coverage and Consensus
+sub-tabs; note `docs/audit/react-validation-coverage-phase3f-2026-11-30.md`)
+added the eight coverage and consensus routes and their models
+(`api/models/validation_coverage.py`), no field on an existing model and no
+event type. Two values of existing routes changed: the `minimap2` summary of
+`/validation` counts a "both" check once (V13), and every validation route's
+error message names the exception's type only (`api/validation._message`;
+`tests/test_api_validation_coverage.py::test_error_messages_carry_the_type_only`).
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -3475,16 +3511,15 @@ The API changes only by addition within v1.
   `::test_a_memo_hit_builds_no_response_model`); its 10 ms budget is the
   serial `python -m scripts.perf.validation_request_time --check` (1.59 to
   1.76 ms at 129 x 24).
-- **`validation-data-store` holds the view's JSON until plan 3f, one copy
-  of each row.** `validation_render.view_store` stores each row's slim
-  result dict under `results` (the keys the Genome Coverage and Consensus
-  callbacks read, unchanged) and the view's other fields under `view`;
+- **`validation-data-store` holds the view's JSON, one copy of each
+  row.** `validation_render.view_store` stores each row's slim
+  result dict under `results` and the view's other fields under `view`;
+  since plan 3f the Genome Coverage callbacks rebuild the view from it too;
   `view_from_store` rebuilds the rows (about 41 ms at 6,192 rows). Storing
   the rows beside the dicts made the store 4.87 MB at 129 x 24; it is
   2.84 MB, within the slim rows plus 16 kB
   (`tests/test_payload_budgets.py::TestValidationStoreHoldsOneCopy::test_the_view_adds_a_bounded_amount`,
-  `tests/test_validation_dual_rendering.py::test_the_store_holds_one_copy_of_each_row`,
-  `::test_the_coverage_and_consensus_callbacks_are_unchanged`). The store's
+  `tests/test_validation_dual_rendering.py::test_the_store_holds_one_copy_of_each_row`). The store's
   gate is unchanged (`::test_the_store_gate_still_skips_a_redundant_tick`,
   `tests/test_validation_store_selfheal.py` unedited); a load failure is
   stated (`::test_a_load_failure_says_so`).
@@ -3556,6 +3591,184 @@ The API changes only by addition within v1.
   (`tests/test_api_validation.py::test_the_evalue_text_has_two_significant_digits`).
   Confirmed is drawn neutral-strong in React and green in Dash (ruling 4,
   an owner question).
+- **Genome Coverage and Consensus are decided in `viewmodels/`, for both
+  interfaces** (plan 3f, 2026-12-01): `validation_coverage.py` (the section:
+  `coverage_section` over the Validation view, cards, selector, CSV),
+  `validation_coverage_detail.py` (one result's plots and statistics:
+  `gather_coverage_detail`, states `ok`, `filtered`, `no_paf`, `error`),
+  `validation_coverage_statements.py` (the statistics and interpretation,
+  moved from Dash's `coverage_plots`) and `validation_consensus.py`
+  (`gather_consensus`, states `ok`, `diagnostic`, `error` and
+  `consensus_state` `results`, `not_generated`, `sample_without_results`,
+  `none`). Dash renders them through `app/tabs/validation_coverage_render.py`,
+  `app/components/coverage_plots.py` (a renderer of the detail; it computes
+  nothing) and `app/tabs/consensus_helpers.py`, and calls no parser
+  (`tests/test_validation_coverage_dual_rendering.py::test_dash_states_what_the_api_states`,
+  `::test_the_callbacks_call_the_views_and_no_parser`, against Dash's
+  output recorded before any Dash code changed:
+  `tests/fixtures/validation_coverage_oracle/`,
+  `tests/fixtures/validation_consensus_oracle/`;
+  `tests/test_viewmodels_validation_coverage.py::test_the_section_states_what_dash_shows`,
+  `tests/test_viewmodels_validation_coverage_detail.py::test_the_detail_states_what_dash_draws`,
+  `tests/test_viewmodels_validation_consensus.py::test_the_view_states_what_dash_shows`).
+  A pair's check is its minimap2 record, or a "both" row when it has none
+  (`validation_texts.coverage_rows`, V13), so the coverage summary, the
+  cards and the CSV count each (sample, taxid) once. Nameless results are
+  named through `validation.watchlist_names` in both selectors (V7;
+  `tests/test_validation_coverage_dual_rendering.py::test_the_dash_selectors_name_results_as_the_views`).
+- **One PAF file rule, one parse per PAF version.**
+  `validation_coverage_detail.paf_path_for` is the rule (cumulative:
+  `validation/minimap2/<sample>_taxid<tid>.paf`, then
+  `on_demand_validation/<sample>_<tid>_ondemand.paf`; batch:
+  `validation/minimap2/batch/<sample>_taxid<tid>_<batch>.paf`) and refuses
+  a sample or batch holding a path separator, "." or ".."
+  (`::test_a_sample_or_batch_that_leaves_the_folder_names_no_paf`).
+  `_detail_memo` is keyed on (PAF realpath, mtime_ns, size, inode, min_mapq)
+  and holds derived numbers only (no depth array; about 354 kB resident for
+  a 5 Mbp reference), at most 16, least recently used first, one lock per
+  key, older versions of the file dropped on insert, a failed parse
+  remembered per file version, a missing or unreadable file not kept. The
+  depth threshold is not in the key: it selects the kept points below it
+  per request
+  (`tests/test_viewmodels_validation_coverage_detail.py::test_the_memo_keeps_no_depth_array`,
+  `::test_the_threshold_changes_only_the_below_ranges`,
+  `::test_a_grown_paf_is_parsed_again`, `::test_at_most_16_entries`,
+  `::test_concurrent_first_readers_build_once`,
+  `::test_a_hit_does_not_wait_behind_another_keys_build`,
+  `::test_a_failed_parse_is_remembered_per_file_version`,
+  `::test_an_unreadable_file_is_not_kept`, `::test_memo_is_reset_by_both_paths`;
+  in Chromium `tests/e2e/test_v2_validation.py::test_a_threshold_change_redraws_without_a_parse`).
+  Its 10 ms memo-hit budget is the serial
+  `python -m scripts.perf.validation_coverage_time --check` (2.62 to 4.27 ms
+  through the route at load about 7, 2026-12-01). `parse_paf_coverage`
+  logs a malformed line at DEBUG and one WARNING per file version
+  (`::test_a_malformed_line_is_logged_once_per_file_version`).
+- **The coverage detail is bounded in Python.** At most about 5,000 depth
+  points; the stretches below the threshold are counted within the drawn
+  range (the amplicon zoom when there is one), stretches closer than the
+  span divided by 600 are joined, at most 50 are marked, and a sentence
+  says so (`marked_stretches`;
+  `::test_few_stretches_are_marked_as_they_are`,
+  `::test_an_alternating_series_is_merged_and_stated`,
+  `::test_many_separate_stretches_are_capped_and_stated`,
+  `::test_an_in_window_dip_is_marked_within_the_zoom`,
+  `::test_a_joined_stretch_says_it_may_hold_deeper_positions`); a
+  cumulative curve of more than 100 points is not listed in the hidden
+  table and Python says why (`::test_a_long_series_is_not_listed_and_says_why`).
+  A detail response is at most 96 kB (77,445 bytes at 5 Mbp and about 50x,
+  78,934 at 200 contigs;
+  `tests/test_api_validation_coverage.py::test_the_detail_payload_at_5_mbp`).
+- **The two numbers are normalised, never refused, and checked before
+  Apply by the same rule.** `min_mapq` 0 to 60 (default 0), `depth` 1 to
+  1000 (default 10): one integer text out of range takes the nearest bound,
+  anything else the default, an integral float its integer
+  (`normalise_coverage_query`, `coverage_number_accepted`;
+  `::test_the_query_is_normalised_never_refused`,
+  `::test_an_integral_float_is_its_integer`,
+  `::test_a_number_is_accepted_before_apply_only_within_its_range`,
+  `tests/test_api_validation_coverage.py::test_a_malformed_query_is_never_an_error`);
+  the browser reproduces it from `tests/fixtures/api/rules.coverage_numbers.json`
+  (`frontend/src/validation/coverage.test.ts`, "reproduces every case of
+  rules.coverage_numbers.json"). Dash's inputs go through the same rule, so
+  a MAPQ of 61 to 99 is 60 there now.
+- **The FASTA is served only through the confined walk.**
+  `reports_loader.open_file_beneath` holds the Reports page's descriptor
+  walk and both `open_report_file` and `validation_consensus.fasta_for`
+  call it (`tests/test_viewmodels_validation_consensus.py::test_the_fasta_and_the_reports_share_one_walk`);
+  only a regular file inside `validation/consensus/`, reached without a
+  link, is served, with the report files' headers and an attachment header
+  built before the file is opened; anything else is 404 with a sentence
+  (`::test_a_fasta_that_is_a_link_or_outside_the_folder_is_refused`,
+  `tests/test_api_validation_coverage.py::test_a_fasta_outside_the_consensus_folder_is_refused`,
+  `::test_the_fasta_headers_are_built_before_the_file_is_opened`). The
+  download is offered only for a file the opener will serve
+  (`ConsensusRow.fasta_available`, `lstat` and `S_ISREG`;
+  `tests/test_viewmodels_validation_consensus.py::test_the_download_is_offered_only_for_a_fasta_on_disk`).
+  Dash's Download FASTA goes through `fasta_for` too (V21).
+- **The consensus memo** (`validation_consensus._view_memo`) is keyed on the
+  results folder's realpath, the epoch, the sample, the watchlist and
+  mapping signatures, the profile flags and the banner lines; epoch 0
+  bypasses it, at most 16, a new epoch drops the folder's older views, one
+  lock per key, only an `ok` view kept. Wired into both reset paths and the
+  cache inventory with `_detail_memo`
+  (`::test_one_build_per_key`, `::test_a_view_is_memoised_only_when_ok`,
+  `::test_at_most_16_entries`, `::test_older_epochs_are_dropped`,
+  `::test_a_hit_does_not_wait_behind_another_keys_build`,
+  `::test_a_criteria_change_reaches_a_memoised_view`,
+  `::test_memo_is_reset_by_both_paths`, `tests/test_cache_inventory.py`).
+- **The coverage and consensus routes follow the data-page rules of plans
+  3a to 3e**: one `hub.snapshot()` per response, the sample found in the
+  hub's list, and a taxid among that sample's coverage-class or consensus
+  rows of the view the query selects, before any file is opened; nothing
+  added to a tick; a failure or a view the model refuses is the `error`
+  state with the exception's type only, logged once per message, in every
+  validation route (`tests/test_api_validation_coverage.py::test_one_snapshot_per_response`,
+  `::test_unknown_sample_is_404_and_opens_no_file`,
+  `::test_a_taxid_not_among_the_samples_results_is_404`,
+  `::test_routes_add_nothing_to_the_tick`,
+  `::test_a_view_that_cannot_be_serialised_is_the_error_state`,
+  `::test_error_messages_carry_the_type_only`). The section's bytes are
+  kept beside a memoised Validation view (`memoised_payload`, tag
+  `coverage`; 29.2 to 1.7 ms warm at 129 x 24;
+  `::test_a_section_memo_hit_builds_no_response_model`); its ceiling at
+  129 x 24 is 2,140,000 bytes (1,944,602 measured;
+  `::test_the_coverage_section_ceiling_at_129_x_24`). Each sub-tab reads
+  only its own route: the coverage and consensus responses carry the
+  banner's `scope_text` and `criteria_text`
+  (`tests/e2e/test_v2_validation.py::test_requests_per_run_status_on_the_coverage_tab`;
+  `frontend/src/validation/CoverageTab.test.tsx`, "the coverage tab reads
+  only its own route: the banner and the view controls come from it";
+  `ConsensusTab.test.tsx`, "the Consensus tab reads only its own route: the
+  banner comes from it"). React refetches the section and the consensus on
+  `run.status`, `results.changed`, `config.changed` and `samples.changed`,
+  and an open detail on all but `run.status` (V20; `CoverageDetail.test.tsx`,
+  "results.changed refetches the open coverage detail").
+- **Dash's consensus Store holds the consensus view's rows once.**
+  `consensus_helpers.consensus_store` keeps the rows under `results`, the
+  view's other fields under `view`, and the results folder the download
+  opens from (`tests/test_payload_budgets.py::TestConsensusStoreHoldsOneCopy::test_the_view_adds_a_bounded_amount`,
+  `tests/test_validation_coverage_dual_rendering.py::test_the_consensus_store_holds_one_copy_of_each_row`).
+  `load_consensus_data` keeps `interval_tick_is_redundant_store`
+  (`::test_the_store_gate_still_skips_a_redundant_tick`,
+  `tests/test_validation_store_selfheal.py::TestConsensusSelfHealGate`) and
+  gained `State("backend-status")`, and `update_consensus_empty_state` the
+  Output `consensus-empty-message.children`, so that V17's cause reaches
+  Dash (the empty text was static in the layout). Dash builds only the 30
+  coverage cards shown until Show all
+  (`::test_only_the_shown_cards_are_built`; 5,010 to 215 ms per Store
+  change at 129 x 24).
+- **The page stays bounded at scale**: 2,174 elements on the Genome
+  Coverage sub-tab at 129 x 24 with a 5 Mbp result's plots shown (budget
+  3,000; `tests/e2e/test_v2_validation.py::test_coverage_dom_budget`); a
+  report change reaches the coverage summary in at most 1.7 s on the
+  synthetic tree (budget 3 s;
+  `::test_a_report_change_reaches_the_coverage_summary_within_3_s`); axe
+  finds nothing on the three sub-tabs at 129 x 24 in either scheme
+  (`::test_three_sub_tabs_axe_at_scale_in_both_schemes`). The Validation
+  route chunk is 15.8 kB of its 20 kB gzip budget.
+- **Nine coverage and consensus corrections** (`docs/parity/validation.md`;
+  Dash takes all but V20,
+  `tests/test_validation_coverage_dual_rendering.py::test_the_corrections_reach_dash`).
+  V13: a "both" check is counted once, also in `/validation`'s `minimap2`
+  summary (`tests/test_viewmodels_validation_coverage.py::test_a_both_check_is_counted_once`).
+  V14: a coverage card shows Mapping Confidence and the measured genome
+  breadth, not "Read Alignment %"; a MAPQ the result did not carry reads
+  "--", not "0 / 60" (the parser's `_carried_mapq`;
+  `::test_a_coverage_card_shows_coverage_metrics`). V15: cards sorted by
+  status, then measured genome breadth, then query coverage
+  (`::test_cards_sort_by_measured_genome_breadth`). V16: the histogram
+  states the positions deeper than its last bin
+  (`tests/test_viewmodels_validation_coverage_detail.py::test_the_histogram_states_what_it_leaves_out`).
+  V17: the Consensus empty state names its cause
+  (`tests/test_viewmodels_validation_consensus.py::test_the_empty_states_follow_the_diagnosis`).
+  V18: the coverage CSV writes an empty cell for a value not measured
+  (`tests/test_viewmodels_validation_coverage.py::test_the_csv_writes_no_zero_for_a_value_not_measured`).
+  V19: "Masked (N)" above 10% is a caution with a sentence
+  (`tests/test_viewmodels_validation_consensus.py::test_masked_n_above_10_percent_is_a_caution`).
+  V20 (React only): an open detail follows a growing PAF. V21: the FASTA is
+  confined (above). React draws the stretches below the threshold and the
+  cautionary interpretations amber and good coverage neutral; Dash keeps
+  red and green (plan 3f ruling 3).
 
 Known limits of Phase 1:
 
@@ -3824,14 +4037,10 @@ Known limits of Phase 3d (2026-11-30, the Taxonomy page):
 Known limits of Phase 3e (2026-11-30, the Validation page's shared view and
 its sequence-matching sub-tab):
 
-- The Genome Coverage and Consensus sub-tabs are Dash only until plan 3f;
-  React names them as in the current interface. `/validation` sends only
-  BLAST-class rows (ruling T4-a), so plan 3f must add a coverage route, and
-  the minimap2 summary's "both" double row (status counts can exceed
-  checks) is plan 3f's (ruling T2-b). Dash's coverage and consensus
-  selectors name a nameless result through `watchlist_species_by_taxid`,
-  which reads the view's gated map (`validation.watchlist_names`, V7; final
-  fix wave, `tests/test_validation_tab_helpers.py::TestSelectorNamesAreGated`).
+- The Genome Coverage and Consensus sub-tabs were Dash only until plan 3f
+  (see "Known limits of Phase 3f"); `/validation` sends only BLAST-class
+  rows (ruling T4-a), and plan 3f added the coverage routes and corrected
+  the minimap2 summary's "both" double row (ruling T2-b, V13).
 - The per-read detail reads the run-so-far BLAST file, also from the
   single-batch view, where it says so; a result present only in one batch
   has no per-read detail yet (ruling T4-e; an owner question).
@@ -3858,6 +4067,68 @@ its sequence-matching sub-tab):
   note question 6).
 - At 390 px the main column is about 140 px wide and the 200 px select
   overflows (an app-shell question).
+
+Known limits of Phase 3f (2026-12-01, the Validation page's Genome Coverage
+and Consensus sub-tabs):
+
+- Four Dash coverage callbacks (summary, empty state, cards, selector) each
+  rebuild the Validation view and the coverage section from the Store:
+  about 145, 152, 215 and 157 ms, about 0.67 s of server CPU per Store
+  change at 129 x 24 (median of 5, load about 20), and they are not
+  tab-gated (gating would need a new Input). A section memo keyed on the
+  Store's stamp would remove most of it.
+- With the amplicon zoom, Dash's range slider can pan outside the zoomed
+  region, where the stretches below the threshold are not marked (they are
+  counted within the zoom) and no sentence says so. React has no free zoom
+  or range slider (plan 3f ruling 2; owner question 3).
+- A card's status uses a 5% genome-breadth floor (with the amplicon
+  exemption) while the interpretation uses 80% breadth at 10x for "Good
+  coverage", so a Confirmed card can sit beside "Low coverage -
+  insufficient data to confirm this species" (owner question 1). The plots
+  read the on-demand PAF when the pipeline's is absent; the status's
+  genome breadth never reads it (owner question 2).
+- The loader's freshness epoch (newest mtime and file count per watched
+  folder) misses, within one poll, a removal and an addition with an older
+  mtime that keep the count, and an in-place replacement by an older-mtime
+  copy (`cp -p`, `rsync -t`); the validation parser reuses its fingerprint
+  within an epoch, and every epoch-keyed memo (validation, coverage,
+  consensus, taxonomy, QC views) shares this. Folding a sum of mtime_ns
+  and sizes into `_get_dir_latest_mtime` would close it; that helper's
+  return is pinned by `tests/test_loader_utils.py` and
+  `tests/test_fingerprint_saturation.py` and feeds every page's epoch, so
+  it is a separate change. The parser's fingerprint folder list repeats the
+  read paths rather than deriving them (a legacy `results/minimap2` layout
+  is read but not fingerprinted).
+- `/validation/coverage` at 129 x 24 is about 1.9 MB and React refetches
+  it on every `run.status`; the 16 kept payloads of `memoised_payload` are
+  shared by `/validation` and `/validation/coverage`, and their eviction at
+  that scale was not measured.
+- A PAF whose every line is malformed, an empty PAF and one whose every
+  reference exceeds `MAX_GENOME_SIZE` read `filtered` with the MAPQ
+  sentence, as in Dash. A partially written PAF is parsed and kept under
+  its version (no stability window, as in Dash); the next write is a new
+  version. The below-threshold test compares the smoothed depth rounded to
+  3 decimals (Dash: unrounded), which matters only for smoothing windows
+  above about 2,000 positions (references above about 10 Mbp).
+- The coverage CSV writes `coverage_breadth` (per-read query coverage) as
+  a percentage, as the BLAST CSV does, and `genome_breadth` as the fraction
+  the Store holds, so two breadth columns carry two units.
+- A consensus folder that is a link outside the results is still parsed
+  for the rows (`collect_consensus_results`, unchanged); only the FASTA is
+  confined (V21's scope). The consensus Store carries the results folder
+  for the download; a crafted Store could name another folder, but only a
+  regular file in its `validation/consensus/`, reached without a link, is
+  served.
+- Under the heavy load of an unrelated job the frontend suite times out
+  in a few files that pass with `--maxWorkers=2`, the whole-catalogue
+  vitest tests carry 90 s timeouts (441 entries), and the Taxonomy
+  `test_a_control_change_redraws_within_300_ms_at_96` browser budget was
+  missed at loads of 8.6 and 14 (324 and 403 ms medians) and met at 7.1 to
+  8.4 (297.6 and 293.7 ms); the serial Taxonomy request-time check missed
+  its 5 ms in one run of five at load 7.25 (5.13 ms; the others 3.65 to
+  4.79 ms).
+- Nothing was measured in a live run with these sub-tabs open, at 96
+  barcodes, on a field laptop, on Linux, or in Firefox or Safari.
 
 ## Testing
 
@@ -3901,7 +4172,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-7729 tests passed on 2026-11-30 (202 skipped by default, 5 strict xfails
+7917 tests passed on 2026-12-01 (218 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.

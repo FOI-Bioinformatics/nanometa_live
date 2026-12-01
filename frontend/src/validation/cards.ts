@@ -22,7 +22,7 @@ export const CARD_CAP = 30
 
 /**
  * The number of a row each numeric sort choice orders by, as
- * sort_results_validated_first reads the slim result dict
+ * Python's sort_rows (viewmodels/validation.py) reads the slim result dict
  * ("percent_identity_mean" is the row's identity_mean). Species sorts by
  * name; a choice not listed here orders by status alone, as Python's
  * `x.get(sort_key, 0)` does.
@@ -34,7 +34,7 @@ const SORT_NUMBERS: Record<string, (r: Row) => number | null> = {
 }
 
 /**
- * The rows in the order of sort_results_validated_first: status rank first
+ * The rows in the order of Python's sort_rows: status rank first
  * (Confirmed first), then by species ascending, or by the chosen number
  * descending with a number not measured as 0. The sort is stable, as
  * Python's is, so equal rows keep the server's order.
@@ -99,7 +99,7 @@ export interface ReadSample {
  * The per-read choice (ruling T9-a): for each of the view's read_groups, in
  * order, the sample with its label as sent, and one entry per organism of
  * that sample (its first result), ordered by status rank as the current
- * interface orders them (_build_blast_detail_selector_options), labelled
+ * interface orders them (app/tabs/validation_render.py detail_options), labelled
  * "{species} (taxid N)", or "taxid N" for a result the view could not name
  * (the view then sends that text as its species).
  */

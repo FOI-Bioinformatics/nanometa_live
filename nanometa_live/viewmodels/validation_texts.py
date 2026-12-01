@@ -86,7 +86,7 @@ def sample_without_results_text(sample: str, others: int, in_batch: bool = False
 
 
 def detail_text(d: Mapping[str, Any]) -> str:
-    """The card's detail line (dash: create_validation_result_card)."""
+    """The card's detail line (dash: app/tabs/validation_render.py result_card)."""
     bits = []
     lo, hi = d.get("percent_identity_min", 0.0) or 0.0, d.get("percent_identity_max", 0.0) or 0.0
     if hi > 0 and hi != lo:

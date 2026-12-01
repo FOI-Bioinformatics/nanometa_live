@@ -20,8 +20,11 @@ caption, legend and notes, and the help section; the Export button is not
 on it), the Validation page at `/v2/validation` (`src/validation/`, plan
 3e: the shared view and the sequence-matching (BLAST) sub-tab, with the
 summary, the result cards, the match-quality chart, the results table, the
-per-read detail and both exports; the Genome Coverage and Consensus
-sub-tabs are named as present only in the current interface), plus a
+per-read detail and both exports; plan 3f: the Genome Coverage sub-tab,
+with its summary, cards, the MAPQ filter and depth threshold, the depth
+plot, cumulative curve, depth histogram and statistics of one result and
+the CSV export, and the Consensus sub-tab, with its statistics and the
+FASTA download), plus a
 component catalogue at `/v2/catalogue`. The Dash interface
 at `/` remains the one to operate from.
 
@@ -141,6 +144,17 @@ CSS import in plotly's `src/registry.js` (the lazy `plotly-*.css` chunk).
   Confidence and Failed in amber, never green or red. The chart, the table
   and the per-read detail render, and request, only while their section is
   open; the per-read choice is a sample and then one of its results.
+  The sub-tab is the URL parameter `tab` (`coverage`, `consensus`; absent
+  or unknown is Sequence Matching); the chosen coverage and consensus
+  results are `coverage` and `consensus` (the row keys the API sends), and
+  the MAPQ filter and depth threshold `min_mapq` and `depth`, written by
+  Apply only after the browser has checked them as whole numbers in 0 to
+  60 and 1 to 1000 (`rules.coverage_numbers.json`). The coverage tab reads
+  only its own route, and the Consensus tab only its own. The
+  below-threshold stretches and the cautionary interpretations are amber,
+  the good-coverage interpretation neutral, never green or red. An open
+  coverage detail is refetched on `results.changed`, `config.changed` and
+  `samples.changed`, not on `run.status`.
 
 openapi-typescript needs the TypeScript 5/6 compiler API, which TypeScript 7
 lacks: `package.json` overrides its peer to the installed TypeScript, and
