@@ -243,9 +243,12 @@ class StartPlan:
     archive: bool
 
 
-def collision_view(outdir: str, found: Sequence[str], *, has_metadata: bool,
-                   input_match: Optional[bool], watchlist_match: Optional[bool],
-                   settings_diff, realtime: bool) -> CollisionView:
+def collision_view(outdir: str, found: Sequence[str], *,
+                   has_metadata: bool = True,
+                   input_match: Optional[bool] = None,
+                   watchlist_match: Optional[bool] = None,
+                   settings_diff=None, realtime: bool = False
+                   ) -> CollisionView:
     """Describe the results in ``outdir`` as Dash's dialog does.
 
     The sections follow Dash's order: the run record or the input (red),

@@ -367,16 +367,17 @@ class TestWatchlistFingerprint:
         from nanometa_live.app.components.collision_modal import (
             render_collision_body,
         )
+        from nanometa_live.viewmodels.run_control import collision_view
 
-        body = str(render_collision_body(
+        body = str(render_collision_body(collision_view(
             "/out", ["kraken2"], input_match=True, has_metadata=True,
             watchlist_match=False,
-        ))
+        )))
         assert "Different watchlist" in body
-        clean = str(render_collision_body(
+        clean = str(render_collision_body(collision_view(
             "/out", ["kraken2"], input_match=True, has_metadata=True,
             watchlist_match=True,
-        ))
+        )))
         assert "Different watchlist" not in clean
 
     def test_continue_wording_tells_the_truth_for_realtime(self):
@@ -385,18 +386,19 @@ class TestWatchlistFingerprint:
         from nanometa_live.app.components.collision_modal import (
             render_collision_body,
         )
+        from nanometa_live.viewmodels.run_control import collision_view
 
-        realtime = str(render_collision_body(
+        realtime = str(render_collision_body(collision_view(
             "/out", ["kraken2"], input_match=True, has_metadata=True, realtime=True,
-        ))
+        )))
         assert "finished classifying are skipped" in realtime
         assert "carried forward" in realtime
         assert "never finished are classified again" in realtime
         assert "skip already-completed" not in realtime
 
-        batch = str(render_collision_body(
+        batch = str(render_collision_body(collision_view(
             "/out", ["kraken2"], input_match=True, has_metadata=True, realtime=False,
-        ))
+        )))
         assert "skips steps whose inputs are unchanged" in batch
         assert "carried forward" not in batch
 

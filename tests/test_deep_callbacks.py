@@ -194,15 +194,15 @@ class TestSwitchToResultsTab:
 class TestAutoNavigateOnCompletion:
     def test_completion_navigates_to_dashboard(self, app_backend):
         fn = _fn(app_backend[0], "previous-running-state.data")
-        tab, prev, toast, _flag = fn({"running": False}, True, "config-tab",
-                                     {"analysis_name": "Run"}, False)
+        tab, prev, toast = fn({"running": False}, True, "config-tab",
+                                     {"analysis_name": "Run"})
         assert tab == "dashboard-tab"
         assert prev is False
         assert toast["title"] == "Analysis Complete"
 
     def test_still_running_just_tracks_state(self, app_backend):
         fn = _fn(app_backend[0], "previous-running-state.data")
-        tab, prev, toast, _flag = fn({"running": True}, False, "dashboard-tab", {}, False)
+        tab, prev, toast = fn({"running": True}, False, "dashboard-tab", {})
         assert tab is no_update
         assert prev is True
 
@@ -214,58 +214,79 @@ class TestAutoNavigateOnCompletion:
 class TestHandleStopConfirmation:
     def test_modal_closed_is_noop(self, app_backend):
         fn = _fn(app_backend[0], "stop-confirm-modal.is_open", input_contains="confirm-stop-analysis")
-        assert fn(1, 0, False) == (no_update, no_update, no_update)
+        assert fn(1, 0, False) == (no_update, no_update)
 
     def test_confirm_stops_backend(self, app_backend):
         app, backend = app_backend
+        backend.get_status.return_value = {"running": True}
         backend.stop_async.return_value = (True, "stopping", 1)
         fn = _fn(app, "stop-confirm-modal.is_open", input_contains="confirm-stop-analysis")
         with _ctx("confirm-stop-analysis"):
-            is_open, notif, stopped_flag = fn(1, 0, True)
+            is_open, notif = fn(1, 0, True)
         assert is_open is False
         assert notif["title"] == "Stopping Analysis"
-        # The abort marker so the completion toast does not claim a finished run.
-        assert stopped_flag is True
+        # How the run ended is announced from the run's stop record
+        # (Correction R4); no per-tab abort marker is written.
         backend.stop_async.assert_called_once()
 
     def test_cancel_closes_without_stop(self, app_backend):
         app, backend = app_backend
         fn = _fn(app, "stop-confirm-modal.is_open", input_contains="confirm-stop-analysis")
         with _ctx("cancel-stop-analysis"):
-            is_open, notif, stopped_flag = fn(0, 1, True)
+            is_open, notif = fn(0, 1, True)
         assert is_open is False
         assert notif is no_update
-        assert stopped_flag is no_update
         backend.stop_async.assert_not_called()
 
 
 class TestHandleCollisionChoice:
+    """The decisions go through the start plan, which acts only on the
+    folder and key the dialog showed (plan 4a): the dialog is opened by a
+    first press over the same configuration."""
+
+    def _shown(self, app, backend, config):
+        from tests.run_control_scenarios import plan_facts
+        plan_facts(backend, found=["kraken2"])
+        start = _fn(app, "collision-decision-pending.data")
+        return start(1, config, {"running": False})[5]
+
     def test_cancel_closes_with_info(self, app_backend):
         app, _ = app_backend
         fn = _fn(app, "collision-modal.is_open", input_contains="collision-archive-btn")
         with _ctx("collision-cancel-btn"):
-            modal, notif, cfg, status = fn(0, 0, 1, {"outdir": "/o"}, {"x": 1}, {})
+            modal, notif, cfg, status, _body, _pending = fn(0, 0, 1, {"outdir": "/o"}, {"x": 1}, {})
         assert modal is False
         assert notif["color"] == "info"
 
     def test_archive_starts_fresh_run(self, app_backend):
+        from tests.run_control_scenarios import READY, config_for, process_readiness
         app, backend = app_backend
         backend.start_async.return_value = (True, "starting", 1)
+        config = config_for("/o")
         fn = _fn(app, "collision-modal.is_open", input_contains="collision-archive-btn")
-        with _ctx("collision-archive-btn"):
-            modal, notif, cfg, status = fn(1, 0, 0, {"outdir": "/o"}, {"x": 1}, {})
-        backend.start_async.assert_called_once_with(
-            resume=False, archive_outdir="/o")
+        with process_readiness(READY, config):
+            pending = self._shown(app, backend, config)
+            with _ctx("collision-archive-btn"):
+                modal, notif, cfg, status, _body, _pending = fn(1, 0, 0, pending, config, {})
+        backend.start_async.assert_called_once()
+        kwargs = backend.start_async.call_args.kwargs
+        assert (kwargs["resume"], kwargs["archive_outdir"]) == (False, "/o")
         assert notif["title"] == "Starting Analysis"
         assert status["running"] is True
 
     def test_resume_uses_resume_flag(self, app_backend):
+        from tests.run_control_scenarios import READY, config_for, process_readiness
         app, backend = app_backend
         backend.start_async.return_value = (True, "resuming", 1)
+        config = config_for("/o")
         fn = _fn(app, "collision-modal.is_open", input_contains="collision-archive-btn")
-        with _ctx("collision-resume-btn"):
-            fn(0, 1, 0, {"outdir": "/o"}, {"x": 1}, {})
-        backend.start_async.assert_called_once_with(resume=True)
+        with process_readiness(READY, config):
+            pending = self._shown(app, backend, config)
+            with _ctx("collision-resume-btn"):
+                fn(0, 1, 0, pending, config, {})
+        backend.start_async.assert_called_once()
+        kwargs = backend.start_async.call_args.kwargs
+        assert (kwargs["resume"], kwargs["archive_outdir"]) == (True, None)
 
 
 # --------------------------------------------------------------------------
@@ -439,19 +460,24 @@ class TestOpenResults:
 class TestCollisionForeignData:
     def test_foreign_data_shows_red_banner_and_no_resume(self):
         from nanometa_live.app.components.collision_modal import render_collision_body
-        body = str(render_collision_body("/x", ["kraken2"], input_match=None, has_metadata=False))
+        from nanometa_live.viewmodels.run_control import collision_view
+        body = str(render_collision_body(collision_view("/x", ["kraken2"], input_match=None, has_metadata=False)))
         assert "not created by Nanometa Live" in body
         assert "Continue (resume)" not in body
 
-    def test_nanometa_mismatch_keeps_resume_bullet(self):
+    def test_nanometa_mismatch_offers_no_resume_bullet(self):
+        # Correction R10 (plan 4a): Continue over a different input mixes
+        # two datasets in one cumulative report, so it is not offered.
         from nanometa_live.app.components.collision_modal import render_collision_body
-        body = str(render_collision_body("/x", ["kraken2"], input_match=False, has_metadata=True))
+        from nanometa_live.viewmodels.run_control import collision_view
+        body = str(render_collision_body(collision_view("/x", ["kraken2"], input_match=False, has_metadata=True)))
         assert "Input differs from the previous run" in body
-        assert "Continue (resume)" in body
+        assert "Continue (resume)" not in body
 
     def test_matching_run_has_resume_and_no_banner(self):
         from nanometa_live.app.components.collision_modal import render_collision_body
-        body = str(render_collision_body("/x", ["kraken2"], input_match=True, has_metadata=True))
+        from nanometa_live.viewmodels.run_control import collision_view
+        body = str(render_collision_body(collision_view("/x", ["kraken2"], input_match=True, has_metadata=True)))
         assert "Continue (resume)" in body
         assert "not created by Nanometa Live" not in body
         assert "Input differs" not in body
@@ -459,5 +485,8 @@ class TestCollisionForeignData:
     def test_resume_button_hidden_for_foreign(self, app_backend):
         app, _ = app_backend
         fn = _fn(app, "collision-resume-btn.style")
-        assert fn({"has_metadata": False}) == {"display": "none"}
-        assert fn({"has_metadata": True}) == {}
+        # The button follows whether the dialog offers Continue (a run
+        # record recording the same input, Correction R10).
+        assert fn({"has_metadata": False, "can_continue": False}) == {"display": "none"}
+        assert fn({"has_metadata": True, "can_continue": False}) == {"display": "none"}
+        assert fn({"has_metadata": True, "can_continue": True}) == {}

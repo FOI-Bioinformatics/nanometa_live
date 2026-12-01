@@ -406,13 +406,6 @@ def create_app(
         dcc.Store(id='previous-running-state', data=False),  # For detecting analysis completion
         # The analysis error text this tab last toasted (callbacks/progress.py).
         dcc.Store(id='analyze-error-toasted', data=None),
-        # Raised by handle_stop_confirmation on a successful operator stop and
-        # consumed by auto_navigate_on_completion, which otherwise cannot tell
-        # an abort from a natural finish (both are a running -> not-running
-        # transition) and announced a truncated run as "Results are up to date".
-        # A dedicated Store, not a backend-status field: the next status poll
-        # overwrites backend-status wholesale from BackendManager.get_status().
-        dcc.Store(id='user-stop-requested', data=False),
         dcc.Store(id='readiness-state', data={"ready": False, "checks": []}),
         # {fingerprint, ts} of the last ReadinessChecker run. update_readiness_state
         # is a background callback, and DiskcacheManager spawns a fresh process
@@ -880,8 +873,9 @@ def create_app(
         # Output-directory collision modal: warns the operator when the
         # results-output dir already contains nanometanf result subdirs
         # so a new run does not silently mix data from different inputs.
-        # The collision-decision-pending Store carries the detected outdir
-        # and subdir list while the operator picks an action.
+        # The collision-decision-pending Store carries what the dialog showed
+        # (folder, subdirs, the collision's key) while the operator picks an
+        # action; the decision sends the folder and key back to the plan.
         dcc.Store(
             id='collision-decision-pending',
             data={"outdir": "", "found": []},

@@ -14,8 +14,6 @@
     "nanometa_live/app/callbacks/readiness.py::register_readiness",
     "nanometa_live/app/callbacks/samples.py::register_samples",
     "nanometa_live/app/callbacks/start_stop.py::register_start_stop",
-    "nanometa_live/app/callbacks/start_stop.py::register_start_stop.handle_collision_choice",
-    "nanometa_live/app/callbacks/start_stop.py::register_start_stop.start_or_prompt_stop",
     "nanometa_live/app/callbacks/startup.py::register_startup",
     "nanometa_live/app/callbacks/startup.py::register_startup.initialize_taxid_mappings",
     "nanometa_live/app/callbacks/status.py::register_status",

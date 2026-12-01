@@ -115,10 +115,10 @@ class TestCallbacksReturnInstantly:
         from tests.dash_test_utils import get_callback_fn
         fn = get_callback_fn(app, "collision-modal",
                              input_contains="start-stop-button")
-        ready = {"ready": True, "checks": [
-            {"name": "Kraken2 Database", "passed": True, "severity": "critical", "message": "ok"}]}
-        out = fn(1, {"analysis_name": "run", "project_dir": str(tmp_path)},
-                 {"running": False}, ready)
+        from tests.run_control_scenarios import READY, process_readiness
+        config = {"analysis_name": "run", "project_dir": str(tmp_path)}
+        with process_readiness(READY, config):
+            out = fn(1, config, {"running": False})
         toast, _cfg, _stop_modal, _cmodal, _cbody, _pending, status = out
         backend.start_async.assert_called_once()
         assert status.get("running") is True and status.get("starting") is True
@@ -129,6 +129,7 @@ class TestCallbacksReturnInstantly:
         backend.stop = MagicMock(
             side_effect=AssertionError("blocking stop() on the click path"))
         backend.stop_async = MagicMock(return_value=(True, "Stopping...", 1))
+        backend.status["running"] = True     # a run to stop (plan_stop)
         app = self._app_fns(backend)
         from tests.dash_test_utils import get_callback_fn
         fn = get_callback_fn(app, "stop-confirm-modal",
@@ -136,10 +137,9 @@ class TestCallbacksReturnInstantly:
         import dash
         with patch.object(dash, "ctx",
                           MagicMock(triggered_id="confirm-stop-analysis")):
-            is_open, toast, stop_flag = fn(1, None, True)
+            is_open, toast = fn(1, None, True)
         backend.stop_async.assert_called_once()
         assert is_open is False
-        assert stop_flag is True
         assert "stop" in toast["title"].lower()
 
     def test_transition_result_surfaces_toast_and_config(self, tmp_path):

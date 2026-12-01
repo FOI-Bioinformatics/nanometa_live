@@ -23,13 +23,11 @@ Element ids the callbacks rely on:
 
 from __future__ import annotations
 
-from typing import List
-
 import dash_bootstrap_components as dbc
 from dash import html
 
-# The dialog's sentences have one definition, in the start plan's view model
-# (read at call time, so the two cannot drift).
+# The dialog's sentences, sections and rows have one definition, the start
+# plan's CollisionView, which the API sends as it is.
 from nanometa_live.viewmodels import run_control as rc
 
 
@@ -93,11 +91,11 @@ def _with_code(text: str, token: str) -> list:
     return [before, html.Code(token), after]
 
 
-def _settings_items(settings_diff) -> list:
-    """The settings rows of the view model: the label in bold, the rest plain;
-    the "...and N more" row muted."""
+def _settings_items(rows) -> list:
+    """The view's settings rows: the label in bold, the rest plain; the
+    "...and N more" row muted."""
     items = []
-    for index, row in enumerate(rc.settings_rows(settings_diff)):
+    for index, row in enumerate(rows):
         label, sep, rest = row.partition(": ")
         if index < rc.SETTINGS_ROWS_SHOWN and sep:
             items.append(html.Li([html.Strong(label), sep + rest],
@@ -107,106 +105,49 @@ def _settings_items(settings_diff) -> list:
     return items
 
 
-def render_collision_body(
-    outdir: str,
-    found: List[str],
-    input_match: object = None,
-    has_metadata: bool = True,
-    watchlist_match: object = None,
-    realtime: bool = False,
-    settings_diff: object = None,
-) -> html.Div:
-    """Return the body children for the modal given the detection result.
+# Each section of the view is drawn with Dash's icon for its heading.
+_SECTION_ICONS = {
+    rc.NO_RECORD_HEADING: "bi bi-exclamation-triangle-fill me-2",
+    rc.INPUT_DIFFERS_HEADING: "bi bi-exclamation-triangle-fill me-2",
+    rc.WATCHLIST_DIFFERS_HEADING: "bi bi-eye-fill me-2",
+    rc.SETTINGS_DIFFER_HEADING: "bi bi-sliders me-2",
+}
 
-    Kept as a pure function so it can be unit-tested without spinning
-    up the Dash callback graph.
 
-    ``input_match`` reflects the prior-run input fingerprint:
-        * True  -- the new input matches the previous run; resume is safe.
-        * False -- the new input differs; warn loudly because resuming
-                   would mix unrelated data.
-        * None  -- no prior fingerprint on disk; stay neutral.
+def _section_alert(level: str, heading: str, sentence: str,
+                   rows) -> dbc.Alert:
+    children = [html.I(className=_SECTION_ICONS.get(
+                    heading, "bi bi-exclamation-triangle-fill me-2")),
+                html.Strong(heading), " ", sentence]
+    if heading == rc.SETTINGS_DIFFER_HEADING and rows:
+        children.append(html.Ul(_settings_items(rows), className="mb-0 mt-2"))
+    return dbc.Alert(children, color=level, className="mb-3")
 
-    ``has_metadata`` is False when the folder holds result-shaped data but
-    no ``.nanometa.run.json`` -- i.e. data this app did not create. Resuming
-    over foreign data is meaningless and risks clobbering it, so the caller
-    hides the Resume button and this function shows a distinct red warning.
 
-    ``watchlist_match`` compares the currently enabled watchlist to the one
-    recorded by the prior run: False adds an amber caution that the same
-    data would be screened against a different organism set (finding C10);
-    True or None (no record) adds nothing. It never blocks -- the data is
-    still the same data.
+def render_collision_body(view: "rc.CollisionView") -> html.Div:
+    """The dialog's body for a ``CollisionView`` of the start plan.
 
-    ``settings_diff`` is the list of ``(label, prior, current)`` analysis
-    settings that changed since the run that wrote this folder. A non-empty
-    list adds an amber caution naming them: continuing would append batches
-    classified under settings the existing reports were not, and nothing in
-    the resulting cumulative report records which rows came from which
-    (round-5 drills, C11). Empty or None adds nothing.
+    Kept as a pure function so it can be unit-tested without spinning up
+    the Dash callback graph. Every sentence, the sections and their colours
+    (danger for no run record or a different input, warning for a different
+    watchlist or different settings), the settings rows and the option
+    texts come from the view, which the API sends as it is; the fixed
+    labels ("Output directory:", the three option names) are Dash's. The
+    Continue item is drawn only when the view offers Continue
+    (``view.can_continue``: a run record that records the same input,
+    Correction R10).
     """
-    if not found:
+    if not view.found:
         # Should not normally render; defensive fallback.
         return html.Div(
             "No existing results were detected. You can safely start.",
             className="text-muted small",
         )
 
-    mismatch_banner = None
-    if not has_metadata:
-        # Foreign data: not produced by Nanometa Live (no run metadata).
-        mismatch_banner = dbc.Alert(
-            [
-                html.I(className="bi bi-exclamation-triangle-fill me-2"),
-                html.Strong(rc.NO_RECORD_HEADING),
-                " ",
-                rc.NO_RECORD_SENTENCE,
-            ],
-            color="danger",
-            className="mb-3",
-        )
-    elif input_match is False:
-        mismatch_banner = dbc.Alert(
-            [
-                html.I(
-                    className="bi bi-exclamation-triangle-fill me-2"
-                ),
-                html.Strong(rc.INPUT_DIFFERS_HEADING),
-                " ",
-                rc.INPUT_DIFFERS_SENTENCE,
-            ],
-            color="danger",
-            className="mb-3",
-        )
-
-    watchlist_banner = None
-    if has_metadata and watchlist_match is False:
-        watchlist_banner = dbc.Alert(
-            [
-                html.I(className="bi bi-eye-fill me-2"),
-                html.Strong(rc.WATCHLIST_DIFFERS_HEADING),
-                " ",
-                rc.WATCHLIST_DIFFERS_SENTENCE,
-            ],
-            color="warning",
-            className="mb-3",
-        )
-
-    settings_banner = None
-    if has_metadata and settings_diff:
-        rows = _settings_items(settings_diff)
-        settings_banner = dbc.Alert(
-            [
-                html.I(className="bi bi-sliders me-2"),
-                html.Strong(rc.SETTINGS_DIFFER_HEADING),
-                " ",
-                rc.SETTINGS_DIFFER_SENTENCE,
-                html.Ul(rows, className="mb-0 mt-2"),
-            ],
-            color="warning",
-            className="mb-3",
-        )
-
+    body_children = [
+        _section_alert(level, heading, sentence, view.settings_rows)
+        for level, heading, sentence in view.sections
+    ]
     subdir_chips = [
         dbc.Badge(
             name + "/",
@@ -214,22 +155,14 @@ def render_collision_body(
             text_color="dark",
             className="me-1 mb-1",
         )
-        for name in found
+        for name in view.found
     ]
-
-    body_children = []
-    if mismatch_banner is not None:
-        body_children.append(mismatch_banner)
-    if watchlist_banner is not None:
-        body_children.append(watchlist_banner)
-    if settings_banner is not None:
-        body_children.append(settings_banner)
     body_children.extend([
             html.P(
                 [
                     html.Strong("Output directory:"),
                     html.Code(
-                        outdir,
+                        view.outdir,
                         className="ms-2",
                         style={"wordBreak": "break-all"},
                     ),
@@ -255,7 +188,7 @@ def render_collision_body(
                         [
                             html.Strong("Move existing & start fresh"),
                             " -- ",
-                        ] + _with_code(rc.ARCHIVE_TEXT, rc.ARCHIVE_FOLDER),
+                        ] + _with_code(view.archive_text, rc.ARCHIVE_FOLDER),
                         className="mb-2",
                     ),
                 ]
@@ -265,12 +198,11 @@ def render_collision_body(
                             [
                                 html.Strong("Continue (resume)"),
                                 " -- ",
-                            ] + _with_code(rc.resume_text(realtime),
-                                           rc.RESUME_FLAG),
+                            ] + _with_code(view.resume_text, rc.RESUME_FLAG),
                             className="mb-2",
                         ),
                     ]
-                    if has_metadata
+                    if view.resume_text is not None
                     else []
                 )
                 + [
@@ -278,7 +210,7 @@ def render_collision_body(
                         [
                             html.Strong("Cancel"),
                             " -- ",
-                            rc.CANCEL_TEXT,
+                            view.cancel_text,
                         ]
                     ),
                 ],

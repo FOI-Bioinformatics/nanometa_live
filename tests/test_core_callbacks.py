@@ -126,8 +126,13 @@ class TestUpdateControlButton:
         assert (color, disabled) == ("danger", False)
 
     def test_ready_enables_start(self, core_app):
+        # Availability is the run controls over the readiness service's
+        # result for this configuration (plan 4a, Correction R6).
+        from tests.run_control_scenarios import READY, process_readiness
         fn = _callback_fn(core_app, "start-stop-button.children")
-        _, _, disabled = fn({"running": False}, {"processing_mode": "batch"}, {"ready": True})
+        config = {"processing_mode": "batch"}
+        with process_readiness(READY, config):
+            _, _, disabled = fn({"running": False}, config, {"ready": True})
         assert disabled is False
 
     def test_not_ready_disables_start(self, core_app):

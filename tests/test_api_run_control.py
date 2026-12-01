@@ -162,6 +162,13 @@ def make_rig(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "nanometa_live.api.run_control.watchlist_entries_snapshot",
         lambda config: [])
+    # Dash's Start reads it through the plan and the service (plan 4a Task 7).
+    monkeypatch.setattr(
+        "nanometa_live.viewmodels.run_control.watchlist_entries_snapshot",
+        lambda config: [])
+    monkeypatch.setattr(
+        "nanometa_live.viewmodels.readiness.watchlist_entries_snapshot",
+        lambda config: [])
     rigs = []
 
     def make(config=None, **kwargs):
@@ -354,23 +361,35 @@ def test_a_readiness_refusal_submits_the_configuration(make_rig, tmp_path):
 # Review Focus 2 and 3; archive, continue
 # --------------------------------------------------------------------------- #
 
-def _dash_start(rig):
-    """Dash's Start callback over the same backend (the Dash path)."""
+def _with_rig_readiness(rig, fn):
+    """``fn`` run with the rig's readiness service as the process's: Dash's
+    Start reads the process's service (Correction R6)."""
+    from nanometa_live.viewmodels import readiness as readiness_module
+
+    def run(*args):
+        with patch.object(readiness_module, "_service", rig.readiness):
+            return fn(*args)
+    return run
+
+
+def _dash_start(rig, config=None):
+    """Dash's Start callback over the same backend (the Dash path), pressed
+    with ``config`` (the session's by default)."""
     from nanometa_live.app.callbacks.start_stop import register_start_stop
     from tests.dash_test_utils import get_callback_fn, make_callback_app
     app = make_callback_app(lambda a: register_start_stop(a, rig.backend))
-    fn = get_callback_fn(app, "collision-modal",
-                         input_contains="start-stop-button")
-    return lambda: fn(1, rig.session.effective_config(), {"running": False},
-                      READY)
+    fn = _with_rig_readiness(rig, get_callback_fn(
+        app, "collision-modal", input_contains="start-stop-button"))
+    return lambda: fn(1, config if config is not None
+                      else rig.session.effective_config(), {"running": False})
 
 
 def _dash_archive(rig):
     from nanometa_live.app.callbacks.start_stop import register_start_stop
     from tests.dash_test_utils import get_callback_fn, make_callback_app
     app = make_callback_app(lambda a: register_start_stop(a, rig.backend))
-    return get_callback_fn(app, "collision-modal",
-                           input_contains="collision-archive-btn")
+    return _with_rig_readiness(rig, get_callback_fn(
+        app, "collision-modal", input_contains="collision-archive-btn"))
 
 
 def _together(*fns):
@@ -435,8 +454,9 @@ def test_two_starts_at_once_launch_one_run(make_rig, tmp_path):
     key = _collision(rig.post(START))["key"]
     archive = _dash_archive(rig)
     import dash as dash_module
+    # The dialog Dash showed: the folder and the collision's key.
     pending = {"outdir": populated, "found": ["fastp", "kraken2"],
-               "has_metadata": True}
+               "has_metadata": True, "key": key}
 
     def dash_decision():
         with patch.object(dash_module, "ctx",
@@ -454,6 +474,63 @@ def test_two_starts_at_once_launch_one_run(make_rig, tmp_path):
     assert len(_archives(populated)) == 1
     assert sorted([api.status_code == 202,
                    dash[1]["title"] == "Starting Analysis"]) == [False, True]
+
+
+def test_two_starts_with_two_configurations_launch_the_accepted_one(make_rig, tmp_path):
+    """Review Focus 2 with the two interfaces holding different
+    configurations (two results folders): the start the backend accepts
+    launches with its own configuration, and the refused one replaces
+    nothing (Dash hands its configuration to start_async, which takes it
+    only on acceptance)."""
+    api_dir, dash_dir = str(tmp_path / "api_run"), str(tmp_path / "dash_run")
+    for order in ("api_first", "dash_first", "together"):
+        rig = make_rig(config_for(api_dir))
+        rig.ready()          # one readiness result serves both folders
+        rig.start_gate.clear()
+        dash_start = _dash_start(rig, config_for(dash_dir))
+        api_start = lambda: rig.post(START)   # noqa: E731
+        if order == "api_first":
+            api, dash = api_start(), dash_start()
+        elif order == "dash_first":
+            dash = dash_start()
+            api = api_start()
+        else:
+            api, dash = _together(api_start, dash_start)
+        dash_launched = dash[0]["title"] == "Starting Analysis"
+        assert sorted([api.status_code == 202, dash_launched]) == [False, True], (
+            order, api.text, dash[0])
+        accepted = dash_dir if dash_launched else api_dir
+        if not dash_launched:
+            assert dash[0] == {"title": "Please wait",
+                               "message": "A start or stop is already in progress.",
+                               "color": "info"}, order
+        rig.start_gate.set()
+        rig.close()
+        assert len(rig.starts) == 1, order
+        assert rig.starts[0]["config"]["results_output_directory"] == accepted, order
+        assert rig.backend.config["results_output_directory"] == accepted, order
+
+
+def test_a_dash_start_refused_after_its_plan_replaces_no_configuration(make_rig, tmp_path):
+    """The window between Dash's plan and the backend's guard: the plan
+    passed (no transition seen), then start_async refused because the API's
+    start had begun. The API's run keeps its configuration, and Dash shows
+    the in-progress refusal."""
+    api_dir, dash_dir = str(tmp_path / "api_run"), str(tmp_path / "dash_run")
+    rig = make_rig(config_for(api_dir))
+    rig.ready()
+    rig.start_gate.clear()
+    assert rig.post(START).status_code == 202
+    with patch.object(rig.backend, "transition_in_progress", return_value=False):
+        toast = _dash_start(rig, config_for(dash_dir))()[0]
+    assert toast == {"title": "Please wait",
+                     "message": "A start or stop is already in progress.",
+                     "color": "info"}
+    assert rig.backend.config["results_output_directory"] == api_dir
+    rig.start_gate.set()
+    rig.close()
+    assert [s["config"]["results_output_directory"] for s in rig.starts] == [api_dir]
+    assert rig.backend.config["results_output_directory"] == api_dir
 
 
 def test_a_decision_for_a_folder_that_changed_is_described_again(make_rig, tmp_path):

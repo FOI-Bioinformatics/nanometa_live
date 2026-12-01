@@ -588,13 +588,13 @@ def test_the_settings_rows_are_pythons():
     # Dash's dialog shows the rows Python made, arrow included.
     from nanometa_live.app.components.collision_modal import render_collision_body
     from tests.fixtures.run_control_oracle.record_oracle import texts
-    body = "".join(texts(render_collision_body(
-        "/r", ["kraken2"], settings_diff=EIGHT_ROWS)))
+    body = "".join(texts(render_collision_body(rc.collision_view(
+        "/r", ["kraken2"], settings_diff=EIGHT_ROWS))))
     for row in rows:
         assert row in body
     with patch.object(rc, "settings_rows", return_value=("SENTINEL ROW",)):
-        body = "".join(texts(render_collision_body(
-            "/r", ["kraken2"], settings_diff=EIGHT_ROWS)))
+        body = "".join(texts(render_collision_body(rc.collision_view(
+            "/r", ["kraken2"], settings_diff=EIGHT_ROWS))))
     assert "SENTINEL ROW" in body and "\u2192" not in body
 
 
@@ -611,10 +611,10 @@ def test_dash_reads_the_dialogs_sentences_from_the_view_model():
     }
     for name, kwargs in sentinels.items():
         with patch.object(rc, name, f"SENTINEL {name}"):
-            body = "".join(texts(render_collision_body("/r", ["kraken2"], **kwargs)))
+            body = "".join(texts(render_collision_body(rc.collision_view("/r", ["kraken2"], **kwargs))))
         assert f"SENTINEL {name}" in body, name
     with patch.object(rc, "resume_text", return_value="SENTINEL RESUME"):
-        body = "".join(texts(render_collision_body("/r", ["kraken2"])))
+        body = "".join(texts(render_collision_body(rc.collision_view("/r", ["kraken2"]))))
     assert "SENTINEL RESUME" in body
 
 
@@ -677,9 +677,13 @@ def test_the_module_imports_no_web_framework():
 
 
 def test_dashs_dialog_text_is_unchanged_by_the_move():
-    """Dash reads the sentences from the view model and shows what it showed."""
+    """Dash draws the view model's dialog and shows what it showed, except
+    the Continue item over a different input (R10, plan 4a Task 7)."""
     from nanometa_live.app.components.collision_modal import render_collision_body
     from tests.fixtures.run_control_oracle.record_oracle import texts
     for name, kwargs in body_cases():
-        assert "".join(texts(render_collision_body(**kwargs))) == "".join(
-            ORACLE["body"][name]), name
+        expected = ORACLE["body"][name]
+        if kwargs.get("has_metadata", True) and kwargs.get("input_match") is False:
+            expected = without_continue(expected)
+        assert "".join(texts(render_collision_body(rc.collision_view(**kwargs)))) == "".join(
+            expected), name

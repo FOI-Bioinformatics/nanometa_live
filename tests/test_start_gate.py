@@ -72,10 +72,19 @@ class TestReadinessBlocksStart:
 
 @pytest.fixture
 def start_stop():
+    """Dash's Start callback; the readiness result each test names is held
+    by the process's readiness service for the configuration pressed (the
+    gate reads the service, Correction R6, not the tab's copy)."""
+    from tests.run_control_scenarios import plan_facts, process_readiness
     app = Dash(__name__, suppress_callback_exceptions=True)
-    backend = MagicMock()
+    backend = plan_facts(MagicMock())
     register_core_callbacks(app, backend)
-    return get_callback_fn(app, "collision-decision-pending.data"), backend
+    start = get_callback_fn(app, "collision-decision-pending.data")
+
+    def press(n_clicks, config, status, readiness):
+        with process_readiness(readiness, config or {}):
+            return start(n_clicks, config, status)
+    return press, backend
 
 
 class TestStartCallbackGate:

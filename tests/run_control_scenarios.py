@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Tuple
+from unittest.mock import patch
 
 from nanometa_live.core.workflow.backend_manager import BackendManager
 
@@ -131,10 +133,72 @@ class FakeBackend:
         return dict(self._orphan, results_dir=outdir,
                     lock_file=os.path.join(outdir, ".nanometa.lock"))
 
-    def start_async(self, profile=None, resume=False, archive_outdir=None):
+    def start_async(self, profile=None, resume=False, archive_outdir=None,
+                    config=None):
         self.start_calls.append({"profile": profile, "resume": resume,
                                  "archive_outdir": archive_outdir})
+        # As BackendManager.start_async: the configuration is taken only
+        # when the start is accepted.
+        if config is not None and self._start_result[0]:
+            self.config = dict(config)
         return self._start_result
+
+    def transition_outcome(self, transition_id):
+        return None
+
+
+class HeldReadiness:
+    """A readiness service holding one result, checked for one configuration.
+
+    ``latest()`` is what Dash's Start gate and the API read; ``submit`` is
+    recorded (a plan refused for readiness asks for a check).
+    """
+
+    def __init__(self, state, config, entries=()):
+        from nanometa_live.viewmodels.readiness import (
+            ReadinessSnapshot, not_checked_snapshot, readiness_fingerprint)
+        if state is None:
+            self.snapshot = not_checked_snapshot()
+        else:
+            self.snapshot = ReadinessSnapshot(
+                state=state, ts=1.0, checked=True,
+                fingerprint=readiness_fingerprint(config, list(entries)))
+        self.submitted: List[Tuple[Any, Any]] = []
+
+    def latest(self):
+        return self.snapshot
+
+    def submit(self, config, watchlist_entries=None, **_kwargs):
+        self.submitted.append((config, watchlist_entries))
+
+
+def plan_facts(backend, *, found=(), record=True, running=False):
+    """Set the facts the start plan reads on a MagicMock backend: no
+    transition, no orphan pipeline, ``found`` result subfolders, a run
+    record (``record``) with no recorded input, watchlist or settings to
+    compare, and a backend status running or not (``plan_stop``)."""
+    backend.transition_in_progress.return_value = False
+    backend.read_orphan_run.return_value = None
+    backend.detect_existing_results.return_value = list(found)
+    backend.read_run_metadata.return_value = {"written_at": "t"} if record else None
+    backend.fingerprint_matches.return_value = None
+    backend.watchlist_matches.return_value = None
+    backend.analysis_settings_diff.return_value = None
+    backend.get_status.return_value = {"running": running}
+    return backend
+
+
+@contextmanager
+def process_readiness(state, config, entries=()):
+    """The process's readiness service holds ``state`` checked for ``config``,
+    and the enabled watchlist reads as ``entries``. Dash's Start reads the
+    service (Correction R6), not a tab's readiness-state copy."""
+    from nanometa_live.viewmodels import readiness as readiness_module
+    held = HeldReadiness(state, config, entries)
+    with patch.object(readiness_module, "_service", held), \
+            patch("nanometa_live.viewmodels.run_control."
+                  "watchlist_entries_snapshot", lambda config: list(entries)):
+        yield held
 
 
 def write_folder(root: str, name: str, *, results: bool = True,

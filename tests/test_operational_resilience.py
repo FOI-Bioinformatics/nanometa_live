@@ -32,21 +32,28 @@ class TestCollisionTransitionGuard:
     archived TWICE (two timestamped folders, results split) before the
     second start was refused."""
 
+    # The decision is the start plan's, over the folder and key the dialog
+    # showed (plan 4a): a first press of the same configuration opens it.
+    CONFIG = {"analysis_name": "x", "results_dir_override": "/out"}
+
     def _backend(self):
-        backend = MagicMock()
-        backend.transition_in_progress.return_value = False
+        from tests.run_control_scenarios import plan_facts
+        backend = plan_facts(MagicMock(), found=["kraken2"])
         backend.start_async.return_value = (True, "started", 1)
         return backend
 
     def _fire(self, app, backend, transition_in_progress):
         import nanometa_live.app.callbacks.start_stop as ss
+        from tests.run_control_scenarios import READY, process_readiness
+        start = get_callback_fn(app, "collision-decision-pending.data")
         fn = get_callback_fn(app, "collision-modal.is_open",
                              input_contains="collision-archive-btn")
-        backend.transition_in_progress.return_value = transition_in_progress
-        with patch.object(ss.dash, "ctx") as ctx:
-            ctx.triggered_id = "collision-archive-btn"
-            return fn(1, 0, 0, {"outdir": "/out"}, {"analysis_name": "x"},
-                      {})
+        with process_readiness(READY, self.CONFIG):
+            pending = start(1, dict(self.CONFIG), {})[5]
+            backend.transition_in_progress.return_value = transition_in_progress
+            with patch.object(ss.dash, "ctx") as ctx:
+                ctx.triggered_id = "collision-archive-btn"
+                return fn(1, 0, 0, pending, dict(self.CONFIG), {})
 
     def test_archive_during_transition_is_refused(self):
         backend = self._backend()
@@ -58,8 +65,9 @@ class TestCollisionTransitionGuard:
         backend = self._backend()
         app = _collision_app(backend)
         self._fire(app, backend, transition_in_progress=False)
-        backend.start_async.assert_called_once_with(
-            resume=False, archive_outdir="/out")
+        backend.start_async.assert_called_once()
+        kwargs = backend.start_async.call_args.kwargs
+        assert (kwargs["resume"], kwargs["archive_outdir"]) == (False, "/out")
 
 
 class TestPortInUseMessage:

@@ -63,8 +63,8 @@ def test_auto_navigate_switches_from_setup_tab(prog_app):
     # From a Setup tab (e.g. configuration), completion pulls the operator to
     # the Dashboard so they see results.
     fn = get_callback_fn(prog_app, "previous-running-state")
-    tab, prev, toast, _flag = fn({"running": False}, True, "config-tab",
-                                 {"analysis_name": "Run1"}, False)
+    tab, prev, toast = fn({"running": False}, True, "config-tab",
+                                 {"analysis_name": "Run1"})
     assert tab == "dashboard-tab"
     assert prev is False
     assert toast["title"] == "Analysis Complete"
@@ -74,7 +74,7 @@ def test_auto_navigate_switches_from_setup_tab(prog_app):
 def test_auto_navigate_stays_on_results_tab(prog_app):
     # Operator feedback: do NOT yank focus off a results tab mid-investigation.
     fn = get_callback_fn(prog_app, "previous-running-state")
-    tab, prev, toast, _flag = fn({"running": False}, True, "validation-tab", {}, False)
+    tab, prev, toast = fn({"running": False}, True, "validation-tab", {})
     assert tab is no_update
     assert prev is False
     assert toast["title"] == "Analysis Complete"
@@ -82,7 +82,7 @@ def test_auto_navigate_stays_on_results_tab(prog_app):
 
 def test_auto_navigate_already_on_dashboard_only_toasts(prog_app):
     fn = get_callback_fn(prog_app, "previous-running-state")
-    tab, prev, toast, _flag = fn({"running": False}, True, "dashboard-tab", {}, False)
+    tab, prev, toast = fn({"running": False}, True, "dashboard-tab", {})
     assert tab is no_update
     assert prev is False
     assert toast["title"] == "Analysis Complete"
@@ -91,14 +91,14 @@ def test_auto_navigate_already_on_dashboard_only_toasts(prog_app):
 def test_auto_navigate_no_transition_is_noupdate(prog_app):
     fn = get_callback_fn(prog_app, "previous-running-state")
     # was not running, still not running -> nothing changes
-    assert fn({"running": False}, False, "qc-tab", {}, False) == (
-        no_update, no_update, no_update, no_update)
+    assert fn({"running": False}, False, "qc-tab", {}) == (
+        no_update, no_update, no_update)
 
 
 def test_auto_navigate_none_status(prog_app):
     fn = get_callback_fn(prog_app, "previous-running-state")
-    assert fn(None, True, "qc-tab", {}, False) == (
-        no_update, False, no_update, no_update)
+    assert fn(None, True, "qc-tab", {}) == (
+        no_update, False, no_update)
 
 
 def test_failed_preflight_is_not_announced_as_complete(prog_app):
@@ -111,16 +111,16 @@ def test_failed_preflight_is_not_announced_as_complete(prog_app):
     Results are up to date." over a launch that never started a process.
     """
     fn = get_callback_fn(prog_app, "previous-running-state")
-    _tab, prev, toast, _flag = fn({"running": True, "starting": True}, False,
-                                  "config-tab", {"analysis_name": "Run1"}, False)
+    _tab, prev, toast = fn({"running": True, "starting": True}, False,
+                                  "config-tab", {"analysis_name": "Run1"})
     assert prev is no_update, "the optimistic status must not arm the detector"
-    _tab, _prev, toast, _flag = fn({"running": False}, False, "config-tab",
-                                   {"analysis_name": "Run1"}, False)
+    _tab, _prev, toast = fn({"running": False}, False, "config-tab",
+                                   {"analysis_name": "Run1"})
     assert toast is no_update
 
 
 def test_authoritative_running_status_still_arms_the_detector(prog_app):
     fn = get_callback_fn(prog_app, "previous-running-state")
-    _tab, prev, _toast, _flag = fn({"running": True, "start_time": "2026-09-03T07:06:48"},
-                                   False, "config-tab", {"analysis_name": "Run1"}, False)
+    _tab, prev, _toast = fn({"running": True, "start_time": "2026-09-03T07:06:48"},
+                                   False, "config-tab", {"analysis_name": "Run1"})
     assert prev is True

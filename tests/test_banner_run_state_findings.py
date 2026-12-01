@@ -283,27 +283,36 @@ class TestTheStartWriteDescribesTheNewRun:
 
         app = Dash(__name__, external_stylesheets=[dbc.themes.BOOTSTRAP],
                    suppress_callback_exceptions=True)
-        backend = MagicMock()
-        backend.transition_in_progress.return_value = False
+        from tests.run_control_scenarios import plan_facts
+        backend = plan_facts(MagicMock())
         backend.start_async.return_value = (True, "Starting", 1)
-        backend.detect_existing_results.return_value = []
         register_core_callbacks(app, backend)
+        app.backend = backend
         return app
 
+    # The start plan reads the process's readiness service (plan 4a).
+    CONFIG = {"results_dir_override": "/out"}
+
     def test_start_after_a_stopped_run(self, core):
+        from tests.run_control_scenarios import process_readiness
         fn = get_callback_fn(core, "collision-decision-pending.data")
-        status = fn(1, {"results_dir_override": "/out"}, dict(STOPPED_BEFORE),
-                    READY)[-1]
+        with process_readiness(READY, self.CONFIG):
+            status = fn(1, dict(self.CONFIG), dict(STOPPED_BEFORE))[-1]
         _assert_describes_a_new_run(status)
 
     def test_continue_after_a_stopped_run(self, core):
         from tests.dash_test_utils import ctx_with
+        from tests.run_control_scenarios import process_readiness
 
+        core.backend.detect_existing_results.return_value = ["kraken2"]
+        start = get_callback_fn(core, "collision-decision-pending.data")
         fn = get_callback_fn(core, "collision-modal.is_open",
                              input_contains="collision-archive-btn")
-        with ctx_with("collision-resume-btn"):
-            status = fn(None, 1, None, {"outdir": "/out", "has_metadata": True},
-                        {"analysis_name": "x"}, dict(STOPPED_BEFORE))[-1]
+        with process_readiness(READY, self.CONFIG):
+            pending = start(1, dict(self.CONFIG), dict(STOPPED_BEFORE))[5]
+            with ctx_with("collision-resume-btn"):
+                status = fn(None, 1, None, pending, dict(self.CONFIG),
+                            dict(STOPPED_BEFORE))[3]
         _assert_describes_a_new_run(status)
 
     def test_the_click_and_the_backend_use_one_definition(self):

@@ -25,6 +25,8 @@ from nanometa_live.app.utils.debounce import (
     interval_render_is_redundant, mark_rendered,
 )
 from nanometa_live.app.app import background_callback_manager
+from nanometa_live.viewmodels import run_control as rc
+from nanometa_live.viewmodels.readiness import get_readiness_service
 
 
 from nanometa_live.viewmodels.run import (  # noqa: E402
@@ -207,24 +209,31 @@ def register_status(app, backend_manager):
         Input("app-config", "data"),
         Input("readiness-state", "data"),
     )
-    def update_control_button(status, config, readiness):
-        """Update the start/stop button based on backend status and readiness."""
+    def update_control_button(status, config, _readiness):
+        """Update the start/stop button from the run controls.
+
+        Whether Start or Stop is available is ``run_controls`` (the
+        decision the API's ``/run/status`` sends), over the readiness
+        service's result (Correction R6); the tab's readiness-state copy
+        only makes this callback run again when the result changes.
+        """
         if not status or not config:
-            return "Start Analysis", "primary", True
+            return rc.START_LABEL, "primary", True
 
         # Disable control buttons in visualization-only mode
         if config.get("visualization_only", False):
-            return "Start Analysis", "secondary", True
+            return rc.START_LABEL, "secondary", True
 
+        controls = rc.run_controls(
+            config=config, status=status,
+            readiness=get_readiness_service().latest(), entries=None)
         if status.get("running", False):
             return [
                 dbc.Spinner(size="sm", spinner_class_name="me-2"),
-                "Stop Analysis"
-            ], "danger", False
-
-        # Gate on readiness checks
-        is_ready = readiness.get("ready", False) if readiness else False
-        return "Start Analysis", "primary", not is_ready
+                controls["stop"]["label"]
+            ], "danger", not controls["stop"]["available"]
+        return (controls["start"]["label"], "primary",
+                not controls["start"]["available"])
 
     @app.callback(
         Output("start-stop-button", "title"),
