@@ -207,15 +207,18 @@ def register_status(app, backend_manager):
         ],
         Input("backend-status", "data"),
         Input("app-config", "data"),
-        Input("readiness-state", "data"),
+        Input("readiness-probe-stamp", "data"),
     )
-    def update_control_button(status, config, _readiness):
+    def update_control_button(status, config, _probe_stamp):
         """Update the start/stop button from the run controls.
 
         Whether Start or Stop is available is ``run_controls`` (the
         decision the API's ``/run/status`` sends), over the readiness
-        service's result (Correction R6); the tab's readiness-state copy
-        only makes this callback run again when the result changes.
+        service's result (Correction R6). The probe stamp is the trigger:
+        it moves with every result the service holds, also one whose content
+        equals the previous result for a new configuration, where the tab's
+        readiness-state copy is deliberately left unchanged and the button
+        stayed disabled after an Apply.
         """
         if not status or not config:
             return rc.START_LABEL, "primary", True
@@ -239,17 +242,27 @@ def register_status(app, backend_manager):
         Output("start-stop-button", "title"),
         Input("app-config", "data"),
         Input("backend-status", "data"),
+        Input("readiness-probe-stamp", "data"),
     )
-    def update_start_tooltip(config, status):
+    def update_start_tooltip(config, status, _probe_stamp=None):
         """Update the Start/Stop button's hover text for mode and state.
 
-        Writes the button's native ``title``; see the header component for
-        why this is not a ``dbc.Tooltip``.
+        While Start is not available, the text is the reason the run
+        controls give (readiness, a start in progress); otherwise Dash's
+        own texts. Writes the button's native ``title``; see the header
+        component for why this is not a ``dbc.Tooltip``.
         """
         if config and config.get("visualization_only", False):
             return "Not available in visualization mode - displaying existing results only"
         if status and status.get("running", False):
             return "Stop the running analysis pipeline"
+        if config and status:
+            reason = rc.run_controls(
+                config=config, status=status,
+                readiness=get_readiness_service().latest(),
+                entries=None)["start"]["reason"]
+            if reason:
+                return reason
         return "Begin processing the nanopore sequence data"
 
     @app.callback(

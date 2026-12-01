@@ -1059,3 +1059,15 @@ def test_an_unreadable_watchlist_is_logged_once(make_rig, monkeypatch, caplog):
     assert sum("sentinel" in r.getMessage() or (
         r.exc_info and "sentinel" in str(r.exc_info[1]))
         for r in caplog.records) == 1
+
+
+def test_a_changed_description_carries_the_notice(make_rig, tmp_path):
+    outdir = write_folder(str(tmp_path), "run", record_config=config_for("x"))
+    rig = make_rig(config_for(outdir))
+    rig.ready()
+    shown = _collision(rig.post(START))
+    assert shown["notice"] is None
+    again = _collision(rig.post(START, {"decision": "archive", "outdir": outdir,
+                                        "key": "0" * 16}))
+    assert again["notice"] == rc.COLLISION_CHANGED
+    assert rig.starts == []

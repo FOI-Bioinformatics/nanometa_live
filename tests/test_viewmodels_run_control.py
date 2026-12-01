@@ -687,3 +687,24 @@ def test_dashs_dialog_text_is_unchanged_by_the_move():
             expected = without_continue(expected)
         assert "".join(texts(render_collision_body(rc.collision_view(**kwargs)))) == "".join(
             expected), name
+
+
+def test_a_decision_on_a_changed_description_says_so(tmp_path):
+    """Ruling 3: a decision whose folder or description changed is answered
+    with the new description and a sentence saying why; a first press
+    carries none."""
+    record = write_folder(str(tmp_path), "r", record_config=config_for("x"))
+    config = config_for(record)
+    first = plan(config, FakeBackend())
+    assert first.collision.notice is None
+    stale = plan(config, FakeBackend(), decision="archive",
+                 decided_outdir=record, decided_key="0" * 16)
+    assert stale.kind == "collision"
+    assert stale.collision.notice == rc.COLLISION_CHANGED == (
+        "The results folder changed since this dialog opened; review and "
+        "choose again.")
+    assert stale.collision.key == first.collision.key
+    other = write_folder(str(tmp_path), "o", record_config=config_for("x"))
+    moved = plan(config_for(other), FakeBackend(), decision="archive",
+                 decided_outdir=record, decided_key=first.collision.key)
+    assert moved.kind == "collision" and moved.collision.notice == rc.COLLISION_CHANGED

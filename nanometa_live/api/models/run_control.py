@@ -66,6 +66,10 @@ class CollisionView(BaseModel):
     cancel_text: str
     can_continue: bool
     key: str
+    #: Why the dialog is shown again: set when a decision is answered with
+    #: this description because the folder or what the dialog stated
+    #: changed; null on a first press.
+    notice: Optional[str]
 
     @classmethod
     def from_view(cls, view: rc.CollisionView) -> "CollisionView":
@@ -79,7 +83,7 @@ class CollisionView(BaseModel):
                       for level, heading, sentence in view.sections],
             resume_text=view.resume_text, archive_text=view.archive_text,
             cancel_text=view.cancel_text, can_continue=view.can_continue,
-            key=view.key)
+            key=view.key, notice=view.notice)
 
 
 class RunStartRequest(BaseModel):

@@ -17,6 +17,7 @@ import os
 import threading
 import time
 from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -111,7 +112,7 @@ def toast_of(refusal):
 
 def dialog_text(c):
     """The API's collision as the text Dash's dialog shows, concatenated."""
-    parts = []
+    parts = [c.notice] if c.notice else []
     for s in c.sections:
         parts += [s.heading, " ", s.sentence]
     parts += list(c.settings_rows)
@@ -591,3 +592,119 @@ def test_the_corrections_reach_dash(tmp_path, monkeypatch):
     assert len(starts) == 1
     assert len([n for n in os.listdir(recorded)
                 if n.startswith("_archive_")]) == 1
+
+
+# ---------------------------------------------------------------------------
+# Fix round 1: the button follows the service's result after an Apply; a
+# changed dialog says so
+# ---------------------------------------------------------------------------
+
+def _status_callbacks(backend=None):
+    from nanometa_live.app.callbacks.readiness import register_readiness
+    from nanometa_live.app.callbacks.status import register_status
+    from nanometa_live.app.callbacks.interval_offline import (
+        register_interval_offline)
+
+    def register(app):
+        register_status(app, backend)
+        register_readiness(app, backend)
+        register_interval_offline(app, backend)
+    app = make_callback_app(register)
+    return SimpleNamespace(
+        app=app,
+        button=get_callback_fn(app, "start-stop-button.children"),
+        title=get_callback_fn(app, "start-stop-button.title"),
+        publish=get_callback_fn(app, "readiness-probe-stamp.data",
+                                input_contains="update-interval"),
+        cadence=get_callback_fn(app, "update-interval.interval"),
+    )
+
+
+def _inputs_of(app, output):
+    spec = next(s for k, s in app.callback_map.items() if output in k)
+    return [i["id"] for i in spec["inputs"]]
+
+
+def test_after_an_apply_the_button_follows_the_service(tmp_path):
+    """An Apply moves the readiness fingerprint; the service then holds a
+    result for the new configuration whose content equals the previous one.
+    The publisher writes only the probe stamp then, and the button, which
+    decides from the service, must follow that stamp."""
+    cb = _status_callbacks()
+    for output in ("start-stop-button.children", "start-stop-button.title"):
+        assert "readiness-probe-stamp" in _inputs_of(cb.app, output), output
+    before = config_for(str(tmp_path / "run"))
+    after = dict(before, kraken_db="/db/other")      # a fingerprint key
+    with process_readiness(READY, before):
+        stamp = cb.publish(1, None, None)[1]
+        assert cb.button(dict(IDLE), before, stamp)[2] is False
+        # The Apply: the button runs at once, before the check of `after`.
+        assert cb.button(dict(IDLE), after, stamp)[2] is True
+        assert cb.title(after, dict(IDLE), stamp) == rc.READINESS_OTHER_CONFIG
+    with process_readiness(READY, after) as held:
+        held.snapshot = replace(held.snapshot, ts=2.0)
+        state, new_stamp = cb.publish(2, stamp, READY)
+        assert state is no_update            # equal content: Store unchanged
+        assert new_stamp != stamp            # the stamp is what moves
+        assert cb.button(dict(IDLE), after, new_stamp)[2] is False
+        assert cb.title(after, dict(IDLE), new_stamp) == (
+            "Begin processing the nanopore sequence data")
+
+
+def test_the_title_states_why_start_is_not_available(tmp_path):
+    cb = _status_callbacks()
+    config = config_for(str(tmp_path / "run"))
+    with process_readiness(FAILING, config):
+        title = cb.title(config, dict(IDLE), None)
+        assert title == rc.plan_start(
+            config=config, status=IDLE,
+            readiness=rc_readiness_latest(), entries=None,
+            backend=FakeBackend()).refusal.message
+    # Dash's own texts stay where they apply.
+    assert cb.title(dict(config, visualization_only=True), dict(IDLE), None) == (
+        "Not available in visualization mode - displaying existing results only")
+    with process_readiness(READY, config):
+        assert cb.title(config, {"running": True}, None) == (
+            "Stop the running analysis pipeline")
+        assert cb.title(config, dict(IDLE), None) == (
+            "Begin processing the nanopore sequence data")
+
+
+def rc_readiness_latest():
+    from nanometa_live.viewmodels.readiness import get_readiness_service
+    return get_readiness_service().latest()
+
+
+def test_a_pending_readiness_check_keeps_the_active_cadence(tmp_path):
+    """While the service holds no result for this tab's configuration (an
+    Apply's check is running), the tab polls at the active cadence, so the
+    publisher and the button follow the check within one active interval
+    instead of the idle one."""
+    cb = _status_callbacks()
+    config = dict(config_for(str(tmp_path / "run")),
+                  update_interval_seconds=10, idle_update_interval_seconds=60)
+    with process_readiness(READY, config):
+        assert cb.cadence(config, dict(IDLE), 9) == 60000
+    with process_readiness(READY, dict(config, kraken_db="/db/other")):
+        assert cb.cadence(config, dict(IDLE), 9) == 10000
+    with process_readiness(None, config):
+        assert cb.cadence(config, dict(IDLE), 9) == 10000
+
+
+def test_a_changed_dialog_says_so_in_dash(tmp_path):
+    """A decision answered with a new collision states why the dialog is
+    shown again; a first press does not."""
+    first = write_folder(str(tmp_path), "first", record_config=config_for("x"))
+    config = config_for(first)
+    dash = _dash(FakeBackend(watchlist_match=True))
+    with process_readiness(READY, config):
+        out = dash.start(1, config, dict(IDLE))
+        assert rc.COLLISION_CHANGED not in "".join(texts(out[4]))
+        os.makedirs(os.path.join(first, "seqkit"))
+        with open(os.path.join(first, "seqkit", "s1.tsv"), "w") as fh:
+            fh.write("x\n")
+        is_open, notif, _c, _s, body, pending = _decide(
+            dash, "collision-archive-btn", out[5], config)
+    assert is_open is True and notif is no_update
+    assert "".join(texts(body)).startswith(rc.COLLISION_CHANGED)
+    assert "seqkit" in pending["found"]

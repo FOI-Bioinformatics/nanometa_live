@@ -2546,6 +2546,12 @@ def run_control_fixtures() -> Dict[str, dict]:
         "start_collision_no_record": start(_plan(_PlanBackend(**no_record))),
         "start_collision_input_differs": start(
             _plan(_PlanBackend(**other_input))),
+        # A decision on a description that changed since the dialog opened
+        # is answered with the new one and says so (``notice``).
+        "start_collision_changed": start(_plan(
+            _PlanBackend(**recorded), decision="archive",
+            decided_outdir=_plan(_PlanBackend(**recorded)).collision.outdir,
+            decided_key="0" * 16)),
         "start_refused_no_config": start(_plan(config=None,
                                                readiness_for=RUN_CONTROL_CONFIG)),
         "start_refused_not_ready": start(_plan(state=RUN_CONTROL_FAILING)),

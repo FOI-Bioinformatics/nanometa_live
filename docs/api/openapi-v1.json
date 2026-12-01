@@ -573,6 +573,17 @@
             "title": "Key",
             "type": "string"
           },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice"
+          },
           "outdir": {
             "title": "Outdir",
             "type": "string"
@@ -626,7 +637,8 @@
           "archive_text",
           "cancel_text",
           "can_continue",
-          "key"
+          "key",
+          "notice"
         ],
         "title": "CollisionView",
         "type": "object"

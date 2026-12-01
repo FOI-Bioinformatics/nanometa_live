@@ -130,6 +130,7 @@
   ],
   "run_control": [
     "start_collision",
+    "start_collision_changed",
     "start_collision_input_differs",
     "start_collision_no_record",
     "start_job",

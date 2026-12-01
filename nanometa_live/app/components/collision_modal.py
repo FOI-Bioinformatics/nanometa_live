@@ -144,10 +144,17 @@ def render_collision_body(view: "rc.CollisionView") -> html.Div:
             className="text-muted small",
         )
 
-    body_children = [
+    body_children = []
+    if view.notice:
+        # A decision answered with a new description: say why the dialog is
+        # shown again.
+        body_children.append(dbc.Alert(
+            [html.I(className="bi bi-arrow-repeat me-2"), view.notice],
+            color="info", className="mb-3"))
+    body_children.extend(
         _section_alert(level, heading, sentence, view.settings_rows)
         for level, heading, sentence in view.sections
-    ]
+    )
     subdir_chips = [
         dbc.Badge(
             name + "/",

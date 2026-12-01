@@ -56,7 +56,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 from nanometa_live.core.watchlist.snapshot import watchlist_entries_snapshot
@@ -166,6 +166,10 @@ _RESUME_BATCH = "Nextflow skips steps whose inputs are unchanged. "
 SETTINGS_ROWS_SHOWN = 6
 NOT_SET = "not set"
 
+# Why a decision is answered with the dialog again (ruling 3 of plan 4a).
+COLLISION_CHANGED = ("The results folder changed since this dialog opened; "
+                     "review and choose again.")
+
 
 def resume_text(realtime: bool) -> str:
     """What Continue does, in the run's processing mode."""
@@ -229,6 +233,10 @@ class CollisionView:
     # record, input, watchlist, settings rows); a decision carries the key
     # it was shown and is acted on only when the key is still current.
     key: str
+    # Set when a decision is answered with this description because the
+    # folder or what the dialog stated changed (COLLISION_CHANGED); None on
+    # a first press. Not part of the key.
+    notice: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -305,6 +313,17 @@ def _entries_for(config: Mapping[str, Any], entries) -> list:
         return []
 
 
+def readiness_describes(config: Mapping[str, Any],
+                        readiness: Optional[ReadinessSnapshot],
+                        entries=None) -> bool:
+    """True when ``readiness`` is a computed result for ``config`` and the
+    enabled watchlist (``entries``; None reads it as the service does), as
+    passed, before the run's folder is derived (ruling 4)."""
+    return (readiness is not None and readiness.checked
+            and readiness.fingerprint == readiness_fingerprint(
+                dict(config), _entries_for(config, entries)))
+
+
 def readiness_refusal(config: Mapping[str, Any],
                       readiness: Optional[ReadinessSnapshot],
                       entries) -> Optional[RefusalView]:
@@ -326,8 +345,7 @@ def readiness_refusal(config: Mapping[str, Any],
         return RefusalView(NOT_READY_TITLE,
                            refusal_message(readiness_blocks_start(None, dict(config))),
                            "not_ready", "danger")
-    if readiness.fingerprint != readiness_fingerprint(
-            dict(config), _entries_for(config, entries)):
+    if not readiness_describes(config, readiness, entries):
         return RefusalView(READINESS_OTHER_CONFIG_TITLE, READINESS_OTHER_CONFIG,
                            "readiness_other_config", "info")
     blockers = readiness_blocks_start(readiness.state, dict(config))
@@ -398,7 +416,11 @@ def _as_plan(refusal: RefusalView) -> StartPlan:
     return _refuse(refusal.title, refusal.message, refusal.code, refusal.level)
 
 
-def _collision(view: CollisionView) -> StartPlan:
+def _collision(view: CollisionView, *, changed: bool = False) -> StartPlan:
+    """A collision; ``changed`` when it answers a decision made on another
+    description, which the dialog then says."""
+    if changed:
+        view = replace(view, notice=COLLISION_CHANGED)
     return StartPlan(kind="collision", refusal=None, collision=view,
                      config=None, outdir=view.outdir, resume=False, archive=False)
 
@@ -462,13 +484,14 @@ def plan_start(*, config: Optional[Mapping[str, Any]],
     if deciding and not _same_folder(decided_outdir, outdir):
         # The run's folder is not the one the dialog showed: describe the
         # new one, or ask for the dialog again; never launch there unseen.
-        return _collision(view) if view is not None else _not_understood()
+        return (_collision(view, changed=True) if view is not None
+                else _not_understood())
     if view is None:
         # Nothing to archive or continue (a first press, or the folder shown
         # was emptied since the dialog): a fresh run, as a first Start.
         return _launch(launch_config, outdir)
     if not deciding or decided_key != view.key:
-        return _collision(view)
+        return _collision(view, changed=deciding)
     return _decide(decision, view, launch_config)
 
 

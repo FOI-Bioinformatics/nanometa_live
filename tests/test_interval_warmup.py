@@ -32,8 +32,12 @@ def test_first_ticks_are_fast_even_when_idle(interval_fn):
 
 
 def test_idle_back_off_after_warmup(interval_fn):
-    assert interval_fn(CFG, IDLE, 2) == 60_000
-    assert interval_fn(CFG, IDLE, 50) == 60_000
+    # With a readiness result held for the configuration: while a check is
+    # pending the tab stays at the active cadence (plan 4a Task 7, fix 1).
+    from tests.run_control_scenarios import READY, process_readiness
+    with process_readiness(READY, CFG):
+        assert interval_fn(CFG, IDLE, 2) == 60_000
+        assert interval_fn(CFG, IDLE, 50) == 60_000
 
 
 def test_active_run_is_always_fast(interval_fn):

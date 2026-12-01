@@ -23,6 +23,24 @@ from nanometa_live.app.utils.debounce import (
     interval_render_is_redundant, mark_rendered,
 )
 from nanometa_live.app.app import background_callback_manager
+from nanometa_live.viewmodels import run_control as rc
+from nanometa_live.viewmodels.readiness import get_readiness_service
+
+
+def _readiness_pending(config) -> bool:
+    """True while the readiness service holds no result for this tab's
+    configuration: an Apply's check is running. The readiness Stores and
+    the Start button follow the service on this interval's ticks, so the
+    tab polls at the active cadence until the result arrives, not at the
+    idle one (60 s). Main process, no spawn; no Store is written."""
+    if not config or config.get("visualization_only"):
+        return False
+    try:
+        return not rc.readiness_describes(
+            config, get_readiness_service().latest())
+    except Exception:
+        logging.debug("Readiness cadence check failed", exc_info=True)
+        return False
 
 
 def register_interval_offline(app, backend_manager):
@@ -56,7 +74,8 @@ def register_interval_offline(app, backend_manager):
         config = config or {}
         active = bool(status and (status.get("running") or status.get("starting")))
         base = config.get("update_interval_seconds", 10)
-        if active or (n_intervals or 0) < WARMUP_TICKS:
+        if (active or (n_intervals or 0) < WARMUP_TICKS
+                or _readiness_pending(config)):
             return int(base) * 1000
         idle = config.get("idle_update_interval_seconds") or max(int(base), 60)
         return int(idle) * 1000

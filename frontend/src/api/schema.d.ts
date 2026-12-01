@@ -1274,6 +1274,8 @@ export interface components {
             input_match: boolean | null;
             /** Key */
             key: string;
+            /** Notice */
+            notice: string | null;
             /** Outdir */
             outdir: string;
             /** Resume Text */
