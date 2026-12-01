@@ -1036,6 +1036,10 @@ class TestFingerprintSeesAddedAndRemovedFiles:
         addition (it counts the files), and the parser's walk, asked again
         under the new epoch, must see it too."""
         from nanometa_live.core.utils import loader_utils
+        # The poll moves module state; restored after the test.
+        monkeypatch.setattr(loader_utils, "_freshness_epoch", loader_utils._freshness_epoch)
+        monkeypatch.setattr(loader_utils, "_last_freshness_fingerprint",
+                            loader_utils._last_freshness_fingerprint)
         _blast, mm2 = self._tree(tmp_path)
         loader_utils.check_data_freshness(str(tmp_path))
         p = ValidationParser(str(tmp_path))
