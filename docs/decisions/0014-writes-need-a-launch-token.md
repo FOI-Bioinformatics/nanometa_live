@@ -1,0 +1,104 @@
+# 0014. Writes need a launch token, the page's own origin and a loopback host
+
+**Status:** accepted (2026-12-01), pending the project owner's confirmation
+of two rulings: API writes are loopback-only whatever the bind address, and
+Dash's POST routes take a same-origin check without a token.
+
+## Context
+
+Phase 4 adds state-changing routes to the API (`POST /run/start`,
+`POST /run/stop`, later the configuration and watchlist services). Until now
+the API was read-only and nothing in the server checked where a request came
+from: no token, no `Origin` check, no `Host` allow-list. The Dash app had the
+same gap: every Dash interaction, Start and Stop included, is a POST to
+`/_dash-update-component`, and any web page open in the same browser could
+send one to `127.0.0.1:8050` (Correction R11). A `Host` header that names an
+attacker's domain resolving to this machine (DNS rebinding) makes the
+attacker's page and the server share an origin, so an origin check alone does
+not refuse it.
+
+The `/v2` page is a static `index.html` under a content security policy that
+refuses inline scripts, so a token cannot be written into the page. `fetch`
+sends same-origin cookies by default. Methods other than GET and HEAD on
+`/v2` reached the Dash mount at "/" and were answered without the policy
+(Correction R9).
+
+## Decision
+
+**The API.** Every non-GET `/api/v1` route takes the FastAPI dependency
+`require_write` (`nanometa_live/api/write_guard.py`). A write is allowed
+when, in this order:
+
+1. the `Host` header is `127.0.0.1`, `localhost` or `[::1]` with the
+   server's port. Writes are loopback-only whatever the bind address: a page
+   loaded from a `--host` network address can read but not change state,
+   and its writes answer "Changes can be made only on the machine running
+   Nanometa Live.";
+2. the `Origin` header is the page's own origin (`<scheme>://<Host>`); an
+   absent `Origin`, `null`, another port, scheme or name is refused. This
+   check stands without the cookie;
+3. the cookie `nanometa_write` holds this process's token, compared with
+   `hmac.compare_digest`. The token is `secrets.token_urlsafe(32)`, made
+   once per process, and set with the `/v2` page (`index.html` only, not
+   the assets) as `nanometa_write=<token>; Path=/api/v1; HttpOnly;
+   SameSite=Strict`, only when the page is requested through a loopback
+   address. A token from an earlier process answers "The server was
+   restarted since this page was loaded. Reload the page to continue."
+
+A refusal is 403 with `{"detail": <sentence>}`, `X-Content-Type-Options:
+nosniff` and `Cache-Control: no-store`, and changes nothing: the dependency
+runs before the route's body. GET routes take no token.
+
+**`/v2`.** POST, PUT, PATCH, DELETE and OPTIONS on `/v2` and `/v2/{path}`
+answer 405 with the content security policy, nosniff and `Allow: GET, HEAD`.
+
+**Dash.** A Flask `before_request` (`nanometa_live/app/utils/same_origin.py`)
+refuses with 403 a request whose method can change state when its `Origin`
+is not `<scheme>://<Host>` of the request itself, or when the name in its
+`Host` is neither a loopback name nor the `--host` value. Under a wildcard
+bind (`0.0.0.0`, `::`) any IP address is accepted, since a client reaches
+the server by whichever address it has; a host name other than a loopback
+name is not. A POST without `Origin` is refused: browsers send `Origin` on
+every POST, dash-renderer's same-origin `fetch` included. The port is not
+compared, because the `Origin` must already equal the `Host`. The entry
+point records the `--host` value on the Flask app for either server
+(`_run_server`); an app built without it accepts loopback names only. Dash
+gets no token.
+
+## Consequences
+
+- Dash's POST routes take a same-origin check but no token until Phase 6,
+  when Dash is removed. A Dash page served to a network address keeps
+  working, as it did; a Dash page reached through a host name other than a
+  loopback name (for example `machine.local` under `--host 0.0.0.0`) is
+  refused and must be opened by its IP address.
+- A server restart invalidates every open `/v2` tab: its writes answer the
+  restart sentence until the page is reloaded. Nothing retries silently.
+- API writes are loopback-only whatever the bind address. An operator who
+  serves the interface to the network can read results there but must make
+  changes on the machine itself.
+- The token never leaves the machine: a page requested through a network
+  address receives no cookie.
+- Every future write route must take `require_write`;
+  `test_every_api_write_route_takes_the_guard` fails otherwise.
+- A browser that omits `Origin` on a POST cannot use the Dash interface.
+  No current browser does.
+
+## Evidence
+
+- `tests/test_write_guard.py`: the cookie and its attributes on the page
+  only, a revalidated page that still carries it, one token per process and
+  none for a network-address page; refusals without the cookie, with an
+  earlier process's token (the restart sentence), from another origin, with
+  `Origin: null` or none, to an unknown host and from a network address (the
+  loopback sentence); the three loopback names allowed; the constant-time
+  comparison; no GET route guarded and every write route guarded; 405 with
+  the policy for the other methods on `/v2` through the composed server;
+  the Dash check refusing cross-origin and rebinding POSTs and accepting
+  same-origin ones, also for a page served to the `--host` address and
+  under a wildcard bind, registered by `create_app` and fed the bind host
+  by `_run_server` on both servers.
+- `tests/test_frontend_serving.py`: `/v2` still serves only files inside the
+  build with the policy on every answer.
+- `tests/test_server_composition.py`: the Dash modules still import and
+  start without pydantic and the API stack.

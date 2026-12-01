@@ -18,6 +18,7 @@ import multiprocess
 
 from nanometa_live.app.utils.background_manager import ReapingDiskcacheManager
 from nanometa_live.app.utils.report_route import register_report_route
+from nanometa_live.app.utils.same_origin import register_same_origin_check
 
 # Use 'spawn' instead of 'fork' to avoid BrokenPipeError on macOS/Python 3.13
 # when DiskcacheManager forks a process with a closed stderr pipe.
@@ -341,6 +342,10 @@ def create_app(
     # timeline / trace, the Run Report) at /reports/<key>, from the folder the
     # Reports tab's signed link names; see app/utils/report_route.py.
     register_report_route(app.server)
+
+    # A POST (every Dash interaction, Start and Stop included) must come
+    # from a page of this server (Correction R11); see same_origin.py.
+    register_same_origin_check(app.server)
 
     # Create app layout with tabs
     app.layout = html.Div([

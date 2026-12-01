@@ -38,6 +38,7 @@ from nanometa_live.api.models import (
     VerdictResponse,
 )
 from nanometa_live.api.session import ActiveSession
+from nanometa_live.api.write_guard import DEFAULT_HOST, DEFAULT_PORT, WriteGuard
 from nanometa_live.app.utils import freshness
 from nanometa_live.app.utils.start_gate import readiness_blocks_start
 from nanometa_live.viewmodels.run import header_status
@@ -236,14 +237,25 @@ _NO_CDN_DOCS = dict(docs_url=None, redoc_url=None,
                     openapi_url="/api/v1/openapi.json")
 
 
+def _install_write_guard(app: FastAPI,
+                         write_guard: Optional[WriteGuard]) -> WriteGuard:
+    """Put the write guard on ``app.state``, where ``require_write`` reads
+    it. Without one, a guard for the command line's default address and
+    port is made (tests; the composed server passes its own)."""
+    guard = write_guard or WriteGuard(DEFAULT_HOST, DEFAULT_PORT)
+    app.state.write_guard = guard
+    return guard
+
+
 def create_api(backend_manager, session: ActiveSession, hub: StateHub,
-               *, lifespan=None, frontend_dist: Optional[Path] = None
-               ) -> FastAPI:
+               *, lifespan=None, frontend_dist: Optional[Path] = None,
+               write_guard: Optional[WriteGuard] = None) -> FastAPI:
     app = FastAPI(title="Nanometa Live", version=nanometa_live.__version__,
                   lifespan=lifespan, **_NO_CDN_DOCS)
     app.state.backend_manager = backend_manager
     app.state.session = session
     app.state.hub = hub
+    guard = _install_write_guard(app, write_guard)
 
     router = APIRouter(prefix="/api/v1")
 
@@ -313,5 +325,5 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
                 data=event.data, event=event.type, id=str(event.id))
 
     app.include_router(router)
-    add_frontend_routes(app, frontend_dist)
+    add_frontend_routes(app, frontend_dist, guard)
     return app

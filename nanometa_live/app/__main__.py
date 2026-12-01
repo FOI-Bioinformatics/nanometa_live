@@ -273,6 +273,7 @@ def _run_server(app, *, host: str, port: int, debug: bool,
     import sys
 
     from nanometa_live.app.utils.network_posture import exposure_warning
+    from nanometa_live.app.utils.same_origin import set_bind_host
 
     warning = exposure_warning(host)
     if warning:
@@ -280,6 +281,12 @@ def _run_server(app, *, host: str, port: int, debug: bool,
         print(f"WARNING: {warning}", file=sys.stderr)
     if serve is _RESOLVE:
         serve = resolve_server(debug, backend_manager)
+    # The Dash same-origin check accepts the --host name beside the
+    # loopback names, on either server (same_origin.py). A stand-in app
+    # without a Flask server (tests) has no check to inform.
+    server = getattr(app, "server", None)
+    if server is not None:
+        set_bind_host(server, host)
     try:
         if serve is None:
             logging.info(

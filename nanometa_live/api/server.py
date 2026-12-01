@@ -23,6 +23,7 @@ from nanometa_live.api.app import create_api
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.server_choice import use_legacy_server  # noqa: F401  (re-export)
 from nanometa_live.api.session import ActiveSession, set_active_session
+from nanometa_live.api.write_guard import DEFAULT_HOST, DEFAULT_PORT, WriteGuard
 from nanometa_live.viewmodels.readiness import get_readiness_service
 
 logger = logging.getLogger(__name__)
@@ -39,8 +40,13 @@ DEFAULT_WSGI_WORKERS = 32
 
 def build_asgi_app(dash_app, backend_manager,
                    config: Optional[Mapping[str, Any]],
-                   *, wsgi_workers: int = DEFAULT_WSGI_WORKERS) -> FastAPI:
+                   *, wsgi_workers: int = DEFAULT_WSGI_WORKERS,
+                   host: str = DEFAULT_HOST, port: int = DEFAULT_PORT
+                   ) -> FastAPI:
     """The API with the Dash app mounted at "/".
+
+    ``host`` and ``port`` are the address the server binds; the write
+    guard's allow-list is the loopback names with that port.
 
     Registers the session with ``set_active_session`` so the Dash callbacks
     can write the active configuration to it. The hub reads the process's
@@ -82,7 +88,8 @@ def build_asgi_app(dash_app, backend_manager,
             hub.stop()
 
     api = create_api(backend_manager, session, hub, lifespan=lifespan,
-                     frontend_dist=web.dist_dir())
+                     frontend_dist=web.dist_dir(),
+                     write_guard=WriteGuard(host, port))
     # /api/v1 and /v2 are registered by create_api; mounted last: "/" matches every path the API routes did not.
     api.mount("/", WSGIMiddleware(dash_app.server, workers=wsgi_workers))
     return api
@@ -113,7 +120,8 @@ def serve(dash_app, *, host: str, port: int, backend_manager,
     installed before this call (the one that stops the pipeline).
     """
     app = build_asgi_app(dash_app, backend_manager, config,
-                         wsgi_workers=_wsgi_workers_from_env())
+                         wsgi_workers=_wsgi_workers_from_env(),
+                         host=host, port=port)
     # The Server is built here, not by uvicorn.run, so that the event stream
     # can ask it whether it is stopping. An open stream never ends by itself:
     # with a browser tab attached a Ctrl-C waited the whole grace period,

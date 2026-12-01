@@ -25,3 +25,4 @@ file under `tests/`. `tests/test_decision_records.py` enforces the format.
 | [0011](0011-react-frontend-on-a-typed-api.md) | The next interface is React on a typed Python API; the verdict stays in Python |
 | [0012](0012-state-lives-on-the-server.md) | State lives on the server and is pushed to browsers |
 | [0013](0013-frontend-is-built-at-release.md) | The frontend is built at release and shipped in the wheel |
+| [0014](0014-writes-need-a-launch-token.md) | Writes need a launch token, the page's own origin and a loopback host |

@@ -1,0 +1,501 @@
+"""The write guard: who may change state through the API and through Dash.
+
+The API's write routes (none yet; Task 6 of plan 4a adds them) take
+``require_write``: a per-launch token held in an HttpOnly cookie set with
+the ``/v2`` page, an ``Origin`` naming the page's own origin, and a ``Host``
+in the loopback allow-list. Dash's own POST routes take a same-origin check
+and no token (Correction R11). Until the real write routes exist the guard
+is exercised through a test route registered here.
+"""
+
+import hmac
+from unittest.mock import MagicMock, patch
+
+import pytest
+from fastapi import Depends
+from fastapi.testclient import TestClient
+
+pytestmark = pytest.mark.integration
+
+INDEX = '<!doctype html><html><body><div id="root"></div></body></html>'
+PORT = 8050
+LOCAL = f"http://127.0.0.1:{PORT}"
+WRITE = "/api/v1/test-write"
+
+
+@pytest.fixture
+def dist(tmp_path):
+    d = tmp_path / "dist"
+    (d / "assets").mkdir(parents=True)
+    (d / "index.html").write_text(INDEX)
+    (d / "assets" / "app-abc.js").write_text("console.log(1)")
+    (d / "favicon.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    return d
+
+
+def _api(dist, *, host="127.0.0.1", port=PORT, guard=None):
+    """The API with a test write route that records each call it receives."""
+    from nanometa_live.api.app import create_api
+    from nanometa_live.api.write_guard import WriteGuard, require_write
+
+    app = create_api(MagicMock(), MagicMock(), MagicMock(), frontend_dist=dist,
+                     write_guard=guard or WriteGuard(host, port))
+    app.state.writes = []
+
+    @app.post(WRITE, dependencies=[Depends(require_write)])
+    def test_write():
+        app.state.writes.append(1)
+        return {"done": True}
+
+    return app
+
+
+def _client(app, origin=LOCAL):
+    return TestClient(app, base_url=origin)
+
+
+def _page_cookie(client):
+    """The write cookie the /v2 page sets, as the browser would hold it."""
+    from nanometa_live.api.write_guard import COOKIE
+    r = client.get("/v2/")
+    assert r.status_code == 200
+    return r.cookies[COOKIE]
+
+
+def _write(client, origin=LOCAL, **headers):
+    return client.post(WRITE, headers={"Origin": origin, **headers})
+
+
+def _refused(r, sentence=None):
+    assert r.status_code == 403, r.text
+    assert r.headers["x-content-type-options"] == "nosniff"
+    detail = r.json()["detail"]
+    assert isinstance(detail, str) and detail.endswith(".")
+    if sentence is not None:
+        assert detail == sentence
+    return detail
+
+
+# --- the cookie ----------------------------------------------------------------
+
+def _set_cookie(r):
+    return r.headers.get("set-cookie")
+
+
+@pytest.mark.parametrize("path", ["/v2", "/v2/", "/v2/dashboard",
+                                  "/v2/index.html"])
+def test_the_page_sets_the_write_cookie(dist, path):
+    from nanometa_live.api.write_guard import COOKIE
+    client = _client(_api(dist))
+    header = _set_cookie(client.get(path))
+    assert header is not None
+    parts = [p.strip() for p in header.split(";")]
+    name, _, token = parts[0].partition("=")
+    assert name == COOKIE and len(token) >= 40
+    flags = {p.split("=")[0].lower(): p for p in parts[1:]}
+    assert flags["path"] == "Path=/api/v1"
+    assert "httponly" in flags
+    assert flags["samesite"] == "SameSite=Strict"
+    assert "domain" not in flags and "max-age" not in flags
+    # Assets and other files carry no cookie.
+    for other in ("/v2/assets/app-abc.js", "/v2/favicon.svg",
+                  "/v2/assets/nope.js", "/api/v1/health"):
+        assert _set_cookie(client.get(other)) is None, other
+
+
+def test_a_revalidated_page_still_sets_the_cookie(dist):
+    # After a restart the browser revalidates the no-cache page; a 304
+    # without Set-Cookie would leave the earlier process's token in place.
+    client = _client(_api(dist))
+    first = client.get("/v2/")
+    again = client.get("/v2/", headers={
+        "If-None-Match": first.headers.get("etag", '"x"'),
+        "If-Modified-Since": first.headers.get("last-modified", "")})
+    assert again.status_code == 200 and _set_cookie(again) is not None
+
+
+def test_one_token_per_process_and_none_to_a_network_address(dist):
+    from nanometa_live.api.write_guard import COOKIE, WriteGuard
+    guard = WriteGuard("0.0.0.0", PORT)
+    local = _client(_api(dist, guard=guard))
+    assert local.get("/v2/").cookies[COOKIE] == local.get("/v2/x").cookies[COOKIE]
+    assert guard.cookie_header().startswith(f"{COOKIE}={local.get('/v2').cookies[COOKIE]};")
+    # A page served to a network address receives no token: it could not
+    # use it, and it would cross the network in clear text.
+    lan = _client(_api(dist, guard=guard), origin=f"http://192.168.1.5:{PORT}")
+    r = lan.get("/v2/")
+    assert r.status_code == 200 and _set_cookie(r) is None
+
+
+# --- refusals ------------------------------------------------------------------
+
+def test_a_write_without_the_cookie_is_refused(dist):
+    from nanometa_live.api.write_guard import NO_TOKEN_SENTENCE
+    app = _api(dist)
+    _refused(_write(_client(app)), NO_TOKEN_SENTENCE)
+    assert app.state.writes == []
+
+
+def test_a_write_with_the_page_cookie_is_allowed(dist):
+    app = _api(dist)
+    client = _client(app)
+    _page_cookie(client)
+    r = _write(client)
+    assert r.status_code == 200 and r.json() == {"done": True}
+    assert app.state.writes == [1]
+
+
+def test_a_token_from_an_earlier_process_is_refused_with_the_restart_sentence(dist):
+    from nanometa_live.api.write_guard import COOKIE, RESTART_SENTENCE
+    earlier = _client(_api(dist))
+    token = _page_cookie(earlier)
+    restarted = _api(dist)                    # a new process: a new token
+    client = _client(restarted)
+    _refused(_write(client, Cookie=f"{COOKIE}={token}"), RESTART_SENTENCE)
+    assert restarted.state.writes == []
+    # After a reload of the page the write goes through.
+    _page_cookie(client)
+    assert _write(client).status_code == 200
+    assert restarted.state.writes == [1]
+
+
+@pytest.mark.parametrize("origin", [
+    "http://evil.example",
+    "http://127.0.0.1:9999",            # another port on this machine
+    "https://127.0.0.1:8050",           # another scheme
+    "http://localhost:8050",            # another name: another origin
+    "http://127.0.0.1:8050.evil.example",
+])
+def test_a_cross_origin_write_is_refused_and_changes_nothing(dist, origin):
+    from nanometa_live.api.write_guard import CROSS_ORIGIN_SENTENCE
+    app = _api(dist)
+    client = _client(app)
+    _page_cookie(client)                # the cookie alone is not enough
+    _refused(_write(client, origin=origin), CROSS_ORIGIN_SENTENCE)
+    assert app.state.writes == []
+
+
+def test_a_write_without_an_origin_is_refused(dist):
+    from nanometa_live.api.write_guard import CROSS_ORIGIN_SENTENCE
+    app = _api(dist)
+    client = _client(app)
+    _page_cookie(client)
+    _refused(client.post(WRITE), CROSS_ORIGIN_SENTENCE)
+    assert app.state.writes == []
+
+
+def test_a_null_origin_is_refused(dist):
+    from nanometa_live.api.write_guard import CROSS_ORIGIN_SENTENCE
+    app = _api(dist)
+    client = _client(app)
+    _page_cookie(client)
+    _refused(_write(client, origin="null"), CROSS_ORIGIN_SENTENCE)
+    assert app.state.writes == []
+
+
+@pytest.mark.parametrize("host", ["evil.example:8050", "evil.example",
+                                  "127.0.0.1:9999", "localhost"])
+def test_an_unknown_host_is_refused(dist, host):
+    # DNS rebinding: a name the attacker controls resolves to 127.0.0.1, so
+    # the page and the server share an origin; the Host header still names it.
+    from nanometa_live.api.write_guard import (
+        COOKIE, LOOPBACK_SENTENCE, RESTART_SENTENCE)
+    app = _api(dist)
+    client = _client(app, origin=f"http://{host}")
+    token = _page_cookie(_client(app))
+    sentence = _refused(_write(client, origin=f"http://{host}",
+                               Cookie=f"{COOKIE}={token}"))
+    assert sentence not in (LOOPBACK_SENTENCE, RESTART_SENTENCE)
+    assert app.state.writes == []
+
+
+@pytest.mark.parametrize("name", ["127.0.0.1", "localhost", "[::1]"])
+def test_localhost_127_and_ipv6_loopback_are_allowed(dist, name):
+    app = _api(dist)
+    origin = f"http://{name}:{PORT}"
+    client = _client(app, origin=origin)
+    _page_cookie(client)
+    r = _write(client, origin=origin)
+    assert r.status_code == 200, r.text
+    assert app.state.writes == [1]
+
+
+def test_allowed_hosts_are_the_loopback_names_with_the_port():
+    from nanometa_live.api.write_guard import WriteGuard
+    assert WriteGuard("0.0.0.0", 8123).allowed_hosts() == frozenset(
+        {"127.0.0.1:8123", "localhost:8123", "[::1]:8123"})
+    assert WriteGuard("127.0.0.1", 80).allowed_hosts() >= {"127.0.0.1",
+                                                            "localhost", "[::1]"}
+
+
+@pytest.mark.parametrize("bind", ["192.168.1.5", "0.0.0.0"])
+def test_a_write_from_a_network_address_is_refused(dist, bind):
+    from nanometa_live.api.write_guard import COOKIE, LOOPBACK_SENTENCE, WriteGuard
+    app = _api(dist, guard=WriteGuard(bind, PORT))
+    origin = f"http://192.168.1.5:{PORT}"
+    client = _client(app, origin=origin)
+    assert client.get("/api/v1/health").status_code == 200      # reads answer
+    assert client.get("/v2/").status_code == 200
+    # Even holding the token (taken from a loopback page) the write is refused.
+    token = _page_cookie(_client(app))
+    _refused(_write(client, origin=origin, Cookie=f"{COOKIE}={token}"),
+             LOOPBACK_SENTENCE)
+    assert LOOPBACK_SENTENCE == ("Changes can be made only on the machine "
+                                 "running Nanometa Live.")
+    assert app.state.writes == []
+
+
+def test_the_comparison_is_constant_time(dist):
+    app = _api(dist)
+    client = _client(app)
+    _page_cookie(client)
+    calls = []
+    real = hmac.compare_digest
+
+    def record(a, b):
+        calls.append((type(a), type(b)))
+        return real(a, b)
+
+    with patch("hmac.compare_digest", side_effect=record):
+        assert _write(client).status_code == 200
+    assert calls == [(bytes, bytes)]
+
+
+@pytest.mark.parametrize("value", ["", "x" * 5000, "é", "a b", "\udcff"],
+                         ids=["empty", "long", "non-ascii", "space", "surrogate"])
+def test_a_malformed_cookie_is_refused_never_a_500(dist, value):
+    from nanometa_live.api.write_guard import COOKIE, WriteGuard
+    guard = WriteGuard("127.0.0.1", PORT)
+    request = MagicMock()
+    request.headers = {"host": f"127.0.0.1:{PORT}", "origin": LOCAL}
+    request.url.scheme = "http"
+    request.cookies = {COOKIE: value}
+    assert isinstance(guard.check(request), str)
+
+
+def test_the_restart_sentence_is_verbatim():
+    from nanometa_live.api.write_guard import COOKIE, RESTART_SENTENCE
+    assert COOKIE == "nanometa_write"
+    assert RESTART_SENTENCE == ("The server was restarted since this page was "
+                                "loaded. Reload the page to continue.")
+
+
+# --- reads and the fence -------------------------------------------------------
+
+def _guarded(route):
+    from nanometa_live.api.write_guard import require_write
+    return any(d.call is require_write for d in route.dependant.dependencies)
+
+
+def _api_routes(app):
+    """Every /api/v1 route, including those of included routers (FastAPI
+    0.165 nests an included router in ``app.routes`` as one object)."""
+    from fastapi.routing import APIRoute
+
+    def walk(routes):
+        for r in routes:
+            inner = getattr(r, "original_router", None)
+            if inner is not None:
+                yield from walk(inner.routes)
+            elif isinstance(r, APIRoute) and r.path.startswith("/api/v1"):
+                yield r
+    return list(walk(app.routes))
+
+
+def test_get_routes_need_no_token(dist):
+    from nanometa_live.api.app import create_api
+    app = create_api(MagicMock(), MagicMock(), MagicMock(), frontend_dist=dist)
+    routes = _api_routes(app)
+    gets = [r for r in routes if r.methods <= {"GET", "HEAD"}]
+    assert len(gets) >= 30
+    assert not [r.path for r in gets if _guarded(r)]
+    # A read from any origin, without a cookie and to any host, answers.
+    client = TestClient(app, base_url="http://evil.example")
+    r = client.get("/api/v1/health", headers={"Origin": "http://evil.example"})
+    assert r.status_code == 200
+
+
+def test_every_api_write_route_takes_the_guard(dist):
+    from nanometa_live.api.app import create_api
+    production = create_api(MagicMock(), MagicMock(), MagicMock(),
+                            frontend_dist=dist)
+    writes = [r for r in _api_routes(production)
+              if r.methods - {"GET", "HEAD"}]
+    assert not [r.path for r in writes if not _guarded(r)]
+    # The fence detects both kinds, so an empty list above is not vacuous.
+    test_app = _api(dist)
+
+    @test_app.post("/api/v1/unguarded")
+    def unguarded():
+        return {}
+
+    found = {r.path: _guarded(r) for r in _api_routes(test_app)
+             if r.methods - {"GET", "HEAD"}}
+    assert found == {WRITE: True, "/api/v1/unguarded": False}
+
+
+# --- /v2 answers only GET and HEAD (R9) ----------------------------------------
+
+@pytest.fixture
+def composed(dist, monkeypatch):
+    """The whole server: the API with a bare Dash app mounted at "/"."""
+    import dash
+    from dash import html
+
+    import nanometa_live.web as web
+    from nanometa_live.api.server import build_asgi_app
+    from nanometa_live.api.session import set_active_session
+    from nanometa_live.viewmodels.readiness import get_readiness_service
+
+    monkeypatch.setattr(web, "dist_dir", lambda: dist)
+    readiness = get_readiness_service()
+    before = readiness.on_change
+    backend = MagicMock()
+    backend.get_status.return_value = {}
+    backend.config = None
+    dash_app = dash.Dash(__name__)
+    dash_app.layout = html.Div("bare")
+    try:
+        yield build_asgi_app(dash_app, backend, {"main_dir": str(dist)},
+                             wsgi_workers=2, host="127.0.0.1", port=PORT)
+    finally:
+        readiness.on_change = before
+        set_active_session(None)
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+@pytest.mark.parametrize("path", ["/v2", "/v2/", "/v2/dashboard",
+                                  "/v2/assets/app-abc.js"])
+def test_other_methods_on_v2_are_405_with_the_csp(composed, method, path):
+    from nanometa_live.api.frontend import CSP
+    r = _client(composed).request(method, path, headers={"Origin": LOCAL})
+    assert r.status_code == 405
+    assert r.headers["content-security-policy"] == CSP
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["allow"] == "GET, HEAD"
+    assert "_dash" not in r.text and _set_cookie(r) is None
+
+
+def test_the_composed_server_takes_the_bind_port(composed):
+    assert composed.state.write_guard.allowed_hosts() == frozenset(
+        {f"127.0.0.1:{PORT}", f"localhost:{PORT}", f"[::1]:{PORT}"})
+    client = _client(composed)
+    assert _set_cookie(client.get("/v2/")) is not None
+
+
+# --- Dash's POST routes (R11) --------------------------------------------------
+
+def _dash_app(bind_host=None):
+    """A Dash app with one callback, and the same-origin check registered."""
+    import dash
+    from dash import Input, Output, dcc, html
+
+    from nanometa_live.app.utils.same_origin import (
+        register_same_origin_check, set_bind_host)
+
+    app = dash.Dash(__name__)
+    app.layout = html.Div([dcc.Input(id="in", value="a"), html.Div(id="out")])
+
+    @app.callback(Output("out", "children"), Input("in", "value"))
+    def echo(value):
+        return f"echo {value}"
+
+    register_same_origin_check(app.server)
+    if bind_host is not None:
+        set_bind_host(app.server, bind_host)
+    return app
+
+
+_CALLBACK = {"output": "out.children",
+             "outputs": {"id": "out", "property": "children"},
+             "inputs": [{"id": "in", "property": "value", "value": "b"}],
+             "changedPropIds": ["in.value"], "state": []}
+
+
+def _dash_post(app, host, origin):
+    headers = {} if origin is None else {"Origin": origin}
+    return app.server.test_client().post(
+        "/_dash-update-component", json=_CALLBACK, headers=headers,
+        base_url=f"http://{host}")
+
+
+@pytest.mark.parametrize("bind,host", [
+    (None, "127.0.0.1:8050"),
+    (None, "localhost:8050"),
+    (None, "[::1]:8050"),
+    ("127.0.0.1", "localhost:8050"),
+    ("192.168.1.5", "192.168.1.5:8050"),     # a page served to --host
+    ("0.0.0.0", "192.168.1.5:8050"),         # a wildcard bind: any address
+    ("::", "[fe80::1]:8050"),
+    ("Nanometa-Box.local", "nanometa-box.local:8050"),
+])
+def test_a_same_origin_dash_post_still_works(bind, host):
+    r = _dash_post(_dash_app(bind), host, f"http://{host}")
+    assert r.status_code == 200, r.get_data(as_text=True)
+    assert "echo b" in r.get_data(as_text=True)
+
+
+@pytest.mark.parametrize("bind,host,origin", [
+    (None, "127.0.0.1:8050", "http://evil.example"),
+    (None, "127.0.0.1:8050", "null"),
+    (None, "127.0.0.1:8050", None),                    # no Origin at all
+    (None, "127.0.0.1:8050", "http://127.0.0.1:9999"),
+    (None, "127.0.0.1:8050", "https://127.0.0.1:8050"),
+    (None, "evil.example:8050", "http://evil.example:8050"),   # DNS rebinding
+    ("192.168.1.5", "192.168.1.6:8050", "http://192.168.1.6:8050"),
+    ("192.168.1.5", "192.168.1.5:8050", "http://evil.example"),
+    ("0.0.0.0", "evil.example:8050", "http://evil.example:8050"),
+])
+def test_a_cross_origin_dash_post_is_refused(bind, host, origin):
+    from nanometa_live.app.utils.same_origin import DASH_REFUSAL
+    r = _dash_post(_dash_app(bind), host, origin)
+    assert r.status_code == 403
+    assert r.get_data(as_text=True) == DASH_REFUSAL
+    assert r.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_dash_gets_are_not_checked():
+    app = _dash_app()
+    r = app.server.test_client().get(
+        "/_dash-layout", headers={"Origin": "http://evil.example"},
+        base_url="http://evil.example")
+    assert r.status_code == 200
+
+
+def test_the_dash_app_registers_the_check(tmp_path, sample_config, test_datasets):
+    from nanometa_live.app.app import create_app
+    from nanometa_live.app.utils.same_origin import DASH_REFUSAL
+    backend = MagicMock()
+    backend.get_status.return_value = {}
+    backend.config = None
+    app = create_app(sample_config, str(tmp_path), backend)
+    client = app.server.test_client()
+    refused = client.post("/_dash-update-component", json=_CALLBACK,
+                          headers={"Origin": "http://evil.example"},
+                          base_url="http://127.0.0.1:8050")
+    assert refused.status_code == 403
+    assert refused.get_data(as_text=True) == DASH_REFUSAL
+    allowed = client.post("/_dash-update-component", json=_CALLBACK,
+                          headers={"Origin": "http://127.0.0.1:8050"},
+                          base_url="http://127.0.0.1:8050")
+    assert allowed.get_data(as_text=True) != DASH_REFUSAL
+
+
+@pytest.mark.parametrize("env", [{"NANOMETA_SERVER": "werkzeug"}, {}])
+def test_the_bind_host_reaches_the_dash_check_on_both_servers(monkeypatch, env):
+    import flask
+
+    from nanometa_live.app import __main__ as entry
+    from nanometa_live.app.utils.same_origin import BIND_HOST_KEY
+
+    monkeypatch.delenv("NANOMETA_SERVER", raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    app = MagicMock()
+    app.server = flask.Flask(__name__)
+    with patch("nanometa_live.api.server.serve") as serve, \
+            patch.object(entry, "_port_is_free", return_value=None):
+        entry._run_server(app, host="192.168.1.5", port=8050, debug=False,
+                          backend_manager=MagicMock(), config={})
+    assert app.server.config[BIND_HOST_KEY] == "192.168.1.5"
+    assert app.run.called or serve.called
