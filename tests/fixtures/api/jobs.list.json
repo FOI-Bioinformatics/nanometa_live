@@ -1,0 +1,40 @@
+{
+  "jobs": [
+    {
+      "ended_at": null,
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "start",
+      "outcome_text": null,
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "queued"
+    },
+    {
+      "ended_at": null,
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "stop",
+      "outcome_text": null,
+      "progress_text": "Stopping the pipeline; this can take up to 30 seconds.",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "running"
+    },
+    {
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "start",
+      "outcome_text": "Backend started successfully with profile: conda",
+      "progress_text": "Starting the pipeline...",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "start",
+      "outcome_text": "The start could not be completed: RuntimeError.",
+      "progress_text": "Starting the pipeline...",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "failed"
+    }
+  ]
+}

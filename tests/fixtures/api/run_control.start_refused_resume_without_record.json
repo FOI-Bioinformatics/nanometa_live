@@ -1,0 +1,12 @@
+{
+  "collision": null,
+  "epoch": 7,
+  "job": null,
+  "outdir": null,
+  "refusal": {
+    "code": "resume_without_record",
+    "level": "danger",
+    "message": "This folder has no Nanometa Live run record, so resuming could clobber unrelated data. Choose 'Move existing & start fresh' or cancel.",
+    "title": "Resume not allowed"
+  }
+}

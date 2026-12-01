@@ -1,4 +1,15 @@
 {
+  "controls": {
+    "start": {
+      "available": true,
+      "label": "Start Analysis",
+      "reason": null
+    },
+    "stop": {
+      "available": false,
+      "label": "Stop Analysis"
+    }
+  },
   "epoch": 7,
   "header": {
     "color": "red",

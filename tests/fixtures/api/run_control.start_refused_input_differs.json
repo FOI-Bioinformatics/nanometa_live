@@ -1,0 +1,12 @@
+{
+  "collision": null,
+  "epoch": 7,
+  "job": null,
+  "outdir": null,
+  "refusal": {
+    "code": "input_differs",
+    "level": "danger",
+    "message": "Continuing would mix results from two different inputs. Move the existing results to a subfolder, or choose another results folder.",
+    "title": "Resume not allowed"
+  }
+}

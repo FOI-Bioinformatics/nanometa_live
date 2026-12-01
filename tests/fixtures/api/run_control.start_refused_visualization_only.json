@@ -1,0 +1,12 @@
+{
+  "collision": null,
+  "epoch": 7,
+  "job": null,
+  "outdir": null,
+  "refusal": {
+    "code": "visualization_only",
+    "level": "info",
+    "message": "Not available in visualization mode - displaying existing results only",
+    "title": "Not available"
+  }
+}

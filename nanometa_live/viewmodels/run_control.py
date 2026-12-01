@@ -363,15 +363,29 @@ def _launch(config, outdir, *, resume=False, archive=False) -> StartPlan:
                      outdir=outdir, resume=resume, archive=archive)
 
 
+def in_progress_refusal(deciding: bool) -> RefusalView:
+    """A start or stop is in progress: Dash's "Please wait" at a first
+    press, "Already in progress" at a decision. Also the answer when the
+    backend's own guard refuses a start the plan allowed (another start
+    began between the plan and the launch)."""
+    if deciding:
+        return RefusalView(IN_PROGRESS_AT_DECISION_TITLE, IN_PROGRESS,
+                           "in_progress", "warning")
+    return RefusalView(IN_PROGRESS_AT_START_TITLE, IN_PROGRESS,
+                       "in_progress", "info")
+
+
+def not_understood_refusal() -> RefusalView:
+    """A decision whose request could not be read."""
+    return RefusalView(NOT_UNDERSTOOD_TITLE, NOT_UNDERSTOOD, "not_understood",
+                       "warning")
+
+
 def _transition_refusal(status, backend, deciding: bool
                         ) -> Optional[RefusalView]:
     """A start or stop in progress, or a run already active."""
     if backend.transition_in_progress():
-        if deciding:
-            return RefusalView(IN_PROGRESS_AT_DECISION_TITLE, IN_PROGRESS,
-                               "in_progress", "warning")
-        return RefusalView(IN_PROGRESS_AT_START_TITLE, IN_PROGRESS,
-                           "in_progress", "info")
+        return in_progress_refusal(deciding)
     if (status or {}).get("running"):
         return RefusalView(RUNNING_TITLE, RUNNING, "in_progress", "info")
     return None
@@ -387,8 +401,7 @@ def _collision(view: CollisionView) -> StartPlan:
 
 
 def _not_understood() -> StartPlan:
-    return _refuse(NOT_UNDERSTOOD_TITLE, NOT_UNDERSTOOD, "not_understood",
-                   "warning")
+    return _as_plan(not_understood_refusal())
 
 
 def _decide(decision: str, view: CollisionView, launch_config) -> StartPlan:
@@ -460,8 +473,7 @@ def plan_stop(*, status: Optional[Mapping[str, Any]], backend
               ) -> Optional[RefusalView]:
     """Why a Stop is refused, or None to stop."""
     if backend.transition_in_progress():
-        return RefusalView(IN_PROGRESS_AT_START_TITLE, IN_PROGRESS,
-                           "in_progress", "info")
+        return in_progress_refusal(False)
     if not (status or {}).get("running"):
         return RefusalView(NOT_RUNNING_TITLE, NOT_RUNNING, "not_running", "info")
     return None

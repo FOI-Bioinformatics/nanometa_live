@@ -148,13 +148,16 @@ _WITH_RESULTS_DIR = {"verdict", "alerts", "organisms", "dashboard",
 
 #: Case files of the shared rules: not responses, so no epoch.
 _RULE_GROUP = "rules"
+#: Job records (``GET /jobs``, ``GET /jobs/{id}``): read from the job
+#: manager, not from a hub snapshot, so no epoch.
+_JOB_GROUP = "jobs"
 
 
 def test_bodies_carry_the_fixed_epoch_and_results_dir():
     bodies = _on_disk()
     assert {name.split(".")[0] for name in bodies} == set(GROUPS)
     for name, body in bodies.items():
-        if name.split(".")[0] == _RULE_GROUP:
+        if name.split(".")[0] in (_RULE_GROUP, _JOB_GROUP):
             assert "epoch" not in body, name
             continue
         assert body["epoch"] == EPOCH, name

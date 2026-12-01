@@ -68,6 +68,19 @@ class ActiveSession:
             except Exception:
                 logger.exception("Session change hook failed")
 
+    def adopt_launch(self, config: Mapping[str, Any]) -> None:
+        """Hold the configuration a run was launched with (Correction R8).
+
+        Called by ``POST /run/start`` once the backend accepted the start.
+        The launched configuration carries the run's derived
+        ``results_output_directory``; held here, the pages keep showing the
+        run's folder after it ends, where the stored configuration (the last
+        one a Dash tab wrote, or the boot one) could name another. A Dash
+        launch reaches the same state through the tab's app-config, which
+        the Dash callback that resolves the results folder writes here.
+        """
+        self.set_config(config)
+
     @property
     def version(self) -> int:
         with self._lock:

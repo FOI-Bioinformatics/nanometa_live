@@ -1,0 +1,13 @@
+{
+  "epoch": 7,
+  "job": {
+    "ended_at": null,
+    "id": "0123456789abcdef0123456789abcdef",
+    "kind": "stop",
+    "outcome_text": null,
+    "progress_text": null,
+    "started_at": "2026-12-01T08:00:00+00:00",
+    "state": "queued"
+  },
+  "refusal": null
+}

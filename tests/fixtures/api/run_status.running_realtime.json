@@ -1,4 +1,15 @@
 {
+  "controls": {
+    "start": {
+      "available": false,
+      "label": "Start Analysis",
+      "reason": "An analysis is already running."
+    },
+    "stop": {
+      "available": true,
+      "label": "Stop Analysis"
+    }
+  },
   "epoch": 7,
   "header": {
     "color": "green",

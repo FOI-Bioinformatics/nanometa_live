@@ -59,13 +59,21 @@ class TransitionOutcomes:
                 self._records.popitem(last=False)
             return tid
 
-    def finish(self, tid: int, success: bool, message: str) -> None:
-        """Record how transition ``tid`` ended (ignored once evicted)."""
+    def finish(self, tid: int, success: bool, message: str,
+               exception: Optional[str] = None) -> None:
+        """Record how transition ``tid`` ended (ignored once evicted).
+
+        ``exception``: the type name of an exception the transition raised;
+        recorded under ``"exception"`` only then, because ``message`` is
+        then the exception's text, which an API response must not carry.
+        """
         with self._lock:
             record = self._records.get(tid)
             if record is not None:
                 record.update(done=True, success=bool(success),
                               message=message)
+                if exception is not None:
+                    record["exception"] = exception
 
     def get(self, tid: int) -> Optional[Dict[str, Any]]:
         """A copy of transition ``tid``'s outcome, or None when unknown."""
@@ -95,11 +103,15 @@ class BackendTransitions:
 
     def _launch_transition(
             self, kind: str,
-            fn: Callable[[], Tuple[bool, str]]) -> Tuple[bool, str, Optional[int]]:
+            fn: Callable[[], Tuple[bool, str]],
+            on_accept: Optional[Callable[[], None]] = None,
+    ) -> Tuple[bool, str, Optional[int]]:
         """Run ``fn`` (start or stop) in a daemon thread, one at a time.
 
         Returns ``(ok, message, transition id)``; the id is None when the
         transition was refused because another one is in progress.
+        ``on_accept`` runs under the transition lock once the transition is
+        accepted, before anything is told of it.
         """
         with self._transition_lock:
             if self._transition is not None and not self._transition.get("done"):
@@ -112,19 +124,23 @@ class BackendTransitions:
                 "id": tid, "kind": kind, "done": False,
                 "started_at": datetime.now().isoformat(),
             }
+            if on_accept is not None:
+                on_accept()
 
         def _run():
+            exception = None
             try:
                 success, message = fn()
             except Exception as exc:  # a silent preflight failure is worse
                 logging.exception("Async %s failed", kind)
                 success, message = False, str(exc)
+                exception = type(exc).__name__
             with self._transition_lock:
                 self._transition = {
                     "id": tid, "kind": kind, "done": True,
                     "success": bool(success), "message": message,
                 }
-                self._outcomes.finish(tid, success, message)
+                self._outcomes.finish(tid, success, message, exception)
             self._notify_transition()
 
         self._notify_transition()
@@ -199,15 +215,28 @@ class BackendTransitions:
 
     def start_async(self, profile: Optional[str] = None, resume: bool = False,
                     archive_outdir: Optional[str] = None,
+                    config: Optional[Dict[str, Any]] = None,
                     ) -> Tuple[bool, str, Optional[int]]:
         """Non-blocking :meth:`start`; the click path must return instantly.
 
         With ``archive_outdir`` the existing results there are moved into
         ``_archive_<ts>/`` inside the transition, before the start.
+
+        With ``config``, the configuration to launch is taken under the
+        transition lock, and only when this start is accepted and no run is
+        active: a start refused because another is in progress, or one
+        pressed while a run is active, leaves the configuration of the run
+        that holds the backend unchanged. Assigning ``self.config`` before
+        calling (Dash's path) replaces it in those cases too.
         """
+        def take_config() -> None:
+            if config is not None and not self.status.get("running"):
+                self.config = dict(config)
+
         return self._launch_transition(
             "start",
-            lambda: self._start_transition(profile, resume, archive_outdir))
+            lambda: self._start_transition(profile, resume, archive_outdir),
+            on_accept=take_config)
 
     def stop_async(self) -> Tuple[bool, str, Optional[int]]:
         """Non-blocking :meth:`stop` (process.wait can take 30+ s)."""
@@ -236,6 +265,8 @@ class BackendTransitions:
 
         Readable any number of times; None for an id never issued or one
         older than the last ``OUTCOMES_KEPT`` transitions. ``success`` and
-        ``message`` are None while the transition runs.
+        ``message`` are None while the transition runs. A transition that
+        raised also carries ``"exception"``, the exception's type name; its
+        ``message`` is then the exception's text.
         """
         return self._outcomes.get(transition_id)

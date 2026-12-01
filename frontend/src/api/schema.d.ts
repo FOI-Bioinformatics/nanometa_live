@@ -456,6 +456,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/run/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Start
+         * @description Start the session's configuration, or answer why not.
+         *
+         *     The body is optional: ``{"decision": "archive" | "continue",
+         *     "outdir": <the folder the dialog showed>, "key": <the key it
+         *     showed>}`` after a collision; missing for a first press.
+         */
+        post: operations["run_start_api_v1_run_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/run/status": {
         parameters: {
             query?: never;
@@ -467,6 +491,26 @@ export interface paths {
         get: operations["run_status_api_v1_run_status_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/run/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Stop
+         * @description Stop the active run, or answer why not. The body is ignored.
+         */
+        post: operations["run_stop_api_v1_run_stop_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1192,6 +1236,54 @@ export interface components {
             unrecognised: components["schemas"]["UnrecognisedRecordView"][];
             /** Unrecognised Title */
             unrecognised_title: string;
+        };
+        /**
+         * CollisionSectionView
+         * @description One warning of the collision dialog: its colour, heading and sentence.
+         */
+        CollisionSectionView: {
+            /** Heading */
+            heading: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "danger" | "warning";
+            /** Sentence */
+            sentence: string;
+        };
+        /**
+         * CollisionView
+         * @description The results already in the run's folder, and the choices offered.
+         *
+         *     ``key`` is sent back with the decision; a decision whose key no longer
+         *     describes the folder is answered with the new description.
+         */
+        CollisionView: {
+            /** Archive Text */
+            archive_text: string;
+            /** Can Continue */
+            can_continue: boolean;
+            /** Cancel Text */
+            cancel_text: string;
+            /** Found */
+            found: string[];
+            /** Has Metadata */
+            has_metadata: boolean;
+            /** Input Match */
+            input_match: boolean | null;
+            /** Key */
+            key: string;
+            /** Outdir */
+            outdir: string;
+            /** Resume Text */
+            resume_text: string | null;
+            /** Sections */
+            sections: components["schemas"]["CollisionSectionView"][];
+            /** Settings Rows */
+            settings_rows: string[];
+            /** Watchlist Match */
+            watchlist_match: boolean | null;
         };
         /** ContigRowView */
         ContigRowView: {
@@ -2168,6 +2260,26 @@ export interface components {
             /** Url */
             url: string;
         };
+        /**
+         * RefusalView
+         * @description A Start, a collision decision or a Stop that was refused.
+         */
+        RefusalView: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "no_config" | "not_ready" | "readiness_other_config" | "visualization_only" | "in_progress" | "orphan" | "no_folder" | "resume_without_record" | "input_differs" | "not_running" | "not_understood" | "unexpected";
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "danger" | "warning" | "info";
+            /** Message */
+            message: string;
+            /** Title */
+            title: string;
+        };
         /** ReportSampleView */
         ReportSampleView: {
             /** Display Name */
@@ -2215,6 +2327,28 @@ export interface components {
             /** Pipeline Reports Note */
             pipeline_reports_note: string;
             taxpasta: components["schemas"]["TaxpastaViewModel"] | null;
+        };
+        /**
+         * RunControlsView
+         * @description Whether Start and Stop are available, and why Start is not.
+         */
+        RunControlsView: {
+            start: components["schemas"]["StartControlView"];
+            stop: components["schemas"]["StopControlView"];
+        };
+        /**
+         * RunStartResponse
+         * @description The answer of ``POST /run/start``: exactly one of ``job`` (202),
+         *     ``collision`` or ``refusal`` (409) is set.
+         */
+        RunStartResponse: {
+            collision: components["schemas"]["CollisionView"] | null;
+            /** Epoch */
+            epoch: number;
+            job: components["schemas"]["JobView"] | null;
+            /** Outdir */
+            outdir: string | null;
+            refusal: components["schemas"]["RefusalView"] | null;
         };
         /** RunStateView */
         RunStateView: {
@@ -2280,6 +2414,7 @@ export interface components {
         };
         /** RunStatusResponse */
         RunStatusResponse: {
+            controls: components["schemas"]["RunControlsView"];
             /** Epoch */
             epoch: number;
             header: components["schemas"]["HeaderStatusView"];
@@ -2288,6 +2423,16 @@ export interface components {
             server_time: number;
             status: components["schemas"]["RunStatus"];
             throughput: components["schemas"]["ThroughputViewModel"];
+        };
+        /**
+         * RunStopResponse
+         * @description The answer of ``POST /run/stop``: ``job`` (202) or ``refusal`` (409).
+         */
+        RunStopResponse: {
+            /** Epoch */
+            epoch: number;
+            job: components["schemas"]["JobView"] | null;
+            refusal: components["schemas"]["RefusalView"] | null;
         };
         /**
          * SampleTableResponse
@@ -2379,6 +2524,22 @@ export interface components {
             samples: components["schemas"]["SampleView"][];
             /** Server Time */
             server_time: number;
+        };
+        /** StartControlView */
+        StartControlView: {
+            /** Available */
+            available: boolean;
+            /** Label */
+            label: string;
+            /** Reason */
+            reason: string | null;
+        };
+        /** StopControlView */
+        StopControlView: {
+            /** Available */
+            available: boolean;
+            /** Label */
+            label: string;
         };
         /**
          * TaxonomyLegendItemView
@@ -3963,6 +4124,53 @@ export interface operations {
             };
         };
     };
+    run_start_api_v1_run_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Decision */
+                    decision?: ("archive" | "continue") | null;
+                    /** Key */
+                    key?: string | null;
+                    /** Outdir */
+                    outdir?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunStartResponse"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A collision to decide, or a refusal */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunStartResponse"];
+                };
+            };
+        };
+    };
     run_status_api_v1_run_status_get: {
         parameters: {
             query?: never;
@@ -3979,6 +4187,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunStatusResponse"];
+                };
+            };
+        };
+    };
+    run_stop_api_v1_run_stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunStopResponse"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A refusal */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunStopResponse"];
                 };
             };
         };

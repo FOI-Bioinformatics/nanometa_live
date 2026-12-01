@@ -53,7 +53,8 @@ GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "organisms", "dashboard", "dashboard_samples", "notices",
           "pathogen_report", "reports", "qc", "qc_samples", "qc_charts",
           "taxonomy", "validation", "validation_reads", "validation_coverage",
-          "validation_coverage_detail", "validation_consensus", "rules")
+          "validation_coverage_detail", "validation_consensus",
+          "run_control", "jobs", "rules")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -439,14 +440,30 @@ def _write_run_metadata(results: Path) -> None:
     }))
 
 
+def _readiness_for(config: Optional[Dict[str, Any]], state: Dict[str, Any]):
+    """The readiness service's snapshot of ``state``, checked for
+    ``config`` with an empty watchlist."""
+    from nanometa_live.viewmodels.readiness import (
+        ReadinessSnapshot, readiness_fingerprint)
+    return ReadinessSnapshot(state=state, ts=READINESS_COMPUTED_AT,
+                             checked=True,
+                             fingerprint=readiness_fingerprint(config, []))
+
+
 def run_status_response(status: Dict[str, Any],
                         config: Dict[str, Any],
-                        throughput=None) -> Dict[str, Any]:
+                        throughput=None, readiness=None) -> Dict[str, Any]:
+    """The body of ``/run/status``. The controls are decided with a passing
+    readiness result for ``config`` unless ``readiness`` is given."""
     from nanometa_live.api.app import _lenient_run_status
     from nanometa_live.api.models import (
-        HeaderStatusView, RunStatusResponse, ThroughputViewModel)
+        HeaderStatusView, RunControlsView, RunStatusResponse,
+        ThroughputViewModel)
     from nanometa_live.viewmodels.run import header_status, resolve_run_state
+    from nanometa_live.viewmodels.run_control import run_controls
     from nanometa_live.viewmodels.throughput import IDLE_VIEW
+    if readiness is None:
+        readiness = _readiness_for(config, RUN_CONTROL_READY)
     return RunStatusResponse(
         epoch=EPOCH, run=resolve_run_state(config, status),
         header=HeaderStatusView.from_status(header_status(
@@ -456,6 +473,8 @@ def run_status_response(status: Dict[str, Any],
         # Most fixtures hold the first tick's tile; the throughput cases
         # advance a buffer on a fixed clock (``_throughput_view``).
         throughput=ThroughputViewModel.from_view(throughput or IDLE_VIEW),
+        controls=RunControlsView.from_controls(run_controls(
+            config=config, status=status, readiness=readiness, entries=[])),
     ).model_dump(mode="json")
 
 
@@ -533,6 +552,12 @@ def run_status_fixtures(root: Path) -> Dict[str, dict]:
                           ("throughput_stalled", True)):
         out[f"run_status.{name}"] = run_status_response(
             *running, throughput=_throughput_view(stalled))
+    # The controls: Start refused by readiness, and in visualization mode.
+    not_ready = cfg(folder("rs_not_ready"))
+    out["run_status.not_ready"] = run_status_response(
+        idle, not_ready, readiness=_readiness_for(not_ready, RUN_CONTROL_FAILING))
+    out["run_status.visualization_only"] = run_status_response(
+        idle, dict(cfg(folder("rs_visualization")), visualization_only=True))
     return out
 
 
@@ -2367,6 +2392,210 @@ def _loader_caps_kept() -> Iterator[None]:
          classification_loaders._REPORT_FRAME_CACHE_MAX) = caps
 
 
+# --------------------------------------------------------------------------- #
+# Run control and jobs
+# --------------------------------------------------------------------------- #
+
+#: A readiness result with nothing failing, and one with a critical failure.
+RUN_CONTROL_READY: Dict[str, Any] = {
+    "ready": True,
+    "summary": {"total": 1, "passed": 1, "failed": 0,
+                "critical_failures": 0, "warnings": 0},
+    "checks": [{"name": "Kraken2 Database", "passed": True,
+                "severity": "critical", "message": "Database found"}],
+    "computed_at": READINESS_COMPUTED_AT, "error": None,
+}
+RUN_CONTROL_FAILING: Dict[str, Any] = {
+    "ready": False,
+    "summary": {"total": 1, "passed": 0, "failed": 1,
+                "critical_failures": 1, "warnings": 0},
+    "checks": [{"name": "Kraken2 Database", "passed": False,
+                "severity": "critical",
+                "message": "Database not found at /db/k2"}],
+    "computed_at": READINESS_COMPUTED_AT, "error": None,
+}
+#: The configuration the run-control fixtures plan for.
+RUN_CONTROL_CONFIG: Dict[str, Any] = {
+    "analysis_name": "demo", "results_dir_override": RESULTS_DIR,
+    "nanopore_output_directory": "/data/in", "kraken_db": "/db/k2",
+    "processing_mode": "batch", "sample_handling": "by_barcode",
+}
+#: Job records: ids and times are fixed here, the texts are the routes'.
+JOB_ID = "0123456789abcdef0123456789abcdef"
+JOB_STARTED_AT = "2026-12-01T08:00:00+00:00"
+JOB_ENDED_AT = "2026-12-01T08:00:31+00:00"
+
+
+class _PlanBackend:
+    """The backend facts ``plan_start`` reads, fixed per case; no folder
+    is read and nothing is launched."""
+
+    def __init__(self, *, found=(), record=False, input_match=None,
+                 watchlist_match=None, diff=(), transition=False,
+                 orphan=False):
+        self.found, self.record, self.input_match = found, record, input_match
+        self.watchlist_match, self.diff = watchlist_match, diff
+        self.transition, self.orphan = transition, orphan
+
+    @staticmethod
+    def _orphan_message(orphan):
+        from nanometa_live.core.workflow.backend_manager import BackendManager
+        return BackendManager._orphan_message(orphan)
+
+    def transition_in_progress(self):
+        return self.transition
+
+    def read_orphan_run(self, outdir):
+        if not self.orphan:
+            return None
+        return {"nextflow_pid": 4242,
+                "nextflow_started_at": "2026-11-30T10:00:00",
+                "results_dir": outdir,
+                "lock_file": f"{outdir}/.nanometa.lock"}
+
+    def detect_existing_results(self, outdir):
+        return list(self.found)
+
+    def read_run_metadata(self, outdir):
+        return {"written_at": "2026-11-30T09:00:00"} if self.record else None
+
+    def fingerprint_matches(self, outdir, config):
+        return self.input_match
+
+    def watchlist_matches(self, outdir):
+        return self.watchlist_match
+
+    def analysis_settings_diff(self, outdir, config):
+        return list(self.diff)
+
+
+def _plan(backend=None, *, config=RUN_CONTROL_CONFIG, state=None,
+          readiness_for=None, status=None, **decision):
+    from nanometa_live.viewmodels.run_control import plan_start
+    held = _readiness_for(readiness_for or config,
+                          state or RUN_CONTROL_READY)
+    return plan_start(config=config, status=status or {"running": False},
+                      readiness=held, entries=[], backend=backend or _PlanBackend(),
+                      **decision)
+
+
+def _decided(backend, decision):
+    """The plan of ``decision`` for the collision a first press showed."""
+    shown = _plan(backend).collision
+    return _plan(backend, decision=decision, decided_outdir=shown.outdir,
+                 decided_key=shown.key)
+
+
+def _job(kind: str, state: str, *, progress=None, outcome=None):
+    from nanometa_live.api.jobs import JobView
+    ended = state in ("done", "failed")
+    return JobView(id=JOB_ID, kind=kind, state=state, progress_text=progress,
+                   outcome_text=outcome, started_at=JOB_STARTED_AT,
+                   ended_at=JOB_ENDED_AT if ended else None)
+
+
+def _job_body(view) -> Dict[str, Any]:
+    from pydantic import TypeAdapter
+    from nanometa_live.api.jobs import JobView
+    adapter = TypeAdapter(JobView)
+    return adapter.dump_python(view, mode="json")
+
+
+def run_control_fixtures() -> Dict[str, dict]:
+    from nanometa_live.api.models import (
+        CollisionView, RefusalView, RunStartResponse, RunStopResponse)
+    from nanometa_live.api.run_control import unexpected_refusal
+    from nanometa_live.viewmodels.run_control import plan_stop
+
+    def start(plan) -> Dict[str, Any]:
+        if plan.kind == "refuse":
+            body = RunStartResponse(epoch=EPOCH, outdir=None, job=None,
+                                    collision=None,
+                                    refusal=RefusalView.from_view(plan.refusal))
+        elif plan.kind == "collision":
+            body = RunStartResponse(
+                epoch=EPOCH, outdir=plan.outdir, job=None,
+                collision=CollisionView.from_view(plan.collision), refusal=None)
+        else:
+            body = RunStartResponse(epoch=EPOCH, outdir=plan.outdir,
+                                    job=_job("start", "queued"),
+                                    collision=None, refusal=None)
+        return body.model_dump(mode="json")
+
+    def stop(refusal) -> Dict[str, Any]:
+        return RunStopResponse(
+            epoch=EPOCH, job=None if refusal else _job("stop", "queued"),
+            refusal=RefusalView.from_view(refusal) if refusal else None,
+        ).model_dump(mode="json")
+
+    found = ("kraken2", "fastp", "validation")
+    recorded = dict(found=found, record=True, input_match=True,
+                    watchlist_match=False,
+                    diff=[("Kraken2 confidence", 0.05, 0.3),
+                          ("Maximum read length", None, 50000)])
+    no_record = dict(found=found)
+    other_input = dict(found=found, record=True, input_match=False)
+    with patch("nanometa_live.app.utils.outdir_resolution.resolve_run_outdir",
+               return_value=""):
+        no_folder = _plan(config={k: v for k, v in RUN_CONTROL_CONFIG.items()
+                                  if k != "results_dir_override"})
+    other = dict(RUN_CONTROL_CONFIG, kraken_db="/db/other")
+    out = {
+        "start_job": start(_plan()),
+        "start_collision": start(_plan(_PlanBackend(**recorded))),
+        "start_collision_no_record": start(_plan(_PlanBackend(**no_record))),
+        "start_collision_input_differs": start(
+            _plan(_PlanBackend(**other_input))),
+        "start_refused_no_config": start(_plan(config=None,
+                                               readiness_for=RUN_CONTROL_CONFIG)),
+        "start_refused_not_ready": start(_plan(state=RUN_CONTROL_FAILING)),
+        "start_refused_readiness_other_config": start(
+            _plan(readiness_for=other)),
+        "start_refused_visualization_only": start(_plan(
+            config=dict(RUN_CONTROL_CONFIG, visualization_only=True))),
+        "start_refused_in_progress": start(_plan(_PlanBackend(transition=True))),
+        "start_refused_running": start(_plan(status={"running": True})),
+        "start_refused_orphan": start(_plan(_PlanBackend(orphan=True))),
+        "start_refused_no_folder": start(no_folder),
+        "start_refused_resume_without_record": start(
+            _decided(_PlanBackend(**no_record), "continue")),
+        "start_refused_input_differs": start(
+            _decided(_PlanBackend(**other_input), "continue")),
+        "start_refused_not_understood": start(_plan(decision="maybe")),
+        "start_refused_unexpected": RunStartResponse(
+            epoch=EPOCH, outdir=None, job=None, collision=None,
+            refusal=unexpected_refusal("start", RuntimeError())
+        ).model_dump(mode="json"),
+        "stop_job": stop(None),
+        "stop_refused_not_running": stop(plan_stop(
+            status={"running": False}, backend=_PlanBackend())),
+        "stop_refused_in_progress": stop(plan_stop(
+            status={"running": True}, backend=_PlanBackend(transition=True))),
+        "stop_refused_unexpected": RunStopResponse(
+            epoch=EPOCH, job=None, refusal=unexpected_refusal("stop", KeyError())
+        ).model_dump(mode="json"),
+    }
+    return {f"run_control.{name}": body for name, body in out.items()}
+
+
+def job_fixtures() -> Dict[str, dict]:
+    from nanometa_live.api.jobs import type_failure_text
+    from nanometa_live.api.models import JobsResponse
+    from nanometa_live.api.run_control import START_PROGRESS, STOP_PROGRESS
+    views = {
+        "queued": _job("start", "queued"),
+        "running": _job("stop", "running", progress=STOP_PROGRESS),
+        "done": _job("start", "done", progress=START_PROGRESS,
+                     outcome="Backend started successfully with profile: conda"),
+        "failed": _job("start", "failed", progress=START_PROGRESS,
+                       outcome=type_failure_text("start", "RuntimeError")),
+    }
+    out = {f"jobs.{name}": _job_body(view) for name, view in views.items()}
+    out["jobs.list"] = JobsResponse(jobs=list(views.values())).model_dump(
+        mode="json")
+    return out
+
+
 def build_fixtures() -> Dict[str, dict]:
     """Fixture name (``<group>.<name>``) to response body."""
     _ensure_path()
@@ -2389,6 +2618,8 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(taxonomy_fixtures(root))
         fixtures.update(validation_fixtures(root))
         fixtures.update(validation_coverage_fixtures(root))
+        fixtures.update(run_control_fixtures())
+        fixtures.update(job_fixtures())
         fixtures.update(rule_fixtures())
     return fixtures
 

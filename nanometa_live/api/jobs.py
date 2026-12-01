@@ -75,7 +75,27 @@ class JobView:
 
 def failure_text(kind: str, exc: BaseException) -> str:
     """The outcome of a job that raised: the exception's type only."""
-    return f"The {kind} could not be completed: {type(exc).__name__}."
+    return type_failure_text(kind, type(exc).__name__)
+
+
+def type_failure_text(kind: str, type_name: str) -> str:
+    """The outcome of a job whose work raised an exception of ``type_name``
+    (the type only: its text goes to the log)."""
+    return f"The {kind} could not be completed: {type_name}."
+
+
+class JobFailed(Exception):
+    """Raised by a job's function to end the job as failed with ``sentence``
+    as its outcome.
+
+    For an outcome the function decided (a start the backend refused), not
+    for an unexpected exception: the sentence is shown as it is and nothing
+    is logged.
+    """
+
+    def __init__(self, sentence: str) -> None:
+        super().__init__(sentence)
+        self.sentence = sentence
 
 
 def not_run_text(kind: str) -> str:
@@ -253,6 +273,8 @@ class JobManager:
             outcome = fn(report)
             state = "done"
             outcome = outcome if isinstance(outcome, str) else None
+        except JobFailed as failed:
+            state, outcome = "failed", str(failed.sentence)
         except BaseException as exc:
             # Any exception ends the job, SystemExit and KeyboardInterrupt
             # too: neither means anything in a worker thread, and re-raised

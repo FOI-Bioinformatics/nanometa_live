@@ -504,6 +504,133 @@
         "title": "AssemblyViewModel",
         "type": "object"
       },
+      "CollisionSectionView": {
+        "description": "One warning of the collision dialog: its colour, heading and sentence.",
+        "properties": {
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "danger",
+              "warning"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "heading",
+          "sentence"
+        ],
+        "title": "CollisionSectionView",
+        "type": "object"
+      },
+      "CollisionView": {
+        "description": "The results already in the run's folder, and the choices offered.\n\n``key`` is sent back with the decision; a decision whose key no longer\ndescribes the folder is answered with the new description.",
+        "properties": {
+          "archive_text": {
+            "title": "Archive Text",
+            "type": "string"
+          },
+          "can_continue": {
+            "title": "Can Continue",
+            "type": "boolean"
+          },
+          "cancel_text": {
+            "title": "Cancel Text",
+            "type": "string"
+          },
+          "found": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Found",
+            "type": "array"
+          },
+          "has_metadata": {
+            "title": "Has Metadata",
+            "type": "boolean"
+          },
+          "input_match": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Match"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "outdir": {
+            "title": "Outdir",
+            "type": "string"
+          },
+          "resume_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume Text"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/CollisionSectionView"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "settings_rows": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Settings Rows",
+            "type": "array"
+          },
+          "watchlist_match": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watchlist Match"
+          }
+        },
+        "required": [
+          "outdir",
+          "found",
+          "has_metadata",
+          "input_match",
+          "watchlist_match",
+          "settings_rows",
+          "sections",
+          "resume_text",
+          "archive_text",
+          "cancel_text",
+          "can_continue",
+          "key"
+        ],
+        "title": "CollisionView",
+        "type": "object"
+      },
       "ContigRowView": {
         "properties": {
           "circular": {
@@ -3130,6 +3257,54 @@
         "title": "ReferenceLinkView",
         "type": "object"
       },
+      "RefusalView": {
+        "description": "A Start, a collision decision or a Stop that was refused.",
+        "properties": {
+          "code": {
+            "enum": [
+              "no_config",
+              "not_ready",
+              "readiness_other_config",
+              "visualization_only",
+              "in_progress",
+              "orphan",
+              "no_folder",
+              "resume_without_record",
+              "input_differs",
+              "not_running",
+              "not_understood",
+              "unexpected"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "danger",
+              "warning",
+              "info"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "message",
+          "code",
+          "level"
+        ],
+        "title": "RefusalView",
+        "type": "object"
+      },
       "ReportSampleView": {
         "properties": {
           "display_name": {
@@ -3278,6 +3453,82 @@
         "title": "ReportsViewModel",
         "type": "object"
       },
+      "RunControlsView": {
+        "description": "Whether Start and Stop are available, and why Start is not.",
+        "properties": {
+          "start": {
+            "$ref": "#/components/schemas/StartControlView"
+          },
+          "stop": {
+            "$ref": "#/components/schemas/StopControlView"
+          }
+        },
+        "required": [
+          "start",
+          "stop"
+        ],
+        "title": "RunControlsView",
+        "type": "object"
+      },
+      "RunStartResponse": {
+        "description": "The answer of ``POST /run/start``: exactly one of ``job`` (202),\n``collision`` or ``refusal`` (409) is set.",
+        "properties": {
+          "collision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollisionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outdir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outdir"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefusalView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "epoch",
+          "outdir",
+          "job",
+          "collision",
+          "refusal"
+        ],
+        "title": "RunStartResponse",
+        "type": "object"
+      },
       "RunStateView": {
         "properties": {
           "color": {
@@ -3397,6 +3648,9 @@
       },
       "RunStatusResponse": {
         "properties": {
+          "controls": {
+            "$ref": "#/components/schemas/RunControlsView"
+          },
           "epoch": {
             "title": "Epoch",
             "type": "integer"
@@ -3424,9 +3678,46 @@
           "header",
           "status",
           "throughput",
-          "server_time"
+          "server_time",
+          "controls"
         ],
         "title": "RunStatusResponse",
+        "type": "object"
+      },
+      "RunStopResponse": {
+        "description": "The answer of ``POST /run/stop``: ``job`` (202) or ``refusal`` (409).",
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefusalView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "epoch",
+          "job",
+          "refusal"
+        ],
+        "title": "RunStopResponse",
         "type": "object"
       },
       "SampleTableResponse": {
@@ -3676,6 +3967,54 @@
           "server_time"
         ],
         "title": "SamplesResponse",
+        "type": "object"
+      },
+      "StartControlView": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "available",
+          "label",
+          "reason"
+        ],
+        "title": "StartControlView",
+        "type": "object"
+      },
+      "StopControlView": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "label"
+        ],
+        "title": "StopControlView",
         "type": "object"
       },
       "TaxonomyLegendItemView": {
@@ -7087,6 +7426,89 @@
         "summary": "Run Readiness"
       }
     },
+    "/api/v1/run/start": {
+      "post": {
+        "description": "Start the session's configuration, or answer why not.\n\nThe body is optional: ``{\"decision\": \"archive\" | \"continue\",\n\"outdir\": <the folder the dialog showed>, \"key\": <the key it\nshowed>}`` after a collision; missing for a first press.",
+        "operationId": "run_start_api_v1_run_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "The body of ``POST /run/start``; documentation only.\n\nThe route reads the body itself, so that a body this model would refuse\nis answered with the refusal ``not_understood``, never with 422.",
+                "properties": {
+                  "decision": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "archive",
+                          "continue"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Decision"
+                  },
+                  "key": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Key"
+                  },
+                  "outdir": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Outdir"
+                  }
+                },
+                "title": "RunStartRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunStartResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunStartResponse"
+                }
+              }
+            },
+            "description": "A collision to decide, or a refusal"
+          }
+        },
+        "summary": "Run Start"
+      }
+    },
     "/api/v1/run/status": {
       "get": {
         "operationId": "run_status_api_v1_run_status_get",
@@ -7103,6 +7525,38 @@
           }
         },
         "summary": "Run Status"
+      }
+    },
+    "/api/v1/run/stop": {
+      "post": {
+        "description": "Stop the active run, or answer why not. The body is ignored.",
+        "operationId": "run_stop_api_v1_run_stop_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunStopResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunStopResponse"
+                }
+              }
+            },
+            "description": "A refusal"
+          }
+        },
+        "summary": "Run Stop"
       }
     },
     "/api/v1/samples": {

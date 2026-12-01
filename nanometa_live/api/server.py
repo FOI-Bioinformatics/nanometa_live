@@ -97,7 +97,8 @@ def build_asgi_app(dash_app, backend_manager,
 
     api = create_api(backend_manager, session, hub, lifespan=lifespan,
                      frontend_dist=web.dist_dir(),
-                     write_guard=WriteGuard(host, port), jobs=jobs)
+                     write_guard=WriteGuard(host, port), jobs=jobs,
+                     readiness=readiness)
     # /api/v1 and /v2 are registered by create_api; mounted last: "/" matches every path the API routes did not.
     api.mount("/", WSGIMiddleware(dash_app.server, workers=wsgi_workers))
     return api

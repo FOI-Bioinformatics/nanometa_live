@@ -1,0 +1,12 @@
+{
+  "collision": null,
+  "epoch": 7,
+  "job": null,
+  "outdir": null,
+  "refusal": {
+    "code": "in_progress",
+    "level": "info",
+    "message": "An analysis is already running.",
+    "title": "Analysis running"
+  }
+}

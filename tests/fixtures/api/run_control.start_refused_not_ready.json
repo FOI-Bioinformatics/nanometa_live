@@ -1,0 +1,12 @@
+{
+  "collision": null,
+  "epoch": 7,
+  "job": null,
+  "outdir": null,
+  "refusal": {
+    "code": "not_ready",
+    "level": "danger",
+    "message": "The readiness checklist has failures that would stop the run. Fix them in Watchlist & Preparation, then start:\n- Kraken2 Database: Database not found at /db/k2\n\nTo start anyway, set start_without_readiness: true in the configuration.",
+    "title": "Not ready to start"
+  }
+}

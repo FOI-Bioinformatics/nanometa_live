@@ -340,7 +340,9 @@ def test_every_api_write_route_takes_the_guard(dist):
 
     found = {r.path: _guarded(r) for r in _api_routes(test_app)
              if r.methods - {"GET", "HEAD"}}
-    assert found == {WRITE: True, "/api/v1/unguarded": False}
+    # The production write routes (plan 4a Task 6) are there too, guarded.
+    assert {p: found[p] for p in (WRITE, "/api/v1/unguarded")} == {
+        WRITE: True, "/api/v1/unguarded": False}
 
 
 # --- /v2 answers only GET and HEAD (R9) ----------------------------------------

@@ -1,0 +1,30 @@
+{
+  "collision": {
+    "archive_text": "Renames the subdirectories above into a timestamped _archive_<time>/ subfolder so the new run starts clean. (Recommended.)",
+    "can_continue": false,
+    "cancel_text": "Close this dialog so you can change the Nanometa Live Results Folder (output) in the Configuration tab.",
+    "found": [
+      "kraken2",
+      "fastp",
+      "validation"
+    ],
+    "has_metadata": true,
+    "input_match": false,
+    "key": "5dfc14e0e4e0a80e",
+    "outdir": "/results/demo",
+    "resume_text": null,
+    "sections": [
+      {
+        "heading": "Input differs from the previous run.",
+        "level": "danger",
+        "sentence": "Resuming would mix results from two unrelated datasets. Move the existing results to a subfolder, or cancel and choose a different output directory."
+      }
+    ],
+    "settings_rows": [],
+    "watchlist_match": null
+  },
+  "epoch": 7,
+  "job": null,
+  "outdir": "/results/demo",
+  "refusal": null
+}

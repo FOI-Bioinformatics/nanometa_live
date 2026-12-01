@@ -28,6 +28,13 @@
     "ninety_six",
     "no_results"
   ],
+  "jobs": [
+    "done",
+    "failed",
+    "list",
+    "queued",
+    "running"
+  ],
   "notices": [
     "computation_failed",
     "none_computed",
@@ -121,9 +128,32 @@
     "duration_label",
     "organism_filter"
   ],
+  "run_control": [
+    "start_collision",
+    "start_collision_input_differs",
+    "start_collision_no_record",
+    "start_job",
+    "start_refused_in_progress",
+    "start_refused_input_differs",
+    "start_refused_no_config",
+    "start_refused_no_folder",
+    "start_refused_not_ready",
+    "start_refused_not_understood",
+    "start_refused_orphan",
+    "start_refused_readiness_other_config",
+    "start_refused_resume_without_record",
+    "start_refused_running",
+    "start_refused_unexpected",
+    "start_refused_visualization_only",
+    "stop_job",
+    "stop_refused_in_progress",
+    "stop_refused_not_running",
+    "stop_refused_unexpected"
+  ],
   "run_status": [
     "complete_with_skipped_tasks",
     "error",
+    "not_ready",
     "running_batch",
     "running_realtime",
     "standby",
@@ -131,7 +161,8 @@
     "stopped_operator",
     "throughput_normal",
     "throughput_stalled",
-    "viewing_previous_run"
+    "viewing_previous_run",
+    "visualization_only"
   ],
   "samples": [
     "ninety_six",

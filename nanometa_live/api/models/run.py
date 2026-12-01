@@ -5,6 +5,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
 
+from nanometa_live.api.models.run_control import RunControlsView
 from nanometa_live.viewmodels.run import HeaderColor, HeaderStatus, RunStateView
 from nanometa_live.viewmodels.throughput import ThroughputView
 
@@ -82,6 +83,8 @@ class RunStatusResponse(BaseModel):
     #: The server's clock when the response was built, so a client can age
     #: the run's times and the stall without trusting its own clock.
     server_time: float
+    #: Whether Start and Stop are available, and why Start is not.
+    controls: RunControlsView
 
 
 class SamplesResponse(BaseModel):
