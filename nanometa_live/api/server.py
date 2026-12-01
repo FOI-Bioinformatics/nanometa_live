@@ -21,6 +21,7 @@ from fastapi import FastAPI
 from nanometa_live import web
 from nanometa_live.api.app import create_api
 from nanometa_live.api.hub import StateHub
+from nanometa_live.api.jobs import JobManager
 from nanometa_live.api.server_choice import use_legacy_server  # noqa: F401  (re-export)
 from nanometa_live.api.session import ActiveSession, set_active_session
 from nanometa_live.api.write_guard import DEFAULT_HOST, DEFAULT_PORT, WriteGuard
@@ -53,12 +54,16 @@ def build_asgi_app(dash_app, backend_manager,
     readiness service (``get_readiness_service``), the one the Dash
     readiness callbacks use. The hub's thread and the service's probe
     thread are started by the lifespan on server startup, not here; the hub
-    is stopped on shutdown, and the probe thread is a daemon.
+    is stopped on shutdown, and the probe thread is a daemon. The job
+    manager is made here and shut down by the lifespan before the hub.
     """
     session = ActiveSession(backend_manager, boot_config=config)
     set_active_session(session)
     readiness = get_readiness_service()
     hub = StateHub(backend_manager, session, readiness=readiness)
+    # Long actions (start, stop) run as jobs; their events go through the
+    # hub's ordered publish path.
+    jobs = JobManager(hub)
     # A start or stop, a configuration change and a new readiness result
     # reach the API at once rather than at the hub's next idle tick (up to
     # 10 s later).
@@ -85,11 +90,14 @@ def build_asgi_app(dash_app, backend_manager,
         try:
             yield
         finally:
+            # Jobs first: a job's last event still reaches the hub, which
+            # is stopped after them (at most SHUTDOWN_WAIT_S).
+            jobs.shutdown()
             hub.stop()
 
     api = create_api(backend_manager, session, hub, lifespan=lifespan,
                      frontend_dist=web.dist_dir(),
-                     write_guard=WriteGuard(host, port))
+                     write_guard=WriteGuard(host, port), jobs=jobs)
     # /api/v1 and /v2 are registered by create_api; mounted last: "/" matches every path the API routes did not.
     api.mount("/", WSGIMiddleware(dash_app.server, workers=wsgi_workers))
     return api

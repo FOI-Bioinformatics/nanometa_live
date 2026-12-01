@@ -1,0 +1,450 @@
+"""The job manager of the API process and the job events (plan 4a, Task 4).
+
+A job runs one long action (a start, a stop) on a worker thread, records
+its progress text and its outcome, and publishes ``job.progress`` and
+``job.done`` through the hub's ordered publish path. The events are
+invalidation signals only: a client refetches ``GET /jobs/{id}``.
+"""
+
+import asyncio
+import datetime
+import logging
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class RecordingHub:
+    """Stands in for the hub: records each job event with the job's record
+    as it was when the event was published."""
+
+    def __init__(self):
+        self.events = []
+        self.manager = None
+        self._lock = threading.Lock()
+
+    def publish_job_event(self, type, job_id):
+        view = self.manager.get(job_id) if self.manager is not None else None
+        with self._lock:
+            self.events.append((type, job_id, view))
+
+    def of(self, job_id, type=None):
+        with self._lock:
+            return [e for e in self.events
+                    if e[1] == job_id and (type is None or e[0] == type)]
+
+
+def _manager(**kwargs):
+    from nanometa_live.api.jobs import JobManager
+    hub = RecordingHub()
+    jobs = JobManager(hub, **kwargs)
+    hub.manager = jobs
+    return jobs, hub
+
+
+def _wait(predicate, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return predicate()
+
+
+def _state(jobs, job_id):
+    view = jobs.get(job_id)
+    return None if view is None else view.state
+
+
+def test_a_job_reports_progress_and_its_outcome():
+    jobs, hub = _manager()
+    release = threading.Event()
+
+    def work(report):
+        report("Moving the earlier results to a subfolder")
+        release.wait(5)
+        return "The run started."
+
+    try:
+        view = jobs.submit("start", work)
+        assert view.kind == "start"
+        assert view.state in ("queued", "running")
+        assert view.outcome_text is None and view.ended_at is None
+        assert datetime.datetime.fromisoformat(view.started_at).tzinfo
+        assert _wait(lambda: jobs.get(view.id).progress_text
+                     == "Moving the earlier results to a subfolder")
+        assert jobs.get(view.id).state == "running"
+        release.set()
+        assert _wait(lambda: _state(jobs, view.id) == "done")
+        done = jobs.get(view.id)
+        assert done.outcome_text == "The run started."
+        assert datetime.datetime.fromisoformat(done.ended_at) >= \
+            datetime.datetime.fromisoformat(done.started_at)
+        events = hub.of(view.id)
+        assert [t for t, _, _ in events][-1] == "job.done"
+        assert hub.of(view.id, "job.progress")
+        # job.done is published when the record already holds the outcome.
+        assert events[-1][2].state == "done"
+        assert events[-1][2].outcome_text == "The run started."
+        assert jobs.list()[0] == done
+    finally:
+        release.set()
+        jobs.shutdown()
+
+
+def test_job_events_reach_clients_in_order_with_hub_events(test_datasets):
+    """A job event made while a tick publishes waits for the tick, so a
+    subscriber receives every event in the order of its id."""
+    from nanometa_live.api.hub import StateHub
+    from nanometa_live.api.session import ActiveSession
+
+    class Backend:
+        def __init__(self):
+            self.status, self.config = {}, None
+
+        def get_status(self):
+            return dict(self.status)
+
+    backend = Backend()
+    session = ActiveSession(
+        backend, {"main_dir": str(test_datasets["single_species"])})
+    hub = StateHub(backend, session)
+    hub.tick()
+    real_publish = StateHub._publish
+    tick_publishing = threading.Event()
+    calls = []
+    guard = threading.Lock()
+
+    def slow_first(self, events):
+        with guard:
+            calls.append(1)
+            first = len(calls) == 1
+        if first:
+            tick_publishing.set()
+            time.sleep(0.2)
+        real_publish(self, events)
+
+    async def scenario():
+        sub = hub.subscribe(asyncio.get_running_loop())
+
+        def tick():
+            backend.status = {"files_processed": 1}
+            hub.tick()
+
+        def job_events():
+            assert tick_publishing.wait(5)
+            hub.publish_job_event("job.progress", "j1")
+            hub.publish_job_event("job.done", "j1")
+
+        with patch.object(StateHub, "_publish", slow_first):
+            await asyncio.gather(asyncio.to_thread(tick),
+                                 asyncio.to_thread(job_events))
+        received = []
+        while True:
+            event = await sub.get(timeout=0.3)
+            if event is None:
+                break
+            received.append(event)
+        hub.unsubscribe(sub)
+        return received
+
+    received = asyncio.run(scenario())
+    types = [e.type for e in received]
+    assert "run.status" in types
+    assert types[-2:] == ["job.progress", "job.done"]
+    assert received[-1].data == {"job_id": "j1"}
+    ids = [e.id for e in received]
+    assert ids == sorted(ids)
+
+
+def test_only_job_types_go_through_the_job_publish_path(test_datasets):
+    from nanometa_live.api.hub import HUB_EVENT_TYPES, StateHub
+    assert {"job.progress", "job.done"} <= HUB_EVENT_TYPES
+    hub = StateHub(MagicMock(), MagicMock())
+    with pytest.raises(ValueError):
+        hub.publish_job_event("run.status", "j1")
+
+
+def test_progress_events_are_throttled():
+    now = [100.0]
+    jobs, hub = _manager(clock=lambda: now[0])
+    window_done, go_on = threading.Event(), threading.Event()
+
+    def work(report):
+        for i in range(100):
+            report(f"step {i}")
+        window_done.set()
+        go_on.wait(5)
+        report("after the window")
+        return "stopped"
+
+    try:
+        view = jobs.submit("stop", work)
+        assert window_done.wait(5)
+        # The trailing event of the window is published when it closes, so
+        # the last text of a burst is announced without waiting for more.
+        assert _wait(lambda: len(hub.of(view.id, "job.progress")) == 2)
+        time.sleep(0.4)
+        progress = hub.of(view.id, "job.progress")
+        assert len(progress) == 2, "the start of the run and one trailing event"
+        assert progress[-1][2].progress_text == "step 99"
+        now[0] += 0.25
+        go_on.set()
+        assert _wait(lambda: _state(jobs, view.id) == "done")
+        progress = hub.of(view.id, "job.progress")
+        assert len(progress) == 3
+        assert progress[-1][2].progress_text == "after the window"
+        types = [t for t, _, _ in hub.of(view.id)]
+        assert types[-1] == "job.done" and types.count("job.done") == 1
+    finally:
+        go_on.set()
+        jobs.shutdown()
+
+
+def test_a_failing_job_names_the_exception_type_only(caplog):
+    jobs, hub = _manager()
+
+    def fails(report):
+        raise PermissionError("/Users/someone/secret/results is not writable")
+
+    try:
+        with caplog.at_level(logging.ERROR, logger="nanometa_live.api.jobs"):
+            first = jobs.submit("start", fails)
+            assert _wait(lambda: _state(jobs, first.id) == "failed")
+            second = jobs.submit("start", fails)
+            assert _wait(lambda: _state(jobs, second.id) == "failed")
+            other = jobs.submit("stop", lambda report: (_ for _ in ()).throw(
+                ValueError("another message")))
+            assert _wait(lambda: _state(jobs, other.id) == "failed")
+        failed = jobs.get(first.id)
+        assert failed.outcome_text == \
+            "The start could not be completed: PermissionError."
+        assert "/Users" not in failed.outcome_text
+        assert failed.ended_at is not None
+        assert jobs.get(other.id).outcome_text == \
+            "The stop could not be completed: ValueError."
+        assert hub.of(first.id)[-1][0] == "job.done"
+        logged = [r for r in caplog.records if r.name == "nanometa_live.api.jobs"]
+        assert len(logged) == 2, "once per message"
+        assert "secret/results is not writable" in logged[0].getMessage()
+    finally:
+        jobs.shutdown()
+
+
+def test_old_jobs_are_dropped_after_10_minutes_or_50_jobs():
+    from nanometa_live.api.jobs import JobManager
+    now = [0.0]
+    hub = RecordingHub()
+    jobs = JobManager(hub, clock=lambda: now[0])
+    hub.manager = jobs
+    try:
+        first = jobs.submit("stop", lambda report: "stopped")
+        assert _wait(lambda: _state(jobs, first.id) == "done")
+        now[0] += 599.0
+        assert jobs.get(first.id) is not None
+        now[0] += 1.0
+        assert jobs.get(first.id) is None
+        assert first.id not in [v.id for v in jobs.list()]
+
+        ids = [jobs.submit("stop", lambda report: "stopped").id
+               for _ in range(60)]
+        assert _wait(lambda: all(_state(jobs, i) in (None, "done") for i in ids))
+        listed = jobs.list()
+        assert [v.id for v in listed] == ids[::-1][:50]
+        assert all(jobs.get(i) is None for i in ids[:10])
+    finally:
+        jobs.shutdown()
+
+
+def test_a_running_job_is_never_dropped():
+    now = [0.0]
+    jobs, _ = _manager(clock=lambda: now[0], keep_max=2)
+    hold = threading.Event()
+    try:
+        running = jobs.submit("start", lambda report: (hold.wait(5), "ok")[1])
+        assert _wait(lambda: _state(jobs, running.id) == "running")
+        for _ in range(3):
+            v = jobs.submit("stop", lambda report: "stopped")
+            assert _wait(lambda: _state(jobs, v.id) in (None, "done"))
+        now[0] += 10_000.0
+        assert jobs.get(running.id).state == "running"
+    finally:
+        hold.set()
+        jobs.shutdown()
+
+
+def test_shutdown_waits_for_no_job_longer_than_5_s():
+    from nanometa_live.api import jobs as jobs_mod
+    assert jobs_mod.SHUTDOWN_WAIT_S == 5.0
+    jobs, hub = _manager(workers=1)
+    hold = threading.Event()
+    try:
+        stuck = jobs.submit("stop", lambda report: (hold.wait(30), "late")[1])
+        assert _wait(lambda: _state(jobs, stuck.id) == "running")
+        waiting = jobs.submit("start", lambda report: "never")
+        workers = [t for t in threading.enumerate()
+                   if t.name.startswith("nanometa-job-")]
+        assert workers and all(t.daemon for t in workers), \
+            "a stuck job must not keep the process alive at exit"
+        with patch.object(jobs_mod, "SHUTDOWN_WAIT_S", 0.3):
+            started = time.monotonic()
+            jobs.shutdown()
+            elapsed = time.monotonic() - started
+        assert elapsed < 1.5
+        assert jobs.get(stuck.id).state == "running"
+        not_run = jobs.get(waiting.id)
+        assert not_run.state == "failed"
+        assert not_run.outcome_text == \
+            "The start did not run: the server is stopping."
+        late = jobs.submit("stop", lambda report: "never")
+        assert late.state == "failed"
+        assert late.outcome_text == \
+            "The stop did not run: the server is stopping."
+    finally:
+        hold.set()
+
+
+def test_the_quiet_tick_is_unchanged(test_datasets):
+    """A job running beside the hub adds nothing to a quiet tick: one
+    ``check_data_freshness`` call, no report parse, no event and no call
+    into the job manager."""
+    from nanometa_live.api import hub as hub_mod
+    from nanometa_live.api.hub import StateHub
+    from nanometa_live.api.jobs import JobManager
+    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.viewmodels import verdict
+
+    class Backend:
+        status, config = {"running": True, "files_processed": 3}, None
+
+        def get_status(self):
+            return dict(self.status)
+
+    backend = Backend()
+    session = ActiveSession(
+        backend, {"main_dir": str(test_datasets["single_species"])})
+    hub = StateHub(backend, session)
+    jobs = JobManager(hub)
+    hold = threading.Event()
+    try:
+        running = jobs.submit("stop", lambda report: (hold.wait(5), "ok")[1])
+        assert _wait(lambda: _state(jobs, running.id) == "running")
+        hub.tick()
+        calls = []
+        spies = [patch.object(JobManager, name, side_effect=lambda *a, n=name,
+                              **k: calls.append(n))
+                 for name in ("submit", "get", "list", "shutdown")]
+        with patch.object(hub_mod, "check_data_freshness",
+                          wraps=hub_mod.check_data_freshness) as fresh, \
+             patch.object(verdict, "load_kraken_data") as load:
+            for spy in spies:
+                spy.start()
+            try:
+                assert hub.tick() == []
+            finally:
+                for spy in spies:
+                    spy.stop()
+        assert fresh.call_count == 1
+        load.assert_not_called()
+        assert calls == []
+    finally:
+        hold.set()
+        jobs.shutdown()
+
+
+def test_the_job_manager_imports_no_dash():
+    code = ("import sys, nanometa_live.api.jobs; "
+            "print(sorted(m for m in sys.modules "
+            "if m.split('.')[0] in ('dash', 'fastapi', 'pydantic')))")
+    env = {**os.environ, "PYTHONPATH": str(ROOT)}
+    out = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), env=env,
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "[]"
+
+
+# ----------------------------------------------------------------------
+# GET /jobs and GET /jobs/{id}
+# ----------------------------------------------------------------------
+
+def _client(jobs):
+    from fastapi.testclient import TestClient
+    from nanometa_live.api.app import create_api
+    return TestClient(create_api(MagicMock(), MagicMock(), MagicMock(),
+                                 jobs=jobs))
+
+
+def test_get_jobs_lists_the_jobs_newest_first():
+    jobs, _ = _manager()
+    try:
+        a = jobs.submit("start", lambda report: "The run started.")
+        b = jobs.submit("stop", lambda report: "The run stopped.")
+        assert _wait(lambda: _state(jobs, a.id) == _state(jobs, b.id) == "done")
+        client = _client(jobs)
+        body = client.get("/api/v1/jobs").json()
+        assert [j["id"] for j in body["jobs"]] == [b.id, a.id]
+        one = client.get(f"/api/v1/jobs/{a.id}")
+        assert one.status_code == 200
+        assert one.json() == {
+            "id": a.id, "kind": "start", "state": "done",
+            "progress_text": None, "outcome_text": "The run started.",
+            "started_at": jobs.get(a.id).started_at,
+            "ended_at": jobs.get(a.id).ended_at}
+    finally:
+        jobs.shutdown()
+
+
+def test_an_unknown_job_is_404_with_a_sentence():
+    from nanometa_live.api.jobs import UNKNOWN_JOB
+    jobs, _ = _manager()
+    try:
+        answer = _client(jobs).get("/api/v1/jobs/not-a-job")
+        assert answer.status_code == 404
+        assert answer.json() == {"detail": UNKNOWN_JOB}
+        assert UNKNOWN_JOB.endswith(".") and "10 minutes" in UNKNOWN_JOB
+    finally:
+        jobs.shutdown()
+
+
+def test_the_job_routes_are_reads_and_need_no_token():
+    jobs, _ = _manager()
+    try:
+        client = _client(jobs)
+        assert client.get("/api/v1/jobs",
+                          headers={"Origin": "http://evil.example"}
+                          ).status_code == 200
+    finally:
+        jobs.shutdown()
+
+
+def test_the_lifespan_shuts_the_job_manager_down(tmp_path, sample_config,
+                                                 test_datasets):
+    from fastapi.testclient import TestClient
+    from nanometa_live.api.jobs import JobManager
+    from nanometa_live.api.server import build_asgi_app
+    from nanometa_live.api.session import set_active_session
+    from nanometa_live.app.app import create_app
+    backend = MagicMock()
+    backend.get_status.return_value = {}
+    backend.config = None
+    dash_app = create_app(sample_config, str(tmp_path), backend)
+    try:
+        asgi = build_asgi_app(dash_app, backend, sample_config)
+        assert isinstance(asgi.state.jobs, JobManager)
+        with patch.object(JobManager, "shutdown") as shutdown:
+            with TestClient(asgi) as client:
+                assert client.get("/api/v1/jobs").json() == {"jobs": []}
+                shutdown.assert_not_called()
+            shutdown.assert_called_once_with()
+    finally:
+        set_active_session(None)

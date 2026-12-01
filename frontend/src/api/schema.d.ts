@@ -132,10 +132,14 @@ export interface paths {
          *     samples.changed, verdict.changed and readiness.changed. config.changed
          *     is published when the configuration or the active watchlist changed,
          *     which can change what a page shows without changing the verdict.
+         *     job.progress and job.done are published when a job's progress text or
+         *     outcome changed (data ``{"job_id": ...}``); a client refetches the
+         *     job from ``GET /jobs/{job_id}``.
          *
-         *     Events published by a hub tick arrive in the order they were made;
-         *     ``hello``, ``heartbeat`` and ``resync`` are made by a stream for its
-         *     own client and their ids interleave with the hub's, so ids serve for
+         *     Events published by the hub (a tick's and a job's) arrive in the
+         *     order they were made; ``hello``, ``heartbeat`` and ``resync`` are
+         *     made by a stream for its own client and their ids interleave with
+         *     the hub's, so ids serve for
          *     de-duplication and logging only. Missed events are not replayed: a
          *     client that reconnects receives ``hello`` and should refetch what it
          *     shows.
@@ -158,6 +162,46 @@ export interface paths {
         };
         /** Health */
         get: operations["health_api_v1_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job List
+         * @description The jobs of this process, newest first, at most 50.
+         *
+         *     A job's record is kept for 10 minutes after it ends. The events
+         *     ``job.progress`` and ``job.done`` announce a change of a job.
+         */
+        get: operations["job_list_api_v1_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Job */
+        get: operations["job_api_v1_jobs__job_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1258,6 +1302,37 @@ export interface components {
             status: "ok";
             /** Version */
             version: string;
+        };
+        /**
+         * JobView
+         * @description One job as the API serves it.
+         */
+        JobView: {
+            /** Ended At */
+            ended_at: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Outcome Text */
+            outcome_text: string | null;
+            /** Progress Text */
+            progress_text: string | null;
+            /** Started At */
+            started_at: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "done" | "failed";
+        };
+        /**
+         * JobsResponse
+         * @description The jobs of this process, newest first, at most 50.
+         */
+        JobsResponse: {
+            /** Jobs */
+            jobs: components["schemas"]["JobView"][];
         };
         /**
          * KpiView
@@ -3545,6 +3620,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    job_list_api_v1_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobsResponse"];
+                };
+            };
+        };
+    };
+    job_api_v1_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobView"];
+                };
+            };
+            /** @description No job with this id is held */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

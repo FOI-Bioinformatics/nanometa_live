@@ -17,6 +17,7 @@ from nanometa_live.api.models.dashboard import (
     PathogenReportView, QualityCardView, QualityLevel, ReferenceLinkView,
     ReportSampleView, ReportState, ReportValidationView, SampleGrade,
     SampleStatus, SampleTableResponse, SampleTableRowView)
+from nanometa_live.api.models.jobs import JobsResponse, JobView
 from nanometa_live.api.models.organisms import (
     BadgeLevel, OrganismFiltersView, OrganismRowView, OrganismsResponse,
     OrganismsState, OrganismsViewModel, RankOption, ReadSupport,
@@ -116,4 +117,5 @@ __all__ = [
     "ValidationCoverageResponse", "ValidationCoverageSectionView",
     "ValidationCoverageSeriesView", "ValidationCoverageStatView",
     "ValidationCoverageState", "ValidationRangeView",
+    "JobsResponse", "JobView",
 ]

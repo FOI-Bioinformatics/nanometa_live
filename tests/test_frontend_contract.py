@@ -141,6 +141,7 @@ def test_event_type_lists_agree():
     assert len(ts) == len(set(ts)) and len(js) == len(set(js))
     assert set(ts) == set(js) == set(HUB_EVENT_TYPES)
     assert "config.changed" in ts
+    assert "job.progress" in ts and "job.done" in ts
 
 
 def test_stream_name_and_url_agree():

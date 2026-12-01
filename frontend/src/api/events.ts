@@ -19,7 +19,8 @@ export const STREAM_URL = '/api/v1/events'
 /** The polling interval, and the wait before a stream that ended for good is reopened. */
 export const POLL_INTERVAL_MS = 10_000
 export const EVENT_TYPES = ['hello', 'run.status', 'results.changed', 'config.changed',
-  'samples.changed', 'verdict.changed', 'readiness.changed', 'resync', 'heartbeat'] as const
+  'samples.changed', 'verdict.changed', 'readiness.changed', 'resync', 'heartbeat',
+  'job.progress', 'job.done'] as const
 export type StreamEventType = (typeof EVENT_TYPES)[number]
 
 /** The query keys each event type makes stale; 'all' means every query. */
@@ -59,6 +60,12 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   'verdict.changed': [keys.verdict, keys.alerts, keys.organismsAll, keys.reportAll],
   'readiness.changed': [keys.readiness],
   'heartbeat': [],
+  // A job's progress text or its outcome changed: the page refetches the job
+  // it follows (the event's data is not read). A job that ended may have
+  // started or stopped the run, which the hub also announces as run.status
+  // on its next tick; the run status is refetched at once with the outcome.
+  'job.progress': [keys.jobsAll],
+  'job.done': [keys.jobsAll, keys.runStatus],
 }
 
 const KNOWN: ReadonlySet<unknown> = new Set(EVENT_TYPES)

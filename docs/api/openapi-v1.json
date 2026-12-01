@@ -843,6 +843,94 @@
         "title": "Health",
         "type": "object"
       },
+      "JobView": {
+        "description": "One job as the API serves it.",
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Text"
+          },
+          "progress_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Text"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "progress_text",
+          "outcome_text",
+          "started_at",
+          "ended_at"
+        ],
+        "title": "JobView",
+        "type": "object"
+      },
+      "JobsResponse": {
+        "description": "The jobs of this process, newest first, at most 50.",
+        "properties": {
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/JobView"
+            },
+            "title": "Jobs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobs"
+        ],
+        "title": "JobsResponse",
+        "type": "object"
+      },
       "KpiView": {
         "description": "One tile: ``value`` the number (null: not stated), ``text`` what the\ntile shows; ``estimated`` marks a figure estimated from file size.",
         "properties": {
@@ -6535,7 +6623,7 @@
     },
     "/api/v1/events": {
       "get": {
-        "description": "Server-sent events: hello, changes, heartbeat.\n\nThe change events are run.status, results.changed, config.changed,\nsamples.changed, verdict.changed and readiness.changed. config.changed\nis published when the configuration or the active watchlist changed,\nwhich can change what a page shows without changing the verdict.\n\nEvents published by a hub tick arrive in the order they were made;\n``hello``, ``heartbeat`` and ``resync`` are made by a stream for its\nown client and their ids interleave with the hub's, so ids serve for\nde-duplication and logging only. Missed events are not replayed: a\nclient that reconnects receives ``hello`` and should refetch what it\nshows.",
+        "description": "Server-sent events: hello, changes, heartbeat.\n\nThe change events are run.status, results.changed, config.changed,\nsamples.changed, verdict.changed and readiness.changed. config.changed\nis published when the configuration or the active watchlist changed,\nwhich can change what a page shows without changing the verdict.\njob.progress and job.done are published when a job's progress text or\noutcome changed (data ``{\"job_id\": ...}``); a client refetches the\njob from ``GET /jobs/{job_id}``.\n\nEvents published by the hub (a tick's and a job's) arrive in the\norder they were made; ``hello``, ``heartbeat`` and ``resync`` are\nmade by a stream for its own client and their ids interleave with\nthe hub's, so ids serve for\nde-duplication and logging only. Missed events are not replayed: a\nclient that reconnects receives ``hello`` and should refetch what it\nshows.",
         "operationId": "events_api_v1_events_get",
         "responses": {
           "200": {
@@ -6583,6 +6671,67 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/api/v1/jobs": {
+      "get": {
+        "description": "The jobs of this process, newest first, at most 50.\n\nA job's record is kept for 10 minutes after it ends. The events\n``job.progress`` and ``job.done`` announce a change of a job.",
+        "operationId": "job_list_api_v1_jobs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Job List"
+      }
+    },
+    "/api/v1/jobs/{job_id}": {
+      "get": {
+        "operationId": "job_api_v1_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No job with this id is held"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Job"
       }
     },
     "/api/v1/organisms": {

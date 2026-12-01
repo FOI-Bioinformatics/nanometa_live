@@ -1,0 +1,327 @@
+"""Jobs: long actions of the API process, run on worker threads.
+
+A write route that starts something longer than a request (a start takes
+25 to 40 s, a stop up to 30 s) submits a job and answers at once with the
+job's record. The job runs on one of a few daemon threads, reports progress
+text while it runs and ends with an outcome sentence, which the page reads
+from ``GET /api/v1/jobs/{id}`` (ruling 5 of plan 4a).
+
+Each change of a job is announced by an event, ``job.progress`` or
+``job.done``, published through the hub's ordered publish path
+(``StateHub.publish_job_event``), so job events and the tick's events reach
+each client in the order of their ids. As every event is, they are
+invalidation signals only: the client refetches the job. Progress events are
+throttled to one per job per ``PROGRESS_INTERVAL_S``; the last text of a
+burst is announced when the interval closes.
+
+A job's record is kept for ``KEEP_S`` after it ends, and at most
+``KEEP_MAX`` records are kept; a queued or running job is never dropped.
+
+This module imports neither Dash nor FastAPI nor pydantic: the routes
+serialise ``JobView`` as it is.
+"""
+
+import datetime
+import itertools
+import logging
+import queue
+import threading
+import time
+import uuid
+from dataclasses import dataclass, replace
+from typing import Callable, Dict, Literal, Optional, Set, Tuple
+
+logger = logging.getLogger(__name__)
+
+JobState = Literal["queued", "running", "done", "failed"]
+
+#: The event types a job publishes; the hub accepts no other type on the
+#: job publish path.
+JOB_EVENT_TYPES = frozenset({"job.progress", "job.done"})
+
+#: Seconds a job's record is kept after it ends (ruling 5).
+KEEP_S = 600.0
+#: The most job records kept (ruling 5); ``GET /jobs`` lists at most these.
+KEEP_MAX = 50
+#: At most one ``job.progress`` event per job in this many seconds.
+PROGRESS_INTERVAL_S = 0.25
+#: The longest ``shutdown`` waits for running jobs, in seconds. The worker
+#: threads are daemons, so a job still running after it does not keep the
+#: process alive.
+SHUTDOWN_WAIT_S = 5.0
+
+#: The answer of ``GET /jobs/{id}`` for an id the manager does not hold.
+UNKNOWN_JOB = ("This job is not known to the server. A job's outcome is kept "
+               "for 10 minutes after it ends, at most 50 jobs are kept, and "
+               "a restart of the server forgets every job.")
+
+#: Distinct failure messages remembered for logging once each.
+_LOGGED_MAX = 256
+
+
+@dataclass(frozen=True)
+class JobView:
+    """One job as the API serves it."""
+    id: str
+    kind: str
+    state: JobState
+    progress_text: Optional[str]
+    outcome_text: Optional[str]
+    #: When the job was submitted (ISO 8601, UTC).
+    started_at: str
+    #: When the job ended (ISO 8601, UTC), or null while queued or running.
+    ended_at: Optional[str]
+
+
+def failure_text(kind: str, exc: BaseException) -> str:
+    """The outcome of a job that raised: the exception's type only."""
+    return f"The {kind} could not be completed: {type(exc).__name__}."
+
+
+def not_run_text(kind: str) -> str:
+    """The outcome of a job the stopping server did not run."""
+    return f"The {kind} did not run: the server is stopping."
+
+
+@dataclass
+class _Job:
+    view: JobView
+    fn: Optional[Callable[[Callable[[str], None]], Optional[str]]]
+    #: Submission order; the list is newest first by it.
+    seq: int
+    #: ``clock()`` when the job ended, or None.
+    ended_at: Optional[float] = None
+    #: ``clock()`` of the last progress event, or None.
+    last_progress_at: Optional[float] = None
+    #: The timer that publishes the trailing progress event, or None.
+    trailing: Optional[threading.Timer] = None
+
+
+class JobManager:
+    """Runs jobs on up to ``workers`` daemon threads and keeps their records.
+
+    ``hub`` is the object job events are published to: anything with
+    ``publish_job_event(type, job_id)`` (the ``StateHub``). ``clock`` times
+    the throttle and the record lifetime; ``wall_clock`` dates the records.
+    """
+
+    def __init__(self, hub, workers: int = 4, keep_s: float = KEEP_S,
+                 keep_max: int = KEEP_MAX, *,
+                 clock: Callable[[], float] = time.monotonic,
+                 wall_clock: Callable[[], float] = time.time) -> None:
+        self._hub = hub
+        self._workers = max(1, int(workers))
+        self._keep_s = keep_s
+        self._keep_max = keep_max
+        self._clock = clock
+        self._wall_clock = wall_clock
+        # Guards the records, the threads and the stopping flag.
+        self._lock = threading.Lock()
+        # Serialises event publishing, so a job's events are published in
+        # the order of its state changes (never a progress after its done).
+        # Never held with ``_lock`` taken first.
+        self._emit_lock = threading.Lock()
+        self._jobs: Dict[str, _Job] = {}
+        self._seq = itertools.count()
+        self._queue: "queue.Queue[Optional[str]]" = queue.Queue()
+        self._threads: list = []
+        self._stopping = False
+        self._logged: Set[str] = set()
+
+    # ------------------------------------------------------------------
+    # Submitting and reading
+    # ------------------------------------------------------------------
+
+    def submit(self, kind: str,
+               fn: Callable[[Callable[[str], None]], Optional[str]]) -> JobView:
+        """Queue ``fn(report)``; its return value is the outcome sentence.
+
+        ``report(text)`` sets the job's progress text. After ``shutdown``
+        the job is recorded as failed with ``not_run_text`` and not run.
+        """
+        view = JobView(id=uuid.uuid4().hex, kind=kind, state="queued",
+                       progress_text=None, outcome_text=None,
+                       started_at=self._iso(self._wall_clock()), ended_at=None)
+        with self._lock:
+            job = _Job(view=view, fn=fn, seq=next(self._seq))
+            if self._stopping:
+                self._end_locked(job, "failed", not_run_text(kind))
+            self._jobs[view.id] = job
+            self._prune_locked()
+            if job.view.state == "queued":
+                self._queue.put(view.id)
+                if len(self._threads) < self._workers:
+                    self._start_worker_locked()
+            return job.view
+
+    def get(self, job_id: str) -> Optional[JobView]:
+        with self._lock:
+            self._prune_locked()
+            job = self._jobs.get(job_id)
+            return None if job is None else job.view
+
+    def list(self) -> Tuple[JobView, ...]:
+        """The jobs held, newest first, at most ``keep_max``."""
+        with self._lock:
+            self._prune_locked()
+            jobs = sorted(self._jobs.values(), key=lambda j: j.seq, reverse=True)
+            return tuple(j.view for j in jobs[:self._keep_max])
+
+    def shutdown(self) -> None:
+        """Stop taking jobs; wait at most ``SHUTDOWN_WAIT_S`` for running ones.
+
+        A queued job is recorded as failed with ``not_run_text``. No event
+        is published for it: the server is stopping.
+        """
+        with self._lock:
+            if self._stopping:
+                return
+            self._stopping = True
+            for job in self._jobs.values():
+                if job.view.state == "queued":
+                    self._end_locked(job, "failed", not_run_text(job.view.kind))
+            threads = list(self._threads)
+        for _ in threads:
+            self._queue.put(None)
+        deadline = time.monotonic() + SHUTDOWN_WAIT_S
+        for thread in threads:
+            thread.join(max(0.0, deadline - time.monotonic()))
+        still = sum(t.is_alive() for t in threads)
+        if still:
+            logger.warning("%d job(s) still running at shutdown; not waited for",
+                           still)
+
+    # ------------------------------------------------------------------
+    # Running
+    # ------------------------------------------------------------------
+
+    def _start_worker_locked(self) -> None:
+        thread = threading.Thread(
+            target=self._work, name=f"nanometa-job-{len(self._threads) + 1}",
+            daemon=True)
+        self._threads.append(thread)
+        thread.start()
+
+    def _work(self) -> None:
+        while True:
+            job_id = self._queue.get()
+            if job_id is None:
+                return
+            self._run(job_id)
+
+    def _run(self, job_id: str) -> None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None or job.view.state != "queued":
+                return
+            job.view = replace(job.view, state="running")
+            job.last_progress_at = self._clock()
+            fn, kind = job.fn, job.view.kind
+        self._emit("job.progress", job_id, only_while_running=True)
+
+        def report(text: str) -> None:
+            self._report(job_id, text)
+
+        try:
+            outcome = fn(report)
+            state = "done"
+            outcome = outcome if isinstance(outcome, str) else None
+        except Exception as exc:
+            state, outcome = "failed", failure_text(kind, exc)
+            self._log_failure(kind, exc)
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is not None:
+                self._end_locked(job, state, outcome)
+        self._emit("job.done", job_id)
+
+    def _report(self, job_id: str, text: str) -> None:
+        """Set the progress text; publish now, or when the interval closes."""
+        publish_now = False
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None or job.view.state != "running":
+                return
+            job.view = replace(job.view, progress_text=str(text))
+            now = self._clock()
+            since = None if job.last_progress_at is None else now - job.last_progress_at
+            if since is None or since >= PROGRESS_INTERVAL_S:
+                job.last_progress_at = now
+                publish_now = True
+            elif job.trailing is None:
+                job.trailing = threading.Timer(
+                    PROGRESS_INTERVAL_S - since, self._publish_trailing, (job_id,))
+                job.trailing.daemon = True
+                job.trailing.start()
+        if publish_now:
+            self._emit("job.progress", job_id, only_while_running=True)
+
+    def _publish_trailing(self, job_id: str) -> None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None:
+                return
+            job.trailing = None
+            job.last_progress_at = self._clock()
+        self._emit("job.progress", job_id, only_while_running=True)
+
+    def _emit(self, type: str, job_id: str, *,
+              only_while_running: bool = False) -> None:
+        """Publish ``type`` for ``job_id``; a failure to publish is logged.
+
+        ``only_while_running`` drops a progress event for a job that has
+        ended, so ``job.done`` is a job's last event.
+        """
+        with self._emit_lock:
+            if only_while_running:
+                with self._lock:
+                    job = self._jobs.get(job_id)
+                    if job is None or job.view.state != "running":
+                        return
+            try:
+                self._hub.publish_job_event(type, job_id)
+            except Exception:
+                logger.exception("Publishing %s for a job failed", type)
+
+    # ------------------------------------------------------------------
+    # Records
+    # ------------------------------------------------------------------
+
+    def _end_locked(self, job: _Job, state: JobState,
+                    outcome: Optional[str]) -> None:
+        if job.trailing is not None:
+            job.trailing.cancel()
+            job.trailing = None
+        job.fn = None
+        job.ended_at = self._clock()
+        job.view = replace(job.view, state=state, outcome_text=outcome,
+                           ended_at=self._iso(self._wall_clock()))
+
+    def _prune_locked(self) -> None:
+        """Drop records ended ``keep_s`` ago, and ended records older than
+        the newest ``keep_max``. A queued or running job is kept: it is
+        dropped once it has ended, so the kept records are the newest."""
+        now = self._clock()
+        newest_first = sorted(self._jobs.values(), key=lambda j: j.seq,
+                              reverse=True)
+        for rank, job in enumerate(newest_first):
+            if job.ended_at is None:
+                continue
+            if rank >= self._keep_max or now - job.ended_at >= self._keep_s:
+                del self._jobs[job.view.id]
+
+    def _log_failure(self, kind: str, exc: Exception) -> None:
+        """Log a job's failure with its text, once per message."""
+        message = f"The {kind} job failed: {type(exc).__name__}: {exc}"
+        with self._lock:
+            if message in self._logged:
+                return
+            if len(self._logged) >= _LOGGED_MAX:
+                self._logged.clear()
+            self._logged.add(message)
+        logger.error("%s", message, exc_info=exc)
+
+    @staticmethod
+    def _iso(seconds: float) -> str:
+        return datetime.datetime.fromtimestamp(
+            seconds, datetime.timezone.utc).isoformat(timespec="seconds")

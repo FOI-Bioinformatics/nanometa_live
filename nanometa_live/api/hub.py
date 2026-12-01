@@ -25,9 +25,11 @@ import os
 import threading
 import time
 from dataclasses import asdict, dataclass, replace
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
+from nanometa_live.api.jobs import JOB_EVENT_TYPES
 from nanometa_live.api.models import SampleView, VerdictView
+from nanometa_live.api.subscription import Subscription
 from nanometa_live.app.tabs.verdict_states import results_unreadable_descriptor
 from nanometa_live.core.utils.loader_utils import check_data_freshness
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
@@ -66,7 +68,7 @@ HUB_EVENT_TYPES = frozenset({
     "hello", "run.status", "results.changed", "config.changed",
     "samples.changed", "verdict.changed", "readiness.changed", "resync",
     "heartbeat",
-})
+}) | JOB_EVENT_TYPES
 
 
 @dataclass(frozen=True)
@@ -127,40 +129,6 @@ class HubSnapshot:
     data_changed_at: Optional[float]
     #: The header throughput tile, advanced once per tick.
     throughput: ThroughputView
-
-
-class Subscription:
-    """One client's queue of events, owned by that client's event loop.
-
-    The hub thread never touches the queue directly: it schedules
-    ``_deliver`` on the loop with ``call_soon_threadsafe``, so publishing
-    never blocks and the queue is only used from its own loop.
-    """
-
-    def __init__(self, loop: asyncio.AbstractEventLoop, maxsize: int,
-                 make_resync: Callable[[], Event]):
-        self.loop = loop
-        self._queue: "asyncio.Queue[Event]" = asyncio.Queue(maxsize=maxsize)
-        self._make_resync = make_resync
-
-    def _deliver(self, event: Event) -> None:
-        """Queue ``event``; on a full queue, replace its contents by one resync."""
-        try:
-            self._queue.put_nowait(event)
-        except asyncio.QueueFull:
-            while True:
-                try:
-                    self._queue.get_nowait()
-                except asyncio.QueueEmpty:
-                    break
-            self._queue.put_nowait(self._make_resync())
-
-    async def get(self, timeout: float) -> Optional[Event]:
-        """The next event, or None when ``timeout`` seconds pass without one."""
-        try:
-            return await asyncio.wait_for(self._queue.get(), timeout)
-        except asyncio.TimeoutError:
-            return None
 
 
 def _error_detail(exc: BaseException) -> str:
@@ -672,6 +640,22 @@ class StateHub:
                     # The subscriber's loop is closed; nobody will read it.
                     self.unsubscribe(sub)
                     break
+
+    def publish_job_event(self, type: str, job_id: str) -> Event:
+        """Publish ``job.progress`` or ``job.done`` for ``job_id`` to all.
+
+        The job publish path, called from a job's thread (``JobManager``),
+        never from the tick. The id is stamped and the event published under
+        the tick lock, as a tick's events are, so it waits for a tick in
+        progress and every subscriber receives events in the order of their
+        ids. The data names the job; clients read no payload.
+        """
+        if type not in JOB_EVENT_TYPES:
+            raise ValueError(f"{type!r} is not a job event type")
+        with self._tick_lock:
+            event = self.make_event(type, {"job_id": job_id})
+            self._publish([event])
+        return event
 
     def make_event(self, type: str, data: dict) -> Event:
         """An event stamped with the next id, not published.

@@ -9,6 +9,11 @@ export const keys = {
   alerts: ['alerts'],
   alertSamples: (taxid: number) => ['alerts', taxid, 'samples'] as const,
   readiness: ['run', 'readiness'],
+  // The jobs of this process (a start, a stop): one prefix for the list and
+  // every job, which the job events mark stale.
+  jobsAll: ['jobs'],
+  jobs: ['jobs', 'list'],
+  job: (id: string) => ['jobs', 'one', id] as const,
   // One prefix for every organisms query, so that one prefix key marks them all
   // stale. All Samples and a sample are told apart by a tag, so a sample named
   // 'all' or 'sample' cannot collide with either.

@@ -286,6 +286,25 @@ describe('INVALIDATES', () => {
     expect(keys.validation(undefined, '')).not.toEqual(keys.validation(undefined, '?view=batch'))
   })
 
+  it('a job event marks every job query stale, and job.done the run status too', () => {
+    // Events carry no payload a client reads: the page refetches the job it follows.
+    for (const type of ['job.progress', 'job.done'] as const) {
+      expect(marks(type, keys.jobsAll), type).toBe(true)
+      const prefix = JSON.stringify(keys.jobsAll).slice(0, -1)
+      for (const key of [keys.jobs, keys.job('abc')]) {
+        expect(JSON.stringify(key).startsWith(prefix + ','), JSON.stringify(key)).toBe(true)
+      }
+    }
+    expect(marks('job.done', keys.runStatus)).toBe(true)
+    expect(marks('job.progress', keys.runStatus)).toBe(false)
+    expect(keys.job('list')).not.toEqual(keys.jobs)
+    // No other event refetches a job: a job changes only through its own events.
+    for (const type of ['run.status', 'results.changed', 'config.changed', 'samples.changed',
+      'verdict.changed', 'readiness.changed', 'heartbeat'] as const) {
+      expect(marks(type, keys.jobsAll), type).toBe(false)
+    }
+  })
+
   it('one prefix covers the tiles of All Samples and of every sample, apart from the table', () => {
     const prefix = JSON.stringify(keys.dashboardAll).slice(0, -1)
     expect(JSON.stringify(keys.dashboard(undefined)).startsWith(prefix)).toBe(true)

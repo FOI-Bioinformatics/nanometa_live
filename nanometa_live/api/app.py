@@ -17,6 +17,7 @@ from nanometa_live.api.dashboard import (
 from nanometa_live.api.events import event_stream
 from nanometa_live.api.frontend import add_frontend_routes
 from nanometa_live.api.hub import StateHub
+from nanometa_live.api.jobs import UNKNOWN_JOB, JobManager
 from nanometa_live.api.organisms import add_export_routes, add_organism_routes
 from nanometa_live.api.qc import add_qc_routes
 from nanometa_live.api.reports import add_reports_routes
@@ -31,6 +32,8 @@ from nanometa_live.api.models import (
     Health,
     RunStatus,
     HeaderStatusView,
+    JobsResponse,
+    JobView,
     ReadinessResponse,
     RunStatusResponse,
     SamplesResponse,
@@ -231,33 +234,9 @@ def _add_alert_routes(router: APIRouter, hub: StateHub) -> None:
             samples=[AlertSampleView.from_sample(s) for s in card.samples])
 
 
-# Swagger UI and ReDoc load their scripts from a CDN, which an air-gapped
-# machine cannot reach; the schema itself stays available.
-_NO_CDN_DOCS = dict(docs_url=None, redoc_url=None,
-                    openapi_url="/api/v1/openapi.json")
-
-
-def _install_write_guard(app: FastAPI,
-                         write_guard: Optional[WriteGuard]) -> WriteGuard:
-    """Put the write guard on ``app.state``, where ``require_write`` reads
-    it. Without one, a guard for the command line's default address and
-    port is made (tests; the composed server passes its own)."""
-    guard = write_guard or WriteGuard(DEFAULT_HOST, DEFAULT_PORT)
-    app.state.write_guard = guard
-    return guard
-
-
-def create_api(backend_manager, session: ActiveSession, hub: StateHub,
-               *, lifespan=None, frontend_dist: Optional[Path] = None,
-               write_guard: Optional[WriteGuard] = None) -> FastAPI:
-    app = FastAPI(title="Nanometa Live", version=nanometa_live.__version__,
-                  lifespan=lifespan, **_NO_CDN_DOCS)
-    app.state.backend_manager = backend_manager
-    app.state.session = session
-    app.state.hub = hub
-    guard = _install_write_guard(app, write_guard)
-
-    router = APIRouter(prefix="/api/v1")
+def _add_run_routes(router: APIRouter, hub: StateHub,
+                    session: ActiveSession) -> None:
+    """GET /health, /run/status and /run/readiness."""
 
     @router.get("/health", response_model=Health)
     def health() -> Health:
@@ -291,8 +270,66 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
             session.effective_config(snap.status))
         return ReadinessResponse.from_snapshot(snap.epoch, readiness, blocks)
 
+
+def _add_job_routes(router: APIRouter, jobs: JobManager) -> None:
+    """GET /jobs and GET /jobs/{job_id}: reads, so no write guard."""
+
+    @router.get("/jobs", response_model=JobsResponse)
+    def job_list() -> JobsResponse:
+        """The jobs of this process, newest first, at most 50.
+
+        A job's record is kept for 10 minutes after it ends. The events
+        ``job.progress`` and ``job.done`` announce a change of a job.
+        """
+        return JobsResponse(jobs=list(jobs.list()))
+
+    @router.get("/jobs/{job_id}", response_model=JobView,
+                responses={404: {"description": "No job with this id is held"}})
+    def job(job_id: str) -> JobView:
+        view = jobs.get(job_id)
+        if view is None:
+            raise HTTPException(status_code=404, detail=UNKNOWN_JOB)
+        return view
+
+
+# Swagger UI and ReDoc load their scripts from a CDN, which an air-gapped
+# machine cannot reach; the schema itself stays available.
+_NO_CDN_DOCS = dict(docs_url=None, redoc_url=None,
+                    openapi_url="/api/v1/openapi.json")
+
+
+def _install_write_guard(app: FastAPI,
+                         write_guard: Optional[WriteGuard]) -> WriteGuard:
+    """Put the write guard on ``app.state``, where ``require_write`` reads
+    it. Without one, a guard for the command line's default address and
+    port is made (tests; the composed server passes its own)."""
+    guard = write_guard or WriteGuard(DEFAULT_HOST, DEFAULT_PORT)
+    app.state.write_guard = guard
+    return guard
+
+
+def create_api(backend_manager, session: ActiveSession, hub: StateHub,
+               *, lifespan=None, frontend_dist: Optional[Path] = None,
+               write_guard: Optional[WriteGuard] = None,
+               jobs: Optional[JobManager] = None) -> FastAPI:
+    """The API. Without ``jobs``, a job manager publishing to ``hub`` is
+    made (its threads start with the first job); the composed server
+    passes its own and shuts it down in the lifespan."""
+    jobs = jobs if jobs is not None else JobManager(hub)
+    app = FastAPI(title="Nanometa Live", version=nanometa_live.__version__,
+                  lifespan=lifespan, **_NO_CDN_DOCS)
+    app.state.backend_manager = backend_manager
+    app.state.session = session
+    app.state.hub = hub
+    app.state.jobs = jobs
+    guard = _install_write_guard(app, write_guard)
+
+    router = APIRouter(prefix="/api/v1")
+
+    _add_run_routes(router, hub, session)
     _add_snapshot_routes(router, hub)
     _add_alert_routes(router, hub)
+    _add_job_routes(router, jobs)
     for add_page_routes in (
             add_organism_routes, add_export_routes, add_dashboard_routes,
             add_report_routes, add_reports_routes, add_qc_routes,
@@ -308,10 +345,14 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
         samples.changed, verdict.changed and readiness.changed. config.changed
         is published when the configuration or the active watchlist changed,
         which can change what a page shows without changing the verdict.
+        job.progress and job.done are published when a job's progress text or
+        outcome changed (data ``{"job_id": ...}``); a client refetches the
+        job from ``GET /jobs/{job_id}``.
 
-        Events published by a hub tick arrive in the order they were made;
-        ``hello``, ``heartbeat`` and ``resync`` are made by a stream for its
-        own client and their ids interleave with the hub's, so ids serve for
+        Events published by the hub (a tick's and a job's) arrive in the
+        order they were made; ``hello``, ``heartbeat`` and ``resync`` are
+        made by a stream for its own client and their ids interleave with
+        the hub's, so ids serve for
         de-duplication and logging only. Missed events are not replayed: a
         client that reconnects receives ``hello`` and should refetch what it
         shows.

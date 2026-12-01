@@ -30,7 +30,7 @@
     var URL_PATH = '/api/v1/events';
     var TYPES = ['hello', 'run.status', 'results.changed', 'config.changed',
                  'samples.changed', 'verdict.changed', 'readiness.changed',
-                 'resync', 'heartbeat'];
+                 'resync', 'heartbeat', 'job.progress', 'job.done'];
     // Event types that cause a refresh. A heartbeat only keeps the stream
     // alive. readiness.changed is forwarded on the channel for other clients
     // of the stream and causes no refresh here: the Dash readiness Stores
@@ -38,6 +38,9 @@
     // config.changed is forwarded and causes no refresh either: a Dash tab
     // has the configuration and watchlist in its own Stores, and a write to
     // sse-tick would walk the results tree on every watchlist toggle.
+    // job.progress and job.done are forwarded for the React pages that
+    // follow a job and cause no refresh: no Dash callback reads a job, and a
+    // job that starts or stops the run reaches Dash as run.status.
     var REFRESH = {
         'hello': true, 'run.status': true, 'results.changed': true,
         'samples.changed': true, 'verdict.changed': true, 'resync': true
