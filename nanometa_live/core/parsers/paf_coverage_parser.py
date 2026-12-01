@@ -122,11 +122,13 @@ def _warn_malformed(paf_path: Path, version: tuple, skipped: Dict[str, int],
 
 def _read_alignments(fh, paf_path: Path, min_mapq: int):
     """(ref lengths, alignments passing ``min_mapq``, skipped counts by
-    reason, first skipped line number) of an open PAF."""
+    reason, first skipped line number, well-formed alignments below
+    ``min_mapq``) of an open PAF."""
     ref_lengths: Dict[str, int] = {}
     alignments: list = []
     skipped: Dict[str, int] = {}
     first_skipped = 0
+    below_mapq = 0
     for line_num, line in enumerate(fh, 1):
         parts = line.rstrip("\n").split("\t")
         reason = None
@@ -150,15 +152,42 @@ def _read_alignments(fh, paf_path: Path, min_mapq: int):
             first_skipped = first_skipped or line_num
             continue
         if mapq < min_mapq:
+            below_mapq += 1
             continue
         ref_lengths[tname] = tlen
         alignments.append((tname, tstart, tend))
-    return ref_lengths, alignments, skipped, first_skipped
+    return ref_lengths, alignments, skipped, first_skipped, below_mapq
+
+
+@dataclass(frozen=True)
+class PafCoverage:
+    """The coverage of a PAF per reference, and why an alignment was left
+    out: ``below_mapq`` counts the well-formed alignments the MAPQ filter
+    removed, ``kept`` the alignments that passed it (an alignment to a
+    reference above ``MAX_GENOME_SIZE`` is kept and then not drawn)."""
+    coverage: Dict[str, CoverageData]
+    kept: int
+    below_mapq: int
 
 
 def parse_paf_coverage(
     paf_path: Path, min_mapq: int = 0
 ) -> Dict[str, CoverageData]:
+    """
+    Parse a PAF file and compute per-position coverage per reference
+    (``read_paf_coverage``'s coverage).
+
+    Args:
+        paf_path: Path to PAF file.
+        min_mapq: Minimum mapping quality to include (0 = no filter).
+
+    Returns:
+        Dict mapping reference name to CoverageData.
+    """
+    return read_paf_coverage(paf_path, min_mapq).coverage
+
+
+def read_paf_coverage(paf_path: Path, min_mapq: int = 0) -> PafCoverage:
     """
     Parse a PAF file and compute per-position coverage per reference.
 
@@ -170,25 +199,26 @@ def parse_paf_coverage(
         min_mapq: Minimum mapping quality to include (0 = no filter).
 
     Returns:
-        Dict mapping reference name to CoverageData.
+        PafCoverage: the coverage per reference name and the counts of
+        alignments kept and removed by the filter.
     """
     paf_path = Path(paf_path)
     try:
         st = paf_path.stat()
     except OSError:
         logger.warning("PAF file not found: %s", paf_path)
-        return {}
+        return PafCoverage({}, 0, 0)
     version = (os.path.realpath(paf_path), st.st_mtime_ns, st.st_size, st.st_ino)
 
     with open(paf_path) as fh:
-        ref_lengths, alignments, skipped, first_skipped = _read_alignments(
+        ref_lengths, alignments, skipped, first_skipped, below_mapq = _read_alignments(
             fh, paf_path, min_mapq)
     if skipped:
         _warn_malformed(paf_path, version, skipped, first_skipped)
 
     if not alignments:
         logger.info("No alignments found in %s", paf_path)
-        return {}
+        return PafCoverage({}, 0, below_mapq)
 
     # Allocate depth arrays, skipping references that exceed the safety limit
     depth_arrays: Dict[str, np.ndarray] = {}
@@ -221,7 +251,7 @@ def parse_paf_coverage(
         paf_path.name,
         len(alignments),
     )
-    return results
+    return PafCoverage(results, len(alignments), below_mapq)
 
 
 def aggregate_contig_coverage(

@@ -4565,7 +4565,7 @@
         "type": "object"
       },
       "ValidationCoverageDetailView": {
-        "description": "The coverage detail of one result. ``state`` is ok, filtered (no\nalignment passes the confidence filter), no_paf or error, with\n``message`` the sentence of a state other than ok; without plots the\nseries are null and the lists empty. ``applied_min_mapq`` and\n``applied_depth`` are what the query applied. The histogram has one\nmore edge than counts and one label per count; ``histogram_note``\nstates the deepest positions it leaves out. ``interpretation_level``\nis good, partial, low or none; ``caveat`` is the conserved-region\ncaveat of amplicon coverage; ``horizon_note`` names the batch shown in\nthe single-batch view.",
+        "description": "The coverage detail of one result. ``state`` is ok, filtered (no\nalignment was kept: none passes the confidence filter, or the file\nholds none that can be drawn; ``message`` says which), no_paf or error, with\n``message`` the sentence of a state other than ok; without plots the\nseries are null and the lists empty. ``applied_min_mapq`` and\n``applied_depth`` are what the query applied. The histogram has one\nmore edge than counts and one label per count; ``histogram_note``\nstates the deepest positions it leaves out. ``interpretation_level``\nis good, partial, low or none; ``caveat`` is the conserved-region\ncaveat of amplicon coverage; ``horizon_note`` names the batch shown in\nthe single-batch view.",
         "properties": {
           "applied_depth": {
             "title": "Applied Depth",

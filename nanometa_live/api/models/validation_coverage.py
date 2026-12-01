@@ -200,7 +200,8 @@ class ValidationCoverageStatView(BaseModel):
 
 class ValidationCoverageDetailView(BaseModel):
     """The coverage detail of one result. ``state`` is ok, filtered (no
-    alignment passes the confidence filter), no_paf or error, with
+    alignment was kept: none passes the confidence filter, or the file
+    holds none that can be drawn; ``message`` says which), no_paf or error, with
     ``message`` the sentence of a state other than ok; without plots the
     series are null and the lists empty. ``applied_min_mapq`` and
     ``applied_depth`` are what the query applied. The histogram has one

@@ -43,9 +43,11 @@ from typing import Any, Dict, Optional, Tuple, Union
 import numpy as np
 
 from nanometa_live.core.parsers.paf_coverage_parser import (
+    MAX_GENOME_SIZE,
     aggregate_contig_coverage,
     clear_malformed_warnings,
     parse_paf_coverage,
+    read_paf_coverage,
 )
 from nanometa_live.viewmodels.validation_coverage_statements import coverage_statements
 
@@ -59,6 +61,12 @@ STATE_ERROR = "error"
 #: Dash's sentences (dash: app/tabs/validation_tab.py update_coverage_plots).
 FILTERED_MESSAGE = ("Alignments exist, but none has MAPQ >= {min_mapq}. Lower the "
                     "confidence filter above (0 shows all alignments).")
+#: S-M1 of the final review: nothing in the PAF could be drawn, whatever the
+#: filter (Dash said "Alignments exist, but none has MAPQ >= 0" here).
+NO_USABLE_ALIGNMENT_MESSAGE = (
+    "The coverage file holds no alignment that can be drawn: it is empty, its lines "
+    f"are not well-formed PAF alignments, or each reference it names is longer than "
+    f"{MAX_GENOME_SIZE:,} bp.")
 NO_PAF_MESSAGE = ("No PAF file found for this species/sample. Ensure minimap2 validation "
                   "ran and results are in validation/minimap2/.")
 ERROR_PREFIX = "The coverage file could not be read: "
@@ -274,8 +282,10 @@ def coverage_number_accepted(name: str, text: Any) -> bool:
 @dataclass(frozen=True)
 class _Derived:
     """The numbers and texts derived from one parse, threshold aside.
-    ``state`` is ok or filtered (filtered: nothing else is set)."""
+    ``state`` is ok or filtered (filtered: only ``message`` is set, the
+    sentence of why nothing was kept)."""
     state: str
+    message: str = ""
     reference_text: str = ""
     depth: Optional[CoverageSeries] = None
     cumulative: Optional[CoverageSeries] = None
@@ -421,7 +431,13 @@ def _derive(path: str, min_mapq: int) -> _Derived:
     return."""
     parsed = parse_paf_coverage(path, min_mapq=min_mapq)
     if not parsed:
-        return _Derived(state=STATE_FILTERED)
+        # Why nothing was kept (S-M1): read again, which allocates no depth
+        # array when nothing is kept; memoised with the empty result.
+        read = read_paf_coverage(path, min_mapq=min_mapq)
+        filtered = read.kept == 0 and read.below_mapq > 0
+        return _Derived(state=STATE_FILTERED,
+                        message=(FILTERED_MESSAGE.format(min_mapq=min_mapq) if filtered
+                                 else NO_USABLE_ALIGNMENT_MESSAGE))
     return _derived_of(aggregate_contig_coverage(parsed))
 
 
@@ -692,8 +708,9 @@ def gather_coverage_detail(*, row, main_dir: str, min_mapq: int, depth: int,
     ``batch``, the batch's PAF and a horizon note. Runs in the caller's
     thread and never raises.
 
-    States: ok; filtered (a PAF without an alignment passing the filter, or
-    without a well-formed line, Dash's sentence); no_paf (Dash's sentence);
+    States: ok; filtered (a PAF without an alignment passing the filter,
+    Dash's sentence, or with no alignment that can be drawn at any filter,
+    ``NO_USABLE_ALIGNMENT_MESSAGE``); no_paf (Dash's sentence);
     error (the exception's type; its text is logged once)."""
     min_mapq, depth = normalise_coverage_query({"min_mapq": min_mapq, "depth": depth})
     horizon = BATCH_HORIZON_NOTE.format(batch=batch) if batch else None
@@ -714,6 +731,5 @@ def gather_coverage_detail(*, row, main_dir: str, min_mapq: int, depth: int,
     if isinstance(entry, _Failed):
         return _empty(row, STATE_ERROR, entry.message, min_mapq, depth, horizon)
     if entry.state == STATE_FILTERED:
-        return _empty(row, STATE_FILTERED, FILTERED_MESSAGE.format(min_mapq=min_mapq),
-                      min_mapq, depth, horizon)
+        return _empty(row, STATE_FILTERED, entry.message, min_mapq, depth, horizon)
     return _detail(row, entry, min_mapq, depth, horizon)

@@ -267,12 +267,47 @@ def test_all_alignments_below_the_filter_is_the_filtered_state(tree, tmp_path):
     assert d.depth is None and d.cumulative is None and d.stats == ()
     assert d.histogram_counts == () and d.interpretation_text == ""
     assert d.applied_min_mapq == 10
-    # Every line malformed: the same state, never an empty plot.
+    # Every line malformed: the same state, never an empty plot, with a
+    # sentence of its own (S-M1 of the final review).
     results = tmp_path / "results"
     _paf(_mm2(results) / "barcode01_taxid1773.paf", ["a\tb\tc"] * 5)
     d = _detail(results)
-    assert (d.state, d.message) == ("filtered", FILTERED.format(mapq=0))
+    assert (d.state, d.message) == ("filtered", vcd.NO_USABLE_ALIGNMENT_MESSAGE)
     assert d.depth is None
+
+
+def test_a_paf_with_no_usable_alignment_says_so_at_every_filter(tmp_path):
+    """S-M1 of the final review: a PAF that is empty, holds only malformed
+    lines or aligns only to references above the parser's size limit is not
+    "alignments exist, but none has MAPQ >= N" (false at MAPQ 0, and at any
+    MAPQ when no alignment exists); it states that nothing could be drawn.
+    Dash's sentence stays for alignments the filter removed, also beside
+    malformed lines."""
+    big = pcp.MAX_GENOME_SIZE + 1
+    cases = {
+        "empty": [], "malformed": ["a\tb\tc"] * 5,
+        "oversized": [_line(1, "huge", big, 0, 500, mapq=60)],
+    }
+    for label, lines in cases.items():
+        for mapq in (0, 10):
+            vcd.clear_coverage_detail_memo()
+            results = tmp_path / f"{label}{mapq}" / "results"
+            path = _mm2(results) / "barcode01_taxid1773.paf"
+            _paf(path, lines)
+            if not lines:
+                path.write_text("")
+                t = time.time() - 120
+                os.utime(path, (t, t))
+            d = _detail(results, min_mapq=mapq)
+            assert (d.state, d.message) == ("filtered", vcd.NO_USABLE_ALIGNMENT_MESSAGE), (
+                label, mapq)
+            assert "MAPQ" not in d.message
+            assert d.depth is None and d.stats == ()
+    results = tmp_path / "mixed" / "results"
+    _paf(_mm2(results) / "barcode01_taxid1773.paf",
+         ["a\tb\tc", _line(1, "chr", 5000, 0, 500, mapq=3)])
+    d = _detail(results, min_mapq=10)
+    assert (d.state, d.message) == ("filtered", FILTERED.format(mapq=10))
 
 
 def test_amplicon_coverage_is_zoomed_and_caveated(tree):
