@@ -18,12 +18,21 @@ from typing import Any, Callable, Dict, Sequence
 def csv_values(r: Any) -> Dict[str, Any]:
     """The cells the export takes from a ``ValidationRow``: not measured is
     None (an empty cell), the read alignment a percentage, the species the
-    name the screen shows."""
+    name the screen shows. Every measured column of the parser that writes
+    0 for "absent" is among them (the depth, the alignment and reference
+    lengths), and "concentrated" is not measured when the genome breadth it
+    is judged from was not (S-I1 of the final review of plan 3f)."""
+    from nanometa_live.viewmodels.validation import _measured
     breadth = None if r.read_alignment is None else round(r.read_alignment * 100, 1)
     return {"species": r.species, "total_reads": r.total_reads,
             "percent_validated": r.percent_validated,
             "percent_identity_mean": r.identity_mean, "percent_identity_min": r.identity_min,
-            "percent_identity_max": r.identity_max, "coverage_breadth": breadth}
+            "percent_identity_max": r.identity_max, "coverage_breadth": breadth,
+            "alignment_length_mean": r.alignment_length_mean,
+            "reference_length": r.reference_length,
+            "coverage_depth_mean": _measured(r.store.get("coverage_depth_mean")),
+            "coverage_concentrated": (None if r.genome_breadth is None
+                                      else r.coverage_concentrated)}
 
 
 def coverage_csv_values(r: Any) -> Dict[str, Any]:

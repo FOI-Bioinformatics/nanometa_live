@@ -280,7 +280,9 @@ def test_the_view_states_what_dash_shows(trees, case):
 #: that was not measured is an empty cell, never 0 (V10), and the species is
 #: the name the screen shows.
 CSV_FROM_ROW = ("species", "total_reads", "percent_validated", "percent_identity_mean",
-                "percent_identity_min", "percent_identity_max", "coverage_breadth")
+                "percent_identity_min", "percent_identity_max", "coverage_breadth",
+                "alignment_length_mean", "reference_length", "coverage_depth_mean",
+                "coverage_concentrated")
 
 
 def _row_cell(row, column):
@@ -292,6 +294,12 @@ def _row_cell(row, column):
         "percent_identity_max": row.identity_max,
         "coverage_breadth": (None if row.read_alignment is None
                              else round(row.read_alignment * 100, 1)),
+        "alignment_length_mean": row.alignment_length_mean,
+        "reference_length": row.reference_length,
+        "coverage_depth_mean": (None if not row.store.get("coverage_depth_mean")
+                                else float(row.store["coverage_depth_mean"])),
+        "coverage_concentrated": (None if row.genome_breadth is None
+                                  else row.coverage_concentrated),
     }[column]
     return "" if value is None else str(value)
 

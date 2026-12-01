@@ -366,6 +366,36 @@ def test_the_csv_keeps_dashs_column_order(trees):
     assert header.index("avg_mapq") == header.index("coverage_depth_mean") + 1
 
 
+def test_no_column_of_the_coverage_csv_writes_a_value_not_measured(trees):
+    """S-I1 of the final review: the depth, the alignment length and the
+    reference length a result did not carry are empty cells (Dash wrote 0.0
+    and 0), and "concentrated" is empty when the genome breadth it is
+    judged from was not measured (Dash wrote False)."""
+    for case, sample in (("minimap2_aggregate_beside_blast", ALL),
+                         ("both_aggregate", "barcode03"), ("synthetic", "barcode02")):
+        results = trees[case]
+        view = _view(results, sample)
+        header, *lines = _csv(vc.coverage_csv(vc.coverage_section(view, config_for(results)),
+                                              view))
+        dash_header, *dash_lines = _csv(ORACLE[f"{case}|{sample}"]["csv"])
+        assert lines and len(lines) <= len(dash_lines)
+        for cells in lines:
+            got = dict(zip(header, cells))
+            assert "genome_breadth" not in got
+            for column in ("coverage_depth_mean", "alignment_length_mean",
+                           "coverage_concentrated"):
+                assert got[column] == "", (case, column)
+            assert got["reference_length"] in ("", "2821361"), case
+        for cells in dash_lines:
+            dash = dict(zip(dash_header, cells))
+            assert dash["coverage_depth_mean"] == dash["alignment_length_mean"] == "0.0"
+            assert dash["coverage_concentrated"] == "False"
+    view = _view(trees["both_aggregate"], "barcode03")
+    header, cells = _csv(vc.coverage_csv(vc.coverage_section(
+        view, config_for(trees["both_aggregate"])), view))
+    assert dict(zip(header, cells))["reference_length"] == ""
+
+
 def test_the_csv_writes_no_zero_for_a_value_not_measured(trees, tmp_path, monkeypatch):
     """V18: the coverage CSV is written from the rows shown as cards: a value
     not measured is an empty cell where Dash wrote 0.0, coverage_breadth is a
@@ -379,9 +409,10 @@ def test_the_csv_writes_no_zero_for_a_value_not_measured(trees, tmp_path, monkey
     dash_header, dash_cells = _csv(ORACLE["minimap2_aggregate_beside_blast|All Samples"]["csv"])
     dash = dict(zip(dash_header, dash_cells))
     unmeasured = ("percent_identity_mean", "percent_identity_min", "percent_identity_max",
-                  "coverage_breadth")
-    assert [dash[c] for c in unmeasured] == ["0.0"] * 4
-    assert [got[c] for c in unmeasured] == [""] * 4
+                  "coverage_breadth", "coverage_depth_mean", "alignment_length_mean")
+    assert [dash[c] for c in unmeasured] == ["0.0"] * 6
+    assert [got[c] for c in unmeasured] == [""] * 6
+    unmeasured += ("coverage_concentrated",)
     for column, value in dash.items():
         if column not in unmeasured:
             assert got[column] == value, column
