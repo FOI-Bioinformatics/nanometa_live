@@ -28,6 +28,10 @@ from typing import List
 import dash_bootstrap_components as dbc
 from dash import html
 
+# The dialog's sentences have one definition, in the start plan's view model
+# (read at call time, so the two cannot drift).
+from nanometa_live.viewmodels import run_control as rc
+
 
 def create_collision_modal() -> dbc.Modal:
     """Build the static modal scaffold; body contents are filled later."""
@@ -81,11 +85,26 @@ def create_collision_modal() -> dbc.Modal:
     )
 
 
-def _fmt(value: object) -> str:
-    """Render a setting value for the mismatch list; empty means unset."""
-    if value is None or value == "":
-        return "not set"
-    return str(value)
+def _with_code(text: str, token: str) -> list:
+    """``text`` with its first ``token`` drawn as code, as Dash showed it."""
+    before, found, after = text.partition(token)
+    if not found:
+        return [text]
+    return [before, html.Code(token), after]
+
+
+def _settings_items(settings_diff) -> list:
+    """The settings rows of the view model: the label in bold, the rest plain;
+    the "...and N more" row muted."""
+    items = []
+    for index, row in enumerate(rc.settings_rows(settings_diff)):
+        label, sep, rest = row.partition(": ")
+        if index < rc.SETTINGS_ROWS_SHOWN and sep:
+            items.append(html.Li([html.Strong(label), sep + rest],
+                                 className="small"))
+        else:
+            items.append(html.Li(row, className="small text-muted"))
+    return items
 
 
 def render_collision_body(
@@ -139,12 +158,9 @@ def render_collision_body(
         mismatch_banner = dbc.Alert(
             [
                 html.I(className="bi bi-exclamation-triangle-fill me-2"),
-                html.Strong("This folder contains data not created by Nanometa Live."),
+                html.Strong(rc.NO_RECORD_HEADING),
                 " ",
-                "There is no run record (.nanometa.run.json) here, so its "
-                "contents are unknown. Move the existing data to a subfolder "
-                "to continue, or cancel and choose a different output "
-                "directory. Resuming is disabled to avoid clobbering it.",
+                rc.NO_RECORD_SENTENCE,
             ],
             color="danger",
             className="mb-3",
@@ -155,11 +171,9 @@ def render_collision_body(
                 html.I(
                     className="bi bi-exclamation-triangle-fill me-2"
                 ),
-                html.Strong("Input differs from the previous run."),
+                html.Strong(rc.INPUT_DIFFERS_HEADING),
                 " ",
-                "Resuming would mix results from two unrelated "
-                "datasets. Move the existing results to a subfolder, "
-                "or cancel and choose a different output directory.",
+                rc.INPUT_DIFFERS_SENTENCE,
             ],
             color="danger",
             className="mb-3",
@@ -170,12 +184,9 @@ def render_collision_body(
         watchlist_banner = dbc.Alert(
             [
                 html.I(className="bi bi-eye-fill me-2"),
-                html.Strong("Different watchlist than the previous run."),
+                html.Strong(rc.WATCHLIST_DIFFERS_HEADING),
                 " ",
-                "The existing results were screened against a different "
-                "organism set, so verdicts rendered from mixed results "
-                "will not be comparable. Archive first for a clean "
-                "screen, or continue knowingly.",
+                rc.WATCHLIST_DIFFERS_SENTENCE,
             ],
             color="warning",
             className="mb-3",
@@ -183,25 +194,13 @@ def render_collision_body(
 
     settings_banner = None
     if has_metadata and settings_diff:
-        rows = [
-            html.Li(
-                [html.Strong(label), f": {_fmt(prior)} \u2192 {_fmt(current)}"],
-                className="small",
-            )
-            for label, prior, current in settings_diff[:6]
-        ]
-        if len(settings_diff) > 6:
-            rows.append(html.Li(f"...and {len(settings_diff) - 6} more",
-                                className="small text-muted"))
+        rows = _settings_items(settings_diff)
         settings_banner = dbc.Alert(
             [
                 html.I(className="bi bi-sliders me-2"),
-                html.Strong("Analysis settings differ from the previous run."),
+                html.Strong(rc.SETTINGS_DIFFER_HEADING),
                 " ",
-                "Continuing adds batches classified under these settings to "
-                "results produced under the previous ones, and the combined "
-                "report does not record which is which. Archive first for a "
-                "clean run, or continue knowingly.",
+                rc.SETTINGS_DIFFER_SENTENCE,
                 html.Ul(rows, className="mb-0 mt-2"),
             ],
             color="warning",
@@ -256,12 +255,7 @@ def render_collision_body(
                         [
                             html.Strong("Move existing & start fresh"),
                             " -- ",
-                            "Renames the subdirectories above into a "
-                            "timestamped ",
-                            html.Code("_archive_<time>/"),
-                            " subfolder so the new run starts clean. "
-                            "(Recommended.)",
-                        ],
+                        ] + _with_code(rc.ARCHIVE_TEXT, rc.ARCHIVE_FOLDER),
                         className="mb-2",
                     ),
                 ]
@@ -271,40 +265,8 @@ def render_collision_body(
                             [
                                 html.Strong("Continue (resume)"),
                                 " -- ",
-                                "Keeps the existing results and launches with ",
-                                html.Code("-resume"),
-                                ". ",
-                            ]
-                            + (
-                                [
-                                    # Nextflow's task cache cannot help a
-                                    # real-time run, so nanometanf keeps its
-                                    # own ledger of finished inputs
-                                    # (pipeline_info/processed_inputs.tsv) and
-                                    # seeds the cumulative counts from the
-                                    # previous run's per-batch files (round-4
-                                    # audit, H15/H19). A file the previous run
-                                    # never finished is classified again.
-                                    "In real-time mode the input files the "
-                                    "previous run finished classifying are "
-                                    "skipped and its cumulative counts are "
-                                    "carried forward; files it never finished "
-                                    "are classified again. Needs a nanometanf "
-                                    "that writes pipeline_info/"
-                                    "processed_inputs.tsv (2026-09 or later); "
-                                    "an older pipeline classifies every file "
-                                    "again from zero. "
-                                ]
-                                if realtime
-                                else [
-                                    "Nextflow skips steps whose inputs are "
-                                    "unchanged. "
-                                ]
-                            )
-                            + [
-                                "Only safe when the new input is the same "
-                                "as the previous run.",
-                            ],
+                            ] + _with_code(rc.resume_text(realtime),
+                                           rc.RESUME_FLAG),
                             className="mb-2",
                         ),
                     ]
@@ -316,9 +278,7 @@ def render_collision_body(
                         [
                             html.Strong("Cancel"),
                             " -- ",
-                            "Close this dialog so you can change the "
-                            "Nanometa Live Results Folder (output) in the "
-                            "Configuration tab.",
+                            rc.CANCEL_TEXT,
                         ]
                     ),
                 ],
