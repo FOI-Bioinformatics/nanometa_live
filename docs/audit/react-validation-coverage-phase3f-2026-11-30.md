@@ -476,9 +476,27 @@ of these pages today: lines 25, 44, 45, 46, 48, 52, 54, 59, 60, 80 and 85
 (line 85 was settled by the final fix wave).
 
 The final review's frontend seat raised two minors, F-5 and F-8, that the
-controller deferred; their text was not carried into the findings list of
-the fix wave (`final-findings.md` names them only), so they are recorded
-here by their identifiers and remain open.
+controller deferred; their text, sent by the controller after the fix wave,
+is recorded here, and both remain open.
+
+- **F-5: browser-formatted numbers beside the API's labels.** The SVG title
+  and hidden-table text of the histogram's mean marker and of the charts'
+  reference lines are composed in the browser as
+  `${label}: ${formatCount(value)}` (`frontend/src/charts/BarChart.tsx`,
+  about lines 96 and 107), which gives for example "Mean (covered): 47.3x:
+  47.312"; the "y = N" and "x = N" table notes of
+  `frontend/src/charts/LineChart.tsx` (about lines 67 and 68) are formatted
+  the same way. A later fix: an optional text on the marker and the
+  reference, sent by the API, or the label alone.
+- **F-8: three small rendering points.** (a) A view that is not ok and
+  carries no diagnosis is mapped in the browser to the 'none' style with
+  `coverage_title ?? ''` (`frontend/src/validation/CoverageTab.tsx`, about
+  lines 56 to 58; `ConsensusTab.tsx` likewise); this is probably
+  unreachable, and an error notice with `message` would be preferable.
+  (b) The legend swatch of the stretches below the threshold (caution
+  background and border) does not match the band's fill (caution border at
+  25%). (c) A histogram mean above the 99th percentile keeps its label
+  while no line is drawn.
 
 ## Known limits
 
@@ -733,7 +751,7 @@ frontend), and this note's.
   coverage card shows Mapping Confidence and the genome breadth" (edited:
   a sentinel label in place of `WORDS.genomeCovered`).
 - **Documented**: S-M3, S-M5, S-M6, F-2 and F-7 (known limits); F-5 and F-8
-  (deferred findings). **D-1**: the consensus row key (section "What was
+  (deferred findings, with the controller's text). **D-1**: the consensus row key (section "What was
   built"). **D-2**: plan 3e's note states the removal of
   `watchlist_species_by_taxid` as history. **D-3** and **D-4**: the browser
   and frontend rows of the gates table. While adding D-1 the section "What
