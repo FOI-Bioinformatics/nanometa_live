@@ -3,7 +3,7 @@ import { IconX } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 
 import { ApiError } from '../api/client'
-import { useJob } from '../api/queries'
+import { isGone, useJob } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { JOB_STYLES, runLevelStyle } from '../theme/tone'
 import { page, useRunActions, type Notice } from './context'
@@ -51,6 +51,9 @@ function JobNotice({ id }: { id: string }) {
   const query = useJob(id)
   const error = query.error
   const errorText = error instanceof ApiError && error.detail !== null ? error.detail : OWN_WORDS.jobUnreadable
+  // A job the server no longer keeps (a restart, or pruned): its last text is
+  // no longer true, so the server's sentence replaces it.
+  if (isGone(error)) return <NoticeBox style={runLevelStyle('info')} text={errorText} />
   return (
     <QueryFrame query={query} inline staleMark="compact" errorText={errorText}>
       {(job) => {

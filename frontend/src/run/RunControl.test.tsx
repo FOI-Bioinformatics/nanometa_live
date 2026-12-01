@@ -314,6 +314,28 @@ describe('RunControl', () => {
     expect(within(polite()).queryByText('SENTINEL progress')).toBeNull()
   })
 
+  it("a job the server no longer keeps shows the server's sentence, not its last text", async () => {
+    // After a restart, or once the job is pruned, GET /jobs/{id} answers 404
+    // with a sentence; the job's last progress text is no longer true.
+    const queued = startAnswer('start_job')
+    const id = (queued.job as JobView).id
+    let gone = false
+    await show(status('standby'), {
+      '/run/start': json(queued, 202),
+      [`/jobs/${id}`]: () => (gone
+        ? Response.json({ detail: 'SENTINEL no such job' }, { status: 404 })
+        : Response.json({ ...job('running'), id, kind: 'start', progress_text: 'SENTINEL progress' })),
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Start Analysis' }))
+    await emit('job.progress')
+    expect(await within(polite()).findByText('SENTINEL progress')).toBeInTheDocument()
+    gone = true
+    await emit('job.progress')
+    expect(await within(polite()).findByText('SENTINEL no such job')).toBeInTheDocument()
+    expect(within(polite()).queryByText('SENTINEL progress')).toBeNull()
+    expect(screen.queryByText(/Not current/)).toBeNull()
+  })
+
   it("a failed job's outcome is announced assertively", async () => {
     const queued = startAnswer('start_job')
     const id = (queued.job as JobView).id
