@@ -2338,8 +2338,10 @@ export interface components {
         };
         /**
          * RunStartResponse
-         * @description The answer of ``POST /run/start``: exactly one of ``job`` (202),
-         *     ``collision`` or ``refusal`` (409) is set.
+         * @description The answer of ``POST /run/start``: ``job`` (202), ``collision`` or
+         *     ``refusal`` (409), at most one set. A 202 whose ``job`` is null is a
+         *     start that began although no job could be made to follow it; the run
+         *     status reports it.
          */
         RunStartResponse: {
             collision: components["schemas"]["CollisionView"] | null;
@@ -2427,6 +2429,8 @@ export interface components {
         /**
          * RunStopResponse
          * @description The answer of ``POST /run/stop``: ``job`` (202) or ``refusal`` (409).
+         *     A 202 whose ``job`` is null is a stop that began although no job could
+         *     be made to follow it; the run status reports it.
          */
         RunStopResponse: {
             /** Epoch */

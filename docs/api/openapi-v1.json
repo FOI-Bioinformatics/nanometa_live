@@ -3471,7 +3471,7 @@
         "type": "object"
       },
       "RunStartResponse": {
-        "description": "The answer of ``POST /run/start``: exactly one of ``job`` (202),\n``collision`` or ``refusal`` (409) is set.",
+        "description": "The answer of ``POST /run/start``: ``job`` (202), ``collision`` or\n``refusal`` (409), at most one set. A 202 whose ``job`` is null is a\nstart that began although no job could be made to follow it; the run\nstatus reports it.",
         "properties": {
           "collision": {
             "anyOf": [
@@ -3685,7 +3685,7 @@
         "type": "object"
       },
       "RunStopResponse": {
-        "description": "The answer of ``POST /run/stop``: ``job`` (202) or ``refusal`` (409).",
+        "description": "The answer of ``POST /run/stop``: ``job`` (202) or ``refusal`` (409).\nA 202 whose ``job`` is null is a stop that began although no job could\nbe made to follow it; the run status reports it.",
         "properties": {
           "epoch": {
             "title": "Epoch",

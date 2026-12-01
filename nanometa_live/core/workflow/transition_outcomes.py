@@ -75,6 +75,13 @@ class TransitionOutcomes:
                 if exception is not None:
                     record["exception"] = exception
 
+    def note(self, tid: int, key: str, value: Any) -> None:
+        """Record ``key`` on transition ``tid`` (ignored once evicted)."""
+        with self._lock:
+            record = self._records.get(tid)
+            if record is not None:
+                record[key] = value
+
     def get(self, tid: int) -> Optional[Dict[str, Any]]:
         """A copy of transition ``tid``'s outcome, or None when unknown."""
         with self._lock:
@@ -104,14 +111,14 @@ class BackendTransitions:
     def _launch_transition(
             self, kind: str,
             fn: Callable[[], Tuple[bool, str]],
-            on_accept: Optional[Callable[[], None]] = None,
+            on_accept: Optional[Callable[[int], None]] = None,
     ) -> Tuple[bool, str, Optional[int]]:
         """Run ``fn`` (start or stop) in a daemon thread, one at a time.
 
         Returns ``(ok, message, transition id)``; the id is None when the
         transition was refused because another one is in progress.
-        ``on_accept`` runs under the transition lock once the transition is
-        accepted, before anything is told of it.
+        ``on_accept(transition id)`` runs under the transition lock once the
+        transition is accepted, before anything is told of it.
         """
         with self._transition_lock:
             if self._transition is not None and not self._transition.get("done"):
@@ -125,7 +132,7 @@ class BackendTransitions:
                 "started_at": datetime.now().isoformat(),
             }
             if on_accept is not None:
-                on_accept()
+                on_accept(tid)
 
         def _run():
             exception = None
@@ -227,11 +234,17 @@ class BackendTransitions:
         active: a start refused because another is in progress, or one
         pressed while a run is active, leaves the configuration of the run
         that holds the backend unchanged. Assigning ``self.config`` before
-        calling (Dash's path) replaces it in those cases too.
+        calling (Dash's path) replaces it in those cases too. Whether it was
+        taken is recorded on the outcome as ``"config_taken"`` (only when
+        ``config`` is given).
         """
-        def take_config() -> None:
-            if config is not None and not self.status.get("running"):
+        def take_config(tid: int) -> None:
+            if config is None:
+                return
+            taken = not self.status.get("running")
+            if taken:
                 self.config = dict(config)
+            self._outcomes.note(tid, "config_taken", taken)
 
         return self._launch_transition(
             "start",
@@ -267,6 +280,7 @@ class BackendTransitions:
         older than the last ``OUTCOMES_KEPT`` transitions. ``success`` and
         ``message`` are None while the transition runs. A transition that
         raised also carries ``"exception"``, the exception's type name; its
-        ``message`` is then the exception's text.
+        ``message`` is then the exception's text. A start given a
+        configuration carries ``"config_taken"`` (see ``start_async``).
         """
         return self._outcomes.get(transition_id)

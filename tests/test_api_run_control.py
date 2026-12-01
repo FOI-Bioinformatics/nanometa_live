@@ -871,3 +871,106 @@ def test_a_start_the_backend_refuses_after_the_plan_is_a_refusal(make_rig, tmp_p
     assert rig.session.version == version
     assert rig.backend.config["analysis_name"] == "other"
     del rig.backend.transition_in_progress
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 1 (review of Task 6)
+# --------------------------------------------------------------------------- #
+
+SENTINEL = "/sentinel-9f3/secret path"
+
+
+@pytest.mark.parametrize("message, shown", [
+    (f"Start error: [Errno 13] Permission denied: '{SENTINEL}'",
+     "Start error: see the log."),
+    (f"Setup error: [Errno 2] No such file: '{SENTINEL}'",
+     "Setup error: see the log."),
+    (f"Invalid JSON configuration: Expecting value in {SENTINEL}",
+     "Invalid JSON configuration: see the log."),
+    (f"Error acquiring lock: [Errno 13] '{SENTINEL}'\nPrevious results "
+     "archived to /results/_archive_x",
+     "Error acquiring lock: see the log.\nPrevious results archived to "
+     "/results/_archive_x"),
+    ("Backend is already running", "Backend is already running"),
+    ("Archive failed: PermissionError", "Archive failed: PermissionError"),
+])
+def test_a_job_outcome_never_shows_exception_text(make_rig, caplog, message, shown):
+    rig = make_rig()
+    rig.ready()
+    rig.start_result = (False, message)
+    with caplog.at_level(logging.ERROR, logger="nanometa_live.api.run_control"):
+        job = rig.job(rig.post(START).json()["job"]["id"])
+    assert job["state"] == "failed"
+    assert job["outcome_text"] == shown
+    assert SENTINEL not in json.dumps(rig.client.get(
+        f"/api/v1/jobs/{job['id']}").json())
+    if SENTINEL in message:
+        assert sum(SENTINEL in r.getMessage() for r in caplog.records) == 1
+
+
+def test_a_stop_outcome_never_shows_exception_text(make_rig):
+    rig = make_rig()
+    rig.running()
+    rig.backend.stop = lambda: (False, f"Stop error: [Errno 3] '{SENTINEL}'")
+    job = rig.job(rig.post(STOP).json()["job"]["id"])
+    assert job["outcome_text"] == "Stop error: see the log."
+
+
+def test_the_session_adopts_only_a_configuration_the_backend_took(make_rig, tmp_path):
+    """A run became active after the hub's last tick: the plan launches,
+    the backend accepts the transition but keeps the active run's
+    configuration, and the session keeps its own."""
+    rig = make_rig()
+    rig.ready()
+    rig.hub.tick()
+    active = {"analysis_name": "active", "results_output_directory": "/elsewhere"}
+    rig.backend.config = dict(active)
+    with rig.backend._status_lock:
+        rig.backend.status["running"] = True      # not yet seen by the hub
+    version = rig.session.version
+    r = rig.post(START)
+    assert r.status_code == 202, r.text
+    rig.job(r.json()["job"]["id"])
+    assert rig.backend.config == active
+    assert rig.session.version == version
+
+
+def test_a_failure_after_the_start_was_accepted_still_answers_202(make_rig, caplog):
+    rig = make_rig()
+    rig.ready()
+    rig.start_gate.clear()
+    with patch.object(rig.jobs, "submit", side_effect=RuntimeError("secret")):
+        r = rig.post(START)
+    assert r.status_code == 202, r.text
+    body = r.json()
+    assert body["job"] is None and body["refusal"] is None
+    assert body["outdir"] and rig.backend.transition_in_progress()
+    rig.start_gate.set()
+    rig.close()
+    rig = make_rig()
+    rig.ready()
+    with patch.object(rig.session, "adopt_launch",
+                      side_effect=RuntimeError("secret")):
+        r = rig.post(START)
+    assert r.status_code == 202, r.text
+    assert rig.job(r.json()["job"]["id"])["state"] == "done"
+    rig.running()
+    with patch.object(rig.jobs, "submit", side_effect=RuntimeError("secret")):
+        r = rig.post(STOP)
+    assert r.status_code == 202 and r.json()["job"] is None
+
+
+def test_an_unreadable_watchlist_is_logged_once(make_rig, monkeypatch, caplog):
+    rig = make_rig()
+
+    def broken(config):
+        raise RuntimeError("watchlist unreadable sentinel")
+
+    monkeypatch.setattr(
+        "nanometa_live.api.run_control.watchlist_entries_snapshot", broken)
+    with caplog.at_level(logging.ERROR, logger="nanometa_live.api.run_control"):
+        for _ in range(3):
+            assert rig.client.get("/api/v1/run/status").status_code == 200
+    assert sum("sentinel" in r.getMessage() or (
+        r.exc_info and "sentinel" in str(r.exc_info[1]))
+        for r in caplog.records) == 1

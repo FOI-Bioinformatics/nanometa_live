@@ -57,8 +57,23 @@ _LOGGED_MAX = 256
 _logged: set = set()
 
 
-def _log_once(message: str, exc: BaseException) -> None:
-    """Log ``message`` with its traceback, once per distinct text."""
+#: Backend sentences that end with an exception's text (which can name a
+#: path): ``BackendManager._acquire_lock`` and
+#: ``BackendTransitions._folder_in_use`` ("Error acquiring lock"),
+#: ``NextflowManager.setup`` ("Invalid JSON configuration", "Setup error",
+#: "Invalid YAML configuration"), ``NextflowManager.start`` / ``.stop``
+#: ("Start error", "Stop error") and its engine checks ("Docker error",
+#: "Error checking Docker", "Error checking Conda"). A job's outcome keeps
+#: the prefix and says where the text went; Dash shows the full text.
+EXCEPTION_TEXT_PREFIXES = (
+    "Error acquiring lock", "Invalid JSON configuration", "Setup error",
+    "Invalid YAML configuration", "Start error", "Stop error", "Docker error",
+    "Error checking Docker", "Error checking Conda")
+SEE_THE_LOG = "see the log."
+
+
+def _log_once(message: str, exc: Optional[BaseException] = None) -> None:
+    """Log ``message`` (with ``exc``'s traceback), once per distinct text."""
     if message in _logged:
         return
     if len(_logged) >= _LOGGED_MAX:
@@ -67,13 +82,31 @@ def _log_once(message: str, exc: BaseException) -> None:
     logger.error("%s", message, exc_info=exc)
 
 
+def outcome_sentence(kind: str, message: str) -> str:
+    """The backend's outcome ``message`` without exception text.
+
+    A first line in one of ``EXCEPTION_TEXT_PREFIXES`` keeps its prefix and
+    reads "<prefix>: see the log."; the full message is logged once. Later
+    lines (the archive note of a start that failed after the archive) and
+    every other sentence pass unchanged.
+    """
+    head, newline, rest = message.partition("\n")
+    for prefix in EXCEPTION_TEXT_PREFIXES:
+        if head.startswith(prefix + ":"):
+            _log_once(f"The {kind} did not complete: {message}")
+            return f"{prefix}: {SEE_THE_LOG}{newline}{rest}"
+    return message
+
+
 def _entries(config: Optional[Mapping[str, Any]]):
     """The enabled watchlist as the readiness service reads it, or None
-    (then read again by whoever needs it) when it cannot be read."""
+    (then read again by whoever needs it) when it cannot be read. A failure
+    is logged once per message: ``GET /run/status`` reads it per request."""
     try:
         return watchlist_entries_snapshot(dict(config) if config else None)
-    except Exception:
-        logger.exception("Run control: reading the watchlist failed")
+    except Exception as exc:
+        _log_once(f"Run control: reading the watchlist failed: "
+                  f"{type(exc).__name__}: {exc}", exc)
         return None
 
 
@@ -119,7 +152,8 @@ def follow_transition(backend, transition_id: int, kind: str,
     and return its outcome sentence.
 
     A transition that failed ends the job as failed with the backend's
-    sentence; one that raised, with the exception's type only. Progress is
+    sentence, without exception text (``outcome_sentence``); one that
+    raised, with the exception's type only. Progress is
     reported before the wait and no lock is held then (the job manager's
     lock rule).
     """
@@ -135,7 +169,7 @@ def follow_transition(backend, transition_id: int, kind: str,
             time.sleep(OUTCOME_POLL_S)
         if outcome.get("exception"):
             raise JobFailed(type_failure_text(kind, outcome["exception"]))
-        message = outcome.get("message") or ""
+        message = outcome_sentence(kind, outcome.get("message") or "")
         if not outcome.get("success"):
             raise JobFailed(message or f"The {kind} could not be completed.")
         return message
@@ -198,12 +232,37 @@ class RunControl:
             # Another start began between the plan and the launch.
             return 409, _start_refusal(
                 snap.epoch, rc.in_progress_refusal(decision is not None))
-        # Correction R8: the session holds what was launched, with its folder.
-        self.session.adopt_launch(plan.config)
-        job = self.jobs.submit("start", follow_transition(
-            self.backend, tid, "start", START_PROGRESS))
+        # The start is accepted and runs: nothing below may turn the answer
+        # into a refusal.
+        self._adopt_if_taken(tid, plan.config)
+        job = self._submit("start", tid, START_PROGRESS)
         return 202, RunStartResponse(epoch=snap.epoch, outdir=plan.outdir,
                                      job=job, collision=None, refusal=None)
+
+    def _adopt_if_taken(self, tid: int, config) -> None:
+        """Correction R8: the session holds what was launched, with its
+        folder, when the backend took that configuration. It declines it
+        when a run became active after the hub's last tick; the session
+        then keeps its own."""
+        try:
+            outcome = self.backend.transition_outcome(tid) or {}
+            if outcome.get("config_taken"):
+                self.session.adopt_launch(config)
+        except Exception as exc:
+            _log_once(f"Adopting the launched configuration failed: "
+                      f"{type(exc).__name__}: {exc}", exc)
+
+    def _submit(self, kind: str, tid: int, progress: str):
+        """The job following transition ``tid``, or None when it could not
+        be made: the transition runs regardless, so the answer stays 202
+        and the run status reports it."""
+        try:
+            return self.jobs.submit(kind, follow_transition(
+                self.backend, tid, kind, progress))
+        except Exception as exc:
+            _log_once(f"Submitting the {kind} job failed: "
+                      f"{type(exc).__name__}: {exc}", exc)
+            return None
 
     def stop(self) -> Tuple[int, RunStopResponse]:
         epoch = 0
@@ -214,8 +273,7 @@ class RunControl:
             if refusal is None:
                 ok, _message, tid = self.backend.stop_async()
                 if ok:
-                    job = self.jobs.submit("stop", follow_transition(
-                        self.backend, tid, "stop", STOP_PROGRESS))
+                    job = self._submit("stop", tid, STOP_PROGRESS)
                     return 202, RunStopResponse(epoch=epoch, job=job,
                                                 refusal=None)
                 refusal = rc.in_progress_refusal(False)
