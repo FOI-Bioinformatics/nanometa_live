@@ -142,13 +142,14 @@ describe('Genome Coverage tab', () => {
     const shown = card({
       key: 'barcode01|4005020|both', taxid: 4005020, method: 'both', metric_label: 'SENTINEL metric label',
       metric_text: 'SENTINEL 41 / 60', metric_hint: 'SENTINEL hint', genome_breadth_text: 'SENTINEL 12.5%',
+      genome_breadth_label: 'SENTINEL breadth label',
     })
     const body = withSection(populated, { cards: [shown] })
     await renderApp({ url: '/validation?tab=coverage', answers: answers({ '/validation/coverage': () => Response.json(body) }) })
     const article = await within(main()).findByRole('article')
     expect(article.getAttribute('data-key')).toBe(shown.key)
     for (const text of [shown.species, shown.badge, shown.explanation, shown.reads_text, shown.identity_text,
-      'SENTINEL metric label', 'SENTINEL 41 / 60', 'SENTINEL hint', WORDS.genomeCovered, 'SENTINEL 12.5%',
+      'SENTINEL metric label', 'SENTINEL 41 / 60', 'SENTINEL hint', 'SENTINEL breadth label', 'SENTINEL 12.5%',
       shown.detail_text, WORDS.sampleLine(shown.sample_id)]) {
       expect(article.textContent, text).toContain(text)
     }
@@ -190,7 +191,9 @@ describe('Genome Coverage tab', () => {
     expect(document.activeElement).toBe(detail)
   })
 
-  it('the MAPQ filter and the depth threshold refuse values outside their ranges and say why', async () => {
+  // Seven rounds of typed input: 1 to 4 s on the development machine at a
+  // load of 3.5, the one test to pass the default 5 s under load (F-1).
+  it('the MAPQ filter and the depth threshold refuse values outside their ranges and say why', { timeout: 20_000 }, async () => {
     const { router } = await renderApp({
       url: '/validation?tab=coverage', answers: answers({ '/validation/coverage': () => Response.json(populated) }),
     })
@@ -350,6 +353,37 @@ describe('Genome Coverage tab', () => {
     expect(within(main()).queryAllByRole('article')).toHaveLength(0)
     expect(within(main()).queryByText(one.section.summary.checks_text)).toBeNull()
     expect(within(main()).queryByRole('spinbutton', { name: WORDS.mapqLabel })).toBeNull()
+  })
+
+  it("a new sample drops the previous sample's chosen results, so its own default applies", async () => {
+    const one = fixture('validation_coverage', 'one_sample')
+    const chosen = one.section.cards[0].key
+    const other = withSection(one, {
+      cards: [card({ key: 'barcode02|1639|minimap2', sample_id: 'barcode02', taxid: 1639, species: 'Listeria monocytogenes' })],
+      entries: [{ key: 'barcode02|1639|minimap2', sample: 'barcode02', label: 'Listeria monocytogenes (taxid 1639)' }],
+      selector: [{ sample: 'barcode02', count: 1, header: '-- barcode02 (1 species) --', label: 'barcode02 (1 species)' }],
+    })
+    const { router } = await renderApp({
+      url: `/validation?tab=coverage&sample=barcode01&coverage=${encodeURIComponent(chosen)}&consensus=barcode01%7C1773&read=${encodeURIComponent('barcode01|1773|blast')}`,
+      answers: answers({
+        '/samples/barcode01/validation/coverage': () => Response.json(one),
+        '/samples/barcode02/validation/coverage': () => Response.json(other),
+      }),
+    })
+    await within(main()).findAllByRole('article')
+    expect(main().querySelector('[data-val-part="coverage-detail"]')?.getAttribute('data-coverage-key')).toBe(chosen)
+    // The sample selector keeps the rest of the URL, as useSelectedSample does.
+    await act(async () => {
+      await router.navigate({ to: '.', search: (prev: Record<string, unknown>) => ({ ...prev, sample: 'barcode02' }) } as never)
+    })
+    await waitFor(() => expect(search(router).coverage).toBeUndefined())
+    expect(search(router)).toMatchObject({ tab: 'coverage', sample: 'barcode02' })
+    expect(search(router).consensus).toBeUndefined()
+    expect(search(router).read).toBeUndefined()
+    await within(main()).findAllByRole('article')
+    expect(main().querySelector('[data-coverage-gone]')).toBeNull()
+    expect(main().querySelector('[data-val-part="coverage-detail"]')?.getAttribute('data-coverage-key'))
+      .toBe('barcode02|1639|minimap2')
   })
 
   it('the coverage tab reads only its own route: the banner and the view controls come from it', async () => {

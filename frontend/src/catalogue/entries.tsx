@@ -1124,7 +1124,7 @@ function coverageDetailEntries(): Entry[] {
 /** The page at ?tab=consensus holding `body`. */
 function consensusSetup(body: ValidationConsensusResponse, extra = ''): Setup {
   const sample = selectionOf(body.consensus.sample)
-  return { answers: [[keys.validationConsensus(sample), body]], url: tabUrl('consensus', sample, '', extra) }
+  return { answers: [[keys.validationConsensus(sample, ''), body]], url: tabUrl('consensus', sample, '', extra) }
 }
 
 function consensusEntries(): Entry[] {
@@ -1136,8 +1136,8 @@ function consensusEntries(): Entry[] {
       consensusSetup(body), <ValidationPagePart />)
   })
   const populated = fixture('validation_consensus', 'populated')
-  const allKey = keys.validationConsensus(undefined)
-  const unknownKey = keys.validationConsensus('nope')
+  const allKey = keys.validationConsensus(undefined, '')
+  const unknownKey = keys.validationConsensus('nope', '')
   out.push(
     entry(consensusComponent, 'loading', TITLE.loading, `${LOADING_SOURCE} (the consensus response)`,
       { pending: true, url: '/?tab=consensus' }, <ValidationPagePart />),

@@ -2,7 +2,7 @@ import './validation.css'
 
 import { VisuallyHidden } from '@mantine/core'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import { ApiError, validationQuery } from '../api/client'
 import {
@@ -37,6 +37,37 @@ export function UnknownSample({ detail }: { detail: string | null }) {
   )
 }
 
+/** The URL keys that name one result of a selection (BLAST per-read, coverage, consensus). */
+const RESULT_KEYS = ['read', 'coverage', 'consensus'] as const
+
+function holdsResultKeys(search: ValidationSearch): boolean {
+  return RESULT_KEYS.some((name) => search[name] !== undefined)
+}
+
+/**
+ * The page's search with the result keys of a previous sample dropped: the
+ * sample selector keeps the rest of the URL, and a result of the previous
+ * sample is not in the new sample's view, which then showed "The result
+ * chosen is not in this view." in place of its own default. The keys stay
+ * dropped (on screen at once, in the URL by a replacing navigation) until the
+ * URL holds none, after which a choice under the new sample is kept.
+ */
+function useSearchOfSample(sample: string | null, search: ValidationSearch): ValidationSearch {
+  const navigate = useNavigate()
+  const [keysOf, setKeysOf] = useState(sample)
+  const held = holdsResultKeys(search)
+  if (keysOf !== sample && !held) setKeysOf(sample)
+  const dropping = keysOf !== sample && held
+  useEffect(() => {
+    if (!dropping) return
+    void navigate({
+      to: '.', replace: true,
+      search: (prev: Record<string, unknown>) => ({ ...prev, read: undefined, coverage: undefined, consensus: undefined }),
+    } as never)
+  }, [dropping, navigate])
+  return dropping ? { ...search, read: undefined, coverage: undefined, consensus: undefined } : search
+}
+
 /** The 404 of a query that has no answer to show, else undefined. */
 function notFound(query: { data: unknown; error: Error | null }): ApiError | undefined {
   return query.data === undefined && query.error instanceof ApiError && query.error.status === 404 ? query.error : undefined
@@ -66,14 +97,16 @@ function notFound(query: { data: unknown; error: Error | null }): ApiError | und
  */
 export function ValidationPageBody({ exportHrefs = API_EXPORTS }: { exportHrefs?: ExportHrefs } = {}) {
   const [sample] = useSelectedSample()
-  const search = validateValidationSearch(useSearch({ strict: false }) as Record<string, unknown>)
+  const search = useSearchOfSample(sample, validateValidationSearch(useSearch({ strict: false }) as Record<string, unknown>))
   const query = validationQuery({ view: search.view, batch: search.batch })
   const tab = chosenTab(search.tab)
   // Each sub-tab requests its own route only: the Genome Coverage response
   // carries the banner lines and the batch choice itself.
   const answer = useValidation(sample ?? undefined, query, tab === 'blast')
   const coverage = useValidationCoverage(sample ?? undefined, query, tab === 'coverage')
-  const consensus = useValidationConsensus(sample ?? undefined, tab === 'consensus')
+  // The consensus is the run so far in either view: the view alone is sent,
+  // for the sentence that says so under the single-batch view.
+  const consensus = useValidationConsensus(sample ?? undefined, validationQuery({ view: search.view }), tab === 'consensus')
   const navigate = useNavigate()
   const onChange = useCallback((patch: Partial<ValidationSearch>) => {
     void navigate({ to: '.', search: (prev: Record<string, unknown>) => ({ ...prev, ...patch }) } as never)

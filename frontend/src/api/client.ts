@@ -164,9 +164,9 @@ export const api = {
   /** One coverage result's plots and statistics (its sample and taxid) with the query of validationCoverageDetailQuery. */
   validationCoverageDetail: (sample: string, taxid: number, query: string) =>
     get<ValidationCoverageDetailResponse>(`${validationResultPath(sample, taxid)}/coverage${query}`),
-  /** The Consensus section of one sample (undefined: All Samples). */
-  validationConsensus: (sample: string | undefined) =>
-    get<ValidationConsensusResponse>(`${validationPath(sample)}/consensus`),
+  /** The Consensus section of one sample (undefined: All Samples), with the view of validationQuery (the run so far in either; the single-batch view adds a sentence saying so). */
+  validationConsensus: (sample: string | undefined, query: string) =>
+    get<ValidationConsensusResponse>(`${validationPath(sample)}/consensus${query}`),
 }
 
 /** The route of one validation result: its sample and the pipeline's taxid. */

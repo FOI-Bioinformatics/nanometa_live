@@ -275,12 +275,12 @@ export function useValidationCoverageDetail(sample: string, taxid: number, query
  * undefined; requested only while `enabled` (its sub-tab is shown). A new
  * selection starts from loading. A 404 (no such sample) is not retried.
  */
-export function useValidationConsensus(sample: string | undefined, enabled: boolean) {
+export function useValidationConsensus(sample: string | undefined, query: string, enabled: boolean) {
   return useQuery({
     ...shared,
     retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
-    queryKey: keys.validationConsensus(sample),
-    queryFn: (): Promise<ValidationConsensusResponse> => api.validationConsensus(sample),
+    queryKey: keys.validationConsensus(sample, query),
+    queryFn: (): Promise<ValidationConsensusResponse> => api.validationConsensus(sample, query),
     enabled,
   })
 }

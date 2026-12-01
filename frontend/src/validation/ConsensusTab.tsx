@@ -137,13 +137,21 @@ export function ConsensusTab({ data, search, onChange, stale, fastaHref = consen
   const view = data.consensus
   if (view.state === 'error') return <ErrorNotice message={view.message} />
   if (view.state === 'diagnostic' && view.diagnosis !== null) return <DiagnosisNotice diagnosis={view.diagnosis} />
+  // The API's sentence under the single-batch view: the consensus is of the run so far.
+  const horizon = view.horizon_note ? <p className="nm-val-muted" data-consensus-horizon="">{view.horizon_note}</p> : null
   if (view.state !== 'ok' || view.consensus_state !== 'results') {
     const state = view.consensus_state === 'results' ? 'none' : view.consensus_state
-    return <ConsensusStateNotice state={state} title={view.consensus_title ?? ''} message={view.consensus_message ?? view.message} />
+    return (
+      <>
+        {horizon}
+        <ConsensusStateNotice state={state} title={view.consensus_title ?? ''} message={view.consensus_message ?? view.message} />
+      </>
+    )
   }
   const { row, gone } = chosenConsensus(view, search.consensus)
   return (
     <>
+      {horizon}
       <div className="nm-val-controls">
         <ResultChoice view={view} chosen={row} onChoose={(key) => onChange({ consensus: key })} />
         {row?.fasta_available ? (

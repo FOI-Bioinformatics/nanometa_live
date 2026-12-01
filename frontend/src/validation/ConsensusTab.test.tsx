@@ -190,6 +190,22 @@ describe('Consensus tab', () => {
     expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0])).filter((u) => /\/validation(\/coverage)?(\?|$)/.test(u))).toEqual([])
   })
 
+  it("under the single-batch view the consensus states the API's run-so-far sentence", async () => {
+    const body = withView({ horizon_note: 'SENTINEL run so far' })
+    await renderApp({
+      url: '/validation?tab=consensus&view=batch&batch=2',
+      answers: answers({
+        '/validation/consensus': () => Response.json(populated),
+        '/validation/consensus?view=batch': () => Response.json(body),
+      }),
+    })
+    expect(await within(main()).findByText('SENTINEL run so far')).toBeInTheDocument()
+    // The view alone is asked for: the rows are the run so far in either view.
+    expect(count('/api/v1/validation/consensus?view=batch')).toBe(1)
+    expect(count('/api/v1/validation/consensus')).toBe(0)
+    expect(options(within(main()).getByRole('combobox', { name: OWN_WORDS.consensusOrganism }))).not.toEqual([])
+  })
+
   it('results.changed, config.changed, samples.changed and run.status refetch the consensus', async () => {
     await renderApp({ url: '/validation?tab=consensus', answers: answers({ '/validation/consensus': () => Response.json(populated) }) })
     await within(main()).findByRole('combobox', { name: OWN_WORDS.consensusSample })

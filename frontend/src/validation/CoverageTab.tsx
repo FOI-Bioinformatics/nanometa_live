@@ -94,7 +94,7 @@ function CoverageCard({ card, onView }: { card: Card; onView: (key: string) => v
         <Figure label={WORDS.readsValidated} value={card.reads_text} note={`(${card.percent_validated_text})`} noteColor={s.fg} />
         <Figure label={WORDS.meanIdentity} value={card.identity_text} hint={WORDS.identityHint} />
         <Figure label={card.metric_label} value={card.metric_text} hint={card.metric_hint} />
-        <Figure label={WORDS.genomeCovered} value={card.genome_breadth_text} />
+        <Figure label={card.genome_breadth_label} value={card.genome_breadth_text} />
       </div>
       {card.detail_text ? <p className="nm-val-detail nm-val-muted">{card.detail_text}</p> : null}
       {card.percent_validated === null ? null : (
