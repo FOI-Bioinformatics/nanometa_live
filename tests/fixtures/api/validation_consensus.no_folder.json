@@ -13,6 +13,7 @@
       "title": "Results Directory Missing"
     },
     "groups": [],
+    "horizon_note": null,
     "message": "Results directory not found. Start or configure a run before validation can produce results.",
     "rows": [],
     "sample": "All Samples",

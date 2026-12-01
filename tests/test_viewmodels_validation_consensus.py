@@ -223,6 +223,31 @@ def test_the_not_generated_sentence_names_its_cause(trees, epoch):
     assert _consensus(results, method="minimap2").consensus_message == layout_message
 
 
+def test_the_batch_view_says_the_consensus_is_the_run_so_far(trees, epoch):
+    """F-4 of the final review: the consensus is built from the run so far.
+    Asked for under the single-batch view of a run with per-batch outputs,
+    the view carries a sentence that says so, and the same rows; under the
+    cumulative view, or where no per-batch output exists (the batch view
+    does not apply), none."""
+    results = trees["consensus_cases"]
+    assert vv.enumerate_batch_ids(str(results))
+    cumulative = _consensus(results)
+    assert cumulative.horizon_note is None
+    batch = vcons.gather_consensus(
+        config=config_for(results), backend_status={"running": False}, sample=ALL,
+        main_dir=str(results), profile=NCBI, view_mode="batch")
+    assert batch.horizon_note == vcons.RUN_SO_FAR_NOTE
+    assert batch.rows == cumulative.rows and batch.rows
+    unbatched = trees["minimap2_only"]
+    assert not vv.enumerate_batch_ids(str(unbatched))
+    assert vcons.gather_consensus(
+        config=config_for(unbatched, "minimap2"), backend_status={"running": False},
+        sample=ALL, main_dir=str(unbatched), profile=NCBI,
+        view_mode="batch").horizon_note is None
+    # The memo keeps the view without the sentence.
+    assert _consensus(results).horizon_note is None
+
+
 def test_masked_n_above_10_percent_is_a_caution(trees):
     """V19: Dash computed a warning colour above 10% and ignored it. The
     level is sent with the badge, and a caution carries a sentence."""

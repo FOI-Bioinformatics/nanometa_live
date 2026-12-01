@@ -47,7 +47,8 @@ def _groups(groups) -> List[ValidationReadGroupView]:
 class ValidationCoverageCardView(BaseModel):
     """One coverage check (one per sample and taxid). ``metric_*`` is
     Mapping Confidence; ``genome_breadth`` is the share of the reference
-    covered (0 to 1, null when not measured)."""
+    covered (0 to 1, null when not measured), named by
+    ``genome_breadth_label``."""
     key: str
     sample_id: str
     taxid: int
@@ -64,6 +65,7 @@ class ValidationCoverageCardView(BaseModel):
     metric_label: str
     metric_text: str
     metric_hint: str
+    genome_breadth_label: str
     genome_breadth: Optional[float]
     genome_breadth_text: str
     detail_text: str
@@ -78,7 +80,7 @@ class ValidationCoverageCardView(BaseModel):
             percent_validated_text=c.percent_validated_text,
             identity_text=c.identity_text, metric_label=c.metric_label,
             metric_text=c.metric_text, metric_hint=c.metric_hint,
-            genome_breadth=c.genome_breadth, genome_breadth_text=c.genome_breadth_text,
+            genome_breadth_label=c.genome_breadth_label, genome_breadth=c.genome_breadth, genome_breadth_text=c.genome_breadth_text,
             detail_text=c.detail_text)
 
 
@@ -310,7 +312,9 @@ class ValidationConsensusViewModel(BaseModel):
     sample sections and ``default_key`` the row first selected (the first
     with a sequence). ``scope_text`` and ``criteria_text`` are the
     Validation view's banner lines (empty in this view's error state), so
-    the page's banner needs no second request."""
+    the page's banner needs no second request. ``horizon_note`` says that
+    the consensus covers the run so far when the request named the
+    single-batch view and per-batch outputs exist, else null."""
     state: ValidationState
     message: str
     diagnosis: Optional[ValidationDiagnosisView]
@@ -323,6 +327,7 @@ class ValidationConsensusViewModel(BaseModel):
     default_key: Optional[str]
     scope_text: str
     criteria_text: str
+    horizon_note: Optional[str]
 
     @classmethod
     def from_view(cls, v: ConsensusView) -> "ValidationConsensusViewModel":
@@ -332,7 +337,8 @@ class ValidationConsensusViewModel(BaseModel):
             consensus_title=v.consensus_title, consensus_message=v.consensus_message,
             rows=[ValidationConsensusRowView.from_view(r) for r in v.rows],
             groups=_groups(v.groups), default_key=v.default_key,
-            scope_text=v.scope_text, criteria_text=v.criteria_text)
+            scope_text=v.scope_text, criteria_text=v.criteria_text,
+            horizon_note=v.horizon_note)
 
 
 class ValidationConsensusResponse(BaseModel):

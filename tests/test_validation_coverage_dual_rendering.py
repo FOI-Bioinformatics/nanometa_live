@@ -575,3 +575,16 @@ def test_the_dash_selectors_name_results_as_the_views(app, tmp_path, monkeypatch
     options, _value = _fn(app, "consensus-species-selector")(cstore, None)
     assert [o["label"] for o in options if not o.get("disabled")] == [
         f"taxid {NCBI_ANTHRACIS}", f"Bacillus anthracis (taxid {GTDB_ANTHRACIS})"]
+
+
+def test_dash_names_the_genome_breadth_with_the_cards_label(trees):
+    """F-6 of the final review: Dash's coverage card names the measured
+    genome breadth with the label the card carries, as React does."""
+    import dataclasses
+    from nanometa_live.app.tabs.validation_coverage_render import coverage_card
+    results = trees["synthetic"]
+    view = vv.gather_validation(config=config_for(results), backend_status={"running": False},
+                                sample=ALL, main_dir=str(results))
+    card = vc.coverage_section(view, config_for(results)).cards[0]
+    shown = dataclasses.replace(card, genome_breadth_label="SENTINEL breadth label")
+    assert "SENTINEL breadth label" in str(coverage_card(shown))

@@ -27,6 +27,7 @@
         "detail_text": "Ref: ref_contig",
         "explanation": "Weak match - treat with caution",
         "genome_breadth": 0.17664090388554363,
+        "genome_breadth_label": "Genome Covered",
         "genome_breadth_text": "17.7%",
         "identity_text": "98.0%",
         "key": "barcode01|1773|minimap2",

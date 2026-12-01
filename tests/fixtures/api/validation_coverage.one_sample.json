@@ -27,6 +27,7 @@
         "detail_text": "Ref: ref_contig",
         "explanation": "Strong match to reference genome",
         "genome_breadth": 0.2595463435378005,
+        "genome_breadth_label": "Genome Covered",
         "genome_breadth_text": "26.0%",
         "identity_text": "98.0%",
         "key": "barcode01|1773|minimap2",

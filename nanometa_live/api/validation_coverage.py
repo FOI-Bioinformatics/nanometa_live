@@ -44,7 +44,7 @@ from nanometa_live.api.validation import (
     SAMPLE_FILE_PART, SERIALISE_FAILED, VIEW_PARAMS, ALL_SAMPLES_FILE_PART,
     _TAXID, _attachment, _documented_view, _log_failure, _message, _raw, _view)
 from nanometa_live.viewmodels.validation import (
-    ERROR_PREFIX, STATE_ERROR, ValidationView, memoised_payload)
+    ERROR_PREFIX, STATE_ERROR, ValidationView, memoised_payload, normalise_validation_query)
 from nanometa_live.viewmodels.validation_consensus import (
     ERROR_PREFIX as CONSENSUS_ERROR_PREFIX, ConsensusView, error_consensus,
     fasta_for, fasta_refused, gather_consensus)
@@ -207,11 +207,15 @@ def _detail_response(snap, detail: CoverageDetail) -> Response:
 # Consensus
 # --------------------------------------------------------------------------- #
 
-def _consensus(snap, session: ActiveSession, sample: Optional[str]) -> ConsensusView:
+def _consensus(snap, session: ActiveSession, sample: Optional[str],
+               raw=None) -> ConsensusView:
+    """The consensus view of ``sample``; ``raw`` the request's view and
+    batch parameters (the view only adds the run-so-far sentence)."""
     try:
+        view_mode, _batch = normalise_validation_query(raw or {})
         return gather_consensus(
             config=session.effective_config(snap.status), backend_status=snap.status,
-            sample=sample, main_dir=snap.results_dir)
+            sample=sample, main_dir=snap.results_dir, view_mode=view_mode)
     except Exception as exc:  # a state the page can describe, not a 500
         _log_failure("Validation consensus", exc)
         return error_consensus(sample, CONSENSUS_ERROR_PREFIX + _message(exc))
@@ -347,22 +351,27 @@ def _add_consensus_routes(router: APIRouter, hub: StateHub,
     fasta_doc = {200: {"description": "The consensus sequence as FASTA",
                        "content": {"text/plain": {}}}, **_FASTA_404}
 
-    @router.get("/validation/consensus", response_model=ValidationConsensusResponse)
-    def validation_consensus() -> Response:
+    @router.get("/validation/consensus", response_model=ValidationConsensusResponse,
+                dependencies=[Depends(_documented_view)])
+    def validation_consensus(request: Request) -> Response:
         """The Consensus section for all samples together: one row per
         (sample, taxid) with its statistics, the selector's sections and
         its default, and why there is no row (the Validation view's
-        diagnosis, or a sentence of its own)."""
+        diagnosis, or a sentence of its own). The rows are the run so far
+        in either view; the single-batch view adds a sentence saying so."""
         snap = hub.snapshot()
-        return _consensus_response(snap, None, _consensus(snap, session, None))
+        return _consensus_response(
+            snap, None, _consensus(snap, session, None, _raw(request, VIEW_PARAMS)))
 
     @router.get("/samples/{sample}/validation/consensus",
-                response_model=ValidationConsensusResponse, responses=_SAMPLE_404)
-    def sample_validation_consensus(sample: str) -> Response:
+                response_model=ValidationConsensusResponse, responses=_SAMPLE_404,
+                dependencies=[Depends(_documented_view)])
+    def sample_validation_consensus(sample: str, request: Request) -> Response:
         """The Consensus section of one sample of the current results."""
         snap = hub.snapshot()
         name = _find_sample(snap, sample).name
-        return _consensus_response(snap, name, _consensus(snap, session, name))
+        return _consensus_response(
+            snap, name, _consensus(snap, session, name, _raw(request, VIEW_PARAMS)))
 
     @router.get("/samples/{sample}/validation/{taxid}/consensus.fasta",
                 response_class=StreamingResponse, responses=fasta_doc)

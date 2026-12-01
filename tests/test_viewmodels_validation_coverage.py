@@ -366,6 +366,17 @@ def test_the_csv_keeps_dashs_column_order(trees):
     assert header.index("avg_mapq") == header.index("coverage_depth_mean") + 1
 
 
+def test_a_coverage_card_names_its_genome_breadth(trees):
+    """F-6 of the final review: the label of the measured genome breadth is
+    sent with the card, as the metric's is, in the coverage statistics'
+    words."""
+    from nanometa_live.viewmodels.validation_coverage_statements import GENOME_COVERED
+    results = trees["synthetic"]
+    section = vc.coverage_section(_view(results), config_for(results))
+    assert section.cards
+    assert {c.genome_breadth_label for c in section.cards} == {GENOME_COVERED}
+
+
 def test_no_column_of_the_coverage_csv_writes_a_value_not_measured(trees):
     """S-I1 of the final review: the depth, the alignment length and the
     reference length a result did not carry are empty cells (Dash wrote 0.0

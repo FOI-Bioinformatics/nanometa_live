@@ -4305,7 +4305,7 @@
         "type": "object"
       },
       "ValidationConsensusViewModel": {
-        "description": "The Consensus section of one selection. ``state`` is the Validation\nview's (ok, diagnostic with ``diagnosis``) or error; ``consensus_state``\nsays why there is no row (``consensus_title`` and\n``consensus_message``, null with rows). ``groups`` are the selector's\nsample sections and ``default_key`` the row first selected (the first\nwith a sequence). ``scope_text`` and ``criteria_text`` are the\nValidation view's banner lines (empty in this view's error state), so\nthe page's banner needs no second request.",
+        "description": "The Consensus section of one selection. ``state`` is the Validation\nview's (ok, diagnostic with ``diagnosis``) or error; ``consensus_state``\nsays why there is no row (``consensus_title`` and\n``consensus_message``, null with rows). ``groups`` are the selector's\nsample sections and ``default_key`` the row first selected (the first\nwith a sequence). ``scope_text`` and ``criteria_text`` are the\nValidation view's banner lines (empty in this view's error state), so\nthe page's banner needs no second request. ``horizon_note`` says that\nthe consensus covers the run so far when the request named the\nsingle-batch view and per-batch outputs exist, else null.",
         "properties": {
           "consensus_message": {
             "anyOf": [
@@ -4371,6 +4371,17 @@
             "title": "Groups",
             "type": "array"
           },
+          "horizon_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon Note"
+          },
           "message": {
             "title": "Message",
             "type": "string"
@@ -4412,13 +4423,14 @@
           "groups",
           "default_key",
           "scope_text",
-          "criteria_text"
+          "criteria_text",
+          "horizon_note"
         ],
         "title": "ValidationConsensusViewModel",
         "type": "object"
       },
       "ValidationCoverageCardView": {
-        "description": "One coverage check (one per sample and taxid). ``metric_*`` is\nMapping Confidence; ``genome_breadth`` is the share of the reference\ncovered (0 to 1, null when not measured).",
+        "description": "One coverage check (one per sample and taxid). ``metric_*`` is\nMapping Confidence; ``genome_breadth`` is the share of the reference\ncovered (0 to 1, null when not measured), named by\n``genome_breadth_label``.",
         "properties": {
           "badge": {
             "title": "Badge",
@@ -4442,6 +4454,10 @@
               }
             ],
             "title": "Genome Breadth"
+          },
+          "genome_breadth_label": {
+            "title": "Genome Breadth Label",
+            "type": "string"
           },
           "genome_breadth_text": {
             "title": "Genome Breadth Text",
@@ -4535,6 +4551,7 @@
           "metric_label",
           "metric_text",
           "metric_hint",
+          "genome_breadth_label",
           "genome_breadth",
           "genome_breadth_text",
           "detail_text"
@@ -7523,6 +7540,42 @@
               "title": "Sample",
               "type": "string"
             }
+          },
+          {
+            "description": "cumulative or batch; anything else is cumulative",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "cumulative or batch; anything else is cumulative",
+              "title": "View"
+            }
+          },
+          {
+            "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+            "in": "query",
+            "name": "batch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+              "title": "Batch"
+            }
           }
         ],
         "responses": {
@@ -8396,8 +8449,46 @@
     },
     "/api/v1/validation/consensus": {
       "get": {
-        "description": "The Consensus section for all samples together: one row per\n(sample, taxid) with its statistics, the selector's sections and\nits default, and why there is no row (the Validation view's\ndiagnosis, or a sentence of its own).",
+        "description": "The Consensus section for all samples together: one row per\n(sample, taxid) with its statistics, the selector's sections and\nits default, and why there is no row (the Validation view's\ndiagnosis, or a sentence of its own). The rows are the run so far\nin either view; the single-batch view adds a sentence saying so.",
         "operationId": "validation_consensus_api_v1_validation_consensus_get",
+        "parameters": [
+          {
+            "description": "cumulative or batch; anything else is cumulative",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "cumulative or batch; anything else is cumulative",
+              "title": "View"
+            }
+          },
+          {
+            "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+            "in": "query",
+            "name": "batch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under view=batch: a listed batch id; otherwise the newest batch",
+              "title": "Batch"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -8408,6 +8499,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Validation Consensus"

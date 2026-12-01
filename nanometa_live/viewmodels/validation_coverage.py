@@ -41,6 +41,7 @@ from nanometa_live.viewmodels.validation_export import (
     rows_csv,
     state_csv,
 )
+from nanometa_live.viewmodels.validation_coverage_statements import GENOME_COVERED
 from nanometa_live.viewmodels.validation_texts import NOT_MEASURED, ReadGroup, coverage_rows
 
 logger = logging.getLogger(__name__)
@@ -77,7 +78,8 @@ class CoverageCard:
     """One check of the coverage tab (one per (sample, taxid), V13).
 
     ``key`` is the Validation row's key (``"{sample}|{taxid}|{class}"``).
-    ``metric_*`` is Mapping Confidence (V14); ``genome_breadth`` is the
+    ``metric_*`` is Mapping Confidence (V14); ``genome_breadth_label`` names
+    the measured genome breadth in the coverage statistics' words; ``genome_breadth`` is the
     share of the reference covered (0 to 1, None when not measured, with
     two decimals in its text for concentrated coverage as Dash's statistics
     write it). ``percent_validated`` is the share of the reads validated,
@@ -98,6 +100,7 @@ class CoverageCard:
     metric_label: str
     metric_text: str
     metric_hint: str
+    genome_breadth_label: str
     genome_breadth: Optional[float]
     genome_breadth_text: str
     detail_text: str
@@ -150,7 +153,8 @@ def _card(row: ValidationRow) -> CoverageCard:
         percent_validated_text=row.percent_validated_text, identity_text=row.identity_text,
         metric_label=MAPPING_CONFIDENCE_LABEL,
         metric_text=NOT_MEASURED if mapq is None else f"{mapq:.0f} / 60",
-        metric_hint=MAPPING_CONFIDENCE_HINT, genome_breadth=row.genome_breadth,
+        metric_hint=MAPPING_CONFIDENCE_HINT, genome_breadth_label=GENOME_COVERED,
+        genome_breadth=row.genome_breadth,
         genome_breadth_text=_breadth_text(row), detail_text=row.detail_text)
 
 

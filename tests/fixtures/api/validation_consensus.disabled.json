@@ -13,6 +13,7 @@
       "title": "Validation Disabled"
     },
     "groups": [],
+    "horizon_note": null,
     "message": "Validation is disabled. Enable it in the Configuration tab to confirm detections with BLAST and minimap2.",
     "rows": [],
     "sample": "All Samples",

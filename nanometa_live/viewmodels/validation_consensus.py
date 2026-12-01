@@ -44,6 +44,7 @@ from nanometa_live.viewmodels.validation import (
     STATE_ERROR,
     STATE_OK,
     Diagnosis,
+    enumerate_batch_ids,
     gather_validation,
     watchlist_names,
 )
@@ -109,6 +110,10 @@ MASKED_CAUTION_PERCENT = 10.0
 MASKED_LABEL = "Masked (N)"
 CAUTION_TEXT = ("Caution: {pct:.1f}% of the consensus is masked N (more than 10%); "
                 "the read depth was below the threshold at those positions.")
+#: F-4 of the final review: the horizon of the consensus when the page asks
+#: for the single-batch view.
+RUN_SO_FAR_NOTE = ("The consensus covers the run so far: the single batch chosen applies to "
+                   "the sequence matching and Genome Coverage sub-tabs only.")
 #: The diagnosis title of the sequence-matching tab, in consensus terms.
 _BLAST_TITLE = "No Validation Results"
 
@@ -158,7 +163,10 @@ class ConsensusView:
     together; ``groups`` are the selector's sample sections and
     ``default_key`` the first row with a sequence, else the first row.
     ``scope_text`` and ``criteria_text`` are the Validation view's banner
-    lines ("" in this view's own error state)."""
+    lines ("" in this view's own error state). ``horizon_note`` is
+    ``RUN_SO_FAR_NOTE`` when the single-batch view was asked for and applies
+    (per-batch outputs exist), else None: the consensus is of the run so
+    far in either view."""
     state: str
     message: str
     diagnosis: Optional[Diagnosis]
@@ -171,6 +179,7 @@ class ConsensusView:
     default_key: Optional[str]
     scope_text: str = ""
     criteria_text: str = ""
+    horizon_note: Optional[str] = None
 
 
 # --------------------------------------------------------------------------- #
@@ -390,8 +399,13 @@ def _diagnosed(view, label: str) -> ConsensusView:
 
 def gather_consensus(*, config: Optional[Mapping[str, Any]], backend_status,
                      sample: Optional[str], main_dir: Optional[str],
-                     profile=None) -> ConsensusView:
+                     profile=None, view_mode: str = "cumulative") -> ConsensusView:
     """The Consensus view of ``sample`` (None or "All Samples": every sample).
+
+    ``view_mode`` is the page's view (``normalise_validation_query``): the
+    rows are the run so far in either, and an ok view asked for under the
+    single-batch view, where per-batch outputs exist, carries
+    ``RUN_SO_FAR_NOTE`` (not part of the memo's key).
 
     A Validation view (``gather_validation``, cumulative) that is not ok
     gives its state and diagnosis (V17). ``main_dir`` None resolves the
@@ -424,18 +438,26 @@ def gather_consensus(*, config: Optional[Mapping[str, Any]], backend_status,
                 not_generated)
         epoch = loader_utils._freshness_epoch
         if epoch == 0:
-            return _build(*args)
+            return _with_horizon(_build(*args), main_dir, view_mode)
         manager = get_watchlist_manager()
         key = (os.path.realpath(main_dir), epoch, label,
                manager.watchlist_signature(manager.get_all_entries()),
                mapping_collection_signature(taxid_mapping.get_mapping_collection()),
                tuple(sorted(flags.items())), view.scope_text, view.criteria_text,
                not_generated)
-        return _memoised(key, args)
+        return _with_horizon(_memoised(key, args), main_dir, view_mode)
     except Exception as exc:  # the error state, never an exception
         message = ERROR_PREFIX + type(exc).__name__ + "."
         _log_once(message, exc)
         return error_consensus(label, message)
+
+
+def _with_horizon(view: ConsensusView, main_dir: str, view_mode: str) -> ConsensusView:
+    """``view`` with ``RUN_SO_FAR_NOTE`` when it is ok and the single-batch
+    view applies (per-batch outputs exist, ``validation.batch_state``)."""
+    if view_mode != "batch" or view.state != STATE_OK or not enumerate_batch_ids(main_dir):
+        return view
+    return replace(view, horizon_note=RUN_SO_FAR_NOTE)
 
 
 def clear_consensus_memo() -> None:

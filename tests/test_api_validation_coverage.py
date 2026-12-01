@@ -294,6 +294,21 @@ def test_the_consensus_routes_are_the_views(_isolated, tmp_path):
     assert masked == [{"label": "Masked (N)", "text": "20.0%", "level": "caution"}]
 
 
+def test_the_consensus_in_the_batch_view_says_it_is_the_run_so_far(_isolated, tmp_path):
+    """F-4 of the final review: ``view=batch`` adds the sentence that the
+    consensus covers the run so far; the rows are the cumulative view's."""
+    from nanometa_live.viewmodels.validation_consensus import RUN_SO_FAR_NOTE
+    results = _tree(tmp_path, write_consensus_cases, "cons")
+    client, _hub = _build(results)
+    for path in ("/validation/consensus", "/samples/barcode01/validation/consensus"):
+        plain = _get(client, path)["consensus"]
+        batch = _get(client, path, "view=batch&batch=1")["consensus"]
+        assert plain["horizon_note"] is None
+        assert batch["horizon_note"] == RUN_SO_FAR_NOTE
+        assert batch["rows"] == plain["rows"]
+        assert _get(client, path, "view=nonsense")["consensus"]["horizon_note"] is None
+
+
 def test_the_consensus_states_are_data(_isolated, tmp_path):
     results = _tree(tmp_path, write_minimap2_only, "mm2")
     client, _hub = _build(results, method="minimap2")
@@ -687,8 +702,8 @@ def test_the_query_parameters_are_documented_as_text():
         "/api/v1/samples/{sample}/validation/coverage/export": {"view", "batch"},
         "/api/v1/samples/{sample}/validation/{taxid}/coverage": {
             "view", "batch", "min_mapq", "depth"},
-        "/api/v1/validation/consensus": set(),
-        "/api/v1/samples/{sample}/validation/consensus": set(),
+        "/api/v1/validation/consensus": {"view", "batch"},
+        "/api/v1/samples/{sample}/validation/consensus": {"view", "batch"},
         "/api/v1/samples/{sample}/validation/{taxid}/consensus.fasta": set(),
     }
     for path, names in paths.items():

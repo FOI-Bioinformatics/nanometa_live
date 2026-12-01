@@ -834,7 +834,8 @@ export interface paths {
          * @description The Consensus section for all samples together: one row per
          *     (sample, taxid) with its statistics, the selector's sections and
          *     its default, and why there is no row (the Validation view's
-         *     diagnosis, or a sentence of its own).
+         *     diagnosis, or a sentence of its own). The rows are the run so far
+         *     in either view; the single-batch view adds a sentence saying so.
          */
         get: operations["validation_consensus_api_v1_validation_consensus_get"];
         put?: never;
@@ -2583,7 +2584,9 @@ export interface components {
          *     sample sections and ``default_key`` the row first selected (the first
          *     with a sequence). ``scope_text`` and ``criteria_text`` are the
          *     Validation view's banner lines (empty in this view's error state), so
-         *     the page's banner needs no second request.
+         *     the page's banner needs no second request. ``horizon_note`` says that
+         *     the consensus covers the run so far when the request named the
+         *     single-batch view and per-batch outputs exist, else null.
          */
         ValidationConsensusViewModel: {
             /** Consensus Message */
@@ -2602,6 +2605,8 @@ export interface components {
             diagnosis: components["schemas"]["ValidationDiagnosisView"] | null;
             /** Groups */
             groups: components["schemas"]["ValidationReadGroupView"][];
+            /** Horizon Note */
+            horizon_note: string | null;
             /** Message */
             message: string;
             /** Rows */
@@ -2620,7 +2625,8 @@ export interface components {
          * ValidationCoverageCardView
          * @description One coverage check (one per sample and taxid). ``metric_*`` is
          *     Mapping Confidence; ``genome_breadth`` is the share of the reference
-         *     covered (0 to 1, null when not measured).
+         *     covered (0 to 1, null when not measured), named by
+         *     ``genome_breadth_label``.
          */
         ValidationCoverageCardView: {
             /** Badge */
@@ -2631,6 +2637,8 @@ export interface components {
             explanation: string;
             /** Genome Breadth */
             genome_breadth: number | null;
+            /** Genome Breadth Label */
+            genome_breadth_label: string;
             /** Genome Breadth Text */
             genome_breadth_text: string;
             /** Identity Text */
@@ -4165,7 +4173,12 @@ export interface operations {
     };
     sample_validation_consensus_api_v1_samples__sample__validation_consensus_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description cumulative or batch; anything else is cumulative */
+                view?: string | null;
+                /** @description Under view=batch: a listed batch id; otherwise the newest batch */
+                batch?: string | null;
+            };
             header?: never;
             path: {
                 sample: string;
@@ -4593,7 +4606,12 @@ export interface operations {
     };
     validation_consensus_api_v1_validation_consensus_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description cumulative or batch; anything else is cumulative */
+                view?: string | null;
+                /** @description Under view=batch: a listed batch id; otherwise the newest batch */
+                batch?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4607,6 +4625,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidationConsensusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -42,7 +42,6 @@ from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerp
 from nanometa_live.viewmodels import validation_coverage as vc
 from nanometa_live.viewmodels import validation_coverage_detail as vcd
 from nanometa_live.viewmodels.validation import ValidationView
-from nanometa_live.viewmodels.validation_coverage_statements import GENOME_COVERED
 from nanometa_live.viewmodels.validation_texts import row_key_parts
 
 logger = logging.getLogger(__name__)
@@ -133,7 +132,7 @@ def coverage_card(card: vc.CoverageCard) -> dbc.Card:
         explanation=card.explanation, reads_text=card.reads_text,
         percent_text=card.percent_validated_text, identity_text=card.identity_text,
         metric=(card.metric_label, card.metric_text, card.metric_hint),
-        extra_metric=(GENOME_COVERED, card.genome_breadth_text, ""),
+        extra_metric=(card.genome_breadth_label, card.genome_breadth_text, ""),
         detail_text=card.detail_text, progress=card.percent_validated or 0.0,
         sample_id=card.sample_id, coverage_index=dash_value(card.sample_id, card.taxid))
 
