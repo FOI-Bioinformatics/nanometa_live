@@ -82,19 +82,28 @@ def _log_once(message: str, exc: Optional[BaseException] = None) -> None:
     logger.error("%s", message, exc_info=exc)
 
 
+#: The note a start that failed after its archive appends (Task 3,
+#: ``BackendTransitions._start_transition``); the only text kept after a
+#: sentence whose exception text is removed.
+ARCHIVE_NOTE = "\nPrevious results archived to "
+
+
 def outcome_sentence(kind: str, message: str) -> str:
     """The backend's outcome ``message`` without exception text.
 
-    A first line in one of ``EXCEPTION_TEXT_PREFIXES`` keeps its prefix and
-    reads "<prefix>: see the log."; the full message is logged once. Later
-    lines (the archive note of a start that failed after the archive) and
-    every other sentence pass unchanged.
+    A message in one of ``EXCEPTION_TEXT_PREFIXES`` keeps its prefix and
+    reads "<prefix>: see the log."; everything after the prefix is dropped
+    (an exception's text can span lines, as a YAML parse error does, and
+    carry a path and a file's contents) except a trailing archive note. The
+    full message is logged once. Every other sentence passes unchanged.
     """
-    head, newline, rest = message.partition("\n")
+    body, note, archive_path = message.rpartition(ARCHIVE_NOTE)
+    if not note:                     # no archive note: all of it is the body
+        body, archive_path = message, ""
     for prefix in EXCEPTION_TEXT_PREFIXES:
-        if head.startswith(prefix + ":"):
+        if body.startswith(prefix + ":"):
             _log_once(f"The {kind} did not complete: {message}")
-            return f"{prefix}: {SEE_THE_LOG}{newline}{rest}"
+            return f"{prefix}: {SEE_THE_LOG}{note}{archive_path}"
     return message
 
 

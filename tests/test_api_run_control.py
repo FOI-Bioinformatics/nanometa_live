@@ -891,6 +891,14 @@ SENTINEL = "/sentinel-9f3/secret path"
      "archived to /results/_archive_x",
      "Error acquiring lock: see the log.\nPrevious results archived to "
      "/results/_archive_x"),
+    (f"Invalid YAML configuration: while parsing a flow sequence\n  in "
+     f"\"{SENTINEL}/config.yaml\", line 1, column 4:\n    a: [1 {SENTINEL}\n"
+     "        ^",
+     "Invalid YAML configuration: see the log."),
+    (f"Start error: first\n  {SENTINEL}\nPrevious results archived to "
+     "/results/_archive_y",
+     "Start error: see the log.\nPrevious results archived to "
+     "/results/_archive_y"),
     ("Backend is already running", "Backend is already running"),
     ("Archive failed: PermissionError", "Archive failed: PermissionError"),
 ])
