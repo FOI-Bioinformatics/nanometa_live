@@ -19,11 +19,12 @@
 **Phase 4 is split** (this plan is 4a; the others are written after it):
 - 4a: write guard, jobs, run control.
 - 4b: Configuration page and the configuration service as the authority. Apply, Reset, load and save move to the server; the last-writer-wins session ends.
-- 4c: Watchlist page.
-- 4d: Preparation (readiness "Check Everything", database scan, mappings, genomes) and Deployment (bundles).
-- 4e: on-demand validation, Export, Acknowledge and Dismiss, Export Plots.
+- 4c: Export (Export Results and Export Plots).
+- 4d: Watchlist page.
+- 4e: Preparation (readiness "Check Everything", database scan, mappings, genomes) and Deployment (bundles).
+- 4f: on-demand validation, Acknowledge and Dismiss.
 
-Phase 4's exit, "a run can be configured, started, stopped, continued and exported from `/v2` alone", is met at 4e. 4a delivers "started, stopped, continued".
+The order was set by the project owner on 2026-12-01 (Export moved before Watchlist). Phase 4's exit, "a run can be configured, started, stopped, continued and exported from `/v2` alone", is met at 4c. 4a delivers "started, stopped, continued".
 
 **Tech Stack:** As plan 3f. No new dependency.
 
@@ -53,10 +54,10 @@ Other sources:
 1. **The token is an HttpOnly cookie set with the `/v2` page.**
    - `GET /v2` and `GET /v2/{path}` (the HTML answers only, not assets) set `nanometa_write=<token>; Path=/api/v1; HttpOnly; SameSite=Strict`. The token is `secrets.token_urlsafe(32)`, made once per process.
    - Every non-GET `/api/v1` route requires the cookie (compared with `hmac.compare_digest`), an `Origin` header naming the page's own origin, and a `Host` header in the allow-list. Otherwise it answers 403 with a sentence and changes nothing.
-   - The allow-list is `127.0.0.1`, `localhost` and `[::1]` with the server's port, plus the `--host` value when it is not a loopback address.
+   - The allow-list is `127.0.0.1`, `localhost` and `[::1]` with the server's port. Writes through the API are loopback-only whatever the bind address (owner's ruling, 2026-12-01). With `--host` set to a network address, a page loaded from that address can read but not change state; its write answers 403 with "Changes can be made only on the machine running Nanometa Live." 
    - A server restart invalidates open tabs. Their writes answer 403 with "The server was restarted since this page was loaded. Reload the page to continue." The client shows it and offers a reload; nothing retries silently.
    - Why a cookie: the CSP refuses inline scripts, `index.html` is static, and `fetch` sends same-origin cookies by default. `SameSite=Strict` plus the Origin and Host checks cover cross-site requests and DNS rebinding.
-   - Dash's own `/_dash-update-component` stays unauthenticated until Phase 6 (a stated limit). The existing exposure warning already says so.
+   - Dash's own POST routes take a same-origin check now (owner's ruling, 2026-12-01; Correction R11): a Flask `before_request` refuses a POST whose `Origin` does not name the request's own `Host`, or whose `Host` is neither a loopback name nor the `--host` value, with 403. Dash gets no token (every Dash interaction is a POST and Dash is removed in Phase 6), and a Dash page served to a network address keeps working, as today.
 2. **`POST /run/start` launches the session's configuration**, the one the hub and every page describe (`session.effective_config`). The request carries no configuration.
    - It wins over a body configuration because 4b makes the configuration service the authority. Until then the last-writer-wins limit of Phase 1 stands, and the start response names the folder it will write to.
    - After a launch from the API, the session holds the launched configuration with its derived folder. The pages then follow the run after it ends (Correction R8).
@@ -77,7 +78,8 @@ Other sources:
    - The Stop confirmation and the collision dialog are Mantine modals.
    - Outcomes are shown in a notice region below the header, which announces through `aria-live="polite"`, plus `assertive` for a refusal or a failure.
    - There is no toast library and no new dependency.
-7. **Dash keeps its controls, ids and toasts**; only the decisions move.
+7. **Continue over a different input is refused** (owner's ruling, 2026-12-01; Correction R10). When the run record's input fingerprint differs from the configuration's (input folder, sample handling, processing mode, Kraken2 database), the collision offers Archive and Cancel only, and a `continue` decision is refused with code `input_differs` and the sentence "Continuing would mix results from two different inputs. Move the existing results to a subfolder, or choose another results folder." Dash takes it.
+8. **Dash keeps its controls, ids and toasts**; only the decisions move.
    - Dash calls `plan_start` and reads the service's readiness.
    - Its completion toast follows the run's recorded stop reason, not a per-tab flag (Correction R4).
    - Under "From Gate B onward no new interface work is done in Dash", Dash's changes in this plan are corrections of shared behaviour only.
@@ -121,6 +123,8 @@ Each is a checklist row marked as a correction, and Dash takes it too unless it 
 - **R7.** Two collision decisions in flight could each archive before one start was refused. Archive and start run in one transition (ruling 3).
 - **R8, API only.** After an API-started run ends, the session would fall back to the last Dash-written or boot configuration, and every page would leave the run's folder. The launch writes the launched configuration into the session.
 - **R9, API only.** `POST`, `PUT` and `OPTIONS` on `/v2` reached the Dash mount without the CSP (Phase 2 limit). They answer 405 with the CSP.
+- **R10.** Continue was offered over a different input, mixing two datasets in one cumulative report. It is refused (ruling 7).
+- **R11, Dash.** Dash's POST routes accepted a request from any origin, so a web page in the same browser could start or stop a run. They take the same-origin and host check (ruling 1).
 
 ### Frontend
 - **Files.** New code goes under `frontend/src/run/`: `RunControl.tsx`, `StopDialog.tsx`, `CollisionDialog.tsx`, `NoticeRegion.tsx`, `words.ts` (with `// dash:` citations: `app/callbacks/status.py`, `app/components/header.py`, `app/components/collision_modal.py`, `app/callbacks/start_stop.py`), and tests. Also `api/client.ts` (a `post` helper with `credentials: 'same-origin'`, reading the 403 sentence), `api/keys.ts`, `queries.ts` and `events.ts`.
@@ -193,7 +197,7 @@ tests/fixtures/run_control_oracle/, tests/e2e/test_v2_run_control.py
 
 - [ ] **Step 1:** write the checklist in the README's format (`page: Run control`, `dash_tab: header`, `state: in progress`). Check `tests/test_parity_checklists.py` for any rule on `dash_tab`, and follow it. Every row is `open`, checked against the code the digest cites (`start_stop.py`, `status.py`, `header.py`, `collision_modal.py`, `progress.py`, `start_gate.py`). Add:
   - one row per element the operator sees or relies on: the button's label, state and tooltip; the Stop confirmation; the collision dialog's title, buttons and every body section; each toast; the readiness refusal; the completion announcement; the Preparation tab's proxy Start;
-  - one row per correction R1 to R9;
+  - one row per correction R1 to R11;
   - `not ported:` rows for the Preparation tab's proxy Start button (its page is 4d) and the auto-navigation to the Dashboard (`/v2` has no tab to leave), each with a reason sentence.
 - [ ] **Step 2:** `pytest tests/test_parity_checklists.py -o addopts=""`; expected PASS.
 - [ ] **Step 3:** commit `docs(parity): the run-control checklist`.
@@ -204,7 +208,7 @@ tests/fixtures/run_control_oracle/, tests/e2e/test_v2_run_control.py
 
 **Files:**
 - Create `nanometa_live/api/write_guard.py`, `tests/test_write_guard.py` and `docs/decisions/0014-writes-need-a-launch-token.md`.
-- Modify `api/frontend.py` (the cookie on HTML answers; 405 for other methods on `/v2`), `api/app.py` and `api/server.py` (the allow-list from the bind host and port), and `tests/test_decision_records.py` if it needs a registration.
+- Modify `api/frontend.py` (the cookie on HTML answers; 405 for other methods on `/v2`), `api/app.py` and `api/server.py` (the allow-list from the bind host and port), `app/app.py` (the Flask `before_request` same-origin check, R11), and `tests/test_decision_records.py` if it needs a registration.
 
 **Interfaces:**
 
@@ -227,14 +231,15 @@ def require_write(request: Request) -> None: ...                     # FastAPI d
   - `test_a_null_origin_is_refused`;
   - `test_an_unknown_host_is_refused`;
   - `test_localhost_127_and_ipv6_loopback_are_allowed`;
-  - `test_a_non_loopback_bind_host_is_allowed_for_itself`;
+  - `test_a_write_from_a_network_address_is_refused` (a `--host` LAN bind: reads answer, writes are 403 with the loopback sentence);
+  - `test_a_cross_origin_dash_post_is_refused` and `test_a_same_origin_dash_post_still_works`, also for a page served to the `--host` address (R11);
   - `test_get_routes_need_no_token` (every existing GET route unchanged);
   - `test_other_methods_on_v2_are_405_with_the_csp` (R9; POST, PUT, PATCH, DELETE, OPTIONS);
   - `test_the_comparison_is_constant_time` (`hmac.compare_digest` patched to record a call).
 
   The guard is exercised through a test route registered with `require_write`, until Task 6 adds the real routes.
 - [ ] **Step 2:** run; expected FAIL.
-- [ ] **Step 3:** implement. Write the decision record (status, context, decision, consequences: Dash's POST stays open until Phase 6; a restart invalidates open tabs; LAN access with `--host` allows that host only).
+- [ ] **Step 3:** implement. Write the decision record (status, context, decision, consequences: Dash's POST takes a same-origin check but no token until Phase 6; a restart invalidates open tabs; API writes are loopback-only whatever the bind address).
 - [ ] **Step 4:** run with `tests/test_frontend_serving.py tests/test_server_composition.py tests/test_decision_records.py -o addopts=""`, then the code-size gate.
 - [ ] **Step 5:** commit `feat(api): the write guard: a per-launch token, an origin check and a host allow-list`.
 
@@ -325,7 +330,8 @@ class JobManager:
 @dataclass(frozen=True)
 class RefusalView:
     title: str; message: str; code: str           # no_config | not_ready | readiness_other_config | visualization_only
-                                                  # | in_progress | orphan | no_folder | resume_without_record | not_running | not_understood
+                                                  # | in_progress | orphan | no_folder | resume_without_record | input_differs
+                                                  # | not_running | not_understood
 @dataclass(frozen=True)
 class CollisionView:
     outdir: str; found: Tuple[str, ...]; has_metadata: bool
@@ -365,6 +371,7 @@ def run_controls(*, config, status, readiness, entries) -> Dict[str, Any]: ...  
     - `test_readiness_for_another_configuration_does_not_open_the_gate` (R6, Review Focus 5);
     - `test_the_decision_asks_readiness_again` (R1);
     - `test_continue_needs_a_run_record_on_disk` (R2);
+    - `test_continue_over_a_different_input_is_refused` (R10: the collision offers no Continue and a `continue` decision is refused);
     - `test_a_changed_folder_is_a_new_collision`;
     - `test_the_settings_rows_are_pythons` (the arrow is in the row text from Python);
     - `test_run_controls_say_why_start_is_not_available`;
@@ -418,7 +425,7 @@ Each route:
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_dash_states_what_the_api_states` (for each refusal and collision case, Dash's toast and body text equal the API's refusal and collision texts, over the oracle's fakes);
-  - `test_the_corrections_reach_dash` (R1 to R7);
+  - `test_the_corrections_reach_dash` (R1 to R7, R10);
   - `test_the_callbacks_decide_through_the_plan` (`plan_start` patched to record and the old inline checks gone);
   - `test_a_stop_made_elsewhere_is_announced_as_stopped` (R4: no per-tab flag; `stopped_run` present);
   - `test_dash_start_reads_the_readiness_service` (R6: the tab's `readiness-state` copy is no longer the gate's input).
@@ -503,7 +510,6 @@ Each route:
 
 These are recorded here and in the note. The plan answers none of them.
 
-1. **Continue over a different input.** Today the dialog warns, "Input differs from the previous run.", but still offers Continue. Should the server refuse it?
-2. **Dash's unauthenticated POST.** `/_dash-update-component` can start and stop runs without a token until Phase 6. Should the Flask app take the same guard now, or is the existing exposure warning sufficient?
-3. **LAN access.** With `--host` set to a LAN address, the guard allows writes from that origin. Should writes stay loopback-only whatever the bind address?
-4. **Order of the remaining Phase 4 plans.** The proposal is 4b Configuration, 4c Watchlist, 4d Preparation and Deployment, 4e on-demand validation and Export. Should Export come earlier, because Phase 4's exit names it?
+Questions 1 to 4 of the first draft were answered by the project owner on 2026-12-01: Continue over a different input is refused (ruling 7); Dash's POST takes a same-origin check, no token (ruling 1); API writes are loopback-only (ruling 1); Export is plan 4c. Open:
+
+1. **Dash viewers on a network address.** A Dash page served to a `--host` address can still start and stop runs (only the new API is loopback-only). Should Dash's control callbacks refuse a non-loopback client as well, before Phase 6?
