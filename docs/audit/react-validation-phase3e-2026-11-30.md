@@ -307,10 +307,13 @@ anthracis" again; the test pins both. Dash's sequence-matching selector
 takes its names from the view's rows since Task 8. The coverage and
 consensus selectors used the ungated map until the final fix wave (a
 result at database taxid 1392, *F. tularensis*, was listed as "Bacillus
-anthracis (taxid 1392)"); `watchlist_species_by_taxid` now reads the view's
+anthracis (taxid 1392)"); `watchlist_species_by_taxid` then read the view's
 gated map (`validation.watchlist_names`), and
-`tests/test_validation_tab_helpers.py::TestSelectorNamesAreGated` pins both
-selectors.
+`tests/test_validation_tab_helpers.py::TestSelectorNamesAreGated` pinned both
+selectors. Plan 3f removed the helper and that test (`6bb7ac9`): Dash's
+coverage and consensus selectors name results from the plan 3f views, through
+`validation.watchlist_names`
+(`tests/test_validation_coverage_dual_rendering.py::test_the_dash_selectors_name_results_as_the_views`).
 
 V3's outcome. Most BLAST results carry no genome breadth of their own, so
 with the breadth component left out wherever the BLAST row lacked one, most
@@ -411,8 +414,10 @@ Commits: `5b52139` (server), `ae72dd0` (frontend), and this note's.
   coverage result at node 1392 was listed as "Bacillus anthracis (taxid
   1392)" and one at 263 as "Francisella tularensis (taxid 263)":
   `build_species_by_taxid` mapped NCBI and database taxids into one dict,
-  ungated, the last writer winning. `watchlist_species_by_taxid` now reads
-  the view's gated map, made public as `validation.watchlist_names`;
+  ungated, the last writer winning. `watchlist_species_by_taxid` then read
+  the view's gated map, made public as `validation.watchlist_names` (plan 3f
+  removed the helper and its test in `6bb7ac9`; the plan 3f views name these
+  results since);
   `build_species_by_taxid` and its test are removed, and `view_from_store`
   uses the public `validation.build_rows` (formerly `_rows`).
   `tests/test_validation_tab_helpers.py::TestSelectorNamesAreGated::test_coverage_selector_names_the_database_node`

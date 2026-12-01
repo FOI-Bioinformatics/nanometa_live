@@ -2669,6 +2669,9 @@ event type. Two values of existing routes changed: the `minimap2` summary of
 `/validation` counts a "both" check once (V13), and every validation route's
 error message names the exception's type only (`api/validation._message`;
 `tests/test_api_validation_coverage.py::test_error_messages_carry_the_type_only`).
+The plan's final fix wave added, on its own models, `horizon_note` to the
+consensus view and `genome_breadth_label` to a coverage card, and the query
+parameters `view` and `batch` to the two consensus routes.
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -3595,7 +3598,12 @@ The API changes only by addition within v1.
   interfaces** (plan 3f, 2026-12-01): `validation_coverage.py` (the section:
   `coverage_section` over the Validation view, cards, selector, CSV),
   `validation_coverage_detail.py` (one result's plots and statistics:
-  `gather_coverage_detail`, states `ok`, `filtered`, `no_paf`, `error`),
+  `gather_coverage_detail`, states `ok`, `filtered`, `no_paf`, `error`;
+  `filtered` keeps Dash's MAPQ sentence only when the filter removed every
+  alignment, and a PAF with no alignment that can be drawn at any filter
+  (empty, malformed, every reference above `MAX_GENOME_SIZE`) says so, from
+  `paf_coverage_parser.read_paf_coverage`'s counts;
+  `::test_a_paf_with_no_usable_alignment_says_so_at_every_filter`),
   `validation_coverage_statements.py` (the statistics and interpretation,
   moved from Dash's `coverage_plots`) and `validation_consensus.py`
   (`gather_consensus`, states `ok`, `diagnostic`, `error` and
@@ -3643,8 +3651,12 @@ The API changes only by addition within v1.
   through the route at load about 7, 2026-12-01). `parse_paf_coverage`
   logs a malformed line at DEBUG and one WARNING per file version
   (`::test_a_malformed_line_is_logged_once_per_file_version`).
-- **The coverage detail is bounded in Python.** At most about 5,000 depth
-  points; the stretches below the threshold are counted within the drawn
+- **The coverage detail is bounded in Python.** At most 5,000 depth points
+  (step `ceil(n / 5000)`; Dash's `n // 5000` sent up to 9,999, a correction
+  both interfaces take, VAL-141;
+  `::test_the_depth_series_holds_at_most_5000_points`,
+  `tests/test_api_validation_coverage.py::test_the_detail_at_9999_positions_sends_at_most_5000_points`;
+  the detail oracle names its two resampled cases, `RESAMPLED_CASES`); the stretches below the threshold are counted within the drawn
   range (the amplicon zoom when there is one), stretches closer than the
   span divided by 600 are joined, at most 50 are marked, and a sentence
   says so (`marked_stretches`;
@@ -3656,7 +3668,7 @@ The API changes only by addition within v1.
   cumulative curve of more than 100 points is not listed in the hidden
   table and Python says why (`::test_a_long_series_is_not_listed_and_says_why`).
   A detail response is at most 96 kB (77,445 bytes at 5 Mbp and about 50x,
-  78,934 at 200 contigs;
+  78,934 at 200 contigs; 55,427 through the test client at 9,999 positions;
   `tests/test_api_validation_coverage.py::test_the_detail_payload_at_5_mbp`).
 - **The two numbers are normalised, never refused, and checked before
   Apply by the same rule.** `min_mapq` 0 to 60 (default 0), `depth` 1 to
@@ -3687,7 +3699,13 @@ The API changes only by addition within v1.
   Dash's Download FASTA goes through `fasta_for` too (V21).
 - **The consensus memo** (`validation_consensus._view_memo`) is keyed on the
   results folder's realpath, the epoch, the sample, the watchlist and
-  mapping signatures, the profile flags and the banner lines; epoch 0
+  mapping signatures, the profile flags, the banner lines and the
+  not-generated sentence (`_not_generated_message`: generation off, Dash's
+  sentence; on with BLAST alone, no read mapping builds one; on otherwise,
+  none written yet; `::test_the_not_generated_sentence_names_its_cause`);
+  the run-so-far sentence of the single-batch view (`horizon_note`,
+  `RUN_SO_FAR_NOTE`, sent when per-batch outputs exist) is added after the
+  memo (`::test_the_batch_view_says_the_consensus_is_the_run_so_far`); epoch 0
   bypasses it, at most 16, a new epoch drops the folder's older views, one
   lock per key, only an `ok` view kept. Wired into both reset paths and the
   cache inventory with `_detail_memo`
@@ -3761,8 +3779,13 @@ The API changes only by addition within v1.
   (`tests/test_viewmodels_validation_coverage_detail.py::test_the_histogram_states_what_it_leaves_out`).
   V17: the Consensus empty state names its cause
   (`tests/test_viewmodels_validation_consensus.py::test_the_empty_states_follow_the_diagnosis`).
-  V18: the coverage CSV writes an empty cell for a value not measured
-  (`tests/test_viewmodels_validation_coverage.py::test_the_csv_writes_no_zero_for_a_value_not_measured`).
+  V18: the coverage CSV writes an empty cell for a value not measured,
+  in every column the parser fills with 0 for "absent" (identity, share,
+  read alignment, depth, alignment and reference lengths, MAPQ) and in
+  `coverage_concentrated` without a genome breadth; the BLAST CSV likewise
+  (`validation_export.csv_values`;
+  `tests/test_viewmodels_validation_coverage.py::test_the_csv_writes_no_zero_for_a_value_not_measured`,
+  `::test_no_column_of_the_coverage_csv_writes_a_value_not_measured`).
   V19: "Masked (N)" above 10% is a caution with a sentence
   (`tests/test_viewmodels_validation_consensus.py::test_masked_n_above_10_percent_is_a_caution`).
   V20 (React only): an open detail follows a growing PAF. V21: the FASTA is
@@ -4103,11 +4126,14 @@ and Consensus sub-tabs):
   it on every `run.status`; the 16 kept payloads of `memoised_payload` are
   shared by `/validation` and `/validation/coverage`, and their eviction at
   that scale was not measured.
-- A PAF whose every line is malformed, an empty PAF and one whose every
-  reference exceeds `MAX_GENOME_SIZE` read `filtered` with the MAPQ
-  sentence, as in Dash. A partially written PAF is parsed and kept under
-  its version (no stability window, as in Dash); the next write is a new
-  version. The below-threshold test compares the smoothed depth rounded to
+- A partially written PAF is parsed and kept under its version (no
+  stability window, as in Dash); the next write is a new version. A PAF
+  with no usable alignment reads its own sentence since the final fix wave
+  (it read Dash's MAPQ sentence, false at MAPQ 0). When the filter removed
+  every alignment to a reference within the size limit and only alignments
+  to a longer reference passed it, the detail reads the no-usable sentence,
+  not the MAPQ one; finding the cause reads the file a second time when
+  nothing was kept. The below-threshold test compares the smoothed depth rounded to
   3 decimals (Dash: unrounded), which matters only for smoothing windows
   above about 2,000 positions (references above about 10 Mbp).
 - The coverage CSV writes `coverage_breadth` (per-read query coverage) as
@@ -4127,6 +4153,25 @@ and Consensus sub-tabs):
   8.4 (297.6 and 293.7 ms); the serial Taxonomy request-time check missed
   its 5 ms in one run of five at load 7.25 (5.13 ms; the others 3.65 to
   4.79 ms).
+- After an on-demand re-check of a result the card states the re-check's
+  status (it supersedes the pipeline result), while the plots read the
+  pipeline's PAF, which `paf_path_for` prefers (owner question 2).
+- `consensus_helpers.consensus_download` takes the results folder from the
+  tab's consensus Store, which the browser holds: a crafted callback POST
+  can read a regular file reached without a link at
+  `<any folder>/validation/consensus/<name>`. That is narrower than the path
+  Dash opened before V21 and like the Reports route's trust, but the
+  Reports route's folder is signed and this one is not.
+- React only: under the single-batch view the Consensus sub-tab states that
+  the consensus covers the run so far (F-4); Dash's consensus tab, under
+  the view controls above its sub-tabs, does not say so.
+- A sample change drops the coverage, consensus and per-read result keys
+  from the URL (F-3); going back in the browser to the previous sample
+  therefore shows its default result, not the one chosen before.
+- An open coverage detail refetches on every `config.changed`, which the
+  Phase 1 two-tab overwrite fires on every tick; a query revisited from
+  the cache shows its previous plots without a mark while it refetches (as
+  on every page).
 - Nothing was measured in a live run with these sub-tabs open, at 96
   barcodes, on a field laptop, on Linux, or in Firefox or Safari.
 
@@ -4172,7 +4217,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-7917 tests passed on 2026-12-01 (218 skipped by default, 5 strict xfails
+7932 tests passed on 2026-12-01 (218 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.

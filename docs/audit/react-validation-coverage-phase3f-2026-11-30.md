@@ -74,7 +74,7 @@ workers; the browser suite 96 passed; the wheel and sdist checks
 ## What was built
 
 - **The checklist** (Task 1, `00659f5`): 18 rows that plan 3e had left out
-  for plan 3f became `open`, and 31 rows were added (VAL-114 to VAL-144:
+  for plan 3f became `open`, and 27 rows were added (VAL-114 to VAL-140:
   the batch view, the card cap, the amplicon zoom, the interpretation
   sentences, the no-PAF and MAPQ-filtered messages, the empty states, the
   export and download toasts, the live refresh, the range slider and zoom,
@@ -109,7 +109,11 @@ workers; the browser suite 96 passed; the wheel and sdist checks
   `CoverageTab`, `CoverageDetail`, `ConsensusTab`, `coverage.ts` and
   `consensus.ts`; the coverage and consensus responses carry the banner
   lines, so each sub-tab reads only its own route; the case file
-  `rules.coverage_numbers.json`.
+  `rules.coverage_numbers.json`. A consensus row's key is
+  `"{sample}|{taxid}"` (`ConsensusRow.key`: the value of both interfaces'
+  selectors since Task 8, and React's URL key `consensus`), where Dash's
+  selector value was `"{sample}_{taxid}"`; the oracle test maps the one to
+  the other through `_dash_key`.
 - **Carried fixes and Dash** (Task 8, `bccb063`, `e113365`, `af76d08`,
   `1c70cbb`, `f4583bc`, `f49e7e0`, `34924a4`, `345260d`, `78a2b52`,
   `6bb7ac9`): the Dash coverage sub-tab renders from the views through
@@ -468,7 +472,13 @@ by the oracle tests, section "The checklist") and 86 (CLAUDE.md,
 Recorded as known limits: lines 32, 33, 41, 69, 70, 71 and 84, and line
 86's epoch blind spot. Still open as minor test, chart-component or
 wording matters, none of which changes what an operator sees on the data
-of these pages today: lines 25, 44, 45, 46, 48, 52, 54, 59, 60, 80 and 85.
+of these pages today: lines 25, 44, 45, 46, 48, 52, 54, 59, 60, 80 and 85
+(line 85 was settled by the final fix wave).
+
+The final review's frontend seat raised two minors, F-5 and F-8, that the
+controller deferred; their text was not carried into the findings list of
+the fix wave (`final-findings.md` names them only), so they are recorded
+here by their identifiers and remain open.
 
 ## Known limits
 
@@ -492,17 +502,45 @@ of these pages today: lines 25, 44, 45, 46, 48, 52, 54, 59, 60, 80 and 85.
   refetches it on every `run.status`; the 16 kept payloads are shared with
   `/validation`, and their eviction at that scale was not measured (ledger
   line 41).
-- **A PAF that is empty, wholly malformed, or above `MAX_GENOME_SIZE`**
-  reads `filtered` with the MAPQ sentence, as in Dash; a partially written
-  PAF is parsed and kept under its version (no stability window, as in
-  Dash); a PAF that vanishes between the check and the parse reads
-  `filtered` for that one request (ledger line 33); the threshold test
-  compares depths rounded to 3 decimals, which matters only above about
-  10 Mbp (ledger line 32).
+- **A partially written PAF** is parsed and kept under its version (no
+  stability window, as in Dash); a PAF that vanishes between the check and
+  the parse reads `filtered` for that one request (ledger line 33); the
+  threshold test compares depths rounded to 3 decimals, which matters only
+  above about 10 Mbp (ledger line 32). A PAF with no usable alignment reads
+  its own sentence since the final fix wave (S-M1); when the filter removed
+  every alignment to a reference within the size limit and only alignments
+  to a longer reference passed it, that sentence is read, not the MAPQ one.
 - **The coverage CSV carries two breadth units**: `coverage_breadth` as a
   percentage, `genome_breadth` as a fraction.
 - **A consensus folder that is a link** is still parsed for the rows; only
   the FASTA is confined (V21's scope).
+- **The card and the plots after an on-demand re-check** (S-M3 of the final
+  review): the re-check's result supersedes the pipeline's, so the card
+  states its status, while the plots read the pipeline's PAF, which
+  `paf_path_for` prefers to the on-demand one. An extension of owner
+  question 2.
+- **Dash's FASTA download takes the folder from the browser** (S-M5):
+  `consensus_helpers.consensus_download` reads the results folder from the
+  tab's consensus Store (`consensus_helpers.py`, the `results_dir` the Store
+  carries), so a crafted callback POST can read a regular file reached
+  without a link at `<any folder>/validation/consensus/<name>`. That is
+  narrower than the path Dash opened before V21 and the same trust as the
+  Reports route's, but that route's folder is signed and this one is not.
+  Resolving the folder from server state would need the callback to read
+  the session's configuration; it was left for Phase 4's config service.
+- **Four Dash coverage callbacks** cost about 0.67 s per Store change at
+  129 x 24 (S-M6; the first bullet of this section).
+- **An open coverage detail refetches on every `config.changed`** (F-7),
+  which the Phase 1 two-tab configuration overwrite fires on every tick.
+- **A query revisited from the cache shows its previous answer unmarked**
+  while it refetches (F-2): the coverage plots of a result chosen again
+  are those last received, with no "Updating" mark, as on every page.
+- **The run-so-far sentence is React's** (F-4, VAL-144): Dash's Consensus
+  sub-tab, below the view controls of its page, does not say that the
+  consensus is of the run so far.
+- **A sample change drops the result keys** (F-3, VAL-145), so going back
+  in the browser to the previous sample shows its default result, not the
+  one chosen before.
 - **Under heavy load** the frontend suite times out in a few files that
   pass with two workers, and the Taxonomy 300 ms browser budget is missed
   at loads of 8 to 14 (section "Gates").
@@ -579,9 +617,9 @@ an unrelated job: the 1-minute load average was 6.3 to 18.5.
 | `python -m scripts.perf.taxonomy_request_time --check`, serially | five runs, median of 20 each (budget 5 ms): 4.06 ms (load 7.19); 5.13 ms, exit 1 (load 7.25, 02:18:50); 4.79, 3.75 and 3.65 ms, exit 0 (load 6.74 to 6.76, 02:19). At the end of plan 3e 2.81 to 2.87 ms at load 3.9; the plan changed no taxonomy code, and the budget was not changed |
 | `python -m scripts.perf.qc_request_time --check`, serially | 3.26 ms (budget 5 ms), load 7.19; again 4.64 ms, load 7.23, exit 0 |
 | `npm --prefix frontend run typecheck`, `lint` | exit 0, no warning (02:19, load 6.7) |
-| `npm --prefix frontend run test` | 85 files, 708 of 709 passed in 131.15 s (02:19; load 7.0 at the start, 11.6 at the end); one timeout at 5 s, `CoverageTab.test.tsx` > "the MAPQ filter and the depth threshold refuse values outside their ranges and say why"; that file again with `--maxWorkers=2`: 13 of 13 passed in 9.29 s (load 11.7) |
+| `npm --prefix frontend run test` | 85 files, 708 of 709 passed in 131.15 s (02:19; load 7.0 at the start, 11.6 at the end); one timeout at 5 s, `CoverageTab.test.tsx` > "the MAPQ filter and the depth threshold refuse values outside their ranges and say why"; that file again with `--maxWorkers=2`: 13 of 13 passed in 9.29 s (load 11.7). The timed-out test takes 1 to 4 s at a load of about 3.5; the final fix wave gave it a 20 s timeout (F-1) |
 | `npm --prefix frontend run build`, `size`, `check:api` | built; initial JavaScript 185.3 kB gzip (budget 250), CSS 40.3 kB (budget 60); Quality Control route 10.7 kB (budget 20); Validation route 15.8 kB (budget 20); Taxonomy route 408.5 kB (budget 425); `src/api/schema.d.ts matches docs/api/openapi-v1.json` (02:22, load 10.9) |
-| `NANOMETA_E2E=1 pytest tests/e2e -q -p no:cacheprovider -o addopts="" --basetemp=/tmp/nm-pytest-t10e -s`, serially | 96 passed in 437.63 s (02:22 to 02:29; load 10.88 at the start, 7.19 at the end); the Taxonomy test `test_a_control_change_redraws_within_300_ms_at_96` passed at a median of 293.7 ms (271.1 to 347.4, load 7.1 to 8.0), the budget it missed in Tasks 8 and 9 at loads of 8.6 and 14 |
+| `NANOMETA_E2E=1 pytest tests/e2e -q -p no:cacheprovider -o addopts="" --basetemp=/tmp/nm-pytest-t10e -s`, serially | 96 passed in 437.63 s (02:22 to 02:29; load 10.88 at the start, 7.19 at the end); the Taxonomy test `test_a_control_change_redraws_within_300_ms_at_96` passed at a median of 293.7 ms (271.1 to 347.4, load 7.1 to 8.0), the budget it missed in Tasks 8 and 9 at loads of 8.6 and 14. Caveat: the deliberate two-second change of `viewmodels/validation_texts.py` (below the table) overlapped this run, so the run is evidence for the tree with that module restored only where its tests did not read the module in those two seconds; the final fix wave ran the suite again (section "The final fix wave") |
 | `python -m build -o /tmp/nm-pytest-t10wheel` (no flag), then `NANOMETA_REQUIRE_FRONTEND=1 NANOMETA_WHEEL=... NANOMETA_SDIST=... pytest tests/test_wheel_ships_assets.py` | sdist and wheel built (`nanometa_live-0.20.0`; wheel 2,937,358 bytes, sdist 3,965,270); 18 passed (02:30, load 4.5 to 4.2) |
 | After the documentation changes | full suite again (`--basetemp=/tmp/nm-pytest-t10full2`): 7917 passed, 218 skipped, 5 xfailed in 63.96 s (02:31; load 3.43 at the start, 14.22 at the end); the parity, decision-record, words, frontend-contract and compatibility-matrix fences: 101 passed (02:33, after every documentation change) |
 
@@ -593,6 +631,130 @@ module `viewmodels/validation_texts.py` was changed deliberately for about
 two seconds while the browser suite ran in the background; every browser
 test passed, and the module equals `277dae3` but for its docstring.
 
+
+## The final fix wave
+
+The whole-branch review (two seats, server and frontend) found one
+Important item and a list of minors; the controller chose which to fix and
+which to document (`final-findings.md` in the plan's working folder). Each
+fix was written as a test that failed first; where the behaviour already
+held, the test was shown failing against a deliberate break, and is marked
+so.
+
+Commits: `28a6073` (S-I1), `3bbcefc` (S-M1), `b0ed441` (S-M2), `2ad3726`
+(S-M4), `edbf69f` (the Task 9b test leak), `de05d2a` (F-4 and F-6, server;
+schema, types and fixtures regenerated), `1aebad1` (F-1, F-3, F-4 and F-6,
+frontend), and this note's.
+
+- **S-I1, the CSVs wrote 0 for values not measured** (Important; both
+  interfaces, both exports). `validation_export.csv_values` took only the
+  species, reads, identity, share and read alignment from the row; the mean
+  depth (never set on the `minimap2_stats` path, the parser's default 0.0),
+  the mean alignment length, the reference length and the concentration
+  flag came from the Store and read 0.0, 0 and False on every row of the
+  coverage oracle. They now come from the row: an empty cell when not
+  measured, and the concentration flag empty when the genome breadth it is
+  judged from was not measured.
+  `tests/test_viewmodels_validation_coverage.py::test_no_column_of_the_coverage_csv_writes_a_value_not_measured`
+  (new); `::test_the_csv_writes_no_zero_for_a_value_not_measured` and
+  `tests/test_viewmodels_validation.py::test_the_csv_is_dashs_export`
+  (edited, as the findings name: their "every other column is Dash's"
+  assertions now exclude these columns). VAL-133.
+- **S-M1, "Alignments exist, but none has MAPQ >= 0"** for a PAF with no
+  usable alignment (empty, every line malformed, every reference above
+  `MAX_GENOME_SIZE`). `paf_coverage_parser.read_paf_coverage` returns the
+  coverage with the counts of alignments kept and removed by the filter
+  (`parse_paf_coverage` returns its coverage); the detail keeps Dash's
+  sentence when the filter removed every alignment and otherwise states
+  `NO_USABLE_ALIGNMENT_MESSAGE`. The cause is read only when nothing was
+  kept, by a second read of the file that allocates no depth array, and is
+  memoised with the result.
+  `tests/test_viewmodels_validation_coverage_detail.py::test_a_paf_with_no_usable_alignment_says_so_at_every_filter`
+  (new); `::test_all_alignments_below_the_filter_is_the_filtered_state`
+  (edited: its malformed-file case asserted Dash's MAPQ sentence, the
+  defect). VAL-142.
+- **S-M2, the consensus "not generated" sentence** asked the operator to
+  enable `generate_consensus` when it was already on.
+  `validation_consensus._not_generated_message` words three causes from the
+  configuration (off: Dash's sentence; on with BLAST alone: no read mapping
+  builds a consensus; on otherwise: none written yet), and the memo key
+  carries the sentence.
+  `tests/test_viewmodels_validation_consensus.py::test_the_not_generated_sentence_names_its_cause`.
+  VAL-143.
+- **S-M4, the depth series' step.** `n // 5000` sent up to 9,999 points
+  for 5,001 to 9,999 positions (106,822 bytes at 9,999, above the 96 kB
+  budget) and slightly more than 5,000 for any length that is not a
+  multiple of 5,000. The step is `ceil(n / 5000)` in both interfaces
+  (55,427 bytes and 5,000 points at 9,999 positions). The detail oracle
+  names its two resampled cases (`RESAMPLED_CASES`: "wgs", 5,002 points in
+  Dash, and "amplicon", 5,008) and checks them against Dash's step plus
+  one, the smoothed depth at every position both drew, and the stretches
+  below the threshold within one step; the oracle was not re-recorded. The
+  API fixtures of three details were regenerated.
+  `::test_the_depth_series_holds_at_most_5000_points` (seven lengths),
+  `tests/test_api_validation_coverage.py::test_the_detail_at_9999_positions_sends_at_most_5000_points`;
+  `::test_the_detail_states_what_dash_draws` (edited, the named exception;
+  shown failing with the old step: 5,002 points). VAL-141.
+- **The Task 9b test leak.**
+  `tests/test_blast_validation_parser.py::TestFingerprintSeesAddedAndRemovedFiles::test_an_addition_is_read_through_the_freshness_epoch`
+  monkeypatches `loader_utils._freshness_epoch` and
+  `_last_freshness_fingerprint`. Shown by a probe that runs the test in one
+  process: the fingerprint was `''` before and `9b229dc0...` after; now
+  `''` both (ledger line 85).
+- **F-1, the slowest CoverageTab test** has a 20 s timeout: 1 to 4 s at a
+  load of about 3.5. Shown with `--testTimeout=1000`: it timed out at
+  1,016 ms before, and passed (4,129 ms) with the per-test option.
+- **F-3, a new sample read "The result chosen is not in this view."** The
+  sample selector keeps the rest of the URL, so the previous sample's
+  `coverage`, `consensus` and `read` keys stayed. The Validation page drops
+  them when the sample changes (on screen at once, in the URL by a
+  replacing navigation), so the new sample's default applies. The per-read
+  key `read` is included, as the same defect.
+  `frontend/src/validation/CoverageTab.test.tsx` > "a new sample drops the
+  previous sample's chosen results, so its own default applies". VAL-145.
+- **F-4, the consensus under the single-batch view.** The consensus routes
+  take `view` and `batch`; under the single-batch view of a run with
+  per-batch outputs the view carries `horizon_note` (`RUN_SO_FAR_NOTE`),
+  added after the memo, with the cumulative rows. React sends the view
+  alone and shows the sentence verbatim; Dash does not (known limits).
+  `tests/test_viewmodels_validation_consensus.py::test_the_batch_view_says_the_consensus_is_the_run_so_far`,
+  `tests/test_api_validation_coverage.py::test_the_consensus_in_the_batch_view_says_it_is_the_run_so_far`,
+  `ConsensusTab.test.tsx` > "under the single-batch view the consensus
+  states the API's run-so-far sentence" (sentinel text);
+  `tests/test_api_validation_coverage.py::test_the_query_parameters_are_documented_as_text`
+  (edited: the two consensus routes now document `view` and `batch`).
+  VAL-144.
+- **F-6, "Genome Covered" was a React word citing a view model.** A
+  coverage card carries `genome_breadth_label`; Dash and React render it,
+  and `WORDS.genomeCovered` is gone.
+  `tests/test_viewmodels_validation_coverage.py::test_a_coverage_card_names_its_genome_breadth`,
+  `tests/test_validation_coverage_dual_rendering.py::test_dash_names_the_genome_breadth_with_the_cards_label`
+  (shown failing with the word restored), `CoverageTab.test.tsx` > "a
+  coverage card shows Mapping Confidence and the genome breadth" (edited:
+  a sentinel label in place of `WORDS.genomeCovered`).
+- **Documented**: S-M3, S-M5, S-M6, F-2 and F-7 (known limits); F-5 and F-8
+  (deferred findings). **D-1**: the consensus row key (section "What was
+  built"). **D-2**: plan 3e's note states the removal of
+  `watchlist_species_by_taxid` as history. **D-3** and **D-4**: the browser
+  and frontend rows of the gates table. While adding D-1 the section "What
+  was built" was found to say 31 rows, VAL-114 to VAL-144, for Task 1; Task
+  1 added 27, VAL-114 to VAL-140 (`git show 00659f5`), and the sentence is
+  corrected.
+
+Gates of the fix wave, 2026-12-01, this machine; the 1-minute load average
+is given with each, from 3.1 to 12.6 (an unrelated job shared the machine).
+
+| Gate | Result |
+|---|---|
+| Full suite (`--basetemp=/tmp/nm-pytest-fw`), after every code and checklist change | 7932 passed, 218 skipped, 5 xfailed in 63.84 s (03:04:46 to 03:05:51; load 3.17 at the start, 12.55 at the end) |
+| `scripts/check_code_size.py` | OK, no new violation (171 baselined) |
+| Per-poll cost gate, CI arguments | OK (03:06, load 10.9 to 9.6) |
+| `scripts/dump_api_fixtures.py --check`; `tests/test_api_openapi_snapshot.py`, `tests/test_api_fixtures.py` and the parity, words, frontend-contract, decision-record and compatibility-matrix fences | exit 0; 130 passed (03:06, load 7.8) |
+| `python -m scripts.perf.validation_coverage_time --check`, serially, three runs | memo hit 1.96, 1.91 and 1.84 ms (median of 20, budget 10 ms); first request 257 ms (5 Mbp) and 271 ms (200 contigs), 77,445 and 78,934 bytes; exit 0 (load 7.1 to 7.3) |
+| `npm --prefix frontend run typecheck`, `lint` | exit 0 (03:06, load 6.9) |
+| `npm --prefix frontend run test` | 85 files, 711 of 711 passed (03:07:00 to 03:07:44; load 6.7 to 10.2) |
+| `npm --prefix frontend run build`, `size`, `check:api` | exit 0; initial JavaScript 185.2 kB gzip (250), CSS 40.3 kB (60); Quality Control 10.7 kB (20); Validation 15.9 kB (20); Taxonomy 408.5 kB (425); `schema.d.ts matches docs/api/openapi-v1.json` (load 9.5) |
+| `NANOMETA_E2E=1 pytest tests/e2e`, serially | 96 passed in 370.83 s (03:07:56 to 03:14:09; load 8.81 at the start, 3.97 at the end); no file a test reads was changed during the run (only this note) |
 
 ## Checks of this note
 
