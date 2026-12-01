@@ -20,8 +20,10 @@ def csv_values(r: Any) -> Dict[str, Any]:
     None (an empty cell), the read alignment a percentage, the species the
     name the screen shows. Every measured column of the parser that writes
     0 for "absent" is among them (the depth, the alignment and reference
-    lengths), and "concentrated" is not measured when the genome breadth it
-    is judged from was not (S-I1 of the final review of plan 3f)."""
+    lengths), "concentrated" is not measured when the genome breadth it
+    is judged from was not (S-I1 of the final review of plan 3f), and the
+    mean MAPQ is the row's: None for a result that carried none and for
+    sequence matching, which measures no mapping quality."""
     from nanometa_live.viewmodels.validation import _measured
     breadth = None if r.read_alignment is None else round(r.read_alignment * 100, 1)
     return {"species": r.species, "total_reads": r.total_reads,
@@ -32,13 +34,8 @@ def csv_values(r: Any) -> Dict[str, Any]:
             "reference_length": r.reference_length,
             "coverage_depth_mean": _measured(r.store.get("coverage_depth_mean")),
             "coverage_concentrated": (None if r.genome_breadth is None
-                                      else r.coverage_concentrated)}
-
-
-def coverage_csv_values(r: Any) -> Dict[str, Any]:
-    """``csv_values`` and the mean MAPQ of a coverage-class row (None, an
-    empty cell, when its result carried none)."""
-    return {**csv_values(r), "avg_mapq": r.avg_mapq}
+                                      else r.coverage_concentrated),
+            "avg_mapq": r.avg_mapq}
 
 
 def _place(columns: list, name: str) -> None:

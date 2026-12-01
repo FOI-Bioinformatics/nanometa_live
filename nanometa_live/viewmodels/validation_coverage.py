@@ -37,7 +37,6 @@ from nanometa_live.viewmodels.validation import (
     method_summary,
 )
 from nanometa_live.viewmodels.validation_export import (
-    coverage_csv_values,
     rows_csv,
     state_csv,
 )
@@ -287,4 +286,4 @@ def coverage_csv(section: CoverageSection, view: ValidationView) -> str:
             return state_csv(section.state, f"{title}: {section.message}")
         return state_csv(section.coverage_state,
                          f"{section.coverage_title}: {section.coverage_message}")
-    return rows_csv(rows, coverage_csv_values)
+    return rows_csv(rows)

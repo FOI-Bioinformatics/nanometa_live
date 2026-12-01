@@ -282,7 +282,7 @@ def test_the_view_states_what_dash_shows(trees, case):
 CSV_FROM_ROW = ("species", "total_reads", "percent_validated", "percent_identity_mean",
                 "percent_identity_min", "percent_identity_max", "coverage_breadth",
                 "alignment_length_mean", "reference_length", "coverage_depth_mean",
-                "coverage_concentrated")
+                "coverage_concentrated", "avg_mapq")
 
 
 def _row_cell(row, column):
@@ -300,6 +300,7 @@ def _row_cell(row, column):
                                 else float(row.store["coverage_depth_mean"])),
         "coverage_concentrated": (None if row.genome_breadth is None
                                   else row.coverage_concentrated),
+        "avg_mapq": row.avg_mapq,
     }[column]
     return "" if value is None else str(value)
 
@@ -365,6 +366,19 @@ def test_the_csv_writes_no_zero_for_a_value_not_measured(trees):
     assert (failed["percent_identity_mean"], failed["coverage_breadth"],
             failed["percent_validated"], failed["total_reads"]) == ("", "", "", "")
     assert failed["species"] != ""
+
+
+def test_the_blast_csv_writes_no_mapq_for_a_method_that_does_not_measure_it(trees):
+    """Sequence matching measures no mapping quality: a BLAST result's
+    avg_mapq cell is empty, where the Store holds the parser's 0.0 (the
+    residual of the final review of plan 3f)."""
+    view = _view(trees["synthetic"])
+    header, *lines = _csv(vv.validation_csv(view))
+    assert "avg_mapq" in header
+    blast = [dict(zip(header, c)) for c in lines
+             if c[header.index("validation_method")] == "blast"]
+    assert blast
+    assert {r["avg_mapq"] for r in blast} == {""}
 
 
 def test_a_csv_of_a_view_that_is_not_ok_states_its_state(trees):

@@ -774,6 +774,19 @@ is given with each, from 3.1 to 12.6 (an unrelated job shared the machine).
 | `npm --prefix frontend run build`, `size`, `check:api` | exit 0; initial JavaScript 185.2 kB gzip (250), CSS 40.3 kB (60); Quality Control 10.7 kB (20); Validation 15.9 kB (20); Taxonomy 408.5 kB (425); `schema.d.ts matches docs/api/openapi-v1.json` (load 9.5) |
 | `NANOMETA_E2E=1 pytest tests/e2e`, serially | 96 passed in 370.83 s (03:07:56 to 03:14:09; load 8.81 at the start, 3.97 at the end); no file a test reads was changed during the run (only this note) |
 
+The scoped re-review of the wave found one residual: the BLAST CSV still
+wrote `avg_mapq` 0.0 for a sequence-matching result, which measures no
+mapping quality (the parser keeps its 0.0 default for that method; only
+the coverage export took the row's value). It was fixed after the merge
+on 2026-12-01: `validation_export.csv_values` takes the row's `avg_mapq`
+for both exports (None for sequence matching and for a result that
+carried none), `coverage_csv_values` is removed, and `avg_mapq` joins
+`CSV_FROM_ROW` in `tests/test_viewmodels_validation.py`
+(`::test_the_blast_csv_writes_no_mapq_for_a_method_that_does_not_measure_it`,
+seen failing with `{'0.0'}` before the change). A second residual stays a
+known transient: a PAF that disappears between the lookup and the parse
+reads the "no usable alignment" sentence for that one request.
+
 ## Checks of this note
 
 The commit hashes were checked against `git log --oneline fde6fd4^..HEAD`;
