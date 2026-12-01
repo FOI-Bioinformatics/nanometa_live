@@ -16,19 +16,26 @@ progress; it starts, archives and submits nothing. The checks run in this
 order, on the first press and again on every decision:
 
 1. the decision is understood (``decision`` in archive/continue/None, the
-   folder text or None);
+   folder and the key text or None);
 2. a configuration is loaded;
 3. not visualization-only mode (Correction R3);
-4. readiness: the readiness service's snapshot must describe this
+4. no start or stop transition is in progress, and no run is active. This
+   comes before readiness: a launch writes the derived folder into the
+   configuration, which moves its readiness fingerprint, and a second press
+   during or after a launch is told a start is in progress;
+5. readiness: the readiness service's snapshot must describe this
    configuration (Correction R6) and have no failing critical check;
-5. the run's folder can be determined (``resolve_run_outdir``);
-6. no start or stop transition is in progress, and no run is active;
+6. the run's folder can be determined (``resolve_run_outdir``);
 7. no pipeline of an earlier session writes the folder (``read_orphan_run``);
-8. existing results: without a decision, or with a decision for another
-   folder, a collision; with a decision for the folder described, Archive
-   launches with the archive, and Continue launches with resume only when
-   the run record is on disk (Correction R2) and records the same input
-   (Correction R10).
+8. a decision acts only on the description it showed (ruling 3): for
+   another folder it is a new collision when results are found there, else
+   refused (``not_understood``); in the same folder, a key that is missing
+   or differs from ``CollisionView.key`` gives a new collision; a folder
+   emptied since the dialog launches a fresh run there;
+9. existing results: without a decision a collision; with a decision for
+   the description shown, Archive launches with the archive, and Continue
+   launches with resume only when the run record is on disk (Correction R2)
+   and records the same input (Correction R10).
 
 Readiness contract: ``plan_start`` and ``run_controls`` read the snapshot
 they are given and never submit. When a plan is refused with a code in
@@ -46,6 +53,8 @@ the ``nanometa_live.app`` package imports Dash (the package's
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
@@ -191,10 +200,15 @@ def settings_rows(settings_diff: Optional[Sequence[Tuple[str, Any, Any]]]
 
 @dataclass(frozen=True)
 class RefusalView:
-    """A Start, decision or Stop that is refused, with its reason."""
+    """A Start, decision or Stop that is refused, with its reason.
+
+    ``level`` is the colour of the refusal: danger, warning or info (Dash's
+    toast colour where Dash showed one).
+    """
     title: str
     message: str
     code: str
+    level: str
 
 
 @dataclass(frozen=True)
@@ -211,6 +225,10 @@ class CollisionView:
     archive_text: str
     cancel_text: str
     can_continue: bool
+    # A digest of what the dialog states (folder, subfolders found, run
+    # record, input, watchlist, settings rows); a decision carries the key
+    # it was shown and is acted on only when the key is still current.
+    key: str
 
 
 @dataclass(frozen=True)
@@ -249,21 +267,26 @@ def collision_view(outdir: str, found: Sequence[str], *, has_metadata: bool,
                          SETTINGS_DIFFER_SENTENCE))
         rows = settings_rows(settings_diff)
     can_continue = bool(has_metadata) and input_match is not False
+    key = hashlib.sha256(json.dumps(
+        [outdir, list(found), bool(has_metadata), input_match,
+         watchlist_match, list(rows)]).encode("utf-8")).hexdigest()[:16]
     return CollisionView(
         outdir=outdir, found=tuple(found), has_metadata=bool(has_metadata),
         input_match=input_match, watchlist_match=watchlist_match,
         settings_rows=rows, sections=tuple(sections),
         resume_text=resume_text(realtime) if can_continue else None,
         archive_text=ARCHIVE_TEXT, cancel_text=CANCEL_TEXT,
-        can_continue=can_continue)
+        can_continue=can_continue, key=key)
 
 
 # ---------------------------------------------------------------------------
 # Decisions
 # ---------------------------------------------------------------------------
 
-def _refuse(title: str, message: str, code: str) -> StartPlan:
-    return StartPlan(kind="refuse", refusal=RefusalView(title, message, code),
+def _refuse(title: str, message: str, code: str, level: str = "danger"
+            ) -> StartPlan:
+    return StartPlan(kind="refuse",
+                     refusal=RefusalView(title, message, code, level),
                      collision=None, config=None, outdir=None, resume=False,
                      archive=False)
 
@@ -299,14 +322,15 @@ def readiness_refusal(config: Mapping[str, Any],
     if readiness is None or not readiness.checked:
         return RefusalView(NOT_READY_TITLE,
                            refusal_message(readiness_blocks_start(None, dict(config))),
-                           "not_ready")
+                           "not_ready", "danger")
     if readiness.fingerprint != readiness_fingerprint(
             dict(config), _entries_for(config, entries)):
         return RefusalView(READINESS_OTHER_CONFIG_TITLE, READINESS_OTHER_CONFIG,
-                           "readiness_other_config")
+                           "readiness_other_config", "info")
     blockers = readiness_blocks_start(readiness.state, dict(config))
     if blockers:
-        return RefusalView(NOT_READY_TITLE, refusal_message(blockers), "not_ready")
+        return RefusalView(NOT_READY_TITLE, refusal_message(blockers),
+                           "not_ready", "danger")
     return None
 
 
@@ -339,54 +363,37 @@ def _launch(config, outdir, *, resume=False, archive=False) -> StartPlan:
                      outdir=outdir, resume=resume, archive=archive)
 
 
-def plan_start(*, config: Optional[Mapping[str, Any]],
-               status: Optional[Mapping[str, Any]],
-               readiness: Optional[ReadinessSnapshot],
-               entries, decision: Optional[str] = None,
-               decided_outdir: Optional[str] = None, backend) -> StartPlan:
-    """What a Start, or a collision decision, does (see the module docstring).
-
-    ``readiness`` is the readiness service's ``latest()``; ``entries`` the
-    enabled watchlist (``watchlist_entries_snapshot``; None reads it as the
-    service does). ``decision`` is None for a press of Start, else
-    ``"archive"`` or ``"continue"`` with ``decided_outdir``, the folder the
-    dialog showed.
-    """
-    if ((decision is not None and decision not in DECISIONS)
-            or not (decided_outdir is None or isinstance(decided_outdir, str))):
-        return _refuse(NOT_UNDERSTOOD_TITLE, NOT_UNDERSTOOD, "not_understood")
-    deciding = decision is not None
-    if not config:
-        return _refuse(NO_CONFIG_TITLE, NO_CONFIG_AT_DECISION if deciding
-                       else NO_CONFIG_AT_START, "no_config")
-    if config.get("visualization_only"):
-        return _refuse(VISUALIZATION_ONLY_TITLE, VISUALIZATION_ONLY,
-                       "visualization_only")
-    refusal = readiness_refusal(config, readiness, entries)
-    if refusal is not None:
-        return _refuse(refusal.title, refusal.message, refusal.code)
-    outdir = _run_outdir(config)
-    if not outdir:
-        return _refuse(NO_FOLDER_TITLE, NO_FOLDER, "no_folder")
+def _transition_refusal(status, backend, deciding: bool
+                        ) -> Optional[RefusalView]:
+    """A start or stop in progress, or a run already active."""
     if backend.transition_in_progress():
-        return _refuse(IN_PROGRESS_AT_DECISION_TITLE if deciding
-                       else IN_PROGRESS_AT_START_TITLE, IN_PROGRESS, "in_progress")
+        if deciding:
+            return RefusalView(IN_PROGRESS_AT_DECISION_TITLE, IN_PROGRESS,
+                               "in_progress", "warning")
+        return RefusalView(IN_PROGRESS_AT_START_TITLE, IN_PROGRESS,
+                           "in_progress", "info")
     if (status or {}).get("running"):
-        return _refuse(RUNNING_TITLE, RUNNING, "in_progress")
-    orphan = backend.read_orphan_run(outdir)
-    if orphan:
-        return _refuse(ORPHAN_TITLE, backend._orphan_message(orphan), "orphan")
-    launch_config = dict(config, results_output_directory=outdir)
-    found = backend.detect_existing_results(outdir)
-    if not found:
-        # Nothing to archive or continue: a decision for a folder emptied
-        # since the dialog, or for another folder now holding nothing,
-        # launches a fresh run there, as a first Start would.
-        return _launch(launch_config, outdir)
-    view = _describe(backend, outdir, found, launch_config)
-    if not deciding or not _same_folder(decided_outdir, outdir):
-        return StartPlan(kind="collision", refusal=None, collision=view,
-                         config=None, outdir=outdir, resume=False, archive=False)
+        return RefusalView(RUNNING_TITLE, RUNNING, "in_progress", "info")
+    return None
+
+
+def _as_plan(refusal: RefusalView) -> StartPlan:
+    return _refuse(refusal.title, refusal.message, refusal.code, refusal.level)
+
+
+def _collision(view: CollisionView) -> StartPlan:
+    return StartPlan(kind="collision", refusal=None, collision=view,
+                     config=None, outdir=view.outdir, resume=False, archive=False)
+
+
+def _not_understood() -> StartPlan:
+    return _refuse(NOT_UNDERSTOOD_TITLE, NOT_UNDERSTOOD, "not_understood",
+                   "warning")
+
+
+def _decide(decision: str, view: CollisionView, launch_config) -> StartPlan:
+    """Archive or Continue, for the description the dialog showed."""
+    outdir = view.outdir
     if decision == "archive":
         return _launch(launch_config, outdir, archive=True)
     if not view.has_metadata:
@@ -397,13 +404,66 @@ def plan_start(*, config: Optional[Mapping[str, Any]],
     return _launch(launch_config, outdir, resume=True)
 
 
+def plan_start(*, config: Optional[Mapping[str, Any]],
+               status: Optional[Mapping[str, Any]],
+               readiness: Optional[ReadinessSnapshot],
+               entries, decision: Optional[str] = None,
+               decided_outdir: Optional[str] = None,
+               decided_key: Optional[str] = None, backend) -> StartPlan:
+    """What a Start, or a collision decision, does (see the module docstring).
+
+    ``readiness`` is the readiness service's ``latest()``; ``entries`` the
+    enabled watchlist (``watchlist_entries_snapshot``; None reads it as the
+    service does). ``decision`` is None for a press of Start, else
+    ``"archive"`` or ``"continue"`` with ``decided_outdir`` and
+    ``decided_key``, the folder and the ``CollisionView.key`` the dialog
+    showed.
+    """
+    if ((decision is not None and decision not in DECISIONS)
+            or not (decided_outdir is None or isinstance(decided_outdir, str))
+            or not (decided_key is None or isinstance(decided_key, str))):
+        return _not_understood()
+    deciding = decision is not None
+    if not config:
+        return _refuse(NO_CONFIG_TITLE, NO_CONFIG_AT_DECISION if deciding
+                       else NO_CONFIG_AT_START, "no_config")
+    if config.get("visualization_only"):
+        return _refuse(VISUALIZATION_ONLY_TITLE, VISUALIZATION_ONLY,
+                       "visualization_only", "info")
+    refusal = (_transition_refusal(status, backend, deciding)
+               or readiness_refusal(config, readiness, entries))
+    if refusal is not None:
+        return _as_plan(refusal)
+    outdir = _run_outdir(config)
+    if not outdir:
+        return _refuse(NO_FOLDER_TITLE, NO_FOLDER, "no_folder")
+    orphan = backend.read_orphan_run(outdir)
+    if orphan:
+        return _refuse(ORPHAN_TITLE, backend._orphan_message(orphan), "orphan")
+    launch_config = dict(config, results_output_directory=outdir)
+    found = backend.detect_existing_results(outdir)
+    view = _describe(backend, outdir, found, launch_config) if found else None
+    if deciding and not _same_folder(decided_outdir, outdir):
+        # The run's folder is not the one the dialog showed: describe the
+        # new one, or ask for the dialog again; never launch there unseen.
+        return _collision(view) if view is not None else _not_understood()
+    if view is None:
+        # Nothing to archive or continue (a first press, or the folder shown
+        # was emptied since the dialog): a fresh run, as a first Start.
+        return _launch(launch_config, outdir)
+    if not deciding or decided_key != view.key:
+        return _collision(view)
+    return _decide(decision, view, launch_config)
+
+
 def plan_stop(*, status: Optional[Mapping[str, Any]], backend
               ) -> Optional[RefusalView]:
     """Why a Stop is refused, or None to stop."""
     if backend.transition_in_progress():
-        return RefusalView(IN_PROGRESS_AT_START_TITLE, IN_PROGRESS, "in_progress")
+        return RefusalView(IN_PROGRESS_AT_START_TITLE, IN_PROGRESS,
+                           "in_progress", "info")
     if not (status or {}).get("running"):
-        return RefusalView(NOT_RUNNING_TITLE, NOT_RUNNING, "not_running")
+        return RefusalView(NOT_RUNNING_TITLE, NOT_RUNNING, "not_running", "info")
     return None
 
 

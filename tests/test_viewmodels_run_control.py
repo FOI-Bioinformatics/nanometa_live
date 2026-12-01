@@ -56,12 +56,28 @@ def snapshot(state, config, entries=()):
                              fingerprint=readiness_fingerprint(config, list(entries)))
 
 
+SHOWN = object()
+
+
+def shown_key(config, backend, entries=()):
+    """The key of the collision a ready first press of ``config`` shows."""
+    first = rc.plan_start(config=config, status=IDLE,
+                          readiness=snapshot(READY, config, entries),
+                          entries=list(entries), backend=backend)
+    return first.collision.key if first.collision is not None else None
+
+
 def plan(config, backend, readiness=READY, *, readiness_for=None, entries=(),
-         status=IDLE, **kwargs):
+         status=IDLE, decided_key=SHOWN, **kwargs):
     """``plan_start`` with a readiness result held for ``readiness_for``
-    (the configuration itself by default)."""
+    (the configuration itself by default). A decision carries the key of
+    the collision the dialog showed for ``config`` unless a key is given."""
     held = snapshot(readiness, readiness_for if readiness_for is not None else config,
                     entries)
+    if kwargs.get("decision") is not None:
+        kwargs["decided_key"] = (shown_key(config, backend, entries) if config
+                                 and decided_key is SHOWN else
+                                 (None if decided_key is SHOWN else decided_key))
     return rc.plan_start(config=config, status=status, readiness=held,
                          entries=list(entries), backend=backend, **kwargs)
 
@@ -424,10 +440,127 @@ def test_a_changed_folder_is_a_new_collision(tmp_path):
     assert p.kind == "launch" and p.archive is True
     # A folder emptied since the dialog: nothing to archive or continue, so
     # the decision launches a fresh run there, as a first Start would.
-    empty = str(tmp_path / "empty")
-    p = plan(config_for(empty), backend, decision="continue", decided_outdir=empty)
+    emptied = write_folder(str(tmp_path), "emptied", record_config=config_for("x"))
+    key = shown_key(config_for(emptied), backend)
+    import shutil
+    for sub in ("kraken2", "fastp"):
+        shutil.rmtree(os.path.join(emptied, sub))
+    p = plan(config_for(emptied), backend, decision="continue",
+             decided_outdir=emptied, decided_key=key)
     assert p.kind == "launch" and p.resume is False and p.archive is False
     assert backend.start_calls == []
+
+
+def test_a_decision_for_another_folder_never_launches(tmp_path):
+    """I2: the run was renamed after the dialog; the new folder is empty."""
+    shown = write_folder(str(tmp_path), "shown", record_config=config_for("x"))
+    key = shown_key(config_for(shown), FakeBackend())
+    renamed = str(tmp_path / "renamed")
+    for decision in ("archive", "continue"):
+        p = plan(config_for(renamed), FakeBackend(), decision=decision,
+                 decided_outdir=shown, decided_key=key)
+        assert p.kind == "refuse", decision
+        assert p.refusal.code == "not_understood"
+        assert p.refusal.message == (
+            "The decision was not understood; open the dialog again.")
+
+
+def test_a_description_changed_in_the_same_folder_is_a_new_collision(tmp_path):
+    """I1: the dialog showed no warning; the settings or the watchlist changed
+    since, in the same folder."""
+    folder = write_folder(str(tmp_path), "f", record_config=config_for("x"))
+    backend = FakeBackend(watchlist_match=True)
+    shown = plan(config_for(folder), backend).collision
+    assert shown.sections == () and shown.key
+    # Another tab applied another Kraken2 confidence.
+    changed = config_for(folder, kraken2_confidence=0.3)
+    for decision in ("archive", "continue"):
+        p = plan(changed, backend, decision=decision, decided_outdir=folder,
+                 decided_key=shown.key)
+        assert p.kind == "collision", decision
+        assert p.collision.settings_rows == (
+            "Kraken2 confidence: 0.05 \u2192 0.3",)
+        assert p.collision.key != shown.key
+        assert plan(changed, backend, decision=decision, decided_outdir=folder,
+                    decided_key=p.collision.key).kind == "launch"
+    # Another watchlist.
+    p = plan(config_for(folder), FakeBackend(watchlist_match=False),
+             decision="continue", decided_outdir=folder, decided_key=shown.key)
+    assert p.kind == "collision"
+    # The same description gives the same key.
+    assert isinstance(shown.key, str)
+    assert plan(config_for(folder), backend).collision.key == shown.key
+    # A subfolder that was not listed.
+    os.makedirs(os.path.join(folder, "validation"))
+    with open(os.path.join(folder, "validation", "v.json"), "w") as fh:
+        fh.write("{}")
+    p = plan(config_for(folder), backend, decision="archive",
+             decided_outdir=folder, decided_key=shown.key)
+    assert p.kind == "collision" and "validation" in p.collision.found
+    # No key: the description shown is unknown.
+    p = plan(config_for(folder), backend, decision="archive",
+             decided_outdir=folder, decided_key=None)
+    assert p.kind == "collision"
+
+
+def test_a_press_during_a_launch_is_told_a_start_is_in_progress(tmp_path):
+    """I3: Dash's Start and R8 write the derived folder into the
+    configuration, which moves the readiness fingerprint; a second press
+    during or after the launch is told a start is in progress, not that
+    readiness is being checked."""
+    clean = str(tmp_path / "clean")
+    checked = config_for(clean)
+    rewritten = dict(checked, results_output_directory=clean)
+    assert readiness_fingerprint(checked, []) != readiness_fingerprint(rewritten, [])
+    p = plan(rewritten, FakeBackend(transition=True), readiness_for=checked)
+    assert p.refusal.code == "in_progress"
+    assert p.refusal.message == "A start or stop is already in progress."
+    p = plan(rewritten, FakeBackend(), readiness_for=checked,
+             status={"running": True})
+    assert p.refusal.code == "in_progress"
+    assert p.refusal.message == "An analysis is already running."
+    # The header's reason agrees with the plan.
+    for status in ({"running": True}, {"running": True, "starting": True}):
+        reason = rc.run_controls(config=rewritten, status=status,
+                                 readiness=snapshot(READY, checked), entries=[])
+        assert reason["start"]["reason"] in (
+            "An analysis is already running.",
+            "A start or stop is already in progress.")
+
+
+def test_each_refusal_has_dashs_level(tmp_path):
+    """M1: a refusal carries its colour as a level, Dash's where Dash had one."""
+    levels = {}
+    for name in START_CASES:
+        config, readiness, backend = start_case(name, str(tmp_path / "s"))
+        p = plan(config, backend, readiness)
+        rec = ORACLE["start"][name]
+        if p.kind == "refuse":
+            levels[p.refusal.code] = p.refusal.level
+            if rec["toast"] and not rec["start_calls"]:
+                assert p.refusal.level == rec["toast"]["color"], name
+    for name in DECISION_CASES:
+        if name == "cancel":
+            continue
+        config, pending, backend = decision_case(name, str(tmp_path / "d"))
+        decision = ("archive" if decision_button(name) == "collision-archive-btn"
+                    else "continue")
+        if name == "no_folder":
+            with patch("nanometa_live.app.utils.outdir_resolution.resolve_run_outdir",
+                       return_value=""):
+                p = plan(config, backend, readiness_for=BASE_CONFIG,
+                         decision=decision, decided_outdir=pending["outdir"])
+        else:
+            p = plan(config, backend, readiness_for=config or BASE_CONFIG,
+                     decision=decision, decided_outdir=pending["outdir"])
+        rec = ORACLE["decision"][name]
+        if p.kind == "refuse" and rec["toast"] and not rec["start_calls"]:
+            assert p.refusal.level == rec["toast"]["color"], name
+    stop = rc.plan_stop(status=IDLE, backend=FakeBackend())
+    for refusal in [stop] + [rc.plan_stop(status={"running": True},
+                                          backend=FakeBackend(transition=True))]:
+        assert refusal.level in ("danger", "warning", "info")
+    assert all(level in ("danger", "warning", "info") for level in levels.values())
 
 
 def test_an_orphan_pipeline_refuses_before_the_collision(tmp_path):
