@@ -26,6 +26,14 @@ export type ValidationCoverageResponse = Schemas['ValidationCoverageResponse']
 export type ValidationCoverageDetailResponse = Schemas['ValidationCoverageDetailResponse']
 export type ValidationConsensusResponse = Schemas['ValidationConsensusResponse']
 export type Health = Schemas['Health']
+export type RunStartResponse = Schemas['RunStartResponse']
+export type RunStopResponse = Schemas['RunStopResponse']
+export type CollisionView = Schemas['CollisionView']
+export type RefusalView = Schemas['RefusalView']
+export type JobView = Schemas['JobView']
+export type JobsResponse = Schemas['JobsResponse']
+/** A collision decision; a first press sends none. */
+export type StartDecision = 'archive' | 'continue'
 
 /**
  * The Taxonomy page's settings, in the order of the server's query parameters
@@ -120,8 +128,49 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T
 }
 
+/**
+ * The answer of a write route that decided something: the run-control routes
+ * answer 202 (a job began) or 409 (a collision or a refusal), each with its
+ * model. Every other status throws ApiError, with the server's sentence (a
+ * 403 from the write guard carries one in `detail`).
+ */
+export interface WriteAnswer<T> {
+  status: number
+  body: T
+}
+
+// The write guard's token is an HttpOnly cookie the /v2 page set; it is sent
+// on a same-origin request (credentials 'same-origin'). The browser adds the
+// Origin header the guard compares. A write is never retried here.
+async function post<T>(path: string, body?: unknown): Promise<WriteAnswer<T>> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    cache: 'no-store',
+    credentials: 'same-origin',
+    headers: body === undefined
+      ? { Accept: 'application/json' }
+      : { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (response.ok || response.status === 409) {
+    return { status: response.status, body: (await response.json()) as T }
+  }
+  throw new ApiError(response.status, `POST ${API_BASE}${path} answered HTTP ${response.status}`,
+    await errorDetail(response))
+}
+
 export const api = {
   health: (signal?: AbortSignal) => get<Health>('/health', signal),
+  /**
+   * Start the session's configuration. A first press sends no body; a
+   * collision decision sends the folder and the key of the description the
+   * dialog showed, which the server compares with its own.
+   */
+  runStart: (decision?: { decision: StartDecision; outdir: string; key: string }) =>
+    post<RunStartResponse>('/run/start', decision),
+  runStop: () => post<RunStopResponse>('/run/stop'),
+  /** One job of this process (a start, a stop); 404 once it is no longer kept. */
+  job: (id: string) => get<JobView>(`/jobs/${encodeURIComponent(id)}`),
   runStatus: () => get<RunStatusResponse>('/run/status'),
   verdict: () => get<VerdictResponse>('/verdict'),
   samples: () => get<SamplesResponse>('/samples'),

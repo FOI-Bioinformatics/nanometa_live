@@ -35,6 +35,20 @@ export function useAlerts() {
   return useQuery({ ...shared, queryKey: keys.alerts, queryFn: api.alerts })
 }
 
+/**
+ * One job this page started and follows (null: none). Its events (job.progress,
+ * job.done) mark it stale; a 404 means the server no longer keeps it, which
+ * asking again cannot change, so it is not retried.
+ */
+export function useJob(id: string | null) {
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    queryKey: keys.job(id ?? ''),
+    queryFn: id === null ? skipToken : () => api.job(id),
+  })
+}
+
 export function useReadiness() {
   return useQuery({ ...shared, queryKey: keys.readiness, queryFn: api.readiness })
 }

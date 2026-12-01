@@ -305,6 +305,15 @@ describe('INVALIDATES', () => {
     }
   })
 
+  it('readiness.changed and config.changed mark the run status stale: its controls follow both', () => {
+    // Whether Start is available depends on the readiness result for the
+    // session's configuration (/run/status controls).
+    for (const type of ['readiness.changed', 'config.changed'] as const) {
+      expect(marks(type, keys.runStatus), type).toBe(true)
+    }
+    expect(marks('readiness.changed', keys.readiness)).toBe(true)
+  })
+
   it('one prefix covers the tiles of All Samples and of every sample, apart from the table', () => {
     const prefix = JSON.stringify(keys.dashboardAll).slice(0, -1)
     expect(JSON.stringify(keys.dashboard(undefined)).startsWith(prefix)).toBe(true)

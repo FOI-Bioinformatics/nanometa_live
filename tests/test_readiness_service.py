@@ -247,6 +247,21 @@ def test_on_change_fires_only_when_the_result_differs(fake_checker):
     assert len(fired) == 2
 
 
+def test_on_change_fires_when_an_equal_result_describes_another_configuration(fake_checker):
+    # The hub is woken at once, so the run controls (which compare the held
+    # fingerprint with the configuration being launched) follow without
+    # waiting for the hub's idle interval.
+    service = _service(fake_checker)
+    fired = []
+    service.on_change = lambda: fired.append(1)
+    assert service.adopt(_state(1000.0), "fp-one")
+    assert len(fired) == 1
+    assert service.adopt(_state(2000.0), "fp-two")
+    assert len(fired) == 2
+    assert service.adopt(_state(3000.0), "fp-two")
+    assert len(fired) == 2, "the same configuration and content is not a change"
+
+
 def test_a_failing_on_change_hook_does_not_lose_the_result(fake_checker):
     service = _service(fake_checker)
 

@@ -34,8 +34,9 @@ REPORTS_WORDS = ROOT / "frontend" / "src" / "reports" / "words.ts"
 QC_WORDS = ROOT / "frontend" / "src" / "qc" / "words.ts"
 TAXONOMY_WORDS = ROOT / "frontend" / "src" / "taxonomy" / "words.ts"
 VALIDATION_WORDS = ROOT / "frontend" / "src" / "validation" / "words.ts"
+RUN_WORDS = ROOT / "frontend" / "src" / "run" / "words.ts"
 WORDS_FILES = (WORDS, DASHBOARD_WORDS, SHELL_WORDS, REPORT_WORDS, REPORTS_WORDS,
-               QC_WORDS, TAXONOMY_WORDS, VALIDATION_WORDS)
+               QC_WORDS, TAXONOMY_WORDS, VALIDATION_WORDS, RUN_WORDS)
 
 _DASH = re.compile(r"^\s*//\s*dash:\s*(\S+)\s*$")
 _STRING = re.compile(r"^  (\w+): '((?:[^'\\]|\\.)*)',$")
@@ -155,6 +156,7 @@ def test_words_file_exists_and_has_entries():
     assert len(parse_entries(QC_WORDS.read_text(encoding="utf-8"))) >= 15
     assert len(parse_entries(TAXONOMY_WORDS.read_text(encoding="utf-8"))) >= 15
     assert len(parse_entries(VALIDATION_WORDS.read_text(encoding="utf-8"))) >= 15
+    assert len(parse_entries(RUN_WORDS.read_text(encoding="utf-8"))) >= 14
 
 
 @pytest.mark.parametrize("path", WORDS_FILES, ids=lambda p: p.parent.name)
@@ -389,12 +391,20 @@ DASH_VALIDATION_FILES = (
     "nanometa_live/viewmodels/validation.py",
 )
 
+DASH_RUN_FILES = (
+    "nanometa_live/app/components/header.py",
+    "nanometa_live/app/components/collision_modal.py",
+    "nanometa_live/app/callbacks/start_stop.py",
+    "nanometa_live/app/callbacks/status.py",
+)
+
 #: Each words file and the Dash files its OWN_WORDS must not repeat.
 OWN_FILES = {WORDS: DASH_ORGANISM_FILES, DASHBOARD_WORDS: DASH_DASHBOARD_FILES,
              SHELL_WORDS: DASH_SHELL_FILES, REPORT_WORDS: DASH_REPORT_FILES,
              REPORTS_WORDS: DASH_REPORTS_FILES, QC_WORDS: DASH_QC_FILES,
              TAXONOMY_WORDS: DASH_TAXONOMY_FILES,
-             VALIDATION_WORDS: DASH_VALIDATION_FILES}
+             VALIDATION_WORDS: DASH_VALIDATION_FILES,
+             RUN_WORDS: DASH_RUN_FILES}
 
 
 @pytest.mark.parametrize("path", WORDS_FILES, ids=lambda p: p.parent.name)

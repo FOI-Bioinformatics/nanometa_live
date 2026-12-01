@@ -442,13 +442,15 @@ def _start_server(results, *, running: bool, watchlist: Optional[Path],
     else:
         dash_app = dash.Dash(__name__)
         dash_app.layout = html.Div("end-to-end test")
-    app = build_asgi_app(dash_app, backend, config, wsgi_workers=4)
-    readiness = get_readiness_service()      # the one build_asgi_app wired
-
+    # Bound before the app is built: the write guard's allow-list names the
+    # port, so a page loaded from this server holds a token its writes use.
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
+    app = build_asgi_app(dash_app, backend, config, wsgi_workers=4,
+                         host="127.0.0.1", port=port)
+    readiness = get_readiness_service()      # the one build_asgi_app wired
     server = uvicorn.Server(uvicorn.Config(
         app, host="127.0.0.1", port=port, log_level="warning",
         timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S))

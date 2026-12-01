@@ -15,6 +15,7 @@ import {
   IconHelpCircle,
   IconHourglass,
   IconInfoCircle,
+  IconRepeat,
   IconSettingsExclamation,
   IconShieldCheck,
   IconShieldExclamation,
@@ -577,3 +578,32 @@ export function validationConsensusStateStyle(state: ConsensusState): Styled<Pla
   const { tone, Icon } = CONSENSUS_STATES[state]
   return styled(tone, Icon)
 }
+
+// The run control's notices and the collision dialog's sections, from the
+// level Python sends (RefusalView.level, CollisionSectionView.level: danger,
+// warning or info, Dash's toast and alert colours). Red is reserved for
+// ACTION REQUIRED and watched organisms, so danger and warning are both
+// cautions, told apart by their icon and by the title or heading beside it;
+// info is info. A level this table does not know is a caution, so that a
+// refusal is never drawn as plain.
+const RUN_LEVELS: Record<string, { tone: Plain; Icon: Icon }> = {
+  danger: { tone: 'caution', Icon: IconAlertOctagon },
+  warning: { tone: 'caution', Icon: IconAlertTriangle },
+  info: { tone: 'info', Icon: IconInfoCircle },
+}
+
+export function runLevelStyle(level: string): Styled<Plain> {
+  const { tone, Icon } = RUN_LEVELS[level] ?? { tone: 'caution', Icon: IconAlertTriangle }
+  return styled(tone, Icon)
+}
+
+// A job of the run control: one that has not ended is info with the
+// hourglass; one that ended is plain (green is reserved for an earned ALL
+// CLEAR) or, when it failed, a caution. The collision dialog's notice that
+// its description was replaced is info with the repeat icon.
+export const JOB_STYLES = {
+  running: styled('info', IconHourglass),
+  done: styled('neutral', IconCircleCheck),
+  failed: styled('caution', IconAlertOctagon),
+  described_again: styled('info', IconRepeat),
+} as const

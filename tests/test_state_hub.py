@@ -909,6 +909,19 @@ class TestReadinessIsReadNotComputed:
         assert service.adopt(self._state(300.0, ready=False), "fp")
         assert _types(hub.tick()).count("readiness.changed") == 1
 
+    def test_a_result_for_another_configuration_publishes_readiness_changed(
+            self, hub, service):
+        # The run controls of /run/status depend on whether the held result
+        # describes the session's configuration (its fingerprint), not only
+        # on its content: an equal result for a new configuration opens or
+        # closes Start, so a client must be told to refetch.
+        assert service.adopt(self._state(100.0), "fp-one")
+        assert _types(hub.tick()).count("readiness.changed") == 1
+        assert service.adopt(self._state(200.0), "fp-two")
+        assert _types(hub.tick()).count("readiness.changed") == 1
+        assert hub.snapshot().readiness.fingerprint == "fp-two"
+        assert "readiness.changed" not in _types(hub.tick())
+
     def test_hub_without_a_service_reports_not_checked(self, tmp_path):
         from nanometa_live.api.hub import StateHub
         from nanometa_live.api.session import ActiveSession

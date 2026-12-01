@@ -281,7 +281,9 @@ class ReadinessService:
     """The readiness probe thread, its inputs and its latest result."""
 
     #: Called, outside the lock, when the held result changes (by
-    #: ``checked`` or by the state apart from ``computed_at``). The server
+    #: ``checked``, by the state apart from ``computed_at``, or by the
+    #: fingerprint of the inputs it describes, which the run controls
+    #: compare with the configuration being launched). The server
     #: composition sets it to ``StateHub.wake``.
     on_change: Optional[Callable[[], None]] = None
 
@@ -422,6 +424,7 @@ class ReadinessService:
                         return False
                     wake = bool(self._input.get("config"))
             changed = (not held.checked
+                       or held.fingerprint != fingerprint
                        or not readiness_unchanged(held.state, new))
             self._snapshot = ReadinessSnapshot(
                 state=new, ts=self._clock(), fingerprint=fingerprint,

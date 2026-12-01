@@ -24,6 +24,10 @@ type Bodies = {
   validation_coverage: Schemas['ValidationCoverageResponse']
   validation_coverage_detail: Schemas['ValidationCoverageDetailResponse']
   validation_consensus: Schemas['ValidationConsensusResponse']
+  // The answers of POST /run/start (start_*) and POST /run/stop (stop_*).
+  run_control: Schemas['RunStartResponse'] | Schemas['RunStopResponse']
+  // One job (queued, running, done, failed) or the list (list).
+  jobs: Schemas['JobView'] | Schemas['JobsResponse']
 }
 type Index = Record<keyof Bodies, string[]>
 export type BodyOf<G extends keyof Bodies> = Bodies[G]

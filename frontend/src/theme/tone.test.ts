@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { tokens } from './tokens'
 import {
-  alertTierStyle, assemblyStateStyle, headerColor, perfAlertStyle, readinessStyle, runColor, readSupportStyle, toneStyle,
-  validationStyle, type Tone,
+  alertTierStyle, assemblyStateStyle, headerColor, JOB_STYLES, perfAlertStyle, readinessStyle, runColor, runLevelStyle,
+  readSupportStyle, toneStyle, validationStyle, type Tone,
 } from './tone'
 
 const TONES: Tone[] = ['danger', 'caution', 'ok', 'info', 'neutral']
@@ -255,5 +255,18 @@ describe('the Reports page', () => {
     expect(new Set(states.map((s) => assemblyStateStyle(s).Icon)).size).toBe(states.length)
     for (const l of ['error', 'warning', 'info', 'notice']) expect(['neutral', 'caution', 'info']).toContain(perfAlertStyle(l).tone)
     expect(perfAlertStyle('error').Icon).not.toBe(perfAlertStyle('warning').Icon)
+  })
+})
+
+describe('the run control', () => {
+  it('colours refusals, collision sections and jobs without red or green, telling danger from warning by icon', () => {
+    for (const l of ['danger', 'warning', 'info', 'a level not yet known']) {
+      expect(['caution', 'info']).toContain(runLevelStyle(l).tone)
+    }
+    expect(runLevelStyle('danger').tone).toBe('caution')
+    expect(runLevelStyle('info').tone).toBe('info')
+    expect(runLevelStyle('danger').Icon).not.toBe(runLevelStyle('warning').Icon)
+    for (const style of Object.values(JOB_STYLES)) expect(['neutral', 'caution', 'info']).toContain(style.tone)
+    expect(JOB_STYLES.failed.tone).toBe('caution')
   })
 })

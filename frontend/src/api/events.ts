@@ -45,9 +45,9 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
     keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll,
     keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll],
   // Every query whose answer depends on the configuration or the watchlist.
-  // Run status is left out: when the configuration changes the run view, the
-  // hub publishes run.status for it.
-  'config.changed': [keys.verdict, keys.alerts, keys.samples, keys.readiness, keys.organismsAll,
+  // The run status is among them for its controls: whether Start is
+  // available depends on the configuration about to be launched.
+  'config.changed': [keys.runStatus, keys.verdict, keys.alerts, keys.samples, keys.readiness, keys.organismsAll,
     keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll,
     keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll],
   // The Taxonomy chart follows the results, the configuration (the watchlist
@@ -58,7 +58,10 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
     keys.reportAll, keys.qcViewAll, keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll],
   // The report reads the alert panel, which the verdict's change announces.
   'verdict.changed': [keys.verdict, keys.alerts, keys.organismsAll, keys.reportAll],
-  'readiness.changed': [keys.readiness],
+  // The run status's controls open Start only for a readiness result that
+  // describes the session's configuration (the hub also publishes this
+  // event when an equal result describes another configuration).
+  'readiness.changed': [keys.readiness, keys.runStatus],
   'heartbeat': [],
   // A job's progress text or its outcome changed: the page refetches the job
   // it follows (the event's data is not read). A job that ended may have

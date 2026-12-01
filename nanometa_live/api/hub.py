@@ -556,9 +556,12 @@ class StateHub:
                            ) -> ReadinessSnapshot:
         """Step 5: the readiness service's latest result; never a check.
 
-        readiness.changed (data ``{}``) is published when ``checked`` or the
-        state apart from ``computed_at`` differs from the held one; a
-        client refetches ``/run/readiness``.
+        readiness.changed (data ``{}``) is published when ``checked``, the
+        state apart from ``computed_at``, or the fingerprint of the inputs
+        it describes differs from the held one; a client refetches
+        ``/run/readiness`` and ``/run/status``, whose run controls open
+        Start only for a result that describes the configuration being
+        launched (an equal result for another configuration changes them).
         """
         held = self._readiness
         if self._readiness_service is None:
@@ -569,6 +572,7 @@ class StateHub:
             logger.exception("State hub: reading readiness failed")
             return held
         if (latest.checked != held.checked
+                or latest.fingerprint != held.fingerprint
                 or not readiness_unchanged(held.state, latest.state)):
             pending.append(("readiness.changed", {}))
         return latest

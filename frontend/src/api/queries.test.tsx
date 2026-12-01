@@ -210,10 +210,12 @@ describe('queries', () => {
     expect(after['/api/v1/samples/a/organisms']).toBe(2)
   })
 
-  it('config.changed does not mark run status stale', async () => {
+  // Plan 4a Task 8: the run status carries the run controls, and whether
+  // Start is available depends on the configuration about to be launched.
+  it('config.changed marks the run status stale: its controls follow the configuration', async () => {
     const after = await countsAfterConfigChanged()
     expect(after['/api/v1/verdict']).toBe(2)   // the event did arrive
-    expect(after['/api/v1/run/status']).toBe(1)
+    expect(after['/api/v1/run/status']).toBe(2)
   })
 
   it('an unknown sample (404) is not retried', async () => {

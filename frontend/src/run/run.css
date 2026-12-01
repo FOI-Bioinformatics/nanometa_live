@@ -1,0 +1,114 @@
+/* The run control in the top bar, its two dialogs, and the notice region
+   under the header. Sizes follow the shell (8 px grid; 12, 14, 18 px text). */
+
+.nm-run-group,
+.nm-run-control {
+  display: inline-flex;
+  align-items: center;
+}
+
+.nm-run-notices:has(> div:not(:empty)) {
+  padding: 0 16px 8px;
+}
+
+.nm-run-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+}
+
+.nm-run-notice-icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.nm-run-notice-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+/* A refusal's message keeps the lines the server sent (a readiness refusal
+   lists its failing checks one per line). */
+.nm-run-message {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.nm-run-dialog-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.nm-run-dialog-text {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.nm-run-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.nm-run-section {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+}
+
+.nm-run-section svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.nm-run-rows {
+  margin: 0 0 16px;
+  padding-left: 24px;
+  font-size: 12px;
+}
+
+.nm-run-path {
+  overflow-wrap: anywhere;
+}
+
+.nm-run-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-run-rule {
+  border: 0;
+  border-top: 1px solid var(--nm-border);
+  margin: 16px 0;
+}
+
+.nm-run-options {
+  margin: 0;
+  padding-left: 24px;
+  font-size: 14px;
+}
+
+.nm-run-options li + li {
+  margin-top: 8px;
+}

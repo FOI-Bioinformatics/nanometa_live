@@ -73,6 +73,17 @@ def test_no_state_literal_in_component_code():
     assert offenders == []
 
 
+def test_the_run_control_is_inside_the_state_literal_fence():
+    # The run control decides nothing from the run state: whether Start or
+    # Stop is offered, and why not, is sent in /run/status ``controls``.
+    run = FRONTEND / "src" / "run"
+    scanned = {f.relative_to(FRONTEND).as_posix() for f in _source_files()}
+    for name in ("RunControl.tsx", "StopDialog.tsx", "CollisionDialog.tsx",
+                 "NoticeRegion.tsx", "words.ts"):
+        assert (run / name).is_file(), name
+        assert f"src/run/{name}" in scanned, name
+
+
 def test_lock_file_is_committed_and_install_scripts_are_not_needed():
     lock = "frontend/package-lock.json"
     assert (ROOT / lock).exists()
