@@ -218,7 +218,7 @@ class TestHandleStopConfirmation:
 
     def test_confirm_stops_backend(self, app_backend):
         app, backend = app_backend
-        backend.stop_async.return_value = (True, "stopping")
+        backend.stop_async.return_value = (True, "stopping", 1)
         fn = _fn(app, "stop-confirm-modal.is_open", input_contains="confirm-stop-analysis")
         with _ctx("confirm-stop-analysis"):
             is_open, notif, stopped_flag = fn(1, 0, True)
@@ -250,18 +250,18 @@ class TestHandleCollisionChoice:
 
     def test_archive_starts_fresh_run(self, app_backend):
         app, backend = app_backend
-        backend.archive_existing_results.return_value = "/o/_archive_1"
-        backend.start_async.return_value = (True, "starting")
+        backend.start_async.return_value = (True, "starting", 1)
         fn = _fn(app, "collision-modal.is_open", input_contains="collision-archive-btn")
         with _ctx("collision-archive-btn"):
             modal, notif, cfg, status = fn(1, 0, 0, {"outdir": "/o"}, {"x": 1}, {})
-        backend.start_async.assert_called_once_with(resume=False)
+        backend.start_async.assert_called_once_with(
+            resume=False, archive_outdir="/o")
         assert notif["title"] == "Starting Analysis"
         assert status["running"] is True
 
     def test_resume_uses_resume_flag(self, app_backend):
         app, backend = app_backend
-        backend.start_async.return_value = (True, "resuming")
+        backend.start_async.return_value = (True, "resuming", 1)
         fn = _fn(app, "collision-modal.is_open", input_contains="collision-archive-btn")
         with _ctx("collision-resume-btn"):
             fn(0, 1, 0, {"outdir": "/o"}, {"x": 1}, {})

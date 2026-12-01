@@ -36,7 +36,7 @@ class TestAsyncTransitions:
 
         with patch.object(manager, "start", side_effect=slow_start):
             t0 = time.perf_counter()
-            ok, _msg = manager.start_async()
+            ok, _msg, _tid = manager.start_async()
             elapsed = time.perf_counter() - t0
             assert ok is True
             assert elapsed < 0.2
@@ -65,7 +65,7 @@ class TestAsyncTransitions:
 
         with patch.object(manager, "start", side_effect=slow_start):
             assert manager.start_async()[0] is True
-            ok, msg = manager.start_async()
+            ok, msg, _tid = manager.start_async()
             assert ok is False
             assert "in progress" in msg.lower()
             release["go"] = True
@@ -110,7 +110,7 @@ class TestCallbacksReturnInstantly:
         backend.detect_existing_results = MagicMock(return_value=[])
         backend.start = MagicMock(
             side_effect=AssertionError("blocking start() on the click path"))
-        backend.start_async = MagicMock(return_value=(True, "Starting..."))
+        backend.start_async = MagicMock(return_value=(True, "Starting...", 1))
         app = self._app_fns(backend)
         from tests.dash_test_utils import get_callback_fn
         fn = get_callback_fn(app, "collision-modal",
@@ -128,7 +128,7 @@ class TestCallbacksReturnInstantly:
         backend = BackendManager(str(tmp_path))
         backend.stop = MagicMock(
             side_effect=AssertionError("blocking stop() on the click path"))
-        backend.stop_async = MagicMock(return_value=(True, "Stopping..."))
+        backend.stop_async = MagicMock(return_value=(True, "Stopping...", 1))
         app = self._app_fns(backend)
         from tests.dash_test_utils import get_callback_fn
         fn = get_callback_fn(app, "stop-confirm-modal",

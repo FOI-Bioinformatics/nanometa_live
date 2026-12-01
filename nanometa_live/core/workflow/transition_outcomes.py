@@ -1,0 +1,199 @@
+"""Start and stop transitions of the backend, and their outcomes by id.
+
+``start()`` and ``stop()`` block for tens of seconds (preflight probes,
+``process.wait``), so the interfaces run them in a daemon thread of this
+process -- the subprocess handles live here, so a DiskcacheManager worker
+process cannot own them (round-2 audit, 2026-08-22). One transition runs
+at a time.
+
+Each transition has an integer id, and its outcome is kept under that id
+for the last ``OUTCOMES_KEPT`` transitions, readable by anyone any number
+of times (``transition_outcome``). Dash's terminal toast still takes the
+finished outcome once per process (``consume_transition_result``); before
+plan 4a that was the only record, so an API that launched a run could not
+read how the launch ended once a Dash tab had taken it.
+
+A start may archive the existing results first (``archive_outdir``). The
+archive runs inside the start transition, under the same one-at-a-time
+guard, so a second start during the archive is refused and two decisions
+in flight cannot each archive (Correction R7). The Dash collision dialog
+archived in its request thread before it launched.
+"""
+
+import logging
+import threading
+from collections import OrderedDict
+from datetime import datetime
+from typing import Any, Callable, Dict, Optional, Tuple
+
+OUTCOMES_KEPT = 50
+
+# Correction R5: start(resume=True) falls back to a fresh run when no
+# earlier work directory exists; the outcome states it.
+RESUME_FELL_BACK = (
+    "No earlier work directory was found, so the run started fresh.")
+
+
+class TransitionOutcomes:
+    """The outcome of each transition by id, for the last ``keep`` ids."""
+
+    def __init__(self, keep: int = OUTCOMES_KEPT):
+        self._keep = keep
+        self._lock = threading.Lock()
+        self._next_id = 0
+        self._records: "OrderedDict[int, Dict[str, Any]]" = OrderedDict()
+
+    def begin(self, kind: str) -> int:
+        """Record a transition that has begun; returns its id."""
+        with self._lock:
+            self._next_id += 1
+            tid = self._next_id
+            self._records[tid] = {"kind": kind, "done": False,
+                                  "success": None, "message": None}
+            while len(self._records) > self._keep:
+                self._records.popitem(last=False)
+            return tid
+
+    def finish(self, tid: int, success: bool, message: str) -> None:
+        """Record how transition ``tid`` ended (ignored once evicted)."""
+        with self._lock:
+            record = self._records.get(tid)
+            if record is not None:
+                record.update(done=True, success=bool(success),
+                              message=message)
+
+    def get(self, tid: int) -> Optional[Dict[str, Any]]:
+        """A copy of transition ``tid``'s outcome, or None when unknown."""
+        with self._lock:
+            record = self._records.get(tid)
+            return dict(record) if record is not None else None
+
+
+class BackendTransitions:
+    """Start and stop in a daemon thread, for :class:`BackendManager`.
+
+    The host provides ``start``, ``stop``, ``can_resume``,
+    ``archive_existing_results``, ``status`` and ``config``, and calls
+    :meth:`_init_transitions` from its constructor.
+    """
+
+    def _init_transitions(self) -> None:
+        self._transition_lock = threading.Lock()
+        # The current transition; Dash's toast consumes it once finished.
+        self._transition: Optional[Dict[str, Any]] = None
+        self._outcomes = TransitionOutcomes()
+        # Optional callable invoked, outside every lock, when a start/stop
+        # transition begins and when it ends. The API server sets it to
+        # its state hub's wake(); the backend does not import the hub.
+        self.on_transition: Optional[Callable[[], None]] = None
+
+    def _launch_transition(
+            self, kind: str,
+            fn: Callable[[], Tuple[bool, str]]) -> Tuple[bool, str, Optional[int]]:
+        """Run ``fn`` (start or stop) in a daemon thread, one at a time.
+
+        Returns ``(ok, message, transition id)``; the id is None when the
+        transition was refused because another one is in progress.
+        """
+        with self._transition_lock:
+            if self._transition is not None and not self._transition.get("done"):
+                return False, (
+                    f"A {self._transition.get('kind', 'start/stop')} is "
+                    f"already in progress."
+                ), None
+            tid = self._outcomes.begin(kind)
+            self._transition = {
+                "id": tid, "kind": kind, "done": False,
+                "started_at": datetime.now().isoformat(),
+            }
+
+        def _run():
+            try:
+                success, message = fn()
+            except Exception as exc:  # a silent preflight failure is worse
+                logging.exception("Async %s failed", kind)
+                success, message = False, str(exc)
+            with self._transition_lock:
+                self._transition = {
+                    "id": tid, "kind": kind, "done": True,
+                    "success": bool(success), "message": message,
+                }
+                self._outcomes.finish(tid, success, message)
+            self._notify_transition()
+
+        self._notify_transition()
+        threading.Thread(
+            target=_run, name=f"backend-{kind}", daemon=True).start()
+        return True, f"{kind.capitalize()} running in the background...", tid
+
+    def _notify_transition(self) -> None:
+        """Call ``on_transition``; a failing hook never breaks a start or stop."""
+        hook = self.on_transition
+        if hook is None:
+            return
+        try:
+            hook()
+        except Exception:
+            logging.exception("Transition hook failed")
+
+    def _start_transition(self, profile: Optional[str], resume: bool,
+                          archive_outdir: Optional[str]) -> Tuple[bool, str]:
+        """What a start transition runs: archive if asked, then start."""
+        archive_path = None
+        # A start that will be refused archives nothing.
+        if archive_outdir and self.config and not self.status.get("running"):
+            try:
+                archive_path = self.archive_existing_results(archive_outdir)
+            except OSError as exc:
+                logging.error("Archiving %s failed: %s", archive_outdir, exc)
+                return False, f"Archive failed: {type(exc).__name__}"
+        fell_back = resume and not self.can_resume()
+        success, message = self.start(profile=profile, resume=resume)
+        if success and archive_path:
+            message = f"{message}\nPrevious results archived to {archive_path}"
+        if success and fell_back:
+            message = f"{message} {RESUME_FELL_BACK}"
+        return success, message
+
+    def start_async(self, profile: Optional[str] = None, resume: bool = False,
+                    archive_outdir: Optional[str] = None,
+                    ) -> Tuple[bool, str, Optional[int]]:
+        """Non-blocking :meth:`start`; the click path must return instantly.
+
+        With ``archive_outdir`` the existing results there are moved into
+        ``_archive_<ts>/`` inside the transition, before the start.
+        """
+        return self._launch_transition(
+            "start",
+            lambda: self._start_transition(profile, resume, archive_outdir))
+
+    def stop_async(self) -> Tuple[bool, str, Optional[int]]:
+        """Non-blocking :meth:`stop` (process.wait can take 30+ s)."""
+        return self._launch_transition("stop", self.stop)
+
+    def transition_in_progress(self) -> bool:
+        with self._transition_lock:
+            return (self._transition is not None
+                    and not self._transition.get("done"))
+
+    def consume_transition_result(self) -> Optional[Dict[str, Any]]:
+        """The finished transition's result, exactly once, else None."""
+        with self._transition_lock:
+            if self._transition is None or not self._transition.get("done"):
+                return None
+            result = {
+                "kind": self._transition["kind"],
+                "success": self._transition["success"],
+                "message": self._transition["message"],
+            }
+            self._transition = None
+            return result
+
+    def transition_outcome(self, transition_id: int) -> Optional[Dict[str, Any]]:
+        """``{"kind", "done", "success", "message"}`` of a transition by id.
+
+        Readable any number of times; None for an id never issued or one
+        older than the last ``OUTCOMES_KEPT`` transitions. ``success`` and
+        ``message`` are None while the transition runs.
+        """
+        return self._outcomes.get(transition_id)

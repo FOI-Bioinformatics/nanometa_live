@@ -20,10 +20,11 @@ try:
 except ImportError:
     fcntl = None  # Windows: file locking not available
 from datetime import datetime
-from typing import Callable, Dict, Any, Optional, Tuple, IO
+from typing import Dict, Any, Optional, Tuple, IO
 
 from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
 from nanometa_live.core.workflow.nextflow_manager import NextflowManager
+from nanometa_live.core.workflow.transition_outcomes import BackendTransitions
 
 
 _PROCESS_ERROR_RE = re.compile(r"Error executing process\s*>\s*'([^']+)'")
@@ -51,7 +52,7 @@ def _parse_bool(value):
     return bool(value)
 
 
-class BackendManager:
+class BackendManager(BackendTransitions):
     """Manages backend processes for Nanometa Live using nanometanf pipeline."""
 
     def __init__(self, data_dir: str):
@@ -81,19 +82,9 @@ class BackendManager:
         # wake from its final sleep after run 2 had taken a new lock and
         # close run 2's descriptor (audit 2026-11-06, finding 12).
         self._lock_generation = 0
-        # Start/stop transition state for the async click path. start() and
-        # stop() block for tens of seconds (preflight probes, process.wait);
-        # the GUI runs them in a daemon THREAD in this process -- the
-        # subprocess handles live here, so a DiskcacheManager worker process
-        # cannot own them -- and the status tick surfaces the terminal
-        # result via consume_transition_result() (round-2 audit,
-        # 2026-08-22).
-        self._transition_lock = threading.Lock()
-        self._transition: Optional[Dict[str, Any]] = None
-        # Optional callable invoked, outside every lock, when a start/stop
-        # transition begins and when it ends. The API server sets it to
-        # its state hub's wake(); the backend does not import the hub.
-        self.on_transition: Optional[Callable[[], None]] = None
+        # Start/stop transitions and their outcomes by id
+        # (transition_outcomes.py).
+        self._init_transitions()
         self.status = {
             "running": False,
             "pipeline_status": "idle",
@@ -889,79 +880,6 @@ class BackendManager:
             f"Archived {len(found)} existing result subdirs to {archive_path}"
         )
         return archive_path
-
-    # ------------------------------------------------------------------
-    # Async start/stop (round-2 audit, 2026-08-22)
-    # ------------------------------------------------------------------
-
-    def _launch_transition(self, kind: str, fn) -> Tuple[bool, str]:
-        """Run ``fn`` (start or stop) in a daemon thread, one at a time."""
-        with self._transition_lock:
-            if self._transition is not None and not self._transition.get("done"):
-                return False, (
-                    f"A {self._transition.get('kind', 'start/stop')} is "
-                    f"already in progress."
-                )
-            self._transition = {
-                "kind": kind, "done": False,
-                "started_at": datetime.now().isoformat(),
-            }
-
-        def _run():
-            try:
-                success, message = fn()
-            except Exception as exc:  # a silent preflight failure is worse
-                logging.exception("Async %s failed", kind)
-                success, message = False, str(exc)
-            with self._transition_lock:
-                self._transition = {
-                    "kind": kind, "done": True,
-                    "success": bool(success), "message": message,
-                }
-            self._notify_transition()
-
-        self._notify_transition()
-        threading.Thread(
-            target=_run, name=f"backend-{kind}", daemon=True).start()
-        return True, f"{kind.capitalize()} running in the background..."
-
-    def _notify_transition(self) -> None:
-        """Call ``on_transition``; a failing hook never breaks a start or stop."""
-        hook = self.on_transition
-        if hook is None:
-            return
-        try:
-            hook()
-        except Exception:
-            logging.exception("Transition hook failed")
-
-    def start_async(self, profile: str = None,
-                    resume: bool = False) -> Tuple[bool, str]:
-        """Non-blocking :meth:`start`; the click path must return instantly."""
-        return self._launch_transition(
-            "start", lambda: self.start(profile=profile, resume=resume))
-
-    def stop_async(self) -> Tuple[bool, str]:
-        """Non-blocking :meth:`stop` (process.wait can take 30+ s)."""
-        return self._launch_transition("stop", self.stop)
-
-    def transition_in_progress(self) -> bool:
-        with self._transition_lock:
-            return (self._transition is not None
-                    and not self._transition.get("done"))
-
-    def consume_transition_result(self) -> Optional[Dict[str, Any]]:
-        """The finished transition's result, exactly once, else None."""
-        with self._transition_lock:
-            if self._transition is None or not self._transition.get("done"):
-                return None
-            result = {
-                "kind": self._transition["kind"],
-                "success": self._transition["success"],
-                "message": self._transition["message"],
-            }
-            self._transition = None
-            return result
 
     def start(self, profile: str = None, resume: bool = False) -> Tuple[bool, str]:
         """

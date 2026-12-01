@@ -55,7 +55,7 @@ class TestStartOrPromptStop:
         fn, backend = start_stop
         backend.detect_existing_results.return_value = []
         backend.transition_in_progress.return_value = False
-        backend.start_async.return_value = (True, "Starting in background")
+        backend.start_async.return_value = (True, "Starting in background", 1)
         result = fn(1, {"results_dir_override": "/out"}, {"running": False}, READY)
         backend.start_async.assert_called_once()
         assert result[NOTIF]["title"] == "Starting Analysis"
@@ -67,7 +67,7 @@ class TestStartOrPromptStop:
         fn, backend = start_stop
         backend.detect_existing_results.return_value = []
         backend.transition_in_progress.return_value = False
-        backend.start_async.return_value = (False, "conda env broken")
+        backend.start_async.return_value = (False, "conda env broken", None)
         result = fn(1, {"results_dir_override": "/out"}, {"running": False}, READY)
         assert result[NOTIF]["title"] == "Error"
         assert result[NOTIF]["color"] == "danger"
@@ -97,7 +97,7 @@ class TestCollisionDecisionResolvesTheOutdir:
         app = Dash(__name__, suppress_callback_exceptions=True)
         backend = MagicMock()
         backend.transition_in_progress.return_value = False
-        backend.start_async.return_value = (True, "started")
+        backend.start_async.return_value = (True, "started", 1)
         register_core_callbacks(app, backend)
         fn = get_callback_fn(app, "collision-modal.is_open",
                              input_contains="collision-resume-btn")
@@ -117,8 +117,9 @@ class TestCollisionDecisionResolvesTheOutdir:
     def test_archive_uses_the_directory_the_modal_described(self, decision, tmp_path):
         fn, backend, ctx_with = decision
         outdir = str(tmp_path / "results" / "r2")
-        backend.archive_existing_results.return_value = outdir + "/_archive_x"
         pending = {"outdir": outdir, "found": ["kraken2/"], "has_metadata": True}
         with ctx_with("collision-archive-btn"):
             fn(1, None, None, pending, {"analysis_name": "R2", "results_dir_override": outdir}, {})
         assert backend.config["results_output_directory"] == outdir
+        backend.start_async.assert_called_once_with(
+            resume=False, archive_outdir=outdir)

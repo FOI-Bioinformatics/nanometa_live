@@ -285,7 +285,7 @@ class TestTheStartWriteDescribesTheNewRun:
                    suppress_callback_exceptions=True)
         backend = MagicMock()
         backend.transition_in_progress.return_value = False
-        backend.start_async.return_value = (True, "Starting")
+        backend.start_async.return_value = (True, "Starting", 1)
         backend.detect_existing_results.return_value = []
         register_core_callbacks(app, backend)
         return app

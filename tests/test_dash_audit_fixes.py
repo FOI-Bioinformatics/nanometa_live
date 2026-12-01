@@ -212,7 +212,7 @@ class TestOptimisticStartTimeIsIso:
         app, backend = _core_app()
         backend.detect_existing_results.return_value = []
         backend.transition_in_progress.return_value = False
-        backend.start_async.return_value = (True, "Starting")
+        backend.start_async.return_value = (True, "Starting", 1)
         fn = get_callback_fn(app, "collision-decision-pending.data")
         ready = {"ready": True, "checks": [
             {"name": "Kraken2 Database", "passed": True, "severity": "critical", "message": "ok"}]}
@@ -224,7 +224,7 @@ class TestOptimisticStartTimeIsIso:
     def test_collision_choice_writes_iso_start_time(self):
         app, backend = _core_app()
         backend.transition_in_progress.return_value = False
-        backend.start_async.return_value = (True, "Starting")
+        backend.start_async.return_value = (True, "Starting", 1)
         fn = get_callback_fn(app, "collision-modal.is_open",
                              input_contains="collision-archive-btn")
         with ctx_with("collision-resume-btn"):
@@ -241,7 +241,7 @@ class TestOptimisticStartTimeIsIso:
         app, backend = _core_app()
         backend.detect_existing_results.return_value = []
         backend.transition_in_progress.return_value = False
-        backend.start_async.return_value = (True, "ok")
+        backend.start_async.return_value = (True, "ok", 1)
         fn = get_callback_fn(app, "collision-decision-pending.data")
         ready = {"ready": True, "checks": [
             {"name": "Kraken2 Database", "passed": True, "severity": "critical", "message": "ok"}]}
@@ -295,7 +295,7 @@ class TestOperatorStopIsNotAnnouncedAsComplete:
 
     def test_stop_confirmation_raises_the_flag(self):
         app, backend = _core_app()
-        backend.stop_async.return_value = (True, "Stopping")
+        backend.stop_async.return_value = (True, "Stopping", 1)
         fn = get_callback_fn(app, "stop-confirm-modal.is_open",
                              input_contains="confirm-stop-analysis")
         with ctx_with("confirm-stop-analysis"):
@@ -306,7 +306,7 @@ class TestOperatorStopIsNotAnnouncedAsComplete:
     def test_failed_stop_does_not_raise_the_flag(self):
         """The run is still going; nothing to relabel."""
         app, backend = _core_app()
-        backend.stop_async.return_value = (False, "could not stop")
+        backend.stop_async.return_value = (False, "could not stop", None)
         fn = get_callback_fn(app, "stop-confirm-modal.is_open",
                              input_contains="confirm-stop-analysis")
         with ctx_with("confirm-stop-analysis"):

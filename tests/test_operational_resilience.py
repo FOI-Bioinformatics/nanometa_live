@@ -35,8 +35,7 @@ class TestCollisionTransitionGuard:
     def _backend(self):
         backend = MagicMock()
         backend.transition_in_progress.return_value = False
-        backend.archive_existing_results.return_value = "/out/_archive_x"
-        backend.start_async.return_value = (True, "started")
+        backend.start_async.return_value = (True, "started", 1)
         return backend
 
     def _fire(self, app, backend, transition_in_progress):
@@ -53,13 +52,14 @@ class TestCollisionTransitionGuard:
         backend = self._backend()
         app = _collision_app(backend)
         self._fire(app, backend, transition_in_progress=True)
-        backend.archive_existing_results.assert_not_called()
+        backend.start_async.assert_not_called()
 
     def test_normal_archive_still_works(self):
         backend = self._backend()
         app = _collision_app(backend)
         self._fire(app, backend, transition_in_progress=False)
-        backend.archive_existing_results.assert_called_once()
+        backend.start_async.assert_called_once_with(
+            resume=False, archive_outdir="/out")
 
 
 class TestPortInUseMessage:

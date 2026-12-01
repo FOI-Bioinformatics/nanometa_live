@@ -6,6 +6,7 @@ finished, ``get_status()`` answered ``running: False``, so the first poll
 replaced the optimistic ``starting`` write in the browser (observed
 2026-11-26: RUNNING at 0.76 s, STANDBY at 4.47 s, RUNNING at 13.94 s).
 """
+import os
 import threading
 from datetime import datetime
 from unittest.mock import MagicMock
@@ -223,3 +224,178 @@ def test_a_failing_hook_does_not_break_the_transition(blocked):
     gate.set()
     _wait_done(bm)
     assert bm.consume_transition_result() is not None
+
+
+class TestTransitionOutcomesById:
+    """Each start or stop keeps its outcome under an id (plan 4a, Task 3).
+
+    ``consume_transition_result`` hands the outcome to Dash's toast once per
+    process, so an API that launched a run could not read how it ended. The
+    outcome is now also kept under the transition's id, readable by anyone
+    any number of times, for the last 50 transitions.
+    """
+
+    @staticmethod
+    def _instant(tmp_path, result=(True, "ok")):
+        bm = BackendManager(str(tmp_path / "data"))
+        calls = []
+
+        def fake_start(profile=None, resume=False):
+            calls.append(("start", resume))
+            return result
+
+        bm.start = fake_start
+        bm.stop = lambda: (True, "stopped")
+        bm.config = {"results_output_directory": str(tmp_path / "out")}
+        return bm, calls
+
+    def test_each_transition_has_an_id_and_its_outcome(self, blocked):
+        bm, gate, outcome = blocked
+        outcome["result"] = (True, "started here")
+        ok, message, tid = bm.start_async()
+        assert ok and isinstance(tid, int)
+        assert message == "Start running in the background..."
+        assert bm.transition_outcome(tid) == {
+            "kind": "start", "done": False, "success": None, "message": None}
+        refused = bm.start_async()
+        assert refused == (False, "A start is already in progress.", None)
+        gate.set()
+        _wait_done(bm)
+        assert bm.transition_outcome(tid) == {
+            "kind": "start", "done": True, "success": True,
+            "message": "started here"}
+        bm.stop = lambda: (False, "Backend is not running")
+        ok, _, stop_id = bm.stop_async()
+        assert ok and stop_id != tid
+        _wait_done(bm)
+        assert bm.transition_outcome(stop_id) == {
+            "kind": "stop", "done": True, "success": False,
+            "message": "Backend is not running"}
+        assert bm.transition_outcome(stop_id + 1000) is None
+
+    def test_the_api_reads_its_outcome_after_dash_consumed_it(self, tmp_path):
+        bm, _ = self._instant(tmp_path)
+        _, _, tid = bm.start_async()
+        _wait_done(bm)
+        consumed = bm.consume_transition_result()
+        assert consumed == {"kind": "start", "success": True, "message": "ok"}
+        assert bm.consume_transition_result() is None
+        for _ in range(2):
+            assert bm.transition_outcome(tid) == {
+                "kind": "start", "done": True, "success": True,
+                "message": "ok"}
+
+    def test_archive_runs_inside_the_start_transition(self, tmp_path):
+        bm, calls = self._instant(tmp_path)
+        outdir = tmp_path / "out"
+        (outdir / "kraken2").mkdir(parents=True)
+        (outdir / "kraken2" / "a.kraken2.report.txt").write_text("x")
+        gate = threading.Event()
+        real_archive = BackendManager.archive_existing_results
+
+        def gated_archive(path):
+            calls.append(("archive", path))
+            gate.wait(5)
+            return real_archive(path)
+
+        bm.archive_existing_results = gated_archive
+        ok, _, tid = bm.start_async(archive_outdir=str(outdir))
+        assert ok
+        for _ in range(200):
+            if calls:
+                break
+            threading.Event().wait(0.01)
+        second = bm.start_async(archive_outdir=str(outdir))
+        assert second == (False, "A start is already in progress.", None)
+        gate.set()
+        _wait_done(bm)
+        archives = sorted(p.name for p in outdir.iterdir()
+                          if p.name.startswith("_archive_"))
+        assert len(archives) == 1
+        assert calls == [("archive", str(outdir)), ("start", False)]
+        result = bm.transition_outcome(tid)
+        assert result["success"] is True
+        assert result["message"] == (
+            "ok\nPrevious results archived to "
+            f"{os.path.join(str(outdir), archives[0])}")
+
+    def test_a_failed_archive_is_a_failed_outcome_naming_the_type(self, tmp_path):
+        bm, calls = self._instant(tmp_path)
+
+        def failing_archive(path):
+            raise PermissionError(13, "secret detail", path)
+
+        bm.archive_existing_results = failing_archive
+        _, _, tid = bm.start_async(archive_outdir=str(tmp_path / "out"))
+        _wait_done(bm)
+        assert bm.transition_outcome(tid) == {
+            "kind": "start", "done": True, "success": False,
+            "message": "Archive failed: PermissionError"}
+        assert calls == []
+
+    def test_a_resume_without_a_work_dir_says_it_started_fresh(self, tmp_path):
+        sentence = "No earlier work directory was found, so the run started fresh."
+        bm, calls = self._instant(
+            tmp_path, (True, "Backend started successfully with profile: conda"))
+        assert not bm.can_resume()
+        _, _, tid = bm.start_async(resume=True)
+        _wait_done(bm)
+        message = bm.transition_outcome(tid)["message"]
+        assert message.endswith(" " + sentence)
+        assert message.startswith("Backend started successfully")
+        # With an earlier work directory nothing is added.
+        (tmp_path / "data" / "work" / "ab").mkdir(parents=True)
+        assert bm.can_resume()
+        _, _, tid = bm.start_async(resume=True)
+        _wait_done(bm)
+        assert sentence not in bm.transition_outcome(tid)["message"]
+        # A start that did not happen did not start fresh either.
+        bm2, _ = self._instant(tmp_path / "b", (False, "Kraken database is required"))
+        _, _, tid = bm2.start_async(resume=True)
+        _wait_done(bm2)
+        assert bm2.transition_outcome(tid)["message"] == "Kraken database is required"
+
+    def test_outcomes_are_kept_for_50_transitions(self, tmp_path):
+        bm, _ = self._instant(tmp_path)
+        ids = []
+        for _ in range(51):
+            ok, _, tid = bm.start_async()
+            assert ok
+            ids.append(tid)
+            _wait_done(bm)
+        assert len(set(ids)) == 51
+        assert bm.transition_outcome(ids[0]) is None
+        for tid in ids[1:]:
+            assert bm.transition_outcome(tid)["done"] is True
+
+    def test_dashs_terminal_toast_names_the_archive_path(self, tmp_path):
+        from nanometa_live.app.callbacks.start_stop import register_start_stop
+        bm, _ = self._instant(tmp_path)
+        outdir = tmp_path / "out"
+        (outdir / "kraken2").mkdir(parents=True)
+        (outdir / "kraken2" / "a.kraken2.report.txt").write_text("x")
+        bm.start_async(archive_outdir=str(outdir))
+        _wait_done(bm)
+        app = make_callback_app(lambda a: register_start_stop(a, bm))
+        fn = get_callback_fn(app, "notification-trigger",
+                             input_contains="backend-status")
+        toast, _cfg = fn({"running": True}, {"analysis_name": "run"})
+        archive = next(p for p in outdir.iterdir()
+                       if p.name.startswith("_archive_"))
+        assert toast["title"] == "Analysis Started"
+        assert toast["message"] == f"ok\nPrevious results archived to {archive}"
+
+    def test_a_start_that_will_be_refused_archives_nothing(self, tmp_path):
+        bm = BackendManager(str(tmp_path / "data"))
+        outdir = tmp_path / "out"
+        (outdir / "kraken2").mkdir(parents=True)
+        (outdir / "kraken2" / "a.kraken2.report.txt").write_text("x")
+        _, _, tid = bm.start_async(archive_outdir=str(outdir))
+        _wait_done(bm)
+        assert bm.transition_outcome(tid)["message"] == "No configuration loaded"
+        bm.config = {"results_output_directory": str(outdir)}
+        bm.status["running"] = True
+        _, _, tid = bm.start_async(archive_outdir=str(outdir))
+        _wait_done(bm)
+        assert bm.transition_outcome(tid)["message"] == "Backend is already running"
+        assert sorted(p.name for p in outdir.iterdir()) == ["kraken2"]

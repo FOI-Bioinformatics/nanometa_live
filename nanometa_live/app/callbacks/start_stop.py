@@ -176,7 +176,7 @@ def register_start_stop(app, backend_manager):
                 no_update,
             )
         backend_manager.config = config
-        success, message = backend_manager.start_async()
+        success, message, _transition_id = backend_manager.start_async()
         color = "info" if success else "danger"
 
         # The derived outdir was written into `config` above; push it now so
@@ -350,26 +350,13 @@ def register_start_stop(app, backend_manager):
         backend_manager.config = config
 
         if triggered == "collision-archive-btn":
-            try:
-                archive_path = backend_manager.archive_existing_results(outdir)
-            except OSError as e:
-                logging.error(f"archive_existing_results failed: {e}")
-                return (
-                    False,
-                    {
-                        "title": "Archive failed",
-                        "message": str(e),
-                        "color": "danger",
-                    },
-                    no_update,
-                    no_update,
-                )
-            success, message = backend_manager.start_async(resume=False)
-            if success and archive_path:
-                message = (
-                    f"{message}\nPrevious results archived to "
-                    f"{archive_path}"
-                )
+            # The archive runs inside the start transition, so a second
+            # decision in flight is refused before anything is moved
+            # (Correction R7). Its path, or "Archive failed: <type>",
+            # reaches the operator in the terminal toast
+            # (surface_backend_transition).
+            success, message, _transition_id = backend_manager.start_async(
+                resume=False, archive_outdir=outdir or None)
         elif triggered == "collision-resume-btn":
             # Refuse to resume over foreign data even if the button is
             # somehow reachable: the Resume button is hidden in that case,
@@ -390,7 +377,8 @@ def register_start_stop(app, backend_manager):
                     no_update,
                     no_update,
                 )
-            success, message = backend_manager.start_async(resume=True)
+            success, message, _transition_id = backend_manager.start_async(
+                resume=True)
         else:
             raise PreventUpdate
 
@@ -455,7 +443,7 @@ def register_start_stop(app, backend_manager):
             # affects completion-toast wording, and the operator did ask);
             # the terminal stop result arrives via
             # surface_backend_transition.
-            success, message = backend_manager.stop_async()
+            success, message, _transition_id = backend_manager.stop_async()
             color = "info" if success else "danger"
             return False, {
                 "title": "Stopping Analysis" if success else "Error",

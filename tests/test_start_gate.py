@@ -104,7 +104,7 @@ class TestStartCallbackGate:
         fn, backend = start_stop
         backend.detect_existing_results.return_value = []
         backend.transition_in_progress.return_value = False
-        backend.start_async.return_value = (True, "Starting")
+        backend.start_async.return_value = (True, "Starting", 1)
         cfg = {"results_dir_override": "/out", "start_without_readiness": True}
         result = fn(1, cfg, {"running": False}, self.NOT_READY)
         backend.start_async.assert_called_once()
