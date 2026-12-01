@@ -784,6 +784,24 @@ def test_the_detail_payload_at_5_mbp(_isolated, tmp_path):
         assert len(r.content) <= DETAIL_BUDGET, len(r.content)
 
 
+def test_the_detail_at_9999_positions_sends_at_most_5000_points(_isolated, tmp_path):
+    """S-M4 of the final review: Dash's step of ``n // 5000`` sent up to
+    about 10,000 depth points for a reference of 5,001 to 9,999 positions
+    (above the 96 kB budget); the step is ``ceil(n / 5000)``."""
+    from scripts.perf.fixtures import write_coverage_reference
+    results = Path(_tree(tmp_path, write_minimap2_only, "n9999"))
+    write_coverage_reference(results, "barcode01", 9003, n_contigs=1, contig_len=9_999)
+    qc_trees.backdate(str(results))
+    client, _hub = _build(str(results), method="minimap2")
+    r = client.get("/api/v1/samples/barcode01/validation/9003/coverage")
+    detail = r.json()["detail"]
+    assert detail["state"] == "ok", detail["message"]
+    print(f"\ncoverage detail at 9,999 positions: {len(r.content):,} bytes, "
+          f"{len(detail['depth']['x'])} depth points")
+    assert len(detail["depth"]["x"]) <= 5_000
+    assert len(r.content) <= DETAIL_BUDGET, len(r.content)
+
+
 @pytest.fixture(scope="module")
 def scale(tmp_path_factory):
     return scale_tree(tmp_path_factory.mktemp("cov129"))

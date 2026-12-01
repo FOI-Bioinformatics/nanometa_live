@@ -317,10 +317,12 @@ def _depth_points(depth: np.ndarray, ref_length: int) -> Tuple[tuple, tuple]:
     """Dash's smoothed and down-sampled depth: the mean over a window of
     ``_window`` positions centred as ``np.convolve(..., mode="same")``
     (positions outside the reference count as 0), at every ``step``-th
-    position, ``step = n // 5000`` above 5,000 positions."""
+    position, ``step = ceil(n / 5000)`` above 5,000 positions, so at most
+    5,000 points (Dash's ``n // 5000`` sent up to 9,999 below 10,000
+    positions; S-M4 of the final review)."""
     n = len(depth)
     if n > _MAX_POINTS:
-        idx = np.arange(0, n, n // _MAX_POINTS)
+        idx = np.arange(0, n, -(-n // _MAX_POINTS))
     else:
         idx = np.arange(n)
     k = _window(ref_length)

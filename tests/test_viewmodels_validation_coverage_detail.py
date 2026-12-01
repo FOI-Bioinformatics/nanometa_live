@@ -162,6 +162,41 @@ def _args(case):
     return mapq, depth, batch
 
 
+#: S-M4 of the final review, a named exception to the oracle: the depth
+#: series' step is ceil(n / 5000), where Dash's n // 5000 sent more than
+#: 5,000 points for a reference whose length is not a multiple of 5,000
+#: (5,002 points at "wgs", 5,008 at "amplicon"). Every other case's length
+#: is such a multiple, and its points are Dash's.
+RESAMPLED_CASES = {"wgs", "amplicon"}
+
+
+def _check_resampled_depth(series, recorded):
+    """The depth series of a ``RESAMPLED_CASES`` case: Dash's words, zoom
+    and threshold, Dash's step plus one, at most 5,000 points over Dash's
+    span, the same smoothed depth at every position both drew, and Dash's
+    stretches below the threshold to within one step."""
+    assert series.title == recorded["title"]
+    assert (series.x_label, series.y_label) == (recorded["x_title"], recorded["y_title"])
+    assert series.x_range == (tuple(recorded["x_range"]) if recorded["x_range"] else None)
+    assert [series.threshold_label] == recorded["annotations"]
+    step = series.x[1] - series.x[0]
+    assert len(series.x) <= 5_000
+    assert list(series.x) == list(range(0, len(series.x) * step, step))
+    if "x" in recorded:  # the oracle keeps the points of one case per PAF
+        dash_x = _expand(recorded["x"])
+        assert step == int(recorded["x"]["step"]) + 1 and len(dash_x) > 5_000
+        assert dash_x[-1] - step < series.x[-1] <= dash_x[-1] + step
+        dash_y = dict(zip(dash_x, recorded["y"]))
+        shared = [(x, y) for x, y in zip(series.x, series.y) if x in dash_y]
+        assert len(shared) >= 2
+        for x, y in shared:
+            assert y == pytest.approx(dash_y[x], abs=1e-3), x
+    dash_runs = _shown_runs(recorded["below"], series.x, series.x_range)
+    assert len(series.below) == len(dash_runs)
+    for (a, b), (c, e) in zip(series.below, dash_runs):
+        assert abs(a - c) <= step and abs(b - e) <= step
+
+
 def test_the_detail_states_what_dash_draws(tree):
     oracle = json.loads(ORACLE_PATH.read_text())
     for case, recorded in oracle.items():
@@ -175,7 +210,10 @@ def test_the_detail_states_what_dash_draws(tree):
             assert d.depth is None and d.cumulative is None and d.stats == (), case
             continue
         assert d.state == "ok", case
-        _check_series(d.depth, recorded["depth"])
+        if case.split("|")[0] in RESAMPLED_CASES:
+            _check_resampled_depth(d.depth, recorded["depth"])
+        else:
+            _check_series(d.depth, recorded["depth"])
         _check_series(d.cumulative, recorded["cumulative"], depth_series=False)
         hist = recorded["histogram"]
         centers = [(a + b) / 2 for a, b in zip(d.histogram_edges, d.histogram_edges[1:])]
@@ -308,6 +346,17 @@ def test_a_paf_with_no_usable_alignment_says_so_at_every_filter(tmp_path):
          ["a\tb\tc", _line(1, "chr", 5000, 0, 500, mapq=3)])
     d = _detail(results, min_mapq=10)
     assert (d.state, d.message) == ("filtered", FILTERED.format(mapq=10))
+
+
+@pytest.mark.parametrize("n", [5_000, 5_001, 7_500, 9_999, 10_000, 10_001, 5_000_000])
+def test_the_depth_series_holds_at_most_5000_points(n):
+    """S-M4 of the final review: the step is ceil(n / 5000), so no reference
+    sends more than 5,000 depth points (Dash's n // 5000 sent 9,999 at
+    9,999 positions), and every point is a position of the reference."""
+    x, y = vcd._depth_points(np.ones(n, dtype=np.uint32), n)
+    assert len(x) == len(y) <= 5_000
+    assert x[0] == 0 and x[-1] < n
+    assert len(x) >= min(n, 5_000) // 2
 
 
 def test_amplicon_coverage_is_zoomed_and_caveated(tree):
