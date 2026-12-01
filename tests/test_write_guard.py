@@ -21,6 +21,14 @@ INDEX = '<!doctype html><html><body><div id="root"></div></body></html>'
 PORT = 8050
 LOCAL = f"http://127.0.0.1:{PORT}"
 WRITE = "/api/v1/test-write"
+#: The browser's address as the server sees it: a process on this machine.
+LOOPBACK_PEER = ("127.0.0.1", 50000)
+LAN_PEER = ("192.168.1.9", 5555)
+
+
+def _cookie(port=PORT):
+    from nanometa_live.api.write_guard import cookie_name
+    return cookie_name(port)
 
 
 @pytest.fixture
@@ -50,16 +58,15 @@ def _api(dist, *, host="127.0.0.1", port=PORT, guard=None):
     return app
 
 
-def _client(app, origin=LOCAL):
-    return TestClient(app, base_url=origin)
+def _client(app, origin=LOCAL, peer=LOOPBACK_PEER):
+    return TestClient(app, base_url=origin, client=peer)
 
 
 def _page_cookie(client):
     """The write cookie the /v2 page sets, as the browser would hold it."""
-    from nanometa_live.api.write_guard import COOKIE
     r = client.get("/v2/")
     assert r.status_code == 200
-    return r.cookies[COOKIE]
+    return r.cookies[_cookie()]
 
 
 def _write(client, origin=LOCAL, **headers):
@@ -85,13 +92,12 @@ def _set_cookie(r):
 @pytest.mark.parametrize("path", ["/v2", "/v2/", "/v2/dashboard",
                                   "/v2/index.html"])
 def test_the_page_sets_the_write_cookie(dist, path):
-    from nanometa_live.api.write_guard import COOKIE
     client = _client(_api(dist))
     header = _set_cookie(client.get(path))
     assert header is not None
     parts = [p.strip() for p in header.split(";")]
     name, _, token = parts[0].partition("=")
-    assert name == COOKIE and len(token) >= 40
+    assert name == _cookie() and len(token) >= 40
     flags = {p.split("=")[0].lower(): p for p in parts[1:]}
     assert flags["path"] == "Path=/api/v1"
     assert "httponly" in flags
@@ -115,14 +121,16 @@ def test_a_revalidated_page_still_sets_the_cookie(dist):
 
 
 def test_one_token_per_process_and_none_to_a_network_address(dist):
-    from nanometa_live.api.write_guard import COOKIE, WriteGuard
+    from nanometa_live.api.write_guard import WriteGuard
     guard = WriteGuard("0.0.0.0", PORT)
     local = _client(_api(dist, guard=guard))
-    assert local.get("/v2/").cookies[COOKIE] == local.get("/v2/x").cookies[COOKIE]
-    assert guard.cookie_header().startswith(f"{COOKIE}={local.get('/v2').cookies[COOKIE]};")
+    cookie = _cookie()
+    assert local.get("/v2/").cookies[cookie] == local.get("/v2/x").cookies[cookie]
+    assert guard.cookie_header().startswith(f"{cookie}={local.get('/v2').cookies[cookie]};")
     # A page served to a network address receives no token: it could not
     # use it, and it would cross the network in clear text.
-    lan = _client(_api(dist, guard=guard), origin=f"http://192.168.1.5:{PORT}")
+    lan = _client(_api(dist, guard=guard), origin=f"http://192.168.1.5:{PORT}",
+                  peer=LAN_PEER)
     r = lan.get("/v2/")
     assert r.status_code == 200 and _set_cookie(r) is None
 
@@ -146,12 +154,12 @@ def test_a_write_with_the_page_cookie_is_allowed(dist):
 
 
 def test_a_token_from_an_earlier_process_is_refused_with_the_restart_sentence(dist):
-    from nanometa_live.api.write_guard import COOKIE, RESTART_SENTENCE
+    from nanometa_live.api.write_guard import RESTART_SENTENCE
     earlier = _client(_api(dist))
     token = _page_cookie(earlier)
     restarted = _api(dist)                    # a new process: a new token
     client = _client(restarted)
-    _refused(_write(client, Cookie=f"{COOKIE}={token}"), RESTART_SENTENCE)
+    _refused(_write(client, Cookie=f"{_cookie()}={token}"), RESTART_SENTENCE)
     assert restarted.state.writes == []
     # After a reload of the page the write goes through.
     _page_cookie(client)
@@ -199,12 +207,12 @@ def test_an_unknown_host_is_refused(dist, host):
     # DNS rebinding: a name the attacker controls resolves to 127.0.0.1, so
     # the page and the server share an origin; the Host header still names it.
     from nanometa_live.api.write_guard import (
-        COOKIE, LOOPBACK_SENTENCE, RESTART_SENTENCE)
+        LOOPBACK_SENTENCE, RESTART_SENTENCE)
     app = _api(dist)
     client = _client(app, origin=f"http://{host}")
     token = _page_cookie(_client(app))
     sentence = _refused(_write(client, origin=f"http://{host}",
-                               Cookie=f"{COOKIE}={token}"))
+                               Cookie=f"{_cookie()}={token}"))
     assert sentence not in (LOOPBACK_SENTENCE, RESTART_SENTENCE)
     assert app.state.writes == []
 
@@ -230,15 +238,15 @@ def test_allowed_hosts_are_the_loopback_names_with_the_port():
 
 @pytest.mark.parametrize("bind", ["192.168.1.5", "0.0.0.0"])
 def test_a_write_from_a_network_address_is_refused(dist, bind):
-    from nanometa_live.api.write_guard import COOKIE, LOOPBACK_SENTENCE, WriteGuard
+    from nanometa_live.api.write_guard import LOOPBACK_SENTENCE, WriteGuard
     app = _api(dist, guard=WriteGuard(bind, PORT))
     origin = f"http://192.168.1.5:{PORT}"
-    client = _client(app, origin=origin)
+    client = _client(app, origin=origin, peer=LAN_PEER)
     assert client.get("/api/v1/health").status_code == 200      # reads answer
     assert client.get("/v2/").status_code == 200
     # Even holding the token (taken from a loopback page) the write is refused.
     token = _page_cookie(_client(app))
-    _refused(_write(client, origin=origin, Cookie=f"{COOKIE}={token}"),
+    _refused(_write(client, origin=origin, Cookie=f"{_cookie()}={token}"),
              LOOPBACK_SENTENCE)
     assert LOOPBACK_SENTENCE == ("Changes can be made only on the machine "
                                  "running Nanometa Live.")
@@ -264,18 +272,19 @@ def test_the_comparison_is_constant_time(dist):
 @pytest.mark.parametrize("value", ["", "x" * 5000, "é", "a b", "\udcff"],
                          ids=["empty", "long", "non-ascii", "space", "surrogate"])
 def test_a_malformed_cookie_is_refused_never_a_500(dist, value):
-    from nanometa_live.api.write_guard import COOKIE, WriteGuard
+    from nanometa_live.api.write_guard import WriteGuard
     guard = WriteGuard("127.0.0.1", PORT)
     request = MagicMock()
+    request.client.host = "127.0.0.1"
     request.headers = {"host": f"127.0.0.1:{PORT}", "origin": LOCAL}
     request.url.scheme = "http"
-    request.cookies = {COOKIE: value}
+    request.cookies = {_cookie(): value}
     assert isinstance(guard.check(request), str)
 
 
 def test_the_restart_sentence_is_verbatim():
-    from nanometa_live.api.write_guard import COOKIE, RESTART_SENTENCE
-    assert COOKIE == "nanometa_write"
+    from nanometa_live.api.write_guard import RESTART_SENTENCE
+    assert _cookie(8050) == "nanometa_write_8050"
     assert RESTART_SENTENCE == ("The server was restarted since this page was "
                                 "loaded. Reload the page to continue.")
 
@@ -499,3 +508,63 @@ def test_the_bind_host_reaches_the_dash_check_on_both_servers(monkeypatch, env):
                           backend_manager=MagicMock(), config={})
     assert app.server.config[BIND_HOST_KEY] == "192.168.1.5"
     assert app.run.called or serve.called
+
+
+# --- the peer address and the cookie name (review of Task 2) -------------------
+
+def test_a_lan_peer_with_a_forged_loopback_host_is_refused(dist):
+    # Under a --host bind any machine on the network can send Host and
+    # Origin of its choosing; only the peer address says where it is.
+    from nanometa_live.api.write_guard import LOOPBACK_SENTENCE, WriteGuard
+    app = _api(dist, guard=WriteGuard("0.0.0.0", PORT))
+    lan = _client(app, peer=LAN_PEER)                 # Host 127.0.0.1:8050
+    r = lan.get("/v2/")
+    assert r.status_code == 200 and _set_cookie(r) is None
+    token = _page_cookie(_client(app))
+    _refused(_write(lan, Cookie=f"{_cookie()}={token}"), LOOPBACK_SENTENCE)
+    assert app.state.writes == []
+
+
+@pytest.mark.parametrize("peer", [("127.0.0.1", 1), ("127.8.9.10", 1),
+                                  ("::1", 1), ("::ffff:127.0.0.1", 1)])
+def test_loopback_peers_are_allowed(dist, peer):
+    app = _api(dist)
+    client = _client(app, peer=peer)
+    _page_cookie(client)
+    assert _write(client).status_code == 200
+    assert app.state.writes == [1]
+
+
+@pytest.mark.parametrize("peer", [None, "testclient", "", "::ffff:192.168.1.9",
+                                  "10.0.0.1", "fe80::1"])
+def test_a_request_without_a_loopback_peer_is_refused(peer):
+    from nanometa_live.api.write_guard import LOOPBACK_SENTENCE, WriteGuard
+    guard = WriteGuard("127.0.0.1", PORT)
+    request = MagicMock()
+    request.client = None if peer is None else MagicMock(host=peer)
+    request.headers = {"host": f"127.0.0.1:{PORT}", "origin": LOCAL}
+    request.url.scheme = "http"
+    request.cookies = {}
+    assert guard.check(request) == LOOPBACK_SENTENCE
+    assert not guard.may_receive_token(request)
+
+
+def test_two_instances_on_one_host_keep_their_own_cookies(dist):
+    # A browser keeps cookies per host name, not per port: two instances
+    # on 127.0.0.1 (the three-port demo kit) must not overwrite each
+    # other's token.
+    from http.cookies import SimpleCookie
+    first, second = _api(dist, port=8061), _api(dist, port=8062)
+    browser = {}                                  # one jar for 127.0.0.1
+    for app, port in ((first, 8061), (second, 8062)):
+        r = _client(app, origin=f"http://127.0.0.1:{port}").get("/v2/")
+        for name, morsel in SimpleCookie(r.headers["set-cookie"]).items():
+            browser[name] = morsel.value
+    assert len(browser) == 2
+    sent = "; ".join(f"{k}={v}" for k, v in browser.items())
+    for app, port in ((first, 8061), (second, 8062)):
+        origin = f"http://127.0.0.1:{port}"
+        client = TestClient(app, base_url=origin, client=LOOPBACK_PEER)
+        r = client.post(WRITE, headers={"Origin": origin, "Cookie": sent})
+        assert r.status_code == 200, r.text
+        assert app.state.writes == [1]

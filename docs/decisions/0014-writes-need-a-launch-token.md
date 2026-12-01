@@ -29,20 +29,31 @@ sends same-origin cookies by default. Methods other than GET and HEAD on
 `require_write` (`nanometa_live/api/write_guard.py`). A write is allowed
 when, in this order:
 
-1. the `Host` header is `127.0.0.1`, `localhost` or `[::1]` with the
+1. the connection's peer address (`request.client`) is a loopback address
+   (`127.0.0.0/8`, `::1`, or an IPv4-mapped loopback address); no peer, or
+   a peer that is not an IP address, is refused. The `Host` and `Origin`
+   headers are written by the client, so under a `--host` bind any machine
+   on the network could name `127.0.0.1` in both; the peer address it
+   cannot. uvicorn takes `X-Forwarded-For` only from a loopback peer (its
+   default `forwarded_allow_ips`), so a network peer cannot claim a
+   loopback address that way either;
+2. the `Host` header is `127.0.0.1`, `localhost` or `[::1]` with the
    server's port. Writes are loopback-only whatever the bind address: a page
    loaded from a `--host` network address can read but not change state,
    and its writes answer "Changes can be made only on the machine running
-   Nanometa Live.";
-2. the `Origin` header is the page's own origin (`<scheme>://<Host>`); an
+   Nanometa Live." (also the answer to a peer that is not loopback);
+3. the `Origin` header is the page's own origin (`<scheme>://<Host>`); an
    absent `Origin`, `null`, another port, scheme or name is refused. This
    check stands without the cookie;
-3. the cookie `nanometa_write` holds this process's token, compared with
+4. the cookie `nanometa_write_<port>` holds this process's token, compared with
    `hmac.compare_digest`. The token is `secrets.token_urlsafe(32)`, made
    once per process, and set with the `/v2` page (`index.html` only, not
-   the assets) as `nanometa_write=<token>; Path=/api/v1; HttpOnly;
-   SameSite=Strict`, only when the page is requested through a loopback
-   address. A token from an earlier process answers "The server was
+   the assets) as `nanometa_write_<port>=<token>; Path=/api/v1; HttpOnly;
+   SameSite=Strict`, only when a loopback peer requests the page through a
+   loopback address. The port is in the name because browsers keep cookies
+   per host name, not per port: two instances on one machine (the
+   three-port demo kit) would overwrite one shared name, and the earlier
+   instance's next write would be answered with the restart sentence. A token from an earlier process answers "The server was
    restarted since this page was loaded. Reload the page to continue."
 
 A refusal is 403 with `{"detail": <sentence>}`, `X-Content-Type-Options:
@@ -77,8 +88,13 @@ gets no token.
 - API writes are loopback-only whatever the bind address. An operator who
   serves the interface to the network can read results there but must make
   changes on the machine itself.
-- The token never leaves the machine: a page requested through a network
-  address receives no cookie.
+- The token never leaves the machine: a page requested from another
+  machine, or through a network address, receives no cookie.
+- Instances on one machine keep separate tokens, one cookie per port.
+- Setting uvicorn's `FORWARDED_ALLOW_IPS` to a network address (or `*`)
+  would let that address claim any peer address; Nanometa Live does not
+  set it, and a reverse proxy in front of the server is outside this
+  decision.
 - Every future write route must take `require_write`;
   `test_every_api_write_route_takes_the_guard` fails otherwise.
 - A browser that omits `Origin` on a POST cannot use the Dash interface.
@@ -87,7 +103,10 @@ gets no token.
 ## Evidence
 
 - `tests/test_write_guard.py`: the cookie and its attributes on the page
-  only, a revalidated page that still carries it, one token per process and
+  only, a network peer refused (and given no cookie) even with a forged
+  loopback `Host` and `Origin`, loopback peers allowed, a missing or
+  non-IP peer refused, two instances on one machine keeping their own
+  cookies, a revalidated page that still carries it, one token per process and
   none for a network-address page; refusals without the cookie, with an
   earlier process's token (the restart sentence), from another origin, with
   `Origin: null` or none, to an unknown host and from a network address (the

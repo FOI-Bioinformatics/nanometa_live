@@ -3,6 +3,10 @@
 Every API route that can change state takes ``require_write`` (ruling 1 of
 plan 4a; decision record 0014). A write is allowed when, in this order:
 
+0. the connection's peer address is a loopback address (``127.0.0.0/8``,
+   ``::1`` or an IPv4-mapped loopback address). The ``Host`` and ``Origin``
+   headers are written by the client, so on a ``--host`` bind any machine
+   on the network could name ``127.0.0.1`` in both; the peer it cannot;
 1. its ``Host`` is in the allow-list: ``127.0.0.1``, ``localhost`` and
    ``[::1]`` with the server's port. Writes are loopback-only whatever the
    bind address: a page loaded from a ``--host`` network address can read
@@ -11,10 +15,11 @@ plan 4a; decision record 0014). A write is allowed when, in this order:
 2. its ``Origin`` is the page's own origin (``<scheme>://<Host>``). This
    stands without the cookie, which ``SameSite=Strict`` would already
    withhold from a cross-site request;
-3. it carries the cookie ``nanometa_write`` with this process's token,
+3. it carries the cookie ``nanometa_write_<port>`` with this process's token,
    compared with ``hmac.compare_digest``. The token is made once per
    process and set with the ``/v2`` page (``HttpOnly``, ``SameSite=Strict``,
-   ``Path=/api/v1``), so a restart makes every open tab's token stale.
+   ``Path=/api/v1``) for a loopback peer only, so a restart makes every
+   open tab's token stale.
 
 A refusal is 403 with ``{"detail": <sentence>}`` and changes nothing: the
 dependency runs before the route's body.
@@ -23,6 +28,7 @@ dependency runs before the route's body.
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import logging
 import secrets
 from typing import FrozenSet, Optional
@@ -35,8 +41,36 @@ from nanometa_live.app.utils.same_origin import (
 
 logger = logging.getLogger(__name__)
 
-COOKIE = "nanometa_write"
+COOKIE_PREFIX = "nanometa_write"
 COOKIE_PATH = "/api/v1"
+
+
+def cookie_name(port: int) -> str:
+    """The cookie of the server on ``port``: ``nanometa_write_<port>``.
+
+    Browsers keep cookies per host name, not per port, so instances on one
+    machine (the three-port demo kit) would overwrite one shared name, and
+    the earlier instance's next write would read as a restart.
+    """
+    return f"{COOKIE_PREFIX}_{int(port)}"
+
+
+def peer_is_loopback(request: Request) -> bool:
+    """True when the connection comes from this machine.
+
+    ``request.client`` is the peer address the server accepted (uvicorn
+    takes ``X-Forwarded-For`` only from a loopback peer, its default
+    ``forwarded_allow_ips``), so a machine on the network cannot claim a
+    loopback address the way it can write a loopback ``Host``. No peer,
+    or one that is not an IP address, is not loopback.
+    """
+    client = getattr(request, "client", None)
+    try:
+        address = ipaddress.ip_address(getattr(client, "host", None) or "")
+    except ValueError:
+        return False
+    mapped = getattr(address, "ipv4_mapped", None)
+    return (mapped or address).is_loopback
 
 #: The bind address and port of the command line's defaults, for an app
 #: built without them (tests; the e2e servers bind later).
@@ -79,17 +113,26 @@ class WriteGuard:
 
     def cookie_header(self) -> str:
         """The ``Set-Cookie`` value the ``/v2`` page is answered with."""
-        return (f"{COOKIE}={self._token}; Path={COOKIE_PATH}; HttpOnly; "
+        return (f"{cookie_name(self.port)}={self._token}; Path={COOKIE_PATH}; HttpOnly; "
                 f"SameSite=Strict")
 
     def allowed_hosts(self) -> FrozenSet[str]:
         return self._allowed
+
+    def may_receive_token(self, request: Request) -> bool:
+        """The ``/v2`` page carries the token only to a loopback peer that
+        addressed a loopback name: elsewhere it could not be used, and it
+        would cross the network in clear text."""
+        return (peer_is_loopback(request)
+                and self.host_allowed(request.headers.get("host")))
 
     def host_allowed(self, host: Optional[str]) -> bool:
         return (host or "").strip().lower() in self._allowed
 
     def check(self, request: Request) -> Optional[str]:
         """None when the request may change state, else the refusal sentence."""
+        if not peer_is_loopback(request):
+            return LOOPBACK_SENTENCE
         headers = request.headers
         host = headers.get("host")
         if not self.host_allowed(host):
@@ -101,7 +144,7 @@ class WriteGuard:
         if not origin_matches_host(headers.get("origin"), request.url.scheme,
                                    host):
             return CROSS_ORIGIN_SENTENCE
-        presented = request.cookies.get(COOKIE)
+        presented = request.cookies.get(cookie_name(self.port))
         if not presented:
             return NO_TOKEN_SENTENCE
         if not hmac.compare_digest(

@@ -4,7 +4,7 @@ Field machines are air-gapped and have no Node, so the build ships inside
 the package (``nanometa_live/web/dist``). Every response carries the
 content security policy; nothing outside the build directory is served.
 The page (``index.html``, not the assets) is answered with the write
-guard's cookie when it is requested through a loopback address
+guard's cookie when a loopback peer requests it through a loopback address
 (``api/write_guard.py``). Methods other than GET and HEAD answer 405 here,
 with the policy, rather than reaching the Dash mount at "/".
 """
@@ -67,11 +67,9 @@ def add_frontend_routes(app: FastAPI, dist: Optional[Path] = None,
 
     def page(base: Path, request: Request) -> Response:
         headers = {**_HEADERS, "Cache-Control": "no-cache"}
-        # The token goes only to a page loaded through a loopback address:
-        # a network-address page cannot write, and the token would cross
-        # the network in clear text.
-        if write_guard is not None and write_guard.host_allowed(
-                request.headers.get("host")):
+        # The token goes only to a page a loopback peer loaded through a
+        # loopback address (WriteGuard.may_receive_token).
+        if write_guard is not None and write_guard.may_receive_token(request):
             headers["Set-Cookie"] = write_guard.cookie_header()
         return FileResponse(base / "index.html", headers=headers)
 
