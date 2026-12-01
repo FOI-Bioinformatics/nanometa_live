@@ -20,6 +20,7 @@ nor fastapi, so it works on the Werkzeug server with no API.
 """
 
 import copy
+from collections import OrderedDict
 import hashlib
 import json
 import logging
@@ -251,6 +252,9 @@ def readiness_badge(state: Optional[Mapping[str, Any]]) -> ReadinessBadge:
     return ReadinessBadge(f"{n_warn} warning{'s' if n_warn != 1 else ''}", "warning")
 
 
+#: How many inputs' first-submit dates the service keeps.
+SUBMITS_KEPT = 16
+
 @dataclass(frozen=True)
 class ReadinessSnapshot:
     """The service's latest result."""
@@ -292,6 +296,7 @@ class ReadinessService:
         self._wakeup = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._input: Dict[str, Any] = {}
+        self._first_submitted: "OrderedDict[str, float]" = OrderedDict()
         self._snapshot = not_checked_snapshot()
 
     # ------------------------------------------------------------------
@@ -354,6 +359,15 @@ class ReadinessService:
                 logger.exception("Readiness: reading the watchlist failed")
         fingerprint = readiness_fingerprint(config, watchlist_entries)
         with self._lock:
+            # Each inputs' first submit is kept (a few, most recent last):
+            # the gate resubmits on every tick, and two tabs on different
+            # configurations submit in turn (submitted_age).
+            if fingerprint not in self._first_submitted:
+                self._first_submitted[fingerprint] = self._clock()
+                while len(self._first_submitted) > SUBMITS_KEPT:
+                    self._first_submitted.popitem(last=False)
+            else:
+                self._first_submitted.move_to_end(fingerprint)
             self._input["config"] = config
             self._input["watchlist_entries"] = watchlist_entries
             self._input["fingerprint"] = fingerprint
@@ -421,6 +435,20 @@ class ReadinessService:
             except Exception:
                 logger.exception("Readiness change hook failed")
         return True
+
+    def current_input(self) -> Optional[str]:
+        """The fingerprint of the inputs last submitted; None before any."""
+        with self._lock:
+            return self._input.get("fingerprint")
+
+    def submitted_age(self, fingerprint: str) -> Optional[float]:
+        """Seconds since the inputs ``fingerprint`` names were first
+        submitted (a resubmit keeps the date, also after other inputs came
+        in between); None when they were never submitted, or are older than
+        the last ``SUBMITS_KEPT`` inputs."""
+        with self._lock:
+            first = self._first_submitted.get(fingerprint)
+            return None if first is None else self._clock() - first
 
     def latest(self) -> ReadinessSnapshot:
         """The latest result; ``checked`` is False when none was computed."""

@@ -676,19 +676,114 @@ def rc_readiness_latest():
 
 
 def test_a_pending_readiness_check_keeps_the_active_cadence(tmp_path):
-    """While the service holds no result for this tab's configuration (an
-    Apply's check is running), the tab polls at the active cadence, so the
-    publisher and the button follow the check within one active interval
-    instead of the idle one."""
+    """While the service is checking this tab's configuration and holds no
+    result for it (an Apply's check is running), the tab polls at the
+    active cadence, so the publisher and the button follow the check within
+    one active interval instead of the idle one."""
     cb = _status_callbacks()
     config = dict(config_for(str(tmp_path / "run")),
                   update_interval_seconds=10, idle_update_interval_seconds=60)
     with process_readiness(READY, config):
         assert cb.cadence(config, dict(IDLE), 9) == 60000
-    with process_readiness(READY, dict(config, kraken_db="/db/other")):
+    with process_readiness(READY, dict(config, kraken_db="/db/other"),
+                           submitted=config):
         assert cb.cadence(config, dict(IDLE), 9) == 10000
     with process_readiness(None, config):
         assert cb.cadence(config, dict(IDLE), 9) == 10000
+
+
+def _real_service(monkeypatch, clock):
+    from nanometa_live.viewmodels import readiness as readiness_module
+    service = readiness_module.ReadinessService(clock=clock)
+    monkeypatch.setattr(readiness_module, "_service", service)
+    monkeypatch.setattr(
+        "nanometa_live.viewmodels.run_control.watchlist_entries_snapshot",
+        lambda config: [])
+    return service
+
+
+def test_two_tabs_with_different_configurations_poll_at_the_idle_cadence(
+        tmp_path, monkeypatch):
+    """Two tabs holding different configurations each submit their own on
+    every tick (the last-writer-wins limit), so the service's result is
+    usually the other tab's. A tab polls fast only while the service is
+    checking its own configuration; otherwise both stayed at 10 s and the
+    probes ran on almost every tick."""
+    cb = _status_callbacks()
+    a = dict(config_for(str(tmp_path / "a")), update_interval_seconds=10,
+             idle_update_interval_seconds=60)
+    b = dict(a, kraken_db="/db/other")
+    now = [1000.0]
+    service = _real_service(monkeypatch, lambda: now[0])
+    service.submit(a, [])               # both tabs open: both submitted
+    service.submit(b, [])
+    for own, other in ((a, b), (b, a)):
+        service.submit(other, [])
+        assert cb.cadence(own, dict(IDLE), 9) == 60000
+        assert cb.cadence(other, dict(IDLE), 9) == 10000
+        now[0] += 5
+
+
+def test_a_hung_check_stops_the_fast_cadence(tmp_path, monkeypatch):
+    """A check that never returns keeps a lone tab fast only for a bounded
+    time after its configuration was submitted; resubmitting the same
+    configuration on every tick does not extend it."""
+    from nanometa_live.app.callbacks import interval_offline
+    cb = _status_callbacks()
+    config = dict(config_for(str(tmp_path / "a")), update_interval_seconds=10,
+                  idle_update_interval_seconds=60)
+    now = [1000.0]
+    service = _real_service(monkeypatch, lambda: now[0])
+    service.submit(config, [])
+    assert cb.cadence(config, dict(IDLE), 9) == 10000
+    bound = interval_offline.READINESS_FAST_POLL_S
+    assert 30 <= bound <= 300
+    now[0] += bound - 1
+    service.submit(config, [])                    # the gate, every tick
+    assert cb.cadence(config, dict(IDLE), 9) == 10000
+    now[0] += 2
+    service.submit(config, [])
+    assert cb.cadence(config, dict(IDLE), 9) == 60000
+
+
+def test_tabs_replacing_each_other_are_fast_for_a_bounded_time(
+        tmp_path, monkeypatch):
+    """In the worst callback order each tab's gate submits its own
+    configuration just before the tab decides its cadence, so each finds
+    its own check pending. The bound is dated by each configuration's first
+    submit, which the alternation does not renew: both tabs back off."""
+    from nanometa_live.app.callbacks import interval_offline
+    cb = _status_callbacks()
+    a = dict(config_for(str(tmp_path / "a")), update_interval_seconds=10,
+             idle_update_interval_seconds=60)
+    b = dict(a, kraken_db="/db/other")
+    now = [1000.0]
+    service = _real_service(monkeypatch, lambda: now[0])
+    seen = []
+    while now[0] < 1000.0 + interval_offline.READINESS_FAST_POLL_S + 30:
+        for own in (a, b):
+            service.submit(own, [])
+            seen.append((now[0] - 1000.0, cb.cadence(own, dict(IDLE), 9)))
+            now[0] += 5
+    assert all(c == 10000 for t, c in seen
+               if t <= interval_offline.READINESS_FAST_POLL_S - 5)
+    assert all(c == 60000 for t, c in seen
+               if t > interval_offline.READINESS_FAST_POLL_S + 5)
+
+
+def test_an_apply_is_fast_before_the_gate_submits_it(tmp_path, monkeypatch):
+    """On an Apply this callback can run before the readiness gate submits
+    the new configuration: a configuration the service was never given is
+    being submitted in this same tick, and counts as pending."""
+    cb = _status_callbacks()
+    before = dict(config_for(str(tmp_path / "a")), update_interval_seconds=10,
+                  idle_update_interval_seconds=60)
+    after = dict(before, kraken_db="/db/other")
+    service = _real_service(monkeypatch, lambda: 1000.0)
+    service.submit(before, [])
+    service._hold(dict(READY), service.current_input())
+    assert cb.cadence(before, dict(IDLE), 9) == 60000
+    assert cb.cadence(after, dict(IDLE), 9) == 10000      # not yet submitted
 
 
 def test_a_changed_dialog_says_so_in_dash(tmp_path):

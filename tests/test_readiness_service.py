@@ -504,3 +504,29 @@ class TestDashUsesTheService:
             assert has(output_id), output_id
         writers = [k for k in keys if "readiness-state.data" in k]
         assert len(writers) == 2, writers   # the worker and the publisher
+
+
+def test_each_input_is_dated_by_its_first_submit(fake_checker, clock):
+    """The inputs the service is checking, and how long ago each inputs
+    were first submitted: a resubmit keeps the date, also after other
+    inputs came in between (two tabs on different configurations submit in
+    turn), so a bound on that age cannot be renewed by resubmitting (plan
+    4a Task 7: a tab polls fast only while its own check is pending)."""
+    service = _service(fake_checker, clock)
+    a = readiness_fingerprint({"kraken_db": "/a"}, [])
+    b = readiness_fingerprint({"kraken_db": "/b"}, [])
+    assert service.current_input() is None
+    assert service.submitted_age(a) is None
+    service.submit({"kraken_db": "/a"}, [])
+    assert (service.current_input(), service.submitted_age(a)) == (a, 0.0)
+    clock.now += 30
+    service.submit({"kraken_db": "/a"}, [])
+    assert service.submitted_age(a) == 30.0
+    service.submit({"kraken_db": "/b"}, [])
+    assert (service.current_input(), service.submitted_age(b)) == (b, 0.0)
+    clock.now += 10
+    service.submit({"kraken_db": "/a"}, [])
+    assert (service.current_input(), service.submitted_age(a)) == (a, 40.0)
+    for n in range(vm.SUBMITS_KEPT):
+        service.submit({"kraken_db": f"/x{n}"}, [])
+    assert service.submitted_age(b) is None      # only the latest are kept

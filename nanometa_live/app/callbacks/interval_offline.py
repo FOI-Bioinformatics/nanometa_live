@@ -27,17 +27,42 @@ from nanometa_live.viewmodels import run_control as rc
 from nanometa_live.viewmodels.readiness import get_readiness_service
 
 
+#: How long after this tab's configuration was first submitted the tab may
+#: poll at the active cadence while its readiness check is pending. A cold
+#: check takes 15 to 20 s; a checker that hangs, or two tabs whose
+#: configurations replace each other in the service, must not keep a tab
+#: fast.
+READINESS_FAST_POLL_S = 120
+
+
 def _readiness_pending(config) -> bool:
-    """True while the readiness service holds no result for this tab's
-    configuration: an Apply's check is running. The readiness Stores and
-    the Start button follow the service on this interval's ticks, so the
-    tab polls at the active cadence until the result arrives, not at the
-    idle one (60 s). Main process, no spawn; no Store is written."""
+    """True while this tab's readiness check is pending: the service holds
+    no result for this configuration, the configuration is the service's
+    current input or was never submitted while the gate feeds the service
+    (it submits it in this same tick: on an Apply this callback can run
+    before it), and it was first submitted at most
+    ``READINESS_FAST_POLL_S`` ago.
+
+    The readiness Stores and the Start button follow the service on this
+    interval's ticks, so the tab then polls at the active cadence instead
+    of the idle one (60 s). A tab whose configuration the service knows but
+    is not checking (another tab submitted its own, the last-writer-wins
+    limit) is not pending: with both tabs fast the probes ran on almost
+    every tick. Main process, no spawn; no Store is written.
+    """
     if not config or config.get("visualization_only"):
         return False
     try:
-        return not rc.readiness_describes(
-            config, get_readiness_service().latest())
+        service = get_readiness_service()
+        current = service.current_input()
+        if current is None:
+            return False                 # no gate feeds the service
+        fingerprint = rc.readiness_fingerprint_for(config)
+        age_s = service.submitted_age(fingerprint)
+        if age_s is not None and (age_s > READINESS_FAST_POLL_S
+                                  or current != fingerprint):
+            return False
+        return not rc.readiness_describes(config, service.latest())
     except Exception:
         logging.debug("Readiness cadence check failed", exc_info=True)
         return False

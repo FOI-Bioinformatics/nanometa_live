@@ -154,9 +154,13 @@ class HeldReadiness:
     recorded (a plan refused for readiness asks for a check).
     """
 
-    def __init__(self, state, config, entries=()):
+    def __init__(self, state, config, entries=(), submitted=None):
         from nanometa_live.viewmodels.readiness import (
             ReadinessSnapshot, not_checked_snapshot, readiness_fingerprint)
+        # The input the service is checking: ``submitted`` (the held
+        # configuration by default), first submitted just now.
+        self.input = readiness_fingerprint(
+            submitted if submitted is not None else config, list(entries))
         if state is None:
             self.snapshot = not_checked_snapshot()
         else:
@@ -167,6 +171,12 @@ class HeldReadiness:
 
     def latest(self):
         return self.snapshot
+
+    def current_input(self):
+        return self.input
+
+    def submitted_age(self, fingerprint):
+        return 0.0 if fingerprint == self.input else None
 
     def submit(self, config, watchlist_entries=None, **_kwargs):
         self.submitted.append((config, watchlist_entries))
@@ -189,12 +199,13 @@ def plan_facts(backend, *, found=(), record=True, running=False):
 
 
 @contextmanager
-def process_readiness(state, config, entries=()):
+def process_readiness(state, config, entries=(), submitted=None):
     """The process's readiness service holds ``state`` checked for ``config``,
-    and the enabled watchlist reads as ``entries``. Dash's Start reads the
-    service (Correction R6), not a tab's readiness-state copy."""
+    and the enabled watchlist reads as ``entries``; it is checking
+    ``submitted`` (``config`` by default). Dash's Start reads the service
+    (Correction R6), not a tab's readiness-state copy."""
     from nanometa_live.viewmodels import readiness as readiness_module
-    held = HeldReadiness(state, config, entries)
+    held = HeldReadiness(state, config, entries, submitted)
     with patch.object(readiness_module, "_service", held), \
             patch("nanometa_live.viewmodels.run_control."
                   "watchlist_entries_snapshot", lambda config: list(entries)):

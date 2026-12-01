@@ -313,15 +313,21 @@ def _entries_for(config: Mapping[str, Any], entries) -> list:
         return []
 
 
+def readiness_fingerprint_for(config: Mapping[str, Any], entries=None) -> str:
+    """The readiness fingerprint of ``config`` and the enabled watchlist
+    (``entries``; None reads it as the service does), as passed, before the
+    run's folder is derived (ruling 4)."""
+    return readiness_fingerprint(dict(config), _entries_for(config, entries))
+
+
 def readiness_describes(config: Mapping[str, Any],
                         readiness: Optional[ReadinessSnapshot],
                         entries=None) -> bool:
-    """True when ``readiness`` is a computed result for ``config`` and the
-    enabled watchlist (``entries``; None reads it as the service does), as
-    passed, before the run's folder is derived (ruling 4)."""
+    """True when ``readiness`` is a computed result for ``config`` (see
+    ``readiness_fingerprint_for``)."""
     return (readiness is not None and readiness.checked
-            and readiness.fingerprint == readiness_fingerprint(
-                dict(config), _entries_for(config, entries)))
+            and readiness.fingerprint == readiness_fingerprint_for(
+                config, entries))
 
 
 def readiness_refusal(config: Mapping[str, Any],
