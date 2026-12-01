@@ -103,6 +103,13 @@ class JobManager:
     ``hub`` is the object job events are published to: anything with
     ``publish_job_event(type, job_id)`` (the ``StateHub``). ``clock`` times
     the throttle and the record lifetime; ``wall_clock`` dates the records.
+
+    Lock rule for a job's function: never call ``report()`` while holding a
+    lock the hub tick reads (the backend's status and transition locks, the
+    session's, the readiness service's). An event is published under the
+    hub's tick lock, so ``report()`` and the end of a job may block for one
+    tick; a tick waiting on a lock the job holds would never end, and
+    neither would the job.
     """
 
     def __init__(self, hub, workers: int = 4, keep_s: float = KEEP_S,
@@ -125,6 +132,7 @@ class JobManager:
         self._seq = itertools.count()
         self._queue: "queue.Queue[Optional[str]]" = queue.Queue()
         self._threads: list = []
+        self._thread_numbers = itertools.count(1)
         self._stopping = False
         self._logged: Set[str] = set()
 
@@ -136,8 +144,10 @@ class JobManager:
                fn: Callable[[Callable[[str], None]], Optional[str]]) -> JobView:
         """Queue ``fn(report)``; its return value is the outcome sentence.
 
-        ``report(text)`` sets the job's progress text. After ``shutdown``
-        the job is recorded as failed with ``not_run_text`` and not run.
+        ``report(text)`` sets the job's progress text; it may block for one
+        hub tick, so never call it while holding a lock the tick reads (see
+        the class docstring). After ``shutdown`` the job is recorded as
+        failed with ``not_run_text`` and not run.
         """
         view = JobView(id=uuid.uuid4().hex, kind=kind, state="queued",
                        progress_text=None, outcome_text=None,
@@ -197,17 +207,32 @@ class JobManager:
 
     def _start_worker_locked(self) -> None:
         thread = threading.Thread(
-            target=self._work, name=f"nanometa-job-{len(self._threads) + 1}",
+            target=self._work, name=f"nanometa-job-{next(self._thread_numbers)}",
             daemon=True)
         self._threads.append(thread)
         thread.start()
 
     def _work(self) -> None:
-        while True:
-            job_id = self._queue.get()
-            if job_id is None:
-                return
-            self._run(job_id)
+        try:
+            while True:
+                job_id = self._queue.get()
+                if job_id is None:
+                    return
+                self._run(job_id)
+        except BaseException:
+            logger.exception("A job worker ended through an error")
+        finally:
+            self._leave_pool()
+
+    def _leave_pool(self) -> None:
+        """Take this thread out of the pool; replace it while jobs wait."""
+        with self._lock:
+            me = threading.current_thread()
+            if me in self._threads:
+                self._threads.remove(me)
+            if (not self._stopping and not self._queue.empty()
+                    and len(self._threads) < self._workers):
+                self._start_worker_locked()
 
     def _run(self, job_id: str) -> None:
         with self._lock:
@@ -220,13 +245,18 @@ class JobManager:
         self._emit("job.progress", job_id, only_while_running=True)
 
         def report(text: str) -> None:
+            """Set the progress text. May block for one hub tick: never
+            call it holding a lock the tick reads."""
             self._report(job_id, text)
 
         try:
             outcome = fn(report)
             state = "done"
             outcome = outcome if isinstance(outcome, str) else None
-        except Exception as exc:
+        except BaseException as exc:
+            # Any exception ends the job, SystemExit and KeyboardInterrupt
+            # too: neither means anything in a worker thread, and re-raised
+            # it would end the worker with the job left running for good.
             state, outcome = "failed", failure_text(kind, exc)
             self._log_failure(kind, exc)
         with self._lock:
@@ -310,7 +340,7 @@ class JobManager:
             if rank >= self._keep_max or now - job.ended_at >= self._keep_s:
                 del self._jobs[job.view.id]
 
-    def _log_failure(self, kind: str, exc: Exception) -> None:
+    def _log_failure(self, kind: str, exc: BaseException) -> None:
         """Log a job's failure with its text, once per message."""
         message = f"The {kind} job failed: {type(exc).__name__}: {exc}"
         with self._lock:

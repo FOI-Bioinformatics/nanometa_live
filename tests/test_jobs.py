@@ -448,3 +448,108 @@ def test_the_lifespan_shuts_the_job_manager_down(tmp_path, sample_config,
             shutdown.assert_called_once_with()
     finally:
         set_active_session(None)
+
+
+# ----------------------------------------------------------------------
+# Fix round 1: any exception ends a job; report() waits for a tick
+# ----------------------------------------------------------------------
+
+@pytest.mark.parametrize("exc_type", [SystemExit, KeyboardInterrupt])
+def test_a_job_ends_on_any_exception_and_its_worker_keeps_working(exc_type):
+    """A BaseException from a job ends it failed with job.done, and the one
+    worker goes on to run the next job."""
+    jobs, hub = _manager(workers=1)
+
+    def leaves(report):
+        raise exc_type()
+
+    try:
+        first = jobs.submit("start", leaves)
+        second = jobs.submit("stop", lambda report: "The run stopped.")
+        assert _wait(lambda: _state(jobs, first.id) == "failed", 3)
+        assert jobs.get(first.id).outcome_text == \
+            f"The start could not be completed: {exc_type.__name__}."
+        assert hub.of(first.id)[-1][0] == "job.done"
+        assert _wait(lambda: _state(jobs, second.id) == "done", 3)
+        workers = [t for t in threading.enumerate()
+                   if t.name.startswith("nanometa-job-") and t.is_alive()]
+        assert len(jobs._threads) == 1 and jobs._threads[0] in workers
+    finally:
+        jobs.shutdown()
+
+
+def test_a_worker_that_dies_is_replaced():
+    """Should a worker thread end through an error outside a job, it leaves
+    the pool and a replacement runs the jobs still queued."""
+    from nanometa_live.api.jobs import JobManager
+    jobs, _ = _manager(workers=1)
+    real_run = JobManager._run
+    calls = []
+
+    def run_once_broken(self, job_id):
+        calls.append(job_id)
+        if len(calls) == 1:
+            raise RuntimeError("worker broken")
+        real_run(self, job_id)
+
+    try:
+        with patch.object(JobManager, "_run", run_once_broken):
+            lost = jobs.submit("start", lambda report: "never")
+            later = jobs.submit("stop", lambda report: "The run stopped.")
+            assert _wait(lambda: _state(jobs, later.id) == "done", 3)
+        assert jobs.get(lost.id).state == "queued"
+        assert len(jobs._threads) == 1
+    finally:
+        jobs.shutdown()
+
+
+def test_report_waits_for_a_slow_tick_and_then_completes(test_datasets):
+    """The premise of report()'s lock rule: a job's event waits for a tick
+    in progress and goes on once it ends (no shared lock held, no
+    deadlock)."""
+    from nanometa_live.api.hub import StateHub
+    from nanometa_live.api.jobs import JobManager
+    from nanometa_live.api.session import ActiveSession
+
+    class Backend:
+        status, config = {}, None
+
+        def get_status(self):
+            return dict(self.status)
+
+    backend = Backend()
+    session = ActiveSession(
+        backend, {"main_dir": str(test_datasets["single_species"])})
+    hub = StateHub(backend, session)
+    hub.tick()
+    jobs = JobManager(hub)
+    real_tick = StateHub._tick_serialised
+    inside, tick_end = threading.Event(), []
+
+    def slow_tick(self):
+        inside.set()
+        time.sleep(0.5)
+        result = real_tick(self)
+        tick_end.append(time.monotonic())
+        return result
+
+    reported = []
+    try:
+        with patch.object(StateHub, "_tick_serialised", slow_tick):
+            ticker = threading.Thread(target=hub.tick)
+            ticker.start()
+            assert inside.wait(5)
+
+            def work(report):
+                report("Moving the earlier results to a subfolder")
+                reported.append(time.monotonic())
+                return "done"
+
+            view = jobs.submit("start", work)
+            assert _wait(lambda: _state(jobs, view.id) == "done", 3), \
+                "the job must complete once the tick ends"
+            ticker.join(5)
+        assert tick_end and reported
+        assert reported[0] >= tick_end[0], "the job waited for the tick"
+    finally:
+        jobs.shutdown()
