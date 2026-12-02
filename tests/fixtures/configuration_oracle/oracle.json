@@ -1,0 +1,2783 @@
+{
+ "widgets": [
+  "analysis-name-input",
+  "nanopore-dir-input",
+  "kraken-db-input",
+  "results-dir-input",
+  "update-interval-input",
+  "realtime-timeout-minutes-input",
+  "min-reads-per-level-input",
+  "memory-mapping-input",
+  "blast-validation-input",
+  "validation-method-input",
+  "e-value-cutoff-input",
+  "genome-cache-dir-input",
+  "cores-input",
+  "gui-port-input",
+  "pipeline-profile-input",
+  "pipeline-source-type-input",
+  "pipeline-branch-input",
+  "minimap2-preset-input",
+  "minimap2-min-mapq-input",
+  "pipeline-local-path-input",
+  "processing-mode-input",
+  "sample-handling-input",
+  "sample-name-input",
+  "negative-controls-input",
+  "qc-tool-input",
+  "skip-nanoplot-input",
+  "kraken2-incremental-input",
+  "batch-chunking-input",
+  "enable-krona-input",
+  "enable-nanopore-stats-input",
+  "chopper-minlength-input",
+  "chopper-quality-input",
+  "chopper-maxlength-input",
+  "filtlong-minlength-input",
+  "validation-identity-input",
+  "kraken2-confidence-input",
+  "kraken2-hitgroups-input",
+  "max-file-age-input",
+  "min-reads-for-validation-input",
+  "enable-assembly-input",
+  "assembler-input",
+  "assembly-scope-input",
+  "assembly-min-depth-input",
+  "assembly-batch-interval-input",
+  "assembly-allow-low-depth-input"
+ ],
+ "form": {
+  "analysis-name-input": {
+   "component": "Input",
+   "props": {
+    "type": "text",
+    "placeholder": "e.g. patient_0042_blood"
+   },
+   "label_texts": [
+    "Run name "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Names this run's results folder under the project's results/ directory. Spaces and symbols are simplified to a safe folder name.",
+   "help_id": null,
+   "tooltip": "A short label for this analysis run. It becomes the results folder (project/results/<run name>) so each run is kept separate. Reusing a name reuses that folder (you will be prompted to archive or resume).",
+   "group": "Essential Settings",
+   "col_id": null
+  },
+  "nanopore-dir-input": {
+   "component": "Input",
+   "props": {
+    "type": "text",
+    "placeholder": "/path/to/nanopore/output",
+    "debounce": true
+   },
+   "label_texts": [
+    "Nanopore Sequence Data Folder "
+   ],
+   "badges": [
+    "input"
+   ],
+   "required": true,
+   "help": "Where the sequencer writes FASTQ files; this is the input Nanometa Live reads from.",
+   "help_id": null,
+   "tooltip": "The folder where your sequencer writes data files. Look for a folder containing .fastq or .fastq.gz files. This is the INPUT to Nanometa Live, not where results go.",
+   "group": "Essential Settings",
+   "col_id": null
+  },
+  "kraken-db-input": {
+   "component": "Input",
+   "props": {
+    "type": "text",
+    "placeholder": "/path/to/kraken2/database",
+    "debounce": true
+   },
+   "label_texts": [
+    "Species Identification Database "
+   ],
+   "badges": [],
+   "required": true,
+   "help": null,
+   "help_id": null,
+   "tooltip": "Folder containing the Kraken2 reference database used to identify organisms. If you do not have one, download it from the Watchlist & Preparation tab.",
+   "group": "Essential Settings",
+   "col_id": null
+  },
+  "results-dir-input": {
+   "component": "Input",
+   "props": {
+    "type": "text",
+    "placeholder": "Leave empty to use <project>/results/<run name>",
+    "debounce": true
+   },
+   "label_texts": [
+    "Results folder "
+   ],
+   "badges": [
+    "advanced override"
+   ],
+   "required": false,
+   "help": "Leave empty to use the project's results/<run name> folder. Created if it does not exist.",
+   "help_id": null,
+   "tooltip": "Leave empty (recommended) to keep results inside the project at results/<run name>. Set an explicit path only to write somewhere else, e.g. a scratch disk. This is OUTPUT, not the sequencer's data folder.",
+   "group": "Essential Settings",
+   "col_id": null
+  },
+  "update-interval-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 5,
+    "max": 300,
+    "step": 1,
+    "value": 10
+   },
+   "label_texts": [
+    "Update Interval (seconds) "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "How often the dashboard refreshes (5-300 seconds)",
+   "help_id": null,
+   "tooltip": "Controls how frequently the dashboard charts and tables update. Lower values show results faster but increase CPU usage. Different from Check Interval which controls pipeline file scanning.",
+   "group": "Display Settings",
+   "col_id": null
+  },
+  "realtime-timeout-minutes-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 1,
+    "max": 10080,
+    "step": 1,
+    "value": 60,
+    "placeholder": "Leave empty to run indefinitely"
+   },
+   "label_texts": [
+    "Realtime Timeout (minutes) "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Stop watching once no new file has arrived for this many minutes plus a grace period (5 minutes unless realtime_processing_grace_period is set in the config file). Every detected file resets the clock. Empty = watch until manually stopped.",
+   "help_id": null,
+   "tooltip": "Only applies in real-time mode. nanometanf checks the time since the last detected FASTQ file and stops once it exceeds --realtime_timeout_minutes plus the grace period; a run whose files keep arriving is never cut off. Needs nanometanf with the inactivity timer (2026-09-02 or later); older versions treat the value as a wall-clock cap from the start of monitoring. Default 60; clear the field for no timeout.",
+   "group": "Processing Settings",
+   "col_id": null
+  },
+  "min-reads-per-level-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 1,
+    "step": 1,
+    "value": 10
+   },
+   "label_texts": [
+    "Minimum Detection Count "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Hide organisms detected fewer times than this",
+   "help_id": null,
+   "tooltip": "Organisms detected fewer times than this value are hidden from the classification charts. Higher values reduce noise but may hide rare species. Default: 10.",
+   "group": "Processing Settings",
+   "col_id": null
+  },
+  "memory-mapping-input": {
+   "component": "Switch",
+   "props": {
+    "value": true,
+    "label": "Low-memory mode"
+   },
+   "label_texts": null,
+   "badges": [
+    "Recommended"
+   ],
+   "required": false,
+   "help": "Uses less memory; recommended for laptops and field computers",
+   "help_id": null,
+   "tooltip": "When enabled, the species database is read from disk instead of being loaded entirely into memory. Recommended for portable computers and large databases.",
+   "group": "Processing Settings",
+   "col_id": null
+  },
+  "blast-validation-input": {
+   "component": "Switch",
+   "props": {
+    "value": true,
+    "label": "Enable confirmation testing"
+   },
+   "label_texts": null,
+   "badges": [],
+   "required": false,
+   "help": "Double-check detected species against reference genomes",
+   "help_id": null,
+   "tooltip": null,
+   "group": "Confirmation Testing",
+   "col_id": null
+  },
+  "validation-method-input": {
+   "component": "Dropdown",
+   "props": {
+    "value": "minimap2",
+    "options": [
+     {
+      "label": "Genome alignment (recommended)",
+      "value": "minimap2"
+     },
+     {
+      "label": "Sequence search",
+      "value": "blast"
+     },
+     {
+      "label": "Both (highest confidence, 2x compute)",
+      "value": "both"
+     }
+    ],
+    "clearable": false
+   },
+   "label_texts": [
+    "Confirmation Method "
+   ],
+   "badges": [],
+   "required": false,
+   "help": null,
+   "help_id": null,
+   "tooltip": "Sequence search (BLAST) checks individual DNA reads against a reference. Genome alignment (minimap2) maps reads to a full genome. Using both gives the highest confidence.",
+   "group": "Confirmation Testing",
+   "col_id": null
+  },
+  "e-value-cutoff-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 0,
+    "max": 1,
+    "step": "any",
+    "value": 0.01
+   },
+   "label_texts": [
+    "Strictness Filter "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "0.01 is recommended",
+   "help_id": null,
+   "tooltip": "Controls how strict sequence matching is. Lower values are stricter (fewer false positives). 0.01 is recommended for most uses.",
+   "group": "Confirmation Testing",
+   "col_id": null
+  },
+  "genome-cache-dir-input": {
+   "component": "Input",
+   "props": {
+    "type": "text",
+    "value": "",
+    "placeholder": "Path to genome cache (default: the data directory)",
+    "debounce": true
+   },
+   "label_texts": [
+    "Reference Genome Storage "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Where downloaded reference genomes are stored on this computer",
+   "help_id": null,
+   "tooltip": "Folder where reference genomes are cached locally. These are downloaded once and reused across analyses.",
+   "group": "Confirmation Testing",
+   "col_id": null
+  },
+  "cores-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 1,
+    "step": 1,
+    "placeholder": "Pipeline default"
+   },
+   "label_texts": [
+    "CPU Cores"
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Upper bound on the CPUs any single pipeline task may request (nanometanf --max_cpus). Kraken2 scales from it. Empty = the pipeline's own default.",
+   "help_id": null,
+   "tooltip": null,
+   "group": "Performance",
+   "col_id": null
+  },
+  "gui-port-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 1024,
+    "max": 65535,
+    "step": 1,
+    "value": 8050
+   },
+   "label_texts": [
+    "Dashboard Port"
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Network port for this web interface (default: 8050). Takes effect on the next application launch -- the running server keeps the port it started on.",
+   "help_id": null,
+   "tooltip": null,
+   "group": "Performance",
+   "col_id": null
+  },
+  "pipeline-profile-input": {
+   "component": "Select",
+   "props": {
+    "value": "conda",
+    "options": [
+     {
+      "label": "Conda (recommended)",
+      "value": "conda"
+     },
+     {
+      "label": "Docker",
+      "value": "docker"
+     },
+     {
+      "label": "Singularity (HPC)",
+      "value": "singularity"
+     },
+     {
+      "label": "Local (tools already on PATH)",
+      "value": "standard"
+     }
+    ],
+    "persistence": true,
+    "persistence_type": "session"
+   },
+   "label_texts": [
+    "How tools are run "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Conda is the canonical setup; switch only if Conda is unavailable",
+   "help_id": null,
+   "tooltip": "How pipeline tools (Kraken2, fastp, BLAST, etc.) are supplied to the Nextflow run. Conda: builds isolated environments per tool from a lockfile -- the canonical setup for nanometanf and the only profile this project tests against. Docker: pulls pre-built images; faster startup but needs Docker Desktop running. Singularity: HPC clusters. Local: tools must already be installed in your PATH.",
+   "group": "Essential Settings",
+   "col_id": null
+  },
+  "pipeline-source-type-input": {
+   "component": "Select",
+   "props": {
+    "value": "remote",
+    "options": [
+     {
+      "label": "Remote (GitHub)",
+      "value": "remote"
+     },
+     {
+      "label": "Local Path",
+      "value": "local"
+     }
+    ]
+   },
+   "label_texts": [
+    "Pipeline Location "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Where to load the nanometanf pipeline from",
+   "help_id": null,
+   "tooltip": "Remote: Downloads from GitHub (requires internet). Local: Use a local copy of the pipeline.",
+   "group": "Pipeline Source",
+   "col_id": null
+  },
+  "pipeline-branch-input": {
+   "component": "Select",
+   "props": {
+    "value": "dev",
+    "options": [
+     {
+      "label": "master (Stable)",
+      "value": "master"
+     },
+     {
+      "label": "dev (Development)",
+      "value": "dev"
+     }
+    ]
+   },
+   "label_texts": [
+    "Branch/Version "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Pipeline version to use",
+   "help_id": null,
+   "tooltip": "master: Stable release, recommended for production. dev: Latest features, may be less stable.",
+   "group": "Pipeline Source",
+   "col_id": "pipeline-branch-col"
+  },
+  "minimap2-preset-input": {
+   "component": "Select",
+   "props": {
+    "value": "map-ont",
+    "options": [
+     {
+      "label": "Oxford Nanopore (default)",
+      "value": "map-ont"
+     },
+     {
+      "label": "PacBio HiFi",
+      "value": "map-hifi"
+     },
+     {
+      "label": "PacBio CLR",
+      "value": "map-pb"
+     }
+    ]
+   },
+   "label_texts": [
+    "Sequencing Platform "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Select your sequencing instrument type (also correct for short ONT amplicons)",
+   "help_id": null,
+   "tooltip": "Choose the sequencing technology that produced your data. Nanopore amplicons under 500 bp also use the Oxford Nanopore preset: read length does not change the error profile the aligner tunes for.",
+   "group": "Confirmation Testing",
+   "col_id": null
+  },
+  "minimap2-min-mapq-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 0,
+    "max": 60,
+    "step": 1,
+    "value": 30
+   },
+   "label_texts": [
+    "Alignment Confidence "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "30 is recommended (scale 0-60)",
+   "help_id": null,
+   "tooltip": "Minimum confidence score (0-60) for genome alignments. Higher values keep only highly confident matches. 30 is recommended; use 0 to accept all.",
+   "group": "Confirmation Testing",
+   "col_id": null
+  },
+  "pipeline-local-path-input": {
+   "component": "Input",
+   "props": {
+    "type": "text",
+    "placeholder": "/path/to/nanometanf"
+   },
+   "label_texts": [
+    "Local Pipeline Path "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Path to local nanometanf directory (must contain main.nf)",
+   "help_id": null,
+   "tooltip": null,
+   "group": "Pipeline Source",
+   "col_id": "pipeline-local-path-col"
+  },
+  "processing-mode-input": {
+   "component": "Select",
+   "props": {
+    "value": "batch",
+    "options": [
+     {
+      "label": "Batch (process existing files)",
+      "value": "batch"
+     },
+     {
+      "label": "Realtime (watch for new files)",
+      "value": "realtime"
+     }
+    ]
+   },
+   "label_texts": [
+    "Processing Mode "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Batch is recommended for completed sequencing runs",
+   "help_id": null,
+   "tooltip": "Batch: Process all existing files at once. Realtime: Continuously watch for new files during active sequencing.",
+   "group": "Essential Settings",
+   "col_id": null
+  },
+  "sample-handling-input": {
+   "component": "Select",
+   "props": {
+    "value": "by_barcode",
+    "options": [
+     {
+      "label": "single_sample - one merged sample (flat folder, e.g. nanorunner singleplex)",
+      "value": "single_sample"
+     },
+     {
+      "label": "per_file - each file is its own sample (flat folder)",
+      "value": "per_file"
+     },
+     {
+      "label": "by_barcode - multiplexed (barcode01/, barcode02/, ...)",
+      "value": "by_barcode"
+     }
+    ]
+   },
+   "label_texts": [
+    "Sample Handling "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "How to group input files into samples",
+   "help_id": null,
+   "tooltip": "single_sample: all FASTQ files in one flat folder are pooled into a single sample (matches nanorunner singleplex output). per_file: each FASTQ file in a flat folder is its own sample. by_barcode: each barcode<NN>/ subdirectory is one sample (multiplexed run).",
+   "group": "Essential Settings",
+   "col_id": null
+  },
+  "sample-name-input": {
+   "component": "Input",
+   "props": {
+    "type": "text",
+    "value": "sample",
+    "placeholder": "sample"
+   },
+   "label_texts": [
+    "Sample Name "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Used when 'Single sample' is selected",
+   "help_id": null,
+   "tooltip": "Name to use when all files belong to one sample. Only used with 'Single sample' handling mode.",
+   "group": "Essential Settings",
+   "col_id": "sample-name-col"
+  },
+  "negative-controls-input": {
+   "component": "Dropdown",
+   "props": {
+    "value": [],
+    "placeholder": "Select the barcodes that are negative controls",
+    "options": [],
+    "multi": true
+   },
+   "label_texts": [
+    "Negative Controls "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Under by_barcode input the name is the barcode directory (barcode16), not the FASTQ file name.",
+   "help_id": null,
+   "tooltip": "Samples that are negative controls. A watched organism found in one is reported alongside the detection, with its read count and share of the positive samples, so carryover and barcode crosstalk are visible. Controls are never listed as triggering samples and never suppress a detection.",
+   "group": "Essential Settings",
+   "col_id": null
+  },
+  "qc-tool-input": {
+   "component": "Select",
+   "props": {
+    "value": "chopper",
+    "options": [
+     {
+      "label": "chopper (recommended)",
+      "value": "chopper"
+     },
+     {
+      "label": "filtlong",
+      "value": "filtlong"
+     }
+    ]
+   },
+   "label_texts": [
+    "Quality Filter "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Tool used to filter out low-quality DNA sequences",
+   "help_id": null,
+   "tooltip": "Filters low-quality DNA sequences before species identification. chopper is the nanopore-native default; filtlong weights by quality and reads its own minimum length below. fastp is no longer offered here; a config file can still set qc_tool: fastp for the pipeline.",
+   "group": "Analysis Options",
+   "col_id": null
+  },
+  "skip-nanoplot-input": {
+   "component": "Switch",
+   "props": {
+    "value": false,
+    "label": "Skip detailed QC report"
+   },
+   "label_texts": null,
+   "badges": [],
+   "required": false,
+   "help": "Makes analysis faster but produces fewer quality details",
+   "help_id": null,
+   "tooltip": null,
+   "group": "Analysis Options",
+   "col_id": null
+  },
+  "kraken2-incremental-input": {
+   "component": "Switch",
+   "props": {
+    "value": true,
+    "label": "Classify in batches (running totals)"
+   },
+   "label_texts": null,
+   "badges": [],
+   "required": false,
+   "help": "Classifies each batch as it arrives and keeps a running total. Optional in batch mode.",
+   "help_id": "kraken2-incremental-help",
+   "tooltip": null,
+   "group": "Analysis Options",
+   "col_id": null
+  },
+  "batch-chunking-input": {
+   "component": "Switch",
+   "props": {
+    "value": true,
+    "label": "Chunked batch classification"
+   },
+   "label_texts": null,
+   "badges": [],
+   "required": false,
+   "help": "Classifies each barcode in growing chunks, the first chunk of every barcode first, so every barcode shows a preliminary result early. Right for MinKNOW-sized files (about 4000 reads each); on very small files it widens the spread between barcodes without shortening the wait. Applies to batch mode only.",
+   "help_id": "batch-chunking-help",
+   "tooltip": null,
+   "group": "Analysis Options",
+   "col_id": null
+  },
+  "enable-krona-input": {
+   "component": "Switch",
+   "props": {
+    "value": false,
+    "label": "Generate interactive taxonomy charts"
+   },
+   "label_texts": null,
+   "badges": [],
+   "required": false,
+   "help": "Creates browsable species classification charts (slower)",
+   "help_id": null,
+   "tooltip": null,
+   "group": "Analysis Options",
+   "col_id": null
+  },
+  "enable-nanopore-stats-input": {
+   "component": "Switch",
+   "props": {
+    "value": false,
+    "label": "Include sequencing quality summary"
+   },
+   "label_texts": null,
+   "badges": [],
+   "required": false,
+   "help": "Adds sequencer-specific metrics to the combined report",
+   "help_id": null,
+   "tooltip": null,
+   "group": "Analysis Options",
+   "col_id": null
+  },
+  "chopper-minlength-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 1,
+    "max": 50000,
+    "step": 1,
+    "value": 1000
+   },
+   "label_texts": [
+    "Minimum read length (bp) "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Reads shorter than this are dropped (set to 100 for V3-V4 amplicons; 1 disables); applies to the next Start",
+   "help_id": null,
+   "tooltip": "chopper --minlength (fastp --length_required when a config file selects fastp). Default 1000 is tuned for whole-genome ONT reads. For V3-V4 (~460 bp) set to 100; for ITS/16S amplicons use 250-500. Set to 1 to disable length filtering (the pipeline rejects 0).",
+   "group": "Read Filtering",
+   "col_id": null
+  },
+  "chopper-quality-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 0,
+    "max": 50,
+    "step": 1,
+    "value": 10
+   },
+   "label_texts": [
+    "Minimum mean read quality (Q) "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Per-read mean Q-score threshold (lower for short ONT reads)",
+   "help_id": null,
+   "tooltip": "chopper --quality (fastp --average_qual when a config file selects fastp). ONT short-read Q-scores trend lower than long-read because the Q-score ramp-up region is a larger fraction of a short read. Try 7 for amplicons.",
+   "group": "Read Filtering",
+   "col_id": null
+  },
+  "chopper-maxlength-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 1,
+    "step": 1,
+    "placeholder": "no limit"
+   },
+   "label_texts": [
+    "Maximum read length (bp) "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Reads longer than this are dropped by chopper and filtlong; empty = no limit",
+   "help_id": null,
+   "tooltip": "chopper --maxlength / filtlong --max_length. Leave empty to keep every read. Use it to exclude concatemers or off-size reads in amplicon runs. Not applied under fastp, which trims rather than drops.",
+   "group": "Read Filtering",
+   "col_id": null
+  },
+  "filtlong-minlength-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 1,
+    "max": 50000,
+    "step": 1,
+    "value": 1000
+   },
+   "label_texts": [
+    "Filtlong minimum length (bp) "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Only used when QC tool is filtlong (above)",
+   "help_id": null,
+   "tooltip": "Filtlong's --min_length filter. Same amplicon guidance as chopper_minlength: 100 for V3-V4, 250-500 for ITS/16S.",
+   "group": "Read Filtering",
+   "col_id": null
+  },
+  "validation-identity-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "value": 90
+   },
+   "label_texts": [
+    "Validation identity threshold (%) "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Percent identity required to confirm a read (try 80 for amplicons)",
+   "help_id": null,
+   "tooltip": "Minimum percent identity for a read to count as confirming validation. The 90% default is hard for short ONT reads to clear because Q-score noise hits short reads proportionally harder. Try 80% for amplicons.",
+   "group": "Confirmation Testing",
+   "col_id": null
+  },
+  "kraken2-confidence-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 0,
+    "max": 1,
+    "step": "any",
+    "value": 0.0
+   },
+   "label_texts": [
+    "Kraken2 confidence (0.0-1.0) "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Per-read classification confidence (0 disables)",
+   "help_id": null,
+   "tooltip": "Kraken2 --confidence flag. 0 means accept every classification; raise (0.05-0.2) if you see noise in low-abundance taxa. Database-dependent.",
+   "group": "Read Filtering",
+   "col_id": null
+  },
+  "kraken2-hitgroups-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 0,
+    "max": 10,
+    "step": 1,
+    "value": 0
+   },
+   "label_texts": [
+    "Kraken2 minimum hit groups "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Hit groups required (0 disables)",
+   "help_id": null,
+   "tooltip": "Kraken2 --minimum-hit-groups. Requires at least N distinct k-mer regions to support a classification. Lowers false positives but loses sensitivity on short reads.",
+   "group": "Read Filtering",
+   "col_id": null
+  },
+  "max-file-age-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 0,
+    "step": 1,
+    "placeholder": "Empty = process every file"
+   },
+   "label_texts": [
+    "Skip pre-existing files older than (minutes) "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Realtime only. Files already in the folder at Start and older than this are not processed; files arriving during the run always are.",
+   "help_id": null,
+   "tooltip": "Only applies in real-time mode. At Start the pipeline lists the files already present and skips those whose modification time is older than this many minutes, so a fresh run does not reprocess stale data left in the input folder. Files that arrive while the run is watching are new by definition and are always processed. Leave empty to process everything (demo and archived data); set e.g. 1440 for one day.",
+   "group": "Processing Settings",
+   "col_id": null
+  },
+  "min-reads-for-validation-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 1,
+    "step": 1,
+    "value": 50
+   },
+   "label_texts": [
+    "Minimum reads to offer validation "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "On-demand Validate appears once an organism has this many reads",
+   "help_id": null,
+   "tooltip": "An organism must have at least this many classified reads before the on-demand Validate action is offered on the Organisms tab. Too few reads give an unreliable alignment. Default: 50.",
+   "group": "Confirmation Testing",
+   "col_id": null
+  },
+  "enable-assembly-input": {
+   "component": "Switch",
+   "props": {
+    "value": false,
+    "label": "Assemble reads into contigs"
+   },
+   "label_texts": null,
+   "badges": [
+    "Experimental"
+   ],
+   "required": false,
+   "help": "Adds a metagenome assembly step. The Reports tab shows the assembly, or why there is none. In a live run the reads accumulate and it re-assembles as depth grows.",
+   "help_id": null,
+   "tooltip": "Runs the pipeline's experimental assembly step on the filtered reads. Flye runs in metagenome mode, so mixed communities assemble per organism. Adds substantial runtime and memory; contigs and assembly statistics are written to the results directory.",
+   "group": "Processing Settings",
+   "col_id": null
+  },
+  "assembler-input": {
+   "component": "Select",
+   "props": {
+    "value": "flye",
+    "options": [
+     {
+      "label": "Flye (metagenome mode, with statistics)",
+      "value": "flye"
+     }
+    ]
+   },
+   "label_texts": [
+    "Assembler "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Only used when assembly is enabled",
+   "help_id": null,
+   "tooltip": "Flye produces polished contigs and the assembly statistics the Reports tab displays. It runs in metagenome mode.",
+   "group": "Processing Settings",
+   "col_id": null
+  },
+  "assembly-scope-input": {
+   "component": "Select",
+   "props": {
+    "value": "metagenome",
+    "options": [
+     {
+      "label": "The whole sample",
+      "value": "metagenome"
+     },
+     {
+      "label": "A detected watchlist organism",
+      "value": "targeted"
+     },
+     {
+      "label": "Both",
+      "value": "both"
+     }
+    ]
+   },
+   "label_texts": [
+    "Assemble "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Targeted assembly needs confirmation testing on, to select the organism's reads",
+   "help_id": null,
+   "tooltip": "Targeted assembles the reads assigned to an organism the run detected, as contig-level evidence beside the confirmation results. It reuses the reads confirmation testing extracts, so it needs that switched on. Whole sample assembles everything for exploration.",
+   "group": "Processing Settings",
+   "col_id": null
+  },
+  "assembly-min-depth-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 0,
+    "max": 1000,
+    "step": 1,
+    "value": 30
+   },
+   "label_texts": [
+    "Minimum depth to assemble "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Below this the run records why it declined, rather than producing fragments",
+   "help_id": null,
+   "tooltip": "A usable draft of a bacterial genome needs roughly 30x coverage. Below the floor the pipeline writes what it measured -- the depth reached, the reference size and how much more sequence is needed -- and the Reports tab shows that instead of contigs. On shallow metagenomic input declining is the normal answer, not an error.",
+   "group": "Processing Settings",
+   "col_id": null
+  },
+  "assembly-batch-interval-input": {
+   "component": "Input",
+   "props": {
+    "type": "number",
+    "min": 0,
+    "max": 1000,
+    "step": 1,
+    "value": 10
+   },
+   "label_texts": [
+    "Re-assemble every (files) "
+   ],
+   "badges": [],
+   "required": false,
+   "help": "Real-time only. 0 assembles once, at the end",
+   "help_id": null,
+   "tooltip": "In a live run the sample's reads accumulate and the assembly is re-attempted every this many files, so it happens when the depth allows rather than at a moment you have to pick. An attempt is skipped if the reads have not grown much since the last one, and a final attempt always runs when the session ends.",
+   "group": "Processing Settings",
+   "col_id": null
+  },
+  "assembly-allow-low-depth-input": {
+   "component": "Switch",
+   "props": {
+    "value": false,
+    "label": "Assemble below the floor anyway"
+   },
+   "label_texts": null,
+   "badges": [],
+   "required": false,
+   "help": "Results are labelled as fragments, not genomes",
+   "help_id": null,
+   "tooltip": "Produces contigs even when coverage is too low for a genome. Everything it writes is marked as a low-depth draft so no report can present it as an assembled organism. Use it to inspect what is there, not to report a result.",
+   "group": "Processing Settings",
+   "col_id": null
+  }
+ },
+ "loader": {
+  "default": {
+   "config": {
+    "analysis_name": "Nanometa Live Analysis",
+    "nanopore_output_directory": "",
+    "results_output_directory": "",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1
+   },
+   "values": {
+    "analysis-name-input": "Nanometa Live Analysis",
+    "nanopore-dir-input": "",
+    "kraken-db-input": "",
+    "results-dir-input": "",
+    "update-interval-input": 10,
+    "realtime-timeout-minutes-input": 60,
+    "min-reads-per-level-input": 10,
+    "memory-mapping-input": true,
+    "blast-validation-input": true,
+    "validation-method-input": "minimap2",
+    "minimap2-preset-input": "map-ont",
+    "minimap2-min-mapq-input": 30,
+    "e-value-cutoff-input": 0.01,
+    "genome-cache-dir-input": "<root>/data",
+    "cores-input": "",
+    "gui-port-input": 8050,
+    "pipeline-profile-input": "conda",
+    "pipeline-source-type-input": "remote",
+    "pipeline-branch-input": "dev",
+    "pipeline-local-path-input": "",
+    "processing-mode-input": "batch",
+    "sample-handling-input": "by_barcode",
+    "sample-name-input": "sample",
+    "negative-controls-input": [],
+    "qc-tool-input": "chopper",
+    "skip-nanoplot-input": false,
+    "kraken2-incremental-input": true,
+    "batch-chunking-input": true,
+    "enable-krona-input": false,
+    "enable-nanopore-stats-input": false,
+    "chopper-minlength-input": 1000,
+    "chopper-quality-input": 10,
+    "chopper-maxlength-input": null,
+    "filtlong-minlength-input": 1000,
+    "validation-identity-input": 90.0,
+    "kraken2-confidence-input": 0.0,
+    "kraken2-hitgroups-input": 0,
+    "max-file-age-input": "",
+    "min-reads-for-validation-input": 10,
+    "enable-assembly-input": false,
+    "assembler-input": "flye",
+    "assembly-scope-input": "metagenome",
+    "assembly-min-depth-input": 30,
+    "assembly-batch-interval-input": 10,
+    "assembly-allow-low-depth-input": false,
+    "config-form-initialized": true
+   }
+  },
+  "populated": {
+   "config": {
+    "analysis_name": "Patient 0042 blood",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "",
+    "results_dir_override": "<root>/results",
+    "species_of_interest": [],
+    "negative_control_samples": [
+     "barcode16",
+     "barcode17"
+    ],
+    "update_interval_seconds": 20,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8061,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 5,
+    "max_cpus": 4,
+    "kraken_db": "<root>/db",
+    "blast_validation": false,
+    "validation_method": "both",
+    "e_val_cutoff": 0.001,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 80.0,
+    "minimap2_preset": "map-hifi",
+    "minimap2_min_mapq": 20,
+    "min_reads_for_validation": 25,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "",
+    "qc_tool": "filtlong",
+    "chopper_minlength": 100,
+    "chopper_quality": 7,
+    "chopper_maxlength": 5000,
+    "filtlong_min_length": 250,
+    "skip_nanoplot": true,
+    "enable_assembly": true,
+    "assembler": "flye",
+    "assembly_scope": "targeted",
+    "assembly_min_depth": 20.0,
+    "assembly_batch_interval": 5,
+    "assembly_allow_low_depth": true,
+    "kraken2_enable_incremental": false,
+    "batch_chunking": false,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.1,
+    "kraken2_minimum_hit_groups": 2,
+    "enable_krona_plots": true,
+    "enable_nanopore_stats_mqc": true,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "realtime",
+    "sample_handling": "single_sample",
+    "sample_name": "s1",
+    "pipeline_profile": "docker",
+    "pipeline_source": "remote:master",
+    "max_file_age_minutes": 1440,
+    "realtime_timeout_minutes": null,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "kraken_memory_mapping": false
+   },
+   "values": {
+    "analysis-name-input": "Patient 0042 blood",
+    "nanopore-dir-input": "<root>/input",
+    "kraken-db-input": "<root>/db",
+    "results-dir-input": "<root>/results",
+    "update-interval-input": 20,
+    "realtime-timeout-minutes-input": "",
+    "min-reads-per-level-input": 5,
+    "memory-mapping-input": false,
+    "blast-validation-input": false,
+    "validation-method-input": "both",
+    "minimap2-preset-input": "map-hifi",
+    "minimap2-min-mapq-input": 20,
+    "e-value-cutoff-input": 0.001,
+    "genome-cache-dir-input": "<root>/genomes",
+    "cores-input": 4,
+    "gui-port-input": 8061,
+    "pipeline-profile-input": "docker",
+    "pipeline-source-type-input": "remote",
+    "pipeline-branch-input": "master",
+    "pipeline-local-path-input": "",
+    "processing-mode-input": "realtime",
+    "sample-handling-input": "single_sample",
+    "sample-name-input": "s1",
+    "negative-controls-input": [
+     "barcode16",
+     "barcode17"
+    ],
+    "qc-tool-input": "filtlong",
+    "skip-nanoplot-input": true,
+    "kraken2-incremental-input": false,
+    "batch-chunking-input": false,
+    "enable-krona-input": true,
+    "enable-nanopore-stats-input": true,
+    "chopper-minlength-input": 100,
+    "chopper-quality-input": 7,
+    "chopper-maxlength-input": 5000,
+    "filtlong-minlength-input": 250,
+    "validation-identity-input": 80.0,
+    "kraken2-confidence-input": 0.1,
+    "kraken2-hitgroups-input": 2,
+    "max-file-age-input": 1440,
+    "min-reads-for-validation-input": 25,
+    "enable-assembly-input": true,
+    "assembler-input": "flye",
+    "assembly-scope-input": "targeted",
+    "assembly-min-depth-input": 20.0,
+    "assembly-batch-interval-input": 5,
+    "assembly-allow-low-depth-input": true,
+    "config-form-initialized": true
+   }
+  },
+  "legacy": {
+   "config": {
+    "analysis_name": "Nanometa Live Analysis",
+    "nanopore_output_directory": "",
+    "results_output_directory": "",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": "barcode03",
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "",
+    "blast_validation": "no",
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "sr",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "",
+    "qc_tool": "fastp",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": 0,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "miniasm",
+    "assembly_scope": "everything",
+    "assembly_min_depth": 30,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "main",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "kraken_memory_mapping": "--memory-mapping"
+   },
+   "values": {
+    "analysis-name-input": "Nanometa Live Analysis",
+    "nanopore-dir-input": "",
+    "kraken-db-input": "",
+    "results-dir-input": "",
+    "update-interval-input": 10,
+    "realtime-timeout-minutes-input": 60,
+    "min-reads-per-level-input": 10,
+    "memory-mapping-input": true,
+    "blast-validation-input": false,
+    "validation-method-input": "minimap2",
+    "minimap2-preset-input": "map-ont",
+    "minimap2-min-mapq-input": 30,
+    "e-value-cutoff-input": 0.01,
+    "genome-cache-dir-input": "<root>/data",
+    "cores-input": "",
+    "gui-port-input": 8050,
+    "pipeline-profile-input": "conda",
+    "pipeline-source-type-input": "remote",
+    "pipeline-branch-input": "master",
+    "pipeline-local-path-input": "",
+    "processing-mode-input": "batch",
+    "sample-handling-input": "by_barcode",
+    "sample-name-input": "sample",
+    "negative-controls-input": [
+     "barcode03"
+    ],
+    "qc-tool-input": "chopper",
+    "skip-nanoplot-input": false,
+    "kraken2-incremental-input": true,
+    "batch-chunking-input": true,
+    "enable-krona-input": false,
+    "enable-nanopore-stats-input": false,
+    "chopper-minlength-input": 1000,
+    "chopper-quality-input": 10,
+    "chopper-maxlength-input": null,
+    "filtlong-minlength-input": 1000,
+    "validation-identity-input": 90.0,
+    "kraken2-confidence-input": 0.0,
+    "kraken2-hitgroups-input": 0,
+    "max-file-age-input": "",
+    "min-reads-for-validation-input": 10,
+    "enable-assembly-input": false,
+    "assembler-input": "flye",
+    "assembly-scope-input": "metagenome",
+    "assembly-min-depth-input": 30,
+    "assembly-batch-interval-input": 10,
+    "assembly-allow-low-depth-input": false,
+    "config-form-initialized": true
+   }
+  },
+  "local_source": {
+   "config": {
+    "analysis_name": "Nanometa Live Analysis",
+    "nanopore_output_directory": "",
+    "results_output_directory": "",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "<root>/nanometanf",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1
+   },
+   "values": {
+    "analysis-name-input": "Nanometa Live Analysis",
+    "nanopore-dir-input": "",
+    "kraken-db-input": "",
+    "results-dir-input": "",
+    "update-interval-input": 10,
+    "realtime-timeout-minutes-input": 60,
+    "min-reads-per-level-input": 10,
+    "memory-mapping-input": true,
+    "blast-validation-input": true,
+    "validation-method-input": "minimap2",
+    "minimap2-preset-input": "map-ont",
+    "minimap2-min-mapq-input": 30,
+    "e-value-cutoff-input": 0.01,
+    "genome-cache-dir-input": "<root>/data",
+    "cores-input": "",
+    "gui-port-input": 8050,
+    "pipeline-profile-input": "conda",
+    "pipeline-source-type-input": "local",
+    "pipeline-branch-input": "dev",
+    "pipeline-local-path-input": "<root>/nanometanf",
+    "processing-mode-input": "batch",
+    "sample-handling-input": "by_barcode",
+    "sample-name-input": "sample",
+    "negative-controls-input": [],
+    "qc-tool-input": "chopper",
+    "skip-nanoplot-input": false,
+    "kraken2-incremental-input": true,
+    "batch-chunking-input": true,
+    "enable-krona-input": false,
+    "enable-nanopore-stats-input": false,
+    "chopper-minlength-input": 1000,
+    "chopper-quality-input": 10,
+    "chopper-maxlength-input": null,
+    "filtlong-minlength-input": 1000,
+    "validation-identity-input": 90.0,
+    "kraken2-confidence-input": 0.0,
+    "kraken2-hitgroups-input": 0,
+    "max-file-age-input": "",
+    "min-reads-for-validation-input": 10,
+    "enable-assembly-input": false,
+    "assembler-input": "flye",
+    "assembly-scope-input": "metagenome",
+    "assembly-min-depth-input": 30,
+    "assembly-batch-interval-input": 10,
+    "assembly-allow-low-depth-input": false,
+    "config-form-initialized": true
+   }
+  },
+  "url_source": {
+   "config": {
+    "analysis_name": "Nanometa Live Analysis",
+    "nanopore_output_directory": "",
+    "results_output_directory": "",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "https://github.com/FOI-Bioinformatics/nanometanf",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1
+   },
+   "values": {
+    "analysis-name-input": "Nanometa Live Analysis",
+    "nanopore-dir-input": "",
+    "kraken-db-input": "",
+    "results-dir-input": "",
+    "update-interval-input": 10,
+    "realtime-timeout-minutes-input": 60,
+    "min-reads-per-level-input": 10,
+    "memory-mapping-input": true,
+    "blast-validation-input": true,
+    "validation-method-input": "minimap2",
+    "minimap2-preset-input": "map-ont",
+    "minimap2-min-mapq-input": 30,
+    "e-value-cutoff-input": 0.01,
+    "genome-cache-dir-input": "<root>/data",
+    "cores-input": "",
+    "gui-port-input": 8050,
+    "pipeline-profile-input": "conda",
+    "pipeline-source-type-input": "local",
+    "pipeline-branch-input": "dev",
+    "pipeline-local-path-input": "https://github.com/FOI-Bioinformatics/nanometanf",
+    "processing-mode-input": "batch",
+    "sample-handling-input": "by_barcode",
+    "sample-name-input": "sample",
+    "negative-controls-input": [],
+    "qc-tool-input": "chopper",
+    "skip-nanoplot-input": false,
+    "kraken2-incremental-input": true,
+    "batch-chunking-input": true,
+    "enable-krona-input": false,
+    "enable-nanopore-stats-input": false,
+    "chopper-minlength-input": 1000,
+    "chopper-quality-input": 10,
+    "chopper-maxlength-input": null,
+    "filtlong-minlength-input": 1000,
+    "validation-identity-input": 90.0,
+    "kraken2-confidence-input": 0.0,
+    "kraken2-hitgroups-input": 0,
+    "max-file-age-input": "",
+    "min-reads-for-validation-input": 10,
+    "enable-assembly-input": false,
+    "assembler-input": "flye",
+    "assembly-scope-input": "metagenome",
+    "assembly-min-depth-input": 30,
+    "assembly-batch-interval-input": 10,
+    "assembly-allow-low-depth-input": false,
+    "config-form-initialized": true
+   }
+  },
+  "ssh_source": {
+   "config": {
+    "analysis_name": "Nanometa Live Analysis",
+    "nanopore_output_directory": "",
+    "results_output_directory": "",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "git@github.com:FOI-Bioinformatics/nanometanf.git",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1
+   },
+   "values": {
+    "analysis-name-input": "Nanometa Live Analysis",
+    "nanopore-dir-input": "",
+    "kraken-db-input": "",
+    "results-dir-input": "",
+    "update-interval-input": 10,
+    "realtime-timeout-minutes-input": 60,
+    "min-reads-per-level-input": 10,
+    "memory-mapping-input": true,
+    "blast-validation-input": true,
+    "validation-method-input": "minimap2",
+    "minimap2-preset-input": "map-ont",
+    "minimap2-min-mapq-input": 30,
+    "e-value-cutoff-input": 0.01,
+    "genome-cache-dir-input": "<root>/data",
+    "cores-input": "",
+    "gui-port-input": 8050,
+    "pipeline-profile-input": "conda",
+    "pipeline-source-type-input": "local",
+    "pipeline-branch-input": "dev",
+    "pipeline-local-path-input": "git@github.com:FOI-Bioinformatics/nanometanf.git",
+    "processing-mode-input": "batch",
+    "sample-handling-input": "by_barcode",
+    "sample-name-input": "sample",
+    "negative-controls-input": [],
+    "qc-tool-input": "chopper",
+    "skip-nanoplot-input": false,
+    "kraken2-incremental-input": true,
+    "batch-chunking-input": true,
+    "enable-krona-input": false,
+    "enable-nanopore-stats-input": false,
+    "chopper-minlength-input": 1000,
+    "chopper-quality-input": 10,
+    "chopper-maxlength-input": null,
+    "filtlong-minlength-input": 1000,
+    "validation-identity-input": 90.0,
+    "kraken2-confidence-input": 0.0,
+    "kraken2-hitgroups-input": 0,
+    "max-file-age-input": "",
+    "min-reads-for-validation-input": 10,
+    "enable-assembly-input": false,
+    "assembler-input": "flye",
+    "assembly-scope-input": "metagenome",
+    "assembly-min-depth-input": 30,
+    "assembly-batch-interval-input": 10,
+    "assembly-allow-low-depth-input": false,
+    "config-form-initialized": true
+   }
+  }
+ },
+ "modes": {
+  "sync:batch:True": [
+   true,
+   false,
+   "Classifies each batch as it arrives and keeps a running total. Optional in batch mode.",
+   false,
+   "Classifies each barcode in growing chunks, the first chunk of every barcode first, so every barcode shows a preliminary result early. Right for MinKNOW-sized files (about 4000 reads each); on very small files it widens the spread between barcodes without shortening the wait. Applies to batch mode only."
+  ],
+  "sync:batch:False": [
+   false,
+   false,
+   "Classifies each batch as it arrives and keeps a running total. Optional in batch mode.",
+   false,
+   "Classifies each barcode in growing chunks, the first chunk of every barcode first, so every barcode shows a preliminary result early. Right for MinKNOW-sized files (about 4000 reads each); on very small files it widens the spread between barcodes without shortening the wait. Applies to batch mode only."
+  ],
+  "sync:batch:None": [
+   true,
+   false,
+   "Classifies each batch as it arrives and keeps a running total. Optional in batch mode.",
+   false,
+   "Classifies each barcode in growing chunks, the first chunk of every barcode first, so every barcode shows a preliminary result early. Right for MinKNOW-sized files (about 4000 reads each); on very small files it widens the spread between barcodes without shortening the wait. Applies to batch mode only."
+  ],
+  "sync:realtime:True": [
+   true,
+   true,
+   "Always on in real-time mode: the live cumulative counts are built from the per-batch results. Optional in batch mode.",
+   true,
+   "Batch mode only. A real-time run classifies each arriving file as its own batch, so the first look is already spread across every barcode."
+  ],
+  "sync:realtime:False": [
+   true,
+   true,
+   "Always on in real-time mode: the live cumulative counts are built from the per-batch results. Optional in batch mode.",
+   true,
+   "Batch mode only. A real-time run classifies each arriving file as its own batch, so the first look is already spread across every barcode."
+  ],
+  "sync:realtime:None": [
+   true,
+   true,
+   "Always on in real-time mode: the live cumulative counts are built from the per-batch results. Optional in batch mode.",
+   true,
+   "Batch mode only. A real-time run classifies each arriving file as its own batch, so the first look is already spread across every barcode."
+  ],
+  "sync:None:True": [
+   true,
+   false,
+   "Classifies each batch as it arrives and keeps a running total. Optional in batch mode.",
+   false,
+   "Classifies each barcode in growing chunks, the first chunk of every barcode first, so every barcode shows a preliminary result early. Right for MinKNOW-sized files (about 4000 reads each); on very small files it widens the spread between barcodes without shortening the wait. Applies to batch mode only."
+  ],
+  "sync:None:False": [
+   false,
+   false,
+   "Classifies each batch as it arrives and keeps a running total. Optional in batch mode.",
+   false,
+   "Classifies each barcode in growing chunks, the first chunk of every barcode first, so every barcode shows a preliminary result early. Right for MinKNOW-sized files (about 4000 reads each); on very small files it widens the spread between barcodes without shortening the wait. Applies to batch mode only."
+  ],
+  "sync:None:None": [
+   true,
+   false,
+   "Classifies each batch as it arrives and keeps a running total. Optional in batch mode.",
+   false,
+   "Classifies each barcode in growing chunks, the first chunk of every barcode first, so every barcode shows a preliminary result early. Right for MinKNOW-sized files (about 4000 reads each); on very small files it widens the spread between barcodes without shortening the wait. Applies to batch mode only."
+  ],
+  "sample_name:single_sample": {
+   "display": "block"
+  },
+  "sample_name:per_file": {
+   "display": "none"
+  },
+  "sample_name:by_barcode": {
+   "display": "none"
+  },
+  "sample_name:None": {
+   "display": "none"
+  },
+  "source:remote": [
+   {
+    "display": "block"
+   },
+   {
+    "display": "none"
+   }
+  ],
+  "source:local": [
+   {
+    "display": "none"
+   },
+   {
+    "display": "block"
+   }
+  ],
+  "source:None": [
+   {
+    "display": "none"
+   },
+   {
+    "display": "block"
+   }
+  ]
+ },
+ "feedback": {
+  "nanopore:dir": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Directory found.",
+    "class": "text-success"
+   }
+  ],
+  "kraken:dir": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Missing database files: hash.k2d, opts.k2d, taxo.k2d",
+    "class": "text-warning"
+   }
+  ],
+  "results:dir": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "pipeline:dir": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "autodetect:dir:by_barcode": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "autodetect:dir:single_sample": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "nanopore:file": [
+   {
+    "icon": "bi bi-x-circle text-danger",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Path is not a directory.",
+    "class": "text-danger"
+   }
+  ],
+  "kraken:file": [
+   {
+    "icon": "bi bi-x-circle text-danger",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Path is not a directory.",
+    "class": "text-danger"
+   }
+  ],
+  "results:file": [
+   {
+    "icon": "bi bi-x-circle text-danger",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "pipeline:file": [
+   {
+    "icon": "bi bi-x-circle text-danger",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "autodetect:file:by_barcode": [
+   null,
+   {
+    "icon": "bi bi-dash-circle me-1",
+    "text": "Auto-detect: enter an existing folder to preview the layout.",
+    "class": "text-muted"
+   }
+  ],
+  "autodetect:file:single_sample": [
+   null,
+   {
+    "icon": "bi bi-dash-circle me-1",
+    "text": "Auto-detect: enter an existing folder to preview the layout.",
+    "class": "text-muted"
+   }
+  ],
+  "nanopore:missing": [
+   {
+    "icon": "bi bi-x-circle text-danger",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Directory does not exist.",
+    "class": "text-danger"
+   }
+  ],
+  "kraken:missing": [
+   {
+    "icon": "bi bi-x-circle text-danger",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Directory does not exist.",
+    "class": "text-danger"
+   }
+  ],
+  "results:missing": [
+   {
+    "icon": "bi bi-plus-circle text-info",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "pipeline:missing": [
+   {
+    "icon": "bi bi-x-circle text-danger",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "autodetect:missing:by_barcode": [
+   null,
+   {
+    "icon": "bi bi-dash-circle me-1",
+    "text": "Auto-detect: enter an existing folder to preview the layout.",
+    "class": "text-muted"
+   }
+  ],
+  "autodetect:missing:single_sample": [
+   null,
+   {
+    "icon": "bi bi-dash-circle me-1",
+    "text": "Auto-detect: enter an existing folder to preview the layout.",
+    "class": "text-muted"
+   }
+  ],
+  "nanopore:db_partial": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Directory found.",
+    "class": "text-success"
+   }
+  ],
+  "kraken:db_partial": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Missing database files: opts.k2d, taxo.k2d",
+    "class": "text-warning"
+   }
+  ],
+  "results:db_partial": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "pipeline:db_partial": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "autodetect:db_partial:by_barcode": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "autodetect:db_partial:single_sample": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "nanopore:db_valid": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Directory found.",
+    "class": "text-success"
+   }
+  ],
+  "kraken:db_valid": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Valid Kraken2 database found.",
+    "class": "text-success"
+   }
+  ],
+  "results:db_valid": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "pipeline:db_valid": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "autodetect:db_valid:by_barcode": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "autodetect:db_valid:single_sample": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "nanopore:results_meta": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Directory found.",
+    "class": "text-success"
+   }
+  ],
+  "kraken:results_meta": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Missing database files: hash.k2d, opts.k2d, taxo.k2d",
+    "class": "text-warning"
+   }
+  ],
+  "results:results_meta": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": "bi bi-info-circle me-1",
+    "text": "This folder already contains Nanometa Live results. Start will prompt to archive or resume.",
+    "class": "text-warning"
+   }
+  ],
+  "pipeline:results_meta": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "autodetect:results_meta:by_barcode": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "autodetect:results_meta:single_sample": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "nanopore:results_foreign": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Directory found.",
+    "class": "text-success"
+   }
+  ],
+  "kraken:results_foreign": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Missing database files: hash.k2d, opts.k2d, taxo.k2d",
+    "class": "text-warning"
+   }
+  ],
+  "results:results_foreign": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": "bi bi-exclamation-triangle-fill me-1",
+    "text": "This folder contains data not created by Nanometa Live. Start will require moving it to a subfolder first.",
+    "class": "text-danger"
+   }
+  ],
+  "pipeline:results_foreign": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "autodetect:results_foreign:by_barcode": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "autodetect:results_foreign:single_sample": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "nanopore:results_empty": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Directory found.",
+    "class": "text-success"
+   }
+  ],
+  "kraken:results_empty": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Missing database files: hash.k2d, opts.k2d, taxo.k2d",
+    "class": "text-warning"
+   }
+  ],
+  "results:results_empty": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "pipeline:results_empty": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "autodetect:results_empty:by_barcode": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "autodetect:results_empty:single_sample": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "nanopore:pipeline_ok": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Directory found.",
+    "class": "text-success"
+   }
+  ],
+  "kraken:pipeline_ok": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Missing database files: hash.k2d, opts.k2d, taxo.k2d",
+    "class": "text-warning"
+   }
+  ],
+  "results:pipeline_ok": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "pipeline:pipeline_ok": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "autodetect:pipeline_ok:by_barcode": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "autodetect:pipeline_ok:single_sample": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "nanopore:pipeline_no_main": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Directory found.",
+    "class": "text-success"
+   }
+  ],
+  "kraken:pipeline_no_main": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Missing database files: hash.k2d, opts.k2d, taxo.k2d",
+    "class": "text-warning"
+   }
+  ],
+  "results:pipeline_no_main": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "pipeline:pipeline_no_main": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "autodetect:pipeline_no_main:by_barcode": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "autodetect:pipeline_no_main:single_sample": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "nanopore:flat": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Directory found.",
+    "class": "text-success"
+   }
+  ],
+  "kraken:flat": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Missing database files: hash.k2d, opts.k2d, taxo.k2d",
+    "class": "text-warning"
+   }
+  ],
+  "results:flat": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "pipeline:flat": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "autodetect:flat:by_barcode": [
+   null,
+   {
+    "icon": "bi bi-exclamation-triangle-fill me-1",
+    "text": "Detected layout: flat with 2 FASTQ files -> suggested mode: per_file. Current selection (by_barcode) does not match; consider switching to per_file.",
+    "class": "text-warning"
+   }
+  ],
+  "autodetect:flat:single_sample": [
+   null,
+   {
+    "icon": "bi bi-exclamation-triangle-fill me-1",
+    "text": "Detected layout: flat with 2 FASTQ files -> suggested mode: per_file. Current selection (single_sample) does not match; consider switching to per_file.",
+    "class": "text-warning"
+   }
+  ],
+  "nanopore:barcoded": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Directory found.",
+    "class": "text-success"
+   }
+  ],
+  "kraken:barcoded": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Missing database files: hash.k2d, opts.k2d, taxo.k2d",
+    "class": "text-warning"
+   }
+  ],
+  "results:barcoded": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "pipeline:barcoded": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "autodetect:barcoded:by_barcode": [
+   null,
+   {
+    "icon": "bi bi-check-circle me-1",
+    "text": "Detected layout: barcoded with 2 sample folders -> suggested mode: by_barcode.",
+    "class": "text-success"
+   }
+  ],
+  "autodetect:barcoded:single_sample": [
+   null,
+   {
+    "icon": "bi bi-exclamation-triangle-fill me-1",
+    "text": "Detected layout: barcoded with 2 sample folders -> suggested mode: by_barcode. Current selection (single_sample) does not match; consider switching to by_barcode.",
+    "class": "text-warning"
+   }
+  ],
+  "nanopore:custom": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Directory found.",
+    "class": "text-success"
+   }
+  ],
+  "kraken:custom": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Missing database files: hash.k2d, opts.k2d, taxo.k2d",
+    "class": "text-warning"
+   }
+  ],
+  "results:custom": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "pipeline:custom": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "autodetect:custom:by_barcode": [
+   null,
+   {
+    "icon": "bi bi-check-circle me-1",
+    "text": "Detected layout: subdirectory-per-sample with 1 sample folder -> suggested mode: by_barcode.",
+    "class": "text-success"
+   }
+  ],
+  "autodetect:custom:single_sample": [
+   null,
+   {
+    "icon": "bi bi-exclamation-triangle-fill me-1",
+    "text": "Detected layout: subdirectory-per-sample with 1 sample folder -> suggested mode: by_barcode. Current selection (single_sample) does not match; consider switching to by_barcode.",
+    "class": "text-warning"
+   }
+  ],
+  "nanopore:empty_input": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Directory found.",
+    "class": "text-success"
+   }
+  ],
+  "kraken:empty_input": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   {
+    "icon": null,
+    "text": "Missing database files: hash.k2d, opts.k2d, taxo.k2d",
+    "class": "text-warning"
+   }
+  ],
+  "results:empty_input": [
+   {
+    "icon": "bi bi-check-circle text-success",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "pipeline:empty_input": [
+   {
+    "icon": "bi bi-exclamation-triangle text-warning",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "autodetect:empty_input:by_barcode": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "autodetect:empty_input:single_sample": [
+   null,
+   {
+    "icon": "bi bi-exclamation-circle me-1",
+    "text": "Auto-detect: no FASTQ files or sample subdirectories found.",
+    "class": "text-warning"
+   }
+  ],
+  "nanopore:empty": [
+   null,
+   null
+  ],
+  "kraken:empty": [
+   null,
+   null
+  ],
+  "results:empty": [
+   {
+    "icon": "bi bi-info-circle text-muted",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "pipeline:empty": [
+   null,
+   null
+  ],
+  "autodetect:empty:by_barcode": [
+   null,
+   null
+  ],
+  "autodetect:empty:single_sample": [
+   null,
+   null
+  ],
+  "nanopore:blank": [
+   null,
+   null
+  ],
+  "kraken:blank": [
+   null,
+   null
+  ],
+  "results:blank": [
+   {
+    "icon": "bi bi-info-circle text-muted",
+    "text": null,
+    "class": null
+   },
+   null
+  ],
+  "pipeline:blank": [
+   null,
+   null
+  ],
+  "autodetect:blank:by_barcode": [
+   null,
+   null
+  ],
+  "autodetect:blank:single_sample": [
+   null,
+   null
+  ]
+ },
+ "negative_controls": {
+  "nothing": {
+   "available": [],
+   "selected": [],
+   "input": "",
+   "options": []
+  },
+  "samples_only": {
+   "available": [
+    "All Samples",
+    "barcode02",
+    "barcode01"
+   ],
+   "selected": [],
+   "input": "",
+   "options": [
+    {
+     "label": "barcode01",
+     "value": "barcode01"
+    },
+    {
+     "label": "barcode02",
+     "value": "barcode02"
+    }
+   ]
+  },
+  "saved_only": {
+   "available": [],
+   "selected": [
+    "barcode16"
+   ],
+   "input": "",
+   "options": [
+    {
+     "label": "barcode16",
+     "value": "barcode16"
+    }
+   ]
+  },
+  "scalar_saved": {
+   "available": [],
+   "selected": "barcode16",
+   "input": "",
+   "options": [
+    {
+     "label": "barcode16",
+     "value": "barcode16"
+    }
+   ]
+  },
+  "union": {
+   "available": [
+    "All Samples",
+    "barcode02"
+   ],
+   "selected": [
+    "barcode16",
+    "barcode02"
+   ],
+   "input": "<root>/paths/barcoded",
+   "options": [
+    {
+     "label": "barcode01",
+     "value": "barcode01"
+    },
+    {
+     "label": "barcode02",
+     "value": "barcode02"
+    },
+    {
+     "label": "barcode16",
+     "value": "barcode16"
+    }
+   ]
+  },
+  "input_only": {
+   "available": null,
+   "selected": null,
+   "input": "<root>/paths/custom",
+   "options": [
+    {
+     "label": "Zymo",
+     "value": "Zymo"
+    }
+   ]
+  }
+ }
+}
