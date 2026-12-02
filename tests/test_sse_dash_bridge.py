@@ -194,7 +194,9 @@ const ctx = {
     BroadcastChannel: function () {
         this.postMessage = function (m) { posted.push(m); };
     },
-    dash_clientside: {set_props: function () { ticks++; }},
+    // Only sse-tick writes are counted: config.changed writes the tab's
+    // config-version Store, which is not a refresh (plan 4b, Task 6).
+    dash_clientside: {set_props: function (id) { if (id === 'sse-tick') { ticks++; } }},
 };
 ctx.window = ctx;
 vm.createContext(ctx);

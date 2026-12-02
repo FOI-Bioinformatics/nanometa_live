@@ -1,0 +1,150 @@
+"""How the Dash callbacks reach the configuration service (plan 4b, Task 6).
+
+The configuration service (``api/config_service.py``) holds the one
+configuration of the process. A Dash tab keeps a copy in its ``app-config``
+Store, which follows the service through the tab's ``config-version`` Store
+(``{"version": <the version the copy holds>}``), and every change a Dash
+control makes is a service operation. This module holds what those callbacks
+share: the service, the copy a tab holds, the source banner's Store value and
+the toasts of a service result. It runs in the main process only: the service
+is process state, and a background callback's worker holds none.
+"""
+
+from typing import Any, Dict, Mapping, Optional, Tuple
+
+from nanometa_live.viewmodels.configuration import DEFAULT_SOURCE_NAME
+
+#: Shown beside the Configuration form when its unsaved edits were made on a
+#: configuration that has since been changed elsewhere.
+DRAFT_STALE_NOTE = ("This page's values are based on an older configuration. "
+                    "Applying them is refused; review the current values and "
+                    "apply again.")
+
+#: The draft's key for the version its edits were made on.
+DRAFT_VERSION_KEY = "_version"
+
+
+def config_service():
+    """The process's configuration service. Every server composition makes
+    one (``install_config_service``); its absence is an error."""
+    from nanometa_live.api.config_service import get_config_service
+
+    service = get_config_service()
+    if service is None:
+        raise RuntimeError("No configuration service is registered in this process.")
+    return service
+
+
+def with_tab_watchlist(config: Mapping[str, Any],
+                       tab_config: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """The service's configuration as a tab's ``app-config`` holds it.
+
+    The watchlist block is not the service's (plan 4d owns the watchlist): it
+    is the live watchlist manager's, in the slim form every Store writer
+    ships, or, when no watchlist is loaded, the block the tab already holds.
+    """
+    from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+
+    out = dict(config)
+    manager = get_watchlist_manager()
+    if getattr(manager, "_loaded", False):
+        out["watchlist"] = manager.export_config(slim=True)
+    elif tab_config and "watchlist" in tab_config:
+        out["watchlist"] = tab_config["watchlist"]
+    return out
+
+
+def held_for_tab(service, tab_config: Optional[Mapping[str, Any]]
+                 ) -> Tuple[Dict[str, Any], Dict[str, str]]:
+    """(the tab's ``app-config``, its ``config-version``) for the service's
+    configuration now. The version is read first: a change between the two
+    reads is followed on the next comparison, never missed."""
+    version = service.version
+    config = with_tab_watchlist(service.effective_config(), tab_config)
+    return config, {"version": version}
+
+
+def source_info(service) -> Dict[str, Any]:
+    """The ``config-source`` Store value of the service's source: a loaded
+    preset or the boot file by name (with the preset's file), the defaults
+    otherwise."""
+    _config, _version, name = service.held()
+    if not name:
+        return {"type": "default", "path": None, "name": DEFAULT_SOURCE_NAME}
+    return {"type": "file", "path": service.preset_file(name), "name": name}
+
+
+#: The title of a control's refusal of a page from another machine
+#: (Correction C14); the sentence is the API's (``LOOPBACK_SENTENCE``).
+REMOTE_REFUSAL_TITLE = "Change refused"
+
+
+def remote_refusal() -> Optional[Tuple[str, str, str]]:
+    """(title, sentence, level) when the request comes from a page on another
+    machine, which no Dash control may change anything for (Correction
+    C14); None for a page on this machine."""
+    from nanometa_live.app.utils.same_origin import (
+        LOOPBACK_SENTENCE, request_from_another_machine)
+
+    if request_from_another_machine():
+        return REMOTE_REFUSAL_TITLE, LOOPBACK_SENTENCE, "warning"
+    return None
+
+
+def notification(title: str, message: str, level: str) -> Dict[str, Any]:
+    """A ``notification-trigger`` toast."""
+    return {"title": title, "message": message, "color": level}
+
+
+def toast_message(title: str, message: str, level: str) -> Dict[str, Any]:
+    """A ``toast-message`` toast."""
+    return {"type": level, "title": title, "message": message}
+
+
+def result_words(result) -> Optional[Tuple[str, str, str]]:
+    """(title, message, level) of a service result: its notice, or its
+    refusal's words; None when it says nothing (a switch to the offline mode
+    already held)."""
+    if result.ok:
+        return result.notice
+    refusal = result.refusal
+    return refusal.title, refusal.message, refusal.level
+
+
+def dated_draft(form: Mapping[str, Any], held: Optional[Mapping[str, Any]],
+                draft: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """The Configuration form's draft of unsaved edits ``form`` with the
+    version they were made on: the version the tab held at the first edit,
+    kept while the draft lives, so an Apply of it is refused as stale once
+    the configuration changed elsewhere."""
+    based_on = (draft_version(draft) if isinstance(draft, Mapping) and draft
+                else held_version(held))
+    return {**form, DRAFT_VERSION_KEY: based_on}
+
+
+def draft_version(draft: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The version a draft's edits were made on, or None."""
+    return (draft or {}).get(DRAFT_VERSION_KEY) if isinstance(draft, Mapping) else None
+
+
+def form_version(held: Optional[Mapping[str, Any]],
+                 draft: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The version a Configuration form's values were based on: its draft's
+    when it holds unsaved edits, else the version the tab's copy holds."""
+    if isinstance(draft, Mapping) and draft:
+        return draft_version(draft)
+    return held_version(held)
+
+
+def held_version(held: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The version a tab's ``config-version`` Store says its copy holds."""
+    return held.get("version") if isinstance(held, Mapping) else None
+
+
+def draft_is_stale(held: Optional[Mapping[str, Any]],
+                   draft: Optional[Mapping[str, Any]]) -> bool:
+    """True when the tab's copy holds a known version and a draft's edits
+    were made on another one (or on none recorded): an Apply of the form
+    would then be refused as stale."""
+    now = held_version(held)
+    return bool(draft) and now is not None and draft_version(draft) != now

@@ -14,7 +14,7 @@ import dash
 
 from nanometa_live.app.tabs.config_tab import register_config_callbacks
 from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS
-from tests.dash_test_utils import get_callback_fn
+from tests.dash_test_utils import get_callback_fn, hold_config
 
 
 _AMPLICON_FIELD_IDS = [
@@ -58,7 +58,11 @@ def _invoke(**overrides):
     by_name = {kw: None for _, kw in CONFIG_FORM_FIELDS}
     by_name.update(overrides)
     values = [by_name[kw] for _, kw in CONFIG_FORM_FIELDS]
-    return fn({"n": 1}, *values, {"data_dir": "/tmp/nanometa_rangetest"}, {"running": False})
+    # Apply is a configuration service operation from this tab's version
+    # (plan 4b): the request, the form values, then the tab's
+    # config-version, the draft and the form-refresh trigger.
+    service = hold_config({"data_dir": "/tmp/nanometa_rangetest"})
+    return fn({"n": 1}, *values, {"version": service.version}, None, False)
 
 
 def _message(result) -> str:

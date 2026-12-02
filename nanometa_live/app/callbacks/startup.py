@@ -18,7 +18,9 @@ from nanometa_live.core.utils.sample_detector import get_available_samples, get_
 from nanometa_live.core.utils.loader_utils import check_data_freshness
 from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
-from nanometa_live.app.tabs.config_tab_helpers import RUNNING_RUN_PATH_KEYS
+from nanometa_live.api.config_service import get_config_service
+from nanometa_live.app.utils.config_follow import (
+    held_for_tab, held_version, source_info)
 from nanometa_live.app.utils.debounce import (
     should_skip_update, get_trigger_type,
     interval_render_is_redundant, mark_rendered,
@@ -30,6 +32,12 @@ from nanometa_live.app.app import background_callback_manager
 # database mid-session, this lets the callback re-load mappings instead
 # of being permanently gated by a boolean flag in the config dict.
 _taxid_mapping_db_path: Optional[str] = None
+
+
+def _without_watchlist(config):
+    """A configuration without its watchlist block, which plan 4d's
+    watchlist writers keep in the tab's copy."""
+    return {k: v for k, v in (config or {}).items() if k != "watchlist"}
 
 
 def register_startup(app, backend_manager):
@@ -44,135 +52,60 @@ def register_startup(app, backend_manager):
     _paths_checked = {"done": False}
 
     @app.callback(
-        [
-            Output("app-config", "data", allow_duplicate=True),
-            Output("config-reseeded", "data"),
-        ],
+        Output("app-config", "data", allow_duplicate=True),
+        Output("config-version", "data", allow_duplicate=True),
+        Output("saved-config-snapshot", "data", allow_duplicate=True),
+        Output("config-source", "data", allow_duplicate=True),
+        Output("refresh-form-trigger", "data", allow_duplicate=True),
         Input("update-interval", "n_intervals"),
-        [
-            State("app-config", "data"),
-            State("config-reseeded", "data"),
-        ],
+        Input("config-version", "data"),
+        State("app-config", "data"),
+        State("config-source", "data"),
+        State("refresh-form-trigger", "data"),
         prevent_initial_call="initial_duplicate",
     )
-    def reseed_config_after_refresh(_n, config, already_reseeded):
-        """Restore the applied config after a browser refresh (round 3).
+    def follow_config_service(_n, held, tab_config, tab_source, refresh):
+        """Keep this tab's copy of the configuration on the service's.
 
-        The app-config Store is memory-scoped: a refresh mid-run reset it
-        to the boot default, and nothing re-seeded it from the live
-        backend -- the header said RUNNING while the verdict banner said
-        STANDBY and every tab was empty. When the backend holds an
-        applied config for a run this session (running, completed or
-        errored) and the browser's store has no results dir of its own,
-        the applied config is restored within one tick. The
-        config-reseeded memory Store re-arms on every page load and
-        blocks re-seeding afterwards, so a deliberate Reset is never
-        fought.
+        The tab's ``config-version`` Store says which version its
+        ``app-config`` holds. A polling tick compares it with the service's
+        version: equal is the whole cost of a quiet tick. The event-stream
+        bridge replaces it with a mark on ``config.changed``
+        (``sse_client.js``), and the page load starts without one, so both
+        read the service at once. The copy is the service's effective
+        configuration (the run's folders during a run) with the live
+        watchlist block (``with_tab_watchlist``).
+
+        When the configuration itself differs from the copy, the dirty
+        baseline of the Configuration form moves to it and the form is
+        reloaded; the form's unsaved edits (``config-form-draft``) are
+        overlaid as before and keep the version they were made on, so they
+        read as based on an older configuration (``mark_stale_draft``) and
+        their Apply is refused as stale. A watchlist block that differs, or
+        a version that moved with nothing else, is written without touching
+        the form. The source banner follows the service's source.
+
+        Replaces the two hydration callbacks of the old model
+        (``reseed_config_after_refresh``, ``hydrate_app_config_from_live_run``):
+        a new tab, a reloaded tab and a tab whose copy another interface
+        changed all read the one configuration.
         """
-        from nanometa_live.app.utils.outdir_resolution import (
-            resolve_outdir_for_fingerprint,
+        service = get_config_service()
+        if service is None:
+            raise PreventUpdate
+        if held_version(held) == service.version:
+            raise PreventUpdate
+        config, version = held_for_tab(service, tab_config)
+        tab_config = tab_config or {}
+        source = source_info(service)
+        differs = _without_watchlist(config) != _without_watchlist(tab_config)
+        return (
+            config if config != tab_config else no_update,
+            version,
+            config if differs else no_update,
+            source if source != tab_source else no_update,
+            (not refresh) if differs else no_update,
         )
-
-        if already_reseeded:
-            raise PreventUpdate
-        live = getattr(backend_manager, "config", None)
-        if not live:
-            raise PreventUpdate
-        status = getattr(backend_manager, "status", None) or {}
-        run_happened = bool(
-            status.get("running")
-            or status.get("completed")
-            or status.get("pipeline_status") in
-            ("running", "completed", "error", "stopped")
-        )
-        if not run_happened:
-            raise PreventUpdate
-        if resolve_outdir_for_fingerprint(config or {}):
-            raise PreventUpdate
-        if not resolve_outdir_for_fingerprint(live):
-            raise PreventUpdate
-        logging.info("Reseeded app-config from the live backend after a "
-                     "page load")
-        return dict(live), True
-
-    @app.callback(
-        Output("app-config", "data", allow_duplicate=True),
-        Input("update-interval", "n_intervals"),
-        Input("tabs", "active_tab"),
-        Input("run-state", "data"),
-        State("app-config", "data"),
-        prevent_initial_call=True,
-    )
-    def hydrate_app_config_from_live_run(_n, _tab, _run_state, config):
-        """Give a new tab the configuration the running app is actually using.
-
-        ``app.layout`` is built once, so every new tab (or refresh) receives
-        the boot-time config: no computed ``results_output_directory``, none
-        of the settings applied in another tab. On the round-4 audit a fresh
-        tab's collision Continue then launched with an empty outdir and the
-        negative control declared twenty minutes earlier was gone (H34/H33).
-        While a run exists in this app process, its config is the truth for
-        a tab that has not yet received it; before any run the boot config
-        stands (boot is fresh by design). Runs on the first interval tick or
-        tab click after load (an allow_duplicate output cannot fire on the
-        initial call); a dict compare per tick, no I/O, and no_update when
-        nothing differs.
-
-        The live config is the config the pipeline was LAUNCHED with
-        (``backend_manager.config`` is assigned at Start and never by
-        Apply), so it is copied wholesale only into a tab whose own results
-        dir (resolved as the fingerprint resolves it) is not the run's. A
-        tab whose dir is the run's has been hydrated, and every later
-        difference is an Apply made in it:
-        overlaying the whole live config there reverted a mid-run Apply of
-        ``negative_control_samples``, ``min_reads_for_validation`` or
-        ``update_interval_seconds`` within one poll, while the toast had
-        just promised they take effect now (bug audit 2026-11-06, finding
-        13). Such a tab gets only ``RUNNING_RUN_PATH_KEYS`` overlaid, the
-        same keys ``pin_running_run_paths`` holds on Apply, so the run's
-        folders still cannot drift. Updating the backend's config on Apply
-        instead was rejected: ``backend_manager.config`` records what the
-        pipeline is running with (the collision modal's settings diff and
-        the layout-mismatch poll read it), and an Apply must not rewrite
-        that.
-        """
-        live = getattr(backend_manager, "config", None)
-        status = getattr(backend_manager, "status", None) or {}
-        # A launch in flight counts as a run: the Start path assigns
-        # ``backend_manager.config`` before it starts the launch thread, and
-        # the raw status says "running" only when that thread has finished.
-        # A tab that did not press Start otherwise showed "STANDBY - Start an
-        # analysis to begin" under an ACTIVE badge until the first polling
-        # tick after the launch (nine seconds, 2026-11-27); the run-state
-        # Input is what brings this callback at the moment of the Start.
-        launching = backend_manager.transition_in_progress() is True
-        started = bool(status.get("start_time")) or launching
-        if not live or not started or not isinstance(live, dict):
-            return no_update
-        # Hydration owns the run's folders only while the run is RUNNING.
-        # ``backend_manager.config`` is the launched config and persists after
-        # the run ends, so a per-tick wholesale overlay kept reverting a
-        # POST-run Apply that moved the results folder for the next run: the
-        # tab's new folder differs from the finished run's, so it read as a
-        # fresh tab and was overwritten every tick (bug audit 2026-11-06,
-        # extension of finding 13). Once the run is no longer active the
-        # operator may reconfigure freely; a fresh tab opened afterwards is
-        # adopted by ``reseed_config_after_refresh`` (which fires for a
-        # completed/errored/stopped run too), not here.
-        if not (status.get("running") or launching):
-            return no_update
-        config = config or {}
-        live_dir = resolve_outdir_for_fingerprint(live)
-        hydrated = bool(live_dir) and resolve_outdir_for_fingerprint(config) == live_dir
-        if hydrated:
-            overlay = {k: live[k] for k in RUNNING_RUN_PATH_KEYS if live.get(k)}
-        else:
-            overlay = live
-        if all(config.get(k) == v for k, v in overlay.items()):
-            return no_update
-        merged = dict(config)
-        merged.update(overlay)
-        return merged
 
     @app.callback(
         Output("toast-message", "data", allow_duplicate=True),
@@ -340,7 +273,6 @@ def register_startup(app, backend_manager):
     # Required for proper pathogen detection with GTDB/custom Kraken2 databases.
 
     @app.callback(
-        Output("app-config", "data", allow_duplicate=True),
         Output("taxmap-collection", "data", allow_duplicate=True),
         Output("taxmap-database-info", "data", allow_duplicate=True),
         Output("taxmap-rescan-complete", "data", allow_duplicate=True),
@@ -358,23 +290,21 @@ def register_startup(app, backend_manager):
         NCBI taxids, and populates the Dash stores so the Watchlist &
         Preparation tab shows correct status on first visit.
         """
-        from nanometa_live.app.utils.config_manager import atomic_config_update
-
         global _taxid_mapping_db_path
 
         if not config:
-            return no_update, no_update, no_update, no_update
+            return no_update, no_update, no_update
 
         kraken_db = config.get("kraken_db", "")
         if not kraken_db or not os.path.exists(kraken_db):
-            return no_update, no_update, no_update, no_update
+            return no_update, no_update, no_update
 
         # Only initialize when the configured Kraken2 database changes.
         # Keying on the path (rather than a one-shot boolean) means the
         # callback re-loads mappings if the operator switches databases
         # mid-session.
         if _taxid_mapping_db_path == kraken_db:
-            return no_update, no_update, no_update, no_update
+            return no_update, no_update, no_update
 
         try:
             from nanometa_live.core.taxonomy.taxid_mapping import (
@@ -441,15 +371,8 @@ def register_startup(app, backend_manager):
             # short-circuits unless the operator switches databases.
             _taxid_mapping_db_path = kraken_db
 
-            # Use atomic update to properly track version
-            updated_config = atomic_config_update(
-                config,
-                {"_taxid_mapping_initialized": True},
-                source="initialize_taxid_mappings"
-            )
-
-            return updated_config, collection_data, db_info, rescan_time
+            return collection_data, db_info, rescan_time
 
         except Exception as e:
             logging.debug(f"Could not load taxid mappings: {e}")
-            return no_update, no_update, no_update, no_update
+            return no_update, no_update, no_update

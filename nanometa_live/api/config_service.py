@@ -27,7 +27,8 @@ name still moves the next run, because Start derives the folder from it, and
 the Apply's notice names that folder.
 
 This module imports no web framework: the Dash callbacks reach the service
-through ``get_config_service``.
+through ``get_config_service`` (``app/utils/config_follow.py``), on the API
+server and on the Werkzeug server alike (``install_config_service``).
 """
 
 import datetime
@@ -252,7 +253,12 @@ class ConfigService:
     def preset_exists(self, name: Any) -> bool:
         """Whether ``name`` is a listed saved configuration (no file is
         opened)."""
-        return self._preset_path(name, self.config()) is not None
+        return self.preset_file(name) is not None
+
+    def preset_file(self, name: Any) -> Optional[str]:
+        """The file of the listed saved configuration ``name``, or None (no
+        file is opened)."""
+        return self._preset_path(name, self.config())
 
     # ------------------------------------------------------------------ #
     # Operations that change the configuration
@@ -369,12 +375,19 @@ class ConfigService:
         results after it ends. None and an empty mapping are ignored."""
         self._replace(config)
 
-    def adopt_tab_config(self, config: Optional[Mapping[str, Any]]) -> None:
-        """Hold a Dash tab's configuration. Transitional: used only by the
-        Dash callback that resolves the results folder (``derive_results_dir``)
-        until Dash writes through the service's operations; removed in
-        Task 6 of plan 4b. None and an empty mapping are ignored."""
-        self._replace(config)
+    def adopt_launch_if_taken(self, backend, transition_id: Any,
+                              config: Optional[Mapping[str, Any]]) -> None:
+        """``adopt_launch`` when the backend took ``config`` for the start
+        ``transition_id`` (its outcome's ``config_taken``); a start refused
+        because a run became active leaves the configuration as it is. Dash's
+        Start and the API's ``POST /run/start`` call it after a launch."""
+        try:
+            outcome = backend.transition_outcome(transition_id) or {}
+            if outcome.get("config_taken"):
+                self.adopt_launch(config)
+        except Exception as exc:
+            self._log_once(f"Adopting the launched configuration failed: "
+                           f"{type(exc).__name__}: {exc}", exc)
 
     # ------------------------------------------------------------------ #
     # Operations on saved configurations (the configuration is unchanged)
@@ -564,7 +577,9 @@ class ConfigService:
             if refusal is not None:
                 self._source = source     # a refused change names nothing new
                 return self._refused(current, version, source, refusal)
-            if config != self._config:
+            # A Load of a configuration equal to the held one still names a
+            # new source, which every page states: the version moves.
+            if config != self._config or self._source != source:
                 self._config = config
                 self._n += 1
                 changed = True
@@ -664,5 +679,17 @@ def set_config_service(service: Optional[ConfigService]) -> None:
 
 
 def get_config_service() -> Optional[ConfigService]:
-    """The process's service, or None under the old server (no API)."""
+    """The process's service, or None before the server composition made it
+    (both servers make one: ``install_config_service``)."""
     return _config_service
+
+
+def install_config_service(config: Optional[Mapping[str, Any]], *, backend=None,
+                           source_name: Optional[str] = None) -> ConfigService:
+    """Make the process's service from the boot configuration and register
+    it. The API server (``api/server.py``) and the Werkzeug server
+    (``app/__main__._run_server``) both call it, so the Dash callbacks have
+    the service on either."""
+    service = ConfigService(config, backend=backend, source_name=source_name)
+    set_config_service(service)
+    return service

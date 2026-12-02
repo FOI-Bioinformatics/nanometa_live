@@ -547,6 +547,18 @@ def source_type_options(kind: Any) -> Tuple[Tuple[str, str], ...]:
     return choices + (("url", URL_SOURCE_LABEL),) if kind == "url" else choices
 
 
+def location_presentation(kind: Any) -> Tuple[str, bool, Optional[str],
+                                               Optional[str], Optional[str]]:
+    """(label, folder browser, help, note, note level) of the pipeline
+    location field for the source kind ``kind``: a repository URL from a
+    configuration file takes its own label, has no folder browser and states
+    that Start does not accept it (C3); otherwise the field's own words."""
+    if kind == "url":
+        return URL_SOURCE_LABEL, False, None, URL_SOURCE_SENTENCE, "warning"
+    spec = FIELD_BY_KEY["pipeline_local_path"]
+    return spec.label, spec.browse, spec.help, None, None
+
+
 def _options(spec: FieldSpec, value: Any, samples: Any, config: Mapping[str, Any]
              ) -> Tuple[Tuple[str, str], ...]:
     if spec.kind == "multi":
@@ -582,8 +594,7 @@ def _field_view(spec: FieldSpec, values: Mapping[str, Any], config: Mapping[str,
     note = note_level = None
     label, browse = spec.label, spec.browse
     if spec.key == "pipeline_local_path" and values["pipeline-source-type-input"] == "url":
-        label, browse, help_text = URL_SOURCE_LABEL, False, None
-        note, note_level = URL_SOURCE_SENTENCE, "warning"
+        label, browse, help_text, note, note_level = location_presentation("url")
     elif run_pinned and spec.key in _PINNED_FIELDS:
         note, note_level = FOLDER_PINNED_NOTE, "info"
     elif spec.key == "sample_handling":

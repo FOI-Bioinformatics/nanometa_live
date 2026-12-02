@@ -546,17 +546,17 @@ def validate_sunburst_data(data: Dict) -> List[str]:
 def _reset_app_global_state():
     """Reset process-global mutable state between tests.
 
-    app/utils/config_manager keeps a module-level version counter and last-update
-    timestamp, and app/utils/debounce keeps a shared LRU dict. These persist
-    across tests within an xdist worker; resetting them here makes order-dependent
-    failures impossible and keeps the version counter meaningful per test. Imports
-    are lazy so this fixture stays free for the non-dash unit tests too.
+    The configuration service registered for the process
+    (``api/config_service.set_config_service``) and app/utils/debounce's
+    shared LRU dict persist across tests within an xdist worker; resetting
+    them here makes order-dependent failures impossible, and a test that
+    needs the service registers its own. Imports are lazy so this fixture
+    stays free for the non-dash unit tests too.
     """
     yield
     try:
-        import nanometa_live.app.utils.config_manager as _cm
-        _cm._config_version = 0
-        _cm._last_update_time = 0.0
+        from nanometa_live.api.config_service import set_config_service
+        set_config_service(None)
     except Exception:
         pass
     try:

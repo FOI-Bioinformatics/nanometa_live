@@ -90,7 +90,10 @@ def create_config_layout():
                             style={"wordBreak": "break-all"},
                         )
                     ], md=4, className="text-end")
-                ], className="align-items-center")
+                ], className="align-items-center"),
+                # Unsaved edits made on a configuration that has since been
+                # changed elsewhere (mark_stale_draft).
+                html.Div(id="config-stale-note", role="status"),
             ]
         ),
 

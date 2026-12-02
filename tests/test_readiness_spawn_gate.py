@@ -21,7 +21,7 @@ from dash.exceptions import PreventUpdate
 
 pytestmark = pytest.mark.unit
 
-from tests.dash_test_utils import ctx_with, get_callback_fn
+from tests.dash_test_utils import ctx_with, get_callback_fn, holding
 
 
 def _app():
@@ -32,8 +32,10 @@ def _app():
 
 
 def _gate(app):
-    return get_callback_fn(app, "readiness-recompute-due",
-                           input_contains="update-interval")
+    # The gate submits the configuration service's configuration (plan 4b,
+    # C12); the tab's copy it is given is the one the service holds.
+    return holding(get_callback_fn(app, "readiness-recompute-due",
+                                   input_contains="update-interval"), 1)
 
 
 CONFIG = {"kraken_db": "/db", "pipeline_profile": "conda"}

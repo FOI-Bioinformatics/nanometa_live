@@ -5,9 +5,9 @@ key (the registry's ``FieldSpec.key``; the pipeline source as its three
 parts), reads each with its field's grammar, checks the input folder, the
 database and the pipeline source as Dash's Apply did, and returns the new
 configuration or a refusal whose sentences name each field by its label.
-Dash's Apply calls it through ``build_config_from_form``
-(``app/tabs/config_tab_helpers.py``), which only maps widget values onto
-configuration keys; the configuration service calls it for the API.
+The configuration service calls it for every Apply, Dash's and the API's;
+Dash's widget values are keyed by configuration key with
+``form_config_values`` (``app/tabs/config_tab_helpers.py``).
 
 A value is text, a switch's bool or a list of texts; Dash's number inputs
 send numbers, which are read by the same bounds (an integral float is a

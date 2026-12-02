@@ -19,7 +19,6 @@ from nanometa_live.core.utils.sample_detector import get_available_samples, get_
 from nanometa_live.core.utils.loader_utils import check_data_freshness
 from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
-from nanometa_live.api.config_service import get_config_service
 from nanometa_live.app.utils.debounce import (
     should_skip_update, get_trigger_type,
     interval_render_is_redundant, mark_rendered,
@@ -99,12 +98,6 @@ def register_status(app, backend_manager):
         write re-walked the whole results tree and re-fired the entire
         fingerprint-gated cascade (round-2 audit, 2026-08-22).
         """
-        # Transitional (plan 4b, removed in Task 6): the tab's configuration
-        # is handed to the configuration service until Dash writes through
-        # the service's operations.
-        service = get_config_service()
-        if service is not None and config:
-            service.adopt_tab_config(config)
         if not config:
             raise PreventUpdate
         main_dir = resolve_outdir_for_fingerprint(config)

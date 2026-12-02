@@ -22,6 +22,8 @@ from nanometa_live.app.utils.debounce import (
     interval_render_is_redundant, mark_rendered,
 )
 from nanometa_live.app.app import background_callback_manager
+from nanometa_live.app.utils.config_follow import (
+    config_service, held_for_tab, notification, remote_refusal)
 from nanometa_live.viewmodels import run_control as rc
 from nanometa_live.viewmodels.readiness import get_readiness_service
 
@@ -46,13 +48,22 @@ def _collision_pending(view) -> Dict[str, Any]:
             "can_continue": view.can_continue, "key": view.key}
 
 
+def _remote_toast():
+    """The toast refusing a page from another machine (C14), or None."""
+    refused = remote_refusal()
+    return notification(*refused) if refused else None
+
+
 def register_start_stop(app, backend_manager):
-    def plan(config, status, decision=None, pending=None):
-        """The start plan for this press or decision (Correction R6: the
-        readiness service's result, not a tab's copy). The watchlist is
-        read in this process, as the service reads it; a refusal for
-        readiness asks the service to check this configuration."""
+    def plan(status, decision=None, pending=None):
+        """The start plan for this press or decision, for the configuration
+        service's configuration (Correction C10 of plan 4b: the one the API
+        launches, not this tab's copy) and the readiness service's result
+        (Correction R6). The watchlist is read in this process, as the
+        service reads it; a refusal for readiness asks the service to check
+        this configuration."""
         pending = pending or {}
+        config = config_service().effective_config(status)
         service = get_readiness_service()
         result = rc.plan_start(
             config=config, status=status, readiness=service.latest(),
@@ -65,22 +76,27 @@ def register_start_stop(app, backend_manager):
             service.submit(dict(config), None)
         return result
 
-    def launch(result, status, deciding):
+    def launch(result, status, deciding, tab_config):
         """Start the planned run in the backend's transition thread.
 
         The backend takes the configuration only when it accepts the start
         (``start_async(config=)``), so a refused press cannot replace the
-        configuration of a run another tab or the API launched. Returns the
-        toast, the app-config and the optimistic backend-status.
+        configuration of a run another tab or the API launched; when it
+        takes it, the configuration service holds it (Correction R8, as the
+        API does). Returns the toast, the app-config, the optimistic
+        backend-status and the config-version.
         """
-        success, message, _transition_id = backend_manager.start_async(
+        success, message, transition_id = backend_manager.start_async(
             resume=result.resume,
             archive_outdir=result.outdir if result.archive else None,
             config=dict(result.config))
         if not success:
             # Another start began between the plan and the launch.
             return (_refusal_toast(rc.in_progress_refusal(deciding)),
-                    no_update, no_update)
+                    no_update, no_update, no_update)
+        service = config_service()
+        service.adopt_launch_if_taken(backend_manager, transition_id, result.config)
+        app_config, held = held_for_tab(service, tab_config)
         # The same dictionary get_status() reports while the launch is in
         # flight, so the header and the verdict flip at once and the
         # previous run's stop record, errors and failure counts do not ride
@@ -92,7 +108,7 @@ def register_start_stop(app, backend_manager):
                  "color": "info",
                  # Explicit navigation intent (see switch_to_results_tab).
                  "navigate_to": "dashboard-tab"},
-                dict(result.config), optimistic_status)
+                app_config, optimistic_status, held)
 
     @app.callback(
         [
@@ -103,6 +119,7 @@ def register_start_stop(app, backend_manager):
             Output("collision-modal-body", "children", allow_duplicate=True),
             Output("collision-decision-pending", "data", allow_duplicate=True),
             Output("backend-status", "data", allow_duplicate=True),
+            Output("config-version", "data", allow_duplicate=True),
         ],
         Input("start-stop-button", "n_clicks"),
         State("app-config", "data"),
@@ -118,30 +135,36 @@ def register_start_stop(app, backend_manager):
         already in the run's folder open the collision dialog, else the run
         is launched. The plan reads the readiness service on the server on
         every click; the header button's disabled attribute is a courtesy
-        (field audit 2026-10-28, H5).
+        (field audit 2026-10-28, H5). The configuration launched is the
+        configuration service's (C10); this tab's copy gives only its
+        watchlist block to the copy written back. A page from another
+        machine changes nothing (C14).
         """
         from nanometa_live.app.components.collision_modal import (
             render_collision_body,
         )
 
         if not n_clicks:
-            return (no_update,) * 7
+            return (no_update,) * 8
+        refused = _remote_toast()
+        if refused:
+            return (refused,) + (no_update,) * 7
         status = status or {}
         if status.get("running", False):
             # Open stop-confirmation modal instead of stopping directly
-            return no_update, no_update, True, no_update, no_update, no_update, no_update
+            return (no_update, no_update, True) + (no_update,) * 5
 
-        result = plan(config, status)
+        result = plan(status)
         if result.kind == "refuse":
-            return (_refusal_toast(result.refusal),) + (no_update,) * 6
+            return (_refusal_toast(result.refusal),) + (no_update,) * 7
         if result.kind == "collision":
             return (no_update, no_update, no_update, True,
                     render_collision_body(result.collision),
-                    _collision_pending(result.collision), no_update)
-        toast, updated_config, optimistic_status = launch(
-            result, status, deciding=False)
+                    _collision_pending(result.collision), no_update, no_update)
+        toast, updated_config, optimistic_status, held = launch(
+            result, status, False, config)
         return (toast, updated_config, no_update, no_update, no_update,
-                no_update, optimistic_status)
+                no_update, optimistic_status, held)
 
     @app.callback(
         Output("collision-resume-btn", "style"),
@@ -163,6 +186,7 @@ def register_start_stop(app, backend_manager):
             Output("backend-status", "data", allow_duplicate=True),
             Output("collision-modal-body", "children", allow_duplicate=True),
             Output("collision-decision-pending", "data", allow_duplicate=True),
+            Output("config-version", "data", allow_duplicate=True),
         ],
         [
             Input("collision-archive-btn", "n_clicks"),
@@ -207,25 +231,28 @@ def register_start_stop(app, backend_manager):
                     ),
                     "color": "info",
                 },
-                no_update, no_update, no_update, no_update,
+                no_update, no_update, no_update, no_update, no_update,
             )
         decision = {"collision-archive-btn": "archive",
                     "collision-resume-btn": "continue"}.get(triggered)
         if decision is None:
             raise PreventUpdate
+        refused = _remote_toast()
+        if refused:
+            return (False, refused) + (no_update,) * 5
 
-        result = plan(config, status or {}, decision=decision, pending=pending)
+        result = plan(status or {}, decision=decision, pending=pending)
         if result.kind == "refuse":
             return (False, _refusal_toast(result.refusal),
-                    no_update, no_update, no_update, no_update)
+                    no_update, no_update, no_update, no_update, no_update)
         if result.kind == "collision":
             return (True, no_update, no_update, no_update,
                     render_collision_body(result.collision),
-                    _collision_pending(result.collision))
-        toast, updated_config, optimistic_status = launch(
-            result, status or {}, deciding=True)
+                    _collision_pending(result.collision), no_update)
+        toast, updated_config, optimistic_status, held = launch(
+            result, status or {}, True, config)
         return (False, toast, updated_config, optimistic_status,
-                no_update, no_update)
+                no_update, no_update, held)
 
     @app.callback(
         [
@@ -254,6 +281,9 @@ def register_start_stop(app, backend_manager):
 
         triggered = dash.ctx.triggered_id
         if triggered == "confirm-stop-analysis" and confirm_clicks:
+            refused = _remote_toast()
+            if refused:
+                return False, refused
             refusal = rc.plan_stop(status=backend_manager.get_status(),
                                    backend=backend_manager)
             if refusal is None:
@@ -278,6 +308,7 @@ def register_start_stop(app, backend_manager):
         [
             Output("notification-trigger", "data", allow_duplicate=True),
             Output("app-config", "data", allow_duplicate=True),
+            Output("config-version", "data", allow_duplicate=True),
         ],
         Input("backend-status", "data"),
         State("app-config", "data"),
@@ -289,38 +320,35 @@ def register_start_stop(app, backend_manager):
         The click callbacks return instantly with an optimistic "Starting/
         Stopping..." toast; the daemon thread's real outcome -- including a
         preflight FAILURE, which must never be silent -- is picked up here
-        on the next status tick. A successful start also merges the
-        backend's post-start config (run metadata paths etc.) into the
-        app-config Store, which the synchronous path used to do inline.
+        on the next status tick. A successful start also writes the
+        configuration service's effective configuration (the run's folders
+        from the launched configuration) into this tab's copy.
         """
         result = backend_manager.consume_transition_result()
         if not result:
             raise PreventUpdate
 
-        from nanometa_live.app.utils.config_manager import merge_config_safely
-
         if result["kind"] == "start":
             if result["success"]:
-                updated_config = merge_config_safely(
-                    config or {}, backend_manager.config or {})
+                updated_config, held = held_for_tab(config_service(), config)
                 return {
                     "title": "Analysis Started",
                     "message": result["message"],
                     "color": "success",
                     "navigate_to": "dashboard-tab",
-                }, updated_config
+                }, updated_config, held
             return {
                 "title": "Start failed",
                 "message": result["message"],
                 "color": "danger",
-            }, no_update
+            }, no_update, no_update
 
         return {
             "title": "Analysis Stopped" if result["success"] else
                      "Stop failed",
             "message": result["message"],
             "color": "success" if result["success"] else "danger",
-        }, no_update
+        }, no_update, no_update
 
     @app.callback(
         Output("tabs", "active_tab"),

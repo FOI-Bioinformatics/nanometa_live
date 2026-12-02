@@ -172,32 +172,6 @@ def test_a_configuration_on_another_folder_gets_the_launched_config_while_runnin
     assert s.effective_config() == launched
 
 
-def test_the_derive_results_dir_callback_feeds_the_registered_service():
-    """Equivalent of
-    test_api_session::test_the_derive_results_dir_callback_feeds_a_registered_session.
-    Until Task 6 the Dash callback that resolves the results folder hands
-    the tab's configuration to the service (``adopt_tab_config``)."""
-    from dash import Dash
-    from nanometa_live.api.config_service import (
-        ConfigService, get_config_service, set_config_service)
-    from nanometa_live.app.callbacks.status import register_status
-    from tests.dash_test_utils import get_callback_fn
-    app = Dash(__name__, suppress_callback_exceptions=True)
-    register_status(app, _backend())
-    derive = get_callback_fn(app, "results-dir-path.data")
-    service = ConfigService({}, backend=_backend())
-    v0 = service.version
-    set_config_service(service)
-    try:
-        assert get_config_service() is service
-        assert derive({"main_dir": "/picked"}, None) == "/picked"
-    finally:
-        set_config_service(None)
-    assert service.version != v0
-    assert service.version.endswith("-1")
-    assert service.results_dir() == "/picked"
-
-
 # --------------------------------------------------------------------------- #
 # Apply
 # --------------------------------------------------------------------------- #

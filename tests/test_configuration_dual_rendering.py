@@ -1,0 +1,875 @@
+"""Dash writes and follows the configuration service (plan 4b, Task 6).
+
+The configuration service (``api/config_service.py``) is the one
+configuration of the process. Every Dash control that changes it (Apply,
+Reset, Load, Save, Delete, the offline switch, Open Results, Start) calls a
+service operation in the main process, and a tab's ``app-config`` Store
+follows the service through the tab's ``config-version`` Store, which the
+polling tick compares with the service and the event-stream bridge marks on
+``config.changed``. The two hydration callbacks of the old model
+(``reseed_config_after_refresh``, ``hydrate_app_config_from_live_run``) are
+gone.
+"""
+
+import ast
+import json
+import os
+import re
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import pytest
+from dash import no_update
+
+from tests.dash_test_utils import get_callback_fn, make_callback_app
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "nanometa_live" / "app"
+ORACLE = json.loads(
+    (ROOT / "tests" / "fixtures" / "configuration_oracle" / "oracle.json").read_text())
+FAKE_ROOT = "/nonexistent-nanometa-root"
+LAN_PEER = "192.168.1.20"
+
+
+# --------------------------------------------------------------------------- #
+# Helpers
+# --------------------------------------------------------------------------- #
+
+def _backend(running=False, config=None):
+    backend = MagicMock()
+    backend.get_status.return_value = {"running": running}
+    backend.status = {"running": running}
+    backend.config = config
+    backend.transition_in_progress.return_value = False
+    return backend
+
+
+def _inputs(tmp_path):
+    reads = tmp_path / "reads"
+    reads.mkdir(exist_ok=True)
+    (reads / "a.fastq").write_text("@r\nACGT\n+\nIIII\n")
+    db = tmp_path / "db"
+    db.mkdir(exist_ok=True)
+    for name in ("hash.k2d", "opts.k2d", "taxo.k2d"):
+        (db / name).write_bytes(b"x")
+    return str(reads), str(db)
+
+
+def _config(tmp_path, **extra):
+    from nanometa_live.core.config.config_loader import default_config
+    reads, db = _inputs(tmp_path)
+    config = default_config()
+    config.update({
+        "nanopore_output_directory": reads, "kraken_db": db,
+        "sample_handling": "single_sample", "processing_mode": "batch",
+        "data_dir": str(tmp_path / "data"), "project_dir": "",
+        "analysis_name": "Run A",
+    })
+    config.update(extra)
+    return config
+
+
+@pytest.fixture
+def hold():
+    """``hold(config, backend=None, source_name=None)`` registers a service
+    holding ``config`` for the test; the conftest resets it afterwards."""
+    from nanometa_live.api.config_service import ConfigService, set_config_service
+
+    def make(config, backend=None, source_name=None):
+        service = ConfigService(config, backend=backend or _backend(),
+                                source_name=source_name)
+        set_config_service(service)
+        return service
+    return make
+
+
+def _config_app(backend=None):
+    from nanometa_live.app.tabs.config_tab import register_config_callbacks
+    return make_callback_app(lambda a: register_config_callbacks(a, backend or MagicMock()))
+
+
+def _startup_app(backend=None):
+    from nanometa_live.app.callbacks.startup import register_startup
+    return make_callback_app(lambda a: register_startup(a, backend or _backend()))
+
+
+def _follow(app):
+    return get_callback_fn(app, "saved-config-snapshot", input_contains="config-version")
+
+
+def _form_order(app):
+    key = next(k for k, spec in app.callback_map.items()
+               if "config-form-initialized.data" in k
+               and any(i.get("id") == "refresh-form-trigger" for i in spec["inputs"]))
+    return re.findall(r"([a-z0-9-]+)\.(?:value|data)", key)
+
+
+def _load_form(app, config, draft=None):
+    """The widget values Dash's form loader writes for ``config``."""
+    load = get_callback_fn(app, "config-form-initialized.data",
+                           input_contains="refresh-form-trigger")
+    return dict(zip(_form_order(app), load(1, config, draft)))
+
+
+def _apply(app):
+    """Dash's Apply over the registry's widgets: ``invoke(held, draft,
+    refresh, **form)`` with the widget values by keyword."""
+    from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS
+    fn = get_callback_fn(app, "app-config", input_contains="apply-config-request")
+
+    def invoke(held, draft=None, refresh=False, **form):
+        values = [form.get(kw) for _, kw in CONFIG_FORM_FIELDS]
+        return fn({"n": 1}, *values, held, draft, refresh)
+    return invoke
+
+
+def _form_of(config):
+    """The widget values (by keyword) a form loaded from ``config`` holds."""
+    from nanometa_live.viewmodels.configuration import form_values
+    from nanometa_live.viewmodels.configuration_fields import FIELDS
+    values = form_values(config)
+    return {spec.form_keyword: values[spec.widget] for spec in FIELDS}
+
+
+def _oracle_config(name):
+    return json.loads(json.dumps(ORACLE["loader"][name]["config"]).replace("<root>", FAKE_ROOT))
+
+
+def _expected_text(spec, value):
+    if spec.kind == "switch":
+        return bool(value)
+    if spec.kind == "multi":
+        return tuple(value or ())
+    if value is None or value == "":
+        return ""
+    if spec.kind in ("integer", "integer_or_empty"):
+        return str(int(value)) if float(value).is_integer() else repr(float(value))
+    if spec.kind == "decimal":
+        return repr(float(value))
+    return str(value)
+
+
+class ctx_with:
+    """The triggering id for a callback called directly: ``dash.ctx`` and
+    the module-local ``ctx`` the Configuration tab imported."""
+
+    def __init__(self, triggered_id):
+        self.triggered_id = triggered_id
+        self._patches = []
+
+    def __enter__(self):
+        import dash
+        from nanometa_live.app.tabs import config_tab
+        fake = MagicMock(triggered_id=self.triggered_id,
+                         triggered=[{"prop_id": "x.n_clicks"}])
+        self._patches = [patch.object(dash, "ctx", fake),
+                         patch.object(config_tab, "ctx", fake)]
+        for p in self._patches:
+            p.start()
+        return fake
+
+    def __exit__(self, *exc):
+        for p in self._patches:
+            p.stop()
+
+
+def _request_from(address):
+    """A Flask request context whose peer is ``address``."""
+    from flask import Flask
+    return Flask(__name__).test_request_context(
+        "/_dash-update-component", method="POST",
+        environ_base={"REMOTE_ADDR": address})
+
+
+# --------------------------------------------------------------------------- #
+# The view against Dash's form
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("name", sorted(ORACLE["loader"]))
+def test_dash_states_what_the_api_states(name, hold):
+    """A tab that follows the service shows in its form what the API's view
+    states for the same configuration, field by field, with the view's
+    version and source; for a repository-URL source Dash's location field
+    takes the view's label, has no folder browser and states the view's
+    sentence (CFG-65)."""
+    from nanometa_live.viewmodels.configuration import gather_configuration
+    from nanometa_live.viewmodels.configuration_fields import FIELDS
+
+    config = _oracle_config(name)
+    service = hold(config, source_name="preset-a" if name == "populated" else None)
+    startup = _startup_app()
+    tab_config, held, snapshot, source, _refresh = _follow(startup)(
+        0, None, {"analysis_name": "boot"}, None, False)
+    assert held == {"version": service.version}
+    assert snapshot == tab_config
+
+    view = gather_configuration(config=service.config(), status={}, samples=[],
+                                version=service.version,
+                                source_name=service.held()[2])
+    assert source["name"] == view.source_name
+    fields = {fv.key: fv for _g, group in view.groups for fv in group}
+
+    app = _config_app()
+    shown = _load_form(app, tab_config)
+    sync = get_callback_fn(app, "kraken2-incremental-input",
+                           input_contains="processing-mode-input")
+    mode = shown["processing-mode-input"]
+    held_incremental = sync(mode, shown["kraken2-incremental-input"])[0]
+    for spec in FIELDS:
+        value = shown[spec.widget]
+        if spec.widget == "kraken2-incremental-input":
+            value = held_incremental
+        assert _expected_text(spec, value) == fields[spec.key].value_text, spec.widget
+
+    # The pipeline location field: label, folder browser and note.
+    kinds = get_callback_fn(app, "pipeline-local-path-label.children")
+    out = dict(zip(("branch", "local", "label", "browse", "help"),
+                   kinds(shown["pipeline-source-type-input"])))
+    location = fields["pipeline_local_path"]
+    assert _label_text(out["label"]) == location.label
+    assert (out["browse"] != {"display": "none"}) is location.browse
+    if location.note:
+        assert location.note in _label_text(out["help"])
+    else:
+        assert _label_text(out["help"]) == (location.help or "")
+
+
+def _label_text(node):
+    if node is None:
+        return ""
+    if isinstance(node, (str, int, float)):
+        return str(node)
+    if isinstance(node, (list, tuple)):
+        return "".join(_label_text(n) for n in node)
+    return _label_text(getattr(node, "children", None))
+
+
+# --------------------------------------------------------------------------- #
+# The corrections reach Dash
+# --------------------------------------------------------------------------- #
+
+def test_the_corrections_reach_dash(tmp_path, hold):
+    """C1 to C12 (and C13) as Dash shows or does them, through the service."""
+    from nanometa_live.app.utils.github_branches import FALLBACK_BRANCHES
+    from nanometa_live.core.config.config_loader import default_config
+    from nanometa_live.core.config.parameter_mapping import create_nextflow_params
+    from nanometa_live.viewmodels.configuration_fields import FIELD_BY_KEY
+
+    defaults = default_config()
+    # C1: the tooltip states the field's default.
+    assert f"Default: {defaults['min_reads_for_validation']}." in \
+        FIELD_BY_KEY["min_reads_for_validation"].tooltip
+    # C7: no removed "Check Interval".
+    assert "Check Interval" not in FIELD_BY_KEY["update_interval_seconds"].tooltip
+    # C11: the port help says when the port is read.
+    assert "--config" in FIELD_BY_KEY["gui_port"].help
+    # C4: the fallback branches.
+    assert FALLBACK_BRANCHES == ["master", "dev"]
+
+    config = _config(tmp_path)
+    service = hold(config)
+    app = _config_app()
+    apply = _apply(app)
+    held = {"version": service.version}
+
+    # C2: a 0 typed into the re-assembly interval reaches the launch as 0.
+    form = _form_of(config) | {"assembly_batch_interval": 0}
+    out = apply(held, **form)
+    assert out[2]["color"] == "success", out[2]
+    assert service.config()["assembly_batch_interval"] == 0
+    params = create_nextflow_params(dict(service.config(), enable_assembly=True,
+                                         processing_mode="realtime"))
+    assert params.get("assembly_batch_interval") == 0
+    held = out[6]
+
+    # C8: a value the browser bounds is bounded in Python, named by its label.
+    out = apply(held, **(_form_of(service.config()) | {"kraken2_hitgroups": 11}))
+    assert out[0] is no_update
+    assert "Kraken2 minimum hit groups" in out[2]["message"]
+    assert service.config()["kraken2_minimum_hit_groups"] != 11
+
+    # C3: an unchanged Apply keeps a repository-URL source as given.
+    url = "https://github.com/FOI-Bioinformatics/nanometanf"
+    service.adopt_launch(dict(service.config(), pipeline_source=url))
+    held = {"version": service.version}
+    out = apply(held, **_form_of(service.config()))
+    assert out[2]["color"] == "success", out[2]
+    assert service.config()["pipeline_source"] == url
+    held = out[6]
+
+    # C6: Save sanitises the name, refuses "last-session" and leaves the
+    # live configuration alone.
+    save = get_callback_fn(app, "notification-trigger.data",
+                           input_contains="confirm-save-config")
+    before = (service.config(), service.version)
+    from nanometa_live.api.config_service import preset_name
+    stem, _sentence = preset_name("../Evil/Name")
+    toast = save(1, "../Evil/Name")
+    assert toast["color"] == "success"
+    assert "/" not in stem and service.preset_file(stem)
+    assert (service.config(), service.version) == before
+    assert save(1, "Last-Session")["color"] == "danger"
+
+    # C5: Load keeps this session's identity keys.
+    from nanometa_live.core.config.config_loader import ConfigLoader
+    folder = os.path.dirname(service.preset_file(stem))
+    ConfigLoader(folder).save_config(
+        dict(service.config(), data_dir="/other/machine", offline_mode=True,
+             analysis_name="Elsewhere"), "elsewhere.yaml")
+    load = get_callback_fn(app, "load-config-modal.is_open",
+                           input_contains="load-config-item")
+    with ctx_with({"type": "load-config-item", "index": 0}):
+        loaded = load([1], json.dumps(["elsewhere"]), held, service.config())
+    assert loaded[2]["color"] == "success", loaded[2]
+    assert service.config()["analysis_name"] == "Elsewhere"
+    assert service.config()["data_dir"] == config["data_dir"]
+    assert service.config()["offline_mode"] is False
+    held = loaded[8]
+
+    # C9: Reset keeps a derived results folder.
+    reset = get_callback_fn(app, "saved-config-snapshot.data",
+                            input_contains="reset-config-confirm")
+    reset_out = reset(1, held, service.config())
+    assert reset_out[1]["color"] == "info"
+    assert service.config()["results_output_directory"]
+    assert reset_out[0]["results_output_directory"] == \
+        service.config()["results_output_directory"]
+
+    # C12: the readiness gate submits the service's configuration.
+    from nanometa_live.app.callbacks.readiness import register_readiness
+    ready_app = make_callback_app(lambda a: register_readiness(a, MagicMock()))
+    gate = get_callback_fn(ready_app, "readiness-recompute-due")
+    submitted = []
+    readiness = SimpleNamespace(ensure_started=lambda: None,
+                                submit=lambda c, e, **k: submitted.append(c))
+    with patch("nanometa_live.app.callbacks.readiness.get_readiness_service",
+               return_value=readiness), ctx_with("update-interval"):
+        with pytest.raises(Exception):
+            gate(1, {"analysis_name": "a stale tab"}, None, None, [], None)
+    assert submitted == [service.effective_config()]
+
+    # C13: Open Results during a run is refused with the service's sentence.
+    from nanometa_live.api.config_service import RUN_ACTIVE_MESSAGE
+    service._backend = _backend(running=True, config=service.config())
+    nav = make_callback_app(lambda a: __import__(
+        "nanometa_live.app.callbacks.navigation", fromlist=["x"]
+    ).register_navigation(a, MagicMock()))
+    open_results = get_callback_fn(nav, "app-config",
+                                   input_contains="confirm-directory-select")
+    target = tmp_path / "other"
+    target.mkdir()
+    before = service.version
+    result = open_results(1, str(target), "open-results", service.config())
+    assert result[2]["message"] == RUN_ACTIVE_MESSAGE
+    assert result[0] is no_update and service.version == before
+
+
+# --------------------------------------------------------------------------- #
+# One writer
+# --------------------------------------------------------------------------- #
+
+#: The callbacks that write a tab's ``app-config``, and why each may: all but
+#: the named exceptions write what a service operation or the service holds.
+SERVICE_WRITERS = {
+    ("tabs/config_tab.py", "apply_config_changes"),
+    ("tabs/config_tab.py", "reset_config"),
+    ("tabs/config_tab.py", "load_selected_config"),
+    ("callbacks/startup.py", "follow_config_service"),
+    ("callbacks/interval_offline.py", "set_offline_mode"),
+    ("callbacks/navigation.py", "select_run_to_view"),
+    ("callbacks/navigation.py", "apply_open_results"),
+    ("callbacks/start_stop.py", "start_or_prompt_stop"),
+    ("callbacks/start_stop.py", "handle_collision_choice"),
+    ("callbacks/start_stop.py", "surface_backend_transition"),
+}
+#: Writers of the tab's watchlist block (plan 4d) and of the Preparation
+#: tab's results (plan 4e), which keep their paths in 4b (a known limit).
+LATER_PLANS = {
+    ("tabs/watchlist_tab.py", "quick_start_watchlist"),
+    ("tabs/watchlist_tab.py", "toggle_watchlist_file"),
+    ("tabs/watchlist_tab.py", "toggle_nested_pathogen"),
+    ("tabs/preparation_tab.py", "finalize_import"),
+    ("tabs/preparation_tab.py", "download_kraken_database"),
+}
+
+
+def _app_config_writers():
+    """(file, function) of every callback under app/ with an app-config
+    Output, from the source."""
+    found = set()
+    for path in APP.rglob("*.py"):
+        tree = ast.parse(path.read_text())
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for deco in node.decorator_list:
+                if 'Output("app-config"' in ast.unparse(deco).replace("'", '"'):
+                    found.add((str(path.relative_to(APP)), node.name))
+    return found
+
+
+def test_no_dash_callback_writes_the_configuration_except_through_the_service(
+        tmp_path, hold):
+    assert _app_config_writers() == SERVICE_WRITERS | LATER_PLANS
+    # The transitional writer of Task 4 is gone with its last caller.
+    from nanometa_live.api.config_service import ConfigService
+    assert not hasattr(ConfigService, "adopt_tab_config")
+    callers = [p for p in (ROOT / "nanometa_live").rglob("*.py")
+               if "adopt_tab_config" in p.read_text()]
+    assert callers == []
+
+    # Call recording: each Dash operation is a service operation, and no
+    # Dash callback writes last-session.yaml or a preset itself.
+    config = _config(tmp_path)
+    service = hold(config)
+    calls = []
+    for op in ("apply", "reset", "load_preset", "save_preset", "delete_preset",
+               "set_offline", "view_folder"):
+        real = getattr(service, op)
+        setattr(service, op, (lambda real, op: lambda *a, **k: (
+            calls.append(op), real(*a, **k))[1])(real, op))
+    app = _config_app()
+    with patch("nanometa_live.app.tabs.config_tab_helpers.autosave_session_config",
+               side_effect=AssertionError("Dash wrote last-session.yaml")), \
+         patch("nanometa_live.app.callbacks.interval_offline.ConfigLoader",
+               side_effect=AssertionError("Dash wrote last-session.yaml"),
+               create=True):
+        out = _apply(app)({"version": service.version}, **_form_of(config))
+        held = out[6]
+        get_callback_fn(app, "notification-trigger.data",
+                        input_contains="confirm-save-config")(1, "kept")
+        with ctx_with({"type": "load-config-item", "index": 0}):
+            loaded = get_callback_fn(app, "load-config-modal.is_open",
+                                     input_contains="load-config-item")(
+                [1], json.dumps(["kept"]), held, service.config())
+        held = loaded[8]
+        with ctx_with({"type": "delete-config-item", "index": 0}):
+            get_callback_fn(app, "load-config-list.children",
+                            input_contains="delete-config-item")(
+                [1], json.dumps(["kept"]))
+        get_callback_fn(app, "saved-config-snapshot.data",
+                        input_contains="reset-config-confirm")(1, held, service.config())
+        from nanometa_live.app.callbacks.interval_offline import register_interval_offline
+        offline_app = make_callback_app(
+            lambda a: register_interval_offline(a, MagicMock()))
+        with patch("nanometa_live.app.app._init_offline_mode"):
+            get_callback_fn(offline_app, "app-config",
+                            input_contains="offline-mode-toggle")(True, service.config())
+        from nanometa_live.app.callbacks.navigation import register_navigation
+        nav = make_callback_app(lambda a: register_navigation(a, MagicMock()))
+        get_callback_fn(nav, "app-config", input_contains="confirm-directory-select")(
+            1, str(tmp_path), "open-results", service.config())
+    assert calls == ["apply", "save_preset", "load_preset", "delete_preset",
+                     "reset", "set_offline", "view_folder"]
+
+
+# --------------------------------------------------------------------------- #
+# Following
+# --------------------------------------------------------------------------- #
+
+def test_a_dash_tab_follows_a_change_made_elsewhere(tmp_path, hold):
+    """A tab holding version v follows a change made elsewhere (the API, or
+    another tab) on its next polling tick, and at once when the event-stream
+    bridge marks its config-version Store; a tick with nothing new is a
+    version comparison and writes nothing."""
+    config = _config(tmp_path)
+    service = hold(config)
+    follow = _follow(_startup_app())
+    tab, held, *_ = follow(0, None, {}, None, False)
+    assert held == {"version": service.version}
+
+    # A tick with nothing new.
+    from dash.exceptions import PreventUpdate
+    with patch.object(service, "effective_config",
+                      side_effect=AssertionError("read on a quiet tick")):
+        with pytest.raises(PreventUpdate):
+            follow(1, held, tab, None, False)
+
+    # A change made elsewhere: the next tick follows it.
+    result = service.apply({"negative_control_samples": ["barcode07"]}, service.version)
+    assert result.ok
+    tab2, held2, snapshot, source, refresh = follow(2, held, tab, None, False)
+    assert tab2["negative_control_samples"] == ["barcode07"]
+    assert held2 == {"version": service.version}
+    assert snapshot == tab2, "the dirty baseline moves with the change"
+    assert refresh is True, "the form shows the new values"
+
+    # The bridge's mark on config.changed brings the same at once; an
+    # announcement of a change the tab already holds writes the version only.
+    service.apply({"negative_control_samples": ["barcode08"]}, service.version)
+    tab3, held3, *_ = follow(2, {"announced": 1}, tab2, None, False)
+    assert tab3["negative_control_samples"] == ["barcode08"]
+    again = follow(2, {"announced": 2}, tab3, None, True)
+    assert again[0] is no_update and again[1] == {"version": service.version}
+    assert again[2] is no_update and again[4] is no_update
+
+    # The bridge writes config-version on config.changed and does not bump
+    # sse-tick for it.
+    js = (APP / "assets" / "sse_client.js").read_text()
+    assert "'config-version'" in js
+    refresh = js[js.index("var REFRESH = {"):]
+    assert "config.changed" not in refresh[:refresh.index("};")]
+
+
+def test_a_new_or_reloaded_tab_reads_the_running_configuration(tmp_path, hold):
+    """A tab opened or reloaded during a run starts with the boot
+    configuration of the static layout and no version; its first call reads
+    the service, which holds the launched configuration, so the tab shows
+    the run's folders at once. This replaces the two hydration callbacks of
+    the old model (round 3 refresh reseed, round-4 H33/H34)."""
+    from nanometa_live.app.callbacks import startup
+
+    launched = _config(tmp_path, results_output_directory=str(tmp_path / "runs" / "r1"),
+                       negative_control_samples=["barcode12"])
+    service = hold(_config(tmp_path), backend=_backend(running=True, config=launched))
+    service.adopt_launch(launched)
+    boot = _config(tmp_path)
+    tab, held, *_ = _follow(_startup_app())(0, None, boot, None, False)
+    assert tab["results_output_directory"] == launched["results_output_directory"]
+    assert tab["negative_control_samples"] == ["barcode12"]
+    assert held == {"version": service.version}
+    names = {spec["callback"].__wrapped__.__name__
+             for spec in _startup_app().callback_map.values()}
+    assert "follow_config_service" in names
+    assert not {"reseed_config_after_refresh",
+                "hydrate_app_config_from_live_run"} & names
+    assert not hasattr(startup, "RUNNING_RUN_PATH_KEYS")
+
+
+def test_dash_start_plans_from_the_service(tmp_path, hold):
+    """C10: Dash's Start launches the service's configuration, not the tab's
+    copy, and the service then holds what was launched."""
+    from nanometa_live.app.callbacks.start_stop import register_start_stop
+    from nanometa_live.viewmodels import run_control as rc
+
+    config = _config(tmp_path, analysis_name="From the service")
+    backend = _backend()
+    backend.start_async.return_value = (True, "Started", 7)
+    backend.transition_outcome.return_value = {"config_taken": True}
+    service = hold(config, backend=backend)
+    app = make_callback_app(lambda a: register_start_stop(a, backend))
+    start = get_callback_fn(app, "collision-modal", input_contains="start-stop-button")
+    planned = []
+    real_plan = rc.plan_start
+
+    def recording_plan(**kwargs):
+        planned.append(kwargs["config"])
+        return SimpleNamespace(kind="launch", config=kwargs["config"], resume=False,
+                               archive=False, outdir="/o", refusal=None,
+                               collision=None)
+    with patch.object(rc, "plan_start", side_effect=recording_plan):
+        out = start(1, None, {"running": False})
+    assert real_plan is not recording_plan
+    assert planned == [service.effective_config()]
+    assert planned[0]["analysis_name"] == "From the service"
+    launched = backend.start_async.call_args.kwargs["config"]
+    assert launched["analysis_name"] == "From the service"
+    assert out[1]["analysis_name"] == "From the service"
+    assert service.version.endswith("-0"), "adopting an equal launch changes nothing"
+
+
+def test_the_readiness_gate_submits_the_services_configuration(tmp_path, hold):
+    """C12: every tab submits the one configuration, so two tabs no longer
+    overwrite each other's readiness input."""
+    from dash.exceptions import PreventUpdate
+    from nanometa_live.app.callbacks.readiness import register_readiness
+
+    service = hold(_config(tmp_path))
+    app = make_callback_app(lambda a: register_readiness(a, MagicMock()))
+    gate = get_callback_fn(app, "readiness-recompute-due")
+    submitted = []
+    readiness = SimpleNamespace(ensure_started=lambda: None,
+                                submit=lambda c, e, **k: submitted.append(c))
+    with patch("nanometa_live.app.callbacks.readiness.get_readiness_service",
+               return_value=readiness):
+        for tab in ({"analysis_name": "tab A"}, {"analysis_name": "tab B"}):
+            with ctx_with("update-interval"), pytest.raises(PreventUpdate):
+                gate(1, tab, None, None, [], None)
+    assert submitted == [service.effective_config()] * 2
+
+
+def test_an_open_dash_form_marks_its_draft_stale_on_a_new_version(tmp_path, hold):
+    """An edit records the version it was made on. When the configuration
+    changes elsewhere, the tab's dirty baseline moves to the new one and the
+    draft is kept and marked; its Apply is refused with the service's stale
+    sentence, changes nothing, and the form is reloaded from the current
+    values."""
+    from nanometa_live.api.config_service import STALE_MESSAGE
+    from nanometa_live.app.utils.config_follow import DRAFT_STALE_NOTE
+
+    config = _config(tmp_path)
+    service = hold(config)
+    app = _config_app()
+    held = {"version": service.version}
+
+    # An edit in this tab: the draft records its version.
+    detect = get_callback_fn(app, "config-form-draft", input_contains="batch-chunking-input")
+    spec = next(s for k, s in app.callback_map.items()
+                if "config-form-draft.data" in k and any(
+                    i.get("id") == "batch-chunking-input" for i in s["inputs"]))
+    ids = [i["id"] for i in spec["inputs"]]
+    form = _load_form(app, config)
+    form["analysis-name-input"] = "Edited here"
+    modified, _init, draft = detect(*[form[i] for i in ids], config, False, False,
+                                    held, None)
+    assert modified is True and draft["analysis_name"] == "Edited here"
+    mark = get_callback_fn(app, "config-stale-note.children")
+    assert not _label_text(mark(draft, held))
+
+    # The configuration changes elsewhere; the tab follows.
+    service.apply({"negative_control_samples": ["barcode02"]}, service.version)
+    tab, new_held, snapshot, _source, _refresh = _follow(_startup_app())(
+        3, held, config, None, False)
+    assert snapshot["negative_control_samples"] == ["barcode02"]
+    # The draft is kept and marked.
+    assert DRAFT_STALE_NOTE in _label_text(mark(draft, new_held))
+    # A further edit keeps the version the draft was made on.
+    form["analysis-name-input"] = "Edited again"
+    _m, _i, draft2 = detect(*[form[i] for i in ids], snapshot, True, False,
+                            new_held, draft)
+    assert draft2["_version"] == draft["_version"]
+
+    # Its Apply is refused as stale and changes nothing; the form reloads.
+    before = (service.config(), service.version)
+    kwargs = {kw: form[w] for w, kw in __import__(
+        "nanometa_live.app.tabs.config_field_registry",
+        fromlist=["x"]).CONFIG_FORM_FIELDS}
+    out = _apply(app)(new_held, draft2, False, **kwargs)
+    assert out[2]["message"] == STALE_MESSAGE
+    assert (service.config(), service.version) == before
+    assert out[0]["negative_control_samples"] == ["barcode02"]
+    assert out[7] is None and out[8] is True
+
+
+# --------------------------------------------------------------------------- #
+# C14
+# --------------------------------------------------------------------------- #
+
+def _controls(tmp_path, hold):
+    """Each Dash control as (name, call), registered over one service."""
+    from nanometa_live.app.callbacks.interval_offline import register_interval_offline
+    from nanometa_live.app.callbacks.navigation import register_navigation
+    from nanometa_live.app.callbacks.start_stop import register_start_stop
+
+    config = _config(tmp_path)
+    backend = _backend()
+    backend.start_async.return_value = (True, "Started", 1)
+    backend.stop_async.return_value = (True, "Stopping", 2)
+    service = hold(config, backend=backend)
+    held = {"version": service.version}
+    target = tmp_path / "viewed"
+    target.mkdir()
+    cfg = _config_app(backend)
+    run = make_callback_app(lambda a: register_start_stop(a, backend))
+    off = make_callback_app(lambda a: register_interval_offline(a, backend))
+    nav = make_callback_app(lambda a: register_navigation(a, backend))
+    from nanometa_live.core.config.config_loader import ConfigLoader
+    folder = os.path.join(config["data_dir"], "configs")
+    ConfigLoader(folder).save_config(dict(config), "preset.yaml")
+
+    def call(app, out, inp, *args, trigger=None):
+        fn = get_callback_fn(app, out, input_contains=inp)
+        if trigger is None:
+            return fn(*args)
+        with ctx_with(trigger):
+            return fn(*args)
+    return service, backend, [
+        ("apply", lambda: _apply(cfg)(held, **_form_of(config))),
+        ("reset", lambda: call(cfg, "saved-config-snapshot.data", "reset-config-confirm",
+                               1, held, config)),
+        ("load", lambda: call(cfg, "load-config-modal.is_open", "load-config-item",
+                              [1], json.dumps(["preset"]), held, config,
+                              trigger={"type": "load-config-item", "index": 0})),
+        ("save", lambda: call(cfg, "notification-trigger.data", "confirm-save-config",
+                              1, "another")),
+        ("delete", lambda: call(cfg, "load-config-list.children", "delete-config-item",
+                                [1], json.dumps(["preset"]),
+                                trigger={"type": "delete-config-item", "index": 0})),
+        ("offline", lambda: call(off, "app-config", "offline-mode-toggle", True, config)),
+        ("open results", lambda: call(nav, "app-config", "confirm-directory-select",
+                                      1, str(target), "open-results", config)),
+        ("open run", lambda: call(nav, "app-config", "open-results-run",
+                                  [1], config,
+                                  trigger={"type": "open-results-run",
+                                           "path": str(target)})),
+        ("start", lambda: call(run, "collision-modal", "start-stop-button",
+                               1, None, {"running": False})),
+        ("decide", lambda: call(run, "collision-modal.is_open", "collision-archive-btn",
+                                1, None, None, {"outdir": "/o", "key": "k"}, None,
+                                {"running": False}, trigger="collision-archive-btn")),
+        ("stop", lambda: call(run, "stop-confirm-modal", "confirm-stop-analysis",
+                              1, None, True, trigger="confirm-stop-analysis")),
+    ]
+
+
+def _toasts(result):
+    items = result if isinstance(result, (list, tuple)) else [result]
+    return [o for o in items if isinstance(o, dict) and "message" in o]
+
+
+def test_dash_controls_refuse_a_page_from_another_machine(tmp_path, hold):
+    from nanometa_live.app.utils.same_origin import LOOPBACK_SENTENCE
+    service, backend, controls = _controls(tmp_path, hold)
+    presets = service.presets()
+    for name, call in controls:
+        before = (service.config(), service.version, service.presets())
+        with _request_from(LAN_PEER):
+            result = call()
+        toasts = _toasts(result)
+        assert [t["message"] for t in toasts] == [LOOPBACK_SENTENCE], name
+        assert (service.config(), service.version, service.presets()) == before, name
+        assert not backend.start_async.called and not backend.stop_async.called, name
+    assert service.presets() == presets
+
+    # A loopback peer is unaffected: the change is made.
+    for name, call in controls:
+        with _request_from("127.0.0.1"):
+            result = call()
+        assert LOOPBACK_SENTENCE not in [t["message"] for t in _toasts(result)], name
+
+
+# --------------------------------------------------------------------------- #
+# Carried items
+# --------------------------------------------------------------------------- #
+
+def test_resolving_the_results_folder_writes_nothing(tmp_path, hold):
+    """``derive_results_dir`` resolves this tab's folder and no longer hands
+    the tab's copy to the service (the transitional ``adopt_tab_config``
+    of Task 4 is gone)."""
+    from nanometa_live.app.callbacks.status import register_status
+    service = hold(_config(tmp_path))
+    before = (service.config(), service.version)
+    app = make_callback_app(lambda a: register_status(a, _backend()))
+    derive = get_callback_fn(app, "results-dir-path.data")
+    assert derive({"main_dir": "/picked"}, None) == "/picked"
+    assert (service.config(), service.version) == before
+
+
+def test_a_load_equal_to_the_held_configuration_still_moves_the_version(tmp_path, hold):
+    """N1: a Load names a new source even when it gives the held values (the
+    loader stamps a time, so this needs a loader answering the same dict),
+    and every page states the source, so the version moves."""
+    from nanometa_live.app.utils.outdir_resolution import resolve_run_outdir
+    from nanometa_live.core.config.config_loader import ConfigLoader
+    config = _config(tmp_path)
+    service = hold(dict(config, results_output_directory=resolve_run_outdir(config)))
+    folder = os.path.join(service.config()["data_dir"], "configs")
+    ConfigLoader(folder).save_config(dict(service.config()), "same.yaml")
+    held, before = service.version, service.config()
+    with patch.object(ConfigLoader, "load_config", return_value=dict(before)):
+        result = service.load_preset("same", held)
+    assert result.ok and result.config == before
+    assert result.version != held and result.source_name == "same"
+
+
+def test_a_save_leaves_the_source_dash_states(tmp_path, hold):
+    """N2 and C6: Save writes a preset and changes neither the live
+    configuration nor its source; Dash's banner follows the service, so it
+    keeps naming where the configuration came from."""
+    service = hold(_config(tmp_path), source_name="boot.yaml")
+    follow = _follow(_startup_app())
+    _tab, held, _snap, source, _r = follow(0, None, {}, None, False)
+    assert source["name"] == "boot.yaml"
+    save = get_callback_fn(_config_app(), "notification-trigger.data",
+                           input_contains="confirm-save-config")
+    assert save(1, "Elsewhere")["color"] == "success"
+    assert service.held()[2] == "boot.yaml"
+    from dash.exceptions import PreventUpdate
+    with pytest.raises(PreventUpdate):
+        follow(1, held, _tab, source, False)
+
+
+def test_held_unlisted_choices_reach_dash_through_the_service(tmp_path, hold):
+    """A choice the configuration file holds that the form does not list
+    (``HELD_CHOICE_KEYS``) is listed as "<value> (from the configuration
+    file)" in a tab that follows the service, and an unchanged Apply keeps
+    it."""
+    from nanometa_live.viewmodels.configuration_fields import FROM_CONFIGURATION_FILE
+    service = hold(_config(tmp_path, pipeline_profile="apptainer"))
+    tab, held, *_ = _follow(_startup_app())(0, None, {}, None, False)
+    app = _config_app()
+    load = get_callback_fn(app, "config-form-initialized.data",
+                           input_contains="refresh-form-trigger")
+    out = load(1, tab, None)
+    options = next(o for o in out if isinstance(o, list) and any(
+        isinstance(x, dict) and x.get("value") == "apptainer" for x in o))
+    assert {"label": f"apptainer {FROM_CONFIGURATION_FILE}",
+            "value": "apptainer"} in options
+    result = _apply(app)(held, **_form_of(tab))
+    assert result[2]["color"] == "success", result[2]
+    assert service.config()["pipeline_profile"] == "apptainer"
+
+
+def test_the_werkzeug_server_makes_a_config_service(monkeypatch):
+    """The Werkzeug fallback serves Dash alone; it makes the configuration
+    service from the boot configuration and the boot file's name, so the
+    Dash callbacks work there too."""
+    from nanometa_live.api.config_service import get_config_service
+    from nanometa_live.app import __main__ as entry
+
+    ran = []
+    app = SimpleNamespace(server=None, run=lambda **kw: ran.append(kw))
+    boot = {"analysis_name": "Boot", "data_dir": "/d"}
+    entry._run_server(app, host="127.0.0.1", port=8999, debug=True,
+                      backend_manager=_backend(), config=boot, serve=None,
+                      source_name="boot.yaml")
+    service = get_config_service()
+    assert ran and service is not None
+    assert service.config() == boot and service.held()[2] == "boot.yaml"
+    # Its change hook submits the configuration for the readiness check.
+    submitted = []
+    monkeypatch.setattr(
+        "nanometa_live.viewmodels.readiness.get_readiness_service",
+        lambda: SimpleNamespace(submit=lambda c, *a, **k: submitted.append(c)))
+    entry._run_server(app, host="127.0.0.1", port=8999, debug=True,
+                      backend_manager=_backend(), config=boot, serve=None)
+    get_config_service().view_folder("/")
+    assert submitted and submitted[-1]["main_dir"] == "/"
+
+
+_NODE_BRIDGE = r'''
+const fs = require("fs"), vm = require("vm");
+const src = fs.readFileSync(process.argv[2], "utf8");
+const listeners = {}, writes = [];
+const ctx = {
+    setTimeout: setTimeout, Date: Date,
+    EventSource: function () {
+        this.addEventListener = function (t, fn) { listeners[t] = fn; };
+    },
+    navigator: {locks: {request: function (name, cb) { cb(); }}},
+    BroadcastChannel: function () { this.postMessage = function () {}; },
+    dash_clientside: {set_props: function (id, props) { writes.push([id, props]); }},
+};
+ctx.window = ctx;
+vm.createContext(ctx);
+vm.runInContext(src, ctx);
+listeners[process.argv[3]]();
+setTimeout(function () { console.log(JSON.stringify(writes)); }, 600);
+'''
+
+
+@pytest.mark.parametrize("event_type,stores", [
+    ("config.changed", ["config-version"]), ("verdict.changed", ["sse-tick"])])
+def test_the_bridge_marks_the_config_version_on_config_changed(
+        tmp_path, event_type, stores):
+    """config.changed writes the tab's config-version Store (a mark without
+    a version, which makes follow_config_service read the service) and no
+    sse-tick; a refresh event writes sse-tick only."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    harness = tmp_path / "bridge.js"
+    harness.write_text(_NODE_BRIDGE)
+    out = subprocess.run([node, str(harness), str(APP / "assets" / "sse_client.js"),
+                          event_type], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    writes = json.loads(out.stdout)
+    assert [store for store, _props in writes] == stores
+    if event_type == "config.changed":
+        mark = writes[0][1]["data"]
+        assert set(mark) == {"announced"}

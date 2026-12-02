@@ -30,7 +30,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2]))
 
 from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS  # noqa: E402
-from nanometa_live.app.tabs.config_tab_helpers import build_config_from_form  # noqa: E402
+from tests.dash_test_utils import build_config_from_form  # noqa: E402
 from nanometa_live.core.config.config_loader import default_config  # noqa: E402
 from nanometa_live.viewmodels.configuration import form_values  # noqa: E402
 

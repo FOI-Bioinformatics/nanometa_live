@@ -379,7 +379,10 @@ class TestTransitionOutcomesById:
         app = make_callback_app(lambda a: register_start_stop(a, bm))
         fn = get_callback_fn(app, "notification-trigger",
                              input_contains="backend-status")
-        toast, _cfg = fn({"running": True}, {"analysis_name": "run"})
+        # The tab's copy comes from the configuration service (plan 4b).
+        from tests.dash_test_utils import hold_config
+        hold_config({"analysis_name": "run"}, bm)
+        toast, _cfg, _held = fn({"running": True}, {"analysis_name": "run"})
         archive = next(p for p in outdir.iterdir()
                        if p.name.startswith("_archive_"))
         assert toast["title"] == "Analysis Started"

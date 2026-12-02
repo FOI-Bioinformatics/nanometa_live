@@ -23,6 +23,8 @@ from nanometa_live.app.utils.debounce import (
     interval_render_is_redundant, mark_rendered,
 )
 from nanometa_live.app.app import background_callback_manager
+from nanometa_live.app.utils.config_follow import (
+    config_service, held_for_tab, remote_refusal, result_words, toast_message)
 from nanometa_live.viewmodels import run_control as rc
 from nanometa_live.viewmodels.readiness import get_readiness_service
 
@@ -124,59 +126,34 @@ def register_interval_offline(app, backend_manager):
     @app.callback(
         Output("app-config", "data", allow_duplicate=True),
         Output("toast-message", "data", allow_duplicate=True),
+        Output("config-version", "data", allow_duplicate=True),
         Input("offline-mode-toggle", "value"),
         State("app-config", "data"),
-        State("app-data-dir", "data"),
         prevent_initial_call=True,
     )
-    def set_offline_mode(offline, config, data_dir):
+    def set_offline_mode(offline, config):
         """Flip offline mode live from the header toggle.
 
-        Re-initialises the NCBI/GTDB/cache/genome singletons immediately (no
-        restart needed), persists the flag into last-session.yaml so it
-        survives a relaunch, and updates the app-config store (which drives
-        the OFFLINE badge). No-op when the toggle already matches config, so
-        the badge-sync callback above does not ping-pong with this one."""
+        A configuration service operation (``ConfigService.set_offline``):
+        it re-initialises the NCBI/GTDB/cache/genome singletons once for the
+        process, persists the flag in last-session.yaml without an Apply and
+        holds it in the one configuration, which every tab follows. No-op
+        when the toggle already matches this tab's copy, so the badge-sync
+        callback above does not ping-pong with this one. A page from another
+        machine changes nothing (Correction C14): the copy is written back
+        unchanged, which returns the switch to the mode in force.
+        """
         offline = bool(offline)
         config = dict(config or {})
         if bool(config.get("offline_mode", False)) == offline:
             raise PreventUpdate
-        config["offline_mode"] = offline
-
-        # Live propagation: reconfigure the API/genome singletons in-process.
-        try:
-            from nanometa_live.app.app import _init_offline_mode
-            _init_offline_mode(offline, config.get("genome_cache_dir"))
-        except Exception as e:  # pragma: no cover - defensive
-            log_callback_error("set_offline_mode/_init_offline_mode", e)
-
-        # Persist just this flag so it survives a relaunch, without forcing a
-        # full Apply Settings. Merge into the existing last-session.yaml
-        # (project-local via NanometaPaths).
-        try:
-            from nanometa_live.core.config.config_loader import ConfigLoader
-            from nanometa_live.core.utils.paths import NanometaPaths
-            configs_dir = str(NanometaPaths.from_config(config).configs)
-            loader = ConfigLoader(configs_dir)
-            existing = {}
-            session_path = os.path.join(configs_dir, "last-session.yaml")
-            if os.path.exists(session_path):
-                try:
-                    existing = loader.load_config(session_path)
-                except Exception as e:
-                    logging.debug("Could not load last-session.yaml (%s); starting fresh: %s", session_path, e)
-                    existing = {}
-            existing["offline_mode"] = offline
-            loader.save_config(existing, "last-session.yaml")
-        except Exception as e:  # pragma: no cover - defensive
-            log_callback_error("set_offline_mode/persist", e)
-
-        return config, {
-            "type": "info",
-            "title": "Offline mode " + ("enabled" if offline else "disabled"),
-            "message": (
-                "Network calls are now disabled; using local caches only."
-                if offline
-                else "Network calls are now allowed (NCBI/GTDB/GitHub)."
-            ),
-        }
+        refused = remote_refusal()
+        if refused:
+            return config, toast_message(*refused), no_update
+        service = config_service()
+        result = service.set_offline(offline)
+        words = result_words(result)
+        app_config, held = held_for_tab(service, config)
+        return (app_config,
+                toast_message(*words) if words else no_update,
+                held)

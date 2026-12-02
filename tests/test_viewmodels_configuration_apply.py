@@ -380,15 +380,15 @@ def test_unedited_keys_round_trip(tree):
 
 
 def test_dash_apply_uses_the_parser(tree):
-    """Dash's Apply calls ``parse_config_values`` (through
-    ``build_config_from_form``), with the form's values keyed by
-    configuration keys, and toasts ``apply_notice``."""
+    """Dash's Apply calls ``parse_config_values`` (through the configuration
+    service, plan 4b), with the form's values keyed by configuration keys,
+    and toasts ``apply_notice``."""
     from unittest.mock import MagicMock
 
-    import nanometa_live.viewmodels.configuration_apply as apply_module
+    import nanometa_live.api.config_service as service_module
     from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS
     from nanometa_live.app.tabs.config_tab import register_config_callbacks
-    from tests.dash_test_utils import get_callback_fn, make_callback_app
+    from tests.dash_test_utils import get_callback_fn, hold_config, make_callback_app
 
     app = make_callback_app(lambda a: register_config_callbacks(a, MagicMock()))
     apply = get_callback_fn(app, "apply-config-button.children",
@@ -396,17 +396,18 @@ def test_dash_apply_uses_the_parser(tree):
     current = _rooted(ORACLE["current"], tree)
     base = _rooted(ORACLE["base"], tree)
     form = [base[kw] for _, kw in CONFIG_FORM_FIELDS]
+    service = hold_config(dict(current))
 
     calls = []
-    real = apply_module.parse_config_values
+    real = service_module.parse_config_values
 
-    def recording(values, current_config):
+    def recording(values, current_config, **kwargs):
         calls.append((dict(values), dict(current_config)))
-        return real(values, current_config)
+        return real(values, current_config, **kwargs)
 
-    with patch.object(apply_module, "parse_config_values", recording), \
-            patch("nanometa_live.app.tabs.config_tab.autosave_session_config"):
-        out = apply({"n": 1}, *form, dict(current), {"running": False})
+    with patch.object(service_module, "parse_config_values", recording), \
+            patch.object(service_module, "autosave_session_config"):
+        out = apply({"n": 1}, *form, {"version": service.version}, None, False)
     assert len(calls) == 1
     values, passed = calls[0]
     assert set(values) == {spec.key for spec in FIELDS}
@@ -417,8 +418,8 @@ def test_dash_apply_uses_the_parser(tree):
 
     # A refusal is the parser's, as Dash's toast.
     form[[kw for _, kw in CONFIG_FORM_FIELDS].index("gui_port")] = "abc"
-    with patch.object(apply_module, "parse_config_values", recording):
-        out = apply({"n": 1}, *form, dict(current), {"running": False})
+    with patch.object(service_module, "parse_config_values", recording):
+        out = apply({"n": 1}, *form, {"version": service.version}, None, False)
     _config, refusal = real(calls[-1][0], calls[-1][1])
     assert out[2] == {"title": refusal.title, "message": refusal.message,
                       "color": refusal.level}
@@ -438,7 +439,7 @@ def test_a_choice_the_configuration_holds_is_kept_not_offered(key, kept, tree):
     accepts, such as apptainer or conda,server) is kept by an Apply, from
     Dash's whole form and from a page that sends it back unchanged; an
     unknown value the operator changes TO is refused."""
-    from nanometa_live.app.tabs.config_tab_helpers import build_config_from_form
+    from tests.dash_test_utils import build_config_from_form
 
     current = dict(_rooted(ORACLE["current"], tree), **{key: kept})
     if key in ("sample_handling", "processing_mode"):

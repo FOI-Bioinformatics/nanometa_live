@@ -16,10 +16,8 @@ from dash import Dash, no_update
 from dash_test_utils import get_callback_fn as _callback_fn
 from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS
 from nanometa_live.app.tabs.config_tab import register_config_callbacks
-from nanometa_live.app.tabs.config_tab_helpers import (
-    build_config_from_form,
-    config_form_dirty,
-)
+from nanometa_live.app.tabs.config_tab_helpers import config_form_dirty
+from dash_test_utils import build_config_from_form, hold_config
 from nanometa_live.core.config.config_loader import ConfigLoader
 from nanometa_live.core.config.parameter_mapping import create_nextflow_params
 
@@ -65,11 +63,14 @@ def _init_fn(app):
 def _apply(app):
     fn = _callback_fn(app, "app-config", input_contains="apply-config-request")
 
-    def invoke(current_config, backend_status=None, **overrides):
+    def invoke(current_config, **overrides):
         by_name = {kw: None for _, kw in CONFIG_FORM_FIELDS}
         by_name.update(overrides)
         values = [by_name[kw] for _, kw in CONFIG_FORM_FIELDS]
-        return fn({"n": 1}, *values, current_config, backend_status or {"running": False})
+        # Apply is a configuration service operation from this tab's version
+        # (plan 4b); the outputs it adds come last.
+        service = hold_config(current_config)
+        return fn({"n": 1}, *values, {"version": service.version}, None, False)[:6]
     return invoke
 
 

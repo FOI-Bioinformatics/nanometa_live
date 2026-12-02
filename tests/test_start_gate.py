@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 import pytest
 from dash import Dash, no_update
 
-from dash_test_utils import get_callback_fn
+from dash_test_utils import get_callback_fn, holding
 from nanometa_live.app.callbacks import register_core_callbacks
 from nanometa_live.app.utils.start_gate import (
     NOT_CHECKED_MESSAGE,
@@ -79,7 +79,8 @@ def start_stop():
     app = Dash(__name__, suppress_callback_exceptions=True)
     backend = plan_facts(MagicMock())
     register_core_callbacks(app, backend)
-    start = get_callback_fn(app, "collision-decision-pending.data")
+    # The configuration pressed is the service's (plan 4b, C10).
+    start = holding(get_callback_fn(app, "collision-decision-pending.data"), 1)
 
     def press(n_clicks, config, status, readiness):
         with process_readiness(readiness, config or {}):

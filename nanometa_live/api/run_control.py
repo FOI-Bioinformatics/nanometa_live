@@ -253,23 +253,16 @@ class RunControl:
                 snap.epoch, rc.in_progress_refusal(decision is not None))
         # The start is accepted and runs: nothing below may turn the answer
         # into a refusal.
-        self._adopt_if_taken(tid, plan.config)
-        job = self._submit("start", tid, START_PROGRESS)
-        return 202, RunStartResponse(epoch=snap.epoch, outdir=plan.outdir,
-                                     job=job, collision=None, refusal=None)
-
-    def _adopt_if_taken(self, tid: int, config) -> None:
-        """Correction R8: the configuration service holds what was launched, with its
-        folder, when the backend took that configuration. It declines it
-        when a run became active after the hub's last tick; the configuration service
-        then keeps its own."""
+        # Correction R8: the configuration service holds what was launched,
+        # with its folder, when the backend took that configuration.
         try:
-            outcome = self.backend.transition_outcome(tid) or {}
-            if outcome.get("config_taken"):
-                self.config_service.adopt_launch(config)
+            self.config_service.adopt_launch_if_taken(self.backend, tid, plan.config)
         except Exception as exc:
             _log_once(f"Adopting the launched configuration failed: "
                       f"{type(exc).__name__}: {exc}", exc)
+        job = self._submit("start", tid, START_PROGRESS)
+        return 202, RunStartResponse(epoch=snap.epoch, outdir=plan.outdir,
+                                     job=job, collision=None, refusal=None)
 
     def _submit(self, kind: str, tid: int, progress: str):
         """The job following transition ``tid``, or None when it could not

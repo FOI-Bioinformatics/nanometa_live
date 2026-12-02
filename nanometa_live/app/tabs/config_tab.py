@@ -17,34 +17,33 @@ import dash_bootstrap_components as dbc
 from dash import html
 
 from nanometa_live.core.workflow.backend_manager import BackendManager
-from nanometa_live.core.config.config_loader import ConfigLoader
 from nanometa_live.app.utils.github_branches import fetch_nanometanf_branches
 from nanometa_live.app.app import background_callback_manager
-
-
-# Module-level cache of the configs directory mtime. update_available_configs
-# fires on every update-interval tick (it stays on the wall-clock interval
-# because saved-config detection is independent of pipeline output files);
-# rather than re-walking the directory each time, we only re-emit when the
-# directory's mtime has advanced (i.e. the user saved or deleted a config).
-
-
-# _build_config_list_items extracted to config_tab_helpers.py; re-exported so the
-# callbacks below (and any importers) keep working.
-from nanometa_live.app.tabs.config_tab_helpers import (  # noqa: E402
+from nanometa_live.app.utils.config_follow import (
+    DRAFT_STALE_NOTE,
+    config_service,
+    dated_draft,
+    draft_is_stale,
+    form_version,
+    held_for_tab,
+    held_version,
+    notification,
+    remote_refusal,
+    result_words,
+    source_info,
+)
+from nanometa_live.app.tabs.config_tab_helpers import (
     optional_int,
     _build_config_list_items,
-    autosave_session_config,
-    reset_preserving_session,
-    build_config_from_form,
+    form_config_values,
     config_form_dirty,
-    pin_running_run_paths,
     _pipeline_source_from_form,
 )
 from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS  # noqa: E402
 from nanometa_live.viewmodels.configuration import (  # noqa: E402
     AUTODETECT_NONE,
     HELD_CHOICE_KEYS,
+    location_presentation,
     source_type_options,
     form_values,
     negative_control_options,
@@ -52,12 +51,6 @@ from nanometa_live.viewmodels.configuration import (  # noqa: E402
     results_folder_contents,
     results_folder_state,
     sample_handling_autodetect,
-)
-from nanometa_live.viewmodels.configuration_apply import (  # noqa: E402
-    REFUSAL_LEVEL,
-    REFUSAL_TITLE,
-    apply_notice,
-    refusal_message,
 )
 from nanometa_live.viewmodels.configuration_folders import (  # noqa: E402
     PERMISSION_DENIED)
@@ -94,7 +87,7 @@ def _feedback_icon_and_line(check):
 
 # The Configuration-form widget bindings are generated from the single registry
 # (config_field_registry) so apply_config_changes' State list and its mapping to
-# build_config_from_form keywords cannot drift from each other. Order does not
+# form_config_values keywords cannot drift from each other. Order does not
 # matter -- the callback maps values to keywords by position in the SAME tuple,
 # so a registry re-order stays correct. tests/test_config_field_registry.py
 # asserts every Configuration consumer matches this registry.
@@ -109,7 +102,7 @@ def _classification_form_fields(qc_tool, skip_nanoplot, kraken2_incremental,
                                 batch_chunking, enable_krona, enable_nanopore_stats):
     """The QC-tool and classification switches of the dirty-check form dict.
 
-    Keyed exactly as ``build_config_from_form`` writes them (the same rule as
+    Keyed exactly as the parser writes them (the same rule as
     ``_assembly_form_fields`` below).
     """
     return {
@@ -126,7 +119,7 @@ def _assembly_form_fields(enable_assembly, assembler, scope, min_depth,
                           batch_interval, allow_low_depth):
     """The assembly half of the dirty-check form dict.
 
-    Keyed exactly as ``build_config_from_form`` writes them: a key missing
+    Keyed exactly as the parser writes them: a key missing
     here means edits to that field never flag the form modified, so the
     operator can forget to Apply and launch with stale config.
     """
@@ -212,6 +205,154 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
             return not current_trigger  # Toggle to trigger callback
         return no_update
 
+    # Callback: Detect form changes and update modified state. Registered
+    # before the Load, Reset and Apply callbacks, which also write the draft
+    # and the Modified flag, so a lookup by those Outputs finds this one.
+    @app.callback(
+        [
+            Output("config-modified", "data", allow_duplicate=True),
+            Output("config-form-initialized", "data", allow_duplicate=True),
+            Output("config-form-draft", "data", allow_duplicate=True),
+        ],
+        [
+            Input("analysis-name-input", "value"),
+            Input("nanopore-dir-input", "value"),
+            Input("kraken-db-input", "value"),
+            Input("results-dir-input", "value"),
+            Input("update-interval-input", "value"),
+            Input("realtime-timeout-minutes-input", "value"),
+            Input("min-reads-per-level-input", "value"),
+            Input("memory-mapping-input", "value"),
+            Input("blast-validation-input", "value"),
+            Input("validation-method-input", "value"),
+            Input("e-value-cutoff-input", "value"),
+            Input("minimap2-preset-input", "value"),
+            Input("minimap2-min-mapq-input", "value"),
+            Input("genome-cache-dir-input", "value"),
+            Input("cores-input", "value"),
+            Input("gui-port-input", "value"),
+            Input("qc-tool-input", "value"),
+            Input("skip-nanoplot-input", "value"),
+            Input("kraken2-incremental-input", "value"),
+            Input("batch-chunking-input", "value"),
+            Input("enable-krona-input", "value"),
+            Input("enable-nanopore-stats-input", "value"),
+            # Read filtering and validation overrides
+            Input("chopper-minlength-input", "value"),
+            Input("chopper-quality-input", "value"),
+            Input("chopper-maxlength-input", "value"),
+            Input("filtlong-minlength-input", "value"),
+            Input("validation-identity-input", "value"),
+            Input("kraken2-confidence-input", "value"),
+            Input("kraken2-hitgroups-input", "value"),
+            # Fields previously missing from the dirty check -- editing any of
+            # these used to leave the form showing "Saved".
+            Input("pipeline-profile-input", "value"),
+            Input("pipeline-source-type-input", "value"),
+            Input("pipeline-branch-input", "value"),
+            Input("pipeline-local-path-input", "value"),
+            Input("processing-mode-input", "value"),
+            Input("sample-handling-input", "value"),
+            Input("sample-name-input", "value"),
+            Input("negative-controls-input", "value"),
+            Input("max-file-age-input", "value"),
+            Input("min-reads-for-validation-input", "value"),
+            Input("enable-assembly-input", "value"),
+            Input("assembler-input", "value"),
+            Input("assembly-scope-input", "value"),
+            Input("assembly-min-depth-input", "value"),
+            Input("assembly-batch-interval-input", "value"),
+            Input("assembly-allow-low-depth-input", "value"),
+        ],
+        [
+            State("saved-config-snapshot", "data"),
+            State("config-modified", "data"),
+            State("config-form-initialized", "data"),
+            State("config-version", "data"),
+            State("config-form-draft", "data"),
+        ],
+        prevent_initial_call=True,
+    )
+    def detect_form_changes(
+        analysis_name, nanopore_dir, kraken_db, results_dir, update_interval,
+        realtime_timeout_minutes,
+        min_reads_per_level, memory_mapping, blast_validation, validation_method,
+        e_value_cutoff, minimap2_preset, minimap2_min_mapq,
+        genome_cache_dir, cores, gui_port,
+        qc_tool, skip_nanoplot, kraken2_incremental, batch_chunking,
+        enable_krona, enable_nanopore_stats,
+        chopper_minlength, chopper_quality, chopper_maxlength, filtlong_minlength,
+        validation_identity, kraken2_confidence, kraken2_hitgroups,
+        pipeline_profile, pipeline_source_type, pipeline_branch, pipeline_local_path,
+        processing_mode, sample_handling, sample_name, negative_controls,
+        max_file_age_minutes, min_reads_for_validation,
+        enable_assembly, assembler,
+        assembly_scope, assembly_min_depth, assembly_batch_interval,
+        assembly_allow_low_depth,
+        saved_snapshot, currently_modified, form_initialized, held=None, draft=None
+    ):
+        """Flag the form as modified when any saved field differs from the
+        snapshot. Comparison mirrors what the parser writes via the
+        config_form_dirty helper, so all operator-editable fields are covered.
+        The draft records the version its edits were made on (``dated_draft``)."""
+        # Form (re)initialization cascades value changes into this callback;
+        # consume the initialized flag and skip the check. Leave the draft
+        # untouched (no_update) so a tab-switch re-init does not wipe it.
+        if form_initialized:
+            return no_update, False, no_update
+        if not saved_snapshot:
+            return no_update, no_update, no_update
+
+        form = {
+            "analysis_name": analysis_name or "",
+            "nanopore_output_directory": nanopore_dir or "",
+            "kraken_db": kraken_db or "",
+            "results_dir_override": (results_dir or "").strip(),
+            "update_interval_seconds": update_interval,
+            "realtime_timeout_minutes": (
+                int(realtime_timeout_minutes)
+                if realtime_timeout_minutes not in (None, "") else None
+            ),
+            "default_reads_per_level": min_reads_per_level,
+            "kraken_memory_mapping": memory_mapping,
+            "blast_validation": blast_validation,
+            "validation_method": validation_method or "minimap2",
+            "minimap2_preset": minimap2_preset or "map-ont",
+            "minimap2_min_mapq": minimap2_min_mapq,
+            "e_val_cutoff": e_value_cutoff,
+            "genome_cache_dir": genome_cache_dir,
+            "max_cpus": optional_int(cores),
+            "gui_port": gui_port,
+            "pipeline_profile": pipeline_profile,
+            "pipeline_source": _pipeline_source_from_form(
+                pipeline_source_type, pipeline_branch, pipeline_local_path
+            ),
+            "processing_mode": processing_mode,
+            "sample_handling": sample_handling,
+            "sample_name": sample_name if (sample_name or "").strip() else "sample",
+            "negative_control_samples": list(negative_controls or []),
+            **_classification_form_fields(
+                qc_tool, skip_nanoplot, kraken2_incremental, batch_chunking,
+                enable_krona, enable_nanopore_stats),
+            "chopper_minlength": chopper_minlength,
+            "chopper_quality": chopper_quality,
+            "chopper_maxlength": optional_int(chopper_maxlength),
+            "filtlong_min_length": filtlong_minlength,
+            "validation_identity_threshold": validation_identity,
+            "kraken2_confidence": kraken2_confidence,
+            "kraken2_minimum_hit_groups": kraken2_hitgroups,
+            "max_file_age_minutes": optional_int(max_file_age_minutes),
+            "min_reads_for_validation": min_reads_for_validation,
+            **_assembly_form_fields(
+                enable_assembly, assembler, assembly_scope, assembly_min_depth,
+                assembly_batch_interval, assembly_allow_low_depth),
+        }
+        dirty = config_form_dirty(saved_snapshot, form=form)
+        # Persist the in-progress edits as a session draft when the form differs
+        # from the saved snapshot; clear it once the form matches saved again so
+        # a stale draft cannot resurrect discarded edits on the next tab visit.
+        return dirty, no_update, (dated_draft(form, held, draft) if dirty else None)
+
     @app.callback(
         Output("load-config-modal", "is_open"),
         [
@@ -227,36 +368,49 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
             return not is_open
         return is_open
 
+    def preset_list(service):
+        """(the Load dialog's list, the available-configs JSON): the saved
+        configurations by name, newest first, as the service lists them
+        (no file is opened). The JSON holds the names the load and delete
+        handlers address them by."""
+        presets = service.presets()
+        if not presets:
+            return [html.P("No saved configurations found.")], json.dumps([])
+        items = _build_config_list_items([
+            {"name": name, "timestamp": date, "filename": f"{name}.yaml"}
+            for name, date in presets])
+        return [dbc.ListGroup(items)], json.dumps([name for name, _date in presets])
+
+    def picked_preset(available_configs_json):
+        """The name of the preset whose button was pressed, or None."""
+        triggered_id = ctx.triggered_id
+        if not isinstance(triggered_id, dict) or "index" not in triggered_id:
+            return None
+        try:
+            names = json.loads(available_configs_json or "[]")
+            return names[triggered_id["index"]]
+        except (ValueError, TypeError, IndexError, KeyError):
+            return None
+
     @app.callback(
         Output("load-config-list", "children"),
         Output("available-configs", "children", allow_duplicate=True),
         Input("load-config-modal", "is_open"),
-        State("app-config", "data"),
         prevent_initial_call=True,
     )
-    def populate_load_config_list(is_open, app_config):
+    def populate_load_config_list(is_open):
         """List the saved configurations when the Load dialog opens.
 
-        Read from disk on open, and written into ``available-configs`` for
-        the load and delete handlers. The list used to come from a per-tick
-        callback gated on a PROCESS-wide directory mtime, so a reloaded page
-        (empty Store) saw "nothing changed" and Load showed no saved
-        configurations, not even the last session (live test 2026-11-24).
+        Read on open from the configuration service's folder, and written
+        into ``available-configs`` for the load and delete handlers. The list
+        used to come from a per-tick callback gated on a PROCESS-wide
+        directory mtime, so a reloaded page (empty Store) saw "nothing
+        changed" and Load showed no saved configurations, not even the last
+        session (live test 2026-11-24).
         """
         if not is_open:
             return no_update, no_update
-
-        from nanometa_live.core.utils.paths import NanometaPaths
-        try:
-            configs_dir = str(NanometaPaths.from_config(app_config or {}).configs)
-            configs = ConfigLoader(configs_dir).get_available_configs()
-        except Exception as e:  # noqa: BLE001 - an unreadable folder lists nothing
-            logging.debug(f"Could not list configurations: {e}")
-            configs = []
-
-        if not configs:
-            return [html.P("No saved configurations found.")], json.dumps([])
-        return [dbc.ListGroup(_build_config_list_items(configs))], json.dumps(configs)
+        return preset_list(config_service())
 
     @app.callback(
         [
@@ -265,56 +419,39 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
             Output("notification-trigger", "data", allow_duplicate=True),
             Output("refresh-form-trigger", "data", allow_duplicate=True),
             Output("config-form-draft", "data", allow_duplicate=True),
+            Output("config-source", "data", allow_duplicate=True),
+            Output("saved-config-snapshot", "data", allow_duplicate=True),
+            Output("config-modified", "data", allow_duplicate=True),
+            Output("config-version", "data", allow_duplicate=True),
         ],
         Input({"type": "load-config-item", "index": dash.ALL}, "n_clicks"),
         State("available-configs", "children"),
+        State("config-version", "data"),
         State("app-config", "data"),
         prevent_initial_call=True,
     )
-    def load_selected_config(n_clicks, available_configs_json, app_config):
-        """Load the selected configuration."""
-        if not any(n_clicks) or not ctx.triggered_id:
-            return no_update, no_update, no_update, no_update, no_update
-
-        # Find which button was clicked (pattern-matching ID returns a dict)
-        triggered_id = ctx.triggered_id
-        if not isinstance(triggered_id, dict) or "index" not in triggered_id:
-            return no_update, no_update, no_update, no_update, no_update
-
-        trigger_idx = triggered_id["index"]
-
-        try:
-            configs = json.loads(available_configs_json)
-            selected_config = configs[trigger_idx]
-
-            from nanometa_live.core.utils.paths import NanometaPaths
-            config_loader = ConfigLoader(str(NanometaPaths.from_config(app_config or {}).configs))
-            config = config_loader.load_config(selected_config["path"])
-
-            return (
-                config,
-                False,
-                {
-                    "title": "Configuration Loaded",
-                    "message": f"Successfully loaded configuration: {selected_config.get('name', 'Unnamed')}",
-                    "color": "success",
-                },
-                True,  # Trigger form refresh
-                None,  # Clear any unsaved draft so the loaded config wins
-            )
-
-        except Exception as e:
-            return (
-                no_update,
-                no_update,
-                {
-                    "title": "Error",
-                    "message": f"Failed to load configuration: {str(e)}",
-                    "color": "danger",
-                },
-                no_update,
-                no_update,
-            )
+    def load_selected_config(n_clicks, available_configs_json, held, tab_config):
+        """Load the selected configuration through the configuration service
+        (``load_preset``, by name, from this tab's version): this session's
+        identity keys stay (C5), the form is reloaded, the unsaved draft is
+        cleared, the dirty baseline and the source banner follow."""
+        nothing = (no_update,) * 9
+        if not n_clicks or not any(n_clicks) or not ctx.triggered_id:
+            return nothing
+        name = picked_preset(available_configs_json)
+        if name is None:
+            return nothing
+        refused = remote_refusal()
+        if refused:
+            return (no_update, no_update, notification(*refused)) + (no_update,) * 6
+        service = config_service()
+        result = service.load_preset(name, held_version(held))
+        if not result.ok:
+            return (no_update, no_update,
+                    notification(*result_words(result))) + (no_update,) * 6
+        app_config, new_held = held_for_tab(service, tab_config)
+        return (app_config, False, notification(*result.notice), True, None,
+                source_info(service), app_config, False, new_held)
 
     @app.callback(
         [
@@ -324,67 +461,26 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         ],
         Input({"type": "delete-config-item", "index": dash.ALL}, "n_clicks"),
         State("available-configs", "children"),
-        State("app-config", "data"),
         prevent_initial_call=True,
     )
-    def delete_selected_config(n_clicks, available_configs_json, app_config):
-        """Delete the selected configuration preset."""
+    def delete_selected_config(n_clicks, available_configs_json):
+        """Delete the selected configuration preset (``delete_preset``, by
+        name); Last Session cannot be deleted."""
         if not n_clicks or not any(n_clicks) or not ctx.triggered_id:
             return no_update, no_update, no_update
-
-        triggered_id = ctx.triggered_id
-        if not isinstance(triggered_id, dict) or "index" not in triggered_id:
+        name = picked_preset(available_configs_json)
+        if name is None:
             return no_update, no_update, no_update
-
-        trigger_idx = triggered_id["index"]
-
-        try:
-            configs = json.loads(available_configs_json)
-            selected_config = configs[trigger_idx]
-
-            from nanometa_live.core.utils.paths import NanometaPaths
-            config_loader = ConfigLoader(str(NanometaPaths.from_config(app_config or {}).configs))
-            deleted = config_loader.delete_config(selected_config["path"])
-
-            if deleted:
-                # Re-populate the list and sync the available-configs store
-                updated_configs = config_loader.get_available_configs()
-                updated_json = json.dumps(updated_configs)
-                if not updated_configs:
-                    list_children = [html.P("No saved configurations found.")]
-                else:
-                    list_children = [dbc.ListGroup(
-                        _build_config_list_items(updated_configs)
-                    )]
-                return (
-                    list_children,
-                    {
-                        "title": "Configuration Deleted",
-                        "message": f"Deleted: {selected_config.get('name', 'Unknown')}",
-                        "color": "info",
-                    },
-                    updated_json,
-                )
-            else:
-                return (
-                    no_update,
-                    {
-                        "title": "Cannot Delete",
-                        "message": "The auto-save configuration cannot be deleted.",
-                        "color": "warning",
-                    },
-                    no_update,
-                )
-        except Exception as e:
-            return (
-                no_update,
-                {
-                    "title": "Error",
-                    "message": f"Failed to delete configuration: {str(e)}",
-                    "color": "danger",
-                },
-                no_update,
-            )
+        refused = remote_refusal()
+        if refused:
+            return no_update, notification(*refused), no_update
+        service = config_service()
+        result = service.delete_preset(name)
+        toast = notification(*result_words(result))
+        if not result.ok:
+            return no_update, toast, no_update
+        list_children, names = preset_list(service)
+        return list_children, toast, names
 
     @app.callback(
         Output("pipeline-branch-input", "options"),
@@ -446,50 +542,22 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
             return f"Config_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
 
     @app.callback(
-        [
-            Output("app-config", "data", allow_duplicate=True),
-            Output("notification-trigger", "data", allow_duplicate=True),
-        ],
+        Output("notification-trigger", "data", allow_duplicate=True),
         Input("confirm-save-config", "n_clicks"),
-        [
-            State("save-config-name", "value"),
-            State("app-config", "data"),
-            State("app-data-dir", "data"),
-        ],
+        State("save-config-name", "value"),
         prevent_initial_call=True,
     )
-    def save_config(n_clicks, config_name, config, data_dir):
-        """Save the current configuration."""
-        if not n_clicks or not config:
-            return no_update, no_update
-
-        if not config_name:
-            config_name = f"Config_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-
-        try:
-            # Create a new config object with all current settings
-            new_config = dict(config)  # Create a copy
-            new_config["analysis_name"] = config_name
-
-            # Save where Load lists and the session autosave writes: the
-            # project-scoped configs folder. <data_dir>/configs was never
-            # listed, so a saved preset never appeared under Load.
-            from nanometa_live.core.utils.paths import NanometaPaths
-            config_loader = ConfigLoader(str(NanometaPaths.from_config(config).configs))
-            filename = f"{config_name.replace(' ', '_').lower()}.yaml"
-            config_path = config_loader.save_config(new_config, filename)
-
-            return new_config, {
-                "title": "Configuration Saved",
-                "message": f"Successfully saved configuration as: {config_name}",
-                "color": "success",
-            }
-        except Exception as e:
-            return no_update, {
-                "title": "Error",
-                "message": f"Failed to save configuration: {str(e)}",
-                "color": "danger",
-            }
+    def save_config(n_clicks, config_name):
+        """Save the applied configuration as a named preset
+        (``save_preset``): the name is sanitised, "last-session" is refused,
+        the file is written where Load lists it, and the live configuration,
+        its run name, its folder and its source are not changed (C6)."""
+        if not n_clicks:
+            return no_update
+        refused = remote_refusal()
+        if refused:
+            return notification(*refused)
+        return notification(*result_words(config_service().save_preset(config_name or "")))
 
     @app.callback(
         Output("reset-config-modal", "is_open"),
@@ -518,46 +586,41 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
             # follows it, or the next edit is compared against the pre-reset
             # config (audit round 5, A7).
             Output("saved-config-snapshot", "data", allow_duplicate=True),
+            Output("config-source", "data", allow_duplicate=True),
+            Output("config-modified", "data", allow_duplicate=True),
+            Output("config-version", "data", allow_duplicate=True),
         ],
         Input("reset-config-confirm", "n_clicks"),
-        State("app-data-dir", "data"),
+        State("config-version", "data"),
         State("app-config", "data"),
         prevent_initial_call=True,
     )
-    def reset_config(n_clicks, data_dir, current_config):
-        """Reset the analysis settings to defaults after user confirms.
+    def reset_config(n_clicks, held, tab_config):
+        """Reset the analysis settings to defaults after user confirms
+        (``ConfigService.reset``, from this tab's version).
 
         The session's identity survives: its data and project folders,
         offline mode, port and visualization mode. Replacing app-config with
         bare defaults switched Offline off on an air-gapped machine and sent
         every later session write to ~/.nanometa instead of the project
-        (live test 2026-11-24).
+        (live test 2026-11-24). The derived results folder is recomputed, or
+        kept while Open Results shows it, and pinned during a run (C9).
         """
         if not n_clicks:
-            return (no_update,) * 5
+            return (no_update,) * 8
+        refused = remote_refusal()
+        if refused:
+            return (no_update, notification(*refused)) + (no_update,) * 6
+        service = config_service()
+        result = service.reset(held_version(held))
+        if not result.ok:
+            return (no_update, notification(*result_words(result))) + (no_update,) * 6
+        app_config, new_held = held_for_tab(service, tab_config)
+        return (app_config, notification(*result.notice), True, None, app_config,
+                source_info(service), False, new_held)
 
-        try:
-            config_loader = ConfigLoader(os.path.join(data_dir, "configs"))
-            reset_defaults = reset_preserving_session(
-                config_loader.create_default_config(), current_config)
-            # Apply persists to last-session.yaml; a confirmed Reset does the
-            # same, so the file and the session cannot disagree afterwards.
-            autosave_session_config(reset_defaults)
-
-            return reset_defaults, {
-                "title": "Configuration Reset",
-                "message": "All settings have been restored to defaults",
-                "color": "info",
-            }, True, None, reset_defaults  # form refresh; clear draft; rebase
-        except Exception as e:
-            return no_update, {
-                "title": "Error",
-                "message": f"Failed to reset configuration: {str(e)}",
-                "color": "danger",
-            }, no_update, no_update, no_update
-
-    # Apply Config Changes Callback - THE SINGLE POINT OF CONFIG UPDATE
-    # All form values (including species) are read here and committed to app-config
+    # Apply Config Changes Callback - the Configuration form's one write,
+    # through the configuration service (plan 4b).
     @app.callback(
         [
             Output("app-config", "data", allow_duplicate=True),
@@ -571,6 +634,9 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
             # (audit round 5, A3).
             Output("saved-config-snapshot", "data", allow_duplicate=True),
             Output("config-modified", "data", allow_duplicate=True),
+            Output("config-version", "data", allow_duplicate=True),
+            Output("config-form-draft", "data", allow_duplicate=True),
+            Output("refresh-form-trigger", "data", allow_duplicate=True),
         ],
         # Fired by the browser-side check below, not by the click itself. A
         # number input holding a value outside its min/max/step never sends
@@ -579,67 +645,65 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         # the old one while the widget showed the typed one (audit round 5,
         # A2b/A14). The request carries the invalid fields by name.
         Input("apply-config-request", "data"),
-        # Form-field States generated from the single CONFIG_FORM_FIELDS registry
-        # (was 40 hand-maintained State() lines that had to stay in lock-step
-        # with build_config_from_form's keywords). app-config is appended last.
-        [*_FORM_STATES, State("app-config", "data"), State("backend-status", "data")],
+        # Form-field States generated from the single CONFIG_FORM_FIELDS
+        # registry, then the version this tab's copy holds, the unsaved
+        # draft (which records the version its edits were made on) and the
+        # form-refresh trigger.
+        [*_FORM_STATES, State("config-version", "data"),
+         State("config-form-draft", "data"), State("refresh-form-trigger", "data")],
         prevent_initial_call=True,
     )
-    def apply_config_changes(request, *form_values_and_config):
-        """Apply configuration changes with validation.
+    def apply_config_changes(request, *form_values_and_state):
+        """Apply the form through the configuration service.
 
-        Thin wiring: the validate-and-build logic lives in the pure
-        ``build_config_from_form`` helper (unit-tested without a running app);
-        this callback only gathers inputs, renders the toast, and persists the
-        session on success.
+        Thin wiring: ``ConfigService.apply`` parses the values with the one
+        parser (``parse_config_values``), pins a running run's folders from
+        the launched configuration, persists last-session.yaml and moves the
+        version; this callback gathers the widget values, says what the
+        service decided and writes the service's configuration into this
+        tab's copy.
 
-        The form States are generated from CONFIG_FORM_FIELDS, so the values
-        arrive positionally; map them to build_config_from_form keywords by the
-        registry order (``_FORM_KWARGS``). app-config and backend-status are
-        the final two States.
+        The Apply is based on the version the form's values came from: the
+        draft's when the form holds unsaved edits, else this tab's. When the
+        configuration changed elsewhere since then, the service refuses it
+        as stale and changes nothing; the form is then reloaded from the
+        current values and its draft dropped.
         """
+        nothing = (no_update,) * 9
         if not request or not request.get("n"):
-            return (no_update,) * 6
+            return nothing
 
         invalid_fields = list(request.get("invalid") or [])
         if invalid_fields:
-            return no_update, "Apply Settings", {
-                "title": "Validation Error",
-                "message": "Nothing was applied. These values are outside "
-                           "the field's allowed range:\n"
-                           + "\n".join(f"- {f}" for f in invalid_fields),
-                "color": "danger",
-            }, False, no_update, no_update
+            return (no_update, "Apply Settings", notification(
+                "Validation Error",
+                "Nothing was applied. These values are outside "
+                "the field's allowed range:\n"
+                + "\n".join(f"- {f}" for f in invalid_fields),
+                "danger"), False) + (no_update,) * 5
 
-        *form_values, current_config, backend_status = form_values_and_config
-        form_kwargs = dict(zip(_FORM_KWARGS, form_values))
+        *form_values, held, draft, refresh = form_values_and_state
+        refused = remote_refusal()
+        if refused:
+            return (no_update, "Apply Settings", notification(*refused),
+                    False) + (no_update,) * 5
 
-        if not current_config:
-            return no_update, no_update, {
-                "title": "Error",
-                "message": "No configuration to update",
-                "color": "danger",
-            }, False, no_update, no_update
-
-        # The one parser (viewmodels/configuration_apply.py) decides every
-        # refusal; build_config_from_form maps the widgets onto it.
-        config, errors = build_config_from_form(current_config, **form_kwargs)
-
-        if errors:
-            return no_update, no_update, {
-                "title": REFUSAL_TITLE,
-                "message": refusal_message(errors),
-                "color": REFUSAL_LEVEL,
-            }, False, no_update, no_update  # rejected: no success alert, badge stays (A2)
-
-        # Auto-save config to last-session.yaml for session persistence
-        pinned = pin_running_run_paths(config, current_config, backend_status)
-        autosave_session_config(config)
-
-        title, message, level = apply_notice(config, pinned)
-        return config, "Apply Settings", {
-            "title": title, "message": message, "color": level,
-        }, True, config, False  # feedback alert, snapshot rebased, badge cleared
+        service = config_service()
+        values = form_config_values(**dict(zip(_FORM_KWARGS, form_values)))
+        result = service.apply(values, form_version(held, draft))
+        if result.stale:
+            app_config, new_held = held_for_tab(service, None)
+            return (app_config, "Apply Settings", notification(*result_words(result)),
+                    False, app_config, False, new_held, None, not refresh)
+        if not result.ok:
+            # Rejected: no success alert, the badge and the draft stay (A2).
+            return (no_update, no_update, notification(*result_words(result)),
+                    False) + (no_update,) * 5
+        app_config, new_held = held_for_tab(service, None)
+        # Feedback alert, baseline rebased, badge cleared; the draft is
+        # applied, so it goes.
+        return (app_config, "Apply Settings", notification(*result.notice), True,
+                app_config, False, new_held, None, no_update)
 
     # Browser-side check of every number input in the Configuration form on
     # the Apply click. The browser knows which fields hold a refused value
@@ -709,15 +773,26 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         [
             Output("pipeline-branch-col", "style"),
             Output("pipeline-local-path-col", "style"),
+            Output("pipeline-local-path-label", "children"),
+            Output("browse-pipeline-path", "style"),
+            Output("pipeline-local-path-help", "children"),
         ],
         Input("pipeline-source-type-input", "value"),
     )
     def toggle_pipeline_source_fields(source_type):
-        """Show/hide branch selector or local path input based on source type."""
-        if source_type == "remote":
-            return {"display": "block"}, {"display": "none"}
-        else:  # local
-            return {"display": "none"}, {"display": "block"}
+        """Show the branch selector for a remote source, the location field
+        otherwise, with the location's words for the kind
+        (``location_presentation``): a repository URL from a configuration
+        file takes its own label and no folder browser, and its help states
+        that Start does not accept it (CFG-65)."""
+        label, browse, help_text, note, _level = location_presentation(source_type)
+        shown = {"display": "block"}, {"display": "none"}
+        if source_type != "remote":
+            shown = shown[::-1]
+        help_children = ([html.I(className="bi bi-exclamation-triangle-fill "
+                                           "text-warning me-1"), note]
+                         if note else help_text)
+        return (*shown, label, {} if browse else {"display": "none"}, help_children)
 
     # A repository URL from a configuration file is named while it is the
     # chosen kind; the select offers a branch and a local path otherwise
@@ -1168,112 +1243,32 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         """Provide real-time validation feedback for local pipeline path:
         a directory holding main.nf is found."""
         check = path_check("pipeline_local_path", path)
-        return "" if check is None else html.I(className=_STATUS_ICONS[check.level])
+        if check is None:
+            return ""
+        # The sentence is the icon's text: a warning icon alone did not say
+        # what it warned about (CFG-65, CFG-104).
+        return html.I(className=_STATUS_ICONS[check.level], title=check.sentence,
+                      **{"aria-label": check.sentence})
 
     # =========================================================================
     # Configuration State Management Callbacks (v2.0)
     # =========================================================================
 
-    # Callback: Update config source and snapshot when config is loaded from file
+    # The draft's stale mark: unsaved edits made on a configuration that has
+    # since changed elsewhere (follow_config_service moved this tab on).
     @app.callback(
-        [
-            Output("config-source", "data", allow_duplicate=True),
-            Output("saved-config-snapshot", "data", allow_duplicate=True),
-            Output("config-modified", "data", allow_duplicate=True),
-        ],
-        Input({"type": "load-config-item", "index": dash.ALL}, "n_clicks"),
-        State("available-configs", "children"),
-        prevent_initial_call=True,
+        Output("config-stale-note", "children"),
+        Input("config-form-draft", "data"),
+        Input("config-version", "data"),
     )
-    def update_config_source_on_load(n_clicks, available_configs_json):
-        """Update config source info when loading from file."""
-        if not any(n_clicks) or not ctx.triggered_id:
-            return no_update, no_update, no_update
-
-        triggered_id = ctx.triggered_id
-        if not isinstance(triggered_id, dict) or "index" not in triggered_id:
-            return no_update, no_update, no_update
-
-        try:
-            trigger_idx = triggered_id["index"]
-            configs = json.loads(available_configs_json)
-            selected_config = configs[trigger_idx]
-
-            # Update source info
-            source_info = {
-                "type": "file",
-                "path": selected_config.get("path", ""),
-                "name": selected_config.get("name", "Loaded Configuration")
-            }
-
-            # Load config for snapshot
-            config_loader = ConfigLoader(os.path.join(
-                os.path.dirname(selected_config.get("path", "")), ""
-            ))
-            config = config_loader.load_config(selected_config["path"])
-
-            return source_info, config, False  # Not modified after loading
-
-        except Exception:
-            return no_update, no_update, no_update
-
-    # Callback: Update config source after save
-    @app.callback(
-        [
-            Output("config-source", "data", allow_duplicate=True),
-            Output("saved-config-snapshot", "data", allow_duplicate=True),
-            Output("config-modified", "data", allow_duplicate=True),
-        ],
-        Input("confirm-save-config", "n_clicks"),
-        [
-            State("save-config-name", "value"),
-            State("app-config", "data"),
-            State("app-data-dir", "data"),
-        ],
-        prevent_initial_call=True,
-    )
-    def update_config_source_on_save(n_clicks, config_name, config, data_dir):
-        """Update config source info after saving to file."""
-        if not n_clicks or not config:
-            return no_update, no_update, no_update
-
-        if not config_name:
-            config_name = f"Config_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-
-        # Build expected file path
-        filename = f"{config_name.replace(' ', '_').lower()}.yaml"
-        config_path = os.path.join(data_dir or "", "configs", filename)
-
-        # Update source info
-        source_info = {
-            "type": "file",
-            "path": config_path,
-            "name": config_name
-        }
-
-        return source_info, config, False  # Not modified after saving
-
-    # Callback: Mark as modified after reset (resets to defaults)
-    @app.callback(
-        [
-            Output("config-source", "data", allow_duplicate=True),
-            Output("config-modified", "data", allow_duplicate=True),
-        ],
-        Input("reset-config-confirm", "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def update_config_source_on_reset(n_clicks):
-        """Update config source info after reset to defaults."""
-        if not n_clicks:
-            return no_update, no_update
-
-        source_info = {
-            "type": "default",
-            "path": None,
-            "name": "Default Configuration"
-        }
-
-        return source_info, False  # Not modified (it IS the defaults)
+    def mark_stale_draft(draft, held):
+        """State that the form's unsaved edits are based on an older
+        configuration, whose Apply the service refuses as stale."""
+        if not draft_is_stale(held, draft):
+            return ""
+        return dbc.Alert([html.I(className="bi bi-exclamation-triangle-fill me-2"),
+                          DRAFT_STALE_NOTE],
+                         color="warning", className="mb-0 mt-2 py-2")
 
     # Callback: Update status banner display
     @app.callback(
@@ -1336,147 +1331,3 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
             banner_class = base_class
 
         return source_name, display_path, modified_style, saved_style, saved_badge_text, saved_badge_color, banner_class
-
-    # Callback: Detect form changes and update modified state
-    @app.callback(
-        [
-            Output("config-modified", "data", allow_duplicate=True),
-            Output("config-form-initialized", "data", allow_duplicate=True),
-            Output("config-form-draft", "data", allow_duplicate=True),
-        ],
-        [
-            Input("analysis-name-input", "value"),
-            Input("nanopore-dir-input", "value"),
-            Input("kraken-db-input", "value"),
-            Input("results-dir-input", "value"),
-            Input("update-interval-input", "value"),
-            Input("realtime-timeout-minutes-input", "value"),
-            Input("min-reads-per-level-input", "value"),
-            Input("memory-mapping-input", "value"),
-            Input("blast-validation-input", "value"),
-            Input("validation-method-input", "value"),
-            Input("e-value-cutoff-input", "value"),
-            Input("minimap2-preset-input", "value"),
-            Input("minimap2-min-mapq-input", "value"),
-            Input("genome-cache-dir-input", "value"),
-            Input("cores-input", "value"),
-            Input("gui-port-input", "value"),
-            Input("qc-tool-input", "value"),
-            Input("skip-nanoplot-input", "value"),
-            Input("kraken2-incremental-input", "value"),
-            Input("batch-chunking-input", "value"),
-            Input("enable-krona-input", "value"),
-            Input("enable-nanopore-stats-input", "value"),
-            # Read filtering and validation overrides
-            Input("chopper-minlength-input", "value"),
-            Input("chopper-quality-input", "value"),
-            Input("chopper-maxlength-input", "value"),
-            Input("filtlong-minlength-input", "value"),
-            Input("validation-identity-input", "value"),
-            Input("kraken2-confidence-input", "value"),
-            Input("kraken2-hitgroups-input", "value"),
-            # Fields previously missing from the dirty check -- editing any of
-            # these used to leave the form showing "Saved".
-            Input("pipeline-profile-input", "value"),
-            Input("pipeline-source-type-input", "value"),
-            Input("pipeline-branch-input", "value"),
-            Input("pipeline-local-path-input", "value"),
-            Input("processing-mode-input", "value"),
-            Input("sample-handling-input", "value"),
-            Input("sample-name-input", "value"),
-            Input("negative-controls-input", "value"),
-            Input("max-file-age-input", "value"),
-            Input("min-reads-for-validation-input", "value"),
-            Input("enable-assembly-input", "value"),
-            Input("assembler-input", "value"),
-            Input("assembly-scope-input", "value"),
-            Input("assembly-min-depth-input", "value"),
-            Input("assembly-batch-interval-input", "value"),
-            Input("assembly-allow-low-depth-input", "value"),
-        ],
-        [
-            State("saved-config-snapshot", "data"),
-            State("config-modified", "data"),
-            State("config-form-initialized", "data"),
-        ],
-        prevent_initial_call=True,
-    )
-    def detect_form_changes(
-        analysis_name, nanopore_dir, kraken_db, results_dir, update_interval,
-        realtime_timeout_minutes,
-        min_reads_per_level, memory_mapping, blast_validation, validation_method,
-        e_value_cutoff, minimap2_preset, minimap2_min_mapq,
-        genome_cache_dir, cores, gui_port,
-        qc_tool, skip_nanoplot, kraken2_incremental, batch_chunking,
-        enable_krona, enable_nanopore_stats,
-        chopper_minlength, chopper_quality, chopper_maxlength, filtlong_minlength,
-        validation_identity, kraken2_confidence, kraken2_hitgroups,
-        pipeline_profile, pipeline_source_type, pipeline_branch, pipeline_local_path,
-        processing_mode, sample_handling, sample_name, negative_controls,
-        max_file_age_minutes, min_reads_for_validation,
-        enable_assembly, assembler,
-        assembly_scope, assembly_min_depth, assembly_batch_interval,
-        assembly_allow_low_depth,
-        saved_snapshot, currently_modified, form_initialized
-    ):
-        """Flag the form as modified when any saved field differs from the
-        snapshot. Comparison mirrors build_config_from_form via the
-        config_form_dirty helper, so all operator-editable fields are covered."""
-        # Form (re)initialization cascades value changes into this callback;
-        # consume the initialized flag and skip the check. Leave the draft
-        # untouched (no_update) so a tab-switch re-init does not wipe it.
-        if form_initialized:
-            return no_update, False, no_update
-        if not saved_snapshot:
-            return no_update, no_update, no_update
-
-        form = {
-            "analysis_name": analysis_name or "",
-            "nanopore_output_directory": nanopore_dir or "",
-            "kraken_db": kraken_db or "",
-            "results_dir_override": (results_dir or "").strip(),
-            "update_interval_seconds": update_interval,
-            "realtime_timeout_minutes": (
-                int(realtime_timeout_minutes)
-                if realtime_timeout_minutes not in (None, "") else None
-            ),
-            "default_reads_per_level": min_reads_per_level,
-            "kraken_memory_mapping": memory_mapping,
-            "blast_validation": blast_validation,
-            "validation_method": validation_method or "minimap2",
-            "minimap2_preset": minimap2_preset or "map-ont",
-            "minimap2_min_mapq": minimap2_min_mapq,
-            "e_val_cutoff": e_value_cutoff,
-            "genome_cache_dir": genome_cache_dir,
-            "max_cpus": optional_int(cores),
-            "gui_port": gui_port,
-            "pipeline_profile": pipeline_profile,
-            "pipeline_source": _pipeline_source_from_form(
-                pipeline_source_type, pipeline_branch, pipeline_local_path
-            ),
-            "processing_mode": processing_mode,
-            "sample_handling": sample_handling,
-            "sample_name": sample_name if (sample_name or "").strip() else "sample",
-            "negative_control_samples": list(negative_controls or []),
-            **_classification_form_fields(
-                qc_tool, skip_nanoplot, kraken2_incremental, batch_chunking,
-                enable_krona, enable_nanopore_stats),
-            "chopper_minlength": chopper_minlength,
-            "chopper_quality": chopper_quality,
-            "chopper_maxlength": optional_int(chopper_maxlength),
-            "filtlong_min_length": filtlong_minlength,
-            "validation_identity_threshold": validation_identity,
-            "kraken2_confidence": kraken2_confidence,
-            "kraken2_minimum_hit_groups": kraken2_hitgroups,
-            "max_file_age_minutes": optional_int(max_file_age_minutes),
-            "min_reads_for_validation": min_reads_for_validation,
-            **_assembly_form_fields(
-                enable_assembly, assembler, assembly_scope, assembly_min_depth,
-                assembly_batch_interval, assembly_allow_low_depth),
-        }
-        dirty = config_form_dirty(saved_snapshot, form=form)
-        # Persist the in-progress edits as a session draft when the form differs
-        # from the saved snapshot; clear it once the form matches saved again so
-        # a stale draft cannot resurrect discarded edits on the next tab visit.
-        return dirty, no_update, (form if dirty else None)
-

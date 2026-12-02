@@ -113,13 +113,15 @@ class TestCallbacksReturnInstantly:
         backend.start_async = MagicMock(return_value=(True, "Starting...", 1))
         app = self._app_fns(backend)
         from tests.dash_test_utils import get_callback_fn
-        fn = get_callback_fn(app, "collision-modal",
-                             input_contains="start-stop-button")
+        from tests.dash_test_utils import holding
+        # The configuration pressed is the service's (plan 4b, C10).
+        fn = holding(get_callback_fn(app, "collision-modal",
+                                     input_contains="start-stop-button"), 1)
         from tests.run_control_scenarios import READY, process_readiness
         config = {"analysis_name": "run", "project_dir": str(tmp_path)}
         with process_readiness(READY, config):
             out = fn(1, config, {"running": False})
-        toast, _cfg, _stop_modal, _cmodal, _cbody, _pending, status = out
+        toast, _cfg, _stop_modal, _cmodal, _cbody, _pending, status, _held = out
         backend.start_async.assert_called_once()
         assert status.get("running") is True and status.get("starting") is True
         assert "start" in toast["title"].lower()
@@ -151,7 +153,11 @@ class TestCallbacksReturnInstantly:
         from tests.dash_test_utils import get_callback_fn
         fn = get_callback_fn(app, "notification-trigger",
                              input_contains="backend-status")
-        toast, cfg = fn({"running": True}, {"analysis_name": "run"})
+        # The tab's copy is the configuration service's, which holds the
+        # launched configuration after a Start (plan 4b).
+        from tests.dash_test_utils import hold_config
+        hold_config(backend.config, backend)
+        toast, cfg, _held = fn({"running": True}, {"analysis_name": "run"})
         assert toast["color"] == "success"
         assert toast.get("navigate_to") == "dashboard-tab"
         assert cfg.get("results_output_directory") == "/x"

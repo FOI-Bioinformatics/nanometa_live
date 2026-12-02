@@ -404,8 +404,15 @@ def _pipeline_source_item():
                 _tooltip("pipeline-branch-input", "pipeline-branch-info"),
             ], md=4, id="pipeline-branch-col"),
             dbc.Col([
-                _label("pipeline-local-path-input",
-                       status=html.Span(id="pipeline-path-status", className="ms-1")),
+                # The label's words and the help follow the source kind
+                # (toggle_pipeline_source_fields): a repository URL from a
+                # configuration file is named as one (CFG-65).
+                dbc.Label([
+                    html.Span(_spec("pipeline-local-path-input").label,
+                              id="pipeline-local-path-label"),
+                    " ",
+                    html.Span(id="pipeline-path-status", className="ms-1"),
+                ], html_for="pipeline-local-path-input"),
                 dbc.InputGroup([
                     dbc.Input(
                         id="pipeline-local-path-input",
@@ -419,7 +426,7 @@ def _pipeline_source_item():
                         outline=True
                     )
                 ]),
-                _help("pipeline-local-path-input"),
+                _help("pipeline-local-path-input", id="pipeline-local-path-help"),
             ], md=4, id="pipeline-local-path-col", style={"display": "none"})
         ]),
         # Offline mode is toggled from the header (live, with immediate

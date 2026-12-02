@@ -218,5 +218,7 @@ def test_a_second_tab_gets_the_taxid_mapping_stores(tmp_path):
             tab_b = fn(1, {"kraken_db": str(db)})
         finally:
             startup._taxid_mapping_db_path = None
-    assert tab_a[1] is not no_update
-    assert tab_b[1] is not no_update
+    # (taxmap-collection, taxmap-database-info, taxmap-rescan-complete):
+    # the callback no longer writes app-config (plan 4b, Task 6).
+    assert tab_a[0] is not no_update
+    assert tab_b[0] is not no_update

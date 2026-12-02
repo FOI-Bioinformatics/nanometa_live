@@ -362,12 +362,16 @@ def test_a_readiness_refusal_submits_the_configuration(make_rig, tmp_path):
 # --------------------------------------------------------------------------- #
 
 def _with_rig_readiness(rig, fn):
-    """``fn`` run with the rig's readiness service as the process's: Dash's
-    Start reads the process's service (Correction R6)."""
+    """``fn`` run with the rig's readiness service and configuration service
+    as the process's: Dash's Start reads the process's readiness service
+    (Correction R6) and plans from its configuration service (plan 4b,
+    C10), as the server composition registers them."""
+    from nanometa_live.api import config_service as config_module
     from nanometa_live.viewmodels import readiness as readiness_module
 
     def run(*args):
-        with patch.object(readiness_module, "_service", rig.readiness):
+        with patch.object(readiness_module, "_service", rig.readiness), \
+                patch.object(config_module, "_config_service", rig.session):
             return fn(*args)
     return run
 
@@ -476,41 +480,6 @@ def test_two_starts_at_once_launch_one_run(make_rig, tmp_path):
                    dash[1]["title"] == "Starting Analysis"]) == [False, True]
 
 
-def test_two_starts_with_two_configurations_launch_the_accepted_one(make_rig, tmp_path):
-    """Review Focus 2 with the two interfaces holding different
-    configurations (two results folders): the start the backend accepts
-    launches with its own configuration, and the refused one replaces
-    nothing (Dash hands its configuration to start_async, which takes it
-    only on acceptance)."""
-    api_dir, dash_dir = str(tmp_path / "api_run"), str(tmp_path / "dash_run")
-    for order in ("api_first", "dash_first", "together"):
-        rig = make_rig(config_for(api_dir))
-        rig.ready()          # one readiness result serves both folders
-        rig.start_gate.clear()
-        dash_start = _dash_start(rig, config_for(dash_dir))
-        api_start = lambda: rig.post(START)   # noqa: E731
-        if order == "api_first":
-            api, dash = api_start(), dash_start()
-        elif order == "dash_first":
-            dash = dash_start()
-            api = api_start()
-        else:
-            api, dash = _together(api_start, dash_start)
-        dash_launched = dash[0]["title"] == "Starting Analysis"
-        assert sorted([api.status_code == 202, dash_launched]) == [False, True], (
-            order, api.text, dash[0])
-        accepted = dash_dir if dash_launched else api_dir
-        if not dash_launched:
-            assert dash[0] == {"title": "Please wait",
-                               "message": "A start or stop is already in progress.",
-                               "color": "info"}, order
-        rig.start_gate.set()
-        rig.close()
-        assert len(rig.starts) == 1, order
-        assert rig.starts[0]["config"]["results_output_directory"] == accepted, order
-        assert rig.backend.config["results_output_directory"] == accepted, order
-
-
 def test_a_dash_start_refused_after_its_plan_replaces_no_configuration(make_rig, tmp_path):
     """The window between Dash's plan and the backend's guard: the plan
     passed (no transition seen), then start_async refused because the API's
@@ -521,6 +490,9 @@ def test_a_dash_start_refused_after_its_plan_replaces_no_configuration(make_rig,
     rig.ready()
     rig.start_gate.clear()
     assert rig.post(START).status_code == 202
+    # Dash plans from the configuration service, which now holds the
+    # launched configuration (plan 4b, C10); its readiness is checked.
+    rig.ready()
     with patch.object(rig.backend, "transition_in_progress", return_value=False):
         toast = _dash_start(rig, config_for(dash_dir))()[0]
     assert toast == {"title": "Please wait",

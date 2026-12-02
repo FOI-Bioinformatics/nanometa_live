@@ -2,7 +2,7 @@
 
 The Configuration tab maintained the same field set by hand in four places
 (apply_config_changes States, initialize_form_from_config Outputs,
-detect_form_changes Inputs, build_config_from_form kwargs). Drift between them
+detect_form_changes Inputs, form_config_values kwargs). Drift between them
 silently mis-reports the form or launches a stale config. These tests assert all
 four derive from the single CONFIG_FORM_FIELDS registry, so adding a field to one
 consumer but not the registry (or vice versa) fails CI instead of shipping.
@@ -18,7 +18,7 @@ import pytest
 
 from dash_test_utils import make_callback_app, get_callback_fn
 from nanometa_live.app.tabs.config_tab import register_config_callbacks
-from nanometa_live.app.tabs.config_tab_helpers import build_config_from_form
+from nanometa_live.app.tabs.config_tab_helpers import form_config_values
 from nanometa_live.app.tabs.config_field_registry import (
     CONFIG_FORM_FIELDS,
     FORM_FIELD_IDS,
@@ -73,8 +73,8 @@ def test_initialize_outputs_match_registry(config_app):
     assert out_ids == FORM_FIELD_IDS
 
 
-def test_build_config_from_form_kwargs_match_registry():
-    params = inspect.signature(build_config_from_form).parameters
+def test_form_config_values_kwargs_match_registry():
+    params = inspect.signature(form_config_values).parameters
     kw_only = {
         name for name, p in params.items()
         if p.kind == inspect.Parameter.KEYWORD_ONLY
@@ -83,12 +83,14 @@ def test_build_config_from_form_kwargs_match_registry():
 
 
 def test_apply_maps_each_state_value_to_its_keyword(config_app):
-    """apply_config_changes now receives form values positionally (States are
-    generated from the registry) and zips them to build_config_from_form keywords
+    """apply_config_changes receives form values positionally (States are
+    generated from the registry) and zips them to form_config_values keywords
     by _FORM_KWARGS. Drive it with a distinct value per field and assert each
     keyword received the value of its OWN field -- i.e. the positional zip did
-    not shift the mapping. build_config_from_form is mocked to isolate the
-    callback's value->keyword wiring from path/range validation."""
+    not shift the mapping. form_config_values and the configuration service
+    are mocked to isolate the callback's value->keyword wiring from path/range
+    validation."""
+    from types import SimpleNamespace
     # apply is the only callback that writes config-feedback-alert.is_open.
     fn = get_callback_fn(config_app, "config-feedback-alert")
 
@@ -96,16 +98,22 @@ def test_apply_maps_each_state_value_to_its_keyword(config_app):
     values = [f"val::{kw}" for _, kw in CONFIG_FORM_FIELDS]
     captured = {}
 
-    def fake_build(current_config, **kwargs):
+    def fake_values(**kwargs):
         captured.update(kwargs)
-        return {"ok": True}, []  # (config, errors)
+        return {}
 
-    with patch("nanometa_live.app.tabs.config_tab.build_config_from_form",
-               side_effect=fake_build), \
-         patch("nanometa_live.app.tabs.config_tab.autosave_session_config"):
-        # the Apply request, then the form values, then app-config and backend-status
-        # (the last two States).
-        fn({"n": 1}, *values, {"existing": "config"}, {"running": False})
+    service = MagicMock()
+    service.apply.return_value = SimpleNamespace(
+        ok=False, stale=False, notice=None,
+        refusal=SimpleNamespace(title="t", message="m", level="danger"))
+    with patch("nanometa_live.app.tabs.config_tab.form_config_values",
+               side_effect=fake_values), \
+         patch("nanometa_live.app.tabs.config_tab.config_service",
+               return_value=service):
+        # the Apply request, then the form values, then the tab's
+        # config-version, the draft and the form-refresh trigger (the last
+        # three States).
+        fn({"n": 1}, *values, {"version": "v"}, None, False)
 
     # Every keyword got exactly its own field's value (no off-by-one shift).
     for _, kw in CONFIG_FORM_FIELDS:
@@ -163,6 +171,11 @@ def test_the_dash_form_draws_the_registrys_words_and_bounds():
         else:
             kids = labels[0].children
             kids = kids if isinstance(kids, list) else [kids]
+            # A label whose words follow the form (the pipeline location's,
+            # CFG-65) holds them in a span "<widget>-label".
+            kids = [k.children if isinstance(k, html.Span)
+                    and str(getattr(k, "id", "")).endswith("-label") else k
+                    for k in kids]
             assert "".join(k for k in kids if isinstance(k, str)).strip() == spec.label
         helps = [n for n in inside if isinstance(n, dbc.FormText)]
         assert ("".join(_texts(helps[0])) if helps else None) == spec.help, spec.widget

@@ -23,6 +23,8 @@ from nanometa_live.app.utils.debounce import (
     interval_render_is_redundant, mark_rendered,
 )
 from nanometa_live.app.app import background_callback_manager
+from nanometa_live.app.utils.config_follow import (
+    config_service, held_for_tab, remote_refusal, result_words, toast_message)
 
 
 def register_navigation(app, backend_manager):
@@ -194,6 +196,21 @@ def register_navigation(app, backend_manager):
             raise PreventUpdate
         return False
 
+    def view_folder(path, config):
+        """Open Results: the configuration service shows ``path`` in every
+        tab (``ConfigService.view_folder``), refused during a run (C13) and
+        for a page from another machine (C14). Returns (app-config, toast,
+        sample dropdown, config-version)."""
+        refused = remote_refusal()
+        if refused:
+            return no_update, toast_message(*refused), no_update, no_update
+        service = config_service()
+        result = service.view_folder(path)
+        if not result.ok:
+            return no_update, toast_message(*result_words(result)), no_update, no_update
+        app_config, held = held_for_tab(service, config)
+        return app_config, toast_message(*result.notice), "All Samples", held
+
     @app.callback(
         Output("app-config", "data", allow_duplicate=True),
         Output("open-results-modal", "is_open", allow_duplicate=True),
@@ -204,29 +221,19 @@ def register_navigation(app, backend_manager):
         # rendered the aggregate. update_selected_sample mirrors this into the
         # store, keeping it the single writer there.
         Output("sample-selector", "value", allow_duplicate=True),
+        Output("config-version", "data", allow_duplicate=True),
         Input({"type": "open-results-run", "path": ALL}, "n_clicks"),
         State("app-config", "data"),
         prevent_initial_call=True,
     )
     def select_run_to_view(clicks, config):
-        """Point the dashboard at a run picked from the project list. Transient
-        view action: in-memory app-config only (never persisted)."""
+        """Point every tab at a run picked from the project list. A view
+        action: not persisted (``view_folder``)."""
         if not clicks or not any(clicks) or not dash.ctx.triggered_id:
             raise PreventUpdate
         path = dash.ctx.triggered_id.get("path") if isinstance(dash.ctx.triggered_id, dict) else None
-        if not path or not os.path.isdir(path):
-            return no_update, False, {
-                "type": "error", "title": "Could not open run",
-                "message": "That run folder no longer exists.",
-            }, no_update
-        new_config = dict(config or {})
-        new_config["results_output_directory"] = path
-        new_config["main_dir"] = path
-        new_config["visualization_only"] = True
-        return new_config, False, {
-            "type": "success", "title": "Viewing run",
-            "message": f"Now displaying results from {path}.",
-        }, "All Samples"
+        app_config, toast, sample, held = view_folder(path, config)
+        return app_config, False, toast, sample, held
 
     @app.callback(
         Output("open-results-modal", "is_open", allow_duplicate=True),
@@ -253,6 +260,7 @@ def register_navigation(app, backend_manager):
         Output("toast-message", "data", allow_duplicate=True),
         # See select_run_to_view: reset the dropdown, not the store.
         Output("sample-selector", "value", allow_duplicate=True),
+        Output("config-version", "data", allow_duplicate=True),
         Input("confirm-directory-select", "n_clicks"),
         State("current-browse-path", "data"),
         State("browse-target-field", "data"),
@@ -260,40 +268,15 @@ def register_navigation(app, backend_manager):
         prevent_initial_call=True,
     )
     def apply_open_results(confirm_clicks, selected_path, target_field, config):
-        """When the folder browser was opened for 'open-results', point the
-        dashboard at the chosen folder. This is a transient view action: it
-        updates the in-memory app-config only (results dir + view-only mode)
-        and never writes last-session.yaml, keeping viewing separate from
-        restoring a configuration. The fingerprint/sample callbacks refresh
-        the dashboard off the app-config change."""
+        """When the folder browser was opened for 'open-results', point every
+        tab at the chosen folder in view-only mode (``view_folder``). Not
+        persisted: viewing stays separate from restoring a configuration.
+        The fingerprint/sample callbacks refresh the dashboard off the
+        app-config change."""
         if not confirm_clicks or target_field != "open-results":
             raise PreventUpdate
-        if not selected_path or not os.path.isdir(selected_path):
-            return (
-                no_update,
-                False,
-                {
-                    "type": "error",
-                    "title": "Could not open results",
-                    "message": "The selected folder does not exist.",
-                },
-                no_update,
-            )
-        new_config = dict(config or {})
-        new_config["results_output_directory"] = selected_path
-        new_config["main_dir"] = selected_path
-        # View past data read-only; the operator must reconfigure inputs to run.
-        new_config["visualization_only"] = True
-        return (
-            new_config,
-            False,
-            {
-                "type": "success",
-                "title": "Viewing results",
-                "message": f"Now displaying results from {selected_path}.",
-            },
-            "All Samples",
-        )
+        app_config, toast, sample, held = view_folder(selected_path, config)
+        return app_config, False, toast, sample, held
 
     @app.callback(
         Output("current-results-display", "children"),

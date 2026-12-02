@@ -23,7 +23,7 @@ from nanometa_live.api.app import create_api
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.jobs import JobManager
 from nanometa_live.api.server_choice import use_legacy_server  # noqa: F401  (re-export)
-from nanometa_live.api.config_service import ConfigService, set_config_service
+from nanometa_live.api.config_service import install_config_service
 from nanometa_live.api.write_guard import DEFAULT_HOST, DEFAULT_PORT, WriteGuard
 from nanometa_live.viewmodels.readiness import get_readiness_service
 
@@ -51,7 +51,7 @@ def build_asgi_app(dash_app, backend_manager,
     ``source_name`` is the name of the file ``--config`` read, which the
     Configuration page states as the configuration's source.
 
-    Registers the configuration service with ``set_config_service`` so the
+    Registers the configuration service (``install_config_service``) so the
     Dash callbacks reach the one configuration of the process. The hub reads the process's
     readiness service (``get_readiness_service``), the one the Dash
     readiness callbacks use. The hub's thread and the service's probe
@@ -59,9 +59,8 @@ def build_asgi_app(dash_app, backend_manager,
     is stopped on shutdown, and the probe thread is a daemon. The job
     manager is made here and shut down by the lifespan before the hub.
     """
-    config_service = ConfigService(config, backend=backend_manager,
-                                   source_name=source_name)
-    set_config_service(config_service)
+    config_service = install_config_service(config, backend=backend_manager,
+                                            source_name=source_name)
     readiness = get_readiness_service()
     hub = StateHub(backend_manager, config_service, readiness=readiness)
     # Long actions (start, stop) run as jobs; their events go through the

@@ -56,6 +56,12 @@ BIND_HOST_KEY = "NANOMETA_BIND_HOST"
 DASH_REFUSAL = ("The request was refused because it did not come from a "
                 "page of this server.")
 
+#: The refusal of a change asked for by a page from another machine: the
+#: API's write guard and Dash's controls (Correction C14 of plan 4b) say it
+#: in these words.
+LOOPBACK_SENTENCE = ("Changes can be made only on the machine running "
+                     "Nanometa Live.")
+
 #: Host names already logged; at most ``_LOG_LIMIT``, so a page that varies
 #: its headers cannot grow it without bound.
 _logged: set = set()
@@ -74,6 +80,35 @@ def host_name(host: Optional[str]) -> Optional[str]:
     except ValueError:
         return None
     return name.lower() if name else None
+
+
+def address_is_loopback(address: Optional[str]) -> bool:
+    """True for a loopback peer address (``127.0.0.0/8``, ``::1`` or an
+    IPv4-mapped loopback address). No address, or text that is not an IP
+    address, is not loopback."""
+    try:
+        parsed = ipaddress.ip_address(address or "")
+    except ValueError:
+        return False
+    mapped = getattr(parsed, "ipv4_mapped", None)
+    return (mapped or parsed).is_loopback
+
+
+def request_from_another_machine() -> bool:
+    """True when the Dash request being served comes from a peer that is not
+    this machine (Correction C14 of plan 4b).
+
+    ``flask.request.remote_addr`` is the peer the server accepted (under
+    uvicorn, the ASGI scope's client, which takes ``X-Forwarded-For`` only
+    from a loopback peer), so a page from the network cannot claim a
+    loopback address. Outside a request (a callback called by the process
+    itself) there is no page, and nothing is refused.
+    """
+    from flask import has_request_context, request
+
+    if not has_request_context():
+        return False
+    return not address_is_loopback(request.remote_addr)
 
 
 def is_ip_literal(name: Optional[str]) -> bool:

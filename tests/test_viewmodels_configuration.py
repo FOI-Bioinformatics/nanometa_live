@@ -438,7 +438,7 @@ def test_a_blank_repository_url_is_refused_like_a_blank_local_path(tmp_path):
 
 def _apply_form(tmp_path, kind, location):
     from nanometa_live.app.tabs.config_field_registry import FORM_FIELD_KWARGS
-    from nanometa_live.app.tabs.config_tab_helpers import build_config_from_form
+    from tests.dash_test_utils import build_config_from_form
 
     inbox, db = tmp_path / "inbox", tmp_path / "db"
     inbox.mkdir(exist_ok=True)

@@ -261,6 +261,24 @@ def new_interface_link_for(serve, dist=None) -> bool:
 _RESOLVE = object()
 
 
+def _install_werkzeug_config_service(config, backend_manager, source_name) -> None:
+    """The configuration service of a process served by Werkzeug.
+
+    The Dash callbacks write and read the configuration only through the
+    service (plan 4b), so the Werkzeug server, which runs no API, makes one
+    too, from the boot configuration and the name of the file ``--config``
+    read. Without the hub, a change submits the configuration to the
+    readiness service directly, as the API server's hook does.
+    """
+    from nanometa_live.api.config_service import install_config_service
+    from nanometa_live.viewmodels.readiness import get_readiness_service
+
+    service = install_config_service(config, backend=backend_manager,
+                                     source_name=source_name)
+    readiness = get_readiness_service()
+    service.on_change = lambda: readiness.submit(service.effective_config())
+
+
 def _run_server(app, *, host: str, port: int, debug: bool,
                 backend_manager=None, config=None,
                 serve=_RESOLVE, source_name=None) -> None:
@@ -301,6 +319,7 @@ def _run_server(app, *, host: str, port: int, debug: bool,
             logging.info(
                 "Serving the Dash app with Werkzeug; the API under /api/v1 "
                 "is not served in this mode.")
+            _install_werkzeug_config_service(config, backend_manager, source_name)
             app.run(host=host, port=port, debug=debug, threaded=True)
         else:
             _port_is_free(host, port)

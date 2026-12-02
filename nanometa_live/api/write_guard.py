@@ -36,7 +36,6 @@ token); the page offers Reload only then (final fix wave of plan 4a, F-M1).
 from __future__ import annotations
 
 import hmac
-import ipaddress
 import logging
 import secrets
 from typing import FrozenSet, Optional
@@ -46,7 +45,8 @@ from fastapi.responses import JSONResponse
 
 from nanometa_live.app.utils.network_posture import LOOPBACK_HOSTS
 from nanometa_live.app.utils.same_origin import (
-    host_name, names_the_bind_address, origin_matches_host)
+    LOOPBACK_SENTENCE, address_is_loopback, host_name, names_the_bind_address,
+    origin_matches_host)
 
 logger = logging.getLogger(__name__)
 
@@ -74,12 +74,7 @@ def peer_is_loopback(request: Request) -> bool:
     or one that is not an IP address, is not loopback.
     """
     client = getattr(request, "client", None)
-    try:
-        address = ipaddress.ip_address(getattr(client, "host", None) or "")
-    except ValueError:
-        return False
-    mapped = getattr(address, "ipv4_mapped", None)
-    return (mapped or address).is_loopback
+    return address_is_loopback(getattr(client, "host", None))
 
 #: The bind address and port of the command line's defaults, for an app
 #: built without them (tests; the e2e servers bind later).
@@ -88,8 +83,6 @@ DEFAULT_PORT = 8050
 
 RESTART_SENTENCE = ("The server was restarted since this page was loaded. "
                     "Reload the page to continue.")
-LOOPBACK_SENTENCE = ("Changes can be made only on the machine running "
-                     "Nanometa Live.")
 UNKNOWN_HOST_SENTENCE = ("The change was refused because the request was "
                          "addressed to a name this server does not accept "
                          "for changes.")

@@ -67,7 +67,7 @@ class FieldSpec:
     refused. ``browse`` marks a folder field Dash offers a
     folder browser for. ``shown_when`` is (key, values):
     the field is shown only while that field holds one of the values.
-    ``keyword`` is the name ``build_config_from_form`` takes the widget's
+    ``keyword`` is the name ``form_config_values`` takes the widget's
     value under, where it differs from the widget id.
     """
 
@@ -93,7 +93,7 @@ class FieldSpec:
 
     @property
     def form_keyword(self) -> str:
-        """The keyword of ``build_config_from_form`` for this widget."""
+        """The keyword of ``form_config_values`` for this widget."""
         return self.keyword or self.widget[:-len("-input")].replace("-", "_")
 
     @property

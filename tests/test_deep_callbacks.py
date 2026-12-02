@@ -33,6 +33,7 @@ def app_backend():
 
 
 from dash_test_utils import apply_list_patch, get_callback_fn as _fn, ctx_with as _ctx
+from dash_test_utils import hold_config, holding
 
 
 # --------------------------------------------------------------------------
@@ -245,14 +246,16 @@ class TestHandleCollisionChoice:
     def _shown(self, app, backend, config):
         from tests.run_control_scenarios import plan_facts
         plan_facts(backend, found=["kraken2"])
-        start = _fn(app, "collision-decision-pending.data")
+        # The configuration pressed is the service's (plan 4b, C10).
+        start = holding(_fn(app, "collision-decision-pending.data"), 1)
         return start(1, config, {"running": False})[5]
 
     def test_cancel_closes_with_info(self, app_backend):
         app, _ = app_backend
         fn = _fn(app, "collision-modal.is_open", input_contains="collision-archive-btn")
         with _ctx("collision-cancel-btn"):
-            modal, notif, cfg, status, _body, _pending = fn(0, 0, 1, {"outdir": "/o"}, {"x": 1}, {})
+            modal, notif, cfg, status, _body, _pending, _held = fn(
+                0, 0, 1, {"outdir": "/o"}, {"x": 1}, {})
         assert modal is False
         assert notif["color"] == "info"
 
@@ -261,11 +264,13 @@ class TestHandleCollisionChoice:
         app, backend = app_backend
         backend.start_async.return_value = (True, "starting", 1)
         config = config_for("/o")
-        fn = _fn(app, "collision-modal.is_open", input_contains="collision-archive-btn")
+        fn = holding(_fn(app, "collision-modal.is_open",
+                         input_contains="collision-archive-btn"), 4)
         with process_readiness(READY, config):
             pending = self._shown(app, backend, config)
             with _ctx("collision-archive-btn"):
-                modal, notif, cfg, status, _body, _pending = fn(1, 0, 0, pending, config, {})
+                modal, notif, cfg, status, _body, _pending, _held = fn(
+                    1, 0, 0, pending, config, {})
         backend.start_async.assert_called_once()
         kwargs = backend.start_async.call_args.kwargs
         assert (kwargs["resume"], kwargs["archive_outdir"]) == (False, "/o")
@@ -277,7 +282,8 @@ class TestHandleCollisionChoice:
         app, backend = app_backend
         backend.start_async.return_value = (True, "resuming", 1)
         config = config_for("/o")
-        fn = _fn(app, "collision-modal.is_open", input_contains="collision-archive-btn")
+        fn = holding(_fn(app, "collision-modal.is_open",
+                         input_contains="collision-archive-btn"), 4)
         with process_readiness(READY, config):
             pending = self._shown(app, backend, config)
             with _ctx("collision-resume-btn"):
@@ -416,7 +422,10 @@ class TestOpenResults:
     def test_apply_open_results_sets_view_only(self, app_backend, tmp_path):
         app, _ = app_backend
         fn = _fn(app, "app-config.data", input_contains="confirm-directory-select")
-        new_cfg, is_open, toast, sample = fn(1, str(tmp_path), "open-results", {"foo": "bar"})
+        # Open Results is a configuration service operation (plan 4b).
+        hold_config({"foo": "bar"})
+        new_cfg, is_open, toast, sample, _held = fn(
+            1, str(tmp_path), "open-results", {"foo": "bar"})
         assert new_cfg["results_output_directory"] == str(tmp_path)
         assert new_cfg["main_dir"] == str(tmp_path)
         assert new_cfg["visualization_only"] is True
@@ -434,9 +443,11 @@ class TestOpenResults:
     def test_apply_open_results_missing_dir_errors(self, app_backend):
         app, _ = app_backend
         fn = _fn(app, "app-config.data", input_contains="confirm-directory-select")
-        new_cfg, is_open, toast, sample = fn(1, "/no/such/dir", "open-results", {})
+        hold_config({})
+        new_cfg, is_open, toast, sample, _held = fn(1, "/no/such/dir", "open-results", {})
         assert new_cfg is no_update
-        assert toast["type"] == "error"
+        # The service's refusal, at its level (drawn as an error).
+        assert toast["type"] == "danger"
 
     def test_current_results_display_empty_state(self, app_backend):
         app, _ = app_backend

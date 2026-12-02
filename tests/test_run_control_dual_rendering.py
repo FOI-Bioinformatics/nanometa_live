@@ -28,7 +28,7 @@ from dash import no_update
 from nanometa_live.core.workflow.backend_manager import BackendManager
 from nanometa_live.core.workflow.transition_outcomes import RESUME_FELL_BACK
 from nanometa_live.viewmodels import run_control as rc
-from tests.dash_test_utils import ctx_with, get_callback_fn, make_callback_app
+from tests.dash_test_utils import ctx_with, get_callback_fn, holding, make_callback_app
 from tests.fixtures.run_control_oracle.record_oracle import texts
 from tests.run_control_scenarios import (
     BASE_CONFIG,
@@ -68,15 +68,17 @@ def _dash(backend):
     app = make_callback_app(lambda a: register_start_stop(a, backend))
     return SimpleNamespace(
         app=app,
-        start=get_callback_fn(app, "collision-modal",
-                              input_contains="start-stop-button"),
-        decide=get_callback_fn(app, "collision-modal.is_open",
-                               input_contains="collision-archive-btn"),
+        # The tab's app-config is the configuration the service holds
+        # (plan 4b, C10: Dash's Start plans from the service).
+        start=holding(get_callback_fn(app, "collision-modal",
+                                      input_contains="start-stop-button"), 1),
+        decide=holding(get_callback_fn(app, "collision-modal.is_open",
+                                       input_contains="collision-archive-btn"), 4),
         stop=get_callback_fn(app, "stop-confirm-modal",
                              input_contains="confirm-stop-analysis"),
         resume_style=get_callback_fn(app, "collision-resume-btn.style"),
-        surface=get_callback_fn(app, "notification-trigger",
-                                input_contains="backend-status"),
+        surface=holding(get_callback_fn(app, "notification-trigger",
+                                        input_contains="backend-status"), 1),
     )
 
 
@@ -167,7 +169,7 @@ def _start_both(name, base):
 def _check_start(name, root):
     """``root`` is the folder whose path the oracle writes as <root>."""
     out, (code, api), dash_backend, api_backend = _start_both(name, root)
-    notif, app_config, stop_open, opened, body, pending, status = out
+    notif, app_config, stop_open, opened, body, pending, status, _held = out
     rec = ORACLE["start"][name]
     assert stop_open is no_update, name
     if api.refusal is not None:
@@ -239,7 +241,7 @@ def _check_decision(name, root):
         assert all(r is no_update for r in rest) and backend.start_calls == []
         return
     out, (code, api), dash_backend, api_backend = _decide_both(name, root)
-    is_open, notif, app_config, status, body, pending = out
+    is_open, notif, app_config, status, body, pending, _held = out
     if api.refusal is not None:
         assert is_open is False and notif == toast_of(api.refusal), name
         assert dash_backend.start_calls == api_backend.start_calls, name
@@ -520,7 +522,7 @@ def test_the_corrections_reach_dash(tmp_path, monkeypatch):
     with process_readiness(READY, config_for(gone)):
         pending = dash.start(1, config_for(gone), dict(IDLE))[5]
         os.remove(os.path.join(gone, BackendManager.RUN_METADATA_FILENAME))
-        is_open, notif, _c, _s, _body, again = _decide(
+        is_open, notif, _c, _s, _body, again, _held = _decide(
             dash, "collision-resume-btn", pending, config_for(gone))
         assert is_open is True and again["can_continue"] is False
         # Even with the dialog's current key, Continue is refused.
@@ -571,7 +573,7 @@ def test_the_corrections_reach_dash(tmp_path, monkeypatch):
         out = _decide(dash, "collision-resume-btn", pending, config)
     assert out[1]["title"] == "Starting Analysis"
     _wait_done(real)
-    toast, _config = dash.surface({"running": True}, config)
+    toast, _config, _held = dash.surface({"running": True}, config)
     assert toast["title"] == "Analysis Started"
     assert toast["message"].endswith(" " + RESUME_FELL_BACK)
     assert starts[0]["resume"] is True
@@ -798,7 +800,7 @@ def test_a_changed_dialog_says_so_in_dash(tmp_path):
         os.makedirs(os.path.join(first, "seqkit"))
         with open(os.path.join(first, "seqkit", "s1.tsv"), "w") as fh:
             fh.write("x\n")
-        is_open, notif, _c, _s, body, pending = _decide(
+        is_open, notif, _c, _s, body, pending, _held = _decide(
             dash, "collision-archive-btn", out[5], config)
     assert is_open is True and notif is no_update
     assert "".join(texts(body)).startswith(rc.COLLISION_CHANGED)

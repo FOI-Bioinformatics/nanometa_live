@@ -12,11 +12,12 @@ import dash_bootstrap_components as dbc
 
 from nanometa_live.app.tabs.config_tab_helpers import (
     _build_config_list_items,
-    build_config_from_form,
     config_form_dirty,
+    form_config_values,
     _pipeline_source_from_form,
 )
 from nanometa_live.viewmodels.configuration_apply import input_folder_errors
+from tests.dash_test_utils import build_config_from_form
 
 pytestmark = pytest.mark.unit
 
@@ -144,10 +145,7 @@ class TestPipelineSourceFromForm:
 
 def _build(**overrides):
     """Call build_config_from_form with every form field None except overrides."""
-    params = [
-        p for p in inspect.signature(build_config_from_form).parameters
-        if p != "current_config"
-    ]
+    params = list(inspect.signature(form_config_values).parameters)
     kwargs = {p: None for p in params}
     kwargs.update(overrides)
     return build_config_from_form({"data_dir": "/tmp/nm_cfg_helper_test"}, **kwargs)
@@ -215,46 +213,3 @@ class TestBuildConfigListItems:
         assert '"index": 1' in str(items[1]) or "'index': 1" in str(items[1])
 
 
-class TestPinRunningRunPaths:
-    """A mid-run Apply keeps the live run's folders (round-4 H11) -- and the
-    results-folder OVERRIDE with them.
-
-    The override was not pinned, so changing the results folder mid-run left
-    the running run intact and silently redirected the NEXT Start to the new
-    folder, where no collision modal appears and Continue is not offered.
-    The toast promises the run keeps its folders; the operator has no way to
-    see that the next one has moved (round-5 drills, RT4).
-    """
-
-    LIVE = {
-        "results_output_directory": "/runs/live",
-        "results_dir_override": "/runs/live",
-        "nanopore_output_directory": "/inbox/live",
-    }
-
-    def _apply(self, new, running=True):
-        from nanometa_live.app.tabs.config_tab_helpers import pin_running_run_paths
-        cfg = dict(new)
-        pinned = pin_running_run_paths(cfg, dict(self.LIVE), {"running": running})
-        return cfg, pinned
-
-    def test_running_run_keeps_every_folder_key(self):
-        cfg, pinned = self._apply({
-            "results_output_directory": "/runs/elsewhere",
-            "results_dir_override": "/runs/elsewhere",
-            "nanopore_output_directory": "/inbox/elsewhere",
-        })
-        assert pinned is True
-        assert cfg["results_output_directory"] == "/runs/live"
-        assert cfg["nanopore_output_directory"] == "/inbox/live"
-        assert cfg["results_dir_override"] == "/runs/live", (
-            "the results-folder override was not pinned, so the next Start "
-            "silently moves away from the folder being continued"
-        )
-
-    def test_nothing_is_pinned_when_no_run_is_active(self):
-        cfg, pinned = self._apply({
-            "results_dir_override": "/runs/elsewhere",
-        }, running=False)
-        assert pinned is False
-        assert cfg["results_dir_override"] == "/runs/elsewhere"

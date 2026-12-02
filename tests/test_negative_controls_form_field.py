@@ -19,7 +19,7 @@ import dash
 import pytest
 
 from nanometa_live.app.tabs import config_tab
-from nanometa_live.app.tabs.config_tab_helpers import build_config_from_form
+from tests.dash_test_utils import build_config_from_form
 from nanometa_live.core.utils.attribution import is_negative_control
 from tests.dash_test_utils import get_callback_fn
 

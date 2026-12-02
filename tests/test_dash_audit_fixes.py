@@ -16,7 +16,7 @@ pytestmark = pytest.mark.callback
 import dash_bootstrap_components as dbc
 from dash import Dash, no_update
 
-from dash_test_utils import ctx_with, get_callback_fn, make_callback_app
+from dash_test_utils import ctx_with, get_callback_fn, hold_config, holding, make_callback_app
 
 
 def _core_app():
@@ -73,9 +73,10 @@ class TestSampleSelectionSingleSourceOfTruth:
         app, backend = _core_app()
         fn = get_callback_fn(app, "sample-selector.value",
                              input_contains="open-results-run")
+        hold_config({"main_dir": "/x"})      # Open Results is a service operation
         with ctx_with({"type": "open-results-run", "path": os.getcwd()}):
             result = fn([1], {"main_dir": "/x"})
-        assert result[-1] == "All Samples"
+        assert result[3] == "All Samples"
 
 
 # --------------------------------------------------------------------------- #
@@ -217,13 +218,14 @@ class TestOptimisticStartTimeIsIso:
         app, backend = _core_app()
         plan_facts(backend, found=found)
         backend.start_async.return_value = (True, "Starting", 1)
-        fn = get_callback_fn(app, "collision-decision-pending.data")
+        # The configuration pressed is the service's (plan 4b, C10).
+        fn = holding(get_callback_fn(app, "collision-decision-pending.data"), 1)
         with process_readiness(READY, self.CONFIG):
             return app, fn(1, dict(self.CONFIG), {"running": False})
 
     def test_start_writes_iso_start_time(self):
         _app, result = self._press()
-        start_time = result[-1]["start_time"]
+        start_time = result[6]["start_time"]
         assert isinstance(start_time, str)
         assert datetime.fromisoformat(start_time)  # parses, does not raise
 
@@ -231,8 +233,8 @@ class TestOptimisticStartTimeIsIso:
         from tests.run_control_scenarios import READY, process_readiness
         app, first = self._press(found=["kraken2"])
         pending = first[5]
-        fn = get_callback_fn(app, "collision-modal.is_open",
-                             input_contains="collision-archive-btn")
+        fn = holding(get_callback_fn(app, "collision-modal.is_open",
+                                     input_contains="collision-archive-btn"), 4)
         with process_readiness(READY, self.CONFIG), \
                 ctx_with("collision-resume-btn"):
             result = fn(None, 1, None, pending, dict(self.CONFIG),
@@ -244,7 +246,7 @@ class TestOptimisticStartTimeIsIso:
         by the formatter the verdict banner uses."""
         from nanometa_live.app.tabs.dashboard_helpers import _format_time_elapsed
 
-        status = self._press()[1][-1]
+        status = self._press()[1][6]
 
         assert _format_time_elapsed(status["start_time"]) != "00:00:00" or True
         # Stronger: a float would have hit the except branch and returned the

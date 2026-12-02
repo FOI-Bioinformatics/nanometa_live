@@ -16,7 +16,7 @@ import pytest
 pytestmark = pytest.mark.callback
 from dash import Dash, no_update
 
-from dash_test_utils import get_callback_fn
+from dash_test_utils import get_callback_fn, holding
 from nanometa_live.app.callbacks import register_core_callbacks
 
 # Output tuple indices for readability.
@@ -36,7 +36,9 @@ def start_stop():
     app = Dash(__name__, suppress_callback_exceptions=True)
     backend = plan_facts(MagicMock())
     register_core_callbacks(app, backend)
-    start = get_callback_fn(app, "collision-decision-pending.data")
+    # The tab's app-config is the configuration the service holds (plan 4b,
+    # C10: Dash's Start plans from the service).
+    start = holding(get_callback_fn(app, "collision-decision-pending.data"), 1)
 
     def press(n_clicks, config, status, readiness):
         with process_readiness(readiness, config or {}):
@@ -113,9 +115,9 @@ class TestCollisionDecisionResolvesTheOutdir:
         backend = plan_facts(MagicMock(), found=["kraken2"])
         backend.start_async.return_value = (True, "started", 1)
         register_core_callbacks(app, backend)
-        fn = get_callback_fn(app, "collision-modal.is_open",
-                             input_contains="collision-resume-btn")
-        start = get_callback_fn(app, "collision-decision-pending.data")
+        fn = holding(get_callback_fn(app, "collision-modal.is_open",
+                                     input_contains="collision-resume-btn"), 4)
+        start = holding(get_callback_fn(app, "collision-decision-pending.data"), 1)
         return fn, start, backend, ctx_with
 
     def _decide(self, decision, button, config):

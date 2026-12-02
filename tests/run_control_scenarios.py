@@ -138,12 +138,15 @@ class FakeBackend:
         self.start_calls.append({"profile": profile, "resume": resume,
                                  "archive_outdir": archive_outdir})
         # As BackendManager.start_async: the configuration is taken only
-        # when the start is accepted.
+        # when the start is accepted, and the outcome says whether it was.
         if config is not None and self._start_result[0]:
             self.config = dict(config)
+            self._taken = self._start_result[2]
         return self._start_result
 
     def transition_outcome(self, transition_id):
+        if transition_id is not None and transition_id == getattr(self, "_taken", None):
+            return {"config_taken": True}
         return None
 
 

@@ -17,8 +17,7 @@ def optional_int(value):
     return int(value) if value not in (None, "") else None
 
 
-def build_config_from_form(
-    current_config,
+def form_config_values(
     *,
     analysis_name,
     nanopore_dir,
@@ -66,30 +65,24 @@ def build_config_from_form(
     assembly_batch_interval,
     assembly_allow_low_depth,
 ):
-    """Map the Configuration form's widget values onto the one parser.
+    """The Configuration form's widget values keyed by configuration key.
 
-    Returns ``(config, errors)``: the configuration ``parse_config_values``
-    (``viewmodels/configuration_apply.py``) builds, or None and the refusal's
-    sentences, one per refused field in the form's order. Each keyword is a
-    widget's value (``FieldSpec.form_keyword``); it is passed under the
-    field's configuration key and decided there, so Dash and the API refuse
-    the same values with the same sentences. Filesystem reads happen in the
-    parser; persisting is the caller's job (``autosave_session_config``).
+    Each keyword is a widget's value (``FieldSpec.form_keyword``); it is
+    passed under the field's key, as ``ConfigService.apply`` takes the
+    values of an Apply, and decided there by the one parser
+    (``parse_config_values``), so Dash and the API refuse the same values
+    with the same sentences. Dash sends every field, so every folder is
+    checked on each Dash Apply.
     """
-    from nanometa_live.viewmodels import configuration_apply
     from nanometa_live.viewmodels.configuration_fields import FIELDS
 
     form = dict(locals())
-    values = {spec.key: form[spec.form_keyword] for spec in FIELDS}
-    config, refusal = configuration_apply.parse_config_values(values, current_config)
-    if refusal is not None:
-        return None, list(refusal.fields.values())
-    return config, []
+    return {spec.key: form[spec.form_keyword] for spec in FIELDS}
 
 
 def _pipeline_source_from_form(source_type, branch, local_path):
     """Reconstruct the stored ``pipeline_source`` string from the three form
-    fields, mirroring build_config_from_form: remote:<branch>, a normalised
+    fields, as the parser builds it: remote:<branch>, a normalised
     local path, or a repository URL as given (``compose_pipeline_source``)."""
     from nanometa_live.viewmodels.configuration_fields import compose_pipeline_source
     if source_type == "local" and local_path:
@@ -102,7 +95,7 @@ def config_form_dirty(snapshot, *, form):
     """Return True when the form state differs from the saved snapshot.
 
     ``form`` is the dict of current widget values keyed by config name. This
-    mirrors what build_config_from_form would write, so the "Modified" badge
+    mirrors what the parser would write, so the "Modified" badge
     reflects every operator-editable field -- the prior inline detector watched
     only a subset, leaving ~14 fields (processing mode, sample handling,
     pipeline source, the QC/feature toggles, ...) able to change silently.
@@ -264,26 +257,6 @@ RUNNING_RUN_PATH_KEYS = (
     "results_dir_override",
     "nanopore_output_directory",
 )
-
-
-def pin_running_run_paths(config, current_config, backend_status) -> bool:
-    """Keep the live run's input and results folders while it runs.
-
-    ``build_config_from_form`` recomputes ``results_output_directory`` from
-    the analysis name on every Apply, and Apply had no view of the backend
-    (round-4 audit, H11). While ``backend_status.running`` is set, the two
-    path keys are restored from ``current_config`` in place. Returns True
-    when a running run was found (whether or not any value differed), so the
-    caller can word its confirmation accordingly.
-    """
-    if not (backend_status or {}).get("running"):
-        return False
-    for key in RUNNING_RUN_PATH_KEYS:
-        live = (current_config or {}).get(key)
-        if live:
-            config[key] = live
-    return True
-
 
 
 #: Keys that describe the session rather than the analysis: where it keeps

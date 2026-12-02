@@ -15,6 +15,7 @@ from nanometa_live.core.utils.loader_utils import check_data_freshness
 from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.app import background_callback_manager
+from nanometa_live.app.utils.config_follow import config_service
 from nanometa_live.viewmodels.readiness import (
     NO_CONFIGURATION,
     empty_readiness_state,
@@ -129,7 +130,7 @@ def register_readiness(app, backend_manager):
         State("readiness-recompute-due", "data"),
         prevent_initial_call=False,
     )
-    def gate_readiness_recompute(_n, config, _clicks, _genome,
+    def gate_readiness_recompute(_n, _config, _clicks, _genome,
                                  watchlist_entries, due):
         """Main-process gate: feed the probe thread of the readiness service.
 
@@ -159,7 +160,12 @@ def register_readiness(app, backend_manager):
                 "genome": False,
             }
 
-        service.submit(config, watchlist_entries,
+        # The configuration service's configuration, not this tab's copy
+        # (Correction C12 of plan 4b): every tab submits the one
+        # configuration, so tabs no longer overwrite each other's input.
+        # The tab's copy (an Input) still brings the submission at once
+        # when it changes.
+        service.submit(config_service().effective_config(), watchlist_entries,
                        genome_changed=(trig == "genome-download-complete"))
         raise PreventUpdate
 

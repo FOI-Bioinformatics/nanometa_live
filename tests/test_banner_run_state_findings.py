@@ -294,20 +294,23 @@ class TestTheStartWriteDescribesTheNewRun:
     CONFIG = {"results_dir_override": "/out"}
 
     def test_start_after_a_stopped_run(self, core):
+        from tests.dash_test_utils import holding
         from tests.run_control_scenarios import process_readiness
-        fn = get_callback_fn(core, "collision-decision-pending.data")
+        # The configuration pressed is the service's (plan 4b, C10).
+        fn = holding(get_callback_fn(core, "collision-decision-pending.data"), 1)
         with process_readiness(READY, self.CONFIG):
-            status = fn(1, dict(self.CONFIG), dict(STOPPED_BEFORE))[-1]
+            status = fn(1, dict(self.CONFIG), dict(STOPPED_BEFORE))[6]
         _assert_describes_a_new_run(status)
 
     def test_continue_after_a_stopped_run(self, core):
-        from tests.dash_test_utils import ctx_with
+        from tests.dash_test_utils import ctx_with, holding
         from tests.run_control_scenarios import process_readiness
 
         core.backend.detect_existing_results.return_value = ["kraken2"]
-        start = get_callback_fn(core, "collision-decision-pending.data")
-        fn = get_callback_fn(core, "collision-modal.is_open",
-                             input_contains="collision-archive-btn")
+        # The configuration pressed is the service's (plan 4b, C10).
+        start = holding(get_callback_fn(core, "collision-decision-pending.data"), 1)
+        fn = holding(get_callback_fn(core, "collision-modal.is_open",
+                                     input_contains="collision-archive-btn"), 4)
         with process_readiness(READY, self.CONFIG):
             pending = start(1, dict(self.CONFIG), dict(STOPPED_BEFORE))[5]
             with ctx_with("collision-resume-btn"):

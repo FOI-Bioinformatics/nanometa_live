@@ -9,6 +9,11 @@
  * "sse-tick" Store per 250 ms. Two callbacks take that Store as an Input
  * and refresh within seconds instead of waiting for the polling interval.
  *
+ * config.changed writes the tab's "config-version" Store instead: the mark
+ * {announced: <time>} replaces the version the tab's configuration copy
+ * holds, so the Dash callback that follows the configuration service reads
+ * the service at once (follow_config_service). It bumps no sse-tick.
+ *
  * The polling interval stays as the fallback. This script has no retry or
  * polling of its own: when the app runs on the legacy server there is no
  * stream, and the request is answered with the Dash index page (HTTP 200,
@@ -35,9 +40,10 @@
     // alive. readiness.changed is forwarded on the channel for other clients
     // of the stream and causes no refresh here: the Dash readiness Stores
     // follow the readiness service through their own polling callbacks.
-    // config.changed is forwarded and causes no refresh either: a Dash tab
-    // has the configuration and watchlist in its own Stores, and a write to
-    // sse-tick would walk the results tree on every watchlist toggle.
+    // config.changed is forwarded and causes no refresh either: a write to
+    // sse-tick would walk the results tree on every watchlist toggle. It
+    // marks the tab's config-version Store (FOLLOW below), which makes the
+    // tab read the configuration service.
     // job.progress and job.done are forwarded for the React pages that
     // follow a job and cause no refresh: no Dash callback reads a job, and a
     // job that starts or stops the run reaches Dash as run.status.
@@ -45,6 +51,8 @@
         'hello': true, 'run.status': true, 'results.changed': true,
         'samples.changed': true, 'verdict.changed': true, 'resync': true
     };
+    // Event types that make the tab follow the configuration service.
+    var FOLLOW = {'config.changed': true};
     var DEBOUNCE_MS = 250;
     var SET_ATTEMPTS = 10;
     var SET_RETRY_MS = 500;
@@ -52,19 +60,24 @@
     var lastWrite = 0;
     var pending = null;
 
-    function writeTick(attempt) {
+    function writeStore(id, data, attempt) {
         if (window.dash_clientside &&
                 typeof window.dash_clientside.set_props === 'function') {
             try {
-                window.dash_clientside.set_props('sse-tick', {data: Date.now()});
+                window.dash_clientside.set_props(id, {data: data});
                 return;
             } catch (err) {
                 // The Store is not in the layout yet; fall through to retry.
             }
         }
         if (attempt < SET_ATTEMPTS) {
-            setTimeout(function () { writeTick(attempt + 1); }, SET_RETRY_MS);
+            setTimeout(function () { writeStore(id, data, attempt + 1); },
+                       SET_RETRY_MS);
         }
+    }
+
+    function writeTick(attempt) {
+        writeStore('sse-tick', Date.now(), attempt);
     }
 
     function schedule() {
@@ -82,6 +95,9 @@
     function handle(type) {
         if (REFRESH[type]) {
             schedule();
+        }
+        if (FOLLOW[type]) {
+            writeStore('config-version', {announced: Date.now()}, 1);
         }
     }
 
