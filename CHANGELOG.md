@@ -7,11 +7,43 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 Fixes from the feedback on the October 2026 Barcelona exercise (run on
-v0.18.0), the typed HTTP API, and a read-only preview of a new interface at
-`/v2` (its shell, Dashboard, Organisms, Reports, Quality Control, Taxonomy
-and Validation pages).
+v0.18.0), the typed HTTP API, and a preview of a new interface at `/v2`
+(its shell, Dashboard, Organisms, Reports, Quality Control, Taxonomy and
+Validation pages, and run control: Start, Stop and Continue).
 
 ### Fixed
+
+- **Run control (plan 4a), in Dash as in `/v2`.** Continue is no longer
+  offered over a different input (input folder, sample handling,
+  processing mode or Kraken2 database), which mixed two datasets in one
+  cumulative report. Continue and "Move existing & start fresh" ask the
+  readiness check again, and Continue reads the run record from disk at the
+  decision. A start in visualization-only mode is refused by the server,
+  not only by the disabled button. Start reads the readiness service's
+  result and opens only when that result describes the configuration being
+  launched (it read the tab's copy, up to one poll old). The archive and
+  the start run in one backend transition, and nothing is archived while
+  another pipeline writes the folder (two decisions in flight could each
+  archive, and an archive over a live run split its results). A Continue
+  that finds no earlier work directory says the run started fresh. A
+  collision decision whose folder or description changed since the dialog
+  opened shows the new description instead of acting.
+- **Run announcements in Dash.** A Stop made in another tab, through the
+  API or by the inactivity backstop was announced as "has finished. Results
+  are up to date."; the announcement now follows the run's recorded stop
+  reason. One of the two announcements at a run's end was often lost
+  (one renderer took two toast channels, and dash-renderer keeps only the
+  newest execution of a callback); each channel now has its own renderer.
+  A run that ends in error is announced once, as "Analysis error", and no
+  longer also as finished. After an Apply, the Start button could stay
+  disabled until a reload; it now follows the readiness service's result.
+- **Dash's POST routes refuse a request from another origin.** A web page
+  in the same browser could start or stop a run through Dash; a request
+  whose `Origin` does not name the request's own `Host`, or whose `Host` is
+  neither a loopback name nor the `--host` value, is now refused with 403.
+- **`POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS` on `/v2`** answer 405
+  with the interface's content security policy; they reached the Dash app
+  without it.
 
 - **Ten taxids of the built-in pathogen list were wrong.**
   `core/config/data/pathogens.yaml`, which the Dashboard's built-in
@@ -242,6 +274,24 @@ and Validation pages).
   entries' times, sizes and names, over `on_demand_validation/` as well.
 
 ### Added
+
+- **Run control in the `/v2` preview** (plan 4a): Start and Stop in the
+  shell header, the Stop confirmation, the dialog for a results folder that
+  already holds results (Continue, "Move existing & start fresh", Cancel),
+  and a notice region below the header that shows each start's or stop's
+  progress and outcome. Whether Start is available, and why not, every
+  refusal and every sentence of the dialog are decided by one function for
+  Dash and the API (`viewmodels/run_control.py`). HTTP API additions:
+  `POST /run/start`, `POST /run/stop`, `GET /jobs`, `GET /jobs/{job_id}`,
+  the field `controls` of `GET /run/status`, and the events `job.progress`
+  and `job.done`.
+- **A write guard for the API** (decision record 0014): every write route
+  needs a per-launch token held in an HttpOnly cookie that the `/v2` page
+  sets (named per port), an `Origin` naming the page's own origin, a
+  loopback `Host` and a loopback client address. Writes through the API are
+  therefore possible only on the machine running Nanometa Live; after a
+  server restart an open page's write is refused with a sentence and the
+  page offers Reload.
 
 - **A Validation page in the `/v2` preview** (`/v2/validation`, read-only):
   the shared view (heading, scope and criteria lines, help card, the

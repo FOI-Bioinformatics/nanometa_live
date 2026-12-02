@@ -456,6 +456,67 @@ The page's view state (sample and filters) is in the URL; its query key
 includes the sample, and events only invalidate (`INVALIDATES`). Decimal
 quantities travel as a number and as text (`abundance`, `abundance_text`).
 
+### Adding a write route
+
+Plan 4a (run control) set the pattern for the routes of Phase 4 that change
+state. A write route has four parts, each with a fence.
+
+1. **The write guard.** Register the route with
+   `dependencies=[Depends(require_write)]` (`api/write_guard.py`) and before
+   the Dash mount at "/". The guard checks the loopback peer, the `Host`
+   allow-list, the `Origin` and the per-port cookie, and answers 403 with a
+   sentence (`docs/api-reference.md`, "The write guard").
+   `tests/test_write_guard.py::test_every_api_write_route_takes_the_guard`
+   walks every non-GET `/api/v1` route and fails on one without the guard.
+   Tests write through a client with a loopback peer that loaded `/v2/`
+   first (the fixture `make_rig` in `tests/test_api_run_control.py`).
+2. **A plan function** in `nanometa_live/viewmodels/` that decides what the
+   write does, for Dash and the API alike, from the server's state, never
+   from the browser's copy: `plan_start`, `plan_stop` and `run_controls`
+   (`viewmodels/run_control.py`) are the example. It returns a refusal
+   (title, sentence, `code` and `level`), a description to confirm (the
+   collision, with a `key` the confirmation sends back), or the action. A
+   confirmation is decided again in full; when what the dialog showed
+   changed, the answer is the new description, never an action on the old
+   one. The plan reads the backend through its methods and imports neither
+   pydantic nor FastAPI (`tests/test_viewmodels_run_control.py::test_the_module_imports_no_web_framework`).
+   Dash's callback calls the same function and renders its words; a
+   dual-rendering test compares the two
+   (`tests/test_run_control_dual_rendering.py`).
+3. **A route that answers within the request.** The route reads one
+   `hub.snapshot()`, calls the plan, and starts the long work elsewhere (for
+   run control, the backend's start or stop transition). It answers 202
+   with a job, 409 with a refusal or a description, or 403 from the guard;
+   never 500 and never 422 (a body that cannot be read is a refusal with a
+   sentence; an exception while deciding is a refusal naming its type,
+   logged once per message). A sentence built from an exception's text
+   keeps its prefix and says "see the log" (`api/run_control.outcome_sentence`).
+   The suite pins the time to answer with a backend whose work blocks
+   (`tests/test_api_run_control.py::test_the_write_routes_answer_within_200_ms`)
+   and that the route adds nothing to a hub tick
+   (`::test_routes_add_nothing_to_the_tick`).
+4. **A job** for the long part (`api/jobs.py`, `JobManager.submit(kind,
+   fn)`). `fn(report)` calls `report(text)` for progress and returns the
+   outcome sentence; raising `JobFailed(sentence)` ends it failed with that
+   sentence, any other exception with its type only. The manager publishes
+   `job.progress` (throttled to one per 250 ms, the last text of a burst
+   included) and `job.done` through the hub's ordered publish path, and keeps
+   a record for 10 minutes after it ends, at most 50. **Lock rule:** never
+   call `report()` while holding a lock the hub tick reads (the backend's
+   status and transition locks, the session's, the readiness service's): a
+   job event is published under the hub's tick lock, so `report()` may wait
+   for one tick, and a tick waiting on a lock the job holds would never end
+   (`tests/test_jobs.py::test_report_waits_for_a_slow_tick_and_then_completes`).
+
+On the React side, a write goes through `api/client.ts` `post` (with
+`credentials: 'same-origin'`), which reads a 403's sentence; the component
+disables the button that sent the request until the answer, shows the job's
+progress text while it runs, and offers Reload for a 403 whose sentence asks
+for it. Which control is available and why not comes from the API (for run
+control, `/run/status` `controls`); the browser decides only which dialog is
+open and which job it follows. Outcomes are announced in a notice region
+(`aria-live` polite, assertive for a refusal or a failure).
+
 ### Charts
 
 The Quality Control page's charts (plan 3c) are plain SVG components in

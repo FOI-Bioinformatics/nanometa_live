@@ -202,9 +202,12 @@ microsecond-cost short-circuit through the render memo
 (`interval_tick_is_redundant`), and the one remaining time debounce
 (`interval_tick_debounced`, the alert panel) discards interval ticks
 only. Session-state
-writes to `~/.nanometa/configs/last-session.yaml` happen only on
-Apply Settings (`config_tab.py:876`) and watchlist edits
-(`watchlist_tab.py:38`); pipeline Start, Stop, and finish do NOT
+writes to `~/.nanometa/configs/last-session.yaml` have five writers:
+Apply Settings and Reset (`config_tab.py`, through
+`config_tab_helpers.autosave_session_config`), watchlist edits
+(`watchlist_tab._save_last_session`), the offline-mode toggle
+(`interval_offline.py`) and the Kraken2 download worker's finalize
+(`preparation_tab.py`); pipeline Start, Stop, and finish do NOT
 auto-persist. Boot is fresh by design (the Resume/Discard banner
 makes session restore an explicit choice, see commit `8bb4290`).
 The Start callback writes an optimistic
@@ -1837,12 +1840,18 @@ the barcode was attempted. The exported report carries the same
 attempted-but-no-output marking.
 
 **Start is gated on the server, and the lock knows the pipeline (field
-audit 2026-10-28, H5 and H3).** `start_or_prompt_stop` takes
-`State("readiness-state")` and refuses a launch through
+audit 2026-10-28, H5 and H3).** `start_or_prompt_stop` and the API's
+`POST /run/start` decide through `viewmodels/run_control.plan_start`
+(plan 4a), which refuses a launch through
 `app/utils/start_gate.readiness_blocks_start` when any CRITICAL row failed
-or the state was never computed; the header button's disabled attribute is
-a courtesy that the Preparation tab's proxy button and a stale Store walk
-past, and before this nothing else checked. `start_without_readiness` /
+or the result was never computed, and reads the readiness service's latest
+result, not the tab's `readiness-state` copy: the result must describe the
+configuration being launched (its fingerprint equals
+`readiness_fingerprint_for(config)`), else the refusal
+`readiness_other_config` and a submit of that configuration (Correction R6;
+`tests/test_viewmodels_run_control.py::test_readiness_for_another_configuration_does_not_open_the_gate`).
+The header button's disabled attribute is a courtesy that the Preparation
+tab's proxy button walks past, and before H5 nothing else checked. `start_without_readiness` /
 `NANOMETA_ALLOW_NOT_READY=1` are the operator's override. The run lock
 (`.nanometa.lock`) records `nextflow_pid` once the monitor loop sees it
 (`_record_nextflow_pid`); `_acquire_lock` refuses while that process lives
@@ -2139,7 +2148,12 @@ with nanorunner and found the end of a run to be the least truthful moment:
   `get_status()` exposes `stopped_run`; the header says "Stopped (reason)",
   the banner badge STOPPED, and `with_failure_clauses` appends "run stopped
   ... counts are partial". `pipeline_status == "stopped"` alone means idle
-  as well, so a real stop is the one with a `stop_reason`.
+  as well, so a real stop is the one with a `stop_reason`. Dash's
+  completion toast (`auto_navigate_on_completion`) reads `stopped_run` /
+  `stop_reason` from the status, so a Stop from another tab, the API or the
+  backstop reads "was stopped before it finished" (plan 4a, R4; the
+  per-tab `user-stop-requested` Store is gone;
+  `tests/test_run_control_dual_rendering.py::test_a_stop_made_elsewhere_is_announced_as_stopped`).
 - **The report reads the run state.** `read_final_run_status` returns
   `run_state` (completed / stopped / error / active / unknown); `active`
   means the metadata was written at Start, no terminal status exists and
@@ -2334,7 +2348,7 @@ what its label says. The rules that came out of it:
   records a condition at params time (confirmation testing on with no
   genome), `NextflowManager.setup` collects it and `BackendManager.start`
   appends it to the message the "Analysis Started" toast shows. A failed
-  preflight is not a finished run: `announce_completion` arms only on an
+  preflight is not a finished run: `auto_navigate_on_completion` arms only on an
   authoritative running status, never on the optimistic `starting` write.
   A new Start clears the previous run's errors (a success after a failure
   was recorded as PIPELINE ERROR), and a fatal process failure names its
@@ -2577,7 +2591,8 @@ Phase 1 of the React migration (`docs/decisions/0011-react-frontend-on-a-typed-a
 `0012-state-lives-on-the-server.md`) added a typed HTTP API beside the Dash
 app; Phase 2 (2026-11-27) added the alert and readiness endpoints and a
 read-only React preview at `/v2` (`0013-frontend-is-built-at-release.md`).
-The API is read-only; state-changing endpoints with a token come in Phase 4.
+Phase 4a (2026-12-02) added the first write routes, Start and Stop, behind
+a per-launch token (`0014-writes-need-a-launch-token.md`).
 Reference: `docs/api-reference.md` ("HTTP API (v1)"), schema
 `docs/api/openapi-v1.json`; frontend: `docs/developer-guide.md`.
 
@@ -2623,7 +2638,8 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
 `/validation/coverage/export`, `/samples/{sample}/validation/coverage/export`,
 `/samples/{sample}/validation/{taxid}/coverage`, `/validation/consensus`,
 `/samples/{sample}/validation/consensus`,
-`/samples/{sample}/validation/{taxid}/consensus.fasta`, `/events`.
+`/samples/{sample}/validation/{taxid}/consensus.fasta`, `/jobs`,
+`/jobs/{job_id}`, `/events`; and `POST /run/start`, `POST /run/stop`.
 Phase 2 added the three routes, the fields `RunStatusResponse.header`,
 `VerdictView.tone`, `attribution_label` and `attribution_failed_note`, and
 the event `readiness.changed`. Phase 3a (2026-11-28, the Organisms page) added
@@ -2672,6 +2688,14 @@ error message names the exception's type only (`api/validation._message`;
 The plan's final fix wave added, on its own models, `horizon_note` to the
 consensus view and `genome_breadth_label` to a coverage card, and the query
 parameters `view` and `batch` to the two consensus routes.
+Phase 4a (2026-12-02, run control; note
+`docs/audit/react-run-control-phase4a-2026-12-01.md`) added `POST
+/run/start`, `POST /run/stop`, `GET /jobs` and `GET /jobs/{job_id}`, their
+models (`api/models/run_control.py`, `api/models/jobs.py`), the field
+`RunStatusResponse.controls` and the events `job.progress` and `job.done`
+(data `{job_id}`). `readiness.changed` is now also published when the
+readiness service's result moves to another configuration's fingerprint
+with equal content.
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -3792,6 +3816,157 @@ The API changes only by addition within v1.
   confined (above). React draws the stretches below the threshold and the
   cautionary interpretations amber and good coverage neutral; Dash keeps
   red and green (plan 3f ruling 3).
+- **Every write route takes the write guard** (plan 4a, 2026-12-02;
+  `api/write_guard.py`, decision record 0014). `require_write` accepts a
+  write only from a loopback peer (`request.client.host`), with `Host`
+  `127.0.0.1`, `localhost` or `[::1]` at the server's port, an `Origin`
+  equal to `<scheme>://<Host>` (absent and `null` refused) and the cookie
+  `nanometa_write_<port>` carrying this process's `secrets.token_urlsafe(32)`
+  (`hmac.compare_digest`); otherwise 403 with a sentence, nothing changed.
+  The `/v2` page answers set the cookie (`Path=/api/v1; HttpOnly;
+  SameSite=Strict`), only to a loopback peer with an accepted Host. The
+  peer check exists because the guard first read only `Host`, which a LAN
+  client can forge to obtain the token (Task 2 review); the cookie is named
+  per port because browsers share cookies across ports, and two instances
+  on one machine overwrote each other's token. A token of an earlier
+  process reads `RESTART_SENTENCE` and the page offers Reload. uvicorn
+  takes `X-Forwarded-For` only from a loopback peer; a wider
+  `FORWARDED_ALLOW_IPS` would let a client name its own address, so do not
+  set one. A new write route must be registered with the guard and before
+  the Dash mount; `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS` on `/v2`
+  answer 405 with the CSP (R9)
+  (`tests/test_write_guard.py::test_every_api_write_route_takes_the_guard`,
+  `::test_a_lan_peer_with_a_forged_loopback_host_is_refused`,
+  `::test_two_instances_on_one_host_keep_their_own_cookies`,
+  `::test_a_token_from_an_earlier_process_is_refused_with_the_restart_sentence`,
+  `::test_a_cross_origin_write_is_refused_and_changes_nothing`,
+  `::test_other_methods_on_v2_are_405_with_the_csp`).
+- **Dash's POST routes take a same-origin check, not the token** (R11;
+  `app/utils/same_origin.py`, a Flask `before_request` registered in
+  `create_app`; the bind host is set by `_run_server` on both servers). A
+  request whose method is not GET, HEAD or OPTIONS needs an `Origin` equal
+  to `<scheme>://<Host>` and a `Host` that is a loopback name, the `--host`
+  value or, under a wildcard bind, any IP literal (a host name such as
+  `machine.local` is refused under `0.0.0.0`: a DNS-rebinding defence;
+  owner question). Dash pages on a network address keep working and can
+  still start and stop runs (owner question)
+  (`tests/test_write_guard.py::test_a_cross_origin_dash_post_is_refused`,
+  `::test_a_same_origin_dash_post_still_works`,
+  `::test_the_dash_app_registers_the_check`).
+- **One function decides a start, for Dash and the API**
+  (`viewmodels/run_control.py`): `plan_start` (refuse, collision or
+  launch), `plan_stop` and `run_controls` (`/run/status` `controls` and
+  Dash's button and title). Order: the decision is understood, a
+  configuration, not visualization-only (R3), a start or stop in progress
+  or a run active, readiness (the service's result for this configuration,
+  R6; a decision asks it again, R1), the folder (`resolve_run_outdir`), an
+  orphan pipeline, the results on disk. Every refusal has a `code`, a
+  title, a sentence and a `level` (`danger`, `warning`, `info`), and the
+  colour follows the level in both interfaces. A collision decision is
+  decided again in full from disk: the run record (R2), the input
+  fingerprint (Continue over a different input is refused `input_differs`
+  and not offered, R10), and the `key` of the description the dialog
+  showed; a changed folder or description answers the new description with
+  `COLLISION_CHANGED`, and a decision never launches on a folder the dialog
+  did not show. Dash's `start_or_prompt_stop`, `handle_collision_choice`
+  and `handle_stop_confirmation` call it and pass `start_async(config=)`,
+  which the backend takes only when the transition is accepted
+  (`tests/test_viewmodels_run_control.py`, against the oracle
+  `tests/fixtures/run_control_oracle/` recorded before Task 5;
+  `tests/test_run_control_dual_rendering.py::test_dash_states_what_the_api_states`,
+  `::test_the_corrections_reach_dash`).
+- **A start or stop outcome is kept under its id**
+  (`core/workflow/transition_outcomes.py`, a base class of
+  `BackendManager`): `start_async`/`stop_async` return `(ok, message, id)`,
+  `transition_outcome(id)` is readable any number of times (50 kept), and
+  `consume_transition_result` stays Dash's once-per-process toast. An
+  archive runs inside the start transition, after `_folder_in_use` (an
+  orphan pipeline or a lock another instance holds archives nothing; Task 3
+  review: the archive had run before those checks), so two decisions in
+  flight cannot both archive (R7); a failed start after an archive names the
+  archive; a Continue without a work directory says "No earlier work
+  directory was found, so the run started fresh." (R5)
+  (`tests/test_backend_start_transition_status.py::TestTransitionOutcomesById`).
+- **Long writes are jobs** (`api/jobs.py`): `JobManager.submit(kind, fn)`,
+  up to four daemon workers, records kept 10 minutes after they end, at
+  most 50, `GET /jobs` and `GET /jobs/{job_id}` (404 with `UNKNOWN_JOB`).
+  `job.progress` (one per 250 ms, the last text of a burst included) and
+  `job.done` (after the record holds the outcome) go through
+  `StateHub.publish_job_event`, under the tick lock, so they arrive in id
+  order with the hub's events; nothing is added to `tick()`. Dash's page
+  script relays them to other tabs and does not bump `sse-tick`. Never call
+  `report()` while holding a lock the tick reads (backend status or
+  transition, session, readiness): it may wait one tick. Any exception,
+  `BaseException` included, ends a job as failed with the type only, and a
+  dead worker is replaced (Task 4: a `BaseException` left a job running for
+  ever) (`tests/test_jobs.py::test_job_events_reach_clients_in_order_with_hub_events`,
+  `::test_report_waits_for_a_slow_tick_and_then_completes`,
+  `::test_a_job_ends_on_any_exception_and_its_worker_keeps_working`,
+  `::test_the_quiet_tick_is_unchanged`,
+  `tests/test_sse_dash_bridge.py::test_job_events_are_forwarded_but_are_not_a_refresh`).
+- **The run-control routes answer within the request**
+  (`api/run_control.py`): one `hub.snapshot()`, the session's effective
+  configuration (the request carries none), `plan_start`, then
+  `start_async` and a job that follows `transition_outcome`. 202 with a
+  job, 409 with a collision or a refusal, 403 from the guard; never 500 or
+  422 (an unreadable body is `not_understood`, an exception while deciding
+  `unexpected` with its type). A backend sentence built from an exception
+  keeps its prefix and reads "<prefix>: see the log." (`outcome_sentence`,
+  `EXCEPTION_TEXT_PREFIXES`; Task 6 review: paths and a YAML file's lines
+  reached `GET /jobs/{id}`, which a network page can read); Dash's toast
+  keeps the full text. After an accepted launch the session holds the
+  launched configuration with its folder (R8, only when the backend took
+  it) (`tests/test_api_run_control.py::test_the_write_routes_answer_within_200_ms`,
+  `::test_two_starts_at_once_launch_one_run`,
+  `::test_a_decision_for_a_folder_that_changed_is_described_again`,
+  `::test_a_job_outcome_never_shows_exception_text`,
+  `::test_a_launch_moves_the_session_to_the_run`,
+  `::test_routes_add_nothing_to_the_tick`).
+- **The controls follow the readiness service's fingerprint.** The hub
+  publishes `readiness.changed` when the service's result moves to another
+  configuration's fingerprint, also with equal content
+  (`_observe_readiness`), and React refetches `/run/status` on it and on
+  `config.changed`. Dash's button and title take
+  `Input("readiness-probe-stamp")`, which moves with every result the
+  service holds (Task 7 review: after an Apply whose result equalled the
+  old one in content, Start stayed disabled until a reload). A tab polls at
+  the active cadence while the service checks its own configuration, at
+  most `READINESS_FAST_POLL_S` (120 s) from that configuration's first
+  submit (Task 7 fix round 2: the first rule kept two tabs with different
+  configurations at 10 s for ever); measured 11.7 to 12.1 s from an Apply
+  to the button, against 40.8 s at the idle cadence
+  (`tests/test_state_hub.py::TestReadinessIsReadNotComputed::test_a_result_for_another_configuration_publishes_readiness_changed`,
+  `tests/test_run_control_dual_rendering.py::test_after_an_apply_the_button_follows_the_service`,
+  `::test_two_tabs_with_different_configurations_poll_at_the_idle_cadence`,
+  `::test_a_hung_check_stops_the_fast_cadence`).
+- **One renderer per toast channel** (`app/callbacks/indicators.py`).
+  dash-renderer keeps only the newest execution of a callback, so two
+  writes that reach one renderer within a request's round trip lose the
+  first: with `toast-message` and `notification-trigger` on one renderer,
+  a run's end lost its stop outcome or its "was stopped" toast in every
+  Stop of a browser probe (Task 9). Never feed two channels to one
+  renderer. `display_toast` and `display_notification` each answer with a
+  `Patch` that appends, and coalesce an identical toast by the tab's own
+  container (`data-toast-signature`), not a module variable. Two writers on
+  one channel in one status update lose one too: a run that ends in error
+  is announced only by `emit_analyze_error_toast` ("Analysis error");
+  `auto_navigate_on_completion` says nothing for it (it had said "has
+  finished. Results are up to date.") (`tests/test_indicators_callbacks.py::test_each_toast_channel_has_its_own_renderer`,
+  `::test_two_answers_in_flight_both_reach_the_container`,
+  `::test_a_second_tab_shows_the_toast_the_first_tab_showed`,
+  `tests/test_progress_callbacks.py::test_an_error_end_on_one_poll_is_one_error_toast`,
+  `tests/e2e/test_v2_run_control.py::test_a_run_that_ends_in_error_is_one_error_toast_in_dash`).
+- **React's run control renders what Python sends** (`frontend/src/run/`):
+  one button (Stop when `controls.stop.available`, else Start with its
+  reason), the Stop confirmation and the collision dialog (Mantine
+  modals), and a notice region below the header (`aria-live` polite;
+  assertive for a refusal, a 403 and a failed job). The browser holds only
+  which dialog is open and which job it follows; a button that sent a
+  request is disabled until the answer; fixed words are Dash's, cited in
+  `words.ts`. Parity: `docs/parity/run-control.md` (49 rows, complete)
+  (`frontend/src/run/RunControl.test.tsx`; browser tests with a real
+  `BackendManager` and `tests/e2e/fake_workflow.py` in place of Nextflow:
+  `tests/e2e/test_v2_run_control.py`).
 
 Known limits of Phase 1:
 
@@ -3838,7 +4013,8 @@ Known limits of Phase 2 (2026-11-27):
   every 60 s with no browser open); two tabs on different configurations
   overwrite each other's readiness input (last submitter wins), so a correct
   Check Everything is refused when the other tab submitted last.
-- `POST`/`PUT`/`OPTIONS` on `/v2` reach the Dash mount without the CSP.
+- `POST`/`PUT`/`OPTIONS` on `/v2` reached the Dash mount without the CSP
+  (closed by plan 4a, R9: 405 with the CSP).
 - A hub that stalls without dying keeps the stream's heartbeat going, and the
   React page reads no heartbeat payload, so it stays "live" over frozen data
   (the heartbeat's `hub_age_s` is there for a later client state).
@@ -3849,10 +4025,9 @@ Known limits of Phase 2 (2026-11-27):
   (about 100 ms at 96 barcodes on the machine of 2026-11-27, against 2 to
   3 ms under ACTION REQUIRED, where the verdict already built it).
 - `/run/readiness` `blocks_start` is what the gate would answer for the
-  service's state; Dash's Start reads the tab's `readiness-state` copy, which
-  follows the service on the tab's polling tick (10 s in a run, 60 s idle,
-  paused while hidden), so they can disagree for one interval. Phase 4 makes
-  the Start gate read the service.
+  service's state; Dash's Start read the tab's `readiness-state` copy, which
+  followed the service on the tab's polling tick, so they could disagree for
+  one interval. Closed by plan 4a (R6): both read the service.
 
 Known limits of Phase 3a (2026-11-28, the Organisms page):
 
@@ -4175,6 +4350,51 @@ and Consensus sub-tabs):
 - Nothing was measured in a live run with these sub-tabs open, at 96
   barcodes, on a field laptop, on Linux, or in Firefox or Safari.
 
+Known limits of Phase 4a (2026-12-02, run control):
+
+- Dash's POST routes take only the same-origin check until Phase 6: a Dash
+  page served to a network address (`--host`) can start and stop runs,
+  while the API's writes are loopback-only (owner question 1 of the plan).
+  Under a wildcard bind Dash refuses a host name such as `machine.local`;
+  the IP address works.
+- Last writer wins until 4b: `POST /run/start` launches the session's
+  configuration, the last one a Dash tab sent, so a Start from `/v2`
+  launches what another tab last applied. The start response names the
+  folder it writes to.
+- A server restart needs a reload: an open `/v2` page's writes are refused
+  with the restart sentence, and jobs of the earlier process are gone
+  (`UNKNOWN_JOB`).
+- During a start or stop in progress React shows Start, disabled, with the
+  server's reason; Dash shows a spinning Stop. A job's notice takes its
+  colour from `job.state` (JobView has no level). A run's end is shown by
+  the header in React, not by a toast; the orphan pipeline of an earlier
+  session is stated at Start, not on opening the page (RUN-46).
+- The held-lock refusal ("Another pipeline is already running in this
+  directory. Lock file: <path>" and the lock's record, user and host name
+  included) reaches `GET /jobs/{id}`, which a network page can read. It is
+  the operator's own folder and record; it is not exception text.
+- The decision reads the hub's held status, up to one tick old (Dash's, the
+  tab's copy): a press just after a start elsewhere can pass the plan, and
+  `start()` then refuses "Backend is already running" as the job's outcome;
+  the running configuration is not replaced.
+- Two tabs with different configurations make the readiness service's
+  fingerprint alternate, which publishes `readiness.changed` and refetches
+  `/run/readiness` and `/run/status` each time (not measured); Dash's fast
+  cadence is bounded at 120 s per configuration.
+- Deferred from the task reviews: a trailing progress timer is not
+  cancelled by an immediate publish (two `job.progress` within 250 ms are
+  possible); a worker that dies outside a job's function leaves that job
+  queued; `jobs.shutdown()` is not guarded before `hub.stop()` in the
+  lifespan; `_folder_in_use` does not catch `FileNotFoundError` when the
+  lock is released between the check and the open; the "Analysis error"
+  toast is drawn unstyled (type `error` has no colour mapping); a completed
+  run with a `completion_note` still reads "has finished. Results are up
+  to date."; per-tab coalescing cannot see an identical toast still in
+  flight; methods outside the five on `/v2` (TRACE, PROPFIND) reach Dash
+  without the CSP.
+- Nothing was measured in a live run with Nextflow, on a field laptop, on
+  Linux, or in Firefox or Safari; the browser tests use a fake workflow.
+
 ## Testing
 
 **CI runs on `dev`, and did not until 2026-07-29.** The nanometanf nf-test
@@ -4217,7 +4437,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-7932 tests passed on 2026-12-01 (218 skipped by default, 5 strict xfails
+8167 tests passed on 2026-12-02 (233 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.

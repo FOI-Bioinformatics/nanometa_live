@@ -1,8 +1,8 @@
 # Nanometa Live web interface (preview)
 
 A React interface served at `/v2` beside the Dash app, by the same server.
-It reads the read-only HTTP API under `/api/v1` and holds no authoritative
-state. As of 2026-11-30 it covers the application shell (with the
+It reads the HTTP API under `/api/v1` and holds no authoritative state. As
+of 2026-12-02 it covers the application shell (with the
 throughput tile), the Dashboard apart from its export and refresh
 controls (verdict banner, waiting banner, alert panel, freshness badge,
 figures with the run time, sample table, general alerts, sample list, help
@@ -24,9 +24,12 @@ per-read detail and both exports; plan 3f: the Genome Coverage sub-tab,
 with its summary, cards, the MAPQ filter and depth threshold, the depth
 plot, cumulative curve, depth histogram and statistics of one result and
 the CSV export, and the Consensus sub-tab, with its statistics and the
-FASTA download), plus a
-component catalogue at `/v2/catalogue`. The Dash interface
-at `/` remains the one to operate from.
+FASTA download), and run control in the shell header (`src/run/`, plan 4a:
+Start and Stop, the Stop confirmation, the collision dialog with Continue
+and "Move existing & start fresh", and a notice region below the header),
+plus a component catalogue at `/v2/catalogue`. Configuration, export,
+watchlist, preparation and deployment are still Dash only (plans 4b to
+4f), so the Dash interface at `/` remains the one to operate from.
 
 ## Commands
 
@@ -162,3 +165,20 @@ lacks: `package.json` overrides its peer to the installed TypeScript, and
 `@typescript/typescript6`.
 
 More: `docs/developer-guide.md`, section "Frontend (React, preview)".
+- Writes go through `src/api/client.ts` `post`, which sends the write
+  cookie (`credentials: 'same-origin'`) and reads a 403's sentence. The
+  write cookie is set by the `/v2` page itself (HttpOnly, per port); a page
+  loaded from a network address, or before a server restart, holds none
+  that works, and the 403 sentence says so; the page offers Reload and
+  never retries a write by itself.
+- Whether Start or Stop is available, and why not, is `/run/status`
+  `controls`; the collision description, every refusal (with its `level`,
+  which sets its colour) and every job text come from Python. The browser
+  decides only which dialog is open and which job it follows, in component
+  state, not in the URL. A button that sent a request is disabled until the
+  answer.
+- Outcomes are notices, not toasts: the notice region below the header
+  shows the job's progress text, then its outcome, politely; a refusal, a
+  403 and a failed job assertively. A job's notice takes its colour from
+  `job.state`. A run that ends by itself, or by a Stop from another tab, is
+  shown by the header's run state, not by a notice.
