@@ -278,6 +278,23 @@ def database_folder_errors(kraken_db: str) -> List[str]:
     return []
 
 
+def parse_database_folder(value: Any) -> Tuple[Optional[str], Optional[ConfigRefusal]]:
+    """(the database folder, None) or (None, the refusal) for a database
+    path given outside the form (a downloaded database): the field's path
+    grammar, the required sentence and the checks an Apply that edits the
+    database makes (``database_folder_errors``)."""
+    spec = FIELD_BY_KEY["kraken_db"]
+    path, sentence = _read_path(spec, value)
+    if sentence is None and not path:
+        sentence = REQUIRED_SENTENCES["kraken_db"]
+    if sentence is None:
+        errors = database_folder_errors(path)
+        sentence = " ".join(errors) if errors else None
+    if sentence is not None:
+        return None, _refusal({"kraken_db": sentence})
+    return path, None
+
+
 # --------------------------------------------------------------------------- #
 # The Apply
 # --------------------------------------------------------------------------- #

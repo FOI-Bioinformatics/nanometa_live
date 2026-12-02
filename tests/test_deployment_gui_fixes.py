@@ -151,13 +151,18 @@ class TestFinalizeImportRefreshesApp:
             "_click": 1,
             "result": {"success": True, "imported_config": imported_cfg},
         }
+        # The imported configuration becomes the configuration service's
+        # (plan 4b), which the tab's copy follows.
+        from tests.dash_test_utils import hold_config
+        service = hold_config({})
         with patch("nanometa_live.app.app._init_offline_mode") as init_off, \
              patch.object(prep, "_reload_watchlists_from_config") as reload_wm:
             out = self._fn(app)(payload)
         init_off.assert_called_once_with(True)
         reload_wm.assert_called_once_with(imported_cfg)
-        # Outputs: (import-result children, app-config data)
-        assert out[1] == imported_cfg
+        # Outputs: (import-result children, app-config data, config-version)
+        assert {k: out[1][k] for k in imported_cfg} == imported_cfg
+        assert {k: service.config()[k] for k in imported_cfg} == imported_cfg
 
     def test_failure_leaves_app_config_untouched(self, app):
         from dash import no_update

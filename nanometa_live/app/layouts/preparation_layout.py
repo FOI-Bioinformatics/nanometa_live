@@ -628,6 +628,9 @@ def _create_kraken_db_download_card() -> dbc.Card:
                 ], md=4),
             ]),
             html.Div(id="kraken-download-status", className="mt-2"),
+            # The download worker's extracted path, which the main-process
+            # finalize_kraken_download hands to the configuration service.
+            dcc.Store(id="kraken-download-result"),
         ]),
     ], className="mb-4")
 

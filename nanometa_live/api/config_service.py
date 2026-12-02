@@ -55,6 +55,7 @@ from nanometa_live.viewmodels.configuration_apply import (
     ConfigRefusal,
     apply_notice,
     parse_config_values,
+    parse_database_folder,
 )
 from nanometa_live.viewmodels.configuration_fields import STRIP_CHARS, is_valid_text
 
@@ -81,6 +82,10 @@ PRESET_NAME_DOTS = "The configuration name must contain a character other than a
 PRESET_NAME_RESERVED = ('"last-session" is the automatic save of the applied '
                         "configuration and cannot be used as a name.")
 PRESET_NAME_MAX = 80
+DATABASE_TITLE = "Database configured"
+DATABASE_UPDATED = "Configuration updated: kraken_db -> {path}"
+IMPORT_TITLE = "Configuration imported"
+IMPORT_APPLIED = "The imported configuration is now the configuration of this session."
 #: Characters a preset name may hold; any other becomes "_".
 _PRESET_UNSAFE = re.compile(r"[^A-Za-z0-9 _.-]")
 #: ``expected_version`` of the operations that are not based on a page's
@@ -373,6 +378,41 @@ class ConfigService:
             return config, None, ("Viewing results",
                                   f"Now displaying results from {folder}.", "success")
         return self._change("view_folder", _NO_VERSION, change)
+
+    def use_database(self, path: Any) -> ServiceResult:
+        """Point the configuration at a downloaded Kraken2 database (the
+        Preparation tab's download): the folder is read and checked as an
+        Apply that edits the database (``parse_database_folder``), written
+        to ``kraken_db`` and ``external_kraken2_db``, and persisted to
+        last-session.yaml, as the download did. Not based on a page's
+        version; during a run the run's folders stay pinned."""
+        def change(current, running):
+            folder, refusal = parse_database_folder(path)
+            if refusal is not None:
+                return None, refusal, None
+            config = dict(current)
+            config["kraken_db"] = folder
+            config["external_kraken2_db"] = folder
+            self._pin_run_folders(config, running)
+            autosave_session_config(config, self._configs_dir_for(config))
+            return config, None, (DATABASE_TITLE,
+                                  DATABASE_UPDATED.format(path=folder), "success")
+        return self._change("use_database", _NO_VERSION, change)
+
+    def adopt_import(self, config: Optional[Mapping[str, Any]],
+                     source_name: Optional[str] = None) -> ServiceResult:
+        """Hold the rebased configuration of an imported bundle (the
+        Preparation tab's import), with its derived results folder, the
+        run's folders during a run, and ``source_name`` as its source. Not
+        persisted here: the import wrote the configuration file itself. The
+        offline mode it sets is initialised by the caller, as before."""
+        def change(_current, running):
+            imported = dict(config or {})
+            imported["results_output_directory"] = resolve_run_outdir(imported)
+            self._pin_run_folders(imported, running)
+            self._source = source_name    # under the lock (``_change``)
+            return imported, None, (IMPORT_TITLE, IMPORT_APPLIED, "success")
+        return self._change("import", _NO_VERSION, change)
 
     def adopt_launch(self, config: Optional[Mapping[str, Any]]) -> None:
         """Hold the configuration a run was launched with (Correction R8,

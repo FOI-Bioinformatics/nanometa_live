@@ -1114,6 +1114,7 @@ def register_preparation_callbacks(app):
     @app.callback(
         Output("import-result", "children", allow_duplicate=True),
         Output("app-config", "data", allow_duplicate=True),
+        Output("config-version", "data", allow_duplicate=True),
         Input("import-bundle-result-store", "data"),
         prevent_initial_call=True,
     )
@@ -1121,27 +1122,40 @@ def register_preparation_callbacks(app):
         """Main-process finalizer for the background import.
 
         On a successful import: activates offline mode (re-inits the live
-        singletons -- only possible here, not in the worker), pushes the
-        imported config into the ``app-config`` store, and reloads the live
-        WatchlistManager. Without the store push the running app keeps the
-        PRE-import config: the OFFLINE badge stays hidden, the readiness
-        checklist evaluates stale paths, and the bundle's watchlists are
-        invisible until a restart (2026-08-27 audit, GUI finding 5).
+        singletons -- only possible here, not in the worker), makes the
+        imported configuration the configuration service's
+        (``ConfigService.adopt_import``; every tab follows it), and reloads
+        the live WatchlistManager. Without the change the running app keeps
+        the PRE-import config: the OFFLINE badge stays hidden, the readiness
+        checklist evaluates stale paths, the next Start launches the old
+        settings, and the bundle's watchlists are invisible until a restart
+        (2026-08-27 audit, GUI finding 5). A change the service refuses is
+        stated below the import's result.
         """
         from dash import no_update
 
         if not payload:
             raise PreventUpdate
         result = payload.get("result") or {}
-        app_config_out = no_update
-        if result.get("success"):
-            from nanometa_live.app.app import _init_offline_mode
-            _init_offline_mode(True)
-            imported_cfg = result.get("imported_config")
-            if imported_cfg:
-                _reload_watchlists_from_config(imported_cfg)
-                app_config_out = imported_cfg
-        return _render_import_result(result), app_config_out
+        rendered = _render_import_result(result)
+        if not result.get("success"):
+            return rendered, no_update, no_update
+        from nanometa_live.app.app import _init_offline_mode
+        _init_offline_mode(True)
+        imported_cfg = result.get("imported_config")
+        if not imported_cfg:
+            return rendered, no_update, no_update
+        _reload_watchlists_from_config(imported_cfg)
+        from nanometa_live.app.utils.config_follow import config_service, held_for_tab
+        service = config_service()
+        source = os.path.basename(str(result.get("config_path") or "")) or None
+        changed = service.adopt_import(imported_cfg, source)
+        if not changed.ok:
+            refusal = changed.refusal
+            return html.Div([rendered, dbc.Alert(refusal.message, color=refusal.level)]), \
+                no_update, no_update
+        app_config, held = held_for_tab(service, imported_cfg)
+        return rendered, app_config, held
 
     @app.callback(
         Output("verify-bundle-result", "children"),
@@ -2998,7 +3012,7 @@ def register_preparation_callbacks(app):
 
     @app.callback(
         Output("kraken-download-status", "children"),
-        Output("app-config", "data", allow_duplicate=True),
+        Output("kraken-download-result", "data"),
         Input("download-kraken-db-btn", "n_clicks"),
         State("external-kraken-input", "value"),
         State("kraken-databases", "data"),
@@ -3011,13 +3025,14 @@ def register_preparation_callbacks(app):
         ],
     )
     def download_kraken_database(set_progress, n_clicks, selected_db, databases, config):
-        """Download the selected Kraken2 database and wire it into config.
+        """Download the selected Kraken2 database (background worker).
 
-        On success, the freshly extracted database path is written to
-        config["kraken_db"] (and to config["external_kraken2_db"] for
-        backward compatibility with code that consults the latter) so
-        the operator does not have to re-type a path they just
-        downloaded. Closes DB-6 in the database-path audit.
+        The worker runs in its own OS process, where the configuration
+        service is not the app's, so it only downloads: the extracted path
+        goes to ``kraken-download-result`` and the main-process
+        ``finalize_kraken_download`` points the configuration at it, so the
+        operator does not have to re-type a path they just downloaded
+        (DB-6 of the database-path audit).
         """
         if not n_clicks or not selected_db:
             raise PreventUpdate
@@ -3054,34 +3069,8 @@ def register_preparation_callbacks(app):
             offline = bool((config or {}).get("offline_mode"))
             success, message, extract_path = _download(db_info, dest_dir, offline)
             if success and extract_path:
-                # Update the active config so kraken_db now points at
-                # the newly extracted DB. Both keys are written so any
-                # code path that still reads external_kraken2_db (which
-                # is empty by default and never written by anything
-                # else today) sees the same canonical value.
-                new_config = dict(config or {})
-                new_config["kraken_db"] = extract_path
-                new_config["external_kraken2_db"] = extract_path
-                # Persist to last-session.yaml so the newly downloaded DB path
-                # survives a browser refresh or server restart. Best-effort;
-                # runs in a worker where the WatchlistManager singleton is empty,
-                # so autosave_session_config preserves the watchlist already in
-                # last-session.yaml rather than dropping it.
-                from nanometa_live.app.tabs.config_tab_helpers import (
-                    autosave_session_config,
-                )
-                autosave_session_config(new_config)
-                return dbc.Alert(
-                    [
-                        html.I(className="bi bi-check-circle me-2"),
-                        message,
-                        html.Div(
-                            f"Configuration updated: kraken_db -> {extract_path}",
-                            className="small text-muted mt-1",
-                        ),
-                    ],
-                    color="success",
-                ), new_config
+                return no_update, {"path": extract_path, "message": message,
+                                   "n": n_clicks}
             return dbc.Alert(
                 [html.I(className="bi bi-x-circle me-2"), message],
                 color="danger",
@@ -3089,6 +3078,44 @@ def register_preparation_callbacks(app):
         except Exception as e:
             logger.error(f"Kraken2 database download failed: {e}", exc_info=True)
             return dbc.Alert(f"Download failed: {e}", color="danger"), no_update
+
+    @app.callback(
+        Output("kraken-download-status", "children", allow_duplicate=True),
+        Output("app-config", "data", allow_duplicate=True),
+        Output("config-version", "data", allow_duplicate=True),
+        Input("kraken-download-result", "data"),
+        State("app-config", "data"),
+        prevent_initial_call=True,
+    )
+    def finalize_kraken_download(result, tab_config):
+        """Main-process finalizer of a download: the configuration service
+        points ``kraken_db`` at the downloaded folder
+        (``ConfigService.use_database``: checked as an Apply that edits the
+        database, persisted to last-session.yaml), and this tab's copy
+        follows; the next Start launches it. A refused folder is stated and
+        nothing changes."""
+        if not result or not result.get("path"):
+            raise PreventUpdate
+        from nanometa_live.app.utils.config_follow import config_service, held_for_tab
+        service = config_service()
+        changed = service.use_database(result["path"])
+        if not changed.ok:
+            refusal = changed.refusal
+            return dbc.Alert(
+                [html.I(className="bi bi-x-circle me-2"), result.get("message") or "",
+                 html.Div(refusal.message, className="small mt-1")],
+                color=refusal.level,
+            ), no_update, no_update
+        _title, sentence, level = changed.notice
+        app_config, held = held_for_tab(service, tab_config)
+        return dbc.Alert(
+            [
+                html.I(className="bi bi-check-circle me-2"),
+                result.get("message") or "",
+                html.Div(sentence, className="small text-muted mt-1"),
+            ],
+            color=level,
+        ), app_config, held
 
     # The wizard Cancel button is now wired directly into run_all_wizard_steps
     # via cancel=[Input("wizard-cancel-btn", "n_clicks")]: clicking it actually
