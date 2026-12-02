@@ -570,3 +570,89 @@ def test_two_instances_on_one_host_keep_their_own_cookies(dist):
         r = client.post(WRITE, headers={"Origin": origin, "Cookie": sent})
         assert r.status_code == 200, r.text
         assert app.state.writes == [1]
+
+
+# --- the machine's own names under a wildcard bind (final fix wave, S-I1) ---
+#
+# Under --host 0.0.0.0 a field laptop is opened as http://fieldlaptop.local:8050
+# as often as by its address. Dash refused every POST from such a page with a
+# 403 the page never shows: the layout appeared and nothing updated. The
+# machine's own names (socket.gethostname(), its ".local" form and
+# socket.getfqdn()) are names an attacker's DNS cannot make the browser send
+# as the page's own Host, so accepting them leaves the rebinding defence as
+# it was. The API's writes stay loopback-only.
+
+@pytest.fixture
+def machine_named(monkeypatch):
+    import socket
+
+    from nanometa_live.app.utils import same_origin
+    monkeypatch.setattr(socket, "gethostname", lambda: "FieldLaptop")
+    monkeypatch.setattr(socket, "getfqdn",
+                        lambda name="": "fieldlaptop.lab.example")
+    same_origin.machine_names.cache_clear()
+    same_origin._logged.clear()
+    yield
+    same_origin.machine_names.cache_clear()
+    same_origin._logged.clear()
+
+
+@pytest.mark.parametrize("bind", ["0.0.0.0", "::"])
+@pytest.mark.parametrize("host", ["fieldlaptop:8050", "FieldLaptop.local:8050",
+                                  "fieldlaptop.lab.example:8050"])
+def test_the_machines_own_names_reach_dash_under_a_wildcard_bind(
+        machine_named, bind, host):
+    r = _dash_post(_dash_app(bind), host, f"http://{host}")
+    assert r.status_code == 200, r.get_data(as_text=True)
+    assert "echo b" in r.get_data(as_text=True)
+
+
+@pytest.mark.parametrize("bind,host,origin", [
+    # A specific --host accepts that value only, not the machine's names.
+    ("192.168.1.5", "fieldlaptop.local:8050", "http://fieldlaptop.local:8050"),
+    (None, "fieldlaptop.local:8050", "http://fieldlaptop.local:8050"),
+    # Under a wildcard bind any other name is still a rebinding candidate.
+    ("0.0.0.0", "evil.example:8050", "http://evil.example:8050"),
+    ("0.0.0.0", "fieldlaptop.evil.example:8050",
+     "http://fieldlaptop.evil.example:8050"),
+    # The machine's name with another page's Origin is still refused.
+    ("0.0.0.0", "fieldlaptop.local:8050", "http://evil.example"),
+])
+def test_other_names_stay_refused(machine_named, bind, host, origin):
+    from nanometa_live.app.utils.same_origin import DASH_REFUSAL
+    r = _dash_post(_dash_app(bind), host, origin)
+    assert r.status_code == 403
+    assert r.get_data(as_text=True) == DASH_REFUSAL
+
+
+def test_an_api_write_by_the_machines_name_reads_the_loopback_sentence(
+        machine_named, dist):
+    # The API's writes stay loopback-only; the machine's name under a
+    # wildcard bind is answered as a network address, not as an unknown name.
+    from nanometa_live.api.write_guard import LOOPBACK_SENTENCE, WriteGuard
+    guard = WriteGuard("0.0.0.0", PORT)
+    request = MagicMock()
+    request.client.host = "127.0.0.1"
+    request.headers = {"host": f"fieldlaptop.local:{PORT}",
+                       "origin": f"http://fieldlaptop.local:{PORT}"}
+    assert guard.check(request) == LOOPBACK_SENTENCE
+
+
+def test_a_refused_dash_post_is_logged_once_per_host_with_the_reason(
+        machine_named, caplog):
+    import logging
+    app = _dash_app("0.0.0.0")
+    with caplog.at_level(logging.WARNING,
+                         logger="nanometa_live.app.utils.same_origin"):
+        for origin in ("http://proxy.example:8050", "http://other.example"):
+            assert _dash_post(app, "proxy.example:8050",
+                              origin).status_code == 403
+        assert _dash_post(app, "fieldlaptop.local:8050",
+                          "http://evil.example").status_code == 403
+    lines = [r.getMessage() for r in caplog.records]
+    assert len(lines) == 2, lines
+    unknown, cross = lines
+    assert "proxy.example" in unknown
+    assert "fieldlaptop.local" in unknown       # the names that are accepted
+    assert "reverse proxy" in unknown and "Host and Origin" in unknown
+    assert "Origin" in cross and "evil.example" in cross

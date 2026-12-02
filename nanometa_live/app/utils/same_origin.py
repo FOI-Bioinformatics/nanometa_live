@@ -12,7 +12,15 @@ method can change state is refused (403) unless:
   machine (DNS rebinding, where page and server share an origin) is refused.
   When the server is bound to a wildcard address (``0.0.0.0``, ``::``) any
   IP address is accepted, because a client then reaches it by whichever
-  address it has; a host name other than a loopback name is not.
+  address it has, and so are the machine's own names (``machine_names``:
+  ``socket.gethostname()``, its ``.local`` form and ``socket.getfqdn()``).
+  Those are names an attacker's DNS cannot make a browser send as the
+  page's own ``Host``; any other host name is refused (final fix wave of
+  plan 4a, S-I1; a ruling pending the owner's confirmation).
+
+A refusal is a 403 the page does not show (dash-renderer drops a failed
+callback silently), so the first refusal for each ``Host`` is logged with
+its reason and what would be accepted.
 
 A POST without an ``Origin`` is refused: browsers send ``Origin`` on every
 POST, including the same-origin ``fetch`` POSTs of dash-renderer, so only a
@@ -25,8 +33,10 @@ fastapi or pydantic is missing (``tests/test_server_composition.py``).
 
 from __future__ import annotations
 
+import functools
 import ipaddress
 import logging
+import socket
 from typing import Optional
 from urllib.parse import urlsplit
 
@@ -46,8 +56,8 @@ BIND_HOST_KEY = "NANOMETA_BIND_HOST"
 DASH_REFUSAL = ("The request was refused because it did not come from a "
                 "page of this server.")
 
-#: (Origin, Host) pairs already logged; at most ``_LOG_LIMIT``, so a page
-#: that varies its headers cannot grow it without bound.
+#: Host names already logged; at most ``_LOG_LIMIT``, so a page that varies
+#: its headers cannot grow it without bound.
 _logged: set = set()
 _LOG_LIMIT = 64
 
@@ -74,6 +84,29 @@ def is_ip_literal(name: Optional[str]) -> bool:
     return True
 
 
+@functools.lru_cache(maxsize=1)
+def machine_names() -> frozenset:
+    """This machine's own names, lower case: ``socket.gethostname()``, its
+    ``.local`` form (the first label with ``.local``) and
+    ``socket.getfqdn()``. Accepted under a wildcard bind only. Read once per
+    process (``getfqdn`` may ask the resolver); a name that cannot be read
+    is left out."""
+    names = set()
+    try:
+        hostname = socket.gethostname().strip().lower()
+    except OSError:
+        hostname = ""
+    if hostname:
+        names.update({hostname, hostname.split(".")[0] + ".local"})
+    try:
+        names.add(socket.getfqdn().strip().lower())
+    except OSError:
+        pass
+    names.discard("")
+    names.discard(".local")
+    return frozenset(names)
+
+
 def _bind_name(bind_host: Optional[str]) -> Optional[str]:
     if bind_host is None:
         return None
@@ -82,13 +115,14 @@ def _bind_name(bind_host: Optional[str]) -> Optional[str]:
 
 def names_the_bind_address(name: Optional[str],
                            bind_host: Optional[str]) -> bool:
-    """True when ``name`` is the ``--host`` value, or any IP address under
-    a wildcard bind. A loopback name is not counted here."""
+    """True when ``name`` is the ``--host`` value, or, under a wildcard
+    bind, any IP address or one of ``machine_names``. A loopback name is not
+    counted here."""
     bind = _bind_name(bind_host)
     if not name or bind is None:
         return False
     if bind in WILDCARD_BINDS:
-        return is_ip_literal(name)
+        return is_ip_literal(name) or name in machine_names()
     return name == bind
 
 
@@ -116,11 +150,38 @@ def dash_refusal(method: str, origin: Optional[str], host: Optional[str],
     return DASH_REFUSAL
 
 
+def refusal_reason(origin: Optional[str], host: Optional[str],
+                   scheme: str, bind_host: Optional[str]) -> str:
+    """Why ``dash_refusal`` refused a request, for the log: the name the
+    page was opened by is not accepted (with the names that are), or its
+    ``Origin`` is not the page's own address."""
+    name = host_name(host)
+    if not (name in LOOPBACK_HOSTS or names_the_bind_address(name, bind_host)):
+        accepted = ["a loopback name"]
+        bind = _bind_name(bind_host)
+        if bind in WILDCARD_BINDS:
+            accepted.append("any IP address of this machine")
+            accepted.extend(sorted(machine_names()))
+        elif bind is not None:
+            accepted.append(bind)
+        return (f"the page was opened by the name {name!r}, which this "
+                f"server does not accept (accepted: {', '.join(accepted)}). "
+                "Open the page by one of those names; a reverse proxy in "
+                "front of the server must pass the original Host and Origin "
+                "headers through unchanged")
+    return (f"its Origin {origin!r} is not the page's own address "
+            f"{scheme}://{host}: a page of another site or port, or a "
+            "reverse proxy that rewrote the Host or Origin header")
+
+
 def set_bind_host(server, host: str) -> None:
     """Record the ``--host`` value for the check; called by the entry point
     for the Werkzeug and the uvicorn server alike. Without it only loopback
-    names are accepted."""
+    names are accepted. Under a wildcard bind the machine's names are read
+    here, so that the first request does not wait for the resolver."""
     server.config[BIND_HOST_KEY] = host
+    if _bind_name(host) in WILDCARD_BINDS:
+        machine_names()
 
 
 def register_same_origin_check(server) -> None:
@@ -135,11 +196,15 @@ def register_same_origin_check(server) -> None:
             server.config.get(BIND_HOST_KEY))
         if sentence is None:
             return None
-        key = (request.headers.get("Origin"), request.headers.get("Host"))
+        origin, host = request.headers.get("Origin"), request.headers.get("Host")
+        key = host_name(host) or host
         if key not in _logged and len(_logged) < _LOG_LIMIT:
             _logged.add(key)
-            logger.warning("Refused a %s to %s from Origin %r with Host %r",
-                           request.method, request.path, key[0], key[1])
+            logger.warning(
+                "Refused a %s to %s with Host %r and Origin %r: %s.",
+                request.method, request.path, host, origin,
+                refusal_reason(origin, host, request.scheme,
+                               server.config.get(BIND_HOST_KEY)))
         return Response(sentence, status=403, mimetype="text/plain",
                         headers={"X-Content-Type-Options": "nosniff",
                                  "Cache-Control": "no-store"})
