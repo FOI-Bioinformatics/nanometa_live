@@ -82,8 +82,8 @@ Conditions:
 | Budget | Bound | Measured | How measured | Date, load average (1 min) | Repetitions | Source |
 |---|---|---|---|---|---|---|
 | `POST /run/start`, `POST /run/stop` answer | within 200 ms (the work is in the job) | start median 2.2 ms (max 4.1), stop median 2.7 ms (max 3.3) | Task 6's scratch script (a backend whose start and stop block); in the suite `tests/test_api_run_control.py::test_the_write_routes_answer_within_200_ms` | 2026-12-01, 3.24 | 10 starts, 10 stops; every suite run | Task 6 report |
-| Click Start to the header reading starting (e2e, fake workflow) | within 1.5 s | 84.1 and 51.2 ms (Task 9), 45.0 ms (Task 9 fix round); 52.6 and 42.7 ms (this task) | `tests/e2e/test_v2_run_control.py::test_start_from_v2_reaches_starting_within_1_5_s` (click event to the DOM mutation, in the page) | 2026-12-02; 7.45, 11.78, 6.37; this task 5.28, 5.37 | one per run, 5 runs | Task 9 report, this task |
-| Click Stop confirm to the header reading stopped (fake workflow that stops at once) | within 3 s | 30.7 and 61.2 ms (Task 9), 22.1 ms (fix round); 30.9 and 22.3 ms (this task) | `::test_stop_from_v2_reaches_stopped_within_3_s_and_dash_says_stopped` | 2026-12-02; 7.24, 11.72, 6.37; this task 5.34, 5.58 | one per run, 5 runs | Task 9 report, this task |
+| Click Start to the header reading starting (e2e, fake workflow) | within 1.5 s | 84.1 and 51.2 ms (Task 9), 45.0 ms (Task 9 fix round); 52.6 and 42.7 ms (this task) | `tests/e2e/test_v2_run_control.py::test_start_from_v2_reaches_starting_within_1_5_s` (click event to the DOM mutation, in the page) | 2026-12-02; 7.45, 11.78, and 6.37 (the fix round's separate run of the two run-control e2e files, Task 9 report, "Gates (fix round)"); this task 5.28, 5.37 | one per run, 5 runs | Task 9 report, this task |
+| Click Stop confirm to the header reading stopped (fake workflow that stops at once) | within 3 s | 30.7 and 61.2 ms (Task 9), 22.1 ms (fix round); 30.9 and 22.3 ms (this task) | `::test_stop_from_v2_reaches_stopped_within_3_s_and_dash_says_stopped` | 2026-12-02; 7.24, 11.72, and 6.37 (the same fix-round run, Task 9 report); this task 5.34, 5.58 | one per run, 5 runs | Task 9 report, this task |
 | Per-poll gate (CI arguments) | unchanged | OK; wall times at n=24 (batch quiet, batch incremental, real-time quiet, real-time incremental) 48.1, 54.9, 68.5, 122.0 ms (informational) | `python -m scripts.perf.scaling_bench --n 1,6,24 --scenarios quiet,incremental --layouts batch,realtime_incremental --no-figures --repeat 1 --check` | 2026-12-02 18:14, 14.06 at the start, 12.90 at the end; Task 7: OK at 10.6 | one per run | Task 7 report, this task |
 | Hub tick with no job running | unchanged | a quiet tick with a running job beside the hub makes one `check_data_freshness` call, no load, no event and no call into the job manager | `tests/test_jobs.py::test_the_quiet_tick_is_unchanged` (call counts) | not applicable | every suite run | Task 4 report |
 | The shell's first load | unchanged unless growth requires it | initial JavaScript 188.1 kB gzip (185.3 kB at the base, +2.8 kB), CSS 40.5 kB (40.3, +0.2); budgets 250 and 60 kB unchanged | `npm --prefix frontend run size`, the base built in a temporary worktree | Task 8; this task | one build each | Task 8 report, this task |
@@ -109,10 +109,15 @@ four answers and of the order is open.** Further open:
    loopback-only). Should Dash's control callbacks refuse a non-loopback
    client as well, before Phase 6?
 2. **Dash under a wildcard bind with machine names.** Under `--host
-   0.0.0.0` (or `::`) Dash accepts any IP literal in `Host` but refuses a
+   0.0.0.0` (or `::`) Dash accepted any IP literal in `Host` but refused a
    host name such as `machine.local` (a DNS-rebinding defence; Task 2
-   concern 1). A LAN operator must use the IP address. Should
-   `socket.gethostname()` and its `.local` form be accepted as well?
+   concern 1), and the page then drew its layout and updated nothing. The
+   final fix wave (S-I1) accepts `socket.gethostname()`, its `.local` form
+   and `socket.getfqdn()` under a wildcard bind, by the controller's
+   ruling, **pending the owner's confirmation**: those are names an
+   attacker's DNS cannot make a browser send as the page's own `Host`, so
+   the rebinding defence is unchanged. If it is not confirmed, the change
+   is one function (`same_origin.machine_names`) and its tests.
 
 ## The checklist
 
@@ -331,14 +336,15 @@ From the ledger's `minor (deferred)` lines, none fixed in this plan:
 - `interval_offline.py` "never submitted" branch is unbounded when the
   tab's live watchlist fingerprint differs from its Store's (Task 7).
 - React: the job notice's tone follows `job.state` (no level on JobView);
-  the notice region has no maximum height with scrolling at 390 px; no
-  polite line on a 202 whose job is null; Start shown disabled during a
+  no polite line on a 202 whose job is null; Start shown disabled during a
   start where Dash shows a spinning Stop (Task 8; the first and last are in
-  the checklist's Differences).
+  the checklist's Differences). The notice region's maximum height was
+  added in the final fix wave (F-M4).
 - The archive-once check in the browser test waits with `sleep(1.0)`; the
   per-tab coalescing cannot see an identical toast still in flight (Task 9).
-- The "Analysis error" toast is drawn unstyled: type `error` has no icon or
-  colour mapping (only `danger`) (Task 9).
+- The readiness view and the run controls may disagree for one hub tick
+  after a readiness result changes; they agree on the next tick (final
+  review S-M6, left).
 - A completed run with a `completion_note` still reads "has finished.
   Results are up to date." (Task 9; predates the plan).
 
@@ -359,9 +365,10 @@ From the ledger's `minor (deferred)` lines, none fixed in this plan:
   one tick or poll old; a press just after a start elsewhere passes the
   plan and ends as a failed job "Backend is already running", without
   replacing the running configuration (Task 6 concern 2, Task 7 concern 1).
-- The held-lock refusal reaches `GET /jobs/{id}` with the lock file's path
-  and record (user, host name, PIDs), which a network page can read. It is
-  not exception text and names the operator's own folder.
+- The held-lock refusal reaches `GET /jobs/{id}` with the lock file's
+  path, and the orphan refusal with the results folder and the Nextflow
+  PID; a network page can read both. The lock's record (user, host name,
+  PIDs) is cut since the final fix wave (S-M5).
 - A probe and the start's own lock are two steps: another instance that
   takes the lock between them makes the start refuse after the archive; the
   message then names the archive (Task 3 concern 1).
@@ -369,8 +376,14 @@ From the ledger's `minor (deferred)` lines, none fixed in this plan:
   every tab (a watchlist read and an md5 over the entries); not timed
   (Task 7 concern 3). `/run/status` reads the watchlist entries per request
   (Task 6 concern 5).
-- Notices persist until the next action or "Close notice"; Dash's toasts
-  close by themselves (Task 8 concern 4).
+- A request's notice persists until the next action, "Close notice", a
+  change of the run controls or a resync (final fix wave, F-I2); Dash's
+  toasts close by themselves (Task 8 concern 4).
+- **Dash under a wildcard bind** accepts the machine's own names and any IP
+  address (final fix wave S-I1, a ruling pending the owner's
+  confirmation); a page opened by another name, or through a reverse
+  proxy that rewrites `Host` or `Origin`, is refused, and only the server
+  log says why.
 - Nothing was measured with Nextflow running, in a live run, on a field
   laptop, on Linux, or in Firefox or Safari; the browser tests use
   `tests/e2e/fake_workflow.py` in place of Nextflow and a real
@@ -435,6 +448,56 @@ Export Plots), which meets Phase 4's exit; 4d, the Watchlist page; 4e,
 Preparation (readiness "Check Everything", database scan, mappings,
 genomes) and Deployment (bundles), which also takes the Preparation tab's
 proxy Start (RUN-33); 4f, on-demand validation, Acknowledge and Dismiss.
+
+## Final fix wave (2026-12-02)
+
+Two whole-branch reviews (a server seat and a frontend seat) found three
+Important findings and nine minors; the controller chose the fixes
+(`.superpowers/sdd/2026-12-01-react-migration-phase4a-run-control/final-findings.md`).
+Each fix has a test shown failing first, on the code before the fix or
+under a deliberate break; the evidence is in the fix report
+(`final-fix-report.md` beside the findings).
+
+| Finding | Change | Test (shown failing first) | Commit |
+|---|---|---|---|
+| S-I1 (Important) Dash refused every POST from a page opened by the machine's name under `--host 0.0.0.0`; the layout appeared and nothing updated | Under a wildcard bind the machine's own names (`gethostname`, its `.local` form, `getfqdn`; `same_origin.machine_names`) are accepted; any other name is refused as before. The first refusal per `Host` is logged with its reason and the accepted names; the exposure warning says a reverse proxy must pass `Host` and `Origin` unchanged. A ruling pending the owner's confirmation (open question 2) | `tests/test_write_guard.py::test_the_machines_own_names_reach_dash_under_a_wildcard_bind`, `::test_other_names_stay_refused`, `::test_an_api_write_by_the_machines_name_reads_the_loopback_sentence`, `::test_a_refused_dash_post_is_logged_once_per_host_with_the_reason`; `tests/test_network_posture.py::test_the_reverse_proxy_advice_says_host_and_origin_must_pass_through` | 97872cc |
+| S-M1 The crash toast (`"type": "error"`) was drawn as info | `_append_toast` draws `error` as `danger` | `tests/test_indicators_callbacks.py::test_an_error_toast_is_drawn_as_danger` | 592af25 |
+| S-M2 A transition that raised a `BaseException` refused every later start and stop | `_run` catches `BaseException` and ends the transition in a `finally` | `tests/test_backend_start_transition_status.py::test_a_transition_that_raises_a_base_exception_ends_and_frees_the_backend` (`SystemExit`, `KeyboardInterrupt`) | 76e20f9 |
+| S-M3 A start from `/v2` with no Dash tab open was toasted hours later in a Dash tab opened then | `consume_transition_result` announces only an outcome that ended within `ANNOUNCE_WINDOW_S` (120 s, two idle polls); `transition_outcome(id)` still reads it | `::test_dashs_toast_announces_only_an_outcome_that_ended_recently` | 525fa8e |
+| S-M4 The disabled Stop during a start read "Stop the running analysis pipeline" | The title is the in-progress sentence while starting | `tests/test_run_control_dual_rendering.py::test_while_a_start_is_in_flight_the_title_says_so` | 727f30a |
+| S-M5 The held-lock refusal reached `GET /jobs/{id}` with the lock's record (user, host name, PIDs) | `outcome_sentence` ends the API's outcome before `\nLock info:` and keeps a trailing archive note; Dash's toast and the log keep the record | RUN-47 test edited (named by the finding): `tests/test_api_run_control.py::test_a_folder_another_instance_holds_is_a_failed_job_with_the_lock_sentence`; new `::test_a_held_lock_outcome_ends_before_the_lock_record` (under a deliberate break) | 14ead9e |
+| F-I1 (Important) A job whose events arrived before its 202 was handled showed nothing | The followed job's record is read again after the 202 | `frontend/src/run/RunControl.test.tsx` "F-I1: a job that ends before the start answer arrives still shows its outcome" | 04a42de |
+| F-I2 (Important) Refusal, denial, failed and cancelled notices outlived their state | A request's notice is removed when `/run/status` `controls` differ from those it was shown under, or after a resync (`useResyncCount`: hello, resync, events after a gap) | "F-I2: a refusal is removed when the run controls change from those it was shown under", "F-I2: hello and resync remove a request notice" | 04a42de |
+| F-M1 Reload was offered under every 403 | The guard's 403 is `{detail, code, reload}` (`WriteRefusalView`, in the schema); React offers Reload only when `reload` is not false | `tests/test_write_guard.py::test_a_refusal_names_its_cause_and_whether_a_reload_can_help`, `::test_the_refusal_body_is_in_the_schema`; "F-M1: Reload is offered only where the server says a reload can help" | 793c355, 04a42de |
+| F-M2 The "described again" notice was not announced | `role="alert"` | "F-M2: a collision described again is announced" | 04a42de |
+| F-M3 A write had no timeout | A page timer aborts a write after 30 s; the failed notice follows. `AbortSignal.timeout` was tried first and is not driven by the test's fake clock, so the page's own `setTimeout` is used | "F-M3: a write unanswered for 30 s ends in the failed notice" | 04a42de |
+| F-M4 The notice region had no maximum height | `max-height: 30vh; overflow: auto` | "F-M4: the notice region scrolls beyond 30% of the viewport height" | 04a42de |
+| F-M5 The Stop dialog stayed open after the run ended | It closes when `controls.stop.available` turns false (unless this page's stop is in flight) | "F-M5: the Stop confirmation closes when the server no longer offers Stop" | 04a42de |
+| F-M6 (DOC) Writes under `npm run dev` answer 403 | `frontend/README.md`, "Commands" | not applicable | docs commit |
+| D-1 (DOC) RUN-47 named the wrong function | The RUN-47 row says the test drives the real `_acquire_lock` in place of `start` | parity fence | docs commit |
+| D-2 (DOC) The Task 9 fix-round timing rows' load had no source | Labelled as the fix round's separate run of the two run-control e2e files (Task 9 report) | not applicable | docs commit |
+
+Left, as ruled: S-M6 (the readiness view and the run controls may disagree
+for one hub tick) and the ledger's deferred minors the server seat triaged
+as "leave" (in "Deferred findings").
+
+Gates after the fixes, 2026-12-02, this machine (11 CPUs), shared with an
+unrelated workload:
+
+| Gate | Result |
+|---|---|
+| Full suite, `nf-core`: `python -m pytest -q -p no:cacheprovider --basetemp=/tmp/nm-pytest-4afw` | 8189 passed, 233 skipped, 5 xfailed in 87.34 s (18:54:32; load 4.39 at the start, 18.63 at the end) |
+| `scripts/check_code_size.py` | OK, no new code-size violations (169 baselined) (load 14.86) |
+| `scripts/dump_api_fixtures.py --check` | exit 0 (the unreadable-report fixture logs its expected warning) |
+| `tests/test_api_openapi_snapshot.py`, `tests/test_api_fixtures.py` | 29 passed in 5.53 s (load 13.04) |
+| Per-poll cost gate, CI arguments | "Per-poll cost gate: OK" (18:56:35 to 18:56:46; load 12.24 to 11.19) |
+| `npm --prefix frontend run typecheck`, `lint`, `check:api` | exit 0 each, no warning; `src/api/schema.d.ts matches docs/api/openapi-v1.json` (load 10.94) |
+| `npm --prefix frontend run test` | 86 files, 746 passed in 52.00 s (18:56:57 to 18:57:50; load 10.62 to 14.83) |
+| `npm --prefix frontend run build`, `size` | built; initial JavaScript 188.5 kB gzip (188.1 at Task 10, +0.4; budget 250 unchanged), CSS 40.5 kB (60); Quality Control route 10.7 kB (20), Validation 15.9 kB (20), Taxonomy 408.5 kB (425) (load 14.04) |
+| `NANOMETA_E2E=1 pytest tests/e2e -q -p no:cacheprovider -o addopts="" --basetemp=/tmp/nm-pytest-4afwe2e -s`, once, after the build | 111 passed in 478.84 s (18:58:04 to 19:06:05; load 12.51 at the start, 6.03 at the end); start to starting 41.1 ms (load 6.52), stop to stopped 24.2 ms (load 6.8); basetemp 1.0 GB, deleted |
+| Parity, decision-record, words, frontend-contract and compatibility-matrix fences, after the documentation changes | 106 passed (19:06; load 5.99) |
+
+No gate failed.
 
 ## Checks of this note
 

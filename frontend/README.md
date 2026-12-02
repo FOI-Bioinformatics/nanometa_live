@@ -50,6 +50,14 @@ npm run check:api  # fail when schema.d.ts differs from the committed schema
 For `npm run dev`, run the Python app on port 8050 with the default server
 (not `--debug`, which serves no API).
 
+Under `npm run dev` the page comes from Vite (port 5173), not from the
+Python server, so the write guard refuses every write (Start, Stop and the
+collision decisions) with 403: the request names port 5173 in `Host` and
+`Origin` (code `host`), and the page holds no write cookie, which only the
+Python server's `/v2` page sets. Reads work as usual. To exercise writes,
+build (`npm run build`) and open the built page the Python server serves at
+`http://127.0.0.1:8050/v2/`; after a rebuild, reload that page.
+
 ## Where the build goes
 
 `npm run build` writes `nanometa_live/web/dist/`, which git ignores. The

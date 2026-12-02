@@ -3822,7 +3822,10 @@ The API changes only by addition within v1.
   `127.0.0.1`, `localhost` or `[::1]` at the server's port, an `Origin`
   equal to `<scheme>://<Host>` (absent and `null` refused) and the cookie
   `nanometa_write_<port>` carrying this process's `secrets.token_urlsafe(32)`
-  (`hmac.compare_digest`); otherwise 403 with a sentence, nothing changed.
+  (`hmac.compare_digest`); otherwise 403 with `{detail, code, reload}`
+  (`WriteRefusalView`; `code` restart, token, origin, host, loopback or
+  guard; `reload` true for restart and token only, and React offers Reload
+  only then; final fix wave, F-M1), nothing changed.
   The `/v2` page answers set the cookie (`Path=/api/v1; HttpOnly;
   SameSite=Strict`), only to a loopback peer with an accepted Host. The
   peer check exists because the guard first read only `Host`, which a LAN
@@ -3840,19 +3843,30 @@ The API changes only by addition within v1.
   `::test_two_instances_on_one_host_keep_their_own_cookies`,
   `::test_a_token_from_an_earlier_process_is_refused_with_the_restart_sentence`,
   `::test_a_cross_origin_write_is_refused_and_changes_nothing`,
-  `::test_other_methods_on_v2_are_405_with_the_csp`).
+  `::test_other_methods_on_v2_are_405_with_the_csp`,
+  `::test_a_refusal_names_its_cause_and_whether_a_reload_can_help`).
 - **Dash's POST routes take a same-origin check, not the token** (R11;
   `app/utils/same_origin.py`, a Flask `before_request` registered in
   `create_app`; the bind host is set by `_run_server` on both servers). A
   request whose method is not GET, HEAD or OPTIONS needs an `Origin` equal
   to `<scheme>://<Host>` and a `Host` that is a loopback name, the `--host`
-  value or, under a wildcard bind, any IP literal (a host name such as
-  `machine.local` is refused under `0.0.0.0`: a DNS-rebinding defence;
-  owner question). Dash pages on a network address keep working and can
-  still start and stop runs (owner question)
+  value or, under a wildcard bind, any IP literal or one of the machine's
+  own names (`machine_names`: `socket.gethostname()`, its `.local` form,
+  `socket.getfqdn()`, read once per process; final fix wave S-I1, a ruling
+  pending the owner's confirmation). Any other host name is refused (a
+  DNS-rebinding defence): until the fix wave `machine.local` under
+  `0.0.0.0` was refused too, and the page drew its layout and updated
+  nothing, because dash-renderer shows nothing for a refused callback. The
+  first refusal per `Host` is logged with its reason and the names
+  accepted (`refusal_reason`); the exposure warning says a reverse proxy
+  must pass `Host` and `Origin` unchanged. Dash pages on a network address
+  keep working and can still start and stop runs (owner question)
   (`tests/test_write_guard.py::test_a_cross_origin_dash_post_is_refused`,
   `::test_a_same_origin_dash_post_still_works`,
-  `::test_the_dash_app_registers_the_check`).
+  `::test_the_dash_app_registers_the_check`,
+  `::test_the_machines_own_names_reach_dash_under_a_wildcard_bind`,
+  `::test_other_names_stay_refused`,
+  `::test_a_refused_dash_post_is_logged_once_per_host_with_the_reason`).
 - **One function decides a start, for Dash and the API**
   (`viewmodels/run_control.py`): `plan_start` (refuse, collision or
   launch), `plan_stop` and `run_controls` (`/run/status` `controls` and
@@ -3879,14 +3893,23 @@ The API changes only by addition within v1.
   (`core/workflow/transition_outcomes.py`, a base class of
   `BackendManager`): `start_async`/`stop_async` return `(ok, message, id)`,
   `transition_outcome(id)` is readable any number of times (50 kept), and
-  `consume_transition_result` stays Dash's once-per-process toast. An
+  `consume_transition_result` stays Dash's once-per-process toast, for an
+  outcome that ended within `ANNOUNCE_WINDOW_S` (120 s, two idle polls):
+  an older one is dropped unannounced (final fix wave S-M3: a start from
+  `/v2` with no Dash tab open was toasted hours later in a tab opened
+  then, which switched to the Dashboard and merged the backend's
+  configuration). A transition that raises any `BaseException` still ends,
+  as failed with the type, in a `finally` (S-M2: `SystemExit` had left
+  `transition_in_progress()` True for the process). An
   archive runs inside the start transition, after `_folder_in_use` (an
   orphan pipeline or a lock another instance holds archives nothing; Task 3
   review: the archive had run before those checks), so two decisions in
   flight cannot both archive (R7); a failed start after an archive names the
   archive; a Continue without a work directory says "No earlier work
   directory was found, so the run started fresh." (R5)
-  (`tests/test_backend_start_transition_status.py::TestTransitionOutcomesById`).
+  (`tests/test_backend_start_transition_status.py::TestTransitionOutcomesById`,
+  `::test_a_transition_that_raises_a_base_exception_ends_and_frees_the_backend`,
+  `::test_dashs_toast_announces_only_an_outcome_that_ended_recently`).
 - **Long writes are jobs** (`api/jobs.py`): `JobManager.submit(kind, fn)`,
   up to four daemon workers, records kept 10 minutes after they end, at
   most 50, `GET /jobs` and `GET /jobs/{job_id}` (404 with `UNKNOWN_JOB`).
@@ -3913,13 +3936,15 @@ The API changes only by addition within v1.
   `unexpected` with its type). A backend sentence built from an exception
   keeps its prefix and reads "<prefix>: see the log." (`outcome_sentence`,
   `EXCEPTION_TEXT_PREFIXES`; Task 6 review: paths and a YAML file's lines
-  reached `GET /jobs/{id}`, which a network page can read); Dash's toast
-  keeps the full text. After an accepted launch the session holds the
+  reached `GET /jobs/{id}`, which a network page can read); the held-lock
+  refusal ends before its `\nLock info:` record (user, host name, PIDs;
+  `LOCK_RECORD`, final fix wave S-M5); Dash's toast keeps the full text. After an accepted launch the session holds the
   launched configuration with its folder (R8, only when the backend took
   it) (`tests/test_api_run_control.py::test_the_write_routes_answer_within_200_ms`,
   `::test_two_starts_at_once_launch_one_run`,
   `::test_a_decision_for_a_folder_that_changed_is_described_again`,
   `::test_a_job_outcome_never_shows_exception_text`,
+  `::test_a_held_lock_outcome_ends_before_the_lock_record`,
   `::test_a_launch_moves_the_session_to_the_run`,
   `::test_routes_add_nothing_to_the_tick`).
 - **The controls follow the readiness service's fingerprint.** The hub
@@ -3963,8 +3988,16 @@ The API changes only by addition within v1.
   assertive for a refusal, a 403 and a failed job). The browser holds only
   which dialog is open and which job it follows; a button that sent a
   request is disabled until the answer; fixed words are Dash's, cited in
-  `words.ts`. Parity: `docs/parity/run-control.md` (49 rows, complete)
-  (`frontend/src/run/RunControl.test.tsx`; browser tests with a real
+  `words.ts`. A request's notice (refusal, 403, failed, cancelled) is
+  removed when `/run/status` `controls` differ from those it was shown
+  under or the stream made the page read everything again
+  (`useResyncCount`: hello, resync, events after a gap; F-I2). A followed
+  job is read again after its 202 is handled, because its events can come
+  first (F-I1). A write unanswered after 30 s is abandoned as failed
+  (F-M3), and the Stop confirmation closes when Stop is no longer offered
+  (F-M5). Parity: `docs/parity/run-control.md` (49 rows, complete)
+  (`frontend/src/run/RunControl.test.tsx`, including "RunControl, final
+  fix wave"; browser tests with a real
   `BackendManager` and `tests/e2e/fake_workflow.py` in place of Nextflow:
   `tests/e2e/test_v2_run_control.py`).
 
@@ -4355,8 +4388,9 @@ Known limits of Phase 4a (2026-12-02, run control):
 - Dash's POST routes take only the same-origin check until Phase 6: a Dash
   page served to a network address (`--host`) can start and stop runs,
   while the API's writes are loopback-only (owner question 1 of the plan).
-  Under a wildcard bind Dash refuses a host name such as `machine.local`;
-  the IP address works.
+  Under a wildcard bind Dash accepts the machine's own names and any IP
+  address; another name (a DNS alias, or a reverse proxy that rewrites
+  `Host` or `Origin`) is refused, and only the server log says why.
 - Last writer wins until 4b: `POST /run/start` launches the session's
   configuration, the last one a Dash tab sent, so a Start from `/v2`
   launches what another tab last applied. The start response names the
@@ -4369,10 +4403,10 @@ Known limits of Phase 4a (2026-12-02, run control):
   colour from `job.state` (JobView has no level). A run's end is shown by
   the header in React, not by a toast; the orphan pipeline of an earlier
   session is stated at Start, not on opening the page (RUN-46).
-- The held-lock refusal ("Another pipeline is already running in this
-  directory. Lock file: <path>" and the lock's record, user and host name
-  included) reaches `GET /jobs/{id}`, which a network page can read. It is
-  the operator's own folder and record; it is not exception text.
+- The held-lock refusal's job outcome still names the lock file's path,
+  and the orphan refusal the results folder and the Nextflow PID; both
+  reach `GET /jobs/{id}`, which a network page can read (the lock's record
+  is cut since the final fix wave).
 - The decision reads the hub's held status, up to one tick old (Dash's, the
   tab's copy): a press just after a start elsewhere can pass the plan, and
   `start()` then refuses "Backend is already running" as the job's outcome;
@@ -4386,12 +4420,13 @@ Known limits of Phase 4a (2026-12-02, run control):
   possible); a worker that dies outside a job's function leaves that job
   queued; `jobs.shutdown()` is not guarded before `hub.stop()` in the
   lifespan; `_folder_in_use` does not catch `FileNotFoundError` when the
-  lock is released between the check and the open; the "Analysis error"
-  toast is drawn unstyled (type `error` has no colour mapping); a completed
+  lock is released between the check and the open; a completed
   run with a `completion_note` still reads "has finished. Results are up
   to date."; per-tab coalescing cannot see an identical toast still in
   flight; methods outside the five on `/v2` (TRACE, PROPFIND) reach Dash
-  without the CSP.
+  without the CSP; the readiness view and the run controls may disagree
+  for one hub tick after a readiness result changes, and agree on the next
+  (final review S-M6, left).
 - Nothing was measured in a live run with Nextflow, on a field laptop, on
   Linux, or in Firefox or Safari; the browser tests use a fake workflow.
 
@@ -4437,7 +4472,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-8167 tests passed on 2026-12-02 (233 skipped by default, 5 strict xfails
+8189 tests passed on 2026-12-02 (233 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.

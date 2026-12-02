@@ -1192,8 +1192,13 @@ dependency, `api/write_guard.require_write` (decision record
 `tests/test_write_guard.py::test_every_api_write_route_takes_the_guard`
 fails on a write route without it). A write is accepted only when all four
 checks pass, in this order; otherwise it answers 403 with `{"detail":
-"<sentence>"}`, `X-Content-Type-Options: nosniff` and `Cache-Control:
-no-store`, and changes nothing:
+"<sentence>", "code": "<cause>", "reload": <bool>}` (`WriteRefusalView`),
+`X-Content-Type-Options: nosniff` and `Cache-Control: no-store`, and
+changes nothing. `code` names the check that refused: `loopback` (1, and a
+network address in 2), `host` (2), `origin` (3), `token` or `restart` (4),
+`guard` (no guard installed). `reload` is true for `token` and `restart`
+only, the causes a reload of the page removes; a client offers Reload only
+then:
 
 1. The peer address is loopback (`127.0.0.0/8`, `::1`, or an IPv4-mapped
    loopback address). Writes are loopback-only whatever the bind address:
@@ -1235,8 +1240,13 @@ not the token: a request whose method is not `GET`, `HEAD` or `OPTIONS` is
 refused with 403 and "The request was refused because it did not come from
 a page of this server." unless its `Origin` equals `<scheme>://<Host>` and
 the name in `Host` is a loopback name, the `--host` value, or (under a
-wildcard bind `0.0.0.0` or `::`) any IP literal. A Dash page served to a
-network address can still start and stop runs.
+wildcard bind `0.0.0.0` or `::`) any IP literal or one of the machine's own
+names (`socket.gethostname()`, its `.local` form and `socket.getfqdn()`; a
+ruling pending the owner's confirmation). A Dash page served to a network
+address can still start and stop runs. dash-renderer shows nothing for a
+refused callback, so the server logs the first refusal for each `Host` with
+its reason and the names accepted. A reverse proxy in front of the Dash
+interface must pass the original `Host` and `Origin` headers unchanged.
 
 ### Run control
 
@@ -1255,7 +1265,7 @@ an earlier session still writing the folder, and the results already there.
 | 202 | `{epoch, outdir, job, collision: null, refusal: null}` | A launch began; `outdir` is the folder the run writes to; `job` follows it (null when no job could be made; the run status reports the run) |
 | 409 | `{epoch, outdir, job: null, collision, refusal: null}` | The folder already holds results of an earlier run, and no decision for this description was sent |
 | 409 | `{epoch, outdir: null, job: null, collision: null, refusal}` | Refused (table below) |
-| 403 | `{"detail": "<sentence>"}` | The write guard refused it |
+| 403 | `{"detail": "<sentence>", "code", "reload"}` | The write guard refused it |
 
 The route answers within the request (the suite pins 200 ms with a backend
 whose start blocks; measured at 2.2 ms median); the launch runs in the
@@ -1334,8 +1344,13 @@ text ("Error acquiring lock", "Invalid JSON configuration", "Setup error",
 "Invalid YAML configuration", "Start error", "Stop error", "Docker error",
 "Error checking Docker", "Error checking Conda") keeps its prefix and reads
 "<prefix>: see the log." (a trailing archive note is kept); the full text
-is logged once. A job whose function raised reads "The <kind> could not be
-completed: <exception type>.".
+is logged once. The held-lock refusal ("Another pipeline is already running
+in this directory. Lock file: <path>") ends there: the lock's record that
+follows it (user, host name, PIDs) is logged and shown in Dash's toast, not
+in the job, which a network page can read. A job whose function raised
+reads "The <kind> could not be completed: <exception type>.". A write that
+the browser has not had answered after 30 s is abandoned by the React page
+and shown as a request that could not be completed.
 
 A job's record is kept for 10 minutes after it ends, at most 50 jobs, and
 a restart of the server forgets every job; `GET /jobs/{job_id}` for a job
