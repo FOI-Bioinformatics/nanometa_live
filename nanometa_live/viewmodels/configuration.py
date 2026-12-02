@@ -24,7 +24,7 @@ from typing import Any, Dict, Iterable, Mapping, Optional, Tuple, Union
 
 from nanometa_live.core.config.config_loader import default_config
 from nanometa_live.viewmodels.configuration_fields import (
-    FIELDS, GROUPS, MODE_STATES, MODES, NUMBER_KINDS, FieldSpec,
+    FIELD_BY_KEY, FIELDS, GROUPS, MODE_STATES, MODES, NUMBER_KINDS, FieldSpec,
     pipeline_source_parts, refusal_sentence)
 
 logger = logging.getLogger(__name__)
@@ -57,6 +57,13 @@ DIRECTORY_CREATED = "Directory does not exist; it will be created."
 PARENT_NOT_WRITABLE = ("Directory does not exist, and the folder above it is "
                        "not writable.")
 NO_MAIN_NF = "The directory has no main.nf."
+#: A repository URL written into a configuration file: kept as given, named
+#: as such, and not accepted by Start (``validate_pipeline_source``).
+URL_SOURCE_LABEL = "Repository URL (from the configuration file)"
+URL_SOURCE_SENTENCE = ("This pipeline source is a repository URL, which Start "
+                       "does not accept. Choose a branch or a local folder.")
+URL_SOURCE_REQUIRED = ("A pipeline source is required: choose a branch or a "
+                       "local folder.")
 AUTODETECT_ENTER = "Auto-detect: enter an existing folder to preview the layout."
 AUTODETECT_NONE = "Auto-detect: no FASTQ files or sample subdirectories found."
 
@@ -93,8 +100,9 @@ class FieldView:
     shown while that field holds one of the values). ``by_mode`` holds the
     field's state in each processing mode where it depends on the mode.
     ``refusal`` is the sentence a refused number reads. ``note`` is a
-    sentence beside the field (the auto-detect line, the run's pin) at
-    ``note_level``.
+    sentence beside the field (the auto-detect line, the run's pin, a
+    repository-URL source) at ``note_level``. ``browse`` says whether the
+    field offers a folder browser.
     """
     key: str
     label: str
@@ -116,6 +124,7 @@ class FieldView:
     shown_when: Optional[Tuple[str, Tuple[str, ...]]] = None
     by_mode: Tuple[ModeState, ...] = ()
     refusal: Optional[str] = None
+    browse: bool = False
 
 
 @dataclass(frozen=True)
@@ -323,7 +332,8 @@ def path_check(key: str, text: Any, config: Optional[Mapping[str, Any]] = None
     The input folder and the database read Dash's sentences; the results
     folder reads Dash's advisory about its contents where there is one, else
     the state Dash drew as an icon; the local pipeline path the icon's state
-    (a directory with a main.nf is found). ``config`` is accepted for the
+    (a directory with a main.nf is found), and a repository URL there the
+    sentence that Start does not accept it. ``config`` is accepted for the
     fields whose check will depend on it; none does today.
     """
     if not isinstance(text, str) or not text.strip():
@@ -336,6 +346,8 @@ def path_check(key: str, text: Any, config: Optional[Mapping[str, Any]] = None
         path = os.path.expanduser(text)
         return results_folder_contents(path) or results_folder_state(path)
     if key == "pipeline_local_path":
+        if pipeline_source_parts(text.strip())[0] == "url":
+            return PathFeedback("warning", URL_SOURCE_SENTENCE)
         return _pipeline_check(os.path.expanduser(text))
     return None
 
@@ -439,12 +451,22 @@ def _by_mode(spec: FieldSpec) -> Tuple[ModeState, ...]:
     return tuple(states)
 
 
+def source_type_options(kind: Any) -> Tuple[Tuple[str, str], ...]:
+    """The kinds the source select offers: a remote branch and a local path,
+    and, while the configured source is a repository URL, that kind under
+    its own label, so the form shows it and an unchanged Apply keeps it."""
+    choices = FIELD_BY_KEY["pipeline_source_type"].choices
+    return choices + (("url", URL_SOURCE_LABEL),) if kind == "url" else choices
+
+
 def _options(spec: FieldSpec, value: Any, samples: Any, config: Mapping[str, Any]
              ) -> Tuple[Tuple[str, str], ...]:
     if spec.kind == "multi":
         names = negative_control_options(
             samples, value, config.get("nanopore_output_directory"))
         return tuple((n, n) for n in names)
+    if spec.key == "pipeline_source_type":
+        return source_type_options(value)
     if spec.key == "pipeline_branch" and value and value not in dict(spec.choices):
         # The configured branch is offered even when the list lacks it.
         return spec.choices + ((value, value),)
@@ -468,7 +490,11 @@ def _field_view(spec: FieldSpec, values: Mapping[str, Any], config: Mapping[str,
         other_spec = next(f for f in FIELDS if f.key == other)
         shown = values[other_spec.widget] in allowed
     note = note_level = None
-    if run_pinned and spec.key in _PINNED_FIELDS:
+    label, browse = spec.label, spec.browse
+    if spec.key == "pipeline_local_path" and values["pipeline-source-type-input"] == "url":
+        label, browse, help_text = URL_SOURCE_LABEL, False, None
+        note, note_level = URL_SOURCE_SENTENCE, "warning"
+    elif run_pinned and spec.key in _PINNED_FIELDS:
         note, note_level = FOLDER_PINNED_NOTE, "info"
     elif spec.key == "sample_handling":
         line = sample_handling_autodetect(values["nanopore-dir-input"], value)
@@ -476,14 +502,14 @@ def _field_view(spec: FieldSpec, values: Mapping[str, Any], config: Mapping[str,
             note, note_level = line.sentence, line.level
     number = spec.kind in NUMBER_KINDS
     return FieldView(
-        key=spec.key, label=spec.label, help=help_text, tooltip=spec.tooltip,
+        key=spec.key, label=label, help=help_text, tooltip=spec.tooltip,
         kind=spec.kind, value_text=_value_text(spec, value),
         options=_options(spec, value, samples, config),
         minimum=spec.minimum, maximum=spec.maximum, step=spec.step,
         enabled=enabled, note=note, note_level=note_level,
         placeholder=spec.placeholder, badge=spec.badge, required=spec.required,
         shown=shown, shown_when=spec.shown_when, by_mode=by_mode,
-        refusal=refusal_sentence(spec) if number else None)
+        refusal=refusal_sentence(spec) if number else None, browse=browse)
 
 
 def gather_configuration(*, config: Optional[Mapping[str, Any]],

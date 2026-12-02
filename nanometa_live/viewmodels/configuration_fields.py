@@ -3,8 +3,8 @@
 ``FIELDS`` holds one ``FieldSpec`` per widget of the Dash Configuration form
 (45), in the order the form draws them: the configuration key the widget's
 value is written to, the Dash component id, the label, help text and tooltip
-in Dash's words, the kind of value, the bounds, the choices, the group, the
-default and the processing modes the value reaches the pipeline in. The Dash
+in Dash's words, the kind of value, the bounds, the choices, the group and
+the default; ``MODE_STATES`` holds what changes with the processing mode. The Dash
 form (``app/components/config_form.py``) draws its words and bounds from
 here, ``app/tabs/config_field_registry.py`` derives Dash's widget list from
 it, and the configuration view (``viewmodels/configuration.py``) states it to
@@ -63,8 +63,8 @@ class FieldSpec:
     ``key`` is the configuration key the value is written to (for the three
     pipeline-source widgets, the name of the part). ``widget`` is the Dash
     component id. ``minimum``/``maximum``/``step`` are the bounds (``step``
-    None: any decimal). ``modes`` are the processing modes the value reaches
-    the pipeline in; () means every mode. ``shown_when`` is (key, values):
+    None: any decimal). ``browse`` marks a folder field Dash offers a
+    folder browser for. ``shown_when`` is (key, values):
     the field is shown only while that field holds one of the values.
     ``keyword`` is the name ``build_config_from_form`` takes the widget's
     value under, where it differs from the widget id.
@@ -82,10 +82,10 @@ class FieldSpec:
     step: Optional[float] = None
     choices: Tuple[Tuple[str, str], ...] = ()
     default: Any = None
-    modes: Tuple[str, ...] = ()
     placeholder: Optional[str] = None
     badge: Optional[str] = None
     required: bool = False
+    browse: bool = False
     shown_when: Optional[Tuple[str, Tuple[str, ...]]] = None
     keyword: Optional[str] = None
 
@@ -104,11 +104,12 @@ def _d(key: str) -> Any:
     return _DEFAULTS.get(key)
 
 
-#: The source kinds: a branch of the remote repository, a local checkout, or
-#: a repository URL used as given (``https://``, ``http://``, ``ssh://`` or
-#: ``git@``), which the launcher accepts.
-SOURCE_KINDS = (("remote", "Remote (GitHub)"), ("local", "Local Path"),
-                ("url", "Repository URL"))
+#: The source kinds the form offers: a branch of the remote repository or a
+#: local checkout. A repository URL (``https://``, ``http://``, ``ssh://`` or
+#: ``git@``) written into a configuration file is read as a third kind,
+#: ``url``, and kept as given, but not offered: Start refuses it
+#: (``NextflowManager.validate_pipeline_source``).
+SOURCE_KINDS = (("remote", "Remote (GitHub)"), ("local", "Local Path"))
 _URL_PREFIXES = ("https://", "http://", "ssh://", "git@")
 
 
@@ -147,10 +148,12 @@ def compose_pipeline_source(kind: Any, branch: Any, location: Any) -> str:
 
 _SOURCE_DEFAULTS = pipeline_source_parts(_d("pipeline_source"))
 
-#: The help texts of the two batching switches in real-time mode, and the
-#: value the batching switch is held at there: the pipeline classifies
-#: incrementally whenever real-time mode is set, and sends ``batch_chunking``
-#: only in batch mode (``create_nextflow_params``).
+#: What changes with the processing mode: the help texts of the two
+#: batching switches in real-time mode, and the value the batching switch
+#: is held at there. The pipeline classifies incrementally whenever
+#: real-time mode is set, and sends ``batch_chunking`` only in batch mode
+#: (``create_nextflow_params``). No other field changes state by mode; the
+#: help of a real-time-only field says so in its own words.
 INCREMENTAL_REALTIME_HELP = (
     "Always on in real-time mode: the live cumulative counts are "
     "built from the per-batch results. Optional in batch mode.")
@@ -178,7 +181,8 @@ FIELDS: Tuple[FieldSpec, ...] = (
                 "Look for a folder containing .fastq or .fastq.gz files. "
                 "This is the INPUT to Nanometa Live, not where results go.",
         kind="path", group=ESSENTIAL, default=_d("nanopore_output_directory"),
-        placeholder="/path/to/nanopore/output", badge="input", required=True),
+        placeholder="/path/to/nanopore/output", badge="input", required=True,
+        browse=True),
     FieldSpec(
         key="processing_mode", widget="processing-mode-input",
         label="Processing Mode",
@@ -231,7 +235,8 @@ FIELDS: Tuple[FieldSpec, ...] = (
         tooltip="Folder containing the Kraken2 reference database used to identify organisms. "
                 "If you do not have one, download it from the Watchlist & Preparation tab.",
         kind="path", group=ESSENTIAL, default=_d("kraken_db"),
-        placeholder="/path/to/kraken2/database", required=True),
+        placeholder="/path/to/kraken2/database", required=True,
+        browse=True),
     FieldSpec(
         key="analysis_name", widget="analysis-name-input",
         label="Run name",
@@ -255,7 +260,7 @@ FIELDS: Tuple[FieldSpec, ...] = (
                 "This is OUTPUT, not the sequencer's data folder.",
         kind="path", group=ESSENTIAL, default=_d("results_dir_override"),
         placeholder="Leave empty to use <project>/results/<run name>",
-        badge="advanced override", keyword="results_dir"),
+        badge="advanced override", keyword="results_dir", browse=True),
     FieldSpec(
         key="pipeline_profile", widget="pipeline-profile-input",
         label="How tools are run",
@@ -372,7 +377,7 @@ FIELDS: Tuple[FieldSpec, ...] = (
         label="Local Pipeline Path",
         help="Path to local nanometanf directory (must contain main.nf)",
         tooltip=None, kind="source", group=PIPELINE_SOURCE,
-        default=_SOURCE_DEFAULTS[2], placeholder="/path/to/nanometanf",
+        default=_SOURCE_DEFAULTS[2], placeholder="/path/to/nanometanf", browse=True,
         shown_when=("pipeline_source_type", ("local", "url"))),
     # Advanced: Processing Settings
     FieldSpec(
@@ -389,7 +394,7 @@ FIELDS: Tuple[FieldSpec, ...] = (
                 "treat the value as a wall-clock cap from the start of monitoring. Default 60; "
                 "clear the field for no timeout.",
         kind="integer_or_empty", group=PROCESSING, minimum=1, maximum=10080,
-        step=1, default=_d("realtime_timeout_minutes"), modes=("realtime",),
+        step=1, default=_d("realtime_timeout_minutes"),
         placeholder="Leave empty to run indefinitely"),
     FieldSpec(
         key="max_file_age_minutes", widget="max-file-age-input",
@@ -405,7 +410,7 @@ FIELDS: Tuple[FieldSpec, ...] = (
                 "and are always processed. Leave empty to process everything "
                 "(demo and archived data); set e.g. 1440 for one day.",
         kind="integer_or_empty", group=PROCESSING, minimum=0, step=1,
-        default=_d("max_file_age_minutes"), modes=("realtime",),
+        default=_d("max_file_age_minutes"),
         placeholder="Empty = process every file", keyword="max_file_age_minutes"),
     FieldSpec(
         key="default_reads_per_level", widget="min-reads-per-level-input",
@@ -482,7 +487,7 @@ FIELDS: Tuple[FieldSpec, ...] = (
                 "have not grown much since the last one, and a final "
                 "attempt always runs when the session ends.",
         kind="integer", group=PROCESSING, minimum=0, maximum=1000, step=1,
-        default=_d("assembly_batch_interval"), modes=("realtime",)),
+        default=_d("assembly_batch_interval")),
     FieldSpec(
         key="assembly_allow_low_depth", widget="assembly-allow-low-depth-input",
         label="Assemble below the floor anyway",
@@ -579,7 +584,7 @@ FIELDS: Tuple[FieldSpec, ...] = (
         help="Classifies each batch as it arrives and keeps a "
              "running total. Optional in batch mode.",
         tooltip=None, kind="switch", group=ANALYSIS,
-        default=_d("kraken2_enable_incremental"), modes=("batch",),
+        default=_d("kraken2_enable_incremental"),
         keyword="kraken2_incremental"),
     FieldSpec(
         key="batch_chunking", widget="batch-chunking-input",
@@ -592,7 +597,7 @@ FIELDS: Tuple[FieldSpec, ...] = (
              "barcodes without shortening the wait. Applies to "
              "batch mode only.",
         tooltip=None, kind="switch", group=ANALYSIS,
-        default=_d("batch_chunking"), modes=("batch",)),
+        default=_d("batch_chunking")),
     FieldSpec(
         key="enable_krona_plots", widget="enable-krona-input",
         label="Generate interactive taxonomy charts",

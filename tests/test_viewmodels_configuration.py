@@ -96,7 +96,7 @@ def test_the_registry_is_the_dash_forms_fields():
         assert spec.minimum == props.get("min"), spec.widget
         assert spec.maximum == props.get("max"), spec.widget
         assert spec.step == (None if props.get("step") in (None, "any") else props["step"])
-        if props.get("options") is not None and spec.key != "pipeline_source_type":
+        if props.get("options") is not None:
             assert spec.choices == tuple(
                 (o["value"], o["label"]) for o in props["options"]), spec.widget
 
@@ -130,9 +130,14 @@ def test_the_view_states_what_dash_shows(name):
     fields = _fields(view)
     mode = config.get("processing_mode")
     sync = ORACLE["modes"][f"sync:{mode}:{_oracle_value(name, 'kraken2-incremental-input')}"]
+    url_source = name in ("url_source", "ssh_source")
     for spec in FIELDS:
         fv = fields[spec.key]
         record = ORACLE["form"][spec.widget]
+        if url_source and spec.key == "pipeline_local_path":
+            # C3: Dash showed the URL as a local path; the view names it.
+            assert (fv.label, fv.help) == ("Repository URL (from the configuration file)", None)
+            continue
         assert fv.label == _label(record)
         assert (fv.minimum, fv.maximum) == (record["props"].get("min"),
                                             record["props"].get("max"))
@@ -146,7 +151,7 @@ def test_the_view_states_what_dash_shows(name):
             assert (fv.help, fv.enabled) == (sync[4], not sync[3])
         elif spec.widget not in CORRECTED_HELP:
             assert fv.help == record["help"], spec.widget
-        if name in ("url_source", "ssh_source") and spec.key == "pipeline_source_type":
+        if url_source and spec.key == "pipeline_source_type":
             expected = "url"            # C3: Dash read the URL as a local path
         assert fv.value_text == expected, spec.widget
         if spec.kind == "choice" and spec.key != "validation_method":
@@ -311,29 +316,67 @@ def test_c1_the_minimum_reads_default_is_the_configured_one():
     assert seen["min_reads_for_validation"] == default
 
 
+URLS = ("https://github.com/FOI-Bioinformatics/nanometanf",
+        "http://git.example.org/nanometanf.git",
+        "ssh://git@github.com/FOI-Bioinformatics/nanometanf.git",
+        "git@github.com:FOI-Bioinformatics/nanometanf.git")
+
+
+def test_c3_a_repository_url_is_not_offered():
+    """Start refuses a repository URL (validate_pipeline_source), so the form
+    offers a remote branch or a local path only (fix round 1, I1)."""
+    from nanometa_live.app.components.config_form import create_config_form
+    from nanometa_live.viewmodels.configuration import gather_configuration
+    from nanometa_live.viewmodels.configuration_fields import FIELD_BY_KEY
+
+    offered = [("remote", "Remote (GitHub)"), ("local", "Local Path")]
+    assert list(FIELD_BY_KEY["pipeline_source_type"].choices) == offered
+    select = _find(create_config_form(), "pipeline-source-type-input")
+    assert [(o["value"], o["label"]) for o in select.options] == offered
+    for name in ("default", "local_source"):
+        fields = _fields(gather_configuration(
+            config=_oracle_config(name), status={}, samples=[], version="v"))
+        assert list(fields["pipeline_source_type"].options) == offered
+
+
 def test_c3_a_repository_url_source_round_trips():
     from nanometa_live.app.tabs.config_tab_helpers import _pipeline_source_from_form
-    from nanometa_live.viewmodels.configuration import gather_configuration
+    from nanometa_live.viewmodels.configuration import (
+        URL_SOURCE_LABEL, URL_SOURCE_SENTENCE, gather_configuration, path_check)
     from nanometa_live.viewmodels.configuration_fields import (
         compose_pipeline_source, pipeline_source_parts)
 
-    for url in ("https://github.com/FOI-Bioinformatics/nanometanf",
-                "http://git.example.org/nanometanf.git",
-                "ssh://git@github.com/FOI-Bioinformatics/nanometanf.git",
-                "git@github.com:FOI-Bioinformatics/nanometanf.git"):
+    for url in URLS:
         kind, branch, location = pipeline_source_parts(url)
         assert (kind, location) == ("url", url)
         assert compose_pipeline_source(kind, branch, location) == url
         fields = _fields(gather_configuration(
             config=_oracle_config("default") | {"pipeline_source": url},
             status={}, samples=[], version="v"))
-        assert fields["pipeline_source_type"].value_text == "url"
-        assert ("url", "Repository URL") in fields["pipeline_source_type"].options
-        assert fields["pipeline_local_path"].value_text == url
-        assert fields["pipeline_local_path"].shown
-        assert not fields["pipeline_branch"].shown
+        kind_field, where = fields["pipeline_source_type"], fields["pipeline_local_path"]
+        assert kind_field.value_text == "url"
+        # The configured kind is stated, beside the two kinds offered.
+        assert kind_field.options[-1] == ("url", URL_SOURCE_LABEL)
+        assert len(kind_field.options) == 3
+        # Its own label, no folder browser, and Python's sentence.
+        assert (where.value_text, where.label) == (url, URL_SOURCE_LABEL)
+        assert where.browse is False
+        assert (where.note, where.note_level) == (URL_SOURCE_SENTENCE, "warning")
+        assert where.shown and not fields["pipeline_branch"].shown
+        check = path_check("pipeline_local_path", url)
+        assert (check.level, check.sentence) == ("warning", URL_SOURCE_SENTENCE)
         # Dash's form gives the same source back.
         assert _pipeline_source_from_form(kind, branch, location) == url
+    assert URL_SOURCE_SENTENCE == (
+        "This pipeline source is a repository URL, which Start does not accept. "
+        "Choose a branch or a local folder.")
+    fields = _fields(gather_configuration(
+        config=_oracle_config("local_source"), status={}, samples=[], version="v"))
+    assert fields["pipeline_local_path"].label == "Local Pipeline Path"
+    assert fields["pipeline_local_path"].browse is True
+    assert fields["pipeline_local_path"].note is None
+    assert fields["nanopore_output_directory"].browse is True
+    assert fields["analysis_name"].browse is False
     for source, parts in (("remote:dev", ("remote", "dev", "")),
                           ("remote:master", ("remote", "master", "")),
                           ("main", ("remote", "master", "")),
@@ -346,6 +389,7 @@ def test_c3_dashs_form_shows_a_url_source_as_a_url():
     from dash import Dash
     from dash_test_utils import get_callback_fn
     from nanometa_live.app.tabs.config_tab import register_config_callbacks
+    from nanometa_live.viewmodels.configuration import URL_SOURCE_LABEL
 
     app = Dash(__name__, suppress_callback_exceptions=True)
     register_config_callbacks(app, MagicMock())
@@ -359,26 +403,64 @@ def test_c3_dashs_form_shows_a_url_source_as_a_url():
     values = dict(zip(order, load(1, _oracle_config("url_source"), None)))
     assert values["pipeline-source-type-input"] == "url"
     assert values["pipeline-local-path-input"] == url
+    # The select names the configured kind while it is chosen, and offers
+    # only a branch and a local path otherwise.
+    options = get_callback_fn(app, "pipeline-source-type-input.options")
+    assert options("url")[-1] == {"label": URL_SOURCE_LABEL, "value": "url"}
+    assert [o["value"] for o in options("remote")] == ["remote", "local"]
+    assert [o["value"] for o in options("local")] == ["remote", "local"]
+    # Its status names the source as a repository URL, not a missing folder.
+    status = get_callback_fn(app, "pipeline-path-status.children")
+    assert "text-warning" in status(url).className
 
 
 def test_c3_dashs_apply_keeps_a_url_source(tmp_path):
+    form = _apply_form(tmp_path, "url", "git@github.com:FOI-Bioinformatics/nanometanf.git ")
+    config, errors = form()
+    assert errors == []
+    assert config["pipeline_source"] == "git@github.com:FOI-Bioinformatics/nanometanf.git"
+    # Choosing a branch or a local folder replaces it.
+    assert _apply_form(tmp_path, "remote", "x")()[0]["pipeline_source"] == "remote:dev"
+    local = tmp_path / "nanometanf"
+    local.mkdir()
+    assert _apply_form(tmp_path, "local", str(local))()[0]["pipeline_source"] == str(local)
+
+
+def test_a_blank_repository_url_is_refused_like_a_blank_local_path(tmp_path):
+    from nanometa_live.viewmodels.configuration import URL_SOURCE_REQUIRED
+    for kind in ("url", "local"):
+        config, errors = _apply_form(tmp_path, kind, "  ")()
+        assert config is None
+    config, errors = _apply_form(tmp_path, "url", "  ")()
+    assert errors == [URL_SOURCE_REQUIRED]
+
+
+def _apply_form(tmp_path, kind, location):
     from nanometa_live.app.tabs.config_field_registry import FORM_FIELD_KWARGS
     from nanometa_live.app.tabs.config_tab_helpers import build_config_from_form
 
     inbox, db = tmp_path / "inbox", tmp_path / "db"
-    inbox.mkdir()
-    db.mkdir()
+    inbox.mkdir(exist_ok=True)
+    db.mkdir(exist_ok=True)
     for name in ("hash.k2d", "opts.k2d", "taxo.k2d"):
         (db / name).write_text("x")
-    url = "git@github.com:FOI-Bioinformatics/nanometanf.git"
     form = {kw: None for kw in FORM_FIELD_KWARGS} | {
         "nanopore_dir": str(inbox), "kraken_db": str(db),
-        "processing_mode": "realtime", "pipeline_source_type": "url",
-        "pipeline_branch": "dev", "pipeline_local_path": f" {url} "}
-    config, errors = build_config_from_form(
-        {"pipeline_source": "remote:dev", "data_dir": str(tmp_path / "data")}, **form)
-    assert errors == []
-    assert config["pipeline_source"] == url
+        "processing_mode": "realtime", "pipeline_source_type": kind,
+        "pipeline_branch": "dev", "pipeline_local_path": location}
+    current = {"pipeline_source": "https://example.org/nanometanf",
+               "data_dir": str(tmp_path / "data")}
+    return lambda: build_config_from_form(current, **form)
+
+
+def test_the_processing_mode_states_are_mode_states_only():
+    """The registry carries no per-field list of modes that nothing reads
+    (fix round 1, minor 4): what changes with the processing mode is
+    MODE_STATES, which the view's by_mode and Dash's switch callback read."""
+    from nanometa_live.viewmodels.configuration_fields import FieldSpec, MODE_STATES
+    assert "modes" not in FieldSpec.__dataclass_fields__
+    assert set(MODE_STATES) == {("kraken2_enable_incremental", "realtime"),
+                                ("batch_chunking", "realtime")}
 
 
 def test_c7_the_update_interval_tooltip_names_no_removed_field():

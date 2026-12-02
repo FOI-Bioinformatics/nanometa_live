@@ -429,9 +429,14 @@ def build_config_from_form(
         # Local selected but no path given: fail loudly instead of
         # silently leaving the previous pipeline_source in place.
         errors.append("Local pipeline path is required when 'Local Path' is selected")
-    elif pipeline_source_type == "url" and (pipeline_local_path or "").strip():
-        # A repository URL is used as given (plan 4b, C3).
-        config["pipeline_source"] = pipeline_local_path.strip()
+    elif pipeline_source_type == "url":
+        # A repository URL from a configuration file is kept as given (plan
+        # 4b, C3); emptied, it is refused like an empty local path.
+        from nanometa_live.viewmodels.configuration import URL_SOURCE_REQUIRED
+        if (pipeline_local_path or "").strip():
+            config["pipeline_source"] = pipeline_local_path.strip()
+        else:
+            errors.append(URL_SOURCE_REQUIRED)
 
     # Input mode settings
     if processing_mode is not None:

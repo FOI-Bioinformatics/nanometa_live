@@ -44,6 +44,7 @@ from nanometa_live.app.tabs.config_tab_helpers import (  # noqa: E402
 from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS  # noqa: E402
 from nanometa_live.viewmodels.configuration import (  # noqa: E402
     AUTODETECT_NONE,
+    source_type_options,
     form_values,
     negative_control_options,
     path_check,
@@ -720,6 +721,18 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
             return {"display": "block"}, {"display": "none"}
         else:  # local
             return {"display": "none"}, {"display": "block"}
+
+    # A repository URL from a configuration file is named while it is the
+    # chosen kind; the select offers a branch and a local path otherwise
+    # (Start refuses a URL source).
+    @app.callback(
+        Output("pipeline-source-type-input", "options"),
+        Input("pipeline-source-type-input", "value"),
+    )
+    def offer_pipeline_source_kinds(source_type):
+        """The source kinds of the configuration view (source_type_options)."""
+        return [{"label": label, "value": value}
+                for value, label in source_type_options(source_type)]
 
     # Toggle sample name field visibility based on sample handling mode
     @app.callback(
