@@ -16,6 +16,7 @@
     "details": "Visualization mode - displaying existing results",
     "text": "VIEWING"
   },
+  "offline": false,
   "run": {
     "color": "secondary",
     "ended_at": null,

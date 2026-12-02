@@ -85,6 +85,8 @@ class RunStatusResponse(BaseModel):
     server_time: float
     #: Whether Start and Stop are available, and why Start is not.
     controls: RunControlsView
+    #: Whether offline mode is on (the header's switch; plan 4b, ruling 8).
+    offline: bool = False
 
 
 class SamplesResponse(BaseModel):

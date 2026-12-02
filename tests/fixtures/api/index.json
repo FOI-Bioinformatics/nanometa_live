@@ -9,6 +9,21 @@
     "validated",
     "validation_pending"
   ],
+  "config_presets": [
+    "empty",
+    "listed"
+  ],
+  "configuration": [
+    "applied",
+    "cannot_delete",
+    "default",
+    "error",
+    "held_values_realtime",
+    "offline",
+    "refused",
+    "run_pinned",
+    "stale"
+  ],
   "dashboard": [
     "all_samples",
     "error",
@@ -156,6 +171,7 @@
     "complete_with_skipped_tasks",
     "error",
     "not_ready",
+    "offline_mode",
     "running_batch",
     "running_realtime",
     "standby",

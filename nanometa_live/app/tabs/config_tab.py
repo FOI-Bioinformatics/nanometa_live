@@ -59,6 +59,8 @@ from nanometa_live.viewmodels.configuration_apply import (  # noqa: E402
     apply_notice,
     refusal_message,
 )
+from nanometa_live.viewmodels.configuration_folders import (  # noqa: E402
+    PERMISSION_DENIED)
 from nanometa_live.viewmodels.configuration_fields import (  # noqa: E402
     FIELD_BY_KEY,
     MODE_STATES,
@@ -968,10 +970,7 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
             directory_list = dbc.ListGroup(entries)
 
         except PermissionError:
-            directory_list = dbc.Alert(
-                "Permission denied. Cannot access this directory.",
-                color="warning",
-            )
+            directory_list = dbc.Alert(PERMISSION_DENIED, color="warning")
         except Exception as e:
             directory_list = dbc.Alert(
                 f"Error reading directory: {str(e)}",

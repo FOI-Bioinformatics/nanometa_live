@@ -34,6 +34,8 @@ from nanometa_live.api.models import (  # noqa: E402
     SamplesResponse, TaxonomyResponse, ValidationConsensusResponse,
     ValidationCoverageDetailResponse, ValidationCoverageResponse,
     ValidationReadsResponse, ValidationResponse, VerdictResponse)
+from nanometa_live.api.models.configuration import (  # noqa: E402
+    ConfigPresetsResponse, ConfigurationResponse)
 from nanometa_live.viewmodels.pathogen_report_opening import (  # noqa: E402
     OPENED_FROM)
 from nanometa_live.viewmodels.alerts import Tier  # noqa: E402
@@ -53,7 +55,9 @@ MODELS = {"verdict": VerdictResponse, "alerts": AlertsResponse,
           "validation_reads": ValidationReadsResponse,
           "validation_coverage": ValidationCoverageResponse,
           "validation_coverage_detail": ValidationCoverageDetailResponse,
-          "validation_consensus": ValidationConsensusResponse}
+          "validation_consensus": ValidationConsensusResponse,
+          "configuration": ConfigurationResponse,
+          "config_presets": ConfigPresetsResponse}
 
 VERDICT_NAMES = {
     "standby", "screening", "all_clear", "all_clear_stopped_run",
@@ -151,13 +155,16 @@ _RULE_GROUP = "rules"
 #: Job records (``GET /jobs``, ``GET /jobs/{id}``): read from the job
 #: manager, not from a hub snapshot, so no epoch.
 _JOB_GROUP = "jobs"
+#: The saved configurations (``GET /config/presets``): read from the
+#: configurations folder, not from a hub snapshot, so no epoch.
+_PRESETS_GROUP = "config_presets"
 
 
 def test_bodies_carry_the_fixed_epoch_and_results_dir():
     bodies = _on_disk()
     assert {name.split(".")[0] for name in bodies} == set(GROUPS)
     for name, body in bodies.items():
-        if name.split(".")[0] in (_RULE_GROUP, _JOB_GROUP):
+        if name.split(".")[0] in (_RULE_GROUP, _JOB_GROUP, _PRESETS_GROUP):
             assert "epoch" not in body, name
             continue
         assert body["epoch"] == EPOCH, name

@@ -643,6 +643,731 @@
         "title": "CollisionView",
         "type": "object"
       },
+      "ConfigFieldView": {
+        "description": "One field as the page shows it (``FieldView``).",
+        "properties": {
+          "badge": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Badge"
+          },
+          "browse": {
+            "title": "Browse",
+            "type": "boolean"
+          },
+          "by_mode": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigModeStateView"
+            },
+            "title": "By Mode",
+            "type": "array"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "help": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Help"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "path",
+              "text",
+              "choice",
+              "multi",
+              "integer",
+              "integer_or_empty",
+              "decimal",
+              "switch",
+              "source"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "minimum_exclusive": {
+            "title": "Minimum Exclusive",
+            "type": "boolean"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "note_level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ok",
+                  "info",
+                  "warning",
+                  "danger"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Level"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigOptionView"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "placeholder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Placeholder"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusal"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "boolean"
+          },
+          "shown_when": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfigShownWhenView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "tooltip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tooltip"
+          },
+          "value_text": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Value Text"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "help",
+          "tooltip",
+          "kind",
+          "value_text",
+          "options",
+          "minimum",
+          "maximum",
+          "step",
+          "minimum_exclusive",
+          "enabled",
+          "note",
+          "note_level",
+          "placeholder",
+          "badge",
+          "required",
+          "shown",
+          "shown_when",
+          "by_mode",
+          "refusal",
+          "browse"
+        ],
+        "title": "ConfigFieldView",
+        "type": "object"
+      },
+      "ConfigFolderView": {
+        "description": "One folder inside the listed one. ``path`` is the listed folder and\nthe name, not resolved; ``link`` marks a symbolic link to a folder.",
+        "properties": {
+          "link": {
+            "title": "Link",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "link"
+        ],
+        "title": "ConfigFolderView",
+        "type": "object"
+      },
+      "ConfigFoldersResponse": {
+        "description": "``GET /config/folders``: the folders inside one folder.\n\n``path`` is the folder listed (normalised, links not resolved),\n``parent`` the folder above it (null at the root). ``more`` says how\nmany folders past the limit are not listed; ``error`` says why the\nfolder could not be listed (then ``folders`` is empty).",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigFolderView"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "more": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "More"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "parent",
+          "folders",
+          "more",
+          "error"
+        ],
+        "title": "ConfigFoldersResponse",
+        "type": "object"
+      },
+      "ConfigGroupView": {
+        "description": "One group of the form, in form order.",
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigFieldView"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "fields"
+        ],
+        "title": "ConfigGroupView",
+        "type": "object"
+      },
+      "ConfigModeStateView": {
+        "description": "A field's state in one processing mode: whether it can be edited,\nits help, and the value it is held at (null: its own value).",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "help": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Help"
+          },
+          "mode": {
+            "enum": [
+              "batch",
+              "realtime"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "mode",
+          "enabled",
+          "help",
+          "value"
+        ],
+        "title": "ConfigModeStateView",
+        "type": "object"
+      },
+      "ConfigNotFoundView": {
+        "description": "The 404 of a saved configuration that is not listed.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ConfigNotFoundView",
+        "type": "object"
+      },
+      "ConfigNoticeView": {
+        "description": "What an accepted change says (Dash's toast as data).",
+        "properties": {
+          "level": {
+            "enum": [
+              "success",
+              "info",
+              "warning",
+              "danger"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "message",
+          "level"
+        ],
+        "title": "ConfigNoticeView",
+        "type": "object"
+      },
+      "ConfigOptionView": {
+        "description": "One option of a choice or multiple-choice field.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "ConfigOptionView",
+        "type": "object"
+      },
+      "ConfigPathCheckResponse": {
+        "description": "``GET /config/path-check``: the sentence a typed path earns in a\nfield, or null (an empty text, a field without a check).",
+        "properties": {
+          "feedback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfigPathFeedbackView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "feedback"
+        ],
+        "title": "ConfigPathCheckResponse",
+        "type": "object"
+      },
+      "ConfigPathFeedbackView": {
+        "properties": {
+          "level": {
+            "enum": [
+              "ok",
+              "info",
+              "warning",
+              "danger"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "sentence"
+        ],
+        "title": "ConfigPathFeedbackView",
+        "type": "object"
+      },
+      "ConfigPresetView": {
+        "description": "One saved configuration: its name (the address of Load and Delete),\nthe label the list shows, when it was saved and whether it can be\ndeleted (\"last-session\", the automatic save, cannot).",
+        "properties": {
+          "deletable": {
+            "title": "Deletable",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "saved_at": {
+            "title": "Saved At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "saved_at",
+          "deletable"
+        ],
+        "title": "ConfigPresetView",
+        "type": "object"
+      },
+      "ConfigPresetsResponse": {
+        "description": "``GET /config/presets``: the saved configurations, newest first.",
+        "properties": {
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigPresetView"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "presets"
+        ],
+        "title": "ConfigPresetsResponse",
+        "type": "object"
+      },
+      "ConfigRefusalView": {
+        "description": "A change that was refused and changed nothing. ``fields`` holds the\nsentence of each refused field, by key, in form order.",
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "object"
+          },
+          "level": {
+            "enum": [
+              "danger",
+              "warning",
+              "info"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "message",
+          "level",
+          "fields"
+        ],
+        "title": "ConfigRefusalView",
+        "type": "object"
+      },
+      "ConfigShownWhenView": {
+        "description": "The field is shown while the field ``key`` holds one of ``values``.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "values"
+        ],
+        "title": "ConfigShownWhenView",
+        "type": "object"
+      },
+      "ConfigStaleView": {
+        "description": "A change based on a version that is not current: the current view\nand the sentence that says so.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "view": {
+            "$ref": "#/components/schemas/ConfigurationViewModel"
+          }
+        },
+        "required": [
+          "view",
+          "message"
+        ],
+        "title": "ConfigStaleView",
+        "type": "object"
+      },
+      "ConfigurationResponse": {
+        "description": "The answer of ``GET /config`` and of every configuration write.\n\n200: ``view`` (and ``notice`` after a change). 409: ``refusal`` or\n``stale``. At most one of ``view``, ``refusal`` and ``stale`` is set.\nA refusal of a write changed nothing, except one whose message says the\nchange was made and only the view could not be built.",
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfigNoticeView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfigRefusalView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfigStaleView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "view": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfigurationViewModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "epoch"
+        ],
+        "title": "ConfigurationResponse",
+        "type": "object"
+      },
+      "ConfigurationViewModel": {
+        "description": "The Configuration form of one configuration version.",
+        "properties": {
+          "derived_results_folder": {
+            "title": "Derived Results Folder",
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigGroupView"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "offline": {
+            "title": "Offline",
+            "type": "boolean"
+          },
+          "pinned_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned Note"
+          },
+          "run_pinned": {
+            "title": "Run Pinned",
+            "type": "boolean"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "groups",
+          "derived_results_folder",
+          "run_pinned",
+          "pinned_note",
+          "offline",
+          "source_name"
+        ],
+        "title": "ConfigurationViewModel",
+        "type": "object"
+      },
       "ContigRowView": {
         "properties": {
           "circular": {
@@ -3669,6 +4394,11 @@
           },
           "header": {
             "$ref": "#/components/schemas/HeaderStatusView"
+          },
+          "offline": {
+            "default": false,
+            "title": "Offline",
+            "type": "boolean"
           },
           "run": {
             "$ref": "#/components/schemas/RunStateView"
@@ -6966,6 +7696,599 @@
         "summary": "Alert Samples"
       }
     },
+    "/api/v1/config": {
+      "get": {
+        "description": "The Configuration form of the current configuration version.",
+        "operationId": "config_read_api_v1_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by a guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "A refusal, or a version that is not current"
+          }
+        },
+        "summary": "Config Read"
+      },
+      "put": {
+        "description": "Apply the edited fields, or answer why not (409).",
+        "operationId": "config_apply_api_v1_config_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "values": {
+                    "description": "Field key to text, a boolean or a list of texts: only the fields the page edits",
+                    "type": "object"
+                  },
+                  "version": {
+                    "description": "The version of the view the page edited",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "{version, values}",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by a guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "A refusal, or a version that is not current"
+          }
+        },
+        "summary": "Config Apply"
+      }
+    },
+    "/api/v1/config/folders": {
+      "get": {
+        "description": "The folders inside ``path``, or inside the field's folder (else\nthe home directory) when no path is given.",
+        "operationId": "config_folders_api_v1_config_folders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Path"
+            }
+          },
+          {
+            "in": "query",
+            "name": "field",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Field"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigFoldersResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by a guard"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Config Folders"
+      }
+    },
+    "/api/v1/config/offline": {
+      "put": {
+        "description": "Switch offline mode for this process, and keep it for the next.",
+        "operationId": "config_offline_api_v1_config_offline_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "offline": {
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "{offline}",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by a guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "A refusal, or a version that is not current"
+          }
+        },
+        "summary": "Config Offline"
+      }
+    },
+    "/api/v1/config/path-check": {
+      "get": {
+        "description": "The sentence the path ``text`` earns in the field ``field``.",
+        "operationId": "config_path_check_api_v1_config_path_check_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "field",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Field"
+            }
+          },
+          {
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Text"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigPathCheckResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by a guard"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Config Path Check"
+      }
+    },
+    "/api/v1/config/presets": {
+      "get": {
+        "description": "The saved configurations, newest first.",
+        "operationId": "config_presets_api_v1_config_presets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigPresetsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by a guard"
+          }
+        },
+        "summary": "Config Presets"
+      },
+      "post": {
+        "description": "Save the applied configuration under a name; the configuration\ndoes not change.",
+        "operationId": "config_preset_save_api_v1_config_presets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "{name}",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by a guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "A refusal, or a version that is not current"
+          }
+        },
+        "summary": "Config Preset Save"
+      }
+    },
+    "/api/v1/config/presets/{name}": {
+      "delete": {
+        "description": "Delete a saved configuration; the automatic save cannot be.",
+        "operationId": "config_preset_delete_api_v1_config_presets__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by a guard"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigNotFoundView"
+                }
+              }
+            },
+            "description": "No saved configuration has this name"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "A refusal, or a version that is not current"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Config Preset Delete"
+      }
+    },
+    "/api/v1/config/presets/{name}/load": {
+      "post": {
+        "description": "Load a saved configuration, keeping this session's identity keys.\nA name that is not listed is 404 before the body or a file is read.",
+        "operationId": "config_preset_load_api_v1_config_presets__name__load_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "version": {
+                    "description": "The version of the view the page edited",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "{version}",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by a guard"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigNotFoundView"
+                }
+              }
+            },
+            "description": "No saved configuration has this name"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "A refusal, or a version that is not current"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Config Preset Load"
+      }
+    },
+    "/api/v1/config/reset": {
+      "post": {
+        "description": "Restore the defaults, keeping this session's identity keys.",
+        "operationId": "config_reset_api_v1_config_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "version": {
+                    "description": "The version of the view the page edited",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "{version}",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by a guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "A refusal, or a version that is not current"
+          }
+        },
+        "summary": "Config Reset"
+      }
+    },
     "/api/v1/dashboard": {
       "get": {
         "description": "The Dashboard's tiles for all samples together.\n\nA missing results folder, a sample without output and a failed load\nare states of ``view``, not HTTP errors.",
@@ -7006,7 +8329,7 @@
     },
     "/api/v1/events": {
       "get": {
-        "description": "Server-sent events: hello, changes, heartbeat.\n\nThe change events are run.status, results.changed, config.changed,\nsamples.changed, verdict.changed and readiness.changed. config.changed\nis published when the configuration or the active watchlist changed,\nwhich can change what a page shows without changing the verdict.\njob.progress and job.done are published when a job's progress text or\noutcome changed (data ``{\"job_id\": ...}``); a client refetches the\njob from ``GET /jobs/{job_id}``.\n\nEvents published by the hub (a tick's and a job's) arrive in the\norder they were made; ``hello``, ``heartbeat`` and ``resync`` are\nmade by a stream for its own client and their ids interleave with\nthe hub's, so ids serve for\nde-duplication and logging only. Missed events are not replayed: a\nclient that reconnects receives ``hello`` and should refetch what it\nshows.",
+        "description": "Server-sent events: hello, changes, heartbeat.\n\nThe change events are run.status, results.changed, config.changed,\nsamples.changed, verdict.changed and readiness.changed. config.changed\nis published when the configuration or the active watchlist changed,\nwhich can change what a page shows without changing the verdict; its\ndata carries the configuration's ``version``.\njob.progress and job.done are published when a job's progress text or\noutcome changed (data ``{\"job_id\": ...}``); a client refetches the\njob from ``GET /jobs/{job_id}``.\n\nEvents published by the hub (a tick's and a job's) arrive in the\norder they were made; ``hello``, ``heartbeat`` and ``resync`` are\nmade by a stream for its own client and their ids interleave with\nthe hub's, so ids serve for\nde-duplication and logging only. Missed events are not replayed: a\nclient that reconnects receives ``hello`` and should refetch what it\nshows.",
         "operationId": "events_api_v1_events_get",
         "responses": {
           "200": {

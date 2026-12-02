@@ -54,7 +54,7 @@ GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "pathogen_report", "reports", "qc", "qc_samples", "qc_charts",
           "taxonomy", "validation", "validation_reads", "validation_coverage",
           "validation_coverage_detail", "validation_consensus",
-          "run_control", "jobs", "rules")
+          "run_control", "jobs", "rules", "configuration", "config_presets")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -475,6 +475,7 @@ def run_status_response(status: Dict[str, Any],
         throughput=ThroughputViewModel.from_view(throughput or IDLE_VIEW),
         controls=RunControlsView.from_controls(run_controls(
             config=config, status=status, readiness=readiness, entries=[])),
+        offline=bool(config.get("offline_mode")),
     ).model_dump(mode="json")
 
 
@@ -558,6 +559,8 @@ def run_status_fixtures(root: Path) -> Dict[str, dict]:
         idle, not_ready, readiness=_readiness_for(not_ready, RUN_CONTROL_FAILING))
     out["run_status.visualization_only"] = run_status_response(
         idle, dict(cfg(folder("rs_visualization")), visualization_only=True))
+    out["run_status.offline_mode"] = run_status_response(
+        idle, dict(cfg(folder("rs_offline")), offline_mode=True))
     return out
 
 
@@ -2634,6 +2637,115 @@ def run_control_fixtures() -> Dict[str, dict]:
     return {f"run_control.{name}": body for name, body in out.items()}
 
 
+# --------------------------------------------------------------------------- #
+# Configuration (plan 4b)
+# --------------------------------------------------------------------------- #
+
+#: A configuration whose folders are fixed texts (no file of this machine is
+#: named, and none is read: the folders do not exist).
+CONFIGURATION: Dict[str, Any] = {
+    "analysis_name": "demo", "project_dir": "/data/project",
+    "data_dir": "/data/nanometa", "genome_cache_dir": "/data/nanometa",
+    "nanopore_output_directory": "/data/reads", "kraken_db": "/data/kraken2",
+    "results_dir_override": "", "sample_handling": "by_barcode",
+    "processing_mode": "batch", "negative_control_samples": ["barcode02"]}
+CONFIG_VERSION = "0a1b2c3d-4"
+
+
+class _ConfigHub:
+    """The hub snapshot a configuration view reads: the run status and the
+    sample names."""
+
+    def __init__(self, running: bool = False) -> None:
+        from types import SimpleNamespace
+        self._snap = SimpleNamespace(
+            epoch=EPOCH, status={"running": running},
+            samples=[SimpleNamespace(name=n) for n in ("barcode01", "barcode02")])
+
+    def snapshot(self):
+        return self._snap
+
+
+def _config_answer(result, *, running: bool = False) -> Dict[str, Any]:
+    from nanometa_live.api.configuration import ConfigurationRoutes
+    _code, body = ConfigurationRoutes(_ConfigHub(running), None).answer(result)
+    return body.model_dump(mode="json")
+
+
+def configuration_fixtures() -> Dict[str, dict]:
+    """``GET``/``PUT /config`` and the other write routes' answers."""
+    from nanometa_live.api.config_service import (
+        STALE_MESSAGE, STALE_TITLE, ServiceResult)
+    from nanometa_live.api.configuration import READ_FAILED, ConfigurationRoutes
+    from nanometa_live.api.models.configuration import ConfigRefusalView
+    from nanometa_live.core.config.config_loader import default_config
+    from nanometa_live.viewmodels.configuration_apply import (
+        FOLDERS_NOT_APPLIED, ConfigRefusal, apply_notice, parse_config_values)
+
+    base = dict(default_config(), **CONFIGURATION)
+
+    def ok(config, notice=None, running=False):
+        return _config_answer(ServiceResult(ok=True, config=config,
+                                            version=CONFIG_VERSION, notice=notice),
+                              running=running)
+
+    _built, refusal = parse_config_values(
+        {"update_interval_seconds": "abc", "e_val_cutoff": "0",
+         "gui_port": "80"}, base, check_unedited_folders=False)
+    held = dict(base, processing_mode="realtime", pipeline_profile="apptainer",
+                pipeline_source="https://github.com/example/nanometanf.git",
+                sample_handling="single_sample", sample_name="patient7")
+    title, message, level = apply_notice(base, pinned=True)
+    out = {
+        "default": ok(base),
+        "applied": ok(base, apply_notice(base, pinned=False)),
+        "run_pinned": ok(base, (title, f"{message} {FOLDERS_NOT_APPLIED}", level),
+                         running=True),
+        "held_values_realtime": ok(held),
+        "offline": ok(dict(base, offline_mode=True), (
+            "Offline mode enabled",
+            "Network calls are now disabled; using local caches only.", "info")),
+        "refused": _config_answer(ServiceResult(
+            ok=False, config=base, version=CONFIG_VERSION, refusal=refusal)),
+        "stale": _config_answer(ServiceResult(
+            ok=False, config=base, version=CONFIG_VERSION, stale=True,
+            refusal=ConfigRefusal(STALE_TITLE, STALE_MESSAGE, "warning", {}))),
+        "cannot_delete": _config_answer(ServiceResult(
+            ok=False, config=base, version=CONFIG_VERSION,
+            refusal=ConfigRefusal("Cannot Delete",
+                                  "The auto-save configuration cannot be deleted.",
+                                  "warning", {}))),
+    }
+    # A read that raised: the refusal names the exception's type only.
+    _code, error = ConfigurationRoutes(_ConfigHub(), None)._refused(
+        ConfigRefusalView(title="Error", message=READ_FAILED.format(
+            kind="RuntimeError"), level="danger", fields={}))
+    out["error"] = error.model_dump(mode="json")
+    return {f"configuration.{name}": body for name, body in out.items()}
+
+
+def config_presets_fixtures() -> Dict[str, dict]:
+    """``GET /config/presets``: none saved, and three."""
+    from nanometa_live.api.configuration import ConfigurationRoutes
+
+    class Service:
+        def __init__(self, listed):
+            self.listed = listed
+
+        def presets(self):
+            return self.listed
+
+    def body(listed):
+        return ConfigurationRoutes(None, Service(listed)).presets().model_dump(
+            mode="json")
+
+    return {"config_presets.empty": body(()),
+            "config_presets.listed": body((
+                ("last-session", "2026-12-02 10:15:00"),
+                ("Field kit", "2026-12-01 16:40:12"),
+                ("Barcelona exercise", "2026-10-14 08:02:55")))}
+
+
 def job_fixtures() -> Dict[str, dict]:
     from nanometa_live.api.jobs import type_failure_text
     from nanometa_live.api.models import JobsResponse
@@ -2676,6 +2788,8 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(validation_coverage_fixtures(root))
         fixtures.update(run_control_fixtures())
         fixtures.update(job_fixtures())
+        fixtures.update(configuration_fixtures())
+        fixtures.update(config_presets_fixtures())
         fixtures.update(rule_fixtures())
     return fixtures
 

@@ -16,6 +16,7 @@
     "details": "Files processed: 0 / 0",
     "text": "RUNNING"
   },
+  "offline": false,
   "run": {
     "color": "success",
     "ended_at": null,

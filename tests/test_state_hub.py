@@ -963,7 +963,8 @@ class TestConfigChanged:
                             "negative_control_samples": ["x"]})
         events = [e for e in hub.tick() if e.type == "config.changed"]
         assert len(events) == 1
-        assert events[0].data == {"epoch": hub.snapshot().epoch}
+        assert events[0].data == {"epoch": hub.snapshot().epoch,
+                                  "version": session.version}
 
     def test_config_changed_when_the_watchlist_signature_moves(self, watched_tree):
         # Under BELOW ALERT THRESHOLD the verdict names what it found and

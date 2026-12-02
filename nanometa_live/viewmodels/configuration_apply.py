@@ -82,6 +82,10 @@ def refusal_message(sentences: List[str]) -> str:
 #: derives the folder from it).
 NEXT_RUN_FOLDER = ("The next Start writes to {folder}; this run's folder will "
                    "not be continued.")
+#: Added to the notice of a mid-run Apply that changed a folder the running
+#: analysis keeps (the input folder or the results folder).
+FOLDERS_NOT_APPLIED = ("Folder changes were not applied; change them after "
+                       "the run has ended.")
 
 
 def apply_notice(config: Mapping[str, Any], pinned: bool) -> Tuple[str, str, str]:

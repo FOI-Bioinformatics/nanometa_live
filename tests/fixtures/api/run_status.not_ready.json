@@ -16,6 +16,7 @@
     "details": "Click 'Start Analysis' to begin processing",
     "text": "STANDBY"
   },
+  "offline": false,
   "run": {
     "color": "secondary",
     "ended_at": null,

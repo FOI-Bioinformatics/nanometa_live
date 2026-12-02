@@ -71,11 +71,11 @@ def test_a_configuration_change_reaches_the_stream_as_config_changed(test_datase
         await asyncio.to_thread(hub.tick)
         event = await asyncio.wait_for(stream.__anext__(), timeout=2)
         await stream.aclose()
-        return event, hub.snapshot().epoch
+        return event, hub.snapshot().epoch, session.version
 
-    event, epoch = asyncio.run(scenario())
+    event, epoch, version = asyncio.run(scenario())
     assert event.type == "config.changed"
-    assert event.data == {"epoch": epoch}
+    assert event.data == {"epoch": epoch, "version": version}
 
 
 def test_heartbeat_reports_hub_age(test_datasets):

@@ -16,6 +16,7 @@
     "details": "Run stopped (operator), at 09:30:12, 14 files processed",
     "text": "Stopped"
   },
+  "offline": false,
   "run": {
     "color": "warning",
     "ended_at": 1795771812.0,

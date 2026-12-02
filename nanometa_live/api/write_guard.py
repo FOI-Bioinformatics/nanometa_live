@@ -21,6 +21,11 @@ plan 4a; decision record 0014). A write is allowed when, in this order:
    ``Path=/api/v1``) for a loopback peer only, so a restart makes every
    open tab's token stale.
 
+The configuration routes' reads (plan 4b, ruling 3) take
+``require_local_read``: a loopback peer that addressed a loopback name, with
+no ``Origin`` or token, refused with ``READ_LOOPBACK_SENTENCE`` (code
+``loopback``).
+
 A refusal is 403 with ``{"detail": <sentence>, "code": <cause>, "reload":
 <bool>}`` and changes nothing: the dependency runs before the route's body.
 ``code`` names the check that refused (``REFUSAL_CODES``) and ``reload`` says
@@ -94,6 +99,10 @@ NO_TOKEN_SENTENCE = ("The change was refused because this page holds no "
                      "permission to make changes. Reload the page to "
                      "continue.")
 NO_GUARD_SENTENCE = "The change was refused because no write guard is set."
+#: The refusal of a loopback-only read (plan 4b, ruling 3): the
+#: configuration names every data path and the pipeline source.
+READ_LOOPBACK_SENTENCE = ("The configuration can be read only on the machine "
+                          "running Nanometa Live.")
 
 #: The cause of each refusal, sent as ``code``.
 REFUSAL_CODES = {
@@ -103,6 +112,7 @@ REFUSAL_CODES = {
     UNKNOWN_HOST_SENTENCE: "host",
     LOOPBACK_SENTENCE: "loopback",
     NO_GUARD_SENTENCE: "guard",
+    READ_LOOPBACK_SENTENCE: "loopback",
 }
 
 #: The causes a reload of the page can remove: it fetches the /v2 page,
@@ -146,6 +156,20 @@ class WriteGuard:
 
     def host_allowed(self, host: Optional[str]) -> bool:
         return (host or "").strip().lower() in self._allowed
+
+    def check_read(self, request: Request) -> Optional[str]:
+        """None when a loopback-only read may answer, else its refusal.
+
+        The peer must be loopback, and the ``Host`` one of the loopback
+        names with the port: a page whose name an attacker controls but
+        resolves to this machine (DNS rebinding) reaches it from a loopback
+        peer, and could otherwise read the paths and send them on. A read
+        needs no ``Origin`` and no token.
+        """
+        if peer_is_loopback(request) and self.host_allowed(
+                request.headers.get("host")):
+            return None
+        return READ_LOOPBACK_SENTENCE
 
     def check(self, request: Request) -> Optional[str]:
         """None when the request may change state, else the refusal sentence."""
@@ -192,6 +216,21 @@ async def write_refused_response(_request: Request,
     """The exception handler the API registers for ``WriteRefused``."""
     return JSONResponse(refusal_body(exc.sentence), status_code=403,
                         headers=_NOSNIFF)
+
+
+def require_local_read(request: Request) -> None:
+    """FastAPI dependency of a read that only this machine may make (the
+    configuration routes, plan 4b ruling 3): 403 with a sentence."""
+    guard = getattr(request.app.state, "write_guard", None)
+    sentence = (guard.check_read(request) if guard is not None
+                else READ_LOOPBACK_SENTENCE)
+    if sentence is None:
+        return
+    if sentence not in _logged:
+        _logged.add(sentence)
+        logger.warning("Refused a %s to %s: %s", request.method,
+                       request.url.path, sentence)
+    raise WriteRefused(sentence)
 
 
 def require_write(request: Request) -> None:

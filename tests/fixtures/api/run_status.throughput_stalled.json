@@ -16,6 +16,7 @@
     "details": "Files processed: 28 / 31, 1 task failed (skipped)",
     "text": "RUNNING"
   },
+  "offline": false,
   "run": {
     "color": "success",
     "ended_at": null,

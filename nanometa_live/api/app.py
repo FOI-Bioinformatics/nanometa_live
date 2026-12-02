@@ -1,4 +1,4 @@
-"""FastAPI application: read-only, versioned under /api/v1."""
+"""FastAPI application, versioned under /api/v1."""
 
 import datetime
 import logging
@@ -12,6 +12,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import ValidationError
 
 import nanometa_live
+from nanometa_live.api.configuration import add_configuration_routes
 from nanometa_live.api.dashboard import (
     add_dashboard_routes, add_report_routes)
 from nanometa_live.api.events import event_stream
@@ -239,6 +240,15 @@ def _add_alert_routes(router: APIRouter, hub: StateHub) -> None:
             samples=[AlertSampleView.from_sample(s) for s in card.samples])
 
 
+def _offline(config_service: ConfigService) -> bool:
+    """Whether the service's configuration has offline mode on; False when
+    it cannot be read."""
+    try:
+        return bool(config_service.config().get("offline_mode"))
+    except Exception:
+        return False
+
+
 def _add_run_routes(router: APIRouter, hub: StateHub,
                     config_service: ConfigService, control: RunControl) -> None:
     """GET /health, /run/status and /run/readiness."""
@@ -257,7 +267,8 @@ def _add_run_routes(router: APIRouter, hub: StateHub,
             status=_lenient_run_status(snap.status),
             throughput=ThroughputViewModel.from_view(snap.throughput),
             server_time=time.time(),
-            controls=control.controls(snap))
+            controls=control.controls(snap),
+            offline=_offline(config_service))
 
     @router.get("/run/readiness", response_model=ReadinessResponse)
     def run_readiness() -> ReadinessResponse:
@@ -348,7 +359,7 @@ def create_api(backend_manager, config_service: ConfigService, hub: StateHub,
             add_organism_routes, add_export_routes, add_dashboard_routes,
             add_report_routes, add_reports_routes, add_qc_routes,
             add_taxonomy_routes, add_validation_routes,
-            add_validation_coverage_routes):
+            add_validation_coverage_routes, add_configuration_routes):
         add_page_routes(router, hub, config_service)
 
     @router.get("/events", response_class=EventSourceResponse)
@@ -358,7 +369,8 @@ def create_api(backend_manager, config_service: ConfigService, hub: StateHub,
         The change events are run.status, results.changed, config.changed,
         samples.changed, verdict.changed and readiness.changed. config.changed
         is published when the configuration or the active watchlist changed,
-        which can change what a page shows without changing the verdict.
+        which can change what a page shows without changing the verdict; its
+        data carries the configuration's ``version``.
         job.progress and job.done are published when a job's progress text or
         outcome changed (data ``{"job_id": ...}``); a client refetches the
         job from ``GET /jobs/{job_id}``.

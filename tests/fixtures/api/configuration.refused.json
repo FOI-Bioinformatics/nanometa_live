@@ -1,0 +1,16 @@
+{
+  "epoch": 7,
+  "notice": null,
+  "refusal": {
+    "fields": {
+      "e_val_cutoff": "Strictness Filter must be a number greater than 0 and at most 1.",
+      "gui_port": "Dashboard Port must be a whole number from 1024 to 65535.",
+      "update_interval_seconds": "Update Interval (seconds) must be a whole number from 5 to 300."
+    },
+    "level": "danger",
+    "message": "- Strictness Filter must be a number greater than 0 and at most 1.\n- Update Interval (seconds) must be a whole number from 5 to 300.\n- Dashboard Port must be a whole number from 1024 to 65535.",
+    "title": "Validation Error"
+  },
+  "stale": null,
+  "view": null
+}

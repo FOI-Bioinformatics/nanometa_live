@@ -433,7 +433,9 @@ class StateHub:
         tick publishes the change of an input before the views derived from
         it (samples.changed, verdict.changed). A failed signature read is
         not a change: the held signature stands, so a read that fails on
-        some ticks does not publish the event on each of them.
+        some ticks does not publish the event on each of them. The data is
+        ``{epoch, version}``: the configuration's version (plan 4b); clients
+        read no payload.
         """
         held = self._config_key
         watchlist_sig = inputs.watchlist_sig
@@ -441,7 +443,8 @@ class StateHub:
             watchlist_sig = held[1]
         key = (inputs.version, watchlist_sig)
         if key != held:
-            pending.append(("config.changed", {"epoch": results.epoch}))
+            pending.append(("config.changed", {"epoch": results.epoch,
+                                               "version": inputs.version}))
         return key
 
     def _observe_samples(self, inputs: _TickInputs, results: _TickResults,

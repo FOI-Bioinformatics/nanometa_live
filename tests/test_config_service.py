@@ -739,3 +739,62 @@ def test_a_linked_preset_is_not_listed(tmp_path):
     os.symlink(os.path.join(folder, "real.yaml"), os.path.join(folder, "linked.yaml"))
     assert [n for n, _d in s.presets()] == ["real"]
     assert s.load_preset("linked", s.version).not_found
+
+
+# --------------------------------------------------------------------------- #
+# Notices of a mid-run Apply (Task 4 re-review, carried into Task 5)
+# --------------------------------------------------------------------------- #
+
+def test_a_mid_run_apply_that_edits_a_folder_says_it_was_not_applied(tmp_path):
+    """(a) A mid-run Apply that changes a folder the run keeps says so; one
+    that sends the run's own folders (Dash sends every field) does not."""
+    from nanometa_live.viewmodels.configuration_apply import FOLDERS_NOT_APPLIED
+    run = str(tmp_path / "run")
+    launched = _config(tmp_path, results_dir_override=run,
+                       results_output_directory=run)
+    s = _service(tmp_path, backend=_backend(running=True, config=launched),
+                 results_dir_override=run, results_output_directory=run)
+    same = s.apply({"nanopore_output_directory": launched["nanopore_output_directory"] + "/",
+                    "results_dir_override": run,
+                    "min_reads_for_validation": "12"}, s.version)
+    assert same.ok and FOLDERS_NOT_APPLIED not in same.notice[1]
+    other_reads = tmp_path / "other_reads"
+    other_reads.mkdir()
+    (other_reads / "b.fastq").write_text("@r\nACGT\n+\nIIII\n")
+    for edit in ({"results_dir_override": str(tmp_path / "next")},
+                 {"nanopore_output_directory": str(other_reads)}):
+        result = s.apply(edit, s.version)
+        assert result.ok, result.refusal
+        assert result.notice[1].endswith(" " + FOLDERS_NOT_APPLIED), edit
+    assert FOLDERS_NOT_APPLIED == ("Folder changes were not applied; change "
+                                   "them after the run has ended.")
+    # A run launched without an override keeps none: setting one is not
+    # applied either.
+    bare = dict(launched, results_dir_override="")
+    u = _service(tmp_path, backend=_backend(running=True, config=bare))
+    result = u.apply({"results_dir_override": str(tmp_path / "next")}, u.version)
+    assert f" {FOLDERS_NOT_APPLIED}" in result.notice[1]
+    assert u.config()["results_dir_override"] == ""
+    (tmp_path / "idle").mkdir()
+    idle = _service(tmp_path / "idle")
+    moved = idle.apply({"results_dir_override": str(tmp_path / "next")},
+                       idle.version)
+    assert FOLDERS_NOT_APPLIED not in moved.notice[1]
+
+
+def test_the_next_folder_sentence_compares_normalised_paths(tmp_path):
+    """(b) The next-folder sentence compares normalised paths, and is not
+    added when the launched configuration names no folder."""
+    from nanometa_live.app.utils.outdir_resolution import resolve_run_outdir
+    launched = _config(tmp_path)
+    following = resolve_run_outdir(launched)
+    launched["results_output_directory"] = following + "/"
+    s = _service(tmp_path, backend=_backend(running=True, config=launched),
+                 results_output_directory=following)
+    result = s.apply({"min_reads_for_validation": "12"}, s.version)
+    assert "The next Start writes to" not in result.notice[1]
+    unnamed = dict(launched)
+    unnamed.pop("results_output_directory")
+    t = _service(tmp_path, backend=_backend(running=True, config=unnamed))
+    result = t.apply({"analysis_name": "Run B"}, t.version)
+    assert result.ok and "The next Start writes to" not in result.notice[1]

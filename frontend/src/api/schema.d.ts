@@ -72,6 +72,177 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Config Read
+         * @description The Configuration form of the current configuration version.
+         */
+        get: operations["config_read_api_v1_config_get"];
+        /**
+         * Config Apply
+         * @description Apply the edited fields, or answer why not (409).
+         */
+        put: operations["config_apply_api_v1_config_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Config Folders
+         * @description The folders inside ``path``, or inside the field's folder (else
+         *     the home directory) when no path is given.
+         */
+        get: operations["config_folders_api_v1_config_folders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config/offline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Config Offline
+         * @description Switch offline mode for this process, and keep it for the next.
+         */
+        put: operations["config_offline_api_v1_config_offline_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config/path-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Config Path Check
+         * @description The sentence the path ``text`` earns in the field ``field``.
+         */
+        get: operations["config_path_check_api_v1_config_path_check_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Config Presets
+         * @description The saved configurations, newest first.
+         */
+        get: operations["config_presets_api_v1_config_presets_get"];
+        put?: never;
+        /**
+         * Config Preset Save
+         * @description Save the applied configuration under a name; the configuration
+         *     does not change.
+         */
+        post: operations["config_preset_save_api_v1_config_presets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config/presets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Config Preset Delete
+         * @description Delete a saved configuration; the automatic save cannot be.
+         */
+        delete: operations["config_preset_delete_api_v1_config_presets__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config/presets/{name}/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Config Preset Load
+         * @description Load a saved configuration, keeping this session's identity keys.
+         *     A name that is not listed is 404 before the body or a file is read.
+         */
+        post: operations["config_preset_load_api_v1_config_presets__name__load_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Config Reset
+         * @description Restore the defaults, keeping this session's identity keys.
+         */
+        post: operations["config_reset_api_v1_config_reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dashboard": {
         parameters: {
             query?: never;
@@ -131,7 +302,8 @@ export interface paths {
          *     The change events are run.status, results.changed, config.changed,
          *     samples.changed, verdict.changed and readiness.changed. config.changed
          *     is published when the configuration or the active watchlist changed,
-         *     which can change what a page shows without changing the verdict.
+         *     which can change what a page shows without changing the verdict; its
+         *     data carries the configuration's ``version``.
          *     job.progress and job.done are published when a job's progress text or
          *     outcome changed (data ``{"job_id": ...}``); a client refetches the
          *     job from ``GET /jobs/{job_id}``.
@@ -1287,6 +1459,274 @@ export interface components {
             /** Watchlist Match */
             watchlist_match: boolean | null;
         };
+        /**
+         * ConfigFieldView
+         * @description One field as the page shows it (``FieldView``).
+         */
+        ConfigFieldView: {
+            /** Badge */
+            badge: string | null;
+            /** Browse */
+            browse: boolean;
+            /** By Mode */
+            by_mode: components["schemas"]["ConfigModeStateView"][];
+            /** Enabled */
+            enabled: boolean;
+            /** Help */
+            help: string | null;
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "path" | "text" | "choice" | "multi" | "integer" | "integer_or_empty" | "decimal" | "switch" | "source";
+            /** Label */
+            label: string;
+            /** Maximum */
+            maximum: number | null;
+            /** Minimum */
+            minimum: number | null;
+            /** Minimum Exclusive */
+            minimum_exclusive: boolean;
+            /** Note */
+            note: string | null;
+            /** Note Level */
+            note_level: ("ok" | "info" | "warning" | "danger") | null;
+            /** Options */
+            options: components["schemas"]["ConfigOptionView"][];
+            /** Placeholder */
+            placeholder: string | null;
+            /** Refusal */
+            refusal: string | null;
+            /** Required */
+            required: boolean;
+            /** Shown */
+            shown: boolean;
+            shown_when: components["schemas"]["ConfigShownWhenView"] | null;
+            /** Step */
+            step: number | null;
+            /** Tooltip */
+            tooltip: string | null;
+            /** Value Text */
+            value_text: boolean | string | string[];
+        };
+        /**
+         * ConfigFolderView
+         * @description One folder inside the listed one. ``path`` is the listed folder and
+         *     the name, not resolved; ``link`` marks a symbolic link to a folder.
+         */
+        ConfigFolderView: {
+            /** Link */
+            link: boolean;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+        };
+        /**
+         * ConfigFoldersResponse
+         * @description ``GET /config/folders``: the folders inside one folder.
+         *
+         *     ``path`` is the folder listed (normalised, links not resolved),
+         *     ``parent`` the folder above it (null at the root). ``more`` says how
+         *     many folders past the limit are not listed; ``error`` says why the
+         *     folder could not be listed (then ``folders`` is empty).
+         */
+        ConfigFoldersResponse: {
+            /** Error */
+            error: string | null;
+            /** Folders */
+            folders: components["schemas"]["ConfigFolderView"][];
+            /** More */
+            more: string | null;
+            /** Parent */
+            parent: string | null;
+            /** Path */
+            path: string;
+        };
+        /**
+         * ConfigGroupView
+         * @description One group of the form, in form order.
+         */
+        ConfigGroupView: {
+            /** Fields */
+            fields: components["schemas"]["ConfigFieldView"][];
+            /** Title */
+            title: string;
+        };
+        /**
+         * ConfigModeStateView
+         * @description A field's state in one processing mode: whether it can be edited,
+         *     its help, and the value it is held at (null: its own value).
+         */
+        ConfigModeStateView: {
+            /** Enabled */
+            enabled: boolean;
+            /** Help */
+            help: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "batch" | "realtime";
+            /** Value */
+            value: boolean | null;
+        };
+        /**
+         * ConfigNotFoundView
+         * @description The 404 of a saved configuration that is not listed.
+         */
+        ConfigNotFoundView: {
+            /** Detail */
+            detail: string;
+        };
+        /**
+         * ConfigNoticeView
+         * @description What an accepted change says (Dash's toast as data).
+         */
+        ConfigNoticeView: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "success" | "info" | "warning" | "danger";
+            /** Message */
+            message: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * ConfigOptionView
+         * @description One option of a choice or multiple-choice field.
+         */
+        ConfigOptionView: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /**
+         * ConfigPathCheckResponse
+         * @description ``GET /config/path-check``: the sentence a typed path earns in a
+         *     field, or null (an empty text, a field without a check).
+         */
+        ConfigPathCheckResponse: {
+            feedback: components["schemas"]["ConfigPathFeedbackView"] | null;
+            /** Field */
+            field: string;
+        };
+        /** ConfigPathFeedbackView */
+        ConfigPathFeedbackView: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "ok" | "info" | "warning" | "danger";
+            /** Sentence */
+            sentence: string;
+        };
+        /**
+         * ConfigPresetView
+         * @description One saved configuration: its name (the address of Load and Delete),
+         *     the label the list shows, when it was saved and whether it can be
+         *     deleted ("last-session", the automatic save, cannot).
+         */
+        ConfigPresetView: {
+            /** Deletable */
+            deletable: boolean;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /** Saved At */
+            saved_at: string;
+        };
+        /**
+         * ConfigPresetsResponse
+         * @description ``GET /config/presets``: the saved configurations, newest first.
+         */
+        ConfigPresetsResponse: {
+            /** Presets */
+            presets: components["schemas"]["ConfigPresetView"][];
+        };
+        /**
+         * ConfigRefusalView
+         * @description A change that was refused and changed nothing. ``fields`` holds the
+         *     sentence of each refused field, by key, in form order.
+         */
+        ConfigRefusalView: {
+            /** Fields */
+            fields: {
+                [key: string]: string;
+            };
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "danger" | "warning" | "info";
+            /** Message */
+            message: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * ConfigShownWhenView
+         * @description The field is shown while the field ``key`` holds one of ``values``.
+         */
+        ConfigShownWhenView: {
+            /** Key */
+            key: string;
+            /** Values */
+            values: string[];
+        };
+        /**
+         * ConfigStaleView
+         * @description A change based on a version that is not current: the current view
+         *     and the sentence that says so.
+         */
+        ConfigStaleView: {
+            /** Message */
+            message: string;
+            view: components["schemas"]["ConfigurationViewModel"];
+        };
+        /**
+         * ConfigurationResponse
+         * @description The answer of ``GET /config`` and of every configuration write.
+         *
+         *     200: ``view`` (and ``notice`` after a change). 409: ``refusal`` or
+         *     ``stale``. At most one of ``view``, ``refusal`` and ``stale`` is set.
+         *     A refusal of a write changed nothing, except one whose message says the
+         *     change was made and only the view could not be built.
+         */
+        ConfigurationResponse: {
+            /** Epoch */
+            epoch: number;
+            notice?: components["schemas"]["ConfigNoticeView"] | null;
+            refusal?: components["schemas"]["ConfigRefusalView"] | null;
+            stale?: components["schemas"]["ConfigStaleView"] | null;
+            view?: components["schemas"]["ConfigurationViewModel"] | null;
+        };
+        /**
+         * ConfigurationViewModel
+         * @description The Configuration form of one configuration version.
+         */
+        ConfigurationViewModel: {
+            /** Derived Results Folder */
+            derived_results_folder: string;
+            /** Groups */
+            groups: components["schemas"]["ConfigGroupView"][];
+            /** Offline */
+            offline: boolean;
+            /** Pinned Note */
+            pinned_note: string | null;
+            /** Run Pinned */
+            run_pinned: boolean;
+            /** Source Name */
+            source_name: string;
+            /** Version */
+            version: string;
+        };
         /** ContigRowView */
         ContigRowView: {
             /** Circular */
@@ -2422,6 +2862,11 @@ export interface components {
             /** Epoch */
             epoch: number;
             header: components["schemas"]["HeaderStatusView"];
+            /**
+             * Offline
+             * @default false
+             */
+            offline: boolean;
             run: components["schemas"]["RunStateView"];
             /** Server Time */
             server_time: number;
@@ -3724,6 +4169,463 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    config_read_api_v1_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationResponse"];
+                };
+            };
+            /** @description Refused by a guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description A refusal, or a version that is not current */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationResponse"];
+                };
+            };
+        };
+    };
+    config_apply_api_v1_config_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description {version, values} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Field key to text, a boolean or a list of texts: only the fields the page edits */
+                    values?: Record<string, never>;
+                    /** @description The version of the view the page edited */
+                    version?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationResponse"];
+                };
+            };
+            /** @description Refused by a guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description A refusal, or a version that is not current */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationResponse"];
+                };
+            };
+        };
+    };
+    config_folders_api_v1_config_folders_get: {
+        parameters: {
+            query?: {
+                path?: string | null;
+                field?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigFoldersResponse"];
+                };
+            };
+            /** @description Refused by a guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    config_offline_api_v1_config_offline_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description {offline} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    offline?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationResponse"];
+                };
+            };
+            /** @description Refused by a guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description A refusal, or a version that is not current */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationResponse"];
+                };
+            };
+        };
+    };
+    config_path_check_api_v1_config_path_check_get: {
+        parameters: {
+            query?: {
+                field?: string | null;
+                text?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigPathCheckResponse"];
+                };
+            };
+            /** @description Refused by a guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    config_presets_api_v1_config_presets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigPresetsResponse"];
+                };
+            };
+            /** @description Refused by a guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+        };
+    };
+    config_preset_save_api_v1_config_presets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description {name} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationResponse"];
+                };
+            };
+            /** @description Refused by a guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description A refusal, or a version that is not current */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationResponse"];
+                };
+            };
+        };
+    };
+    config_preset_delete_api_v1_config_presets__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationResponse"];
+                };
+            };
+            /** @description Refused by a guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description No saved configuration has this name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigNotFoundView"];
+                };
+            };
+            /** @description A refusal, or a version that is not current */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    config_preset_load_api_v1_config_presets__name__load_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** @description {version} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description The version of the view the page edited */
+                    version?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationResponse"];
+                };
+            };
+            /** @description Refused by a guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description No saved configuration has this name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigNotFoundView"];
+                };
+            };
+            /** @description A refusal, or a version that is not current */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    config_reset_api_v1_config_reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description {version} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description The version of the view the page edited */
+                    version?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationResponse"];
+                };
+            };
+            /** @description Refused by a guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description A refusal, or a version that is not current */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigurationResponse"];
                 };
             };
         };

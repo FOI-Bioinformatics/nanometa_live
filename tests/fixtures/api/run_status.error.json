@@ -16,6 +16,7 @@
     "details": "KRAKEN2_KRAKEN2 (barcode03) failed with exit status 137",
     "text": "ERROR"
   },
+  "offline": false,
   "run": {
     "color": "danger",
     "ended_at": null,

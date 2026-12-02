@@ -49,6 +49,7 @@ from nanometa_live.app.utils.outdir_resolution import (
     resolve_run_outdir,
 )
 from nanometa_live.viewmodels.configuration_apply import (
+    FOLDERS_NOT_APPLIED,
     NEXT_RUN_FOLDER,
     ConfigRefusal,
     apply_notice,
@@ -61,6 +62,9 @@ logger = logging.getLogger(__name__)
 #: The name of the file Apply, Reset and the offline switch write, as a
 #: preset name.
 LAST_SESSION = "last-session"
+#: The label the saved-configuration list gives it (Dash's
+#: ``build_config_list_items``).
+LAST_SESSION_LABEL = "Last Session (auto-saved)"
 _LAST_SESSION_FILE = f"{LAST_SESSION}.yaml"
 
 STALE_TITLE = "Not Applied"
@@ -152,14 +156,6 @@ def _default_configs_dir(config: Mapping[str, Any]) -> str:
     return str(NanometaPaths.from_config(config).configs)
 
 
-def _listed_date(timestamp: Any) -> str:
-    try:
-        return datetime.datetime.fromisoformat(str(timestamp)).strftime(
-            "%Y-%m-%d %H:%M:%S")
-    except (TypeError, ValueError):
-        return str(timestamp)
-
-
 class ConfigService:
     """The one configuration of the process; see the module docstring."""
 
@@ -213,21 +209,41 @@ class ConfigService:
             return ""
         return resolve_outdir_for_fingerprint(config) or ""
 
+    def config_and_version(self) -> Tuple[Dict[str, Any], str]:
+        """A copy of the configuration and its version, read together."""
+        with self._lock:
+            return dict(self._config), self._version_locked()
+
     def presets(self) -> Tuple[Tuple[str, str], ...]:
         """(name, date) of each saved configuration, newest first. The name
         is the file's name without ".yaml"; "last-session" is the file
-        Apply writes."""
+        Apply writes. The date is the file's modification time: no file is
+        opened, so the listing costs one ``stat`` per preset and does not
+        create the folder (it parsed every file before, about 15 ms each).
+        A link and a hidden file are left out: Load and Delete refuse them
+        (``_preset_path``)."""
+        found = []
         try:
-            from nanometa_live.core.config.config_loader import ConfigLoader
-            listed = ConfigLoader(self._configs_dir()).get_available_configs()
-        except Exception as exc:
+            with os.scandir(self._configs_dir()) as entries:
+                for entry in entries:
+                    if (entry.name.endswith(".yaml") and not entry.name.startswith(".")
+                            and entry.is_file(follow_symlinks=False)):
+                        found.append((entry.stat(follow_symlinks=False).st_mtime,
+                                      entry.name[:-len(".yaml")]))
+        except FileNotFoundError:
+            return ()
+        except OSError as exc:
             self._log_once(f"Listing the saved configurations failed: "
                            f"{type(exc).__name__}: {exc}")
             return ()
-        # A link is left out: Load and Delete refuse one (``_preset_path``).
-        return tuple((os.path.splitext(item["filename"])[0],
-                      _listed_date(item.get("timestamp")))
-                     for item in listed if not os.path.islink(item["path"]))
+        found.sort(key=lambda item: (-item[0], item[1]))
+        return tuple((name, datetime.datetime.fromtimestamp(mtime).strftime(
+            "%Y-%m-%d %H:%M:%S")) for mtime, name in found)
+
+    def preset_exists(self, name: Any) -> bool:
+        """Whether ``name`` is a listed saved configuration (no file is
+        opened)."""
+        return self._preset_path(name, self.config()) is not None
 
     # ------------------------------------------------------------------ #
     # Operations that change the configuration
@@ -242,9 +258,10 @@ class ConfigService:
                 values or {}, current, check_unedited_folders=False)
             if refusal is not None:
                 return None, refusal, None
+            kept = self._kept_folder_edits(values or {}, config, running)
             self._pin_run_folders(config, running)
             autosave_session_config(config, self._configs_dir_for(config))
-            return config, None, self._apply_notice(config, running)
+            return config, None, self._apply_notice(config, running, kept)
         return self._change("apply", expected_version, change)
 
     def reset(self, expected_version: str) -> ServiceResult:
@@ -436,15 +453,32 @@ class ConfigService:
             if key in launched:
                 config[key] = launched[key]
 
-    def _apply_notice(self, config: Mapping[str, Any], running: bool
-                      ) -> Tuple[str, str, str]:
-        """``apply_notice``; during a run it also names the folder the next
-        Start writes to when that is not the running analysis's."""
+    def _kept_folder_edits(self, values: Mapping[str, Any],
+                           config: Mapping[str, Any], running: bool) -> bool:
+        """True when, during a run, ``values`` changed a folder the running
+        analysis keeps (compared as normalised paths), so the pin discards
+        it. A page that sends the run's own folders changed nothing."""
+        launched = self._launched()
+        if not (running and launched):
+            return False
+        return any(key in values and key in launched
+                   and _path_text(config.get(key)) != _path_text(launched[key])
+                   for key in _KEPT_FOLDER_FIELDS)
+
+    def _apply_notice(self, config: Mapping[str, Any], running: bool,
+                      kept_folders: bool = False) -> Tuple[str, str, str]:
+        """``apply_notice``; during a run it also says that a changed folder
+        was not applied, and names the folder the next Start writes to when
+        the launched configuration names its folder and that is another
+        one (normalised paths)."""
         title, message, level = apply_notice(config, pinned=running)
         launched = self._launched()
         if running and launched:
+            if kept_folders:
+                message = f"{message} {FOLDERS_NOT_APPLIED}"
             following = resolve_run_outdir(config)
-            if following and following != launched.get("results_output_directory"):
+            if following and _same_path(
+                    following, launched.get("results_output_directory")) is False:
                 message = f"{message} {NEXT_RUN_FOLDER.format(folder=following)}"
         return title, message, level
 
@@ -563,6 +597,26 @@ class ConfigService:
             return
         self._logged.add(message)
         logger.error(message, exc_info=exc)
+
+
+#: The folder fields a running analysis keeps (``RUNNING_RUN_PATH_KEYS``
+#: without the computed folder, which no field edits).
+_KEPT_FOLDER_FIELDS = ("nanopore_output_directory", "results_dir_override")
+
+
+def _path_text(value: Any) -> str:
+    """A folder value as a normalised path; "" for no text."""
+    from nanometa_live.core.utils.path_utils import normalise_path
+    return normalise_path(value) if isinstance(value, str) else ""
+
+
+def _same_path(a: Any, b: Any) -> Optional[bool]:
+    """Whether two folder values name the same path once normalised; None
+    when ``b`` names none (nothing to compare with)."""
+    other = _path_text(b)
+    if not other:
+        return None
+    return _path_text(a) == other
 
 
 def _viewed_folder(config: Mapping[str, Any]) -> Optional[str]:

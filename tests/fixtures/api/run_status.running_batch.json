@@ -16,6 +16,7 @@
     "details": "Files processed: 9 / 24, Barcodes: 2 complete, 1 in progress, 1 pending of 4",
     "text": "RUNNING"
   },
+  "offline": false,
   "run": {
     "color": "success",
     "ended_at": null,
