@@ -24,8 +24,8 @@ from typing import Any, Dict, Iterable, Mapping, Optional, Tuple, Union
 
 from nanometa_live.core.config.config_loader import default_config
 from nanometa_live.viewmodels.configuration_fields import (
-    FIELD_BY_KEY, FIELDS, GROUPS, MODE_STATES, MODES, NUMBER_KINDS, FieldSpec,
-    pipeline_source_parts, refusal_sentence)
+    FIELD_BY_KEY, FIELDS, FROM_CONFIGURATION_FILE, GROUPS, MODE_STATES, MODES,
+    NUMBER_KINDS, FieldSpec, choice_options, pipeline_source_parts, refusal_sentence)
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +59,7 @@ PARENT_NOT_WRITABLE = ("Directory does not exist, and the folder above it is "
 NO_MAIN_NF = "The directory has no main.nf."
 #: A repository URL written into a configuration file: kept as given, named
 #: as such, and not accepted by Start (``validate_pipeline_source``).
-URL_SOURCE_LABEL = "Repository URL (from the configuration file)"
+URL_SOURCE_LABEL = f"Repository URL {FROM_CONFIGURATION_FILE}"
 URL_SOURCE_SENTENCE = ("This pipeline source is a repository URL, which Start "
                        "does not accept. Choose a branch or a local folder.")
 URL_SOURCE_REQUIRED = ("A pipeline source is required: choose a branch or a "
@@ -183,6 +183,15 @@ def _shown_choices(config: Mapping[str, Any], defaults: Mapping[str, Any],
     if scope not in ("metagenome", "targeted", "both"):
         scope = defaults["assembly_scope"]
     return qc_tool, preset, scope
+
+
+#: The choice fields whose value ``form_values`` passes through unchanged, so
+#: a value the form does not list can reach the select (its options then
+#: offer it, ``choice_options``). The other choices are replaced by a listed
+#: one (``_shown_choices``; the assembler is always flye). The quality
+#: filter is replaced only when it is fastp.
+HELD_CHOICE_KEYS = ("processing_mode", "sample_handling", "pipeline_profile",
+                    "validation_method", "qc_tool")
 
 
 def form_values(config: Optional[Mapping[str, Any]], *, warn: bool = False
@@ -469,6 +478,8 @@ def _options(spec: FieldSpec, value: Any, samples: Any, config: Mapping[str, Any
         return tuple((n, n) for n in names)
     if spec.key == "pipeline_source_type":
         return source_type_options(value)
+    if spec.kind == "choice":
+        return choice_options(spec, value)
     if spec.key == "pipeline_branch" and value and value not in dict(spec.choices):
         # The configured branch is offered even when the list lacks it.
         return spec.choices + ((value, value),)

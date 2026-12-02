@@ -44,6 +44,7 @@ from nanometa_live.app.tabs.config_tab_helpers import (  # noqa: E402
 from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS  # noqa: E402
 from nanometa_live.viewmodels.configuration import (  # noqa: E402
     AUTODETECT_NONE,
+    HELD_CHOICE_KEYS,
     source_type_options,
     form_values,
     negative_control_options,
@@ -61,6 +62,7 @@ from nanometa_live.viewmodels.configuration_apply import (  # noqa: E402
 from nanometa_live.viewmodels.configuration_fields import (  # noqa: E402
     FIELD_BY_KEY,
     MODE_STATES,
+    choice_options,
 )
 
 # How each level of the configuration view's path feedback is drawn: the
@@ -95,6 +97,9 @@ def _feedback_icon_and_line(check):
 # so a registry re-order stays correct. tests/test_config_field_registry.py
 # asserts every Configuration consumer matches this registry.
 _FORM_STATES = [State(cid, "value") for cid, _ in CONFIG_FORM_FIELDS]
+# The choice selects whose options the form loader writes: those that can
+# show a value the form does not list.
+_CHOICE_FIELDS = [FIELD_BY_KEY[key] for key in HELD_CHOICE_KEYS]
 _FORM_KWARGS = [kw for _, kw in CONFIG_FORM_FIELDS]
 
 
@@ -780,7 +785,8 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
     # when other callbacks update the config store
     @app.callback(
         [Output(cid, "value") for cid, _ in CONFIG_FORM_FIELDS]
-        + [Output("config-form-initialized", "data")],
+        + [Output("config-form-initialized", "data")]
+        + [Output(spec.widget, "options") for spec in _CHOICE_FIELDS],
         Input("refresh-form-trigger", "data"),
         State("app-config", "data"),
         State("config-form-draft", "data"),
@@ -801,7 +807,7 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
             # config-form-initialized. A literal count here raised in Dash
             # when app-config and the draft were both empty (audit round 5,
             # A1), and went stale again as fields were added.
-            return [no_update] * (len(CONFIG_FORM_FIELDS) + 1)
+            return [no_update] * (len(CONFIG_FORM_FIELDS) + 1 + len(_CHOICE_FIELDS))
 
         # The values come from the configuration view's form loader, whose
         # fallbacks are the defaults the app uses (A5), so this form and the
@@ -811,7 +817,12 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         # it Modified -- unless a draft was overlaid, in which case the
         # cascade must run the real comparison: a reload restored unsaved
         # edits with a clean badge (audit round 5, A6).
-        return [values[cid] for cid, _ in CONFIG_FORM_FIELDS] + [not bool(draft)]
+        # A choice the configuration holds that the form does not list is
+        # offered as itself (choice_options), so the select shows it.
+        options = [[{"label": label, "value": value}
+                    for value, label in choice_options(spec, values[spec.widget])]
+                   for spec in _CHOICE_FIELDS]
+        return [values[cid] for cid, _ in CONFIG_FORM_FIELDS] + [not bool(draft)] + options
 
     # Species watchlist management is now handled in the Watchlist & Preparation tab
     # via WatchlistManager - all legacy species callbacks have been removed

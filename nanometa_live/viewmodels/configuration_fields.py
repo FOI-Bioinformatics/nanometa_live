@@ -112,6 +112,10 @@ def _d(key: str) -> Any:
 #: ``url``, and kept as given, but not offered: Start refuses it
 #: (``NextflowManager.validate_pipeline_source``).
 SOURCE_KINDS = (("remote", "Remote (GitHub)"), ("local", "Local Path"))
+
+#: The phrase that names a value kept from the configuration file although
+#: the form does not offer it (a repository URL source, an unlisted choice).
+FROM_CONFIGURATION_FILE = "(from the configuration file)"
 _URL_PREFIXES = ("https://", "http://", "ssh://", "git@")
 
 
@@ -651,6 +655,18 @@ FIELDS: Tuple[FieldSpec, ...] = (
 FIELD_BY_WIDGET: Dict[str, FieldSpec] = {f.widget: f for f in FIELDS}
 #: Each field by its key.
 FIELD_BY_KEY: Dict[str, FieldSpec] = {f.key: f for f in FIELDS}
+
+
+def choice_options(spec: FieldSpec, value: Any) -> Tuple[Tuple[str, str], ...]:
+    """The options of the choice field ``spec`` showing ``value``: the
+    registry's choices, and a value the configuration holds that they do not
+    list (a profile the launcher accepts, such as apptainer), labelled as
+    coming from the configuration file. A select whose value is not among its
+    options draws the first option instead, which names the wrong value, and
+    choosing that option changes nothing."""
+    if isinstance(value, str) and value and value not in dict(spec.choices):
+        return spec.choices + ((value, f"{value} {FROM_CONFIGURATION_FILE}"),)
+    return spec.choices
 
 
 def field_default(key: str) -> Any:

@@ -29,6 +29,7 @@ import os
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from nanometa_live.viewmodels.configuration import URL_SOURCE_LABEL, URL_SOURCE_REQUIRED
 from nanometa_live.viewmodels.configuration_fields import (
     FIELD_BY_KEY,
     FIELDS,
@@ -50,8 +51,8 @@ REQUIRED_SENTENCES = {
     "kraken_db": "Species Identification Database is required",
 }
 LOCAL_SOURCE_REQUIRED = "Local pipeline path is required when 'Local Path' is selected"
-URL_SOURCE_NOT_A_URL = ("Repository URL (from the configuration file) must start "
-                        "with https://, http://, ssh:// or git@.")
+URL_SOURCE_NOT_A_URL = (f"{URL_SOURCE_LABEL} must start with https://, http://, "
+                        "ssh:// or git@.")
 
 #: Whole-number fields Dash's Apply stored as a float.
 _FLOAT_KEYS = frozenset({"validation_identity_threshold", "assembly_min_depth"})
@@ -343,7 +344,6 @@ def _read_source(values, current, refusals) -> Any:
         return f"remote:{branch.strip() or 'master'}"
     if kind == "url":
         if not location.strip():
-            from nanometa_live.viewmodels.configuration import URL_SOURCE_REQUIRED
             refusals["pipeline_local_path"] = URL_SOURCE_REQUIRED
             return _KEEP
         if pipeline_source_parts(location.strip())[0] != "url":

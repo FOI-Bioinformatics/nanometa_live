@@ -616,3 +616,94 @@ def _find(form, widget_id):
 def _tooltips(form):
     import dash_bootstrap_components as dbc
     return [n.children for n in _walk(form) if isinstance(n, dbc.Tooltip)]
+
+
+# --------------------------------------------------------------------------- #
+# Task 3 fix round 2: a held value the form does not list
+# --------------------------------------------------------------------------- #
+
+_HELD = [("pipeline_profile", "apptainer"), ("pipeline_profile", "conda,server"),
+         ("validation_method", "legacy"), ("sample_handling", "per_barcode"),
+         ("processing_mode", "stream"), ("qc_tool", "nanoq")]
+
+
+def _view_field(config, key):
+    from nanometa_live.viewmodels.configuration import gather_configuration
+    view = gather_configuration(config=config, status=None, samples=[], version="v")
+    return next(f for _g, fields in view.groups for f in fields if f.key == key)
+
+
+def _loaded_options(config):
+    """What Dash's form loader writes: each widget's value and options."""
+    from dash_test_utils import make_callback_app
+    from nanometa_live.app.tabs.config_tab import register_config_callbacks
+
+    app = make_callback_app(lambda a: register_config_callbacks(a, MagicMock()))
+    key = next(k for k, spec in app.callback_map.items()
+               if "config-form-initialized.data" in k
+               and any(i.get("id") == "refresh-form-trigger" for i in spec["inputs"]))
+    fn = app.callback_map[key]["callback"]
+    outputs = getattr(fn, "__wrapped__", fn)(1, config, None)
+    names = re.findall(r"([a-z0-9-]+\.(?:value|data|options))", key)
+    return dict(zip(names, outputs))
+
+
+@pytest.mark.parametrize("key, held", _HELD)
+def test_a_held_value_the_form_does_not_list_is_shown_as_itself(key, held):
+    """A choice the configuration holds that the form does not list (a
+    profile the launcher accepts, such as apptainer) is offered as itself,
+    labelled as coming from the configuration file, and is the selected
+    value, in the view and in Dash's loaded form. A select whose value is not
+    among its options draws the first option, so the screen named the wrong
+    engine, and choosing that option fired no change."""
+    from nanometa_live.viewmodels.configuration_fields import (
+        FIELD_BY_KEY, FROM_CONFIGURATION_FILE)
+
+    spec = FIELD_BY_KEY[key]
+    label = f"{held} {FROM_CONFIGURATION_FILE}"
+    assert label == f"{held} (from the configuration file)"
+    config = {"data_dir": "/tmp/nm-held", key: held}
+
+    field = _view_field(config, key)
+    assert field.value_text == held
+    assert field.options == spec.choices + ((held, label),)
+
+    loaded = _loaded_options(config)
+    assert loaded[f"{spec.widget}.value"] == held
+    assert loaded[f"{spec.widget}.options"] == [
+        {"label": text, "value": value} for value, text in spec.choices + ((held, label),)]
+
+
+@pytest.mark.parametrize("key", sorted({k for k, _ in _HELD}))
+def test_a_listed_value_adds_no_option(key):
+    from nanometa_live.viewmodels.configuration_fields import FIELD_BY_KEY
+
+    spec = FIELD_BY_KEY[key]
+    listed = spec.choices[-1][0]
+    config = {"data_dir": "/tmp/nm-held", key: listed}
+    assert _view_field(config, key).options == spec.choices
+    loaded = _loaded_options(config)
+    assert loaded[f"{spec.widget}.options"] == [
+        {"label": text, "value": value} for value, text in spec.choices]
+
+
+def test_the_url_source_label_shares_the_phrase():
+    from nanometa_live.viewmodels.configuration import URL_SOURCE_LABEL
+    from nanometa_live.viewmodels.configuration_apply import URL_SOURCE_NOT_A_URL
+    from nanometa_live.viewmodels.configuration_fields import FROM_CONFIGURATION_FILE
+
+    assert URL_SOURCE_LABEL == f"Repository URL {FROM_CONFIGURATION_FILE}"
+    assert URL_SOURCE_NOT_A_URL.startswith(URL_SOURCE_LABEL + " must start with")
+
+
+def test_only_the_held_choice_keys_pass_an_unlisted_value_through():
+    """The other choice fields are replaced by a listed value in the form
+    loader, so only HELD_CHOICE_KEYS need options that offer a held value."""
+    from nanometa_live.viewmodels.configuration import HELD_CHOICE_KEYS, form_values
+    from nanometa_live.viewmodels.configuration_fields import FIELDS
+
+    for spec in FIELDS:
+        if spec.kind != "choice":
+            continue
+        shown = form_values({"data_dir": "/tmp/nm-held", spec.key: "unheard-of"})[spec.widget]
+        assert (shown == "unheard-of") == (spec.key in HELD_CHOICE_KEYS), spec.key
