@@ -135,20 +135,23 @@ class BackendTransitions:
                 on_accept(tid)
 
         def _run():
-            exception = None
+            # Every way out of fn() ends the transition: one left open would
+            # refuse every later start and stop of the process.
+            success, message, exception = False, "", None
             try:
                 success, message = fn()
-            except Exception as exc:  # a silent preflight failure is worse
+            except BaseException as exc:  # a silent preflight failure is worse
                 logging.exception("Async %s failed", kind)
                 success, message = False, str(exc)
                 exception = type(exc).__name__
-            with self._transition_lock:
-                self._transition = {
-                    "id": tid, "kind": kind, "done": True,
-                    "success": bool(success), "message": message,
-                }
-                self._outcomes.finish(tid, success, message, exception)
-            self._notify_transition()
+            finally:
+                with self._transition_lock:
+                    self._transition = {
+                        "id": tid, "kind": kind, "done": True,
+                        "success": bool(success), "message": message,
+                    }
+                    self._outcomes.finish(tid, success, message, exception)
+                self._notify_transition()
 
         self._notify_transition()
         threading.Thread(

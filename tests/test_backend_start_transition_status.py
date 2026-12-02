@@ -506,3 +506,33 @@ class TestTransitionOutcomesById:
         assert calls == []
         assert sorted(p.name for p in outdir.iterdir()) == [
             ".nanometa.lock", "kraken2"]
+
+
+# --- final fix wave of plan 4a ------------------------------------------------
+
+@pytest.mark.parametrize("raised", [SystemExit(3), KeyboardInterrupt()])
+def test_a_transition_that_raises_a_base_exception_ends_and_frees_the_backend(
+        tmp_path, raised):
+    """S-M2: ``_run`` caught ``Exception`` only. A start that raised
+    ``SystemExit`` (or another ``BaseException``) was never marked done, so
+    ``transition_in_progress()`` stayed True and every later start and stop
+    of the process was refused, and the job following it held a worker for
+    good. It now ends as failed with the exception's type, and the next
+    transition is accepted."""
+    bm = BackendManager(str(tmp_path / "data"))
+
+    def raising_start(profile=None, resume=False):
+        raise raised
+
+    bm.start = raising_start
+    ok, _, tid = bm.start_async()
+    assert ok
+    _wait_done(bm)
+    outcome = bm.transition_outcome(tid)
+    assert outcome["done"] is True and outcome["success"] is False
+    assert outcome["exception"] == type(raised).__name__
+    bm.stop = lambda: (False, "Backend is not running")
+    ok, _, stop_id = bm.stop_async()
+    assert ok and stop_id != tid
+    _wait_done(bm)
+    assert bm.transition_outcome(stop_id)["done"] is True
