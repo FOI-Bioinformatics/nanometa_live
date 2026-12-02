@@ -15,8 +15,8 @@ from nanometa_live.app.tabs.config_tab_helpers import (
     build_config_from_form,
     config_form_dirty,
     _pipeline_source_from_form,
-    _validate_nanopore_dir,
 )
+from nanometa_live.viewmodels.configuration_apply import input_folder_errors
 
 pytestmark = pytest.mark.unit
 
@@ -29,23 +29,23 @@ class TestValidateNanoporeDir:
     def test_realtime_empty_dir_no_error(self, tmp_path):
         empty = tmp_path / "watched"
         empty.mkdir()
-        assert _validate_nanopore_dir(str(empty), "by_barcode", "realtime") == []
+        assert input_folder_errors(str(empty), "by_barcode", "realtime") == []
 
     def test_realtime_single_sample_empty_dir_no_error(self, tmp_path):
         empty = tmp_path / "watched"
         empty.mkdir()
-        assert _validate_nanopore_dir(str(empty), "single_sample", "realtime") == []
+        assert input_folder_errors(str(empty), "single_sample", "realtime") == []
 
     def test_batch_by_barcode_empty_dir_still_errors(self, tmp_path):
         empty = tmp_path / "in"
         empty.mkdir()
-        errors = _validate_nanopore_dir(str(empty), "by_barcode", "batch")
+        errors = input_folder_errors(str(empty), "by_barcode", "batch")
         assert errors and "by-barcode" in errors[0].lower()
 
     def test_missing_dir_errors_in_any_mode(self, tmp_path):
         missing = str(tmp_path / "nope")
-        assert _validate_nanopore_dir(missing, "by_barcode", "realtime")
-        assert _validate_nanopore_dir(missing, "by_barcode", "batch")
+        assert input_folder_errors(missing, "by_barcode", "realtime")
+        assert input_folder_errors(missing, "by_barcode", "batch")
 
 
 class TestConfigFormDirty:
@@ -159,13 +159,16 @@ class TestBuildConfigFromForm:
         assert config is None
         joined = "\n".join(errors)
         assert "Nanopore Sequence Data Folder (input) is required" in joined
-        assert "Kraken2 Database is required" in joined
+        # Plan 4b, C8: the sentence names the field by its label.
+        assert "Species Identification Database is required" in joined
 
     def test_numeric_bound_violation_reported(self):
         # gui_port below the 1024 floor is rejected even though the required
         # path fields are also missing -- errors accumulate into one list.
         _config, errors = _build(gui_port=80)
-        assert any("GUI Port must be between 1024-65535" in e for e in errors)
+        # Plan 4b, C8: the sentence names the field by its label.
+        assert any("Dashboard Port must be a whole number from 1024 to 65535." in e
+                   for e in errors)
 
     def test_returns_two_tuple_shape(self):
         result = _build()

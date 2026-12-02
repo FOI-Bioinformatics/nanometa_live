@@ -52,6 +52,12 @@ from nanometa_live.viewmodels.configuration import (  # noqa: E402
     results_folder_state,
     sample_handling_autodetect,
 )
+from nanometa_live.viewmodels.configuration_apply import (  # noqa: E402
+    REFUSAL_LEVEL,
+    REFUSAL_TITLE,
+    apply_notice,
+    refusal_message,
+)
 from nanometa_live.viewmodels.configuration_fields import (  # noqa: E402
     FIELD_BY_KEY,
     MODE_STATES,
@@ -395,12 +401,9 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         # hidden by the layout, but we still populate it so the value
         # round-trips through saved configs without losing options.
         branches = fetch_nanometanf_branches(offline_mode=offline)
-        # Keep the option labels operator-friendly.
-        labels = {
-            "main": "main (default)",
-            "master": "master (legacy default)",
-            "dev": "dev (development)",
-        }
+        # The labels the form starts with (the registry's), so a fetched
+        # list names master and dev as the static one does.
+        labels = dict(FIELD_BY_KEY["pipeline_branch"].choices)
         return [{"label": labels.get(b, b), "value": b} for b in branches]
 
     @app.callback(
@@ -611,37 +614,24 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
                 "color": "danger",
             }, False, no_update, no_update
 
+        # The one parser (viewmodels/configuration_apply.py) decides every
+        # refusal; build_config_from_form maps the widgets onto it.
         config, errors = build_config_from_form(current_config, **form_kwargs)
 
         if errors:
             return no_update, no_update, {
-                "title": "Validation Error",
-                "message": "\n".join(f"- {e}" for e in errors),
-                "color": "danger",
+                "title": REFUSAL_TITLE,
+                "message": refusal_message(errors),
+                "color": REFUSAL_LEVEL,
             }, False, no_update, no_update  # rejected: no success alert, badge stays (A2)
 
         # Auto-save config to last-session.yaml for session persistence
         pinned = pin_running_run_paths(config, current_config, backend_status)
         autosave_session_config(config)
 
-        if pinned:
-            return config, "Apply Settings", {
-                "title": "Changes Applied (run in progress)",
-                "message": (
-                    "Display and watchlist settings take effect now. The "
-                    "running analysis keeps its input and results folders; "
-                    "pipeline settings apply to the next Start. "
-                    f"Analysis name: {form_kwargs.get('analysis_name')}"
-                ),
-                "color": "warning",
-            }, True, config, False
+        title, message, level = apply_notice(config, pinned)
         return config, "Apply Settings", {
-            "title": "Changes Applied",
-            "message": (
-                "Configuration changes have been applied. "
-                f"Analysis name: {form_kwargs.get('analysis_name')}"
-            ),
-            "color": "success",
+            "title": title, "message": message, "color": level,
         }, True, config, False  # feedback alert, snapshot rebased, badge cleared
 
     # Browser-side check of every number input in the Configuration form on

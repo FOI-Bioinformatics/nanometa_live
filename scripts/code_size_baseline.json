@@ -59,7 +59,6 @@
     "nanometa_live/app/tabs/config_tab.py",
     "nanometa_live/app/tabs/config_tab.py::register_config_callbacks",
     "nanometa_live/app/tabs/config_tab.py::register_config_callbacks.update_directory_tree",
-    "nanometa_live/app/tabs/config_tab_helpers.py::build_config_from_form",
     "nanometa_live/app/tabs/dashboard_helpers.py",
     "nanometa_live/app/tabs/dashboard_helpers.py::_generate_alerts",
     "nanometa_live/app/tabs/dashboard_helpers.py::_generate_status_display",

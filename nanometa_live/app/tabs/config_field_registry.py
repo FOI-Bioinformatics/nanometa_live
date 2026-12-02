@@ -7,7 +7,8 @@ symmetry"):
 1. ``apply_config_changes``        -- reads them as ``State`` to build the saved config.
 2. ``initialize_form_from_config`` -- writes them as ``Output`` from the config.
 3. ``detect_form_changes``         -- reads them as ``Input`` to flag "Modified" and build the autosave draft.
-4. ``build_config_from_form``      -- assembles the config dict from the same values.
+4. ``build_config_from_form``      -- maps the same values onto ``parse_config_values``
+   (``viewmodels/configuration_apply.py``), the one parser of an Apply.
 
 The fields themselves are defined once, in
 ``nanometa_live.viewmodels.configuration_fields.FIELDS`` (plan 4b): the key,

@@ -130,6 +130,17 @@ def _coerce_quality(value: Any, key: str, default: int = 10) -> int:
     return quality
 
 
+def _or_default(value: Any, default: Any) -> Any:
+    """``value``, or ``default`` when it is missing (None or an empty text).
+
+    A 0 is kept: nanometanf's schema takes an assembly depth floor of 0 and
+    a re-assembly interval of 0 ("0 disables" the periodic re-assemblies; the
+    final attempt at session end still runs), which ``or <default>`` had
+    replaced by 30 and 10 (plan 4b, C2).
+    """
+    return default if value is None or value == "" else value
+
+
 def _coerce_min_length(value: Any, key: str, default: int = 1000) -> int:
     """Clamp a QC minimum-length filter to nanometanf's schema floor of 1.
 
@@ -1005,9 +1016,9 @@ def _build_base_params(config: Dict[str, Any], main_dir: str, kraken_db: str,
                            if config.get("assembly_scope") in
                            ("metagenome", "targeted", "both")
                            else "metagenome"),
-        "assembly_min_depth": float(config.get("assembly_min_depth") or 30),
+        "assembly_min_depth": float(_or_default(config.get("assembly_min_depth"), 30)),
         "assembly_allow_low_depth": bool(config.get("assembly_allow_low_depth", False)),
-        "assembly_batch_interval": int(config.get("assembly_batch_interval") or 10),
+        "assembly_batch_interval": int(_or_default(config.get("assembly_batch_interval"), 10)),
 
         # Read-filter overrides surfaced by the Configuration tab's Advanced
         # Settings -> Read Filtering and Validation card. Defaults match
