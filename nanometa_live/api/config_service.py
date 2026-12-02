@@ -19,10 +19,12 @@ folder is the run's keeps its own settings, so a mid-run change of the
 negative controls or the minimum reads takes effect, with the run's
 folders, ``RUNNING_RUN_PATH_KEYS``, taken from the launched configuration;
 any other configuration is replaced by the launched one. An Apply, Reset or
-Load during a run keeps the run's computed results folder from the launched
-configuration, so the pages stay on the run's results after it ends; the
-input folder, the results-folder override and the run name it sets are kept
-for the next Start, which derives the next folder from them.
+Load during a run keeps all the run's folders (``RUNNING_RUN_PATH_KEYS``)
+from the launched configuration, so the pages stay on the run's results and
+the next Start continues the run's folder rather than moving silently to an
+empty one (CLAUDE.md, round 5, RT4); other settings are kept. A changed run
+name still moves the next run, because Start derives the folder from it, and
+the Apply's notice names that folder.
 
 This module imports no web framework: the Dash callbacks reach the service
 through ``get_config_service``.
@@ -47,6 +49,7 @@ from nanometa_live.app.utils.outdir_resolution import (
     resolve_run_outdir,
 )
 from nanometa_live.viewmodels.configuration_apply import (
+    NEXT_RUN_FOLDER,
     ConfigRefusal,
     apply_notice,
     parse_config_values,
@@ -75,6 +78,13 @@ PRESET_NAME_RESERVED = ('"last-session" is the automatic save of the applied '
 PRESET_NAME_MAX = 80
 #: Characters a preset name may hold; any other becomes "_".
 _PRESET_UNSAFE = re.compile(r"[^A-Za-z0-9 _.-]")
+#: ``expected_version`` of the operations that are not based on a page's
+#: copy of the configuration (the offline switch, Open Results).
+_NO_VERSION = object()
+
+
+class _PresetNotFound(Exception):
+    """Raised inside an operation for a preset name that is not listed."""
 
 
 @dataclass(frozen=True)
@@ -214,9 +224,10 @@ class ConfigService:
             self._log_once(f"Listing the saved configurations failed: "
                            f"{type(exc).__name__}: {exc}")
             return ()
+        # A link is left out: Load and Delete refuse one (``_preset_path``).
         return tuple((os.path.splitext(item["filename"])[0],
                       _listed_date(item.get("timestamp")))
-                     for item in listed)
+                     for item in listed if not os.path.islink(item["path"]))
 
     # ------------------------------------------------------------------ #
     # Operations that change the configuration
@@ -231,21 +242,23 @@ class ConfigService:
                 values or {}, current, check_unedited_folders=False)
             if refusal is not None:
                 return None, refusal, None
-            self._pin_run_folder(config, running)
+            self._pin_run_folders(config, running)
             autosave_session_config(config, self._configs_dir_for(config))
-            return config, None, apply_notice(config, pinned=running)
+            return config, None, self._apply_notice(config, running)
         return self._change("apply", expected_version, change)
 
     def reset(self, expected_version: str) -> ServiceResult:
         """The defaults, keeping the session identity keys, with the derived
-        results folder (C9; the run's folder during a run). Persists."""
+        results folder (C9), the folder Open Results is showing, or during a
+        run the run's folders. Persists."""
         def change(current, running):
             from nanometa_live.core.config.config_loader import default_config
             from nanometa_live.core.utils.path_utils import normalise_config_paths
             config = reset_preserving_session(default_config(), current)
-            config["results_output_directory"] = resolve_run_outdir(config)
+            config["results_output_directory"] = _viewed_folder(current) or \
+                resolve_run_outdir(config)
             normalise_config_paths(config)
-            self._pin_run_folder(config, running)
+            self._pin_run_folders(config, running)
             autosave_session_config(config, self._configs_dir_for(config))
             return config, None, ("Configuration Reset",
                                   "All settings have been restored to defaults", "info")
@@ -260,7 +273,7 @@ class ConfigService:
             from nanometa_live.core.config.config_loader import ConfigLoader
             path = self._preset_path(name, current)
             if path is None:
-                return None, _not_found(name), None
+                raise _PresetNotFound(name)
             loaded = ConfigLoader(os.path.dirname(path)).load_config(path)
             config = dict(loaded)
             for key in SESSION_IDENTITY_KEYS:
@@ -269,7 +282,7 @@ class ConfigService:
                 else:
                     config.pop(key, None)
             config["results_output_directory"] = resolve_run_outdir(config)
-            self._pin_run_folder(config, running)
+            self._pin_run_folders(config, running)
             return config, None, ("Configuration Loaded",
                                   f"Successfully loaded configuration: {name}", "success")
         return self._change("load", expected_version, change)
@@ -298,7 +311,7 @@ class ConfigService:
                 ("Network calls are now disabled; using local caches only."
                  if offline else "Network calls are now allowed (NCBI/GTDB/GitHub)."),
                 "info")
-        return self._change("offline", None, change)
+        return self._change("offline", _NO_VERSION, change)
 
     def view_folder(self, path: Any) -> ServiceResult:
         """Show the results in ``path`` (Open Results): every page follows
@@ -320,7 +333,7 @@ class ConfigService:
             config["visualization_only"] = True
             return config, None, ("Viewing results",
                                   f"Now displaying results from {folder}.", "success")
-        return self._change("view_folder", None, change)
+        return self._change("view_folder", _NO_VERSION, change)
 
     def adopt_launch(self, config: Optional[Mapping[str, Any]]) -> None:
         """Hold the configuration a run was launched with (Correction R8,
@@ -411,16 +424,29 @@ class ConfigService:
             current = dict(self._config)
         return self._configs_dir_for(current)
 
-    def _pin_run_folder(self, config: Dict[str, Any], running: bool) -> None:
-        """During a run, the computed results folder is the launched run's
-        (read from the backend's launched configuration, never from a copy
-        the service or a page holds), so the pages stay on the run's results
-        after it ends. The input folder and the override stay as given:
-        while the run is active ``running_run_config`` reads the launched
-        ones, and the next Start uses the given ones."""
+    def _pin_run_folders(self, config: Dict[str, Any], running: bool) -> None:
+        """During a run, every ``RUNNING_RUN_PATH_KEYS`` value the launched
+        configuration holds (an empty override included) replaces the given
+        one. They are read from the backend's launched configuration, never
+        from a copy the service or a page holds."""
         launched = self._launched()
-        if running and launched and launched.get("results_output_directory"):
-            config["results_output_directory"] = launched["results_output_directory"]
+        if not (running and launched):
+            return
+        for key in RUNNING_RUN_PATH_KEYS:
+            if key in launched:
+                config[key] = launched[key]
+
+    def _apply_notice(self, config: Mapping[str, Any], running: bool
+                      ) -> Tuple[str, str, str]:
+        """``apply_notice``; during a run it also names the folder the next
+        Start writes to when that is not the running analysis's."""
+        title, message, level = apply_notice(config, pinned=running)
+        launched = self._launched()
+        if running and launched:
+            following = resolve_run_outdir(config)
+            if following and following != launched.get("results_output_directory"):
+                message = f"{message} {NEXT_RUN_FOLDER.format(folder=following)}"
+        return title, message, level
 
     def _preset_path(self, name: Any, current: Mapping[str, Any]) -> Optional[str]:
         """The file of the saved configuration ``name``, found among the
@@ -457,18 +483,21 @@ class ConfigService:
         except Exception as exc:
             self._log_once(f"Persisting offline mode failed: {type(exc).__name__}: {exc}")
 
-    def _change(self, operation: str, expected_version: Optional[str],
+    def _change(self, operation: str, expected_version: Any,
                 change: Callable) -> ServiceResult:
         """Run ``change(current, running)`` under the lock and hold what it
         returns: (config or None, refusal or None, notice or None). The
-        version is checked first when ``expected_version`` is given."""
+        version is checked first unless ``expected_version`` is
+        ``_NO_VERSION``: anything but the current version string (None, a
+        number, an older version) is answered as stale."""
         status = self._status()
         running = bool(status.get("running") or status.get("starting"))
         changed = False
         with self._lock:
             current = dict(self._config)
             version = self._version_locked()
-            if expected_version is not None and expected_version != version:
+            if expected_version is not _NO_VERSION and (
+                    not isinstance(expected_version, str) or expected_version != version):
                 return ServiceResult(ok=False, config=current, version=version,
                                      refusal=ConfigRefusal(
                                          title=STALE_TITLE, message=STALE_MESSAGE,
@@ -476,12 +505,14 @@ class ConfigService:
                                      stale=True)
             try:
                 config, refusal, notice = change(current, running)
+            except _PresetNotFound as missing:
+                return self._refused(current, version, _not_found(missing.args[0]),
+                                     not_found=True)
             except Exception as exc:
                 config, refusal, notice = None, self._unexpected(
                     operation, exc, "The configuration could not be changed"), None
             if refusal is not None:
-                return self._refused(current, version, refusal,
-                                     not_found=refusal.title == NOT_FOUND_TITLE)
+                return self._refused(current, version, refusal)
             if config != self._config:
                 self._config = config
                 self._n += 1
@@ -532,6 +563,16 @@ class ConfigService:
             return
         self._logged.add(message)
         logger.error(message, exc_info=exc)
+
+
+def _viewed_folder(config: Mapping[str, Any]) -> Optional[str]:
+    """The folder Open Results is showing (visualization-only, with
+    ``main_dir`` driving the pages), which Reset keeps; else None."""
+    main_dir = config.get("main_dir")
+    if (config.get("visualization_only") and main_dir
+            and resolve_outdir_for_fingerprint(config) == main_dir):
+        return main_dir
+    return None
 
 
 def _not_found(name: Any) -> ConfigRefusal:

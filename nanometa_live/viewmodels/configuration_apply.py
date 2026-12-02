@@ -77,6 +77,13 @@ def refusal_message(sentences: List[str]) -> str:
     return "\n".join(f"- {sentence}" for sentence in sentences)
 
 
+#: Appended to a mid-run Apply's notice when the next Start would write to
+#: another folder than the running analysis (a changed run name: Start
+#: derives the folder from it).
+NEXT_RUN_FOLDER = ("The next Start writes to {folder}; this run's folder will "
+                   "not be continued.")
+
+
 def apply_notice(config: Mapping[str, Any], pinned: bool) -> Tuple[str, str, str]:
     """(title, message, level) of an accepted Apply, as Dash's toast: a run
     in progress keeps its folders (``pinned``) and says so."""

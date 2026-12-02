@@ -282,18 +282,23 @@ def test_dash_apply_still_checks_every_folder(tmp_path):
 
 
 def test_a_mid_run_apply_pins_the_launched_folders(tmp_path):
-    """Review Focus 2. During a run an Apply that changes the input folder,
-    the results folder and the run name: the run keeps its folders (read
-    from the LAUNCHED configuration, not from the service's own copy), the
-    notice states which settings act now, and the next Start reads the new
-    ones."""
+    """Review Focus 2 (ruling of fix round 1). During a run an Apply that
+    changes the input folder, the results folder and the run name: the run
+    keeps all its folders, read from the LAUNCHED configuration (not from the
+    service's own copy), and they stay the run's afterwards, so the next
+    Start continues the run's folder (with its collision dialog) instead of
+    moving silently (CLAUDE.md round 5, RT4). Display settings act now."""
     from nanometa_live.app.utils.outdir_resolution import resolve_run_outdir
-    launched = _config(tmp_path, results_output_directory=str(tmp_path / "run"))
+    from nanometa_live.viewmodels.configuration_apply import NEXT_RUN_FOLDER
+    run = str(tmp_path / "run")
+    launched = _config(tmp_path, results_dir_override=run,
+                       results_output_directory=run)
     backend = _backend(running=True, config=launched)
-    # The service's own copy names another folder: the pin must not come
+    # The service's own copy names other folders: the pin must not come
     # from it.
     s = _service(tmp_path, backend=backend,
                  results_output_directory=str(tmp_path / "copy"),
+                 results_dir_override=str(tmp_path / "copy"),
                  negative_control_samples=[])
     new_reads = tmp_path / "new_reads"
     new_reads.mkdir()
@@ -306,21 +311,59 @@ def test_a_mid_run_apply_pins_the_launched_folders(tmp_path):
     title, message, level = result.notice
     assert title == "Changes Applied (run in progress)"
     assert "Display and watchlist settings take effect now" in message
+    assert "The next Start writes to" not in message
     assert level == "warning"
-    running = {"running": True}
-    effective = s.effective_config(running)
-    assert effective["results_output_directory"] == str(tmp_path / "run")
-    assert effective["nanopore_output_directory"] == launched["nanopore_output_directory"]
-    assert effective["negative_control_samples"] == ["barcode01"]
-    assert s.results_dir(running) == str(tmp_path / "run")
-    # After the run the pages stay on the run's folder; Start derives the
-    # next folder from the new settings.
-    backend.get_status.return_value = {"running": False}
     held = s.config()
-    assert s.results_dir() == str(tmp_path / "run")
-    assert held["nanopore_output_directory"] == str(new_reads)
+    for key in ("results_output_directory", "results_dir_override",
+                "nanopore_output_directory"):
+        assert held[key] == launched[key], key
     assert held["analysis_name"] == "Run B"
-    assert resolve_run_outdir(held) == str(tmp_path / "next")
+    assert held["negative_control_samples"] == ["barcode01"]
+    running = {"running": True}
+    assert s.effective_config(running)["negative_control_samples"] == ["barcode01"]
+    assert s.results_dir(running) == run
+    backend.get_status.return_value = {"running": False}
+    assert s.results_dir() == run
+    assert resolve_run_outdir(s.config()) == run
+    assert NEXT_RUN_FOLDER
+
+
+def test_a_mid_run_run_name_change_names_the_next_runs_folder(tmp_path):
+    """Start derives the folder from the run name, so a mid-run change of
+    the name still moves the next run: the notice says where it will write."""
+    from nanometa_live.app.utils.outdir_resolution import resolve_run_outdir
+    from nanometa_live.viewmodels.configuration_apply import NEXT_RUN_FOLDER
+    launched = _config(tmp_path)
+    launched["results_output_directory"] = resolve_run_outdir(launched)
+    s = _service(tmp_path, backend=_backend(running=True, config=launched),
+                 results_output_directory=launched["results_output_directory"])
+    same = s.apply({"negative_control_samples": ["barcode01"]}, s.version)
+    assert "The next Start writes to" not in same.notice[1]
+    renamed = s.apply({"analysis_name": "Run B"}, s.version)
+    assert renamed.ok
+    following = resolve_run_outdir(s.config())
+    assert following != launched["results_output_directory"]
+    assert renamed.notice[1].endswith(" " + NEXT_RUN_FOLDER.format(folder=following))
+    assert s.config()["results_output_directory"] == launched["results_output_directory"]
+
+
+def test_a_write_without_the_version_it_was_based_on_is_stale(tmp_path):
+    """Apply, Reset and Load need the version they were based on: a missing
+    or malformed one is answered as stale (the current configuration and the
+    stale sentence), changing nothing."""
+    from nanometa_live.api.config_service import STALE_MESSAGE
+    s = _service(tmp_path)
+    s.save_preset("p")
+    v0, before = s.version, s.config()
+    for result in (s.apply({"update_interval_seconds": "20"}, None),
+                   s.apply({"update_interval_seconds": "20"}, 0),
+                   s.reset(None),
+                   s.load_preset("p", None),
+                   s.load_preset("p", ["x"])):
+        assert not result.ok and result.stale
+        assert result.refusal.message == STALE_MESSAGE
+        assert result.config == before and result.version == v0
+    assert s.version == v0 and s.config() == before
 
 
 def test_an_idle_apply_derives_the_results_folder(tmp_path):
@@ -675,3 +718,24 @@ def test_concurrent_applies_serialise(tmp_path):
     a = s.apply({"update_interval_seconds": "60"}, s.version)
     b = s.apply({"update_interval_seconds": "61"}, a.version.replace("-9", "-8"))
     assert a.ok and b.stale
+
+
+def test_reset_after_open_results_keeps_the_viewed_folder(tmp_path):
+    """Reset keeps the visualization-only view of a folder Open Results
+    chose (main_dir and visualization_only are identity keys)."""
+    s = _service(tmp_path)
+    results = tmp_path / "finished"
+    results.mkdir()
+    assert s.view_folder(str(results)).ok
+    assert s.reset(s.version).ok
+    assert s.results_dir() == str(results)
+    assert s.config()["visualization_only"] is True
+
+
+def test_a_linked_preset_is_not_listed(tmp_path):
+    s = _service(tmp_path)
+    s.save_preset("real")
+    folder = _configs_dir(s)
+    os.symlink(os.path.join(folder, "real.yaml"), os.path.join(folder, "linked.yaml"))
+    assert [n for n, _d in s.presets()] == ["real"]
+    assert s.load_preset("linked", s.version).not_found

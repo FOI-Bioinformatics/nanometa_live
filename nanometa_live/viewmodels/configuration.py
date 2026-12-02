@@ -35,8 +35,8 @@ RUN_PINNED_NOTE = (
     "keeps its input and results folders; pipeline settings apply to the "
     "next Start.")
 #: The note of a folder field the running analysis keeps.
-FOLDER_PINNED_NOTE = ("The running analysis keeps this folder; a change here "
-                      "applies from the next Start.")
+FOLDER_PINNED_NOTE = ("The running analysis keeps this folder; change it "
+                      "after the run has ended.")
 #: The keys the running analysis keeps (``RUNNING_RUN_PATH_KEYS`` minus the
 #: computed folder, which no field edits).
 _PINNED_FIELDS = ("nanopore_output_directory", "results_dir_override")
