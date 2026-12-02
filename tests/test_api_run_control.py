@@ -599,6 +599,55 @@ def test_continue_launches_with_resume(make_rig, tmp_path):
     assert _archives(outdir) == []
 
 
+def test_without_an_override_the_folder_is_named_after_the_analysis(
+        make_rig, tmp_path):
+    """RUN-16: with no results_dir_override the run's folder is the
+    project's results folder named after the analysis; a folder written
+    back by an earlier Start (results_output_directory) is not reused, and
+    the derived folder is the one the launch writes back."""
+    project = tmp_path / "proj"
+    config = dict(config_for(""), project_dir=str(project),
+                  analysis_name="Patient 0042 blood",
+                  results_output_directory=str(tmp_path / "earlier"))
+    rig = make_rig(config)
+    rig.ready()
+    r = rig.post(START)
+    assert r.status_code == 202, r.text
+    derived = str(project / "results" / "Patient_0042_blood")
+    assert r.json()["outdir"] == derived
+    assert rig.job(r.json()["job"]["id"])["state"] == "done"
+    assert rig.starts[0]["config"]["results_output_directory"] == derived
+
+
+def test_a_folder_another_instance_holds_is_a_failed_job_with_the_lock_sentence(
+        make_rig, tmp_path):
+    """RUN-47: a start into a folder whose lock another live instance holds
+    is refused by the backend's lock (``BackendManager.start`` returns
+    ``_acquire_lock``'s answer), and the job states the lock's sentence,
+    which names the lock file and the holder's record, as Dash's toast does.
+    """
+    outdir = tmp_path / "run"
+    outdir.mkdir()
+    holder = BackendManager(str(tmp_path / "holder"))
+    assert holder._acquire_lock(str(outdir))[0]
+    try:
+        rig = make_rig()
+        rig.backend.start = (lambda profile=None, resume=False:
+                             rig.backend._acquire_lock(str(outdir)))
+        rig.ready()
+        r = rig.post(START)
+        assert r.status_code == 202, r.text
+        job = rig.job(r.json()["job"]["id"])
+        assert job["state"] == "failed"
+        lock_file = str(outdir / ".nanometa.lock")
+        assert job["outcome_text"].startswith(
+            "Another pipeline is already running in this directory. "
+            f"Lock file: {lock_file}")
+        assert f'"pid": {os.getpid()}' in job["outcome_text"]
+    finally:
+        holder._release_lock()
+
+
 # --------------------------------------------------------------------------- #
 # Malformed input, timing, failures
 # --------------------------------------------------------------------------- #
