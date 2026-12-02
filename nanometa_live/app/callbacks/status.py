@@ -277,7 +277,9 @@ def register_status(app, backend_manager):
 
     # NOTE: the former show_notification callback (which rendered the
     # notification-trigger channel into a separate header notification-container)
-    # has been folded into the single display_toast renderer below, so there is
-    # one notification UI instead of two. notification-trigger is still written
-    # by ~14 call sites and read for navigation by switch_to_results_tab; only
+    # has been folded into the toast container, so there is one notification
+    # UI instead of two: display_notification (callbacks/indicators.py) draws
+    # this channel and display_toast the toast-message channel, one renderer
+    # per channel (plan 4a Task 9). notification-trigger is still written by
+    # ~14 call sites and read for navigation by switch_to_results_tab; only
     # its rendering moved.

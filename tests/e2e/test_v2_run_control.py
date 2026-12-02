@@ -41,10 +41,16 @@ GROUP = "[role='group'][aria-label='Run control']"
 NOTICES = "Run control notices"
 START_BUDGET_MS = 1_500
 STOP_BUDGET_MS = 3_000
+# The title of a cancelled collision dialog: Dash's text
+# (app/callbacks/start_stop.py handle_collision_choice), reproduced in
+# frontend/src/run/words.ts cancelledTitle and held to it by
+# tests/test_frontend_words_match_dash.py.
+RUN_CANCELLED = "Run cancelled"
 STARTING = _fixture("run_status.starting")
 STOPPED = _fixture("run_status.stopped_operator")
 COMPLETE = _fixture("run_status.complete_with_skipped_tasks")
 RUNNING = _fixture("run_status.running_batch")
+ERROR = _fixture("run_status.error")
 
 
 def _expect():
@@ -273,6 +279,44 @@ def test_stop_from_v2_reaches_stopped_within_3_s_and_dash_says_stopped(
     assert elapsed < STOP_BUDGET_MS, f"{elapsed} ms at load {load}"
 
 
+def test_a_run_that_ends_in_error_is_one_error_toast_in_dash(
+        run_control_server, context, external_requests, page):
+    """The status that ends a run in error used to fire two writers of
+    toast-message (the error toast and the completion toast "has finished.
+    Results are up to date."); now the error toast alone announces it."""
+    error = "Process KRAKEN2 (barcode01) terminated with an error exit status (1)"
+    server = run_control_server(full_dash=True)
+    _open(page, server)
+    _run(page, server)
+    dash_page = context.new_page()
+    try:
+        dash_page.goto(server + "/")
+        _expect()(dash_page.locator("#status-text")).to_have_text(
+            RUNNING["header"]["text"], timeout=30_000)
+        dash_page.evaluate(_RECORD_TOASTS)
+        server.workflow.fail([error])
+        _expect()(_badge(page)).to_have_text(ERROR["run"]["run_state"], timeout=20_000)
+        wait_until(lambda: not server.backend.get_status()["running"], 20,
+                   "the monitor thread to end the run")
+        wait_until(lambda: any(t.startswith("Analysis error")
+                               for t in dash_page.evaluate("window.__nmToasts")),
+                   30, "the error toast in the Dash tab")
+        # Two more polls of the Dash tab's status (10 s while a run is
+        # active), so a late completion toast would have been drawn.
+        dash_page.wait_for_timeout(12_000)
+        toasts = dash_page.evaluate("window.__nmToasts")
+    finally:
+        dash_page.close()
+    assert [t for t in toasts if t.startswith("Analysis error")] != [], toasts
+    assert all(error in t for t in toasts if t.startswith("Analysis error")), toasts
+    assert not any("has finished" in t or t.startswith("Analysis Complete")
+                   for t in toasts), toasts
+    record = json.loads((Path(server.config["results_output_directory"])
+                         / ".nanometa.run.json").read_text())
+    assert record["final_status"] == "error"
+    assert external_requests == []
+
+
 # --------------------------------------------------------------------------- #
 # A populated folder: Continue and Archive
 # --------------------------------------------------------------------------- #
@@ -305,6 +349,7 @@ def test_continue_at_a_populated_folder(run_control_server, page, external_reque
 
 
 def test_archive_at_a_populated_folder(run_control_server, page, external_requests):
+    from nanometa_live.api.run_control import ARCHIVE_NOTE
     server = run_control_server()
     results = Path(server.config["results_output_directory"])
     _open(page, server)
@@ -317,15 +362,18 @@ def test_archive_at_a_populated_folder(run_control_server, page, external_reques
     _expect()(dialog).to_be_hidden()
     job = _done_job(server, "start")
     assert job["state"] == "done", job
-    _expect()(_polite(page)).to_contain_text("Previous results archived to")
+    archive_note = ARCHIVE_NOTE.strip()
+    _expect()(_polite(page)).to_contain_text(archive_note)
     _expect()(_button(page)).to_have_text(RUNNING["controls"]["stop"]["label"])
 
     archives = _archives(results)
     assert len(archives) == 1, archives
-    assert f"Previous results archived to {archives[0]}" in job["outcome_text"]
+    assert f"{ARCHIVE_NOTE.lstrip()}{archives[0]}" in job["outcome_text"]
     assert (archives[0] / "pipeline_info" / TRACE_NAME).read_text() == "run 1 resume=False\n"
     assert (results / "pipeline_info" / TRACE_NAME).read_text() == "run 2 resume=False\n"
     assert server.workflow.starts[-1] == {"profile": "conda", "resume": False}
+    # Two decisions in flight archiving twice is pinned in
+    # tests/test_api_run_control.py::test_two_starts_at_once_launch_one_run.
     time.sleep(1.0)
     assert _archives(results) == archives               # archived once
     assert [j["kind"] for j in server.get_json("/api/v1/jobs")["jobs"]] == ["start", "start"]
@@ -591,7 +639,7 @@ def test_the_dialogs_with_the_servers_answers_pass_axe(run_control_server, brows
         found["collision"] = run_axe(page)
         dialog.get_by_role("button", name="Cancel").click()
         _expect()(dialog).to_be_hidden()
-        _expect()(_polite(page)).to_contain_text("Run cancelled")
+        _expect()(_polite(page)).to_contain_text(RUN_CANCELLED)
         found["notice"] = run_axe(page)
     finally:
         context.close()

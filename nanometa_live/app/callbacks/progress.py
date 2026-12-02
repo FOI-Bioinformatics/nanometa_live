@@ -199,7 +199,9 @@ def register_progress(app, backend_manager):
         the status, and is announced as stopped rather than as "has
         finished. Results are up to date." -- which claimed a complete
         dataset for a truncated one. A per-tab flag raised by this tab's
-        Stop missed every other stop (Correction R4).
+        Stop missed every other stop (Correction R4). A run that ended in
+        error is not announced here ("has finished. Results are up to
+        date." was untrue for it): the error toast is its announcement.
         """
         if not status:
             return no_update, False, no_update
@@ -220,6 +222,11 @@ def register_progress(app, backend_manager):
         if bool(prev_running) and not is_running:
             analysis_name = config.get("analysis_name", "Analysis") if config else "Analysis"
             stopped = bool(status.get("stopped_run") or status.get("stop_reason"))
+            if not stopped and status.get("pipeline_status") == "error":
+                # Announced by emit_analyze_error_toast alone: a second
+                # toast-message write on one update drops one (plan 4a T9).
+                tab = "dashboard-tab" if current_tab not in RESULTS_TABS else no_update
+                return tab, new_prev_state, no_update
             if stopped:
                 title = "Analysis Stopped"
                 ended = f"{analysis_name} was stopped before it finished"

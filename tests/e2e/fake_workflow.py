@@ -20,6 +20,8 @@ The fake walks a run through its states on command:
 - ``complete()`` reports a clean exit with one task done; the backend's
   monitor thread classifies the run as completed on its next poll (within
   5 s).
+- ``fail(errors)`` reports an exit with errors; the backend reads "error"
+  at once and the monitor thread ends the run within 5 s.
 - ``stop`` reports the pipeline stopped at once.
 
 Readiness is decided by a fake checker (``ReadyChecker``, ``FailingChecker``)
@@ -113,6 +115,13 @@ class FakeWorkflow:
         with self._lock:
             self.status.update(running=False, processes_running=0,
                                processes_complete=1, exit_code=0)
+
+    def fail(self, errors: List[str]) -> None:
+        """An exit with errors; the backend reports "error" at its next
+        poll and its monitor thread ends the run within 5 s."""
+        with self._lock:
+            self.status.update(running=False, processes_running=0, exit_code=1,
+                               errors=list(errors))
 
     def stop(self) -> Tuple[bool, str]:
         self.stops += 1

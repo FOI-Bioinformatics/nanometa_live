@@ -44,7 +44,7 @@ _toast_ids = itertools.count()
 
 # The legacy notification-trigger channel labels severity with a Bootstrap
 # "color"; the toast channel uses "type". This maps the former onto the
-# latter so both feed the single unified toast renderer.
+# latter so both channels' renderers draw into the one toast container.
 _COLOR_TO_TOAST_TYPE = {
     "success": "success",
     "danger": "danger",

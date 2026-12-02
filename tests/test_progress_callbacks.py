@@ -124,3 +124,58 @@ def test_authoritative_running_status_still_arms_the_detector(prog_app):
     _tab, prev, _toast = fn({"running": True, "start_time": "2026-09-03T07:06:48"},
                                    False, "config-tab", {"analysis_name": "Run1"})
     assert prev is True
+
+
+# --------------------------------------------------------------------------- #
+# A run that ends in error (plan 4a Task 9, fix round 1)
+# --------------------------------------------------------------------------- #
+# emit_analyze_error_toast and auto_navigate_on_completion both take
+# backend-status. The backend's _fail_run sets pipeline_status "error" and
+# running False under one lock, so one poll can carry both; get_status can
+# also report "error" while the run still reads running (the monitor thread
+# classifies the exit up to 5 s later), so the error can come one poll
+# earlier. Two writes of toast-message on one update keep only the newer
+# (dash-renderer drops the in-flight renderer request), and the completion
+# callback said "has finished. Results are up to date." for a crashed run.
+
+ERRORS = ["Pipeline terminated with 2 failed process(es)"]
+
+
+def _toasts_written(prog_app, status, toasted, prev_running, tab, config):
+    """What the two callbacks write to toast-message for one status, and the
+    error text the tab then holds as toasted."""
+    error_fn = get_callback_fn(prog_app, "analyze-error-toasted")
+    end_fn = get_callback_fn(prog_app, "previous-running-state")
+    error_toast, toasted_after = error_fn(status, config, toasted)
+    _tab, _prev, end_toast = end_fn(status, prev_running, tab, config)
+    written = [t for t in (error_toast, end_toast) if t is not no_update]
+    return written, (toasted if toasted_after is no_update else toasted_after)
+
+
+@pytest.mark.parametrize("tab", ["config-tab", "dashboard-tab"])
+def test_an_error_end_on_one_poll_is_one_error_toast(prog_app, tmp_path, tab):
+    config = {"analysis_name": "Run1", "results_output_directory": str(tmp_path)}
+    status = {"running": False, "pipeline_status": "error", "errors": ERRORS}
+    written, _ = _toasts_written(prog_app, status, None, True, tab, config)
+    assert len(written) == 1, written
+    assert written[0]["title"] == "Analysis error"
+    assert ERRORS[0] in written[0]["message"]
+
+
+def test_an_error_reported_a_poll_before_the_end_is_toasted_once(prog_app, tmp_path):
+    config = {"analysis_name": "Run1", "results_output_directory": str(tmp_path)}
+    still_running = {"running": True, "pipeline_status": "error", "errors": ERRORS}
+    ended = {"running": False, "pipeline_status": "error", "errors": ERRORS}
+    first, toasted = _toasts_written(prog_app, still_running, None, True,
+                                     "config-tab", config)
+    second, _ = _toasts_written(prog_app, ended, toasted, True, "config-tab", config)
+    assert [t["title"] for t in first + second] == ["Analysis error"]
+
+
+def test_an_error_end_is_never_announced_as_finished(prog_app):
+    end_fn = get_callback_fn(prog_app, "previous-running-state")
+    status = {"running": False, "pipeline_status": "error", "errors": ERRORS}
+    for tab in ("config-tab", "dashboard-tab"):
+        _tab, prev, toast = end_fn(status, True, tab, {"analysis_name": "Run1"})
+        assert prev is False
+        assert toast is no_update
