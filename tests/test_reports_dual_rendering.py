@@ -44,9 +44,9 @@ class Backend:
 def _api(config):
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend()
-    session = ActiveSession(backend, dict(config))
+    session = ConfigService(dict(config), backend=backend)
     hub = StateHub(backend, session)
     body = TestClient(create_api(backend, session, hub)).get(
         "/api/v1/reports").json()

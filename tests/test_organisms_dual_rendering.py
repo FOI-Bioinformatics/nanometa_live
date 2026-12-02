@@ -133,9 +133,9 @@ def tree(wm, monkeypatch, tmp_path):
 def _api(config, sample):
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend()
-    session = ActiveSession(backend, dict(config) if config else None)
+    session = ConfigService(dict(config) if config else None, backend=backend)
     hub = StateHub(backend, session)
     client = TestClient(create_api(backend, session, hub))
     path = ("/api/v1/organisms" if sample is None

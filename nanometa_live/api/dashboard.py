@@ -9,7 +9,7 @@ As for the Organisms routes, each response is computed when requested, in
 the request thread, from the loader caches and the view models' memos:
 nothing is added to a hub tick. A response reads one ``hub.snapshot()`` and
 hands the snapshot's results folder to the view, so its epoch, its folder,
-its sample list and its data agree while the session switches folders. A
+its sample list and its data agree while the configuration service switches folders. A
 sample name from the URL is used only after it is found in the hub's sample
 list (``_find_sample``), and a taxid or entry key only after the view it
 belongs to shows it: the report view returns None otherwise, and the route
@@ -32,7 +32,7 @@ from nanometa_live.api.models import (
     PathogenReportResponse, PathogenReportView, SampleTableResponse,
     SampleTableRowView)
 from nanometa_live.api.organisms import _find_sample
-from nanometa_live.api.session import ActiveSession
+from nanometa_live.api.config_service import ConfigService
 from nanometa_live.viewmodels.dashboard import (
     error_dashboard_view, gather_dashboard, gather_sample_table,
     run_start_seconds)
@@ -91,12 +91,12 @@ def _report_sample(snap, sample: Optional[str]) -> Optional[str]:
 
 
 def add_dashboard_routes(router: APIRouter, hub: StateHub,
-                         session: ActiveSession) -> None:
+                         config_service: ConfigService) -> None:
     def respond(snap, sample: Optional[str],
                 has_output: bool) -> DashboardResponse:
         try:
             view = gather_dashboard(
-                config=session.effective_config(snap.status), sample=sample,
+                config=config_service.effective_config(snap.status), sample=sample,
                 main_dir=snap.results_dir,
                 running=bool(snap.status.get("running")),
                 run_started_at=run_start_seconds(snap.status),
@@ -135,7 +135,7 @@ def add_dashboard_routes(router: APIRouter, hub: StateHub,
         snap = hub.snapshot()
         try:
             rows = gather_sample_table(
-                config=session.effective_config(snap.status),
+                config=config_service.effective_config(snap.status),
                 main_dir=snap.results_dir, samples=_sample_infos(snap))
             out = [SampleTableRowView.model_validate(asdict(r))
                    for r in rows]
@@ -156,7 +156,7 @@ def add_dashboard_routes(router: APIRouter, hub: StateHub,
         snap = hub.snapshot()
         try:
             notices = gather_notices(
-                config=session.effective_config(snap.status),
+                config=config_service.effective_config(snap.status),
                 main_dir=snap.results_dir, status=snap.status,
                 available_samples=_available_samples(snap))
             return NoticesResponse.from_list(snap.epoch, snap.results_dir,
@@ -168,14 +168,14 @@ def add_dashboard_routes(router: APIRouter, hub: StateHub,
 
 
 def add_report_routes(router: APIRouter, hub: StateHub,
-                      session: ActiveSession) -> None:
+                      config_service: ConfigService) -> None:
     def report(key: int, sample: Optional[str],
                opened_from: str) -> PathogenReportResponse:
         snap = hub.snapshot()
         name = _report_sample(snap, sample)
         try:
             built = gather_pathogen_report(
-                config=session.effective_config(snap.status),
+                config=config_service.effective_config(snap.status),
                 main_dir=snap.results_dir, taxid=key, sample=name,
                 snapshot_alerts=snap.alerts, opened_from=opened_from)
             if built is None:

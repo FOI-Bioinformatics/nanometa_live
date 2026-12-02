@@ -126,7 +126,7 @@ class JobManager:
 
     Lock rule for a job's function: never call ``report()`` while holding a
     lock the hub tick reads (the backend's status and transition locks, the
-    session's, the readiness service's). An event is published under the
+    configuration service's, the readiness service's). An event is published under the
     hub's tick lock, so ``report()`` and the end of a job may block for one
     tick; a tick waiting on a lock the job holds would never end, and
     neither would the job.

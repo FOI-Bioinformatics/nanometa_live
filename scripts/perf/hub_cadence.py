@@ -70,7 +70,7 @@ def _count_files(root: Path) -> int:
 def measure(n_samples: int, batches: int, taxa: int, base: Path,
             repeat: int) -> dict:
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     from nanometa_live.app.utils.first_batch import first_batch_seen
     from nanometa_live.core.utils.loader_utils import check_data_freshness
 
@@ -80,7 +80,7 @@ def measure(n_samples: int, batches: int, taxa: int, base: Path,
     inst.reset_caches()
     config = {"main_dir": str(root), "results_output_directory": str(root)}
     backend = _Backend(config)
-    hub = StateHub(backend, ActiveSession(backend, config))
+    hub = StateHub(backend, ConfigService(config, backend=backend))
 
     t0 = time.perf_counter()
     hub.tick()                                   # first tick: full compute

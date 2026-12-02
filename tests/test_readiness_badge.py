@@ -130,7 +130,7 @@ def test_the_route_sends_checking_before_any_check():
 
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     from nanometa_live.viewmodels.readiness import ReadinessService
 
     class Backend:
@@ -141,7 +141,7 @@ def test_the_route_sends_checking_before_any_check():
 
     def client(service):
         backend = Backend()
-        session = ActiveSession(backend, None)
+        session = ConfigService(None, backend=backend)
         return TestClient(create_api(backend, session, StateHub(backend, session, readiness=service)))
 
     body = client(ReadinessService()).get("/api/v1/run/readiness").json()

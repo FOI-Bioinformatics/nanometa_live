@@ -95,7 +95,7 @@ def test_a_folder_switch_never_serves_the_other_folders_map(
     _set_mtime(b / "kraken2" / "barcode01.kraken2.report.txt", tb)
     client, hub = _build(a)
     first = client.get("/api/v1/samples").json()["samples"][0]["last_data_at"]
-    client.app.state.session.set_config({"main_dir": str(b)})
+    client.app.state.config_service.adopt_launch({"main_dir": str(b)})
     hub.tick()
     second = client.get("/api/v1/samples").json()["samples"][0]["last_data_at"]
     assert first == pytest.approx(ta, abs=1e-3)

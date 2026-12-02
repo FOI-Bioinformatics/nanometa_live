@@ -41,12 +41,12 @@ class Backend:
 def _build(main_dir=None, status=None, **config):
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend(status)
     boot = dict(config)
     if main_dir:
         boot["results_output_directory"] = str(main_dir)
-    session = ActiveSession(backend, boot or None)
+    session = ConfigService(boot or None, backend=backend)
     hub = StateHub(backend, session)
     return TestClient(create_api(backend, session, hub)), hub
 
@@ -117,7 +117,7 @@ def test_all_samples_and_one_sample_are_the_views_of_gather_qc(
     allv = _get(client, "/qc")
     one = _get(client, "/samples/barcode01/qc")
     snap = hub.snapshot()
-    config = client.app.state.session.effective_config(snap.status)
+    config = client.app.state.config_service.effective_config(snap.status)
     for body in (allv, one):
         assert (body["epoch"], body["results_dir"]) == (snap.epoch, results)
         assert body["view"]["state"] == "ok"
@@ -146,7 +146,7 @@ def test_each_qc_layout_is_its_view(_isolated, tmp_path, name, source,
     client, hub = _build(results, **config)
     body = _get(client, "/qc")
     snap = hub.snapshot()
-    effective = client.app.state.session.effective_config(snap.status)
+    effective = client.app.state.config_service.effective_config(snap.status)
     assert body["view"] == _qc_body(effective, results, None, snap)
     view = body["view"]
     assert view["state"] == "ok"
@@ -282,7 +282,7 @@ def test_the_table_has_a_row_per_sample_with_every_status(_isolated,
     snap = hub.snapshot()
     assert (body["epoch"], body["results_dir"]) == (snap.epoch, results)
     table = body["table"]
-    config = client.app.state.session.effective_config(snap.status)
+    config = client.app.state.config_service.effective_config(snap.status)
     assert table == QcTableView.from_view(gather_qc_table(
         config=config, main_dir=results)).model_dump(mode="json")
     assert table["state"] == "ok"
@@ -383,7 +383,7 @@ def test_export_is_the_views_csv(_isolated, tmp_path):
     results = _tree(tmp_path, "chopper")
     client, hub = _build(results)
     snap = hub.snapshot()
-    config = client.app.state.session.effective_config(snap.status)
+    config = client.app.state.config_service.effective_config(snap.status)
     for path, sample, name in (
             ("/qc/export", None, "all_samples"),
             ("/samples/barcode02/qc/export", "barcode02", "barcode02")):
@@ -501,13 +501,13 @@ def test_one_snapshot_per_response(_isolated, tmp_path):
     qc_trees.write_kreport(b, "onlyb", 50, 50)
     qc_trees.backdate(b)
     client, _hub = _build(a)
-    session = client.app.state.session
+    session = client.app.state.config_service
     paths = ["/qc", "/samples/barcode01/qc", "/qc/samples", "/qc/charts"]
     before = {p: _get(client, p) for p in paths}
     exports = {p: client.get(f"/api/v1{p}").text
                for p in ("/qc/export", "/samples/barcode01/qc/export")}
     assert before["/qc"]["results_dir"] == a
-    session.set_config({"results_output_directory": b})
+    session.adopt_launch({"results_output_directory": b})
     after = {p: _get(client, p) for p in paths}
     assert after == before
     for p in paths:

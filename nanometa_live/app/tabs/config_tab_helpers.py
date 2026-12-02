@@ -164,18 +164,21 @@ def _existing_session_watchlist(configs_dir):
         return None
 
 
-def autosave_session_config(config):
+def autosave_session_config(config, configs_dir=None):
     """Persist the applied config (plus current watchlist) to last-session.yaml.
 
-    Best-effort: any failure is logged and swallowed so a save problem never
-    blocks the operator's Apply Settings action.
+    ``configs_dir`` is the configurations folder; by default the one
+    ``NanometaPaths`` resolves from ``config``. Best-effort: any failure is
+    logged and swallowed so a save problem never blocks the operator's Apply
+    Settings action.
     """
     try:
         from nanometa_live.core.config.config_loader import ConfigLoader
         from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
         save_config = dict(config)
         from nanometa_live.core.utils.paths import NanometaPaths
-        paths = NanometaPaths.from_config(save_config)
+        folder = (configs_dir if configs_dir is not None
+                  else NanometaPaths.from_config(save_config).configs)
         # Include current watchlist state if loaded. When the singleton is empty
         # -- e.g. this runs in a DiskcacheManager background worker, whose
         # WatchlistManager is a fresh, unloaded instance in a separate process
@@ -186,10 +189,10 @@ def autosave_session_config(config):
         if manager._loaded:
             save_config["watchlist"] = manager.export_config()
         else:
-            existing = _existing_session_watchlist(paths.configs)
+            existing = _existing_session_watchlist(folder)
             if existing is not None:
                 save_config["watchlist"] = existing
-        loader = ConfigLoader(str(paths.configs))
+        loader = ConfigLoader(str(folder))
         loader.save_config(save_config, "last-session.yaml")
         logging.debug("Auto-saved configuration to last-session.yaml")
     except Exception as e:

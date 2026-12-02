@@ -46,12 +46,12 @@ class Backend:
 def _build(main_dir=None, **config):
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend()
     boot = dict(config)
     if main_dir:
         boot["results_output_directory"] = str(main_dir)
-    session = ActiveSession(backend, boot or None)
+    session = ConfigService(boot or None, backend=backend)
     hub = StateHub(backend, session)
     return TestClient(create_api(backend, session, hub)), hub
 
@@ -103,7 +103,7 @@ def _expected(client, hub, sample, raw=None, *, has_output=True):
     from nanometa_live.viewmodels.taxonomy import (
         gather_taxonomy, normalise_taxonomy_settings)
     snap = hub.snapshot()
-    config = client.app.state.session.effective_config(snap.status)
+    config = client.app.state.config_service.effective_config(snap.status)
     settings = normalise_taxonomy_settings(
         raw or {}, config=config, n_samples=len(snap.samples),
         aggregate=sample is None)
@@ -356,11 +356,11 @@ def test_one_snapshot_per_response(_isolated, tmp_path):
     b = str(tmp_path / "b" / "results")
     taxonomy_trees.gtdb_tree(b, sample="onlyb")
     client, _hub = _build(a)
-    session = client.app.state.session
+    session = client.app.state.config_service
     paths = ["/taxonomy", "/samples/barcode01/taxonomy"]
     before = {p: _get(client, p) for p in paths}
     assert before["/taxonomy"]["results_dir"] == a
-    session.set_config({"results_output_directory": b})
+    session.adopt_launch({"results_output_directory": b})
     after = {p: _get(client, p) for p in paths}
     assert after == before
     for p in paths:
@@ -679,7 +679,7 @@ def test_a_configuration_failure_is_the_error_state(_isolated, tmp_path):
         # The hub reads the configuration too, so the sample route would be
         # a 404 here; the aggregate route has no sample to look up.
         ("/taxonomy", "All Samples", "config gone", "sankey",
-         lambda c: patch.object(c.app.state.session, "effective_config",
+         lambda c: patch.object(c.app.state.config_service, "effective_config",
                                 side_effect=RuntimeError("config gone"))),
         ("/samples/barcode01/taxonomy", "barcode01", "normaliser broke", "sankey",
          lambda c: patch.object(route, "normalise_taxonomy_settings", normalise)),

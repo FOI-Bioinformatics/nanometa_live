@@ -31,9 +31,9 @@ class Backend:
 def _client(service, boot=None):
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend()
-    session = ActiveSession(backend, boot)
+    session = ConfigService(boot, backend=backend)
     hub = StateHub(backend, session, readiness=service)
     return TestClient(create_api(backend, session, hub))
 

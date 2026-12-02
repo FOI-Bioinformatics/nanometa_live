@@ -8,7 +8,7 @@ freshness epoch; the per-sample view has none): nothing is added to a hub
 tick. A response reads one ``hub.snapshot()`` and hands the snapshot's
 results folder, its ``data_changed_at`` and the inbox count of its status
 (``inbox_files_from_status``) to the view, so its epoch, its folder, its
-sample list and its data agree while the session switches folders. A sample
+sample list and its data agree while the configuration service switches folders. A sample
 name from the URL is used only after it is found in the hub's sample list
 (``_find_sample``), whose ``has_output`` the view takes. An unexpected
 failure is the view's error state, logged once per message, never a 500.
@@ -24,7 +24,7 @@ from nanometa_live.api.hub import StateHub
 from nanometa_live.api.models import (
     QcChartsResponse, QcResponse, QcTableResponse)
 from nanometa_live.api.organisms import _find_sample, safe_export_name
-from nanometa_live.api.session import ActiveSession
+from nanometa_live.api.config_service import ConfigService
 from nanometa_live.viewmodels.qc import (
     STATE_ERROR as QC_STATE_ERROR, QcView, error_qc_view, gather_qc, qc_csv)
 from nanometa_live.viewmodels.qc_charts import (
@@ -99,13 +99,13 @@ def qc_export_filename(sample: Optional[str]) -> str:
     return f"qc_report_{safe_export_name(sample) or SAMPLE_FILE_PART}.csv"
 
 
-def _view(snap, session: ActiveSession, sample: Optional[str],
+def _view(snap, config_service: ConfigService, sample: Optional[str],
           has_output: bool) -> QcView:
     """The view of ``sample`` (None: all samples) on the snapshot's folder;
     an unexpected failure is the error view."""
     try:
         view = gather_qc(
-            config=session.effective_config(snap.status),
+            config=config_service.effective_config(snap.status),
             main_dir=snap.results_dir, sample=sample, has_output=has_output,
             data_changed_at=snap.data_changed_at,
             inbox_files=inbox_files_from_status(snap.status))
@@ -155,12 +155,12 @@ def _qc_response(snap, sample: Optional[str], view: QcView) -> QcResponse:
             error_qc_view(sample, SERIALISE_FAILED))
 
 
-def _table_response(snap, session: ActiveSession) -> QcTableResponse:
+def _table_response(snap, config_service: ConfigService) -> QcTableResponse:
     """The table of the snapshot's folder; a failed build, or a table the
     model refuses, is the table's error state."""
     try:
         table = gather_qc_table(
-            config=session.effective_config(snap.status),
+            config=config_service.effective_config(snap.status),
             main_dir=snap.results_dir)
     except Exception as exc:  # the table can say it could not be built
         _log_failure("QC table", exc)
@@ -176,12 +176,12 @@ def _table_response(snap, session: ActiveSession) -> QcTableResponse:
             snap.epoch, snap.results_dir, _failed_table(SERIALISE_FAILED))
 
 
-def _charts_response(snap, session: ActiveSession) -> QcChartsResponse:
+def _charts_response(snap, config_service: ConfigService) -> QcChartsResponse:
     """The charts of the snapshot's folder; a failed build, or a chart set
     the model refuses, is the charts' error state."""
     try:
         charts = gather_qc_charts(
-            config=session.effective_config(snap.status),
+            config=config_service.effective_config(snap.status),
             main_dir=snap.results_dir)
     except Exception as exc:  # the charts can say they could not be built
         _log_failure("QC charts", exc)
@@ -199,10 +199,10 @@ def _charts_response(snap, session: ActiveSession) -> QcChartsResponse:
 
 
 def add_qc_routes(router: APIRouter, hub: StateHub,
-                  session: ActiveSession) -> None:
+                  config_service: ConfigService) -> None:
     def respond(snap, sample: Optional[str], has_output: bool) -> QcResponse:
         return _qc_response(snap, sample,
-                            _view(snap, session, sample, has_output))
+                            _view(snap, config_service, sample, has_output))
 
     @router.get("/qc", response_model=QcResponse)
     def qc() -> QcResponse:
@@ -225,13 +225,13 @@ def add_qc_routes(router: APIRouter, hub: StateHub,
     def qc_samples() -> QcTableResponse:
         """The Sample Breakdown table: one row per sample, whatever sample
         is selected. Built once per (results folder, loader epoch)."""
-        return _table_response(hub.snapshot(), session)
+        return _table_response(hub.snapshot(), config_service)
 
     @router.get("/qc/charts", response_model=QcChartsResponse)
     def qc_charts() -> QcChartsResponse:
         """The four processing charts' series, covering all samples. Built
         once per (results folder, loader epoch)."""
-        return _charts_response(hub.snapshot(), session)
+        return _charts_response(hub.snapshot(), config_service)
 
     csv_doc = {200: {"description": "The page's numbers as CSV",
                      "content": {"text/csv": {}}}}
@@ -241,7 +241,7 @@ def add_qc_routes(router: APIRouter, hub: StateHub,
         """The numbers of ``GET /qc`` as CSV, one row per measured technical
         line and card value, with the text the page shows beside each."""
         snap = hub.snapshot()
-        return _csv_response(_view(snap, session, None, True), None)
+        return _csv_response(_view(snap, config_service, None, True), None)
 
     @router.get("/samples/{sample}/qc/export", response_class=Response,
                 responses={**csv_doc, **_SAMPLE_404})
@@ -249,5 +249,5 @@ def add_qc_routes(router: APIRouter, hub: StateHub,
         """The numbers of ``GET /samples/{sample}/qc`` as CSV."""
         snap = hub.snapshot()
         entry = _find_sample(snap, sample)
-        return _csv_response(_view(snap, session, entry.name,
+        return _csv_response(_view(snap, config_service, entry.name,
                                    entry.has_output), entry.name)

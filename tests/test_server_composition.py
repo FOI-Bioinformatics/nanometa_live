@@ -17,11 +17,11 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture(autouse=True)
-def _clear_active_session():
+def _clear_config_service():
     """build_asgi_app registers a module-level session; never leak it."""
     yield
-    from nanometa_live.api.session import set_active_session
-    set_active_session(None)
+    from nanometa_live.api.config_service import set_config_service
+    set_config_service(None)
 
 
 def _hub_threads():
@@ -61,13 +61,13 @@ def test_lifespan_starts_and_stops_the_hub(tmp_path, sample_config, test_dataset
 
 def test_session_is_registered(tmp_path, sample_config, test_datasets):
     from nanometa_live.api.server import build_asgi_app
-    from nanometa_live.api.session import get_active_session, set_active_session
+    from nanometa_live.api.config_service import get_config_service, set_config_service
     dash_app, backend = _dash(tmp_path, sample_config)
     try:
         build_asgi_app(dash_app, backend, sample_config)
-        assert get_active_session().results_dir() == sample_config["main_dir"]
+        assert get_config_service().results_dir() == sample_config["main_dir"]
     finally:
-        set_active_session(None)
+        set_config_service(None)
 
 
 @pytest.mark.parametrize("debug,env,expected", [
@@ -85,7 +85,7 @@ def test_serve_sets_a_shutdown_grace_period(tmp_path, sample_config, test_datase
     # Spike check C6: without it an open event stream keeps the process
     # alive after Ctrl-C and the pipeline is never stopped.
     from nanometa_live.api import server
-    from nanometa_live.api.session import set_active_session
+    from nanometa_live.api.config_service import set_config_service
     dash_app, backend = _dash(tmp_path, sample_config)
     servers = []
 
@@ -104,7 +104,7 @@ def test_serve_sets_a_shutdown_grace_period(tmp_path, sample_config, test_datase
             server.serve(dash_app, host="127.0.0.1", port=8050,
                          backend_manager=backend, config=sample_config)
     finally:
-        set_active_session(None)
+        set_config_service(None)
     (fake,) = servers
     assert fake.started
     assert fake.config.timeout_graceful_shutdown == 5
@@ -120,7 +120,7 @@ def test_serve_sets_a_shutdown_grace_period(tmp_path, sample_config, test_datase
 def test_a_server_that_never_started_exits_with_an_error(tmp_path, sample_config,
                                                          test_datasets):
     from nanometa_live.api import server
-    from nanometa_live.api.session import set_active_session
+    from nanometa_live.api.config_service import set_config_service
     dash_app, backend = _dash(tmp_path, sample_config)
 
     class NeverStarts:
@@ -138,7 +138,7 @@ def test_a_server_that_never_started_exits_with_an_error(tmp_path, sample_config
             server.serve(dash_app, host="127.0.0.1", port=8050,
                          backend_manager=backend, config=sample_config)
     finally:
-        set_active_session(None)
+        set_config_service(None)
     assert exc.value.code not in (0, None)
 
 
@@ -297,7 +297,7 @@ def test_without_pydantic_and_the_api_stack_the_dash_modules_import_and_start_fa
 
 def test_the_composition_wires_the_hub_wake(tmp_path, sample_config, test_datasets):
     from nanometa_live.api.server import build_asgi_app
-    from nanometa_live.api.session import get_active_session, set_active_session
+    from nanometa_live.api.config_service import get_config_service, set_config_service
     dash_app, backend = _dash(tmp_path, sample_config)
     try:
         asgi = build_asgi_app(dash_app, backend, sample_config)
@@ -306,16 +306,16 @@ def test_the_composition_wires_the_hub_wake(tmp_path, sample_config, test_datase
         # A configuration change wakes the hub and submits the new
         # configuration to the readiness service (asserted below).
         with patch.object(hub, "wake") as wake:
-            get_active_session().on_change()
+            get_config_service().on_change()
         wake.assert_called_once()
     finally:
-        set_active_session(None)
+        set_config_service(None)
 
 
 def test_the_composition_shares_the_process_readiness_service(
         tmp_path, sample_config, test_datasets):
     from nanometa_live.api.server import build_asgi_app
-    from nanometa_live.api.session import get_active_session, set_active_session
+    from nanometa_live.api.config_service import get_config_service, set_config_service
     from nanometa_live.viewmodels.readiness import get_readiness_service
     dash_app, backend = _dash(tmp_path, sample_config)
     service = get_readiness_service()   # fresh per test (conftest)
@@ -325,12 +325,12 @@ def test_the_composition_shares_the_process_readiness_service(
         assert hub._readiness_service is service
         assert service.on_change == hub.wake
         with patch.object(service, "submit") as submit:
-            get_active_session().set_config(
+            get_config_service().adopt_launch(
                 {**sample_config, "kraken_db": "/elsewhere"})
         submit.assert_called_once()
         assert submit.call_args.args[0]["kraken_db"] == "/elsewhere"
     finally:
-        set_active_session(None)
+        set_config_service(None)
 
 
 def test_lifespan_starts_the_probes_and_submits_the_boot_config(

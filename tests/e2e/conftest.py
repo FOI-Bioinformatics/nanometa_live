@@ -52,7 +52,7 @@ WATCHED = "Bacillus anthracis"
 # --------------------------------------------------------------------------- #
 
 def _clear_process_state() -> None:
-    from nanometa_live.api.session import set_active_session
+    from nanometa_live.api.config_service import set_config_service
     from nanometa_live.app.tabs import dashboard_helpers
     from nanometa_live.app.utils import organisms_memo
     from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
@@ -65,7 +65,7 @@ def _clear_process_state() -> None:
     organisms_memo._memo.clear()
     dashboard_helpers._pathogen_check_memo.clear()
     reset_watchlist_manager()
-    set_active_session(None)
+    set_config_service(None)
 
 
 @pytest.fixture(autouse=True)

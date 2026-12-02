@@ -13,7 +13,7 @@ Both write routes take the write guard and answer within the request:
   named by its type only and logged once per message. Never 500.
 
 Every answer re-decides from the server's state (ruling 3 of plan 4a): one
-hub snapshot (the run status and the epoch), the session's effective
+hub snapshot (the run status and the epoch), the configuration service's effective
 configuration (ruling 2; the request carries no configuration), the
 readiness service's latest result and the enabled watchlist. The body of
 ``POST /run/start`` carries only the collision decision, the folder and the
@@ -21,7 +21,7 @@ key the dialog showed; one that cannot be read is the refusal
 ``not_understood``, never 422.
 
 A launch hands the configuration to ``start_async``, which takes it only
-when the transition is accepted, and then writes it into the session
+when the transition is accepted, and then writes it into the configuration service
 (Correction R8), so the pages follow the run's folder after it ends.
 
 Nothing here runs in the hub's tick.
@@ -202,9 +202,9 @@ def follow_transition(backend, transition_id: int, kind: str,
 class RunControl:
     """The objects the run-control routes read and act on."""
 
-    def __init__(self, hub, session, backend, readiness, jobs: JobManager):
+    def __init__(self, hub, config_service, backend, readiness, jobs: JobManager):
         self.hub = hub
-        self.session = session
+        self.config_service = config_service
         self.backend = backend
         self.readiness = readiness
         self.jobs = jobs
@@ -226,7 +226,7 @@ class RunControl:
 
     def _start(self, snap, decision, outdir, key
                ) -> Tuple[int, RunStartResponse]:
-        config = self.session.effective_config(snap.status)
+        config = self.config_service.effective_config(snap.status)
         entries = _entries(config)
         plan = rc.plan_start(
             config=config, status=snap.status,
@@ -259,14 +259,14 @@ class RunControl:
                                      job=job, collision=None, refusal=None)
 
     def _adopt_if_taken(self, tid: int, config) -> None:
-        """Correction R8: the session holds what was launched, with its
+        """Correction R8: the configuration service holds what was launched, with its
         folder, when the backend took that configuration. It declines it
-        when a run became active after the hub's last tick; the session
+        when a run became active after the hub's last tick; the configuration service
         then keeps its own."""
         try:
             outcome = self.backend.transition_outcome(tid) or {}
             if outcome.get("config_taken"):
-                self.session.adopt_launch(config)
+                self.config_service.adopt_launch(config)
         except Exception as exc:
             _log_once(f"Adopting the launched configuration failed: "
                       f"{type(exc).__name__}: {exc}", exc)
@@ -314,7 +314,7 @@ class RunControl:
             status = dict(snap.status or {})
             if _transition_in_progress(self.backend):
                 status["starting"] = True
-            config = self.session.effective_config(snap.status)
+            config = self.config_service.effective_config(snap.status)
             return RunControlsView.from_controls(rc.run_controls(
                 config=config, status=status, readiness=snap.readiness,
                 entries=_entries(config)))
@@ -353,7 +353,7 @@ def add_run_control_routes(router: APIRouter, control: RunControl) -> None:
             403: {"model": WriteRefusalView,
                   "description": "Refused by the write guard"}})
     async def run_start(request: Request) -> JSONResponse:
-        """Start the session's configuration, or answer why not.
+        """Start the process's configuration, or answer why not.
 
         The body is optional: ``{"decision": "archive" | "continue",
         "outdir": <the folder the dialog showed>, "key": <the key it

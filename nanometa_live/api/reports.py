@@ -3,7 +3,7 @@
 GET /reports and GET /reports/files/{key}.
 
 Both read one ``hub.snapshot()`` and work on the snapshot's results folder
-(the folder the session resolved at the hub's last tick), so the listing and
+(the folder the configuration service resolved at the hub's last tick), so the listing and
 the files of one moment describe one folder. A file is named only by a key
 of ``reports_loader.REPORT_SPECS``; ``open_report_file`` refuses a key
 outside it, a file whose real path leaves the folder and anything that is not
@@ -23,7 +23,7 @@ from fastapi.responses import StreamingResponse
 
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.models import ReportsResponse, ReportsViewModel
-from nanometa_live.api.session import ActiveSession
+from nanometa_live.api.config_service import ConfigService
 from nanometa_live.core.utils import reports_loader
 from nanometa_live.viewmodels.reports import gather_reports
 
@@ -88,7 +88,7 @@ def report_file_response(opened: reports_loader.OpenedReport,
 
 
 def add_reports_routes(router: APIRouter, hub: StateHub,
-                       session: ActiveSession) -> None:
+                       config_service: ConfigService) -> None:
     @router.get("/reports", response_model=ReportsResponse)
     def reports() -> ReportsResponse:
         """The Reports page of the current results folder.
@@ -100,7 +100,7 @@ def add_reports_routes(router: APIRouter, hub: StateHub,
         view, error = None, None
         try:
             view = ReportsViewModel.from_view(gather_reports(
-                config=session.effective_config(snap.status),
+                config=config_service.effective_config(snap.status),
                 main_dir=snap.results_dir))
         except Exception as exc:  # a state the page can describe, not a 500
             _log_failure(exc)

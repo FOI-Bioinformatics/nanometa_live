@@ -7472,7 +7472,7 @@
     },
     "/api/v1/run/start": {
       "post": {
-        "description": "Start the session's configuration, or answer why not.\n\nThe body is optional: ``{\"decision\": \"archive\" | \"continue\",\n\"outdir\": <the folder the dialog showed>, \"key\": <the key it\nshowed>}`` after a collision; missing for a first press.",
+        "description": "Start the process's configuration, or answer why not.\n\nThe body is optional: ``{\"decision\": \"archive\" | \"continue\",\n\"outdir\": <the folder the dialog showed>, \"key\": <the key it\nshowed>}`` after a collision; missing for a first press.",
         "operationId": "run_start_api_v1_run_start_post",
         "requestBody": {
           "content": {

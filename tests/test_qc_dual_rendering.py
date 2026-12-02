@@ -100,11 +100,11 @@ class Pair:
     def __init__(self, results, status=STATUS, **config):
         from nanometa_live.api.app import create_api
         from nanometa_live.api.hub import StateHub
-        from nanometa_live.api.session import ActiveSession
+        from nanometa_live.api.config_service import ConfigService
         self.results = results
         backend = Backend(status)
-        session = ActiveSession(backend, dict(
-            config, results_output_directory=str(results)))
+        session = ConfigService(dict(
+            config, results_output_directory=str(results)), backend=backend)
         self.hub = StateHub(backend, session)
         self.client = TestClient(create_api(backend, session, self.hub))
         self.status = backend.get_status()

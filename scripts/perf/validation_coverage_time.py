@@ -64,14 +64,14 @@ def _client(results: str, entries=()):
 
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     from nanometa_live.core.watchlist import watchlist_manager as wm
     from tests.organism_trees import build_watchlist_manager
     from tests.validation_trees import config_for
 
     wm._watchlist_manager = build_watchlist_manager(list(entries))
     backend = _Backend()
-    session = ActiveSession(backend, config_for(results, "minimap2"))
+    session = ConfigService(config_for(results, "minimap2"), backend=backend)
     hub = StateHub(backend, session)
     hub.snapshot()                       # the first tick, outside the timing
     return TestClient(create_api(backend, session, hub))

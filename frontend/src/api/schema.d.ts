@@ -467,7 +467,7 @@ export interface paths {
         put?: never;
         /**
          * Run Start
-         * @description Start the session's configuration, or answer why not.
+         * @description Start the process's configuration, or answer why not.
          *
          *     The body is optional: ``{"decision": "archive" | "continue",
          *     "outdir": <the folder the dialog showed>, "key": <the key it

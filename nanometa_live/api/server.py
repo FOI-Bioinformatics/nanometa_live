@@ -23,7 +23,7 @@ from nanometa_live.api.app import create_api
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.jobs import JobManager
 from nanometa_live.api.server_choice import use_legacy_server  # noqa: F401  (re-export)
-from nanometa_live.api.session import ActiveSession, set_active_session
+from nanometa_live.api.config_service import ConfigService, set_config_service
 from nanometa_live.api.write_guard import DEFAULT_HOST, DEFAULT_PORT, WriteGuard
 from nanometa_live.viewmodels.readiness import get_readiness_service
 
@@ -49,18 +49,18 @@ def build_asgi_app(dash_app, backend_manager,
     ``host`` and ``port`` are the address the server binds; the write
     guard's allow-list is the loopback names with that port.
 
-    Registers the session with ``set_active_session`` so the Dash callbacks
-    can write the active configuration to it. The hub reads the process's
+    Registers the configuration service with ``set_config_service`` so the
+    Dash callbacks reach the one configuration of the process. The hub reads the process's
     readiness service (``get_readiness_service``), the one the Dash
     readiness callbacks use. The hub's thread and the service's probe
     thread are started by the lifespan on server startup, not here; the hub
     is stopped on shutdown, and the probe thread is a daemon. The job
     manager is made here and shut down by the lifespan before the hub.
     """
-    session = ActiveSession(backend_manager, boot_config=config)
-    set_active_session(session)
+    config_service = ConfigService(config, backend=backend_manager)
+    set_config_service(config_service)
     readiness = get_readiness_service()
-    hub = StateHub(backend_manager, session, readiness=readiness)
+    hub = StateHub(backend_manager, config_service, readiness=readiness)
     # Long actions (start, stop) run as jobs; their events go through the
     # hub's ordered publish path.
     jobs = JobManager(hub)
@@ -69,13 +69,13 @@ def build_asgi_app(dash_app, backend_manager,
     # 10 s later).
     readiness.on_change = hub.wake
 
-    def _session_changed() -> None:
+    def _config_changed() -> None:
         hub.wake()
         # A new configuration is checked when its fingerprint is not
         # fresh in the service; the result wakes the hub through on_change.
-        readiness.submit(session.effective_config())
+        readiness.submit(config_service.effective_config())
 
-    session.on_change = _session_changed
+    config_service.on_change = _config_changed
     backend_manager.on_transition = hub.wake
 
     @contextlib.asynccontextmanager
@@ -83,7 +83,7 @@ def build_asgi_app(dash_app, backend_manager,
         hub.start()
         readiness.ensure_started()
         try:
-            readiness.submit(session.effective_config())
+            readiness.submit(config_service.effective_config())
         except Exception:
             logger.exception("Submitting the boot configuration for the "
                              "readiness check failed")
@@ -95,7 +95,7 @@ def build_asgi_app(dash_app, backend_manager,
             jobs.shutdown()
             hub.stop()
 
-    api = create_api(backend_manager, session, hub, lifespan=lifespan,
+    api = create_api(backend_manager, config_service, hub, lifespan=lifespan,
                      frontend_dist=web.dist_dir(),
                      write_guard=WriteGuard(host, port), jobs=jobs,
                      readiness=readiness)

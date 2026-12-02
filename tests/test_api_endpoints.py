@@ -15,10 +15,10 @@ class Backend:
 def _client(main_dir=None, status=None):
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend(status)
     boot = {"main_dir": str(main_dir)} if main_dir else None
-    session = ActiveSession(backend, boot)
+    session = ConfigService(boot, backend=backend)
     return TestClient(create_api(backend, session, StateHub(backend, session)))
 
 
@@ -217,10 +217,9 @@ def _endpoint_with_view(test_datasets, steps):
     """/run/status after the hub's buffer was advanced through ``steps``."""
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend({"running": True})
-    session = ActiveSession(
-        backend, {"main_dir": str(test_datasets["single_species"])})
+    session = ConfigService({"main_dir": str(test_datasets["single_species"])}, backend=backend)
     hub = StateHub(backend, session)
     hub.tick()
     for now, files, reads in steps:

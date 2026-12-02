@@ -346,7 +346,7 @@ def parity_tree(monkeypatch, tmp_path):
 
 def test_the_dash_callback_and_the_hub_hold_the_same_panel(parity_tree):
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     from nanometa_live.app.tabs import dashboard_tab
     from nanometa_live.core.utils.sample_detector import (
         get_available_samples)
@@ -385,7 +385,7 @@ def test_the_dash_callback_and_the_hub_hold_the_same_panel(parity_tree):
             return dict(status)
 
     backend = Backend()
-    session = ActiveSession(backend, config)
+    session = ConfigService(config, backend=backend)
     snap = StateHub(backend, session).snapshot()
 
     assert snap.verdict.state == "ACTION_REQUIRED"

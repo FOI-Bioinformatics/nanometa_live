@@ -130,12 +130,12 @@ def test_update_backend_status_keeps_the_starting_state(blocked):
 
 def test_hub_reports_an_active_run_during_a_launch(blocked, tmp_path):
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     bm, _, _ = blocked
     never_created = tmp_path / "results" / "never"
     bm.config = {"results_dir_override": str(never_created),
                  "nanopore_output_directory": str(tmp_path / "in")}
-    session = ActiveSession(bm, None)
+    session = ConfigService(None, backend=bm)
     hub = StateHub(bm, session)
     bm.start_async()
     hub.tick()

@@ -165,7 +165,7 @@ def test_real_server_keeps_dash_at_root(tmp_path, sample_config, test_datasets,
                                         dist, monkeypatch):
     import nanometa_live.web as web
     from nanometa_live.api.server import build_asgi_app
-    from nanometa_live.api.session import set_active_session
+    from nanometa_live.api.config_service import set_config_service
     from nanometa_live.app.app import create_app
 
     monkeypatch.setattr(web, "dist_dir", lambda: dist)
@@ -178,7 +178,7 @@ def test_real_server_keeps_dash_at_root(tmp_path, sample_config, test_datasets,
             assert '<div id="root">' in c.get("/v2/").text
             assert "_dash-config" in c.get("/").text
     finally:
-        set_active_session(None)
+        set_config_service(None)
 
 
 def _has_href(component, href):

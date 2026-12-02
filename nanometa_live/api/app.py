@@ -41,7 +41,7 @@ from nanometa_live.api.models import (
     ThroughputViewModel,
     VerdictResponse,
 )
-from nanometa_live.api.session import ActiveSession
+from nanometa_live.api.config_service import ConfigService
 from nanometa_live.api.write_guard import (
     DEFAULT_HOST, DEFAULT_PORT, WriteGuard, WriteRefused,
     write_refused_response)
@@ -240,7 +240,7 @@ def _add_alert_routes(router: APIRouter, hub: StateHub) -> None:
 
 
 def _add_run_routes(router: APIRouter, hub: StateHub,
-                    session: ActiveSession, control: RunControl) -> None:
+                    config_service: ConfigService, control: RunControl) -> None:
     """GET /health, /run/status and /run/readiness."""
 
     @router.get("/health", response_model=Health)
@@ -253,7 +253,7 @@ def _add_run_routes(router: APIRouter, hub: StateHub,
         return RunStatusResponse(
             epoch=snap.epoch, run=snap.run,
             header=_lenient_header(snap.status,
-                                   session.effective_config(snap.status)),
+                                   config_service.effective_config(snap.status)),
             status=_lenient_run_status(snap.status),
             throughput=ThroughputViewModel.from_view(snap.throughput),
             server_time=time.time(),
@@ -273,7 +273,7 @@ def _add_run_routes(router: APIRouter, hub: StateHub,
         readiness = snap.readiness
         blocks = readiness_blocks_start(
             readiness.state if readiness.checked else None,
-            session.effective_config(snap.status))
+            config_service.effective_config(snap.status))
         return ReadinessResponse.from_snapshot(snap.epoch, readiness, blocks)
 
 
@@ -315,7 +315,7 @@ def _install_write_guard(app: FastAPI,
     return guard
 
 
-def create_api(backend_manager, session: ActiveSession, hub: StateHub,
+def create_api(backend_manager, config_service: ConfigService, hub: StateHub,
                *, lifespan=None, frontend_dist: Optional[Path] = None,
                write_guard: Optional[WriteGuard] = None,
                jobs: Optional[JobManager] = None,
@@ -326,20 +326,20 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
     ``readiness``, the process's readiness service, which the hub and Dash
     read, gates a start."""
     jobs = jobs if jobs is not None else JobManager(hub)
-    control = RunControl(hub, session, backend_manager,
+    control = RunControl(hub, config_service, backend_manager,
                          readiness if readiness is not None
                          else get_readiness_service(), jobs)
     app = FastAPI(title="Nanometa Live", version=nanometa_live.__version__,
                   lifespan=lifespan, **_NO_CDN_DOCS)
     app.state.backend_manager = backend_manager
-    app.state.session = session
+    app.state.config_service = config_service
     app.state.hub = hub
     app.state.jobs = jobs
     guard = _install_write_guard(app, write_guard)
 
     router = APIRouter(prefix="/api/v1")
 
-    _add_run_routes(router, hub, session, control)
+    _add_run_routes(router, hub, config_service, control)
     add_run_control_routes(router, control)
     _add_snapshot_routes(router, hub)
     _add_alert_routes(router, hub)
@@ -349,7 +349,7 @@ def create_api(backend_manager, session: ActiveSession, hub: StateHub,
             add_report_routes, add_reports_routes, add_qc_routes,
             add_taxonomy_routes, add_validation_routes,
             add_validation_coverage_routes):
-        add_page_routes(router, hub, session)
+        add_page_routes(router, hub, config_service)
 
     @router.get("/events", response_class=EventSourceResponse)
     async def events(request: Request):

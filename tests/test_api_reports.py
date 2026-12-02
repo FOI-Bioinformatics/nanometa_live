@@ -29,10 +29,10 @@ class Backend:
 def _build(main_dir=None):
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend()
     boot = {"main_dir": str(main_dir)} if main_dir else None
-    session = ActiveSession(backend, boot)
+    session = ConfigService(boot, backend=backend)
     hub = StateHub(backend, session)
     return TestClient(create_api(backend, session, hub)), hub, session
 
@@ -67,7 +67,7 @@ def test_report_file_comes_from_the_sessions_folder(tmp_path):
     assert r.status_code == 200 and "MQC-A" in r.text
     assert client.get("/api/v1/reports").json()["results_dir"] == str(a)
 
-    session.set_config({"main_dir": str(b)})
+    session.adopt_launch({"main_dir": str(b)})
     hub.tick()
     assert hub.snapshot().results_dir == session.results_dir() == str(b)
     for key, text in (("multiqc", "MQC-B"), ("exec_report", "ER-B"),
@@ -294,7 +294,7 @@ def test_reports_view_follows_the_snapshot(tmp_path):
     b = _folder(tmp_path / "b", "B")
     client, _hub, session = _build(a)
     client.get("/api/v1/reports")
-    session.set_config({"main_dir": str(b)})
+    session.adopt_launch({"main_dir": str(b)})
     assert client.get("/api/v1/reports").json()["results_dir"] == str(a)
     assert "MQC-A" in client.get("/api/v1/reports/files/multiqc").text
 
@@ -321,11 +321,11 @@ def test_concurrent_requests_do_not_share_a_handle(tmp_path):
 
 def _dash_client(monkeypatch, session=None):
     """A bare Flask server with the Dash report route; ``session`` is the
-    registered ActiveSession (None: the Werkzeug server, no API)."""
+    registered ConfigService (None: the Werkzeug server, no API)."""
     from flask import Flask
-    from nanometa_live.api import session as session_mod
+    from nanometa_live.api import config_service as config_service_mod
     from nanometa_live.app.utils.report_route import register_report_route
-    monkeypatch.setattr(session_mod, "_active_session", session)
+    monkeypatch.setattr(config_service_mod, "_config_service", session)
     server = Flask("t")
     register_report_route(server)
     return server.test_client()
@@ -386,7 +386,7 @@ def test_dash_route_has_no_process_global(tmp_path, monkeypatch):
     """Two tabs on two folders: each tab's links serve its own folder,
     whichever rendered last, without a session and with one (whose folder
     is a third); nothing in the loader holds a folder."""
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     assert not hasattr(reports_loader, "set_reports_dir")
     assert not hasattr(reports_loader, "_current_dir")
     a = _folder(tmp_path / "a", "A")
@@ -397,10 +397,10 @@ def test_dash_route_has_no_process_global(tmp_path, monkeypatch):
     links_b = _render_links({"main_dir": str(b)})
     _assert_each_serves_its_own(client, links_a, links_b)
 
-    session = ActiveSession(Backend(), {"main_dir": str(c)})
+    session = ConfigService({"main_dir": str(c)}, backend=Backend())
     client = _dash_client(monkeypatch, session)
     links_a = _render_links({"main_dir": str(a)})
-    session.set_config({"main_dir": str(b)})  # tab B writes the session last
+    session.adopt_launch({"main_dir": str(b)})  # tab B writes the session last
     links_b = _render_links({"main_dir": str(b)})
     _assert_each_serves_its_own(client, links_a, links_b)
     assert "MQC-A" in client.get(links_a["multiqc"]).get_data(as_text=True)
@@ -413,10 +413,10 @@ def test_dash_route_refuses_a_folder_no_tab_resolved(tmp_path, monkeypatch,
     a link signed by another process (a restarted server) are each 404 with
     a sentence; the session's folder is never a fallback."""
     import base64
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     from nanometa_live.app.utils import report_route
     a = _folder(tmp_path / "a", "A")
-    session = (ActiveSession(Backend(), {"main_dir": str(a)})
+    session = (ConfigService({"main_dir": str(a)}, backend=Backend())
                if with_session else None)
     client = _dash_client(monkeypatch, session)
     link = _render_links({"main_dir": str(a)})["multiqc"]
@@ -426,8 +426,8 @@ def test_dash_route_refuses_a_folder_no_tab_resolved(tmp_path, monkeypatch,
     restarted = _render_links({"main_dir": str(a)})["multiqc"]
     monkeypatch.undo()
     monkeypatch.setattr(
-        __import__("nanometa_live.api.session", fromlist=["x"]),
-        "_active_session", session)
+        __import__("nanometa_live.api.config_service", fromlist=["x"]),
+        "_config_service", session)
     assert client.get(link).status_code == 200
     stale = report_route.STALE_LINK
     cases = {

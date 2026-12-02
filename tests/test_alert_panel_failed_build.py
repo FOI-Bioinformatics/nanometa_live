@@ -92,10 +92,10 @@ def test_the_dash_dialog_states_the_failure(tree, monkeypatch):
 def _client(tree):
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     from tests.test_api_dashboard import Backend
     backend = Backend()
-    session = ActiveSession(backend, _config(tree))
+    session = ConfigService(_config(tree), backend=backend)
     hub = StateHub(backend, session)
     return TestClient(create_api(backend, session, hub))
 

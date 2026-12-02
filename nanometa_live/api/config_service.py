@@ -1,0 +1,554 @@
+"""The configuration service: the one configuration of the process.
+
+The service holds one configuration dict and a version string
+``"<boot id>-<n>"``. The boot id is random per process and ``n`` rises with
+every change, so a version never repeats across a restart, and a page that
+loaded the configuration before a restart is told that it is stale.
+
+Every change goes through an operation that validates, persists where Dash
+persisted (``last-session.yaml`` for Apply, Reset and the offline switch,
+nothing else), moves the version and calls ``on_change`` once, outside the
+lock (the server sets it to wake the hub and submit the configuration to
+the readiness service). Operations that change the configuration on a
+page's behalf take the version the page edited, and a version that is not
+current is refused with the current configuration, changing nothing.
+
+While a run is active the configuration is read through the rule of the
+former session (``running_run_config``): a configuration whose results
+folder is the run's keeps its own settings, so a mid-run change of the
+negative controls or the minimum reads takes effect, with the run's
+folders, ``RUNNING_RUN_PATH_KEYS``, taken from the launched configuration;
+any other configuration is replaced by the launched one. An Apply, Reset or
+Load during a run keeps the run's computed results folder from the launched
+configuration, so the pages stay on the run's results after it ends; the
+input folder, the results-folder override and the run name it sets are kept
+for the next Start, which derives the next folder from them.
+
+This module imports no web framework: the Dash callbacks reach the service
+through ``get_config_service``.
+"""
+
+import datetime
+import logging
+import os
+import re
+import secrets
+import threading
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, Mapping, Optional, Tuple
+
+from nanometa_live.app.tabs.config_tab_helpers import (
+    RUNNING_RUN_PATH_KEYS,
+    autosave_session_config,
+    reset_preserving_session,
+)
+from nanometa_live.app.utils.outdir_resolution import (
+    resolve_outdir_for_fingerprint,
+    resolve_run_outdir,
+)
+from nanometa_live.viewmodels.configuration_apply import (
+    ConfigRefusal,
+    apply_notice,
+    parse_config_values,
+)
+from nanometa_live.viewmodels.configuration_fields import STRIP_CHARS
+
+logger = logging.getLogger(__name__)
+
+#: The name of the file Apply, Reset and the offline switch write, as a
+#: preset name.
+LAST_SESSION = "last-session"
+_LAST_SESSION_FILE = f"{LAST_SESSION}.yaml"
+
+STALE_TITLE = "Not Applied"
+STALE_MESSAGE = ("The configuration was changed elsewhere since this page "
+                 "loaded it. Review the current values and apply again.")
+RUN_ACTIVE_MESSAGE = "Another run's results can be opened once this run has ended."
+FOLDER_MISSING_MESSAGE = "The selected folder does not exist."
+OPEN_RESULTS_TITLE = "Could not open results"
+NOT_FOUND_TITLE = "Not Found"
+PRESET_NOT_FOUND = 'No saved configuration is named "{name}".'
+PRESET_NAME_NOT_TEXT = "The configuration name must be text."
+PRESET_NAME_DOTS = "The configuration name must contain a character other than a dot."
+PRESET_NAME_RESERVED = ('"last-session" is the automatic save of the applied '
+                        "configuration and cannot be used as a name.")
+PRESET_NAME_MAX = 80
+#: Characters a preset name may hold; any other becomes "_".
+_PRESET_UNSAFE = re.compile(r"[^A-Za-z0-9 _.-]")
+
+
+@dataclass(frozen=True)
+class ServiceResult:
+    """The outcome of one operation.
+
+    ``config`` and ``version`` are the service's after the operation (the
+    current ones when it was refused). ``notice`` is (title, message,
+    level), Dash's toast as data. ``stale`` is set when ``expected_version``
+    was not current, ``not_found`` when a preset name is not listed;
+    ``saved_path`` is the file a Save wrote.
+    """
+    ok: bool
+    config: Dict[str, Any]
+    version: str
+    notice: Optional[Tuple[str, str, str]] = None
+    refusal: Optional[ConfigRefusal] = None
+    stale: bool = False
+    not_found: bool = False
+    saved_path: Optional[str] = None
+
+
+def running_run_config(stored: Mapping[str, Any],
+                       launched: Mapping[str, Any]) -> Dict[str, Any]:
+    """The configuration that applies to a stored one while a run is active.
+
+    The stored configuration with the launched run's path keys when both
+    resolve to the run's results directory, otherwise the launched one.
+    """
+    live_dir = resolve_outdir_for_fingerprint(launched)
+    if live_dir and resolve_outdir_for_fingerprint(stored) == live_dir:
+        merged = dict(stored)
+        merged.update({k: launched[k] for k in RUNNING_RUN_PATH_KEYS
+                       if launched.get(k)})
+        return merged
+    return dict(launched)
+
+
+def preset_name(text: Any) -> Tuple[Optional[str], Optional[str]]:
+    """(the name a Save writes, None) or (None, the sentence refusing it).
+
+    Blank text is Dash's default name, ``Config_<date>_<time>``. Every
+    character outside ``[A-Za-z0-9 _.-]`` becomes "_", the name is cut to
+    80 characters, leading dots and spaces are dropped (the listing does not
+    show a hidden file) and one trailing ".yaml" is dropped. "last-session"
+    in any case and a name of dots only are refused.
+    """
+    if not isinstance(text, str):
+        return None, PRESET_NAME_NOT_TEXT
+    name = text.strip(STRIP_CHARS) or (
+        f"Config_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}")
+    name = _PRESET_UNSAFE.sub("_", name)[:PRESET_NAME_MAX].strip(" ")
+    if name.lower().endswith(".yaml"):
+        name = name[:-len(".yaml")].rstrip(" ")
+    if not name.strip(". "):
+        return None, PRESET_NAME_DOTS
+    name = name.lstrip(". ")
+    if name.lower() == LAST_SESSION:
+        return None, PRESET_NAME_RESERVED
+    return name, None
+
+
+def _default_configs_dir(config: Mapping[str, Any]) -> str:
+    from nanometa_live.core.utils.paths import NanometaPaths
+    return str(NanometaPaths.from_config(config).configs)
+
+
+def _listed_date(timestamp: Any) -> str:
+    try:
+        return datetime.datetime.fromisoformat(str(timestamp)).strftime(
+            "%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        return str(timestamp)
+
+
+class ConfigService:
+    """The one configuration of the process; see the module docstring."""
+
+    def __init__(self, boot_config: Optional[Mapping[str, Any]], *, backend=None,
+                 on_change: Optional[Callable[[], None]] = None,
+                 configs_dir_for: Optional[Callable[[Mapping[str, Any]], str]] = None
+                 ) -> None:
+        self._backend = backend
+        # Not reentrant: nothing under it calls back into the service, and
+        # ``on_change`` runs after it is released.
+        self._lock = threading.Lock()
+        self._config: Dict[str, Any] = dict(boot_config) if boot_config else {}
+        self._boot_id = secrets.token_hex(4)
+        self._n = 0
+        #: Called once, outside the lock, each time the version moves.
+        self.on_change = on_change
+        self._configs_dir_for = configs_dir_for or _default_configs_dir
+        self._logged: set = set()
+
+    # ------------------------------------------------------------------ #
+    # Readers
+    # ------------------------------------------------------------------ #
+
+    @property
+    def version(self) -> str:
+        with self._lock:
+            return self._version_locked()
+
+    def config(self) -> Dict[str, Any]:
+        """A copy of the configuration (not reconciled with a running run)."""
+        with self._lock:
+            return dict(self._config)
+
+    def effective_config(self, status: Optional[Mapping[str, Any]] = None
+                         ) -> Dict[str, Any]:
+        """The configuration, reconciled with the launched run's while one
+        is active (``running_run_config``). Without ``status`` the backend's
+        is read."""
+        status = self._status() if status is None else status
+        with self._lock:
+            stored = dict(self._config)
+        launched = self._launched()
+        if status and status.get("running") and launched:
+            return running_run_config(stored, launched)
+        return stored
+
+    def results_dir(self, status: Optional[Mapping[str, Any]] = None) -> str:
+        """The results folder the pages show, or "" when none is named."""
+        config = self.effective_config(status)
+        if not config:
+            return ""
+        return resolve_outdir_for_fingerprint(config) or ""
+
+    def presets(self) -> Tuple[Tuple[str, str], ...]:
+        """(name, date) of each saved configuration, newest first. The name
+        is the file's name without ".yaml"; "last-session" is the file
+        Apply writes."""
+        try:
+            from nanometa_live.core.config.config_loader import ConfigLoader
+            listed = ConfigLoader(self._configs_dir()).get_available_configs()
+        except Exception as exc:
+            self._log_once(f"Listing the saved configurations failed: "
+                           f"{type(exc).__name__}: {exc}")
+            return ()
+        return tuple((os.path.splitext(item["filename"])[0],
+                      _listed_date(item.get("timestamp")))
+                     for item in listed)
+
+    # ------------------------------------------------------------------ #
+    # Operations that change the configuration
+    # ------------------------------------------------------------------ #
+
+    def apply(self, values: Mapping[str, Any], expected_version: str) -> ServiceResult:
+        """Apply ``values`` (by configuration key, as text, a bool or a list
+        of texts) with ``parse_config_values``; a folder is checked on disk
+        only when ``values`` edits it. Persists to last-session.yaml."""
+        def change(current, running):
+            config, refusal = parse_config_values(
+                values or {}, current, check_unedited_folders=False)
+            if refusal is not None:
+                return None, refusal, None
+            self._pin_run_folder(config, running)
+            autosave_session_config(config, self._configs_dir_for(config))
+            return config, None, apply_notice(config, pinned=running)
+        return self._change("apply", expected_version, change)
+
+    def reset(self, expected_version: str) -> ServiceResult:
+        """The defaults, keeping the session identity keys, with the derived
+        results folder (C9; the run's folder during a run). Persists."""
+        def change(current, running):
+            from nanometa_live.core.config.config_loader import default_config
+            from nanometa_live.core.utils.path_utils import normalise_config_paths
+            config = reset_preserving_session(default_config(), current)
+            config["results_output_directory"] = resolve_run_outdir(config)
+            normalise_config_paths(config)
+            self._pin_run_folder(config, running)
+            autosave_session_config(config, self._configs_dir_for(config))
+            return config, None, ("Configuration Reset",
+                                  "All settings have been restored to defaults", "info")
+        return self._change("reset", expected_version, change)
+
+    def load_preset(self, name: Any, expected_version: str) -> ServiceResult:
+        """The saved configuration ``name``, keeping the session identity
+        keys (C5), with the derived results folder (the run's during a run).
+        Not persisted, and offline mode does not change."""
+        def change(current, running):
+            from nanometa_live.app.tabs.config_tab_helpers import SESSION_IDENTITY_KEYS
+            from nanometa_live.core.config.config_loader import ConfigLoader
+            path = self._preset_path(name, current)
+            if path is None:
+                return None, _not_found(name), None
+            loaded = ConfigLoader(os.path.dirname(path)).load_config(path)
+            config = dict(loaded)
+            for key in SESSION_IDENTITY_KEYS:
+                if key in current:
+                    config[key] = current[key]
+                else:
+                    config.pop(key, None)
+            config["results_output_directory"] = resolve_run_outdir(config)
+            self._pin_run_folder(config, running)
+            return config, None, ("Configuration Loaded",
+                                  f"Successfully loaded configuration: {name}", "success")
+        return self._change("load", expected_version, change)
+
+    def set_offline(self, flag: Any) -> ServiceResult:
+        """Switch offline mode: initialise it once in this process and
+        persist the flag in last-session.yaml without an Apply, as Dash's
+        header switch did. A switch to the mode already held changes
+        nothing."""
+        offline = bool(flag)
+
+        def change(current, _running):
+            if bool(current.get("offline_mode", False)) == offline:
+                return dict(current), None, None
+            config = dict(current)
+            config["offline_mode"] = offline
+            try:
+                from nanometa_live.app.app import _init_offline_mode
+                _init_offline_mode(offline, config.get("genome_cache_dir"))
+            except Exception as exc:
+                self._log_once(f"Initialising offline mode failed: "
+                               f"{type(exc).__name__}: {exc}")
+            self._persist_offline(config, offline)
+            return config, None, (
+                "Offline mode " + ("enabled" if offline else "disabled"),
+                ("Network calls are now disabled; using local caches only."
+                 if offline else "Network calls are now allowed (NCBI/GTDB/GitHub)."),
+                "info")
+        return self._change("offline", None, change)
+
+    def view_folder(self, path: Any) -> ServiceResult:
+        """Show the results in ``path`` (Open Results): every page follows
+        it. Refused while a run is active (C13); not persisted."""
+        def change(current, running):
+            if running:
+                return None, ConfigRefusal(title=OPEN_RESULTS_TITLE,
+                                           message=RUN_ACTIVE_MESSAGE,
+                                           level="warning", fields={}), None
+            from nanometa_live.core.utils.path_utils import normalise_path
+            folder = normalise_path(path) if isinstance(path, str) else ""
+            if not folder or "\x00" in folder or not os.path.isdir(folder):
+                return None, ConfigRefusal(title=OPEN_RESULTS_TITLE,
+                                           message=FOLDER_MISSING_MESSAGE,
+                                           level="danger", fields={}), None
+            config = dict(current)
+            config["results_output_directory"] = folder
+            config["main_dir"] = folder
+            config["visualization_only"] = True
+            return config, None, ("Viewing results",
+                                  f"Now displaying results from {folder}.", "success")
+        return self._change("view_folder", None, change)
+
+    def adopt_launch(self, config: Optional[Mapping[str, Any]]) -> None:
+        """Hold the configuration a run was launched with (Correction R8,
+        plan 4a): with its derived folder, the pages keep showing the run's
+        results after it ends. None and an empty mapping are ignored."""
+        self._replace(config)
+
+    def adopt_tab_config(self, config: Optional[Mapping[str, Any]]) -> None:
+        """Hold a Dash tab's configuration. Transitional: used only by the
+        Dash callback that resolves the results folder (``derive_results_dir``)
+        until Dash writes through the service's operations; removed in
+        Task 6 of plan 4b. None and an empty mapping are ignored."""
+        self._replace(config)
+
+    # ------------------------------------------------------------------ #
+    # Operations on saved configurations (the configuration is unchanged)
+    # ------------------------------------------------------------------ #
+
+    def save_preset(self, name: Any) -> ServiceResult:
+        """Save the applied configuration as ``name`` in the configurations
+        folder, where Load lists it (C6). The live configuration, its run
+        name and its folder are not changed; the version does not move."""
+        with self._lock:
+            current = dict(self._config)
+            version = self._version_locked()
+        stem, sentence = preset_name(name)
+        if sentence is not None:
+            return self._refused(current, version, ConfigRefusal(
+                title="Error", message=sentence, level="danger", fields={}))
+        try:
+            from nanometa_live.core.config.config_loader import ConfigLoader
+            path = ConfigLoader(self._configs_dir_for(current)).save_config(
+                dict(current), f"{stem}.yaml")
+        except Exception as exc:
+            return self._refused(current, version, self._unexpected(
+                "save", exc, "Failed to save configuration"))
+        return ServiceResult(ok=True, config=current, version=version,
+                             notice=("Configuration Saved",
+                                     f"Successfully saved configuration as: {stem}",
+                                     "success"),
+                             saved_path=path)
+
+    def delete_preset(self, name: Any) -> ServiceResult:
+        """Delete the saved configuration ``name``. "last-session" cannot be
+        deleted; a name that is not listed is not found."""
+        with self._lock:
+            current = dict(self._config)
+            version = self._version_locked()
+        if name == LAST_SESSION:
+            return self._refused(current, version, ConfigRefusal(
+                title="Cannot Delete",
+                message="The auto-save configuration cannot be deleted.",
+                level="warning", fields={}))
+        path = self._preset_path(name, current)
+        if path is None:
+            return self._refused(current, version, _not_found(name), not_found=True)
+        try:
+            from nanometa_live.core.config.config_loader import ConfigLoader
+            deleted = ConfigLoader(os.path.dirname(path)).delete_config(path)
+        except Exception as exc:
+            return self._refused(current, version, self._unexpected(
+                "delete", exc, "Failed to delete configuration"))
+        if not deleted:
+            return self._refused(current, version, ConfigRefusal(
+                title="Error", message=f"Failed to delete configuration: {name}",
+                level="danger", fields={}))
+        return ServiceResult(ok=True, config=current, version=version,
+                             notice=("Configuration Deleted", f"Deleted: {name}", "info"))
+
+    # ------------------------------------------------------------------ #
+    # Internals
+    # ------------------------------------------------------------------ #
+
+    def _version_locked(self) -> str:
+        return f"{self._boot_id}-{self._n}"
+
+    def _status(self) -> Dict[str, Any]:
+        if self._backend is None:
+            return {}
+        return dict(self._backend.get_status() or {})
+
+    def _launched(self) -> Optional[Mapping[str, Any]]:
+        launched = getattr(self._backend, "config", None) if self._backend else None
+        return launched if launched and isinstance(launched, Mapping) else None
+
+    def _configs_dir(self) -> str:
+        with self._lock:
+            current = dict(self._config)
+        return self._configs_dir_for(current)
+
+    def _pin_run_folder(self, config: Dict[str, Any], running: bool) -> None:
+        """During a run, the computed results folder is the launched run's
+        (read from the backend's launched configuration, never from a copy
+        the service or a page holds), so the pages stay on the run's results
+        after it ends. The input folder and the override stay as given:
+        while the run is active ``running_run_config`` reads the launched
+        ones, and the next Start uses the given ones."""
+        launched = self._launched()
+        if running and launched and launched.get("results_output_directory"):
+            config["results_output_directory"] = launched["results_output_directory"]
+
+    def _preset_path(self, name: Any, current: Mapping[str, Any]) -> Optional[str]:
+        """The file of the saved configuration ``name``, found among the
+        folder's file names (no file is opened), or None."""
+        if not isinstance(name, str) or not name:
+            return None
+        folder = self._configs_dir_for(current)
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if (entry.name == f"{name}.yaml" and not entry.name.startswith(".")
+                            and entry.is_file(follow_symlinks=False)):
+                        return entry.path
+        except OSError:
+            return None
+        return None
+
+    def _persist_offline(self, config: Mapping[str, Any], offline: bool) -> None:
+        """Merge the flag into last-session.yaml, as Dash's switch did."""
+        try:
+            from nanometa_live.core.config.config_loader import ConfigLoader
+            folder = self._configs_dir_for(config)
+            loader = ConfigLoader(folder)
+            session_path = os.path.join(folder, _LAST_SESSION_FILE)
+            existing: Dict[str, Any] = {}
+            if os.path.exists(session_path):
+                try:
+                    existing = loader.load_config(session_path)
+                except Exception as exc:
+                    logger.debug("Could not load %s (%s); starting fresh",
+                                 session_path, exc)
+            existing["offline_mode"] = offline
+            loader.save_config(existing, _LAST_SESSION_FILE)
+        except Exception as exc:
+            self._log_once(f"Persisting offline mode failed: {type(exc).__name__}: {exc}")
+
+    def _change(self, operation: str, expected_version: Optional[str],
+                change: Callable) -> ServiceResult:
+        """Run ``change(current, running)`` under the lock and hold what it
+        returns: (config or None, refusal or None, notice or None). The
+        version is checked first when ``expected_version`` is given."""
+        status = self._status()
+        running = bool(status.get("running") or status.get("starting"))
+        changed = False
+        with self._lock:
+            current = dict(self._config)
+            version = self._version_locked()
+            if expected_version is not None and expected_version != version:
+                return ServiceResult(ok=False, config=current, version=version,
+                                     refusal=ConfigRefusal(
+                                         title=STALE_TITLE, message=STALE_MESSAGE,
+                                         level="warning", fields={}),
+                                     stale=True)
+            try:
+                config, refusal, notice = change(current, running)
+            except Exception as exc:
+                config, refusal, notice = None, self._unexpected(
+                    operation, exc, "The configuration could not be changed"), None
+            if refusal is not None:
+                return self._refused(current, version, refusal,
+                                     not_found=refusal.title == NOT_FOUND_TITLE)
+            if config != self._config:
+                self._config = config
+                self._n += 1
+                changed = True
+            result = ServiceResult(ok=True, config=dict(self._config),
+                                   version=self._version_locked(), notice=notice)
+        if changed:
+            self._notify()
+        return result
+
+    def _replace(self, config: Optional[Mapping[str, Any]]) -> None:
+        if not config:
+            return
+        new = dict(config)
+        with self._lock:
+            changed = new != self._config
+            if changed:
+                self._config = new
+                self._n += 1
+        if changed:
+            self._notify()
+
+    def _notify(self) -> None:
+        hook = self.on_change
+        if hook is None:
+            return
+        try:
+            hook()
+        except Exception:
+            logger.exception("Configuration change hook failed")
+
+    @staticmethod
+    def _refused(config, version, refusal: ConfigRefusal,
+                 not_found: bool = False) -> ServiceResult:
+        return ServiceResult(ok=False, config=dict(config), version=version,
+                             refusal=refusal, not_found=not_found)
+
+    def _unexpected(self, operation: str, exc: Exception, lead: str) -> ConfigRefusal:
+        """A refusal naming the exception's type only; the message with its
+        text is logged once."""
+        self._log_once(f"Configuration {operation} failed: {type(exc).__name__}: {exc}",
+                       exc)
+        return ConfigRefusal(title="Error", message=f"{lead}: {type(exc).__name__}.",
+                             level="danger", fields={})
+
+    def _log_once(self, message: str, exc: Optional[BaseException] = None) -> None:
+        if message in self._logged:
+            return
+        self._logged.add(message)
+        logger.error(message, exc_info=exc)
+
+
+def _not_found(name: Any) -> ConfigRefusal:
+    return ConfigRefusal(title=NOT_FOUND_TITLE,
+                         message=PRESET_NOT_FOUND.format(name=name),
+                         level="warning", fields={})
+
+
+_config_service: Optional[ConfigService] = None
+
+
+def set_config_service(service: Optional[ConfigService]) -> None:
+    """Register the process's service (the server composition does)."""
+    global _config_service
+    _config_service = service
+
+
+def get_config_service() -> Optional[ConfigService]:
+    """The process's service, or None under the old server (no API)."""
+    return _config_service

@@ -14,9 +14,9 @@ class Backend:
 
 def _hub(main_dir):
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend()
-    return StateHub(backend, ActiveSession(backend, {"main_dir": str(main_dir)})), backend
+    return StateHub(backend, ConfigService({"main_dir": str(main_dir)}, backend=backend)), backend
 
 
 async def _never():
@@ -57,16 +57,16 @@ def test_a_change_reaches_the_stream(test_datasets):
 def test_a_configuration_change_reaches_the_stream_as_config_changed(test_datasets):
     from nanometa_live.api.events import event_stream
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     main_dir = str(test_datasets["single_species"])
 
     async def scenario():
         backend = Backend()
-        session = ActiveSession(backend, {"main_dir": main_dir})
+        session = ConfigService({"main_dir": main_dir}, backend=backend)
         hub = StateHub(backend, session)
         stream = event_stream(hub, _never)
         await stream.__anext__()
-        session.set_config({"main_dir": main_dir,
+        session.adopt_launch({"main_dir": main_dir,
                             "negative_control_samples": ["x"]})
         await asyncio.to_thread(hub.tick)
         event = await asyncio.wait_for(stream.__anext__(), timeout=2)
@@ -112,9 +112,9 @@ def test_a_gone_client_ends_the_stream(test_datasets):
 def test_events_route_is_registered():
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend()
-    session = ActiveSession(backend, None)
+    session = ConfigService(None, backend=backend)
     app = create_api(backend, session, StateHub(backend, session))
     # FastAPI 0.165 nests an included router in app.routes as one object
     # without a path; the OpenAPI schema lists every route.
@@ -162,11 +162,10 @@ def test_the_events_route_hands_the_stream_the_servers_flag(test_datasets):
     from fastapi.testclient import TestClient
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
 
     backend = Backend()
-    session = ActiveSession(
-        backend, {"main_dir": str(test_datasets["single_species"])})
+    session = ConfigService({"main_dir": str(test_datasets["single_species"])}, backend=backend)
     app = create_api(backend, session, StateHub(backend, session))
     app.state.should_exit = lambda: True
     seen = {}

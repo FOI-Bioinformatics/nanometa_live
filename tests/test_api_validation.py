@@ -56,10 +56,10 @@ class Backend:
 def _build(results=None, method="both", **extra):
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend()
     boot = config_for(results, method, **extra) if results else dict(extra)
-    session = ActiveSession(backend, boot or None)
+    session = ConfigService(boot or None, backend=backend)
     hub = StateHub(backend, session)
     return TestClient(create_api(backend, session, hub)), hub
 
@@ -113,7 +113,7 @@ def _expected(client, hub, sample, *, view_mode="cumulative", batch=None):
     from nanometa_live.viewmodels.validation import gather_validation
     snap = hub.snapshot()
     view = gather_validation(
-        config=client.app.state.session.effective_config(snap.status),
+        config=client.app.state.config_service.effective_config(snap.status),
         backend_status=snap.status, sample=sample, main_dir=snap.results_dir,
         view_mode=view_mode, batch=batch)
     return ValidationViewModel.from_view(view).model_dump(mode="json")
@@ -172,7 +172,7 @@ def test_the_response_holds_only_the_blast_rows_the_page_draws(_isolated,
     client, hub = _build(results)
     snap = hub.snapshot()
     view = vv.gather_validation(
-        config=client.app.state.session.effective_config(snap.status),
+        config=client.app.state.config_service.effective_config(snap.status),
         backend_status=snap.status, sample=None, main_dir=results)
     body = _get(client, "/validation")["view"]
     assert _keys(body) == [r.key for r in view.rows
@@ -294,7 +294,7 @@ def _expected_reads(client, hub, sample, taxid, offset=0):
         coverage_row_for, gather_reads)
     snap = hub.snapshot()
     view = gather_validation(
-        config=client.app.state.session.effective_config(snap.status),
+        config=client.app.state.config_service.effective_config(snap.status),
         backend_status=snap.status, sample=sample, main_dir=snap.results_dir)
     row = next(r for r in view.rows if r.method_class == "blast"
                and r.taxid == taxid)
@@ -569,7 +569,7 @@ def test_one_snapshot_per_response(_isolated, tmp_path):
     write_gtdb(b)
     b = _with_samples(b, ("onlyb",))
     client, _hub = _build(a)
-    session = client.app.state.session
+    session = client.app.state.config_service
     paths = ["/validation", "/samples/barcode01/validation",
              "/samples/barcode01/validation/1773/reads"]
     before = {p: _get(client, p) for p in paths}
@@ -577,7 +577,7 @@ def test_one_snapshot_per_response(_isolated, tmp_path):
         "/validation/export",
         "/samples/barcode01/validation/1773/reads/export")}
     assert before["/validation"]["results_dir"] == a
-    session.set_config(config_for(b))
+    session.adopt_launch(config_for(b))
     assert {p: _get(client, p) for p in paths} == before
     assert {p: client.get(f"/api/v1{p}").text for p in exports} == exports
     assert client.get("/api/v1/samples/onlyb/validation").status_code == 404
@@ -804,7 +804,7 @@ def test_the_read_selector_groups_are_dashs(_isolated, tmp_path):
                          ("/samples/barcode01/validation", "barcode01")):
         groups = _get(client, path)["view"]["read_groups"]
         view = vv.gather_validation(
-            config=client.app.state.session.effective_config(snap.status),
+            config=client.app.state.config_service.effective_config(snap.status),
             backend_status=snap.status, sample=sample, main_dir=results)
         options, _value = detail_options(view, None)
         assert [g["header"] for g in groups] == [
@@ -862,7 +862,7 @@ def test_the_exports_are_the_views(_isolated, tmp_path):
     results = _synthetic(tmp_path)
     client, hub = _build(results)
     snap = hub.snapshot()
-    config = client.app.state.session.effective_config(snap.status)
+    config = client.app.state.config_service.effective_config(snap.status)
     for path, sample, name, query in (
             ("/validation/export", None, "all_samples", ""),
             ("/samples/barcode01/validation/export", "barcode01",

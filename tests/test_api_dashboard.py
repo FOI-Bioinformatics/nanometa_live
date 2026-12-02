@@ -48,12 +48,12 @@ class Backend:
 def _build(main_dir=None, status=None, **config):
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend(status)
     boot = dict(config)
     if main_dir:
         boot["results_output_directory"] = str(main_dir)
-    session = ActiveSession(backend, boot or None)
+    session = ConfigService(boot or None, backend=backend)
     hub = StateHub(backend, session)
     return TestClient(create_api(backend, session, hub)), hub
 
@@ -520,14 +520,14 @@ def test_one_snapshot_per_response(_isolated, monkeypatch, tmp_path):
                            seed=99)
     _install_watchlist(monkeypatch, _isolated, watched)
     client, _hub = _build(a)
-    session = client.app.state.session
+    session = client.app.state.config_service
     card = _first_card(client)
     paths = ["/dashboard", "/samples/barcode01/dashboard",
              "/dashboard/samples", "/run/notices",
              _report_path("alerts", card["taxid"])]
     before = {p: _get(client, p) for p in paths}
     assert before["/dashboard"]["results_dir"] == str(a)
-    session.set_config({"results_output_directory": str(b)})
+    session.adopt_launch({"results_output_directory": str(b)})
     after = {p: _get(client, p) for p in paths}
     for p in paths:
         assert after[p]["results_dir"] == str(a), p

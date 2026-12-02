@@ -6,7 +6,7 @@ the request thread, from the shared parser's caches and the view's memo
 (``gather_validation``; the per-read parse has its own, ``gather_reads``):
 nothing is added to a hub tick. A response reads one ``hub.snapshot()`` and
 hands the snapshot's results folder to the view, so its epoch, its folder,
-its sample list and its results agree while the session switches folders.
+its sample list and its results agree while the configuration service switches folders.
 A sample name from the URL is used only after it is found in the hub's
 sample list (``_find_sample``); validation has states of its own, so the
 sample's ``has_output`` is not used.
@@ -42,7 +42,7 @@ from nanometa_live.api.hub import StateHub
 from nanometa_live.api.models import (
     ValidationReadsResponse, ValidationResponse)
 from nanometa_live.api.organisms import _find_sample, safe_export_name
-from nanometa_live.api.session import ActiveSession
+from nanometa_live.api.config_service import ConfigService
 from nanometa_live.viewmodels.validation import (
     ALL_SAMPLES, ERROR_PREFIX, NO_BATCHES, REFERENCE_IDENTITY, SORT_OPTIONS,
     STATE_ERROR, STATUS_FILTERS, ValidationView, method_summary,
@@ -150,7 +150,7 @@ def error_view(sample: Optional[str], message: str) -> ValidationView:
         reference_identity=REFERENCE_IDENTITY)
 
 
-def _view(snap, session: ActiveSession, sample: Optional[str],
+def _view(snap, config_service: ConfigService, sample: Optional[str],
           raw: Dict[str, Any]) -> ValidationView:
     """The view of ``sample`` (None: all samples) on the snapshot's folder
     with the query ``raw`` applied; an unexpected failure is the error
@@ -158,7 +158,7 @@ def _view(snap, session: ActiveSession, sample: Optional[str],
     try:
         mode, batch = normalise_validation_query(raw)
         return gather_validation(
-            config=session.effective_config(snap.status),
+            config=config_service.effective_config(snap.status),
             backend_status=snap.status, sample=sample,
             main_dir=snap.results_dir, view_mode=mode, batch=batch)
     except Exception as exc:  # a state the page can describe, not a 500
@@ -204,7 +204,7 @@ def _no_result(sample: str, taxid: str) -> HTTPException:
                 "in the current results."))
 
 
-def _target(snap, session: ActiveSession, sample: str, taxid: str,
+def _target(snap, config_service: ConfigService, sample: str, taxid: str,
             raw: Dict[str, Any]) -> ReadsTarget:
     """The result of ``sample`` and ``taxid`` in the view the query ``raw``
     selects, as the page's; 404 when that view holds none (T4-d), and
@@ -213,19 +213,19 @@ def _target(snap, session: ActiveSession, sample: str, taxid: str,
     its error state gives no result."""
     if not _TAXID.fullmatch(taxid):
         raise _no_result(sample, taxid)
-    view = _view(snap, session, sample, raw)
+    view = _view(snap, config_service, sample, raw)
     if view.state == STATE_ERROR:
         return ReadsTarget(None, None, None, None, view.message)
     shown = blast_row(view, sample, int(taxid))
     if shown is None:
         raise _no_result(sample, taxid)
-    return run_so_far_target(view, shown, lambda: _view(snap, session, sample, {}))
+    return run_so_far_target(view, shown, lambda: _view(snap, config_service, sample, {}))
 
 
-def _reads_response(snap, session: ActiveSession, sample: str, taxid: str,
+def _reads_response(snap, config_service: ConfigService, sample: str, taxid: str,
                     raw: Dict[str, Any]) -> ValidationReadsResponse:
     offset = raw.get("offset")
-    target = _target(snap, session, sample, taxid, raw)
+    target = _target(snap, config_service, sample, taxid, raw)
     try:
         reads = target_reads(target, snap.results_dir, offset)
     except Exception as exc:  # a state the detail can describe, not a 500
@@ -241,9 +241,9 @@ def _reads_response(snap, session: ActiveSession, sample: str, taxid: str,
             error_reads(READS_ERROR_PREFIX + SERIALISE_FAILED))
 
 
-def _reads_tsv_response(snap, session: ActiveSession, sample: str,
+def _reads_tsv_response(snap, config_service: ConfigService, sample: str,
                         taxid: str, raw: Dict[str, Any]) -> Response:
-    target = _target(snap, session, sample, taxid, raw)
+    target = _target(snap, config_service, sample, taxid, raw)
     try:
         text = target_tsv(target, snap.results_dir)
     except Exception as exc:
@@ -277,14 +277,14 @@ async def _documented_offset(
 
 
 def add_validation_routes(router: APIRouter, hub: StateHub,
-                          session: ActiveSession) -> None:
+                          config_service: ConfigService) -> None:
     """The page, its CSV exports and the per-read detail."""
-    _add_page_routes(router, hub, session)
-    _add_reads_routes(router, hub, session)
+    _add_page_routes(router, hub, config_service)
+    _add_reads_routes(router, hub, config_service)
 
 
 def _add_page_routes(router: APIRouter, hub: StateHub,
-                     session: ActiveSession) -> None:
+                     config_service: ConfigService) -> None:
     view_doc = [Depends(_documented_view)]
     csv_doc = {200: {"description": "The BLAST results as CSV",
                      "content": {"text/csv": {}}}}
@@ -300,7 +300,7 @@ def _add_page_routes(router: APIRouter, hub: StateHub,
         failed read are states of ``view``, not HTTP errors.
         """
         snap = hub.snapshot()
-        return _response(snap, None, _view(snap, session, None,
+        return _response(snap, None, _view(snap, config_service, None,
                                            _raw(request, VIEW_PARAMS)))
 
     @router.get("/samples/{sample}/validation",
@@ -312,7 +312,7 @@ def _add_page_routes(router: APIRouter, hub: StateHub,
         the query of ``GET /validation``."""
         snap = hub.snapshot()
         name = _find_sample(snap, sample).name
-        return _response(snap, name, _view(snap, session, name,
+        return _response(snap, name, _view(snap, config_service, name,
                                            _raw(request, VIEW_PARAMS)))
 
     @router.get("/validation/export", response_class=Response,
@@ -321,7 +321,7 @@ def _add_page_routes(router: APIRouter, hub: StateHub,
         """The BLAST results of ``GET /validation`` as CSV; a view without
         BLAST results states its state and message."""
         snap = hub.snapshot()
-        return _csv_response(_view(snap, session, None,
+        return _csv_response(_view(snap, config_service, None,
                                    _raw(request, VIEW_PARAMS)), None)
 
     @router.get("/samples/{sample}/validation/export",
@@ -332,12 +332,12 @@ def _add_page_routes(router: APIRouter, hub: StateHub,
         CSV."""
         snap = hub.snapshot()
         name = _find_sample(snap, sample).name
-        return _csv_response(_view(snap, session, name,
+        return _csv_response(_view(snap, config_service, name,
                                    _raw(request, VIEW_PARAMS)), name)
 
 
 def _add_reads_routes(router: APIRouter, hub: StateHub,
-                      session: ActiveSession) -> None:
+                      config_service: ConfigService) -> None:
     view_doc = [Depends(_documented_view)]
     offset_doc = [Depends(_documented_view), Depends(_documented_offset)]
     tsv_doc = {200: {"description": "Every read's best hit as TSV",
@@ -360,7 +360,7 @@ def _add_reads_routes(router: APIRouter, hub: StateHub,
         sample's BLAST results of that view, or is not a number, is 404."""
         snap = hub.snapshot()
         name = _find_sample(snap, sample).name
-        return _reads_response(snap, session, name, taxid,
+        return _reads_response(snap, config_service, name, taxid,
                                _raw(request, VIEW_PARAMS + READS_PARAMS))
 
     @router.get("/samples/{sample}/validation/{taxid}/reads/export",
@@ -375,5 +375,5 @@ def _add_reads_routes(router: APIRouter, hub: StateHub,
         route."""
         snap = hub.snapshot()
         name = _find_sample(snap, sample).name
-        return _reads_tsv_response(snap, session, name, taxid,
+        return _reads_tsv_response(snap, config_service, name, taxid,
                                    _raw(request, VIEW_PARAMS))

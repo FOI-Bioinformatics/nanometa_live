@@ -85,10 +85,10 @@ class Event:
 
 @dataclass(frozen=True)
 class _TickInputs:
-    """What one tick read from the backend and the session."""
+    """What one tick read from the backend and the configuration service."""
     status: Dict[str, Any]
     sig: Optional[str]
-    version: int
+    version: str
     config: Dict[str, Any]
     inputs_read: bool
     # The active watchlist's content signature; None when the read failed.
@@ -170,10 +170,10 @@ class StateHub:
                    max(cls.ACTIVE_TICK_S, cls.TICK_DUTY_FACTOR * last_tick_s))
     QUEUE_MAX = 256
 
-    def __init__(self, backend_manager, session, *, readiness=None,
+    def __init__(self, backend_manager, config_service, *, readiness=None,
                  clock=time.monotonic, wall_clock=time.time):
         self._backend = backend_manager
-        self._session = session
+        self._config_service = config_service
         # The ReadinessService whose latest result the hub holds, or None
         # (readiness then reads as not checked).
         self._readiness_service = readiness
@@ -230,9 +230,9 @@ class StateHub:
         self._logged_panel_error: Optional[str] = None
         # The readiness service's result as the last tick read it.
         self._readiness: ReadinessSnapshot = not_checked_snapshot()
-        # (session version, watchlist signature) as config.changed last
+        # (configuration version, watchlist signature) as config.changed last
         # compared them (tick-only); None before the first tick.
-        self._config_key: Optional[Tuple[int, Optional[str]]] = None
+        self._config_key: Optional[Tuple[str, Optional[str]]] = None
 
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
@@ -307,7 +307,7 @@ class StateHub:
         return events
 
     def _read_inputs(self) -> _TickInputs:
-        """Step 1a: the backend status, the session version, the config and
+        """Step 1a: the backend status, the configuration version, the config and
         the watchlist signature.
 
         A failed read keeps the previous status (or uses an empty
@@ -326,9 +326,9 @@ class StateHub:
             inputs_read = False
         # Read before the configuration: a write in between then shows as a
         # newer version on the next tick instead of being missed.
-        version = self._session.version
+        version = self._config_service.version
         try:
-            config = self._session.effective_config(status)
+            config = self._config_service.effective_config(status)
         except Exception:
             logger.exception("State hub: reading the configuration failed")
             config = {}
@@ -372,7 +372,7 @@ class StateHub:
         epoch = self._epoch
         changed_at = self._data_changed_at
         try:
-            new_dir = self._session.results_dir(status) or ""
+            new_dir = self._config_service.results_dir(status) or ""
             new_fp = check_data_freshness(new_dir) if new_dir else ""
             new_exists = bool(new_dir) and os.path.isdir(new_dir)
             # dir_seen is sticky for one directory; a new directory starts over.
@@ -424,10 +424,10 @@ class StateHub:
 
     def _observe_config(self, inputs: _TickInputs, results: _TickResults,
                         pending: List[Tuple[str, dict]]
-                        ) -> Tuple[int, Optional[str]]:
+                        ) -> Tuple[str, Optional[str]]:
         """Step 2b: config.changed when the configuration or watchlist moved.
 
-        Compares the session version and the watchlist signature that step
+        Compares the configuration version and the watchlist signature that step
         1a read; it reads nothing itself. Published on the first tick, as
         the other change events are, and after results.changed, so that a
         tick publishes the change of an input before the views derived from
@@ -738,7 +738,7 @@ class StateHub:
         """Make the run loop tick now instead of at the end of its interval.
 
         Called when a backend start or stop begins and ends and when the
-        session's configuration changes, so the API does not lag them by
+        configuration changes, so the API does not lag them by
         up to the idle interval. Not to be called from a signal handler:
         ``threading.Event.set`` takes a lock.
         """

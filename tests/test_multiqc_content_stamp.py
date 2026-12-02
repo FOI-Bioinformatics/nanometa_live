@@ -82,10 +82,10 @@ def _api(root: Path):
     from fastapi.testclient import TestClient
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     from tests.test_api_reports import Backend
     backend = Backend()
-    session = ActiveSession(backend, {"main_dir": str(root)})
+    session = ConfigService({"main_dir": str(root)}, backend=backend)
     hub = StateHub(backend, session)
     hub.tick()
     return TestClient(create_api(backend, session, hub)), hub

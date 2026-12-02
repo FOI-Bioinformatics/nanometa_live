@@ -29,10 +29,10 @@ class Backend:
 def _build(main_dir=None):
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend()
     boot = {"main_dir": str(main_dir)} if main_dir else None
-    session = ActiveSession(backend, boot)
+    session = ConfigService(boot, backend=backend)
     hub = StateHub(backend, session)
     return TestClient(create_api(backend, session, hub)), hub
 
@@ -236,11 +236,11 @@ def test_a_response_is_one_snapshot_when_the_session_moves(
                            seed=99)
     _install_watchlist(monkeypatch, _isolated, watched)
     client, hub = _build(a)
-    session = client.app.state.session
+    session = client.app.state.config_service
     before_all = client.get("/api/v1/organisms").json()
     before_one = client.get("/api/v1/samples/barcode01/organisms").json()
     assert before_all["results_dir"] == str(a)
-    session.set_config({"main_dir": str(b)})
+    session.adopt_launch({"main_dir": str(b)})
     after_all = client.get("/api/v1/organisms").json()
     after_one = client.get("/api/v1/samples/barcode01/organisms").json()
     assert after_all["results_dir"] == str(a)

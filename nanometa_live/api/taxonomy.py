@@ -5,7 +5,7 @@ requested, in the request thread, from the loader caches and the view's
 memo (``gather_taxonomy``): nothing is added to a hub tick. A response
 reads one ``hub.snapshot()`` and hands the snapshot's results folder and
 the number of samples in its list to the view, so its epoch, its folder,
-its sample list and its figure agree while the session switches folders. A
+its sample list and its figure agree while the configuration service switches folders. A
 sample name from the URL is used only after it is found in the hub's sample
 list (``_find_sample``), whose ``has_output`` the view takes.
 
@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.models import TaxonomyResponse
 from nanometa_live.api.organisms import _find_sample
-from nanometa_live.api.session import ActiveSession
+from nanometa_live.api.config_service import ConfigService
 from nanometa_live.viewmodels.taxonomy import (
     ALL_SAMPLES, ERROR_PREFIX, STATE_ERROR, TAXONOMY_PRESETS,
     TaxonomySettings, TaxonomyView, gather_taxonomy, min_reads_default,
@@ -86,7 +86,7 @@ def _error_view(sample: Optional[str], settings: TaxonomySettings,
         presets=TAXONOMY_PRESETS, min_reads_hint=hint)
 
 
-def _respond(snap, session: ActiveSession, request: Request,
+def _respond(snap, config_service: ConfigService, request: Request,
              sample: Optional[str], has_output: bool) -> TaxonomyResponse:
     """The response for ``sample`` (None: all samples) on the snapshot's
     folder with the request's settings applied."""
@@ -97,7 +97,7 @@ def _respond(snap, session: ActiveSession, request: Request,
         {}, config=None, n_samples=n_samples, aggregate=aggregate)
     hint = min_reads_default(None, n_samples, aggregate)[1]
     try:
-        config = session.effective_config(snap.status)
+        config = config_service.effective_config(snap.status)
         settings = normalise_taxonomy_settings(
             raw_settings(request), config=config, n_samples=n_samples,
             aggregate=aggregate)
@@ -143,7 +143,7 @@ async def _documented_settings(
 
 
 def add_taxonomy_routes(router: APIRouter, hub: StateHub,
-                        session: ActiveSession) -> None:
+                        config_service: ConfigService) -> None:
     documented = [Depends(_documented_settings)]
 
     @router.get("/taxonomy", response_model=TaxonomyResponse,
@@ -157,7 +157,7 @@ def add_taxonomy_routes(router: APIRouter, hub: StateHub,
         folder, a sample without output and a failed load are states of
         ``view``, not HTTP errors.
         """
-        return _respond(hub.snapshot(), session, request, None, True)
+        return _respond(hub.snapshot(), config_service, request, None, True)
 
     @router.get("/samples/{sample}/taxonomy", response_model=TaxonomyResponse,
                 responses=_SAMPLE_404, dependencies=documented)
@@ -166,4 +166,4 @@ def add_taxonomy_routes(router: APIRouter, hub: StateHub,
         the settings of ``GET /taxonomy``."""
         snap = hub.snapshot()
         entry = _find_sample(snap, sample)
-        return _respond(snap, session, request, entry.name, entry.has_output)
+        return _respond(snap, config_service, request, entry.name, entry.has_output)

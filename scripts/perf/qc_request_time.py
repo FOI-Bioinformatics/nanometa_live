@@ -49,7 +49,7 @@ def measure(batches: int = 0, requests: int = REQUESTS) -> float:
 
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     from tests import qc_trees
 
     with tempfile.TemporaryDirectory(prefix="nm-qc-time-") as tmp:
@@ -57,8 +57,8 @@ def measure(batches: int = 0, requests: int = REQUESTS) -> float:
         results = qc_trees.tree_96(os.path.join(tmp, "results"),
                                    batches=batches)
         backend = _Backend()
-        session = ActiveSession(backend,
-                                {"results_output_directory": results})
+        session = ConfigService({"results_output_directory": results},
+                                backend=backend)
         client = TestClient(create_api(backend, session,
                                        StateHub(backend, session)))
         path = f"/api/v1/samples/{SAMPLE}/qc"

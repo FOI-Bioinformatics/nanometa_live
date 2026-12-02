@@ -355,7 +355,7 @@ def composed(dist, monkeypatch):
 
     import nanometa_live.web as web
     from nanometa_live.api.server import build_asgi_app
-    from nanometa_live.api.session import set_active_session
+    from nanometa_live.api.config_service import set_config_service
     from nanometa_live.viewmodels.readiness import get_readiness_service
 
     monkeypatch.setattr(web, "dist_dir", lambda: dist)
@@ -371,7 +371,7 @@ def composed(dist, monkeypatch):
                              wsgi_workers=2, host="127.0.0.1", port=PORT)
     finally:
         readiness.on_change = before
-        set_active_session(None)
+        set_config_service(None)
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"])

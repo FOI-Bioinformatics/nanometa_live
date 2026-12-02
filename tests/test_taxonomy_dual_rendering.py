@@ -130,7 +130,7 @@ class Api:
     def __init__(self, results, config):
         from nanometa_live.api.app import create_api
         from nanometa_live.api.hub import StateHub
-        from nanometa_live.api.session import ActiveSession
+        from nanometa_live.api.config_service import ConfigService
 
         class Backend:
             config = None
@@ -139,7 +139,7 @@ class Api:
                 return dict(COMPLETED)
 
         backend = Backend()
-        session = ActiveSession(backend, dict(config))
+        session = ConfigService(dict(config), backend=backend)
         self.hub = StateHub(backend, session)
         self.client = TestClient(create_api(backend, session, self.hub))
 

@@ -106,7 +106,7 @@ def test_job_events_reach_clients_in_order_with_hub_events(test_datasets):
     """A job event made while a tick publishes waits for the tick, so a
     subscriber receives every event in the order of its id."""
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
 
     class Backend:
         def __init__(self):
@@ -116,8 +116,7 @@ def test_job_events_reach_clients_in_order_with_hub_events(test_datasets):
             return dict(self.status)
 
     backend = Backend()
-    session = ActiveSession(
-        backend, {"main_dir": str(test_datasets["single_species"])})
+    session = ConfigService({"main_dir": str(test_datasets["single_species"])}, backend=backend)
     hub = StateHub(backend, session)
     hub.tick()
     real_publish = StateHub._publish
@@ -321,7 +320,7 @@ def test_the_quiet_tick_is_unchanged(test_datasets):
     from nanometa_live.api import hub as hub_mod
     from nanometa_live.api.hub import StateHub
     from nanometa_live.api.jobs import JobManager
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     from nanometa_live.viewmodels import verdict
 
     class Backend:
@@ -331,8 +330,7 @@ def test_the_quiet_tick_is_unchanged(test_datasets):
             return dict(self.status)
 
     backend = Backend()
-    session = ActiveSession(
-        backend, {"main_dir": str(test_datasets["single_species"])})
+    session = ConfigService({"main_dir": str(test_datasets["single_species"])}, backend=backend)
     hub = StateHub(backend, session)
     jobs = JobManager(hub)
     hold = threading.Event()
@@ -432,7 +430,7 @@ def test_the_lifespan_shuts_the_job_manager_down(tmp_path, sample_config,
     from fastapi.testclient import TestClient
     from nanometa_live.api.jobs import JobManager
     from nanometa_live.api.server import build_asgi_app
-    from nanometa_live.api.session import set_active_session
+    from nanometa_live.api.config_service import set_config_service
     from nanometa_live.app.app import create_app
     backend = MagicMock()
     backend.get_status.return_value = {}
@@ -447,7 +445,7 @@ def test_the_lifespan_shuts_the_job_manager_down(tmp_path, sample_config,
                 shutdown.assert_not_called()
             shutdown.assert_called_once_with()
     finally:
-        set_active_session(None)
+        set_config_service(None)
 
 
 # ----------------------------------------------------------------------
@@ -509,7 +507,7 @@ def test_report_waits_for_a_slow_tick_and_then_completes(test_datasets):
     deadlock)."""
     from nanometa_live.api.hub import StateHub
     from nanometa_live.api.jobs import JobManager
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
 
     class Backend:
         status, config = {}, None
@@ -518,8 +516,7 @@ def test_report_waits_for_a_slow_tick_and_then_completes(test_datasets):
             return dict(self.status)
 
     backend = Backend()
-    session = ActiveSession(
-        backend, {"main_dir": str(test_datasets["single_species"])})
+    session = ConfigService({"main_dir": str(test_datasets["single_species"])}, backend=backend)
     hub = StateHub(backend, session)
     hub.tick()
     jobs = JobManager(hub)

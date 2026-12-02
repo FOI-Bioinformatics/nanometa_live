@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.models import (
     OrganismFiltersView, OrganismsResponse, OrganismsViewModel)
-from nanometa_live.api.session import ActiveSession
+from nanometa_live.api.config_service import ConfigService
 from nanometa_live.app.tabs.main_tab_helpers import build_organism_export
 from nanometa_live.viewmodels.organisms import (
     OrganismsView, error_organisms_view, gather_organisms,
@@ -106,7 +106,7 @@ def _find_sample(snap, sample: str):
 
 
 def add_organism_routes(router: APIRouter, hub: StateHub,
-                        session: ActiveSession) -> None:
+                        config_service: ConfigService) -> None:
     def respond(snap, sample: Optional[str], has_output: bool
                 ) -> OrganismsResponse:
         label = sample
@@ -115,7 +115,7 @@ def add_organism_routes(router: APIRouter, hub: StateHub,
             # figure, which the Dashboard states (as Dash takes its status
             # cache), so the two pages agree near the depth floor.
             view = gather_organisms(
-                config=session.effective_config(snap.status), sample=sample,
+                config=config_service.effective_config(snap.status), sample=sample,
                 main_dir=snap.results_dir, has_output=has_output,
                 aggregate_total_reads=(snap.verdict_total_reads
                                        if sample is None else None))
@@ -165,13 +165,13 @@ def _export_responses(with_404: bool = False) -> dict:
 
 
 def add_export_routes(router: APIRouter, hub: StateHub,
-                      session: ActiveSession) -> None:
+                      config_service: ConfigService) -> None:
     def _export(snap, sample: Optional[str], has_output: bool, fmt: str,
                 ranks: Optional[List[str]], min_abundance: Optional[str],
                 top: Optional[str], filename: Optional[str]) -> Response:
         try:
             view = gather_organisms(
-                config=session.effective_config(snap.status), sample=sample,
+                config=config_service.effective_config(snap.status), sample=sample,
                 main_dir=snap.results_dir, has_output=has_output)
             if view.state != "ok":
                 raise HTTPException(status_code=409, detail=view.message)

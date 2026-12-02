@@ -54,7 +54,7 @@ def _client(tmp: str):
 
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     from nanometa_live.core.watchlist import watchlist_manager as wm
     from tests.organism_trees import build_watchlist_manager
     from tests.taxonomy_trees import scale_tree
@@ -62,9 +62,9 @@ def _client(tmp: str):
     tree = scale_tree(Path(tmp))
     wm._watchlist_manager = build_watchlist_manager(tree.entries)
     backend = _Backend()
-    session = ActiveSession(backend, {
+    session = ConfigService({
         "results_output_directory": str(tree.results),
-        "default_reads_per_level": 10})
+        "default_reads_per_level": 10}, backend=backend)
     hub = StateHub(backend, session)
     hub.snapshot()                       # the first tick, outside the timing
     return TestClient(create_api(backend, session, hub))

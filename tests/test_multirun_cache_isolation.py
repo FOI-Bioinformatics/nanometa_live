@@ -245,7 +245,7 @@ class TestReportsRouteFollowsRun:
         from flask import Flask
 
         from dash_test_utils import get_callback_fn, make_callback_app
-        from nanometa_live.api import session as session_mod
+        from nanometa_live.api import config_service as config_service_mod
         from nanometa_live.app.tabs.reports_tab import (
             register_reports_callbacks)
         from nanometa_live.app.utils.report_route import register_report_route
@@ -254,7 +254,7 @@ class TestReportsRouteFollowsRun:
             (tmp_path / name / "multiqc").mkdir(parents=True)
             (tmp_path / name / "multiqc" / "multiqc_report.html").write_text(
                 f"<html>run-{name}</html>")
-        monkeypatch.setattr(session_mod, "_active_session", None)
+        monkeypatch.setattr(config_service_mod, "_config_service", None)
         server = Flask("t")
         register_report_route(server)
         client = server.test_client()

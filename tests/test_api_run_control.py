@@ -72,7 +72,7 @@ class Rig:
         from nanometa_live.api.app import create_api
         from nanometa_live.api.hub import StateHub
         from nanometa_live.api.jobs import JobManager
-        from nanometa_live.api.session import ActiveSession
+        from nanometa_live.api.config_service import ConfigService
         from nanometa_live.viewmodels.readiness import ReadinessService
 
         dist = tmp_path / "dist"
@@ -90,7 +90,7 @@ class Rig:
         self.start_result = (True, "Backend started successfully with profile: conda")
         self.backend.start = self._fake_start
         self.backend.stop = self._fake_stop
-        self.session = ActiveSession(self.backend, config)
+        self.session = ConfigService(config, backend=self.backend)
         self.readiness = ReadinessService(checker_factory=checker)
         self.hub = StateHub(self.backend, self.session, readiness=self.readiness)
         self.jobs = JobManager(self.hub)
@@ -543,7 +543,7 @@ def test_a_decision_for_a_folder_that_changed_is_described_again(make_rig, tmp_p
     rig.ready()
     shown = _collision(rig.post(START))
     # Another tab applies a new results folder.
-    rig.session.set_config(config_for(second))
+    rig.session.adopt_launch(config_for(second))
     rig.ready()
     again = _collision(rig.post(START, {"decision": "archive", "outdir": first,
                                         "key": shown["key"]}))

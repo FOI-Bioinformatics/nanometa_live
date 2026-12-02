@@ -34,10 +34,10 @@ class Backend:
 def _client(main_dir=None, status=None):
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend(status)
     boot = {"main_dir": str(main_dir)} if main_dir else None
-    session = ActiveSession(backend, boot)
+    session = ConfigService(boot, backend=backend)
     return TestClient(create_api(backend, session, StateHub(backend, session)))
 
 

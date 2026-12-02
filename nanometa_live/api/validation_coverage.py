@@ -39,7 +39,7 @@ from nanometa_live.api.models import (
     ValidationCoverageResponse)
 from nanometa_live.api.organisms import _find_sample, safe_export_name
 from nanometa_live.api.reports import report_file_response
-from nanometa_live.api.session import ActiveSession
+from nanometa_live.api.config_service import ConfigService
 from nanometa_live.api.validation import (
     SAMPLE_FILE_PART, SERIALISE_FAILED, VIEW_PARAMS, ALL_SAMPLES_FILE_PART,
     _TAXID, _attachment, _documented_view, _log_failure, _message, _raw, _view)
@@ -107,7 +107,7 @@ def _section(view: ValidationView, config) -> CoverageSection:
         return error_section(ERROR_PREFIX + _message(exc))
 
 
-def _section_response(snap, session: ActiveSession, sample: Optional[str],
+def _section_response(snap, config_service: ConfigService, sample: Optional[str],
                       raw: Dict[str, Any]) -> Response:
     """The section's JSON. For a Validation view the memo holds, the bytes
     are built once and kept beside it (``memoised_payload``, tagged
@@ -115,8 +115,8 @@ def _section_response(snap, session: ActiveSession, sample: Optional[str],
     the view and on ``validation_method``, which the view's key holds): at
     129 x 24 a warm request took 29 ms without them. A failed build or a
     section the model refuses is not kept; it is the error section."""
-    view = _view(snap, session, sample, raw)
-    config = session.effective_config(snap.status)
+    view = _view(snap, config_service, sample, raw)
+    config = config_service.effective_config(snap.status)
     failure: Dict[str, str] = {}
 
     def build() -> bytes:
@@ -146,11 +146,11 @@ def _json_response(body: bytes) -> Response:
     return Response(content=body, media_type=_JSON_MEDIA)
 
 
-def _csv_response(snap, session: ActiveSession, sample: Optional[str],
+def _csv_response(snap, config_service: ConfigService, sample: Optional[str],
                   raw: Dict[str, Any]) -> Response:
-    view = _view(snap, session, sample, raw)
+    view = _view(snap, config_service, sample, raw)
     try:
-        text = coverage_csv(_section(view, session.effective_config(snap.status)), view)
+        text = coverage_csv(_section(view, config_service.effective_config(snap.status)), view)
     except Exception as exc:
         _log_failure("Validation coverage export", exc)
         text = state_csv(STATE_ERROR, ERROR_PREFIX + SERIALISE_FAILED)
@@ -162,7 +162,7 @@ def _csv_response(snap, session: ActiveSession, sample: Optional[str],
 # The detail
 # --------------------------------------------------------------------------- #
 
-def _detail(snap, session: ActiveSession, sample: str, taxid: str,
+def _detail(snap, config_service: ConfigService, sample: str, taxid: str,
             raw: Dict[str, Any]) -> CoverageDetail:
     """The detail of ``sample`` and ``taxid`` among the coverage-class
     results of the view the query selects; 404 when that view holds none
@@ -171,7 +171,7 @@ def _detail(snap, session: ActiveSession, sample: str, taxid: str,
     if not _TAXID.fullmatch(taxid):
         raise _not_found("coverage", sample, taxid)
     min_mapq, depth = normalise_coverage_query(raw)
-    view = _view(snap, session, sample, raw)
+    view = _view(snap, config_service, sample, raw)
     if view.state == STATE_ERROR:
         return error_detail(sample_id=sample, message=view.message, min_mapq=min_mapq,
                             depth=depth)
@@ -207,14 +207,14 @@ def _detail_response(snap, detail: CoverageDetail) -> Response:
 # Consensus
 # --------------------------------------------------------------------------- #
 
-def _consensus(snap, session: ActiveSession, sample: Optional[str],
+def _consensus(snap, config_service: ConfigService, sample: Optional[str],
                raw=None) -> ConsensusView:
     """The consensus view of ``sample``; ``raw`` the request's view and
     batch parameters (the view only adds the run-so-far sentence)."""
     try:
         view_mode, _batch = normalise_validation_query(raw or {})
         return gather_consensus(
-            config=session.effective_config(snap.status), backend_status=snap.status,
+            config=config_service.effective_config(snap.status), backend_status=snap.status,
             sample=sample, main_dir=snap.results_dir, view_mode=view_mode)
     except Exception as exc:  # a state the page can describe, not a 500
         _log_failure("Validation consensus", exc)
@@ -234,11 +234,11 @@ def _consensus_response(snap, sample: Optional[str], view: ConsensusView) -> Res
     return Response(content=body.encode("utf-8"), media_type=_JSON_MEDIA)
 
 
-def _fasta_response(snap, session: ActiveSession, sample: str,
+def _fasta_response(snap, config_service: ConfigService, sample: str,
                     taxid: str) -> StreamingResponse:
     if not _TAXID.fullmatch(taxid):
         raise _not_found("consensus", sample, taxid)
-    view = _consensus(snap, session, sample)
+    view = _consensus(snap, config_service, sample)
     row = next((r for r in view.rows
                 if r.sample_id == sample and r.taxid == int(taxid)), None)
     if row is None:
@@ -274,15 +274,15 @@ async def _documented_detail(
 
 
 def add_validation_coverage_routes(router: APIRouter, hub: StateHub,
-                                   session: ActiveSession) -> None:
+                                   config_service: ConfigService) -> None:
     """The coverage section, its CSV export and detail, and consensus."""
-    _add_section_routes(router, hub, session)
-    _add_detail_route(router, hub, session)
-    _add_consensus_routes(router, hub, session)
+    _add_section_routes(router, hub, config_service)
+    _add_detail_route(router, hub, config_service)
+    _add_consensus_routes(router, hub, config_service)
 
 
 def _add_section_routes(router: APIRouter, hub: StateHub,
-                        session: ActiveSession) -> None:
+                        config_service: ConfigService) -> None:
     view_doc = [Depends(_documented_view)]
     csv_doc = {200: {"description": "The coverage results as CSV",
                      "content": {"text/csv": {}}}}
@@ -295,7 +295,7 @@ def _add_section_routes(router: APIRouter, hub: StateHub,
         ``view`` and ``batch`` are applied as on ``GET /validation`` and
         stated in ``batch``."""
         snap = hub.snapshot()
-        return _section_response(snap, session, None, _raw(request, VIEW_PARAMS))
+        return _section_response(snap, config_service, None, _raw(request, VIEW_PARAMS))
 
     @router.get("/samples/{sample}/validation/coverage",
                 response_model=ValidationCoverageResponse, responses=_SAMPLE_404,
@@ -304,7 +304,7 @@ def _add_section_routes(router: APIRouter, hub: StateHub,
         """The Genome Coverage section of one sample of the current results."""
         snap = hub.snapshot()
         name = _find_sample(snap, sample).name
-        return _section_response(snap, session, name, _raw(request, VIEW_PARAMS))
+        return _section_response(snap, config_service, name, _raw(request, VIEW_PARAMS))
 
     @router.get("/validation/coverage/export", response_class=Response,
                 responses=csv_doc, dependencies=view_doc)
@@ -312,7 +312,7 @@ def _add_section_routes(router: APIRouter, hub: StateHub,
         """The cards of ``GET /validation/coverage`` as CSV; a section
         without cards states its state and message."""
         snap = hub.snapshot()
-        return _csv_response(snap, session, None, _raw(request, VIEW_PARAMS))
+        return _csv_response(snap, config_service, None, _raw(request, VIEW_PARAMS))
 
     @router.get("/samples/{sample}/validation/coverage/export",
                 response_class=Response, responses={**csv_doc, **_SAMPLE_404},
@@ -321,11 +321,11 @@ def _add_section_routes(router: APIRouter, hub: StateHub,
         """The cards of ``GET /samples/{sample}/validation/coverage`` as CSV."""
         snap = hub.snapshot()
         name = _find_sample(snap, sample).name
-        return _csv_response(snap, session, name, _raw(request, VIEW_PARAMS))
+        return _csv_response(snap, config_service, name, _raw(request, VIEW_PARAMS))
 
 
 def _add_detail_route(router: APIRouter, hub: StateHub,
-                      session: ActiveSession) -> None:
+                      config_service: ConfigService) -> None:
     @router.get("/samples/{sample}/validation/{taxid}/coverage",
                 response_model=ValidationCoverageDetailResponse,
                 responses=_COVERAGE_404,
@@ -343,11 +343,11 @@ def _add_detail_route(router: APIRouter, hub: StateHub,
         snap = hub.snapshot()
         name = _find_sample(snap, sample).name
         raw = _raw(request, VIEW_PARAMS + DETAIL_PARAMS)
-        return _detail_response(snap, _detail(snap, session, name, taxid, raw))
+        return _detail_response(snap, _detail(snap, config_service, name, taxid, raw))
 
 
 def _add_consensus_routes(router: APIRouter, hub: StateHub,
-                          session: ActiveSession) -> None:
+                          config_service: ConfigService) -> None:
     fasta_doc = {200: {"description": "The consensus sequence as FASTA",
                        "content": {"text/plain": {}}}, **_FASTA_404}
 
@@ -361,7 +361,7 @@ def _add_consensus_routes(router: APIRouter, hub: StateHub,
         in either view; the single-batch view adds a sentence saying so."""
         snap = hub.snapshot()
         return _consensus_response(
-            snap, None, _consensus(snap, session, None, _raw(request, VIEW_PARAMS)))
+            snap, None, _consensus(snap, config_service, None, _raw(request, VIEW_PARAMS)))
 
     @router.get("/samples/{sample}/validation/consensus",
                 response_model=ValidationConsensusResponse, responses=_SAMPLE_404,
@@ -371,7 +371,7 @@ def _add_consensus_routes(router: APIRouter, hub: StateHub,
         snap = hub.snapshot()
         name = _find_sample(snap, sample).name
         return _consensus_response(
-            snap, name, _consensus(snap, session, name, _raw(request, VIEW_PARAMS)))
+            snap, name, _consensus(snap, config_service, name, _raw(request, VIEW_PARAMS)))
 
     @router.get("/samples/{sample}/validation/{taxid}/consensus.fasta",
                 response_class=StreamingResponse, responses=fasta_doc)
@@ -384,4 +384,4 @@ def _add_consensus_routes(router: APIRouter, hub: StateHub,
         opened without following any link; anything else is 404."""
         snap = hub.snapshot()
         name = _find_sample(snap, sample).name
-        return _fasta_response(snap, session, name, taxid)
+        return _fasta_response(snap, config_service, name, taxid)

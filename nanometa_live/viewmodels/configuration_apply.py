@@ -289,7 +289,19 @@ def _layout_value(key: str, values, read, current) -> Any:
     return _effective(key, read, current)
 
 
-def _check_folders(values, read, current, refusals) -> None:
+#: The keys whose presence in an Apply has a folder checked on disk: the
+#: input folder is checked against its sample handling and processing mode.
+_FOLDER_CHECKED_BY = {
+    "nanopore_output_directory": ("nanopore_output_directory", "sample_handling",
+                                  "processing_mode"),
+    "kraken_db": ("kraken_db",),
+}
+
+
+def _check_folders(values, read, current, refusals, check_unedited: bool) -> None:
+    """A required folder must be named; it is checked on disk when
+    ``check_unedited`` or when the Apply gives one of the keys it is checked
+    by (``_FOLDER_CHECKED_BY``)."""
     from nanometa_live.core.utils.path_utils import normalise_path
 
     handling = _layout_value("sample_handling", values, read, current)
@@ -300,7 +312,12 @@ def _check_folders(values, read, current, refusals) -> None:
         if key in refusals:
             continue
         path = read[key] if key in read else normalise_path(current.get(key) or "")
-        errors = [REQUIRED_SENTENCES[key]] if not path else check(path)
+        if not path:
+            errors = [REQUIRED_SENTENCES[key]]
+        elif check_unedited or any(k in values for k in _FOLDER_CHECKED_BY[key]):
+            errors = check(path)
+        else:
+            errors = []
         if errors:
             refusals[key] = " ".join(errors)
 
@@ -405,13 +422,22 @@ def _built(current, read, source) -> Dict[str, Any]:
     return config
 
 
-def parse_config_values(values: Mapping[str, Any], current: Mapping[str, Any]
+def parse_config_values(values: Mapping[str, Any], current: Mapping[str, Any],
+                        *, check_unedited_folders: bool = True
                         ) -> Tuple[Optional[dict], Optional[ConfigRefusal]]:
     """(the configuration after the Apply, None), or (None, the refusal).
 
     ``values`` holds the Apply's values by configuration key (see the module
     docstring); keys that name no field are ignored. Never raises for any
     value: every refused value is a sentence naming its field by its label.
+
+    The input folder and the database must always be named. They are
+    checked on disk on every Apply (Dash's, which sends every field), or,
+    with ``check_unedited_folders`` False (the configuration service, whose
+    page sends only the keys it edits), only when the Apply gives the folder
+    or a key it is checked against: a database on an unmounted drive does
+    not refuse an Update Interval change, and readiness still reports it and
+    gates Start.
     """
     current = dict(current or {})
     values = values or {}
@@ -427,7 +453,7 @@ def parse_config_values(values: Mapping[str, Any], current: Mapping[str, Any]
             read[spec.key] = value
     source = _read_source(values, current, refusals)
     _check_held_results_folder(values, current, refusals)
-    _check_folders(values, read, current, refusals)
+    _check_folders(values, read, current, refusals, check_unedited_folders)
     _check_read_lengths(read, current, refusals)
     if refusals:
         return None, _refusal(refusals)

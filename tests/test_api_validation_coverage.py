@@ -53,10 +53,10 @@ class Backend:
 def _build(results=None, method="both", **extra):
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend()
     boot = config_for(results, method, **extra) if results else dict(extra)
-    session = ActiveSession(backend, boot or None)
+    session = ConfigService(boot or None, backend=backend)
     hub = StateHub(backend, session)
     return TestClient(create_api(backend, session, hub)), hub
 
@@ -106,7 +106,7 @@ def _get(client, path, query=""):
 
 def _config(client, hub):
     snap = hub.snapshot()
-    return snap, client.app.state.session.effective_config(snap.status)
+    return snap, client.app.state.config_service.effective_config(snap.status)
 
 
 def _expected_section(client, hub, sample, view_mode="cumulative", batch=None):
@@ -519,7 +519,7 @@ def test_one_snapshot_per_response(_isolated, tmp_path):
         "/validation/coverage/export",
         "/samples/barcode05/validation/263/consensus.fasta")}
     assert before["/validation/coverage"]["results_dir"] == a
-    client.app.state.session.set_config(config_for(b))
+    client.app.state.config_service.adopt_launch(config_for(b))
     assert {p: _get(client, p) for p in paths} == before
     assert {p: client.get(f"/api/v1{p}").content for p in texts} == texts
 

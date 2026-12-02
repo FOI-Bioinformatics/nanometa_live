@@ -19,9 +19,9 @@ class Backend:
 
 def _hub(main_dir, status=None):
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend(status)
-    session = ActiveSession(backend, {"main_dir": str(main_dir)})
+    session = ConfigService({"main_dir": str(main_dir)}, backend=backend)
     return StateHub(backend, session), backend, session
 
 
@@ -83,7 +83,7 @@ def test_new_file_advances_the_epoch(test_datasets, tmp_path):
 def test_switching_results_dir_republishes(test_datasets):
     hub, _, session = _hub(test_datasets["single_species"])
     hub.tick()
-    session.set_config({"main_dir": str(test_datasets["pathogen_detected"])})
+    session.adopt_launch({"main_dir": str(test_datasets["pathogen_detected"])})
     events = hub.tick()
     changed = next(e for e in events if e.type == "results.changed")
     assert changed.data["results_dir"] == str(test_datasets["pathogen_detected"])
@@ -229,11 +229,11 @@ def test_a_failed_configuration_read_is_retried(test_datasets):
 
 def _running_hub(main_dir):
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     launched = {"results_output_directory": str(main_dir),
                 "negative_control_samples": []}
     backend = Backend({"running": True}, config=launched)
-    session = ActiveSession(backend, dict(launched))
+    session = ConfigService(dict(launched), backend=backend)
     return StateHub(backend, session), backend, session
 
 
@@ -243,7 +243,7 @@ def test_a_mid_run_negative_control_reaches_the_verdict_and_samples(test_dataset
     hub, _, session = _running_hub(main_dir)
     hub.tick()
     first = hub.snapshot().samples[0].name
-    session.set_config({"results_output_directory": main_dir,
+    session.adopt_launch({"results_output_directory": main_dir,
                         "negative_control_samples": [first]})
     with patch.object(hub_mod, "server_verdict",
                       wraps=hub_mod.server_verdict) as verdict:
@@ -257,7 +257,7 @@ def test_a_mid_run_folder_change_does_not_move_the_hub(test_datasets):
     main_dir = str(test_datasets["pathogen_detected"])
     hub, _, session = _running_hub(main_dir)
     hub.tick()
-    session.set_config({"results_output_directory": str(test_datasets["single_species"])})
+    session.adopt_launch({"results_output_directory": str(test_datasets["single_species"])})
     hub.tick()
     assert hub.snapshot().results_dir == main_dir
 
@@ -271,7 +271,7 @@ def test_an_idle_negative_control_declaration_changes_samples(test_datasets):
     before = client.get("/api/v1/samples").json()["samples"]
     assert not any(s["negative_control"] for s in before)
     first = before[0]["name"]
-    session.set_config({"main_dir": main_dir, "negative_control_samples": [first]})
+    session.adopt_launch({"main_dir": main_dir, "negative_control_samples": [first]})
     assert "samples.changed" in _types(hub.tick())
     after = client.get("/api/v1/samples").json()["samples"]
     assert [s["name"] for s in after if s["negative_control"]] == [first]
@@ -299,10 +299,10 @@ class CountingBackend(Backend):
 
 def test_a_wake_makes_an_idle_hub_tick_promptly(test_datasets, monkeypatch):
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     monkeypatch.setattr(StateHub, "IDLE_TICK_S", 60.0)
     backend = CountingBackend()
-    session = ActiveSession(backend, {"main_dir": str(test_datasets["single_species"])})
+    session = ConfigService({"main_dir": str(test_datasets["single_species"])}, backend=backend)
     hub = StateHub(backend, session)
     hub.start()
     try:
@@ -318,12 +318,12 @@ def test_a_wake_makes_an_idle_hub_tick_promptly(test_datasets, monkeypatch):
 
 
 def test_a_session_change_wakes_the_hub():
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     woken = []
-    s = ActiveSession(Backend(), {"main_dir": "/a"}, on_change=lambda: woken.append(1))
-    s.set_config({"main_dir": "/a"})
+    s = ConfigService({"main_dir": "/a"}, on_change=lambda: woken.append(1), backend=Backend())
+    s.adopt_launch({"main_dir": "/a"})
     assert woken == []
-    s.set_config({"main_dir": "/b"})
+    s.adopt_launch({"main_dir": "/b"})
     assert woken == [1]
 
 
@@ -594,7 +594,7 @@ class TestEventsArriveInOrder:
             hub.tick()
             assert hub.snapshot().verdict.state == "ACTION_REQUIRED"
             sub = hub.subscribe(asyncio.get_running_loop())
-            session.set_config(
+            session.adopt_launch(
                 {"main_dir": str(test_datasets["single_species"])})
             made = await asyncio.to_thread(hub.tick)
             delivered = []
@@ -755,7 +755,7 @@ class TestTheAlertPanelFollowsTheVerdict:
                           lambda *a, **kw: moved):
             # A configuration change moves the verdict's recompute key
             # without changing the tree.
-            session.set_config({"main_dir": str(tree), "note": "x"})
+            session.adopt_launch({"main_dir": str(tree), "note": "x"})
             events = hub.tick()
         after = hub.snapshot()
         assert after.verdict == before.verdict
@@ -765,7 +765,7 @@ class TestTheAlertPanelFollowsTheVerdict:
     def test_an_unchanged_panel_and_verdict_publish_nothing(self, tree):
         hub, _, session = _hub(tree)
         hub.tick()
-        session.set_config({"main_dir": str(tree), "note": "x"})
+        session.adopt_launch({"main_dir": str(tree), "note": "x"})
         assert "verdict.changed" not in _types(hub.tick())
 
     def test_a_panel_failure_is_logged_once_and_retried(self, tree, caplog):
@@ -870,9 +870,9 @@ class TestReadinessIsReadNotComputed:
     @pytest.fixture
     def hub(self, tmp_path, service):
         from nanometa_live.api.hub import StateHub
-        from nanometa_live.api.session import ActiveSession
+        from nanometa_live.api.config_service import ConfigService
         backend = Backend()
-        session = ActiveSession(backend, {"main_dir": str(tmp_path)})
+        session = ConfigService({"main_dir": str(tmp_path)}, backend=backend)
         return StateHub(backend, session, readiness=service)
 
     @staticmethod
@@ -924,9 +924,9 @@ class TestReadinessIsReadNotComputed:
 
     def test_hub_without_a_service_reports_not_checked(self, tmp_path):
         from nanometa_live.api.hub import StateHub
-        from nanometa_live.api.session import ActiveSession
+        from nanometa_live.api.config_service import ConfigService
         backend = Backend()
-        hub = StateHub(backend, ActiveSession(backend, {"main_dir": str(tmp_path)}))
+        hub = StateHub(backend, ConfigService({"main_dir": str(tmp_path)}, backend=backend))
         assert "readiness.changed" not in _types(hub.tick())
         snap = hub.snapshot()
         assert snap.readiness.checked is False
@@ -959,7 +959,7 @@ class TestConfigChanged:
         main_dir = str(test_datasets["single_species"])
         hub, _, session = _hub(main_dir)
         hub.tick()
-        session.set_config({"main_dir": main_dir,
+        session.adopt_launch({"main_dir": main_dir,
                             "negative_control_samples": ["x"]})
         events = [e for e in hub.tick() if e.type == "config.changed"]
         assert len(events) == 1
@@ -1062,12 +1062,12 @@ class TestDataChangedAt:
 
     def _hub(self, tmp_path):
         from nanometa_live.api.hub import StateHub
-        from nanometa_live.api.session import ActiveSession
+        from nanometa_live.api.config_service import ConfigService
         from tests.organism_trees import write_results_tree
         results = write_results_tree(tmp_path, ["barcode01"], 20, 4, 2)
         wall = iter(1_000.0 + i for i in range(1_000))
         backend = Backend()
-        session = ActiveSession(backend, {"main_dir": str(results)})
+        session = ConfigService({"main_dir": str(results)}, backend=backend)
         hub = StateHub(backend, session, wall_clock=lambda: next(wall))
         return hub, results
 
@@ -1107,9 +1107,9 @@ class TestDataChangedAt:
 
     def test_the_default_wall_clock_is_epoch_seconds(self, tmp_path):
         from nanometa_live.api.hub import StateHub
-        from nanometa_live.api.session import ActiveSession
+        from nanometa_live.api.config_service import ConfigService
         backend = Backend()
-        hub = StateHub(backend, ActiveSession(backend, {"main_dir": str(tmp_path)}))
+        hub = StateHub(backend, ConfigService({"main_dir": str(tmp_path)}, backend=backend))
         start = time.time()
         hub.tick()
         assert start <= hub.snapshot().data_changed_at <= time.time()
@@ -1158,9 +1158,9 @@ def test_quiet_tick_cost_unchanged_with_throughput(test_datasets):
 
 def test_hub_snapshot_carries_the_throughput_view(test_datasets):
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend({"running": True, "files_processed": 0})
-    session = ActiveSession(backend, {"main_dir": str(test_datasets["single_species"])})
+    session = ConfigService({"main_dir": str(test_datasets["single_species"])}, backend=backend)
     now = [1_000.0]
     hub = StateHub(backend, session, wall_clock=lambda: now[0])
     hub.tick()
@@ -1179,10 +1179,9 @@ def test_hub_snapshot_carries_the_throughput_view(test_datasets):
 
 def _stall_hub(test_datasets):
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     backend = Backend({"running": True, "files_processed": 0})
-    session = ActiveSession(
-        backend, {"main_dir": str(test_datasets["single_species"])})
+    session = ConfigService({"main_dir": str(test_datasets["single_species"])}, backend=backend)
     now = [1_000.0]
     return StateHub(backend, session, wall_clock=lambda: now[0]), backend, now
 

@@ -286,7 +286,7 @@ def test_dash_and_the_api_agree_through_http(app, trees, monkeypatch):
     from fastapi.testclient import TestClient
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
-    from nanometa_live.api.session import ActiveSession
+    from nanometa_live.api.config_service import ConfigService
     from nanometa_live.core.utils import loader_utils
     monkeypatch.setattr(loader_utils, "_freshness_epoch", 0)
 
@@ -299,7 +299,7 @@ def test_dash_and_the_api_agree_through_http(app, trees, monkeypatch):
     results = trees["synthetic"]
     config = config_for(results, "both")
     backend = Backend()
-    session = ActiveSession(backend, dict(config))
+    session = ConfigService(dict(config), backend=backend)
     client = TestClient(create_api(backend, session, StateHub(backend, session)))
     body = client.get("/api/v1/validation").json()["view"]
     store = _store(app, config)
