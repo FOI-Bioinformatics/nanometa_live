@@ -111,3 +111,86 @@ def test_apply_maps_each_state_value_to_its_keyword(config_app):
     for _, kw in CONFIG_FORM_FIELDS:
         assert captured.get(kw) == f"val::{kw}", f"keyword {kw} got {captured.get(kw)!r}"
     assert set(captured) == FORM_FIELD_KWARGS
+
+
+# --------------------------------------------------------------------------- #
+# The field registry of plan 4b: Dash's form draws its words from it
+# --------------------------------------------------------------------------- #
+
+def _walk(node, ancestors=()):
+    if node is None or isinstance(node, (str, int, float)):
+        return
+    yield node, ancestors
+    kids = getattr(node, "children", None)
+    for child in (kids if isinstance(kids, (list, tuple)) else [kids]):
+        yield from _walk(child, ancestors + (node,))
+
+
+def _texts(node):
+    if node is None:
+        return []
+    if isinstance(node, (str, int, float)):
+        return [str(node)] if str(node) != "" else []
+    if isinstance(node, (list, tuple)):
+        return [t for child in node for t in _texts(child)]
+    return _texts(getattr(node, "children", None))
+
+
+def test_config_form_fields_are_derived_from_the_registry():
+    from nanometa_live.viewmodels.configuration_fields import FIELDS
+    assert CONFIG_FORM_FIELDS == tuple((f.widget, f.form_keyword) for f in FIELDS)
+
+
+def test_the_dash_form_draws_the_registrys_words_and_bounds():
+    """Each widget of create_config_form carries the registry's label, help,
+    tooltip, bounds, choices, placeholder and default: one definition."""
+    import dash_bootstrap_components as dbc
+    from dash import html
+    from nanometa_live.app.components.config_form import create_config_form
+    from nanometa_live.viewmodels.configuration_fields import FIELDS
+
+    form = create_config_form()
+    nodes = list(_walk(form))
+    for spec in FIELDS:
+        widget, ancestors = next((n, a) for n, a in nodes
+                                 if getattr(n, "id", None) == spec.widget)
+        col = next(a for a in reversed(ancestors) if isinstance(a, dbc.Col))
+        inside = [n for n, _ in _walk(col)]
+        labels = [n for n in inside if isinstance(n, dbc.Label)
+                  and getattr(n, "html_for", None) == spec.widget]
+        if spec.kind == "switch":
+            assert widget.label == spec.label, spec.widget
+        else:
+            kids = labels[0].children
+            kids = kids if isinstance(kids, list) else [kids]
+            assert "".join(k for k in kids if isinstance(k, str)).strip() == spec.label
+        helps = [n for n in inside if isinstance(n, dbc.FormText)]
+        assert ("".join(_texts(helps[0])) if helps else None) == spec.help, spec.widget
+        tips = [" ".join(_texts(n)) for n in inside if isinstance(n, dbc.Tooltip)]
+        assert (tips[0] if tips else None) == spec.tooltip, spec.widget
+        badges = [" ".join(_texts(n)) for n in inside if isinstance(n, dbc.Badge)]
+        assert (badges[0] if badges else None) == spec.badge, spec.widget
+        assert any(isinstance(n, html.Span) and _texts(n) == ["*"]
+                   for n in inside) == spec.required, spec.widget
+        assert getattr(widget, "placeholder", None) == spec.placeholder, spec.widget
+        assert getattr(widget, "min", None) == spec.minimum, spec.widget
+        assert getattr(widget, "max", None) == spec.maximum, spec.widget
+        if spec.kind in ("integer", "integer_or_empty", "decimal"):
+            assert widget.step == (spec.step if spec.step is not None else "any")
+        options = getattr(widget, "options", None)
+        if spec.choices and spec.key != "pipeline_branch":
+            assert [(o["value"], o["label"]) for o in options] == list(spec.choices)
+        if spec.kind not in ("source", "path", "multi") and spec.key != "max_cpus" \
+                and spec.default is not None and spec.key != "analysis_name":
+            assert widget.value == spec.default, spec.widget
+
+
+def test_the_mode_aware_helps_come_from_the_registry(config_app):
+    from nanometa_live.viewmodels.configuration_fields import FIELD_BY_KEY, MODE_STATES
+    fn = get_callback_fn(config_app, "kraken2-incremental-help.children")
+    _value, _dis, inc_help, _cdis, chunk_help = fn("realtime", False)
+    assert inc_help == MODE_STATES[("kraken2_enable_incremental", "realtime")][2]
+    assert chunk_help == MODE_STATES[("batch_chunking", "realtime")][2]
+    _value, _dis, inc_help, _cdis, chunk_help = fn("batch", False)
+    assert inc_help == FIELD_BY_KEY["kraken2_enable_incremental"].help
+    assert chunk_help == FIELD_BY_KEY["batch_chunking"].help

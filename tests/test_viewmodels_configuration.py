@@ -1,0 +1,535 @@
+"""The Configuration form's field registry, its view and its number grammars
+(plan 4b, Task 2).
+
+``viewmodels/configuration_fields.py`` is the one list of the form's 45
+fields with Dash's words; ``viewmodels/configuration.py`` states the form a
+configuration gives (``gather_configuration``) and the path feedback
+sentences (``path_feedback``). The view is compared with Dash's form as it
+was recorded before the registry existed
+(``tests/fixtures/configuration_oracle/``), except the corrections C1, C3, C7
+and C11 of the plan.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+ORACLE = json.loads(
+    (ROOT / "tests" / "fixtures" / "configuration_oracle" / "oracle.json").read_text())
+FAKE_ROOT = "/nonexistent-nanometa-root"
+
+#: The widgets whose words or values plan 4b corrects, and the correction.
+CORRECTED_TOOLTIPS = {"min-reads-for-validation-input": "C1",
+                      "update-interval-input": "C7"}
+CORRECTED_HELP = {"gui-port-input": "C11"}
+
+
+def _oracle_config(name, root=FAKE_ROOT):
+    text = json.dumps(ORACLE["loader"][name]["config"]).replace("<root>", root)
+    return json.loads(text)
+
+
+def _oracle_value(name, widget, root=FAKE_ROOT):
+    value = ORACLE["loader"][name]["values"][widget]
+    return json.loads(json.dumps(value).replace("<root>", root))
+
+
+def _fields(view):
+    return {fv.key: fv for _group, fields in view.groups for fv in fields}
+
+
+def _expected_text(spec, value):
+    """The text of a Dash widget value: switches as booleans, a multi-select
+    as a tuple, no value as "", a whole number without a point, a decimal as
+    Python writes the float."""
+    if spec.kind == "switch":
+        return bool(value)
+    if spec.kind == "multi":
+        return tuple(value or ())
+    if value is None or value == "":
+        return ""
+    if spec.kind in ("integer", "integer_or_empty"):
+        return str(int(value)) if float(value).is_integer() else repr(float(value))
+    if spec.kind == "decimal":
+        return repr(float(value))
+    return str(value)
+
+
+def _label(record):
+    if record["label_texts"] is None:
+        return record["props"]["label"]
+    return "".join(record["label_texts"]).strip()
+
+
+# --------------------------------------------------------------------------- #
+# The registry
+# --------------------------------------------------------------------------- #
+
+def test_the_registry_is_the_dash_forms_fields():
+    from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS
+    from nanometa_live.viewmodels.configuration_fields import FIELDS
+
+    assert len(FIELDS) == 45
+    assert sorted(f.widget for f in FIELDS) == sorted(ORACLE["widgets"])
+    assert len({f.key for f in FIELDS}) == 45
+    # Dash's widget list is the registry's, keyword for keyword.
+    assert CONFIG_FORM_FIELDS == tuple((f.widget, f.form_keyword) for f in FIELDS)
+    for spec in FIELDS:
+        record = ORACLE["form"][spec.widget]
+        assert spec.label == _label(record), spec.widget
+        assert spec.group == record["group"], spec.widget
+        assert spec.badge == (record["badges"][0] if record["badges"] else None), spec.widget
+        assert spec.required == record["required"], spec.widget
+        assert spec.placeholder == record["props"].get("placeholder"), spec.widget
+        if spec.widget not in CORRECTED_TOOLTIPS:
+            assert spec.tooltip == record["tooltip"], spec.widget
+        if spec.widget not in CORRECTED_HELP:
+            assert spec.help == record["help"], spec.widget
+        props = record["props"]
+        assert spec.minimum == props.get("min"), spec.widget
+        assert spec.maximum == props.get("max"), spec.widget
+        assert spec.step == (None if props.get("step") in (None, "any") else props["step"])
+        if props.get("options") is not None and spec.key != "pipeline_source_type":
+            assert spec.choices == tuple(
+                (o["value"], o["label"]) for o in props["options"]), spec.widget
+
+
+def test_every_registry_default_is_the_configured_default():
+    from nanometa_live.core.config.config_loader import default_config
+    from nanometa_live.viewmodels.configuration_fields import FIELDS
+
+    defaults = default_config()
+    for spec in FIELDS:
+        if spec.kind == "source":
+            continue
+        if spec.key == "kraken_memory_mapping":
+            assert spec.default is True     # the resolver's default; not in the config
+            continue
+        assert spec.default == defaults[spec.key], spec.key
+
+
+# --------------------------------------------------------------------------- #
+# The view against Dash's form
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("name", sorted(ORACLE["loader"]))
+def test_the_view_states_what_dash_shows(name):
+    from nanometa_live.viewmodels.configuration import gather_configuration
+    from nanometa_live.viewmodels.configuration_fields import FIELDS, GROUPS
+
+    config = _oracle_config(name)
+    view = gather_configuration(config=config, status={}, samples=[], version="v1")
+    assert [g for g, _ in view.groups] == list(GROUPS)
+    fields = _fields(view)
+    mode = config.get("processing_mode")
+    sync = ORACLE["modes"][f"sync:{mode}:{_oracle_value(name, 'kraken2-incremental-input')}"]
+    for spec in FIELDS:
+        fv = fields[spec.key]
+        record = ORACLE["form"][spec.widget]
+        assert fv.label == _label(record)
+        assert (fv.minimum, fv.maximum) == (record["props"].get("min"),
+                                            record["props"].get("max"))
+        if spec.widget not in CORRECTED_TOOLTIPS:
+            assert fv.tooltip == record["tooltip"], spec.widget
+        expected = _expected_text(spec, _oracle_value(name, spec.widget))
+        if spec.widget == "kraken2-incremental-input":
+            expected, help_text, enabled = sync[0], sync[2], not sync[1]
+            assert (fv.help, fv.enabled) == (help_text, enabled)
+        elif spec.widget == "batch-chunking-input":
+            assert (fv.help, fv.enabled) == (sync[4], not sync[3])
+        elif spec.widget not in CORRECTED_HELP:
+            assert fv.help == record["help"], spec.widget
+        if name in ("url_source", "ssh_source") and spec.key == "pipeline_source_type":
+            expected = "url"            # C3: Dash read the URL as a local path
+        assert fv.value_text == expected, spec.widget
+        if spec.kind == "choice" and spec.key != "validation_method":
+            assert fv.options == spec.choices, spec.widget
+
+
+@pytest.mark.parametrize("name", sorted(ORACLE["loader"]))
+def test_dashs_form_loader_still_gives_the_recorded_values(name):
+    """Dash's initialize_form_from_config now returns the view's form loader;
+    every widget still shows what it showed when the oracle was recorded,
+    except a repository-URL source, which shows as such (C3)."""
+    from dash import Dash
+    from dash_test_utils import get_callback_fn
+    from nanometa_live.app.tabs.config_tab import register_config_callbacks
+
+    app = Dash(__name__, suppress_callback_exceptions=True)
+    register_config_callbacks(app, MagicMock())
+    load = get_callback_fn(app, "config-form-initialized.data",
+                           input_contains="refresh-form-trigger")
+    key = next(k for k, spec in app.callback_map.items()
+               if "config-form-initialized.data" in k
+               and any(i.get("id") == "refresh-form-trigger" for i in spec["inputs"]))
+    order = re.findall(r"([a-z0-9-]+)\.(?:value|data)", key)
+    got = dict(zip(order, load(1, _oracle_config(name), None)))
+    expected = {w: _oracle_value(name, w) for w in ORACLE["loader"][name]["values"]}
+    if name in ("url_source", "ssh_source"):
+        expected["pipeline-source-type-input"] = "url"
+    assert got == expected
+
+
+def test_the_view_shows_the_fields_dash_shows():
+    from nanometa_live.viewmodels.configuration import gather_configuration
+
+    for handling in ("single_sample", "per_file", "by_barcode"):
+        view = gather_configuration(config=_oracle_config("default") | {
+            "sample_handling": handling}, status={}, samples=[], version="v")
+        shown = _fields(view)["sample_name"].shown
+        assert shown == (ORACLE["modes"][f"sample_name:{handling}"]["display"] == "block")
+    for name, kind in (("default", "remote"), ("local_source", "local")):
+        fields = _fields(gather_configuration(
+            config=_oracle_config(name), status={}, samples=[], version="v"))
+        branch, local = ORACLE["modes"][f"source:{kind}"]
+        assert fields["pipeline_branch"].shown == (branch["display"] == "block")
+        assert fields["pipeline_local_path"].shown == (local["display"] == "block")
+
+
+def test_the_view_states_the_derived_folder_the_mode_and_the_version():
+    from nanometa_live.app.utils.outdir_resolution import resolve_run_outdir
+    from nanometa_live.viewmodels.configuration import gather_configuration
+
+    config = _oracle_config("default") | {"analysis_name": "Patient 7",
+                                          "offline_mode": True}
+    view = gather_configuration(config=config, status={}, samples=[], version="b-3")
+    assert view.version == "b-3"
+    assert view.derived_results_folder == resolve_run_outdir(config)
+    assert view.offline is True
+    assert (view.run_pinned, view.pinned_note) == (False, None)
+    assert view.source_name == "Default Configuration"
+
+
+def test_during_a_run_the_folders_are_pinned_and_said_so():
+    from nanometa_live.viewmodels.configuration import RUN_PINNED_NOTE, gather_configuration
+
+    config = _oracle_config("default") | {"results_output_directory": "/runs/a",
+                                          "analysis_name": "Other"}
+    view = gather_configuration(config=config, status={"running": True},
+                                samples=[], version="v")
+    assert view.run_pinned is True
+    assert view.pinned_note == RUN_PINNED_NOTE
+    assert view.derived_results_folder == "/runs/a"
+    fields = _fields(view)
+    for key in ("nanopore_output_directory", "results_dir_override"):
+        assert fields[key].note, key
+    assert fields["kraken_db"].note is None
+
+
+# --------------------------------------------------------------------------- #
+# The number grammars (Review Focus 4)
+# --------------------------------------------------------------------------- #
+
+def test_every_number_grammar_case():
+    from nanometa_live.viewmodels.configuration_fields import (
+        FIELD_BY_KEY, number_accepted, refusal_sentence, upper_bound)
+
+    # The shared case file (written by scripts/dump_api_fixtures.py, which
+    # tests/test_api_fixtures.py holds to what Python computes now).
+    cases = json.loads((ROOT / "tests" / "fixtures" / "api"
+                        / "rules.config_numbers.json").read_text())["cases"]
+    assert {c["key"] for c in cases} == {
+        f.key for f in FIELD_BY_KEY.values()
+        if f.kind in ("integer", "integer_or_empty", "decimal")}
+    for c in cases:
+        ok, value, sentence = number_accepted(c["key"], c["text"])
+        assert (ok, value, sentence) == (c["accepted"], c["value"], c["sentence"]), c
+        spec = FIELD_BY_KEY[c["key"]]
+        assert (c["kind"], c["minimum"], c["maximum"]) == (
+            spec.kind, spec.minimum, upper_bound(spec))
+        if not ok:
+            assert sentence == refusal_sentence(spec)
+            assert sentence.startswith(spec.label + " must be ")
+
+    def case(key, text):
+        return number_accepted(key, text)
+
+    # The hand-typed texts of Review Focus 4, read as the grammar says.
+    port = "gui_port"
+    assert case(port, "1e3") == (False, None, case(port, "x")[2])
+    assert case("update_interval_seconds", " 30 ") == (True, 30, None)
+    assert case("update_interval_seconds", "30.0")[0] is False   # whole numbers only
+    assert case("e_val_cutoff", "1e-2") == (True, 0.01, None)
+    assert case("minimap2_min_mapq", "-0") == (True, 0, None)
+    assert case("kraken2_confidence", "-0") == (True, 0.0, None)
+    assert case("min_reads_for_validation", "9999999999")[0] is False
+    assert case("min_reads_for_validation", "999999999") == (True, 999999999, None)
+    assert case("chopper_quality", "abc")[0] is False
+    assert case("chopper_quality", "")[0] is False
+    assert case("max_cpus", "") == (True, None, None)
+    assert case("max_cpus", " \t") == (True, None, None)
+    assert case("chopper_quality", "１０")[0] is False    # full-width digits
+    assert case("chopper_quality", " 10")[0] is False        # a space not stripped
+    assert case("e_val_cutoff", "1e400")[0] is False              # not finite
+    assert case("e_val_cutoff", None)[0] is False
+    assert case("gui_port", "Dashboard Port")[2] == (
+        "Dashboard Port must be a whole number from 1024 to 65535.")
+    assert case("max_cpus", "0")[2] == (
+        "CPU Cores must be empty or a whole number from 1 to 999999999.")
+    assert case("e_val_cutoff", "2")[2] == (
+        "Strictness Filter must be a number from 0 to 1.")
+
+
+# --------------------------------------------------------------------------- #
+# The corrections
+# --------------------------------------------------------------------------- #
+
+def test_c1_the_minimum_reads_default_is_the_configured_one():
+    from dash_test_utils import get_callback_fn, make_callback_app
+    from nanometa_live.app.components.config_form import create_config_form
+    from nanometa_live.app.tabs import main_tab
+    from nanometa_live.core.config.config_loader import default_config
+    from nanometa_live.viewmodels.configuration_fields import FIELD_BY_KEY
+
+    default = default_config()["min_reads_for_validation"]
+    spec = FIELD_BY_KEY["min_reads_for_validation"]
+    assert spec.default == default
+    assert spec.tooltip.endswith(f"Default: {default}.")
+    assert "50" not in spec.tooltip
+    # Dash's widget starts from the default, not from 50.
+    widget = _find(create_config_form(), "min-reads-for-validation-input")
+    assert widget.value == default
+    # The Organisms tab falls back to the same default.
+    app = make_callback_app(main_tab.register_main_callbacks)
+    fn = get_callback_fn(app, "main-results-rendered-fp")
+    seen = {}
+
+    def render(view, **kwargs):
+        seen.update(kwargs)
+        return (None,) * 9
+
+    with patch.object(main_tab, "gather_organisms", return_value=MagicMock()), \
+            patch.object(main_tab, "render_organisms", side_effect=render):
+        fn({"n": 1}, "fp", 0, "All Samples", [], 20, 1, ["S"], {}, {}, {}, None)
+    assert seen["min_reads_for_validation"] == default
+
+
+def test_c3_a_repository_url_source_round_trips():
+    from nanometa_live.app.tabs.config_tab_helpers import _pipeline_source_from_form
+    from nanometa_live.viewmodels.configuration import gather_configuration
+    from nanometa_live.viewmodels.configuration_fields import (
+        compose_pipeline_source, pipeline_source_parts)
+
+    for url in ("https://github.com/FOI-Bioinformatics/nanometanf",
+                "http://git.example.org/nanometanf.git",
+                "ssh://git@github.com/FOI-Bioinformatics/nanometanf.git",
+                "git@github.com:FOI-Bioinformatics/nanometanf.git"):
+        kind, branch, location = pipeline_source_parts(url)
+        assert (kind, location) == ("url", url)
+        assert compose_pipeline_source(kind, branch, location) == url
+        fields = _fields(gather_configuration(
+            config=_oracle_config("default") | {"pipeline_source": url},
+            status={}, samples=[], version="v"))
+        assert fields["pipeline_source_type"].value_text == "url"
+        assert ("url", "Repository URL") in fields["pipeline_source_type"].options
+        assert fields["pipeline_local_path"].value_text == url
+        assert fields["pipeline_local_path"].shown
+        assert not fields["pipeline_branch"].shown
+        # Dash's form gives the same source back.
+        assert _pipeline_source_from_form(kind, branch, location) == url
+    for source, parts in (("remote:dev", ("remote", "dev", "")),
+                          ("remote:master", ("remote", "master", "")),
+                          ("main", ("remote", "master", "")),
+                          ("local:/opt/nanometanf", ("local", "dev", "/opt/nanometanf")),
+                          ("/opt/nanometanf", ("local", "dev", "/opt/nanometanf"))):
+        assert pipeline_source_parts(source) == parts
+
+
+def test_c3_dashs_form_shows_a_url_source_as_a_url():
+    from dash import Dash
+    from dash_test_utils import get_callback_fn
+    from nanometa_live.app.tabs.config_tab import register_config_callbacks
+
+    app = Dash(__name__, suppress_callback_exceptions=True)
+    register_config_callbacks(app, MagicMock())
+    load = get_callback_fn(app, "config-form-initialized.data",
+                           input_contains="refresh-form-trigger")
+    key = next(k for k, spec in app.callback_map.items()
+               if "config-form-initialized.data" in k
+               and any(i.get("id") == "refresh-form-trigger" for i in spec["inputs"]))
+    order = re.findall(r"([a-z0-9-]+)\.(?:value|data)", key)
+    url = "https://github.com/FOI-Bioinformatics/nanometanf"
+    values = dict(zip(order, load(1, _oracle_config("url_source"), None)))
+    assert values["pipeline-source-type-input"] == "url"
+    assert values["pipeline-local-path-input"] == url
+
+
+def test_c3_dashs_apply_keeps_a_url_source(tmp_path):
+    from nanometa_live.app.tabs.config_field_registry import FORM_FIELD_KWARGS
+    from nanometa_live.app.tabs.config_tab_helpers import build_config_from_form
+
+    inbox, db = tmp_path / "inbox", tmp_path / "db"
+    inbox.mkdir()
+    db.mkdir()
+    for name in ("hash.k2d", "opts.k2d", "taxo.k2d"):
+        (db / name).write_text("x")
+    url = "git@github.com:FOI-Bioinformatics/nanometanf.git"
+    form = {kw: None for kw in FORM_FIELD_KWARGS} | {
+        "nanopore_dir": str(inbox), "kraken_db": str(db),
+        "processing_mode": "realtime", "pipeline_source_type": "url",
+        "pipeline_branch": "dev", "pipeline_local_path": f" {url} "}
+    config, errors = build_config_from_form(
+        {"pipeline_source": "remote:dev", "data_dir": str(tmp_path / "data")}, **form)
+    assert errors == []
+    assert config["pipeline_source"] == url
+
+
+def test_c7_the_update_interval_tooltip_names_no_removed_field():
+    from nanometa_live.app.components.config_form import create_config_form
+    from nanometa_live.viewmodels.configuration_fields import FIELD_BY_KEY
+
+    tooltip = FIELD_BY_KEY["update_interval_seconds"].tooltip
+    assert "Check Interval" not in tooltip
+    assert "Check Interval" not in json.dumps(_tooltips(create_config_form()))
+
+
+def test_c11_the_port_help_says_when_it_applies():
+    from nanometa_live.viewmodels.configuration_fields import FIELD_BY_KEY
+
+    text = FIELD_BY_KEY["gui_port"].help
+    assert "--config" in text and "--port" in text
+    assert "next application launch" not in text
+
+
+# --------------------------------------------------------------------------- #
+# Options, modes, feedback
+# --------------------------------------------------------------------------- #
+
+def test_the_negative_control_options_union_samples_and_saved_values(tmp_path):
+    from fixtures.configuration_oracle.record_oracle import _scenarios
+    from nanometa_live.viewmodels.configuration import (
+        gather_configuration, negative_control_options)
+
+    root = os.path.realpath(tmp_path)
+    paths = _scenarios(root)
+    for name, case in ORACLE["negative_controls"].items():
+        folder = case["input"] and case["input"].replace("<root>", root)
+        expected = tuple(o["value"] for o in case["options"])
+        assert negative_control_options(
+            case["available"], case["selected"], folder) == expected, name
+    view = gather_configuration(
+        config=_oracle_config("default", root) | {
+            "negative_control_samples": ["barcode16", "barcode02"],
+            "nanopore_output_directory": paths["barcoded"]},
+        status={}, samples=["All Samples", "barcode02"], version="v")
+    field = _fields(view)["negative_control_samples"]
+    assert field.options == (("barcode01", "barcode01"), ("barcode02", "barcode02"),
+                             ("barcode16", "barcode16"))
+    assert field.value_text == ("barcode16", "barcode02")
+
+
+def test_mode_aware_fields_follow_the_processing_mode():
+    from nanometa_live.viewmodels.configuration import gather_configuration
+
+    for mode in ("batch", "realtime"):
+        for current in (True, False):
+            config = _oracle_config("default") | {
+                "processing_mode": mode, "kraken2_enable_incremental": current}
+            fields = _fields(gather_configuration(
+                config=config, status={}, samples=[], version="v"))
+            value, disabled, help_text, chunk_disabled, chunk_help = \
+                ORACLE["modes"][f"sync:{mode}:{current}"]
+            inc, chunk = fields["kraken2_enable_incremental"], fields["batch_chunking"]
+            assert (inc.value_text, inc.enabled, inc.help) == (value, not disabled, help_text)
+            assert (chunk.enabled, chunk.help) == (not chunk_disabled, chunk_help)
+            # The state of every mode travels with the field, so a page can
+            # follow a mode chosen but not yet applied.
+            states = {s.mode: s for s in inc.by_mode}
+            assert set(states) == {"batch", "realtime"}
+            assert (states["realtime"].enabled, states["realtime"].value) == (False, True)
+            assert states["batch"].enabled is True
+    fields = _fields(gather_configuration(
+        config=_oracle_config("default"), status={}, samples=[], version="v"))
+    assert fields["sample_name"].shown_when == ("sample_handling", ("single_sample",))
+    assert fields["pipeline_branch"].shown_when == ("pipeline_source_type", ("remote",))
+    assert fields["kraken_db"].by_mode == ()
+
+
+def test_path_feedback_sentences_are_dashs(tmp_path):
+    from fixtures.configuration_oracle.record_oracle import _scenarios
+    from nanometa_live.viewmodels.configuration import (
+        path_check, path_feedback, sample_handling_autodetect)
+
+    root = os.path.realpath(tmp_path)
+    paths = _scenarios(root)
+    config = {}
+    levels = {"text-success": "ok", "text-warning": "warning",
+              "text-danger": "danger", "text-muted": "info", "text-info": "info"}
+
+    def icon_level(icon):
+        return next(lv for cls, lv in levels.items() if icon and cls in icon)
+
+    for name, path in paths.items():
+        for prefix, key in (("nanopore", "nanopore_output_directory"),
+                            ("kraken", "kraken_db")):
+            status, feedback = ORACLE["feedback"][f"{prefix}:{name}"]
+            assert path_feedback(key, path, config) == (feedback and feedback["text"]), name
+            if feedback:
+                assert path_check(key, path, config).level == levels[feedback["class"]]
+        status, feedback = ORACLE["feedback"][f"results:{name}"]
+        check = path_check("results_dir_override", path, config)
+        if feedback:
+            # Dash's sentence about the folder's contents is the sentence.
+            assert check.sentence == feedback["text"], name
+            assert check.level == levels[feedback["class"]]
+        elif name in ("empty", "blank"):
+            assert check is None
+        else:
+            # Dash drew only an icon; the sentence states what it meant.
+            assert check.level == icon_level(status["icon"]), name
+        status, _ = ORACLE["feedback"][f"pipeline:{name}"]
+        check = path_check("pipeline_local_path", path, config)
+        assert (check and check.level) == (status and icon_level(status["icon"])), name
+        for mode in ("by_barcode", "single_sample"):
+            _, line = ORACLE["feedback"][f"autodetect:{name}:{mode}"]
+            got = sample_handling_autodetect(path, mode)
+            assert (got and got.sentence) == (line and line["text"]), (name, mode)
+            if line:
+                assert got.level == levels[line["class"]]
+    assert path_feedback("analysis_name", "x", config) is None
+
+
+def test_the_module_imports_no_web_framework():
+    code = (
+        "import sys\n"
+        "import nanometa_live.viewmodels.configuration_fields\n"
+        "bad = sorted({m.split('.')[0] for m in sys.modules} & "
+        "{'dash', 'flask', 'dash_bootstrap_components', 'pydantic', 'fastapi', "
+        "'starlette', 'uvicorn'})\n"
+        "print(','.join(bad))\n"
+        "import nanometa_live.viewmodels.configuration\n"
+        "bad = sorted({m.split('.')[0] for m in sys.modules} & "
+        "{'pydantic', 'fastapi', 'starlette', 'uvicorn'})\n"
+        "print(','.join(bad))\n")
+    out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True,
+                         capture_output=True, text=True).stdout.splitlines()
+    assert out == ["", ""]
+
+
+# --------------------------------------------------------------------------- #
+# Helpers over the Dash form
+# --------------------------------------------------------------------------- #
+
+def _walk(node):
+    if node is None or isinstance(node, (str, int, float)):
+        return
+    yield node
+    kids = getattr(node, "children", None)
+    for child in (kids if isinstance(kids, (list, tuple)) else [kids]):
+        yield from _walk(child)
+
+
+def _find(form, widget_id):
+    return next(n for n in _walk(form) if getattr(n, "id", None) == widget_id)
+
+
+def _tooltips(form):
+    import dash_bootstrap_components as dbc
+    return [n.children for n in _walk(form) if isinstance(n, dbc.Tooltip)]

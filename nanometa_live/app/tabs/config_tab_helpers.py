@@ -429,6 +429,9 @@ def build_config_from_form(
         # Local selected but no path given: fail loudly instead of
         # silently leaving the previous pipeline_source in place.
         errors.append("Local pipeline path is required when 'Local Path' is selected")
+    elif pipeline_source_type == "url" and (pipeline_local_path or "").strip():
+        # A repository URL is used as given (plan 4b, C3).
+        config["pipeline_source"] = pipeline_local_path.strip()
 
     # Input mode settings
     if processing_mode is not None:
@@ -543,14 +546,13 @@ def build_config_from_form(
 
 def _pipeline_source_from_form(source_type, branch, local_path):
     """Reconstruct the stored ``pipeline_source`` string from the three form
-    fields, mirroring build_config_from_form (remote:<branch> or a normalised
-    local path)."""
-    if source_type == "remote":
-        return f"remote:{branch or 'master'}"
+    fields, mirroring build_config_from_form: remote:<branch>, a normalised
+    local path, or a repository URL as given (``compose_pipeline_source``)."""
+    from nanometa_live.viewmodels.configuration_fields import compose_pipeline_source
     if source_type == "local" and local_path:
         from nanometa_live.core.utils.path_utils import normalise_path
         return normalise_path(local_path)
-    return ""
+    return compose_pipeline_source(source_type, branch, local_path)
 
 
 def config_form_dirty(snapshot, *, form):

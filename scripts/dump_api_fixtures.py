@@ -1059,11 +1059,58 @@ def coverage_number_rules() -> Dict[str, Any]:
     return {"cases": cases}
 
 
+#: Texts typed into a Configuration number field: the hand-typed texts of
+#: plan 4b's Review Focus 4, signs, ASCII and other whitespace, decimals and
+#: exponents in whole-number fields, nine and ten digits, digits of other
+#: scripts, separators, notations and values that are not finite. Each
+#: field's own bounds, and one past each, are added per field.
+_CONFIG_NUMBER_TEXTS = [
+    "1e3", " 30 ", "30.0", "-0", "9999999999", "abc", "", "\uff11\uff10",
+    "0", "1", "5", "10", "+5", "-1", "\t12\n", "\x0b3\x0c", "\u00a05", "5\u00a0",
+    "\u200b5", "2.5", ".5", "5.", "1e-2", "1E-2", "0.010", "-0.0", "1e400", "-1e400",
+    "1e", "e1", ".", "+", "--1", "+-1", "0x10", "1_0", "1,5", "5 5", "inf", "NaN",
+    "000000005", "0000000005", "999999999", "\u0663", "  ", "\x1c5",
+]
+
+
+def config_number_rules() -> Dict[str, Any]:
+    """For each number field of the Configuration form and each text of
+    ``_CONFIG_NUMBER_TEXTS`` plus the field's bounds: whether Apply takes
+    the text, the value it reads, and the sentence a refusal reads
+    (``number_accepted``). ``kind``, ``minimum`` and ``maximum`` are the
+    field's grammar and bounds (``maximum`` the effective one,
+    ``upper_bound``), which the page's view also carries, so the browser's
+    check needs no table of its own."""
+    from nanometa_live.viewmodels.configuration_fields import (
+        FIELDS, NUMBER_KINDS, number_accepted, upper_bound)
+    cases = []
+    for spec in FIELDS:
+        if spec.kind not in NUMBER_KINDS:
+            continue
+        high = upper_bound(spec)
+        bounds = [spec.minimum, high, spec.minimum - 1, high + 1]
+        if spec.kind == "decimal":
+            bounds += [spec.minimum - 0.001, high + 0.001, (spec.minimum + high) / 2]
+        texts = list(_CONFIG_NUMBER_TEXTS)
+        for bound in bounds:
+            text = str(int(bound)) if float(bound).is_integer() else repr(float(bound))
+            if text not in texts:
+                texts.append(text)
+        for text in texts:
+            accepted, value, sentence = number_accepted(spec.key, text)
+            cases.append({"key": spec.key, "kind": spec.kind,
+                          "minimum": spec.minimum, "maximum": high,
+                          "text": text, "accepted": accepted, "value": value,
+                          "sentence": sentence})
+    return {"cases": cases}
+
+
 def rule_fixtures() -> Dict[str, dict]:
     return {"rules.organism_filter": organism_filter_rules(),
             "rules.age_label": age_label_rules(),
             "rules.duration_label": duration_label_rules(),
-            "rules.coverage_numbers": coverage_number_rules()}
+            "rules.coverage_numbers": coverage_number_rules(),
+            "rules.config_numbers": config_number_rules()}
 
 
 # --------------------------------------------------------------------------- #

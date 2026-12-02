@@ -124,6 +124,7 @@
   ],
   "rules": [
     "age_label",
+    "config_numbers",
     "coverage_numbers",
     "duration_label",
     "organism_filter"

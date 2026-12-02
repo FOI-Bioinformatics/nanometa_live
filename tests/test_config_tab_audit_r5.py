@@ -270,9 +270,15 @@ class TestB1RealtimeOnlyFieldsSaySo:
         "max-file-age-input", "kraken2-incremental-input",
     ])
     def test_help_text_names_the_mode(self, cid):
-        src = (PKG / "app" / "components" / "config_form.py").read_text()
-        start = src.index(f'id="{cid}"')
-        block = src[max(0, start - 600): start + 900]
+        # The form's words live in the field registry since plan 4b (the Dash
+        # form draws them from there): the field's label, help, tooltip and
+        # the help it shows in each processing mode.
+        from nanometa_live.viewmodels.configuration_fields import (
+            FIELD_BY_WIDGET, MODE_STATES)
+        spec = FIELD_BY_WIDGET[cid]
+        block = " ".join(filter(None, [spec.label, spec.help, spec.tooltip] + [
+            state[2] for (key, _mode), state in MODE_STATES.items()
+            if key == spec.key]))
         assert re.search(r"real-?time|live mode|live sequencing", block, re.I), (
             f"{cid} is dropped from the launch in batch mode; its help text "
             "does not say the field applies to real-time only"

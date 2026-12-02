@@ -8,7 +8,6 @@ users to configure the application before starting the analysis.
 import logging
 import os
 import json
-from typing import List
 from datetime import datetime
 
 import dash
@@ -18,8 +17,7 @@ import dash_bootstrap_components as dbc
 from dash import html
 
 from nanometa_live.core.workflow.backend_manager import BackendManager
-from nanometa_live.core.config.config_loader import ConfigLoader, default_config
-from nanometa_live.core.config.parameter_mapping import _coerce_minimap2_preset
+from nanometa_live.core.config.config_loader import ConfigLoader
 from nanometa_live.app.utils.github_branches import fetch_nanometanf_branches
 from nanometa_live.app.app import background_callback_manager
 
@@ -44,6 +42,44 @@ from nanometa_live.app.tabs.config_tab_helpers import (  # noqa: E402
     _pipeline_source_from_form,
 )
 from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS  # noqa: E402
+from nanometa_live.viewmodels.configuration import (  # noqa: E402
+    AUTODETECT_NONE,
+    form_values,
+    negative_control_options,
+    path_check,
+    results_folder_contents,
+    results_folder_state,
+    sample_handling_autodetect,
+)
+from nanometa_live.viewmodels.configuration_fields import (  # noqa: E402
+    FIELD_BY_KEY,
+    MODE_STATES,
+)
+
+# How each level of the configuration view's path feedback is drawn: the
+# status icon beside a field, the class of its sentence, the results
+# folder's icon and advisory icon, and the auto-detect line's icon.
+_STATUS_ICONS = {
+    "ok": "bi bi-check-circle text-success",
+    "warning": "bi bi-exclamation-triangle text-warning",
+    "danger": "bi bi-x-circle text-danger",
+}
+_TEXT_CLASS = {"ok": "text-success", "warning": "text-warning",
+               "danger": "text-danger", "info": "text-muted"}
+_RESULTS_ICONS = dict(_STATUS_ICONS, info="bi bi-plus-circle text-info")
+_RESULTS_ADVISORY_ICONS = {"warning": "bi bi-info-circle me-1",
+                           "danger": "bi bi-exclamation-triangle-fill me-1"}
+_AUTODETECT_ICONS = {"ok": "bi bi-check-circle me-1",
+                     "warning": "bi bi-exclamation-triangle-fill me-1",
+                     "info": "bi bi-dash-circle me-1"}
+
+
+def _feedback_icon_and_line(check):
+    """(status icon, sentence) of a path check; blank for no check."""
+    if check is None:
+        return "", ""
+    return (html.I(className=_STATUS_ICONS[check.level]),
+            html.Small(check.sentence, className=_TEXT_CLASS[check.level]))
 
 # The Configuration-form widget bindings are generated from the single registry
 # (config_field_registry) so apply_config_changes' State list and its mapping to
@@ -121,21 +157,8 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         (audit round 5, A13); under by_barcode input the control's name is
         its folder.
         """
-        names: List[str] = []
-        input_samples: List[str] = []
-        if nanopore_dir and str(nanopore_dir).strip():
-            from nanometa_live.core.utils.auto_detect import find_sample_subdirs
-            from nanometa_live.core.utils.path_utils import normalise_path
-            input_samples = [
-                d.name for d in find_sample_subdirs(normalise_path(str(nanopore_dir)))
-            ]
-        for source in (available_samples or [], input_samples, selected or []):
-            if isinstance(source, str):
-                source = [source]
-            for name in source:
-                if name and name != "All Samples" and name not in names:
-                    names.append(str(name))
-        return [{"label": n, "value": n} for n in sorted(names)]
+        names = negative_control_options(available_samples, selected, nanopore_dir)
+        return [{"label": n, "value": n} for n in names]
 
     # Dismiss any lingering dbc tooltip/popover portals when the operator
     # switches tabs. dbc renders these into a detached portal node; when the
@@ -738,84 +761,23 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         run already spreads the first look across every barcode, one arriving
         file per batch.
         """
-        batch_help = ("Classifies each batch as it arrives and keeps a "
-                      "running total. Optional in batch mode.")
-        chunking_help = (
-            "Classifies each barcode in growing chunks, the first chunk of "
-            "every barcode first, so every barcode shows a preliminary result "
-            "early. Right for MinKNOW-sized files (about 4000 reads each); on "
-            "very small files it widens the spread between barcodes without "
-            "shortening the wait. Applies to batch mode only."
-        )
         if processing_mode == "realtime":
-            return True, True, (
-                "Always on in real-time mode: the live cumulative counts are "
-                "built from the per-batch results. Optional in batch mode."
-            ), True, (
-                "Batch mode only. A real-time run classifies each arriving "
-                "file as its own batch, so the first look is already spread "
-                "across every barcode."
-            )
+            _on, held, incremental_help = MODE_STATES[
+                ("kraken2_enable_incremental", "realtime")]
+            chunking_help = MODE_STATES[("batch_chunking", "realtime")][2]
+            return held, True, incremental_help, True, chunking_help
         return (
-            (current if current is not None else True), False, batch_help,
-            False, chunking_help,
+            (current if current is not None else True), False,
+            FIELD_BY_KEY["kraken2_enable_incremental"].help,
+            False, FIELD_BY_KEY["batch_chunking"].help,
         )
 
     # Initialize form from config - ONLY on explicit refresh trigger
     # Changed: app-config is now a State, not an Input, to prevent form resets
     # when other callbacks update the config store
     @app.callback(
-        [
-            Output("analysis-name-input", "value"),
-            Output("nanopore-dir-input", "value"),
-            Output("kraken-db-input", "value"),
-            Output("results-dir-input", "value"),
-            Output("update-interval-input", "value"),
-            Output("realtime-timeout-minutes-input", "value"),
-            Output("min-reads-per-level-input", "value"),
-            Output("memory-mapping-input", "value"),
-            Output("blast-validation-input", "value"),
-            Output("validation-method-input", "value"),
-            Output("minimap2-preset-input", "value"),
-            Output("minimap2-min-mapq-input", "value"),
-            Output("e-value-cutoff-input", "value"),
-            Output("genome-cache-dir-input", "value"),
-            Output("cores-input", "value"),
-            Output("gui-port-input", "value"),
-            Output("pipeline-profile-input", "value"),
-            Output("pipeline-source-type-input", "value"),
-            Output("pipeline-branch-input", "value"),
-            Output("pipeline-local-path-input", "value"),
-            Output("processing-mode-input", "value"),
-            Output("sample-handling-input", "value"),
-            Output("sample-name-input", "value"),
-            Output("negative-controls-input", "value"),
-            Output("qc-tool-input", "value"),
-            Output("skip-nanoplot-input", "value"),
-            Output("kraken2-incremental-input", "value"),
-            Output("batch-chunking-input", "value"),
-            Output("enable-krona-input", "value"),
-            Output("enable-nanopore-stats-input", "value"),
-            # Read filtering and validation overrides
-            Output("chopper-minlength-input", "value"),
-            Output("chopper-quality-input", "value"),
-            Output("chopper-maxlength-input", "value"),
-            Output("filtlong-minlength-input", "value"),
-            Output("validation-identity-input", "value"),
-            Output("kraken2-confidence-input", "value"),
-            Output("kraken2-hitgroups-input", "value"),
-            # Newly exposed settings (2026-05-31)
-            Output("max-file-age-input", "value"),
-            Output("min-reads-for-validation-input", "value"),
-            # Assembly (2026-08-17)
-            Output("enable-assembly-input", "value"),
-            Output("assembler-input", "value"),
-            Output("assembly-scope-input", "value"),
-            Output("assembly-min-depth-input", "value"),
-            Output("assembly-batch-interval-input", "value"),
-            Output("assembly-allow-low-depth-input", "value"),
-            Output("config-form-initialized", "data"),
-        ],
+        [Output(cid, "value") for cid, _ in CONFIG_FORM_FIELDS]
+        + [Output("config-form-initialized", "data")],
         Input("refresh-form-trigger", "data"),
         State("app-config", "data"),
         State("config-form-draft", "data"),
@@ -838,207 +800,15 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
             # A1), and went stale again as fields were added.
             return [no_update] * (len(CONFIG_FORM_FIELDS) + 1)
 
-        # Fallbacks come from the one place the defaults are written, so a
-        # config lacking a key shows the value the app will use (A5).
-        defaults = default_config()
-
-        # Extract values from config
-        analysis_name = config.get("analysis_name", defaults["analysis_name"])
-        nanopore_dir = config.get("nanopore_output_directory", "")
-        kraken_db = config.get("kraken_db", "")
-        # The results field shows the operator OVERRIDE, not the computed run
-        # dir -- so after a run it is empty (derived) rather than the concrete
-        # folder, and a changed Run name re-derives on the next Apply.
-        results_dir = config.get("results_dir_override", "")
-        update_interval = config.get("update_interval_seconds", defaults["update_interval_seconds"])
-        # None in YAML means "run indefinitely"; show empty string to blank the numeric input
-        realtime_timeout_raw = config.get("realtime_timeout_minutes", defaults["realtime_timeout_minutes"])
-        realtime_timeout_minutes = "" if realtime_timeout_raw is None else realtime_timeout_raw
-        min_reads_per_level = config.get("default_reads_per_level", defaults["default_reads_per_level"])
-
-        # Handle boolean values
-        memory_mapping = config.get("kraken_memory_mapping", True)
-        # Ensure it's a boolean regardless of stored format
-        if isinstance(memory_mapping, str):
-            memory_mapping = memory_mapping == "--memory-mapping" or \
-                memory_mapping.lower() in ["true", "yes", "y", "1"]
-        memory_mapping = bool(memory_mapping)
-
-        blast_validation = config.get("blast_validation", True)
-        # Ensure it's a boolean regardless of stored format
-        if isinstance(blast_validation, str):
-            blast_validation = blast_validation.lower() in ["true", "yes", "y", "1"]
-        blast_validation = bool(blast_validation)
-
-        validation_method = config.get("validation_method", defaults["validation_method"])
-        # Normalise presets nanometanf rejects (the GUI briefly offered "sr");
-        # an unmatched value would leave the Select blank rather than showing
-        # the map-ont the launch will actually use.
-        minimap2_preset = _coerce_minimap2_preset(config.get("minimap2_preset", "map-ont"))
-        minimap2_min_mapq = config.get("minimap2_min_mapq", defaults["minimap2_min_mapq"])
-
-        e_value_cutoff = config.get("e_val_cutoff", defaults["e_val_cutoff"])
-        from nanometa_live.core.utils.paths import NanometaPaths
-        genome_cache_dir = config.get("genome_cache_dir") or str(
-            NanometaPaths.from_config(config).data_dir
-        )
-        # Empty field = pipeline default (stored as None).
-        max_cpus_raw = config.get("max_cpus")
-        cores = "" if max_cpus_raw is None else max_cpus_raw
-        gui_port = config.get("gui_port", defaults["gui_port"])
-
-        # Ensure it's a boolean regardless of stored format
-
-        # Pipeline profile
-        pipeline_profile = config.get("pipeline_profile", "conda")
-
-        # Parse pipeline_source to extract type, branch, and local path
-        pipeline_source = config.get("pipeline_source", defaults["pipeline_source"])
-        pipeline_source_type = "remote"
-        # The parse fallback is the same branch the default source names.
-        pipeline_branch = "dev"
-        pipeline_local_path = ""
-
-        if pipeline_source.startswith("remote:"):
-            pipeline_source_type = "remote"
-            pipeline_branch = pipeline_source.split(":", 1)[1] if ":" in pipeline_source else "master"
-        elif pipeline_source in ("master", "main", "dev"):
-            # Shorthand for remote branch
-            pipeline_source_type = "remote"
-            pipeline_branch = "master" if pipeline_source == "main" else pipeline_source
-        elif pipeline_source.startswith("local:"):
-            # Explicit local: prefix convention
-            pipeline_source_type = "local"
-            pipeline_local_path = pipeline_source[len("local:"):]
-        elif os.path.isdir(pipeline_source):
-            # Local path without prefix
-            pipeline_source_type = "local"
-            pipeline_local_path = pipeline_source
-        else:
-            # Assume local path even if it doesn't exist yet
-            pipeline_source_type = "local"
-            pipeline_local_path = pipeline_source
-
-        # Input mode settings
-        processing_mode = config.get("processing_mode", defaults["processing_mode"])
-        sample_handling = config.get("sample_handling", defaults["sample_handling"])
-        sample_name = config.get("sample_name", "sample")
-        negative_controls = config.get("negative_control_samples") or []
-        if isinstance(negative_controls, str):
-            negative_controls = [negative_controls]
-
-        # Pipeline options
-        qc_tool = config.get("qc_tool", defaults["qc_tool"])
-        # fastp is pipeline-only since 2026-09-02: it is not in the select, so
-        # a saved fastp choice would render as no selection and Apply would
-        # write None. Show chopper and say so; the file keeps its value until
-        # Apply.
-        if qc_tool == "fastp":
-            logging.warning(
-                "qc_tool 'fastp' is no longer offered in the Configuration tab; "
-                "the form shows chopper, and Apply Settings will save chopper. "
-                "Keep fastp by editing the config file instead.")
-            qc_tool = "chopper"
-        skip_nanoplot = bool(config.get("skip_nanoplot", False))
-        kraken2_incremental = bool(config.get("kraken2_enable_incremental", True))
-        batch_chunking = bool(config.get("batch_chunking", defaults["batch_chunking"]))
-        enable_krona = bool(config.get("enable_krona_plots", False))
-        enable_nanopore_stats = bool(config.get("enable_nanopore_stats_mqc", False))
-
-        # Read filtering and validation overrides. Defaults match the
-        # nanometanf pipeline-side defaults (chopper_minlength=1000,
-        # chopper_quality=10, etc.) so an operator who has not touched
-        # the new GUI fields keeps the current long-read behaviour. See
-        # docs/audit-2026-04-29-short-amplicons.md for amplicon-friendly
-        # values.
-        chopper_minlength = config.get("chopper_minlength", defaults["chopper_minlength"])
-        chopper_quality = config.get("chopper_quality", defaults["chopper_quality"])
-        chopper_maxlength = config.get("chopper_maxlength") or None
-        filtlong_minlength = config.get("filtlong_min_length", defaults["filtlong_min_length"])
-        validation_identity = config.get("validation_identity_threshold", defaults["validation_identity_threshold"])
-        kraken2_confidence = config.get("kraken2_confidence", defaults["kraken2_confidence"])
-        kraken2_hitgroups = config.get("kraken2_minimum_hit_groups", defaults["kraken2_minimum_hit_groups"])
-
-        # Empty field = process every pre-existing file (stored as None).
-        max_file_age_raw = config.get("max_file_age_minutes")
-        max_file_age_minutes = "" if max_file_age_raw is None else max_file_age_raw
-        min_reads_for_validation = config.get("min_reads_for_validation", defaults["min_reads_for_validation"])
-
-        # Assembly (2026-08-17).
-        enable_assembly = bool(config.get("enable_assembly", False))
-        assembly_scope = config.get("assembly_scope", defaults["assembly_scope"])
-        if assembly_scope not in ("metagenome", "targeted", "both"):
-            assembly_scope = defaults["assembly_scope"]
-        assembly_min_depth = config.get("assembly_min_depth", defaults["assembly_min_depth"])
-        assembly_batch_interval = config.get(
-            "assembly_batch_interval", defaults["assembly_batch_interval"])
-        assembly_allow_low_depth = bool(config.get("assembly_allow_low_depth", False))
-        # Miniasm is no longer offered in the select (assembly audit): a saved
-        # choice of it would render as no selection and Apply would write None.
-        # Show flye and say so, as the qc_tool fastp path above does; the file
-        # keeps its value until Apply.
-        assembler = config.get("assembler", defaults["assembler"])
-        if assembler == "miniasm":
-            logging.warning(
-                "assembler 'miniasm' is no longer offered in the Configuration "
-                "tab: it writes no assembly statistics and has no build for "
-                "this platform. The form shows flye, and Apply Settings will "
-                "save flye. Keep miniasm by editing the config file instead.")
-        if assembler != "flye":
-            assembler = "flye"
-
-        return [
-            analysis_name,
-            nanopore_dir,
-            kraken_db,
-            results_dir,
-            update_interval,
-            realtime_timeout_minutes,
-            min_reads_per_level,
-            memory_mapping,
-            blast_validation,
-            validation_method,
-            minimap2_preset,
-            minimap2_min_mapq,
-            e_value_cutoff,
-            genome_cache_dir,
-            cores,
-            gui_port,
-            pipeline_profile,
-            pipeline_source_type,
-            pipeline_branch,
-            pipeline_local_path,
-            processing_mode,
-            sample_handling,
-            sample_name,
-            negative_controls,
-            qc_tool,
-            skip_nanoplot,
-            kraken2_incremental,
-            batch_chunking,
-            enable_krona,
-            enable_nanopore_stats,
-            chopper_minlength,
-            chopper_quality,
-            chopper_maxlength,
-            filtlong_minlength,
-            validation_identity,
-            kraken2_confidence,
-            kraken2_hitgroups,
-            max_file_age_minutes,
-            min_reads_for_validation,
-            enable_assembly,
-            assembler,
-            assembly_scope,
-            assembly_min_depth,
-            assembly_batch_interval,
-            assembly_allow_low_depth,
-            # Mark the form as initialised so the value cascade does not flag
-            # it Modified -- unless a draft was overlaid, in which case the
-            # cascade must run the real comparison: a reload restored unsaved
-            # edits with a clean badge (audit round 5, A6).
-            not bool(draft),
-        ]
+        # The values come from the configuration view's form loader, whose
+        # fallbacks are the defaults the app uses (A5), so this form and the
+        # React page show one configuration the same way.
+        values = form_values(config, warn=True)
+        # Mark the form as initialised so the value cascade does not flag
+        # it Modified -- unless a draft was overlaid, in which case the
+        # cascade must run the real comparison: a reload restored unsaved
+        # edits with a clean badge (audit round 5, A6).
+        return [values[cid] for cid, _ in CONFIG_FORM_FIELDS] + [not bool(draft)]
 
     # Species watchlist management is now handled in the Watchlist & Preparation tab
     # via WatchlistManager - all legacy species callbacks have been removed
@@ -1307,24 +1077,7 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
     )
     def validate_nanopore_directory(path):
         """Provide real-time validation feedback for nanopore directory."""
-        if not path or not path.strip():
-            return "", ""
-
-        if not os.path.exists(path):
-            return (
-                html.I(className="bi bi-x-circle text-danger"),
-                html.Small("Directory does not exist.", className="text-danger")
-            )
-        elif not os.path.isdir(path):
-            return (
-                html.I(className="bi bi-x-circle text-danger"),
-                html.Small("Path is not a directory.", className="text-danger")
-            )
-        else:
-            return (
-                html.I(className="bi bi-check-circle text-success"),
-                html.Small("Directory found.", className="text-success")
-            )
+        return _feedback_icon_and_line(path_check("nanopore_output_directory", path))
 
     @app.callback(
         Output("sample-handling-autodetect", "children"),
@@ -1338,84 +1091,18 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         """Render a one-line preview of the detected directory layout.
 
         Helps the operator pick a sample-handling mode that matches the
-        actual input folder. The detection is delegated to
-        ``core.utils.auto_detect.detect_sample_handling`` so the rule
-        cannot drift from the validation path used at Apply Settings.
+        actual input folder. The line is the configuration view's
+        (``sample_handling_autodetect``), which delegates the detection to
+        ``core.utils.auto_detect.detect_sample_handling`` so the rule cannot
+        drift from the validation path used at Apply Settings.
         """
-        if not nanopore_dir or not str(nanopore_dir).strip():
+        line = sample_handling_autodetect(nanopore_dir, current_mode)
+        if line is None:
             return ""
-
-        path = os.path.expanduser(str(nanopore_dir).strip())
-        if not os.path.isdir(path):
-            return html.Small(
-                [
-                    html.I(className="bi bi-dash-circle me-1"),
-                    "Auto-detect: enter an existing folder to preview the layout.",
-                ],
-                className="text-muted",
-            )
-
-        try:
-            import glob as _glob
-            from nanometa_live.core.utils.auto_detect import (
-                detect_sample_handling,
-                find_sample_subdirs,
-                is_barcode_named,
-            )
-
-            detected_mode, _reason = detect_sample_handling(path)
-            sample_dirs = find_sample_subdirs(path)
-            flat_fastqs = (
-                _glob.glob(os.path.join(path, "*.fastq*"))
-                + _glob.glob(os.path.join(path, "*.fq*"))
-            )
-
-            if sample_dirs:
-                conventional = [d for d in sample_dirs if is_barcode_named(d.name)]
-                layout_label = "barcoded" if conventional else "subdirectory-per-sample"
-                count_label = (
-                    f"{len(sample_dirs)} sample folder"
-                    + ("s" if len(sample_dirs) != 1 else "")
-                )
-            elif flat_fastqs:
-                layout_label = "flat"
-                count_label = (
-                    f"{len(flat_fastqs)} FASTQ file"
-                    + ("s" if len(flat_fastqs) != 1 else "")
-                )
-            else:
-                return html.Small(
-                    [
-                        html.I(className="bi bi-exclamation-circle me-1"),
-                        "Auto-detect: no FASTQ files or sample subdirectories found.",
-                    ],
-                    className="text-warning",
-                )
-
-            mismatch = current_mode and current_mode != detected_mode
-            icon_class = (
-                "bi bi-exclamation-triangle-fill me-1"
-                if mismatch
-                else "bi bi-check-circle me-1"
-            )
-            text_class = "text-warning" if mismatch else "text-success"
-            tail = (
-                f" Current selection ({current_mode}) does not match; "
-                f"consider switching to {detected_mode}."
-                if mismatch
-                else ""
-            )
-            return html.Small(
-                [
-                    html.I(className=icon_class),
-                    f"Detected layout: {layout_label} with {count_label} -> "
-                    f"suggested mode: {detected_mode}.{tail}",
-                ],
-                className=text_class,
-            )
-        except (OSError, ValueError) as exc:
-            logging.debug(f"Auto-detect preview failed for {path}: {exc}")
-            return ""
+        icon = ("bi bi-exclamation-circle me-1" if line.sentence == AUTODETECT_NONE
+                else _AUTODETECT_ICONS[line.level])
+        return html.Small([html.I(className=icon), line.sentence],
+                          className=_TEXT_CLASS[line.level])
 
     @app.callback(
         [
@@ -1426,38 +1113,11 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         prevent_initial_call=True,
     )
     def validate_kraken_database(path):
-        """Provide real-time validation feedback for Kraken2 database."""
-        if not path or not path.strip():
-            return "", ""
+        """Provide real-time validation feedback for Kraken2 database.
 
-        if not os.path.exists(path):
-            return (
-                html.I(className="bi bi-x-circle text-danger"),
-                html.Small("Directory does not exist.", className="text-danger")
-            )
-        elif not os.path.isdir(path):
-            return (
-                html.I(className="bi bi-x-circle text-danger"),
-                html.Small("Path is not a directory.", className="text-danger")
-            )
-        else:
-            # Delegate to the single source of truth so this real-time
-            # feedback never drifts from the launch-time gate
-            # (parameter_mapping.validate_nextflow_params) or the apply
-            # callback, all of which use check_kraken_db.
-            from nanometa_live.core.utils.kraken_utils import check_kraken_db
-            _valid, missing_files = check_kraken_db(path)
-
-            if missing_files:
-                return (
-                    html.I(className="bi bi-exclamation-triangle text-warning"),
-                    html.Small(f"Missing database files: {', '.join(missing_files)}", className="text-warning")
-                )
-            else:
-                return (
-                    html.I(className="bi bi-check-circle text-success"),
-                    html.Small("Valid Kraken2 database found.", className="text-success")
-                )
+        The check delegates to ``check_kraken_db``, the single source of truth
+        the launch-time gate and the Apply callback also use."""
+        return _feedback_icon_and_line(path_check("kraken_db", path))
 
     @app.callback(
         Output("results-dir-status", "children"),
@@ -1472,60 +1132,19 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         already contains result data so the operator knows that Start will
         prompt to archive or resume rather than silently overwrite."""
         if not path or not path.strip():
-            # Empty is OK - will use default ~/nanometa_results
+            # Empty is OK: the folder is derived from the run name.
             return html.I(className="bi bi-info-circle text-muted"), ""
-
         expanded_path = os.path.expanduser(path)
-
-        # Existing-results advisory (independent of the writability icon).
+        state = results_folder_state(expanded_path)
+        contents = results_folder_contents(expanded_path)
         feedback = ""
-        try:
-            found = backend_manager.detect_existing_results(expanded_path) if backend_manager else []
-        except Exception as e:
-            logging.debug("detect_existing_results(%s) failed; no overwrite advisory shown: %s", expanded_path, e)
-            found = []
-        if found:
-            has_meta = (
-                backend_manager.read_run_metadata(expanded_path) is not None
-                if backend_manager else False
+        if contents is not None:
+            feedback = html.Small(
+                [html.I(className=_RESULTS_ADVISORY_ICONS[contents.level]),
+                 contents.sentence],
+                className=_TEXT_CLASS[contents.level],
             )
-            if has_meta:
-                feedback = html.Small(
-                    [
-                        html.I(className="bi bi-info-circle me-1"),
-                        "This folder already contains Nanometa Live results. "
-                        "Start will prompt to archive or resume.",
-                    ],
-                    className="text-warning",
-                )
-            else:
-                feedback = html.Small(
-                    [
-                        html.I(className="bi bi-exclamation-triangle-fill me-1"),
-                        "This folder contains data not created by Nanometa Live. "
-                        "Start will require moving it to a subfolder first.",
-                    ],
-                    className="text-danger",
-                )
-
-        if os.path.exists(expanded_path):
-            if os.path.isdir(expanded_path):
-                # Directory exists - check if writable
-                if os.access(expanded_path, os.W_OK):
-                    icon = html.I(className="bi bi-check-circle text-success")
-                else:
-                    icon = html.I(className="bi bi-exclamation-triangle text-warning")
-            else:
-                # Path exists but is not a directory
-                icon = html.I(className="bi bi-x-circle text-danger")
-        else:
-            # Directory doesn't exist - will be created (show info icon)
-            parent = os.path.dirname(expanded_path)
-            if parent and os.path.exists(parent) and os.access(parent, os.W_OK):
-                icon = html.I(className="bi bi-plus-circle text-info")
-            else:
-                icon = html.I(className="bi bi-exclamation-triangle text-warning")
-        return icon, feedback
+        return html.I(className=_RESULTS_ICONS[state.level]), feedback
 
     @app.callback(
         Output("pipeline-path-status", "children"),
@@ -1533,23 +1152,10 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         prevent_initial_call=True,
     )
     def validate_pipeline_path(path):
-        """Provide real-time validation feedback for local pipeline path."""
-        if not path or not path.strip():
-            return ""
-
-        expanded_path = os.path.expanduser(path)
-
-        if not os.path.exists(expanded_path):
-            return html.I(className="bi bi-x-circle text-danger")
-        elif not os.path.isdir(expanded_path):
-            return html.I(className="bi bi-x-circle text-danger")
-        else:
-            # Check for main.nf file (required for Nextflow pipeline)
-            main_nf = os.path.join(expanded_path, "main.nf")
-            if not os.path.exists(main_nf):
-                return html.I(className="bi bi-exclamation-triangle text-warning")
-            else:
-                return html.I(className="bi bi-check-circle text-success")
+        """Provide real-time validation feedback for local pipeline path:
+        a directory holding main.nf is found."""
+        check = path_check("pipeline_local_path", path)
+        return "" if check is None else html.I(className=_STATUS_ICONS[check.level])
 
     # =========================================================================
     # Configuration State Management Callbacks (v2.0)

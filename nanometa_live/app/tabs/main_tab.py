@@ -58,6 +58,7 @@ from nanometa_live.app.tabs.main_tab_helpers import (  # noqa: E402
     validation_store_entry,
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
+from nanometa_live.viewmodels.configuration_fields import field_default
 from nanometa_live.app.utils.on_demand_results import on_demand_results
 from nanometa_live.app.callbacks.samples import _dataless_samples
 
@@ -303,8 +304,11 @@ def register_main_callbacks(app: Dash):
         render = dict(
             ranks=tax_ranks, min_abundance=min_abundance, top=top_count,
             blast_validation_enabled=bool(config.get("blast_validation", False)),
-            # Minimum reads for the Validate button (avoids noise).
-            min_reads_for_validation=config.get("min_reads_for_validation", 50))
+            # Minimum reads for the Validate button (avoids noise); a
+            # configuration without the key takes the field's default (C1).
+            min_reads_for_validation=config.get(
+                "min_reads_for_validation",
+                field_default("min_reads_for_validation")))
         view = None
         try:
             # F1 cross-tab agreement: the aggregated view takes the total
