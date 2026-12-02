@@ -803,3 +803,19 @@ def test_a_changed_dialog_says_so_in_dash(tmp_path):
     assert is_open is True and notif is no_update
     assert "".join(texts(body)).startswith(rc.COLLISION_CHANGED)
     assert "seqkit" in pending["found"]
+
+
+def test_while_a_start_is_in_flight_the_title_says_so(tmp_path):
+    """S-M4: during a start transition the button shows Stop, disabled (the
+    run controls make Stop unavailable while ``starting``), with the title
+    "Stop the running analysis pipeline", which describes an action the
+    button refuses. The title is the in-progress sentence then."""
+    cb = _status_callbacks()
+    config = config_for(str(tmp_path / "run"))
+    starting = {"running": True, "starting": True,
+                "pipeline_status": "starting"}
+    with process_readiness(READY, config):
+        assert cb.button(dict(starting), config, None)[2] is True
+        assert cb.title(config, dict(starting), None) == rc.IN_PROGRESS
+        assert cb.title(config, {"running": True}, None) == (
+            "Stop the running analysis pipeline")

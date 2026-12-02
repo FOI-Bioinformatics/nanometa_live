@@ -255,6 +255,10 @@ def register_status(app, backend_manager):
         if config and config.get("visualization_only", False):
             return "Not available in visualization mode - displaying existing results only"
         if status and status.get("running", False):
+            if status.get("starting"):
+                # Stop is not available during a start (run_controls); the
+                # title says why, as the API's start reason does.
+                return rc.IN_PROGRESS
             return "Stop the running analysis pipeline"
         if config and status:
             reason = rc.run_controls(
