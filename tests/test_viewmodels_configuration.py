@@ -707,3 +707,56 @@ def test_only_the_held_choice_keys_pass_an_unlisted_value_through():
             continue
         shown = form_values({"data_dir": "/tmp/nm-held", spec.key: "unheard-of"})[spec.widget]
         assert (shown == "unheard-of") == (spec.key in HELD_CHOICE_KEYS), spec.key
+
+
+def test_the_input_folder_scan_is_memoised(tmp_path):
+    """M2 (Task 5 review): a view build scans the input folder once, a
+    second build of the same folder none, and a change of the folder or of
+    one of its sample folders scans again. Both reset paths empty the memo."""
+    import time
+
+    from nanometa_live.core.config.config_loader import default_config
+    from nanometa_live.core.utils import auto_detect
+    from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+    from nanometa_live.viewmodels import configuration as cv
+    reads = tmp_path / "reads"
+    for name in ("barcode01", "barcode02"):
+        (reads / name).mkdir(parents=True)
+        (reads / name / "a.fastq").write_text("@r\nA\n+\nI\n")
+    config = dict(default_config(), nanopore_output_directory=str(reads),
+                  sample_handling="by_barcode", genome_cache_dir=str(tmp_path))
+    cv.clear_configuration_memo()
+
+    def build():
+        return cv.gather_configuration(config=config, status={}, samples=[],
+                                       version="x-1")
+
+    def note_and_options(view):
+        fields = {f.key: f for _g, fs in view.groups for f in fs}
+        return (fields["sample_handling"].note,
+                fields["negative_control_samples"].options)
+
+    with patch.object(auto_detect, "detect_sample_handling",
+                      wraps=auto_detect.detect_sample_handling) as detect, \
+         patch.object(auto_detect, "find_sample_subdirs",
+                      wraps=auto_detect.find_sample_subdirs) as subdirs:
+        first = note_and_options(build())
+        calls = (detect.call_count, subdirs.call_count)
+        assert note_and_options(build()) == first
+        assert (detect.call_count, subdirs.call_count) == calls
+        (reads / "custom").mkdir()
+        time.sleep(0.01)
+        (reads / "custom" / "b.fastq").write_text("@r\nA\n+\nI\n")
+        changed = note_and_options(build())
+        assert ("custom", "custom") in changed[1]
+        assert detect.call_count == calls[0] + 1
+    assert first[0].startswith("Detected layout: barcoded with 2 sample folders")
+    assert dict(first[1]) == {"barcode01": "barcode01", "barcode02": "barcode02"}
+    assert calls[0] == 1, calls
+    assert cv._input_scan_memo
+    clear_all_loader_caches()
+    assert not cv._input_scan_memo
+    build()
+    from scripts.perf.instrument import reset_caches
+    reset_caches()
+    assert not cv._input_scan_memo

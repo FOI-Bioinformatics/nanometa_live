@@ -42,12 +42,14 @@ DEFAULT_WSGI_WORKERS = 32
 def build_asgi_app(dash_app, backend_manager,
                    config: Optional[Mapping[str, Any]],
                    *, wsgi_workers: int = DEFAULT_WSGI_WORKERS,
-                   host: str = DEFAULT_HOST, port: int = DEFAULT_PORT
-                   ) -> FastAPI:
+                   host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
+                   source_name: Optional[str] = None) -> FastAPI:
     """The API with the Dash app mounted at "/".
 
     ``host`` and ``port`` are the address the server binds; the write
     guard's allow-list is the loopback names with that port.
+    ``source_name`` is the name of the file ``--config`` read, which the
+    Configuration page states as the configuration's source.
 
     Registers the configuration service with ``set_config_service`` so the
     Dash callbacks reach the one configuration of the process. The hub reads the process's
@@ -57,7 +59,8 @@ def build_asgi_app(dash_app, backend_manager,
     is stopped on shutdown, and the probe thread is a daemon. The job
     manager is made here and shut down by the lifespan before the hub.
     """
-    config_service = ConfigService(config, backend=backend_manager)
+    config_service = ConfigService(config, backend=backend_manager,
+                                   source_name=source_name)
     set_config_service(config_service)
     readiness = get_readiness_service()
     hub = StateHub(backend_manager, config_service, readiness=readiness)
@@ -121,7 +124,8 @@ def _wsgi_workers_from_env(environ: Mapping[str, str] = os.environ) -> int:
 
 
 def serve(dash_app, *, host: str, port: int, backend_manager,
-          config: Optional[Mapping[str, Any]]) -> None:
+          config: Optional[Mapping[str, Any]],
+          source_name: Optional[str] = None) -> None:
     """Run the API and the Dash app under uvicorn until interrupted.
 
     No signal handler is installed here: uvicorn handles SIGINT/SIGTERM,
@@ -130,7 +134,7 @@ def serve(dash_app, *, host: str, port: int, backend_manager,
     """
     app = build_asgi_app(dash_app, backend_manager, config,
                          wsgi_workers=_wsgi_workers_from_env(),
-                         host=host, port=port)
+                         host=host, port=port, source_name=source_name)
     # The Server is built here, not by uvicorn.run, so that the event stream
     # can ask it whether it is stopping. An open stream never ends by itself:
     # with a browser tab attached a Ctrl-C waited the whole grace period,

@@ -184,7 +184,16 @@ def _run_visualization_mode(args) -> None:
 
     # Start server
     _run_server(app, host=args.host, port=args.port, debug=args.debug,
-                backend_manager=backend_manager, config=config, serve=serve)
+                backend_manager=backend_manager, config=config, serve=serve,
+                source_name=boot_source_name(getattr(args, "config", None)))
+
+
+def boot_source_name(config_path) -> "str | None":
+    """The name the Configuration page gives a configuration read with
+    ``--config``: the file's name; None without one (the defaults)."""
+    if not config_path:
+        return None
+    return os.path.basename(str(config_path).rstrip(os.sep)) or None
 
 
 def _port_is_free(host: str, port: int) -> None:
@@ -254,7 +263,7 @@ _RESOLVE = object()
 
 def _run_server(app, *, host: str, port: int, debug: bool,
                 backend_manager=None, config=None,
-                serve=_RESOLVE) -> None:
+                serve=_RESOLVE, source_name=None) -> None:
     """Run the server, turning port-in-use into an actionable message.
 
     By default uvicorn serves the API under /api/v1 and the Dash app
@@ -296,7 +305,8 @@ def _run_server(app, *, host: str, port: int, debug: bool,
         else:
             _port_is_free(host, port)
             serve(app, host=host, port=port,
-                  backend_manager=backend_manager, config=config)
+                  backend_manager=backend_manager, config=config,
+                  source_name=source_name)
     except OSError as e:
         if e.errno != errno.EADDRINUSE:
             raise

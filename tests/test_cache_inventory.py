@@ -55,6 +55,7 @@ WATCHED_MODULES = [
     "viewmodels/validation_reads.py",
     "viewmodels/validation_coverage_detail.py",
     "viewmodels/validation_consensus.py",
+    "viewmodels/configuration.py",
 ]
 
 # Names covered by clear_all_loader_caches and/or instrument.reset_caches,
@@ -98,6 +99,7 @@ COVERED_OR_EXEMPT = {
                          # viewmodels/validation_consensus (clear_consensus_memo), both paths
     "_parse_memo",       # viewmodels/validation_reads (clear_reads_memo, both paths)
     "_detail_memo",      # viewmodels/validation_coverage_detail (clear_coverage_detail_memo, both paths)
+    "_input_scan_memo",  # viewmodels/configuration (clear_configuration_memo, both paths)
     "_payload_memo",     # viewmodels/validation (clear_validation_memo, both
                          # paths; an entry lives only while its view is memoised)
     # exempt: not caches

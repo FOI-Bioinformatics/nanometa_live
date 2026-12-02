@@ -179,8 +179,10 @@ class ConfigPresetView(BaseModel):
 
 
 class ConfigPresetsResponse(BaseModel):
-    """``GET /config/presets``: the saved configurations, newest first."""
+    """``GET /config/presets``: the saved configurations, newest first;
+    ``error`` says why none could be listed."""
     presets: List[ConfigPresetView]
+    error: Optional[str]
 
 
 class ConfigPathFeedbackView(BaseModel):

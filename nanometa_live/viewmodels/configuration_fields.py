@@ -116,6 +116,17 @@ SOURCE_KINDS = (("remote", "Remote (GitHub)"), ("local", "Local Path"))
 #: The phrase that names a value kept from the configuration file although
 #: the form does not offer it (a repository URL source, an unlisted choice).
 FROM_CONFIGURATION_FILE = "(from the configuration file)"
+
+
+def is_valid_text(name: str) -> bool:
+    """False for a name that is not valid UTF-8 on disk: Python gives it a
+    lone surrogate (``\\udcff``), which a JSON answer cannot encode. A
+    listing leaves such a name out rather than send it."""
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 _URL_PREFIXES = ("https://", "http://", "ssh://", "git@")
 
 

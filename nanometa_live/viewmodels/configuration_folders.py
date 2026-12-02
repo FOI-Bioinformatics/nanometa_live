@@ -13,7 +13,8 @@ absolute) but never resolved, so a link the operator chose stays named as
 chosen and its parent is the folder that holds the link. Inside a folder, a
 symbolic link to a directory is listed by its own name and path, marked
 ``link``; a link to anything else, or one whose target is missing, is left
-out. The only thing read about a link's target is whether it is a
+out. A folder whose name is not valid UTF-8 (a lone surrogate in Python) is
+left out and counted in ``more``: a JSON answer cannot carry the name. The only thing read about a link's target is whether it is a
 directory: nothing outside the listed folder is listed until the operator
 opens the link.
 
@@ -29,7 +30,7 @@ from typing import Any, Mapping, Optional, Tuple
 from nanometa_live.viewmodels.configuration import (
     DIRECTORY_MISSING, NOT_A_DIRECTORY)
 from nanometa_live.viewmodels.configuration_fields import (
-    FIELD_BY_KEY, pipeline_source_parts)
+    FIELD_BY_KEY, is_valid_text, pipeline_source_parts)
 
 #: At most this many folders are listed.
 FOLDER_LIMIT = 500
@@ -56,13 +57,21 @@ class FolderListing:
     error: Optional[str]
 
 
-def more_sentence(count: int) -> Optional[str]:
-    """The sentence for ``count`` folders past the limit, or None."""
-    if count <= 0:
-        return None
+def more_sentence(count: int, unnamed: int = 0) -> Optional[str]:
+    """The sentence for ``count`` folders past the limit and ``unnamed``
+    folders whose names are not valid text, or None."""
+    parts = []
     if count == 1:
-        return "1 more folder is not listed; type a path to open one."
-    return f"{count} more folders are not listed; type a path to open one."
+        parts.append("1 more folder is not listed; type a path to open one.")
+    elif count > 1:
+        parts.append(f"{count} more folders are not listed; type a path to "
+                     "open one.")
+    if unnamed == 1:
+        parts.append("1 folder whose name is not valid text is not listed.")
+    elif unnamed > 1:
+        parts.append(f"{unnamed} folders whose names are not valid text are "
+                     "not listed.")
+    return " ".join(parts) or None
 
 
 def _absolute(text: str) -> str:
@@ -107,6 +116,7 @@ def list_folders(path: str) -> FolderListing:
     parent = os.path.dirname(folder)
     parent = parent if parent and parent != folder else None
     found = []
+    unnamed = 0
     try:
         if not os.path.exists(folder):
             return _refused(folder, parent, DIRECTORY_MISSING)
@@ -117,10 +127,14 @@ def list_folders(path: str) -> FolderListing:
                 if entry.name.startswith("."):
                     continue
                 try:
-                    if entry.is_dir():
-                        found.append((entry.name, entry.is_symlink()))
+                    if not entry.is_dir():
+                        continue
                 except OSError:
                     continue
+                if is_valid_text(entry.name):
+                    found.append((entry.name, entry.is_symlink()))
+                else:
+                    unnamed += 1
     except PermissionError:
         return _refused(folder, parent, PERMISSION_DENIED)
     except OSError as exc:
@@ -130,4 +144,5 @@ def list_folders(path: str) -> FolderListing:
     shown = tuple(FolderEntry(name=name, path=os.path.join(folder, name), link=link)
                   for name, link in found[:FOLDER_LIMIT])
     return FolderListing(path=folder, parent=parent, folders=shown,
-                         more=more_sentence(len(found) - FOLDER_LIMIT), error=None)
+                         more=more_sentence(len(found) - FOLDER_LIMIT, unnamed),
+                         error=None)

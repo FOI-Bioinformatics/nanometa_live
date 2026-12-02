@@ -1167,8 +1167,19 @@
         "type": "object"
       },
       "ConfigPresetsResponse": {
-        "description": "``GET /config/presets``: the saved configurations, newest first.",
+        "description": "``GET /config/presets``: the saved configurations, newest first;\n``error`` says why none could be listed.",
         "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
           "presets": {
             "items": {
               "$ref": "#/components/schemas/ConfigPresetView"
@@ -1178,7 +1189,8 @@
           }
         },
         "required": [
-          "presets"
+          "presets",
+          "error"
         ],
         "title": "ConfigPresetsResponse",
         "type": "object"

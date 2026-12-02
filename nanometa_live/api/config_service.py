@@ -55,7 +55,7 @@ from nanometa_live.viewmodels.configuration_apply import (
     apply_notice,
     parse_config_values,
 )
-from nanometa_live.viewmodels.configuration_fields import STRIP_CHARS
+from nanometa_live.viewmodels.configuration_fields import STRIP_CHARS, is_valid_text
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +99,9 @@ class ServiceResult:
     current ones when it was refused). ``notice`` is (title, message,
     level), Dash's toast as data. ``stale`` is set when ``expected_version``
     was not current, ``not_found`` when a preset name is not listed;
-    ``saved_path`` is the file a Save wrote.
+    ``saved_path`` is the file a Save wrote. ``source_name`` names where
+    the configuration came from (the boot file, a loaded preset; None: the
+    defaults).
     """
     ok: bool
     config: Dict[str, Any]
@@ -109,6 +111,7 @@ class ServiceResult:
     stale: bool = False
     not_found: bool = False
     saved_path: Optional[str] = None
+    source_name: Optional[str] = None
 
 
 def running_run_config(stored: Mapping[str, Any],
@@ -161,8 +164,8 @@ class ConfigService:
 
     def __init__(self, boot_config: Optional[Mapping[str, Any]], *, backend=None,
                  on_change: Optional[Callable[[], None]] = None,
-                 configs_dir_for: Optional[Callable[[Mapping[str, Any]], str]] = None
-                 ) -> None:
+                 configs_dir_for: Optional[Callable[[Mapping[str, Any]], str]] = None,
+                 source_name: Optional[str] = None) -> None:
         self._backend = backend
         # Not reentrant: nothing under it calls back into the service, and
         # ``on_change`` runs after it is released.
@@ -174,6 +177,9 @@ class ConfigService:
         self.on_change = on_change
         self._configs_dir_for = configs_dir_for or _default_configs_dir
         self._logged: set = set()
+        #: Where the configuration came from: the boot file's name, the
+        #: loaded preset's, None for the defaults. Apply keeps it.
+        self._source: Optional[str] = source_name
 
     # ------------------------------------------------------------------ #
     # Readers
@@ -209,10 +215,11 @@ class ConfigService:
             return ""
         return resolve_outdir_for_fingerprint(config) or ""
 
-    def config_and_version(self) -> Tuple[Dict[str, Any], str]:
-        """A copy of the configuration and its version, read together."""
+    def held(self) -> Tuple[Dict[str, Any], str, Optional[str]]:
+        """A copy of the configuration, its version and its source name,
+        read together."""
         with self._lock:
-            return dict(self._config), self._version_locked()
+            return dict(self._config), self._version_locked(), self._source
 
     def presets(self) -> Tuple[Tuple[str, str], ...]:
         """(name, date) of each saved configuration, newest first. The name
@@ -221,12 +228,14 @@ class ConfigService:
         opened, so the listing costs one ``stat`` per preset and does not
         create the folder (it parsed every file before, about 15 ms each).
         A link and a hidden file are left out: Load and Delete refuse them
-        (``_preset_path``)."""
+        (``_preset_path``). So is a name that is not valid UTF-8, which an
+        answer could not carry."""
         found = []
         try:
             with os.scandir(self._configs_dir()) as entries:
                 for entry in entries:
                     if (entry.name.endswith(".yaml") and not entry.name.startswith(".")
+                            and is_valid_text(entry.name)
                             and entry.is_file(follow_symlinks=False)):
                         found.append((entry.stat(follow_symlinks=False).st_mtime,
                                       entry.name[:-len(".yaml")]))
@@ -277,6 +286,7 @@ class ConfigService:
             normalise_config_paths(config)
             self._pin_run_folders(config, running)
             autosave_session_config(config, self._configs_dir_for(config))
+            self._source = None           # under the lock (``_change``)
             return config, None, ("Configuration Reset",
                                   "All settings have been restored to defaults", "info")
         return self._change("reset", expected_version, change)
@@ -300,6 +310,7 @@ class ConfigService:
                     config.pop(key, None)
             config["results_output_directory"] = resolve_run_outdir(config)
             self._pin_run_folders(config, running)
+            self._source = name           # under the lock (``_change``)
             return config, None, ("Configuration Loaded",
                                   f"Successfully loaded configuration: {name}", "success")
         return self._change("load", expected_version, change)
@@ -376,22 +387,23 @@ class ConfigService:
         with self._lock:
             current = dict(self._config)
             version = self._version_locked()
+            source = self._source
         stem, sentence = preset_name(name)
         if sentence is not None:
-            return self._refused(current, version, ConfigRefusal(
+            return self._refused(current, version, source, ConfigRefusal(
                 title="Error", message=sentence, level="danger", fields={}))
         try:
             from nanometa_live.core.config.config_loader import ConfigLoader
             path = ConfigLoader(self._configs_dir_for(current)).save_config(
                 dict(current), f"{stem}.yaml")
         except Exception as exc:
-            return self._refused(current, version, self._unexpected(
+            return self._refused(current, version, source, self._unexpected(
                 "save", exc, "Failed to save configuration"))
         return ServiceResult(ok=True, config=current, version=version,
                              notice=("Configuration Saved",
                                      f"Successfully saved configuration as: {stem}",
                                      "success"),
-                             saved_path=path)
+                             saved_path=path, source_name=source)
 
     def delete_preset(self, name: Any) -> ServiceResult:
         """Delete the saved configuration ``name``. "last-session" cannot be
@@ -399,26 +411,29 @@ class ConfigService:
         with self._lock:
             current = dict(self._config)
             version = self._version_locked()
+            source = self._source
         if name == LAST_SESSION:
-            return self._refused(current, version, ConfigRefusal(
+            return self._refused(current, version, source, ConfigRefusal(
                 title="Cannot Delete",
                 message="The auto-save configuration cannot be deleted.",
                 level="warning", fields={}))
         path = self._preset_path(name, current)
         if path is None:
-            return self._refused(current, version, _not_found(name), not_found=True)
+            return self._refused(current, version, source, _not_found(name),
+                                 not_found=True)
         try:
             from nanometa_live.core.config.config_loader import ConfigLoader
             deleted = ConfigLoader(os.path.dirname(path)).delete_config(path)
         except Exception as exc:
-            return self._refused(current, version, self._unexpected(
+            return self._refused(current, version, source, self._unexpected(
                 "delete", exc, "Failed to delete configuration"))
         if not deleted:
-            return self._refused(current, version, ConfigRefusal(
+            return self._refused(current, version, source, ConfigRefusal(
                 title="Error", message=f"Failed to delete configuration: {name}",
                 level="danger", fields={}))
         return ServiceResult(ok=True, config=current, version=version,
-                             notice=("Configuration Deleted", f"Deleted: {name}", "info"))
+                             notice=("Configuration Deleted", f"Deleted: {name}", "info"),
+                             source_name=source)
 
     # ------------------------------------------------------------------ #
     # Internals
@@ -536,23 +551,26 @@ class ConfigService:
                                      refusal=ConfigRefusal(
                                          title=STALE_TITLE, message=STALE_MESSAGE,
                                          level="warning", fields={}),
-                                     stale=True)
+                                     stale=True, source_name=self._source)
+            source = self._source
             try:
                 config, refusal, notice = change(current, running)
             except _PresetNotFound as missing:
-                return self._refused(current, version, _not_found(missing.args[0]),
-                                     not_found=True)
+                return self._refused(current, version, source,
+                                     _not_found(missing.args[0]), not_found=True)
             except Exception as exc:
                 config, refusal, notice = None, self._unexpected(
                     operation, exc, "The configuration could not be changed"), None
             if refusal is not None:
-                return self._refused(current, version, refusal)
+                self._source = source     # a refused change names nothing new
+                return self._refused(current, version, source, refusal)
             if config != self._config:
                 self._config = config
                 self._n += 1
                 changed = True
             result = ServiceResult(ok=True, config=dict(self._config),
-                                   version=self._version_locked(), notice=notice)
+                                   version=self._version_locked(), notice=notice,
+                                   source_name=self._source)
         if changed:
             self._notify()
         return result
@@ -579,10 +597,11 @@ class ConfigService:
             logger.exception("Configuration change hook failed")
 
     @staticmethod
-    def _refused(config, version, refusal: ConfigRefusal,
+    def _refused(config, version, source, refusal: ConfigRefusal,
                  not_found: bool = False) -> ServiceResult:
         return ServiceResult(ok=False, config=dict(config), version=version,
-                             refusal=refusal, not_found=not_found)
+                             refusal=refusal, not_found=not_found,
+                             source_name=source)
 
     def _unexpected(self, operation: str, exc: Exception, lead: str) -> ConfigRefusal:
         """A refusal naming the exception's type only; the message with its

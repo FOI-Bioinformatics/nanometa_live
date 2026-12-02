@@ -265,7 +265,7 @@ def test_reset_answers_the_defaults_and_a_stale_reset_is_409(rig):
 # --------------------------------------------------------------------------- #
 
 def test_presets_are_saved_listed_loaded_and_deleted_by_name(rig):
-    assert rig.get("/config/presets").json() == {"presets": []}
+    assert rig.get("/config/presets").json() == {"presets": [], "error": None}
     saved = _ok(rig.write("POST", "/config/presets", {"name": "My run"}))
     assert saved["notice"]["title"] == "Configuration Saved"
     assert saved["view"]["version"] == rig.service.version
@@ -726,3 +726,177 @@ def test_config_changed_carries_the_version(rig):
     assert events[0].data == {"epoch": rig.hub.snapshot().epoch,
                               "version": rig.service.version}
     assert json.loads(json.dumps(events[0].data)) == events[0].data
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 1
+# --------------------------------------------------------------------------- #
+
+BAD = "bad\udcff"          # a name that is not valid UTF-8, as os gives it
+
+
+def test_odd_file_names_never_break_an_answer(rig, tmp_path, monkeypatch):
+    """I1. On a Linux field machine a folder name that is not valid UTF-8
+    reaches Python with a lone surrogate. It is left out of the folder
+    listing (and counted), the saved configurations and the negative-control
+    options; a path text the answer echoes is escaped, never a 500."""
+    from nanometa_live.core.utils import auto_detect
+    real_scandir = os.scandir
+    real_subdirs = auto_detect.find_sample_subdirs
+
+    class Renamed:
+        def __init__(self, entry):
+            self._entry = entry
+            self.name = BAD if entry.name == "bad" else (
+                BAD + ".yaml" if entry.name == "bad.yaml" else entry.name)
+            self.path = entry.path
+
+        def __getattr__(self, attr):
+            return getattr(self._entry, attr)
+
+    class Scan:
+        def __init__(self, path):
+            self._it = real_scandir(path)
+
+        def __enter__(self):
+            return (Renamed(e) for e in self._it)
+
+        def __exit__(self, *exc):
+            self._it.close()
+
+        def __iter__(self):
+            return (Renamed(e) for e in self._it)
+
+    def subdirs(folder):
+        return [d.with_name(BAD) if d.name == "bad" else d
+                for d in real_subdirs(folder)]
+
+    browse = tmp_path / "browse"
+    (browse / "good").mkdir(parents=True)
+    (browse / "bad").mkdir()
+    barcodes = tmp_path / "barcoded"
+    for name in ("barcode01", "bad"):
+        (barcodes / name).mkdir(parents=True)
+        (barcodes / name / "r.fastq").write_text("@r\nA\n+\nI\n")
+    _ok(rig.write("PUT", "/config", {
+        "version": rig.service.version,
+        "values": {"nanopore_output_directory": str(barcodes),
+                   "sample_handling": "by_barcode"}}))
+    rig.service.save_preset("bad")
+    monkeypatch.setattr(os, "scandir", Scan)
+    monkeypatch.setattr(auto_detect, "find_sample_subdirs", subdirs)
+    from nanometa_live.viewmodels.configuration import clear_configuration_memo
+    clear_configuration_memo()
+
+    listing = rig.get("/config/folders", path=str(browse))
+    assert listing.status_code == 200, listing.text
+    assert [f["name"] for f in listing.json()["folders"]] == ["good"]
+    assert listing.json()["more"] == ("1 folder whose name is not valid text "
+                                      "is not listed.")
+    presets = rig.get("/config/presets")
+    assert presets.status_code == 200, presets.text
+    assert "bad" not in json.dumps(presets.json())
+    view = rig.get("/config")
+    assert view.status_code == 200, view.text
+    options = _fields(view.json()["view"])["negative_control_samples"]["options"]
+    assert [o["value"] for o in options] == ["barcode01"]
+    monkeypatch.undo()
+
+    # A configured path that holds a surrogate is escaped in the answer.
+    held = dict(rig.service.config(), results_dir_override="/odd/" + BAD)
+    rig.service.adopt_launch(held)
+    r = rig.get("/config")
+    assert r.status_code == 200, r.text
+    assert _fields(r.json()["view"])["results_dir_override"]["value_text"] == \
+        "/odd/" + BAD
+    raw = ('{"version": "%s", "values": {"kraken_db": "/odd/\\udcff"}}'
+           % rig.service.version).encode()
+    r = rig.write("PUT", "/config", raw=raw)
+    assert r.status_code == 409, r.text
+    assert r.json()["refusal"]["fields"]["kraken_db"]
+
+
+def test_the_source_is_named(rig):
+    """I2. The service names where its configuration came from: the boot
+    file, a loaded preset, the defaults after a Reset; Apply keeps it."""
+    from nanometa_live.api.config_service import ConfigService
+    from nanometa_live.viewmodels.configuration import DEFAULT_SOURCE_NAME
+    assert _ok(rig.get("/config"))["view"]["source_name"] == DEFAULT_SOURCE_NAME
+    named = ConfigService({"analysis_name": "x"}, source_name="site.yaml")
+    assert named.held()[2] == "site.yaml"
+    rig.service._source = "site.yaml"
+    assert _ok(rig.get("/config"))["view"]["source_name"] == "site.yaml"
+    applied = _ok(rig.write("PUT", "/config", {
+        "version": rig.service.version,
+        "values": {"update_interval_seconds": "45"}}))
+    assert applied["view"]["source_name"] == "site.yaml"
+    _ok(rig.write("POST", "/config/presets", {"name": "Field A"}))
+    loaded = _ok(rig.write("POST", "/config/presets/Field%20A/load",
+                           {"version": rig.service.version}))
+    assert loaded["view"]["source_name"] == "Field A"
+    assert _ok(rig.get("/config"))["view"]["source_name"] == "Field A"
+    reset = _ok(rig.write("POST", "/config/reset",
+                          {"version": rig.service.version}))
+    assert reset["view"]["source_name"] == DEFAULT_SOURCE_NAME
+
+
+def test_the_boot_file_name_reaches_the_service(tmp_path, sample_config):
+    """I2. ``--config`` names the boot source: the entry point passes the
+    file's name through ``serve`` to the service."""
+    from unittest.mock import MagicMock
+
+    from nanometa_live.api.config_service import (
+        get_config_service, set_config_service)
+    from nanometa_live.api.server import build_asgi_app
+    from nanometa_live.app import __main__ as entry
+    with patch("nanometa_live.api.server.serve") as serve, \
+            patch.object(entry, "_port_is_free", return_value=None):
+        entry._run_server(MagicMock(), host="127.0.0.1", port=8050,
+                          debug=False, backend_manager=MagicMock(), config={},
+                          source_name="site.yaml")
+    assert serve.call_args.kwargs["source_name"] == "site.yaml"
+    import dash
+    try:
+        build_asgi_app(dash.Dash(__name__), MagicMock(), sample_config,
+                       source_name="site.yaml")
+        assert get_config_service().held()[2] == "site.yaml"
+    finally:
+        set_config_service(None)
+    from nanometa_live.app.__main__ import boot_source_name
+    assert boot_source_name("/etc/nanometa/site.yaml") == "site.yaml"
+    assert boot_source_name(None) is None
+
+
+def test_a_change_made_but_not_shown_is_a_warning(rig):
+    """M1: an Apply that was made but whose view could not be built is not
+    titled as an error."""
+    with patch("nanometa_live.api.configuration.gather_configuration",
+               side_effect=RuntimeError("boom")):
+        r = rig.write("PUT", "/config", {"version": rig.service.version,
+                                         "values": {"update_interval_seconds": "45"}})
+    refusal = _refused(r)
+    assert (refusal["title"], refusal["level"]) == ("Applied, not shown", "warning")
+    assert rig.service.config()["update_interval_seconds"] == 45
+
+
+def test_a_nul_in_a_path_is_refused_up_front(rig):
+    """M3: a NUL in a typed path is not a path."""
+    from nanometa_live.viewmodels.configuration import PATH_NOT_VALID, path_check
+    for key in ("nanopore_output_directory", "kraken_db", "results_dir_override",
+                "pipeline_local_path"):
+        check = path_check(key, "/data/x\x00y")
+        assert (check.level, check.sentence) == ("danger", PATH_NOT_VALID), key
+        r = rig.get("/config/path-check", field=key, text="/data/x\x00y")
+        assert r.json()["feedback"]["sentence"] == PATH_NOT_VALID, key
+
+
+def test_a_presets_failure_is_a_sentence_never_a_500(rig):
+    """M4: a failure outside the listing's own OSError handling (a malformed
+    data_dir in NanometaPaths) is the listing's error sentence."""
+    with patch.object(type(rig.service), "_configs_dir",
+                      side_effect=ValueError("bad data_dir")):
+        r = rig.get("/config/presets")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"presets": [], "error": (
+        "The saved configurations could not be listed: ValueError.")}
+    assert rig.get("/config/presets").json()["error"] is None

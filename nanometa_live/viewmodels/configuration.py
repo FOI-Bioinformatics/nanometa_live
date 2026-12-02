@@ -19,13 +19,16 @@ from __future__ import annotations
 import glob
 import logging
 import os
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, Mapping, Optional, Tuple, Union
 
 from nanometa_live.core.config.config_loader import default_config
 from nanometa_live.viewmodels.configuration_fields import (
     FIELD_BY_KEY, FIELDS, FROM_CONFIGURATION_FILE, GROUPS, MODE_STATES, MODES,
-    NUMBER_KINDS, FieldSpec, choice_options, pipeline_source_parts, refusal_sentence)
+    NUMBER_KINDS, FieldSpec, choice_options, is_valid_text, pipeline_source_parts,
+    refusal_sentence)
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +67,8 @@ URL_SOURCE_SENTENCE = ("This pipeline source is a repository URL, which Start "
                        "does not accept. Choose a branch or a local folder.")
 URL_SOURCE_REQUIRED = ("A pipeline source is required: choose a branch or a "
                        "local folder.")
+#: A typed path that holds a NUL character.
+PATH_NOT_VALID = "This is not a valid path."
 AUTODETECT_ENTER = "Auto-detect: enter an existing folder to preview the layout."
 AUTODETECT_NONE = "Auto-detect: no FASTQ files or sample subdirectories found."
 
@@ -349,6 +354,8 @@ def path_check(key: str, text: Any, config: Optional[Mapping[str, Any]] = None
     """
     if not isinstance(text, str) or not text.strip():
         return None
+    if "\x00" in text:
+        return PathFeedback("danger", PATH_NOT_VALID)
     if key == "nanopore_output_directory":
         return _directory_check(text)
     if key == "kraken_db":
@@ -370,36 +377,104 @@ def path_feedback(key: str, text: Any, config: Optional[Mapping[str, Any]] = Non
     return check.sentence if check else None
 
 
-def sample_handling_autodetect(folder: Any, mode: Any) -> Optional[PathFeedback]:
-    """The auto-detect line under Sample Handling for the input folder
-    ``folder`` and the chosen handling ``mode``: the layout found, the
-    number of sample folders or FASTQ files, the suggested handling and,
-    when the choice differs, the advice to switch. None for an empty folder
-    text or an unreadable folder."""
-    from nanometa_live.core.utils.auto_detect import (
-        detect_sample_handling, find_sample_subdirs, is_barcode_named)
-    if not folder or not str(folder).strip():
+@dataclass(frozen=True)
+class _InputScan:
+    """What the auto-detect line and the negative-control options read
+    from the input folder: the suggested handling, the sample folders
+    (their names when valid text, their number, whether one is
+    barcode-named) and the number of FASTQ files at the top."""
+    detected: str
+    sample_names: Tuple[str, ...]
+    sample_count: int
+    barcoded: bool
+    flat_count: int
+
+
+#: The input folder's scan by (real path, the folder's mtime, each direct
+#: subfolder's name and mtime): a file added at the top moves the first, a
+#: sample folder's first FASTQ the second. At most ``_INPUT_SCAN_MAX``.
+_input_scan_memo: "OrderedDict[Tuple[Any, ...], _InputScan]" = OrderedDict()
+_INPUT_SCAN_MAX = 8
+_input_scan_lock = threading.Lock()
+
+
+def clear_configuration_memo() -> None:
+    """Empty the input-folder scan memo (both reset paths call this)."""
+    with _input_scan_lock:
+        _input_scan_memo.clear()
+
+
+def _scan_key(path: str) -> Tuple[Any, ...]:
+    real = os.path.realpath(path)
+    subdirs = []
+    with os.scandir(real) as entries:
+        for entry in entries:
+            try:
+                if entry.is_dir():
+                    subdirs.append((entry.name, entry.stat().st_mtime_ns))
+            except OSError:
+                continue
+    return real, os.stat(real).st_mtime_ns, tuple(sorted(subdirs))
+
+
+def _input_scan(path: str) -> Optional[_InputScan]:
+    """The scan of the input folder ``path`` (memoised), or None when it
+    is not a readable folder."""
+    from nanometa_live.core.utils import auto_detect
+    if "\x00" in path or not os.path.isdir(path):
         return None
-    path = os.path.expanduser(str(folder).strip())
-    if not os.path.isdir(path):
-        return PathFeedback("info", AUTODETECT_ENTER)
     try:
-        detected, _reason = detect_sample_handling(path)
-        sample_dirs = find_sample_subdirs(path)
+        key = _scan_key(path)
+        with _input_scan_lock:
+            held = _input_scan_memo.get(key)
+            if held is not None:
+                _input_scan_memo.move_to_end(key)
+                return held
+        detected, _reason = auto_detect.detect_sample_handling(path)
+        sample_dirs = auto_detect.find_sample_subdirs(path)
         flat = (glob.glob(os.path.join(path, "*.fastq*"))
                 + glob.glob(os.path.join(path, "*.fq*")))
     except (OSError, ValueError) as exc:
         logger.debug("Auto-detect preview failed for %s: %s", path, exc)
         return None
-    if sample_dirs:
-        layout = ("barcoded" if any(is_barcode_named(d.name) for d in sample_dirs)
-                  else "subdirectory-per-sample")
-        count = f"{len(sample_dirs)} sample folder" + ("s" if len(sample_dirs) != 1 else "")
-    elif flat:
+    scan = _InputScan(
+        detected=detected,
+        sample_names=tuple(d.name for d in sample_dirs if is_valid_text(d.name)),
+        sample_count=len(sample_dirs),
+        barcoded=any(auto_detect.is_barcode_named(d.name) for d in sample_dirs),
+        flat_count=len(flat))
+    with _input_scan_lock:
+        _input_scan_memo[key] = scan
+        while len(_input_scan_memo) > _INPUT_SCAN_MAX:
+            _input_scan_memo.popitem(last=False)
+    return scan
+
+
+def sample_handling_autodetect(folder: Any, mode: Any) -> Optional[PathFeedback]:
+    """The auto-detect line under Sample Handling for the input folder
+    ``folder`` and the chosen handling ``mode``: the layout found, the
+    number of sample folders or FASTQ files, the suggested handling and,
+    when the choice differs, the advice to switch. None for an empty folder
+    text or an unreadable folder. The folder's scan is memoised
+    (``_input_scan``)."""
+    if not folder or not str(folder).strip():
+        return None
+    path = os.path.expanduser(str(folder).strip())
+    if "\x00" in path or not os.path.isdir(path):
+        return PathFeedback("info", AUTODETECT_ENTER)
+    scan = _input_scan(path)
+    if scan is None:
+        return None
+    if scan.sample_count:
+        layout = "barcoded" if scan.barcoded else "subdirectory-per-sample"
+        count = f"{scan.sample_count} sample folder" + (
+            "s" if scan.sample_count != 1 else "")
+    elif scan.flat_count:
         layout = "flat"
-        count = f"{len(flat)} FASTQ file" + ("s" if len(flat) != 1 else "")
+        count = f"{scan.flat_count} FASTQ file" + ("s" if scan.flat_count != 1 else "")
     else:
         return PathFeedback("warning", AUTODETECT_NONE)
+    detected = scan.detected
     mismatch = bool(mode) and mode != detected
     tail = (f" Current selection ({mode}) does not match; "
             f"consider switching to {detected}." if mismatch else "")
@@ -413,16 +488,18 @@ def negative_control_options(samples: Any, selected: Any, input_folder: Any
     """The names the Negative Controls field offers: the detected samples,
     the input folder's sample folders and the names already saved, without
     "All Samples", sorted. A saved name is offered even when no sample of
-    this run carries it, so a declaration made before the run is kept."""
-    folders: Iterable[str] = ()
+    this run carries it, so a declaration made before the run is kept. A
+    name that is not valid text (an undecodable folder name) is left out."""
+    folders: Tuple[str, ...] = ()
     if input_folder and str(input_folder).strip():
-        from nanometa_live.core.utils.auto_detect import find_sample_subdirs
         from nanometa_live.core.utils.path_utils import normalise_path
-        folders = [d.name for d in find_sample_subdirs(normalise_path(str(input_folder)))]
+        scan = _input_scan(normalise_path(str(input_folder)))
+        folders = scan.sample_names if scan else ()
     names = []
     for source in (samples or [], folders, selected or []):
         for name in ([source] if isinstance(source, str) else source):
-            if name and name != "All Samples" and str(name) not in names:
+            if (name and name != "All Samples" and str(name) not in names
+                    and is_valid_text(str(name))):
                 names.append(str(name))
     return tuple(sorted(names))
 

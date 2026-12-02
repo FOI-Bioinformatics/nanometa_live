@@ -63,6 +63,8 @@ OFFLINE_NOT_UNDERSTOOD = "The offline setting must be on or off."
 READ_FAILED = "The configuration could not be read: {kind}."
 SHOWN_FAILED = ("The change was made, but the configuration could not be "
                 "shown: {kind}. Reload the page.")
+SHOWN_FAILED_TITLE = "Applied, not shown"
+PRESETS_FAILED = "The saved configurations could not be listed: {kind}."
 CHECK_FAILED = "The path could not be checked: {kind}."
 
 _LOGGED_MAX = 256
@@ -101,8 +103,22 @@ def _refusal_view(title: str, message: str, level: str = "danger",
                              fields=dict(fields or {}))
 
 
+class AsciiJSONResponse(JSONResponse):
+    """JSON written with every non-ASCII character escaped. A name that is
+    not valid UTF-8 on disk reaches Python as a lone surrogate, which the
+    default (UTF-8) rendering cannot encode, so a configured path holding
+    one gave a 500; escaped, it travels as ``\\udcff`` and the page shows
+    it as the browser decodes it. Listings leave such names out
+    (``is_valid_text``); this covers every path text an answer echoes."""
+
+    def render(self, content: Any) -> bytes:
+        return json.dumps(content, ensure_ascii=True, allow_nan=False,
+                          separators=(",", ":")).encode("ascii")
+
+
 def _json(code: int, model) -> JSONResponse:
-    return JSONResponse(model.model_dump(mode="json"), status_code=code)
+    """The model as an ``AsciiJSONResponse``."""
+    return AsciiJSONResponse(model.model_dump(mode="json"), status_code=code)
 
 
 class ConfigurationRoutes:
@@ -114,14 +130,15 @@ class ConfigurationRoutes:
 
     # -- the view ---------------------------------------------------------- #
 
-    def _view(self, config: Mapping[str, Any], version: str
-              ) -> Tuple[int, ConfigurationViewModel]:
+    def _view(self, config: Mapping[str, Any], version: str,
+              source_name: Optional[str]) -> Tuple[int, ConfigurationViewModel]:
         """(epoch, view) of ``config`` at ``version``, with the run status
         and the sample names of one hub snapshot."""
         snap = self.hub.snapshot()
         view = gather_configuration(
             config=config, status=snap.status,
-            samples=[s.name for s in snap.samples], version=version)
+            samples=[s.name for s in snap.samples], version=version,
+            source_name=source_name)
         return snap.epoch, ConfigurationViewModel.from_view(view)
 
     def _epoch(self) -> int:
@@ -135,8 +152,8 @@ class ConfigurationRoutes:
 
     def read(self) -> Tuple[int, ConfigurationResponse]:
         try:
-            config, version = self.service.config_and_version()
-            epoch, view = self._view(config, version)
+            config, version, source = self.service.held()
+            epoch, view = self._view(config, version, source)
             return 200, ConfigurationResponse(epoch=epoch, view=view)
         except Exception as exc:
             return self._refused(_refusal_view(
@@ -147,17 +164,19 @@ class ConfigurationRoutes:
         if result.not_found:
             return 404, ConfigNotFoundView(detail=result.refusal.message)
         if result.stale:
-            epoch, view = self._view(result.config, result.version)
+            epoch, view = self._view(result.config, result.version,
+                                     result.source_name)
             return 409, ConfigurationResponse(epoch=epoch, stale=ConfigStaleView(
                 view=view, message=result.refusal.message))
         if not result.ok:
             r = result.refusal
             return self._refused(_refusal_view(r.title, r.message, r.level, r.fields))
         try:
-            epoch, view = self._view(result.config, result.version)
+            epoch, view = self._view(result.config, result.version,
+                                     result.source_name)
         except Exception as exc:
             return self._refused(_refusal_view(
-                "Error", _failed(SHOWN_FAILED, exc)))
+                SHOWN_FAILED_TITLE, _failed(SHOWN_FAILED, exc), "warning"))
         notice = None
         if result.notice:
             title, message, level = result.notice
@@ -222,13 +241,17 @@ class ConfigurationRoutes:
     # -- the other reads --------------------------------------------------- #
 
     def presets(self) -> ConfigPresetsResponse:
+        try:
+            held = self.service.presets()
+        except Exception as exc:
+            return ConfigPresetsResponse(presets=[], error=_failed(PRESETS_FAILED, exc))
         listed = []
-        for name, saved_at in self.service.presets():
+        for name, saved_at in held:
             auto = name == LAST_SESSION
             listed.append(ConfigPresetView(
                 name=name, label=LAST_SESSION_LABEL if auto else name,
                 saved_at=saved_at, deletable=not auto))
-        return ConfigPresetsResponse(presets=listed)
+        return ConfigPresetsResponse(presets=listed, error=None)
 
     def path_check(self, field: Optional[str], text: Optional[str]
                    ) -> ConfigPathCheckResponse:
@@ -308,24 +331,24 @@ def _add_read_routes(router: APIRouter, routes: ConfigurationRoutes) -> None:
 
     @router.get("/config/presets", response_model=ConfigPresetsResponse,
                 dependencies=local, responses=_GUARD_403)
-    def config_presets() -> ConfigPresetsResponse:
+    def config_presets() -> JSONResponse:
         """The saved configurations, newest first."""
-        return routes.presets()
+        return _json(200, routes.presets())
 
     @router.get("/config/path-check", response_model=ConfigPathCheckResponse,
                 dependencies=local, responses=_GUARD_403)
     def config_path_check(field: Optional[str] = None,
-                          text: Optional[str] = None) -> ConfigPathCheckResponse:
+                          text: Optional[str] = None) -> JSONResponse:
         """The sentence the path ``text`` earns in the field ``field``."""
-        return routes.path_check(field, text)
+        return _json(200, routes.path_check(field, text))
 
     @router.get("/config/folders", response_model=ConfigFoldersResponse,
                 dependencies=local, responses=_GUARD_403)
     def config_folders(path: Optional[str] = None,
-                       field: Optional[str] = None) -> ConfigFoldersResponse:
+                       field: Optional[str] = None) -> JSONResponse:
         """The folders inside ``path``, or inside the field's folder (else
         the home directory) when no path is given."""
-        return routes.folders(path, field)
+        return _json(200, routes.folders(path, field))
 
 
 def _add_write_routes(router: APIRouter, routes: ConfigurationRoutes) -> None:

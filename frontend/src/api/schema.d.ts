@@ -1644,9 +1644,12 @@ export interface components {
         };
         /**
          * ConfigPresetsResponse
-         * @description ``GET /config/presets``: the saved configurations, newest first.
+         * @description ``GET /config/presets``: the saved configurations, newest first;
+         *     ``error`` says why none could be listed.
          */
         ConfigPresetsResponse: {
+            /** Error */
+            error: string | null;
             /** Presets */
             presets: components["schemas"]["ConfigPresetView"][];
         };
