@@ -82,6 +82,12 @@ def _log_once(message: str, exc: Optional[BaseException] = None) -> None:
     logger.error("%s", message, exc_info=exc)
 
 
+#: Where ``BackendManager._held_lock_message`` appends the lock's record
+#: (user, host name, PIDs): a job's outcome stops there, because
+#: ``GET /jobs/{id}`` can be read from a network page; Dash's toast and the
+#: log keep the record (final fix wave of plan 4a, S-M5).
+LOCK_RECORD = "\nLock info:"
+
 #: The note a start that failed after its archive appends (Task 3,
 #: ``BackendTransitions._start_transition``); the only text kept after a
 #: sentence whose exception text is removed.
@@ -94,7 +100,8 @@ def outcome_sentence(kind: str, message: str) -> str:
     A message in one of ``EXCEPTION_TEXT_PREFIXES`` keeps its prefix and
     reads "<prefix>: see the log."; everything after the prefix is dropped
     (an exception's text can span lines, as a YAML parse error does, and
-    carry a path and a file's contents) except a trailing archive note. The
+    carry a path and a file's contents) except a trailing archive note. A
+    held-lock refusal ends before the lock's record (``LOCK_RECORD``). The
     full message is logged once. Every other sentence passes unchanged.
     """
     body, note, archive_path = message.rpartition(ARCHIVE_NOTE)
@@ -104,6 +111,9 @@ def outcome_sentence(kind: str, message: str) -> str:
         if body.startswith(prefix + ":"):
             _log_once(f"The {kind} did not complete: {message}")
             return f"{prefix}: {SEE_THE_LOG}{note}{archive_path}"
+    if LOCK_RECORD in body:
+        _log_once(f"The {kind} did not complete: {message}")
+        return f"{body.partition(LOCK_RECORD)[0]}{note}{archive_path}"
     return message
 
 

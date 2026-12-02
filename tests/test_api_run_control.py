@@ -622,9 +622,12 @@ def test_without_an_override_the_folder_is_named_after_the_analysis(
 def test_a_folder_another_instance_holds_is_a_failed_job_with_the_lock_sentence(
         make_rig, tmp_path):
     """RUN-47: a start into a folder whose lock another live instance holds
-    is refused by the backend's lock (``BackendManager.start`` returns
-    ``_acquire_lock``'s answer), and the job states the lock's sentence,
-    which names the lock file and the holder's record, as Dash's toast does.
+    is refused by the backend's lock; the test drives the real
+    ``BackendManager._acquire_lock`` in place of ``BackendManager.start``
+    (which returns that function's answer unchanged). The job states the
+    lock's sentence with the lock file. The lock's record (user, host name,
+    PIDs) stays in Dash's toast and the log: ``GET /jobs/{id}`` can be read
+    from a network page (final fix wave, S-M5).
     """
     outdir = tmp_path / "run"
     outdir.mkdir()
@@ -640,10 +643,14 @@ def test_a_folder_another_instance_holds_is_a_failed_job_with_the_lock_sentence(
         job = rig.job(r.json()["job"]["id"])
         assert job["state"] == "failed"
         lock_file = str(outdir / ".nanometa.lock")
-        assert job["outcome_text"].startswith(
+        assert job["outcome_text"] == (
             "Another pipeline is already running in this directory. "
             f"Lock file: {lock_file}")
-        assert f'"pid": {os.getpid()}' in job["outcome_text"]
+        assert f'"pid": {os.getpid()}' not in job["outcome_text"]
+        # Dash's toast reads the backend's outcome, which keeps the record.
+        outcome = rig.backend.consume_transition_result()
+        assert "\nLock info: " in outcome["message"]
+        assert f'"pid": {os.getpid()}' in outcome["message"]
     finally:
         holder._release_lock()
 
@@ -1120,3 +1127,20 @@ def test_a_changed_description_carries_the_notice(make_rig, tmp_path):
                                         "key": "0" * 16}))
     assert again["notice"] == rc.COLLISION_CHANGED
     assert rig.starts == []
+
+
+def test_a_held_lock_outcome_ends_before_the_lock_record(make_rig):
+    """S-M5: the lock's record (user, host name, PIDs) is cut from a job's
+    outcome, and an archive note after it is kept."""
+    rig = make_rig()
+    rig.ready()
+    rig.start_result = (False, (
+        "Another pipeline is already running in this directory. Lock file: "
+        f"/r/.nanometa.lock\nLock info: {{\"user\": \"{SENTINEL}\"}}"
+        "\nPrevious results archived to /r/_archive_z"))
+    job = rig.job(rig.post(START).json()["job"]["id"])
+    assert job["outcome_text"] == (
+        "Another pipeline is already running in this directory. Lock file: "
+        "/r/.nanometa.lock\nPrevious results archived to /r/_archive_z")
+    assert SENTINEL not in json.dumps(rig.client.get(
+        f"/api/v1/jobs/{job['id']}").json())
