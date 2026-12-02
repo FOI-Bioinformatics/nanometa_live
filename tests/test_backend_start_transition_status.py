@@ -536,3 +536,32 @@ def test_a_transition_that_raises_a_base_exception_ends_and_frees_the_backend(
     assert ok and stop_id != tid
     _wait_done(bm)
     assert bm.transition_outcome(stop_id)["done"] is True
+
+
+def test_dashs_toast_announces_only_an_outcome_that_ended_recently(
+        tmp_path, monkeypatch):
+    """S-M3: a start made from /v2 with no Dash tab open left its outcome
+    unconsumed, and a Dash tab opened hours later toasted "Analysis
+    Started" (or "Start failed: <text>"), switched to the Dashboard and
+    merged the backend's configuration into its own. Dash's once-per-process
+    toast now takes only an outcome that ended within two idle poll
+    intervals (120 s); the outcome stays readable by id."""
+    import time as time_module
+    clock = {"now": 5000.0}
+    monkeypatch.setattr(time_module, "monotonic", lambda: clock["now"])
+    bm = BackendManager(str(tmp_path / "data"))
+    bm.start = lambda profile=None, resume=False: (True, "started")
+    bm.stop = lambda: (True, "stopped")
+
+    _, _, old = bm.start_async()
+    _wait_done(bm)
+    clock["now"] += 121.0
+    assert bm.consume_transition_result() is None
+    assert bm.transition_outcome(old)["message"] == "started"
+
+    _, _, recent = bm.stop_async()
+    _wait_done(bm)
+    clock["now"] += 110.0
+    assert bm.consume_transition_result() == {
+        "kind": "stop", "success": True, "message": "stopped"}
+    assert bm.consume_transition_result() is None

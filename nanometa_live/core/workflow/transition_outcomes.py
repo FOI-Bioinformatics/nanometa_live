@@ -23,6 +23,7 @@ archived in its request thread before it launched.
 import logging
 import os
 import threading
+import time
 try:
     import fcntl
 except ImportError:
@@ -32,6 +33,13 @@ from datetime import datetime
 from typing import Any, Callable, Dict, Optional, Tuple
 
 OUTCOMES_KEPT = 50
+
+#: Dash's terminal toast announces an outcome that ended at most this long
+#: ago: two idle poll intervals (``idle_update_interval_seconds``, 60 s). A
+#: start from /v2 with no Dash tab open was otherwise announced in a tab
+#: opened hours later, which then switched to the Dashboard and merged the
+#: backend's configuration into its own (final fix wave of plan 4a, S-M3).
+ANNOUNCE_WINDOW_S = 120.0
 
 # Correction R5: start(resume=True) falls back to a fresh run when no
 # earlier work directory exists; the outcome states it.
@@ -149,6 +157,7 @@ class BackendTransitions:
                     self._transition = {
                         "id": tid, "kind": kind, "done": True,
                         "success": bool(success), "message": message,
+                        "ended_at": time.monotonic(),
                     }
                     self._outcomes.finish(tid, success, message, exception)
                 self._notify_transition()
@@ -264,9 +273,18 @@ class BackendTransitions:
                     and not self._transition.get("done"))
 
     def consume_transition_result(self) -> Optional[Dict[str, Any]]:
-        """The finished transition's result, exactly once, else None."""
+        """The finished transition's result, exactly once, else None.
+
+        A result that ended more than ``ANNOUNCE_WINDOW_S`` ago is dropped
+        unannounced; it stays readable through ``transition_outcome``.
+        """
         with self._transition_lock:
             if self._transition is None or not self._transition.get("done"):
+                return None
+            ended_at = self._transition.get("ended_at")
+            if (ended_at is not None
+                    and time.monotonic() - ended_at > ANNOUNCE_WINDOW_S):
+                self._transition = None
                 return None
             result = {
                 "kind": self._transition["kind"],
