@@ -182,6 +182,27 @@ def test_get_config_answers_the_view_of_the_current_version(rig):
     assert view["derived_results_folder"]
 
 
+def test_groups_say_which_are_advanced_and_carry_dashs_notes(rig):
+    """Which groups the page draws collapsed, and the sentence and tooltip
+    Dash draws with a group, are the registry's: the page decides none of
+    them (plan 4b Task 7)."""
+    from nanometa_live.viewmodels import configuration_fields as cf
+    from nanometa_live.viewmodels import configuration_groups as cg
+    groups = _ok(rig.get("/config"))["view"]["groups"]
+    assert [g["title"] for g in groups] == list(cf.GROUPS)
+    advanced = [g["title"] for g in groups if g["advanced"]]
+    assert advanced == list(cg.ADVANCED_GROUPS)
+    assert cf.ESSENTIAL not in advanced and cf.CONFIRMATION not in advanced
+    by_title = {g["title"]: g for g in groups}
+    assert by_title[cf.CONFIRMATION]["note"] == cg.CONFIRMATION_NOTE
+    assert by_title[cf.CONFIRMATION]["tooltip"] == cg.CONFIRMATION_TOOLTIP
+    assert by_title[cf.PIPELINE_SOURCE]["note"] == cg.PIPELINE_SOURCE_NOTE
+    assert by_title[cf.READ_FILTERING]["note"] == (
+        cg.READ_FILTERING_LEAD + cg.READ_FILTERING_NOTE)
+    assert by_title[cf.ESSENTIAL]["note"] is None
+    assert by_title[cf.ESSENTIAL]["tooltip"] is None
+
+
 def test_the_view_shows_values_applied_during_a_run(rig):
     """The view is the service's configuration, not the launched one: a
     value applied during a run shows, with the pinned note."""

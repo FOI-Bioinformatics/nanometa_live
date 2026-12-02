@@ -33,6 +33,17 @@ export type RefusalView = Schemas['RefusalView']
 export type JobView = Schemas['JobView']
 export type JobsResponse = Schemas['JobsResponse']
 export type WriteRefusalView = Schemas['WriteRefusalView']
+export type ConfigurationResponse = Schemas['ConfigurationResponse']
+export type ConfigurationViewModel = Schemas['ConfigurationViewModel']
+export type ConfigGroupView = Schemas['ConfigGroupView']
+export type ConfigFieldView = Schemas['ConfigFieldView']
+export type ConfigNoticeView = Schemas['ConfigNoticeView']
+export type ConfigRefusalView = Schemas['ConfigRefusalView']
+export type ConfigPathCheckResponse = Schemas['ConfigPathCheckResponse']
+export type ConfigFoldersResponse = Schemas['ConfigFoldersResponse']
+export type ConfigPresetsResponse = Schemas['ConfigPresetsResponse']
+/** A value Apply sends for one field: a text, a switch's state, or a multiple choice's texts. */
+export type ConfigValue = string | boolean | string[]
 /** A collision decision; a first press sends none. */
 export type StartDecision = 'archive' | 'continue'
 
@@ -170,11 +181,11 @@ export interface WriteAnswer<T> {
 // Origin header the guard compares. A write is never retried here; one
 // unanswered after WRITE_TIMEOUT_MS is abandoned and rejects with a
 // TimeoutError, which the page shows as a request that could not be completed.
-async function post<T>(path: string, body?: unknown): Promise<WriteAnswer<T>> {
+async function write<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<WriteAnswer<T>> {
   const timeout = writeTimeout()
   try {
     const response = await fetch(`${API_BASE}${path}`, {
-      method: 'POST',
+      method,
       cache: 'no-store',
       credentials: 'same-origin',
       signal: timeout.signal,
@@ -186,10 +197,33 @@ async function post<T>(path: string, body?: unknown): Promise<WriteAnswer<T>> {
     if (response.ok || response.status === 409) {
       return { status: response.status, body: (await response.json()) as T }
     }
-    throw await apiError(response, `POST ${API_BASE}${path} answered HTTP ${response.status}`)
+    throw await apiError(response, `${method} ${API_BASE}${path} answered HTTP ${response.status}`)
   } finally {
     timeout.clear()
   }
+}
+
+const post = <T,>(path: string, body?: unknown) => write<T>('POST', path, body)
+const put = <T,>(path: string, body: unknown) => write<T>('PUT', path, body)
+const del = <T,>(path: string) => write<T>('DELETE', path)
+
+/**
+ * GET /config: 200 with the view, or 409 with the refusal that says why it
+ * could not be built; any other status throws ApiError (a 403 from the read
+ * guard carries its sentence in `detail`).
+ */
+async function getConfiguration(): Promise<ConfigurationResponse> {
+  const response = await fetch(`${API_BASE}/config`, { cache: 'no-store', headers: { Accept: 'application/json' } })
+  if (response.ok || response.status === 409) return (await response.json()) as ConfigurationResponse
+  throw await apiError(response, `GET ${API_BASE}/config answered HTTP ${response.status}`)
+}
+
+/** A query string of the parameters that are set, '' when none is. */
+function queryOf(params: Record<string, string | undefined>): string {
+  const search = new URLSearchParams()
+  for (const [name, value] of Object.entries(params)) if (value !== undefined) search.append(name, value)
+  const text = search.toString()
+  return text ? `?${text}` : ''
 }
 
 export const api = {
@@ -202,6 +236,30 @@ export const api = {
   runStart: (decision?: { decision: StartDecision; outdir: string; key: string }) =>
     post<RunStartResponse>('/run/start', decision),
   runStop: () => post<RunStopResponse>('/run/stop'),
+  /** The Configuration form of the current configuration version. */
+  config: getConfiguration,
+  /** Apply the edited fields' values to the configuration version the page edited. */
+  configApply: (version: string, values: Record<string, ConfigValue>) =>
+    put<ConfigurationResponse>('/config', { version, values }),
+  /** Restore the defaults, keeping this session's identity. */
+  configReset: (version: string) => post<ConfigurationResponse>('/config/reset', { version }),
+  /** The saved configurations, by name and date. */
+  configPresets: () => get<ConfigPresetsResponse>('/config/presets'),
+  /** Save the applied configuration under a name; the live configuration does not change. */
+  configPresetSave: (name: string) => post<ConfigurationResponse>('/config/presets', { name }),
+  /** Load a saved configuration by its listed name. */
+  configPresetLoad: (name: string, version: string) =>
+    post<ConfigurationResponse>(`/config/presets/${encodeURIComponent(name)}/load`, { version }),
+  /** Delete a saved configuration by its listed name. */
+  configPresetDelete: (name: string) => del<ConfigurationResponse>(`/config/presets/${encodeURIComponent(name)}`),
+  /** Switch offline mode for the process. */
+  configOffline: (offline: boolean) => put<ConfigurationResponse>('/config/offline', { offline }),
+  /** The sentence a typed path earns in one field (null: none). */
+  configPathCheck: (field: string, text: string, signal?: AbortSignal) =>
+    get<ConfigPathCheckResponse>(`/config/path-check${queryOf({ field, text })}`, signal),
+  /** The folders inside `path`, or, without one, inside the field's value or the home folder. */
+  configFolders: (place: { path?: string; field?: string }, signal?: AbortSignal) =>
+    get<ConfigFoldersResponse>(`/config/folders${queryOf(place)}`, signal),
   /** One job of this process (a start, a stop); 404 once it is no longer kept. */
   job: (id: string) => get<JobView>(`/jobs/${encodeURIComponent(id)}`),
   runStatus: () => get<RunStatusResponse>('/run/status'),

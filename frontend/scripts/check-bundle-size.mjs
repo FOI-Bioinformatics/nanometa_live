@@ -39,6 +39,7 @@
 //     Plan 3f Task 7 (the coverage plots and statistics, and the Consensus
 //     sub-tab): 15.7 kB on 2026-11-30, 2.4 kB more than the 13.3 kB before
 //     it; within 20, so the budget is kept.
+//   Configuration 25 (plan 4b global constraints): the route's own budget.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -50,6 +51,7 @@ const PLOTLY_MODULE = 'src/charts/plotly.ts'
 const ROUTES = [
   { name: 'Quality Control', budget: 20, modules: [{ path: 'src/qc/QcPage.tsx', required: true }] },
   { name: 'Validation', budget: 20, modules: [{ path: 'src/validation/ValidationPage.tsx', required: true }] },
+  { name: 'Configuration', budget: 25, modules: [{ path: 'src/configuration/ConfigurationPage.tsx', required: true }] },
   {
     name: 'Taxonomy',
     budget: 425,

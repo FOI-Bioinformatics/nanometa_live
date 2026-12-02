@@ -39,23 +39,28 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   // section and the Consensus section, which state the same diagnosis. An
   // open coverage detail has a prefix of its own and follows the results,
   // the configuration and the sample list only (V20).
+  // The Configuration form states whether a run keeps its folders, which a
+  // run's start and end change without changing the configuration.
   'run.status': [keys.runStatus, keys.dashboardAll, keys.notices, keys.reports, keys.qcViewAll,
-    keys.validationAll],
+    keys.validationAll, keys.config],
   'results.changed': [keys.verdict, keys.alerts, keys.samples, keys.organismsAll,
     keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll,
     keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll],
   // Every query whose answer depends on the configuration or the watchlist.
   // The run status is among them for its controls: whether Start is
   // available depends on the configuration about to be launched.
+  // The Configuration form and the saved configurations among them.
   'config.changed': [keys.runStatus, keys.verdict, keys.alerts, keys.samples, keys.readiness, keys.organismsAll,
     keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll,
-    keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll],
+    keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll, keys.configAll],
   // The Taxonomy chart follows the results, the configuration (the watchlist
   // marks watched taxa, the minimum-reads default) and the sample list (the
   // default minimum of All Samples scales with it); not the run status. The
   // Validation page states how many results other samples hold.
+  // The Configuration form offers the detected samples as negative controls.
   'samples.changed': [keys.samples, keys.organismsAll, keys.dashboardAll, keys.sampleTable, keys.notices,
-    keys.reportAll, keys.qcViewAll, keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll],
+    keys.reportAll, keys.qcViewAll, keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll,
+    keys.config],
   // The report reads the alert panel, which the verdict's change announces.
   'verdict.changed': [keys.verdict, keys.alerts, keys.organismsAll, keys.reportAll],
   // The run status's controls open Start only for a readiness result that

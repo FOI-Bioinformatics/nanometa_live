@@ -26,6 +26,10 @@ from dash import html, dcc
 import dash_bootstrap_components as dbc
 
 from nanometa_live.viewmodels.configuration_fields import FIELD_BY_WIDGET
+from nanometa_live.viewmodels.configuration_groups import (
+    CONFIRMATION_NOTE, CONFIRMATION_TOOLTIP, PIPELINE_SOURCE_NOTE,
+    READ_FILTERING_LEAD, READ_FILTERING_NOTE,
+)
 
 _BADGE_STYLE = {"fontSize": "0.65rem", "verticalAlign": "middle"}
 
@@ -289,12 +293,7 @@ def _confirmation_testing_card():
             html.I(className="bi bi-info-circle text-muted ms-2",
                    id="validation-section-info",
                    style={"fontSize": "0.85rem", "cursor": "help"}),
-            dbc.Tooltip(
-                "After initial species identification, confirmation testing "
-                "compares DNA sequences against known reference genomes to "
-                "verify results. This reduces false positives.",
-                target="validation-section-info",
-            ),
+            dbc.Tooltip(CONFIRMATION_TOOLTIP, target="validation-section-info"),
         ]),
         dbc.CardBody([
             dbc.Row([
@@ -377,11 +376,7 @@ def _confirmation_testing_card():
             ], className="mt-3"),
             html.Div([
                 html.I(className="bi bi-info-circle me-2"),
-                html.Span(
-                    "Reference genomes are downloaded in the Watchlist & Preparation tab, "
-                    "where you also enable the organisms you want to monitor.",
-                    className="text-muted small"
-                )
+                html.Span(CONFIRMATION_NOTE, className="text-muted small")
             ], className="mt-2")
         ])
     ], className="mb-4", style={"boxShadow": "0 4px 6px rgba(0,0,0,0.1)"})
@@ -432,10 +427,7 @@ def _pipeline_source_item():
         # Offline mode is toggled from the header (live, with immediate
         # effect and persistence) -- see the offline-mode-toggle switch and
         # the set_offline_mode callback.
-        dbc.FormText(
-            "Tip: toggle Offline mode from the switch in the header bar.",
-            className="mt-2 d-block",
-        ),
+        dbc.FormText(PIPELINE_SOURCE_NOTE, className="mt-2 d-block"),
     ], title="Pipeline Source")
 
 
@@ -542,10 +534,8 @@ def _read_filtering_item():
         dbc.Alert(
             [
                 html.I(className="bi bi-info-circle me-2"),
-                html.Strong("For amplicon or short-read protocols: "),
-                "lower the length filter. The defaults below assume ONT "
-                "whole-genome reads (5-50 kb). The validation identity "
-                "threshold is in the Confirmation Testing section above.",
+                html.Strong(READ_FILTERING_LEAD),
+                READ_FILTERING_NOTE,
             ],
             color="light",
             className="small py-2 mb-3 border",

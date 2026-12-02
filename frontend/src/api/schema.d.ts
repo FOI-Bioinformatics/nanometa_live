@@ -1547,13 +1547,21 @@ export interface components {
         };
         /**
          * ConfigGroupView
-         * @description One group of the form, in form order.
+         * @description One group of the form, in form order. ``advanced``: drawn collapsed
+         *     until opened, as in Dash's Advanced accordion; ``note``: the sentence
+         *     Dash draws with the group; ``tooltip``: its heading's tooltip.
          */
         ConfigGroupView: {
+            /** Advanced */
+            advanced: boolean;
             /** Fields */
             fields: components["schemas"]["ConfigFieldView"][];
+            /** Note */
+            note: string | null;
             /** Title */
             title: string;
+            /** Tooltip */
+            tooltip: string | null;
         };
         /**
          * ConfigModeStateView

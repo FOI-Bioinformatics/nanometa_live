@@ -28,6 +28,9 @@ type Bodies = {
   run_control: Schemas['RunStartResponse'] | Schemas['RunStopResponse']
   // One job (queued, running, done, failed) or the list (list).
   jobs: Schemas['JobView'] | Schemas['JobsResponse']
+  // The answers of GET /config and of its writes (200 view, 409 refusal or stale).
+  configuration: Schemas['ConfigurationResponse']
+  config_presets: Schemas['ConfigPresetsResponse']
 }
 type Index = Record<keyof Bodies, string[]>
 export type BodyOf<G extends keyof Bodies> = Bodies[G]

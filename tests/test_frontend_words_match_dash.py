@@ -35,8 +35,10 @@ QC_WORDS = ROOT / "frontend" / "src" / "qc" / "words.ts"
 TAXONOMY_WORDS = ROOT / "frontend" / "src" / "taxonomy" / "words.ts"
 VALIDATION_WORDS = ROOT / "frontend" / "src" / "validation" / "words.ts"
 RUN_WORDS = ROOT / "frontend" / "src" / "run" / "words.ts"
+CONFIGURATION_WORDS = ROOT / "frontend" / "src" / "configuration" / "words.ts"
 WORDS_FILES = (WORDS, DASHBOARD_WORDS, SHELL_WORDS, REPORT_WORDS, REPORTS_WORDS,
-               QC_WORDS, TAXONOMY_WORDS, VALIDATION_WORDS, RUN_WORDS)
+               QC_WORDS, TAXONOMY_WORDS, VALIDATION_WORDS, RUN_WORDS,
+               CONFIGURATION_WORDS)
 
 _DASH = re.compile(r"^\s*//\s*dash:\s*(\S+)\s*$")
 _STRING = re.compile(r"^  (\w+): '((?:[^'\\]|\\.)*)',$")
@@ -157,6 +159,7 @@ def test_words_file_exists_and_has_entries():
     assert len(parse_entries(TAXONOMY_WORDS.read_text(encoding="utf-8"))) >= 15
     assert len(parse_entries(VALIDATION_WORDS.read_text(encoding="utf-8"))) >= 15
     assert len(parse_entries(RUN_WORDS.read_text(encoding="utf-8"))) >= 14
+    assert len(parse_entries(CONFIGURATION_WORDS.read_text(encoding="utf-8"))) >= 15
 
 
 @pytest.mark.parametrize("path", WORDS_FILES, ids=lambda p: p.parent.name)
@@ -398,13 +401,24 @@ DASH_RUN_FILES = (
     "nanometa_live/app/callbacks/status.py",
 )
 
+DASH_CONFIGURATION_FILES = (
+    "nanometa_live/app/layouts/config_layout.py",
+    "nanometa_live/app/components/config_form.py",
+    "nanometa_live/app/tabs/config_tab.py",
+    "nanometa_live/app/tabs/config_tab_helpers.py",
+    "nanometa_live/app/utils/config_follow.py",
+    "nanometa_live/viewmodels/configuration.py",
+    "nanometa_live/viewmodels/configuration_fields.py",
+)
+
 #: Each words file and the Dash files its OWN_WORDS must not repeat.
 OWN_FILES = {WORDS: DASH_ORGANISM_FILES, DASHBOARD_WORDS: DASH_DASHBOARD_FILES,
              SHELL_WORDS: DASH_SHELL_FILES, REPORT_WORDS: DASH_REPORT_FILES,
              REPORTS_WORDS: DASH_REPORTS_FILES, QC_WORDS: DASH_QC_FILES,
              TAXONOMY_WORDS: DASH_TAXONOMY_FILES,
              VALIDATION_WORDS: DASH_VALIDATION_FILES,
-             RUN_WORDS: DASH_RUN_FILES}
+             RUN_WORDS: DASH_RUN_FILES,
+             CONFIGURATION_WORDS: DASH_CONFIGURATION_FILES}
 
 
 @pytest.mark.parametrize("path", WORDS_FILES, ids=lambda p: p.parent.name)

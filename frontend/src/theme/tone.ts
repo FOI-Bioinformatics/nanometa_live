@@ -607,3 +607,13 @@ export const JOB_STYLES = {
   failed: styled('caution', IconAlertOctagon),
   described_again: styled('info', IconRepeat),
 } as const
+
+// The Configuration page: a field's feedback (ok, info, warning, danger) and
+// the notice of a change (success, info, warning, danger). Green is reserved
+// for an earned ALL CLEAR and red for ACTION REQUIRED, so an accepted change
+// and a folder found are plain, and warning and danger are cautions told
+// apart by their icon, as the run control's refusals are.
+export function configLevelStyle(level: string): Styled<Plain> {
+  if (level === 'ok' || level === 'success') return styled('neutral', IconCircleCheck)
+  return runLevelStyle(level)
+}

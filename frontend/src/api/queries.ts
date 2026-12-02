@@ -49,6 +49,47 @@ export function useJob(id: string | null) {
   })
 }
 
+/**
+ * The Configuration form of the current configuration version (GET /config):
+ * the view, or the refusal that says why it could not be built.
+ */
+export function useConfiguration() {
+  return useQuery({ ...shared, queryKey: keys.config, queryFn: api.config })
+}
+
+/** The saved configurations (GET /config/presets), requested only while `enabled`. */
+export function useConfigPresets(enabled = true) {
+  return useQuery({ ...shared, queryKey: keys.configPresets, queryFn: api.configPresets, enabled })
+}
+
+/**
+ * The sentence the text `text` earns in the path field `field`
+ * (GET /config/path-check), requested only while `enabled`. Each text has its
+ * own key; an answer about another text is never shown for this one.
+ */
+export function useConfigPathCheck(field: string, text: string, enabled: boolean) {
+  return useQuery({
+    ...shared,
+    queryKey: keys.configPathCheck(field, text),
+    queryFn: ({ signal }) => api.configPathCheck(field, text, signal),
+    enabled,
+  })
+}
+
+/**
+ * The folders inside one folder (GET /config/folders): `path` when given,
+ * else the field's value or the home folder; requested only while `enabled`
+ * (the folder dialog is open).
+ */
+export function useConfigFolders(path: string | undefined, field: string | undefined, enabled: boolean) {
+  return useQuery({
+    ...shared,
+    queryKey: keys.configFolders(path, field),
+    queryFn: ({ signal }) => api.configFolders({ path, field: path === undefined ? field : undefined }, signal),
+    enabled,
+  })
+}
+
 export function useReadiness() {
   return useQuery({ ...shared, queryKey: keys.readiness, queryFn: api.readiness })
 }

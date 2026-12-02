@@ -6,7 +6,7 @@ import { renderWithData } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { Navigation } from './Navigation'
 
-const LATER = { 'Set-up': ['Configuration', 'Watchlist', 'Preparation', 'Deployment'] }
+const LATER = { 'Set-up': ['Watchlist', 'Preparation', 'Deployment'] }
 
 describe('Navigation', () => {
   beforeEach(() => installStreamFakes())
@@ -59,6 +59,15 @@ describe('Navigation', () => {
     const link = within(nav).getByRole('link', { name: 'Validation' })
     expect(link.getAttribute('href')).toBe('/v2/validation?sample=barcode02')
     expect(within(nav).queryByRole('button', { name: /^Validation/ })).toBeNull()
+  })
+
+  it('Configuration is the first link under Set-up, and keeps the selected sample', async () => {
+    await renderWithData(<Navigation />, { url: '/?sample=barcode02' })
+    const section = within(screen.getByRole('navigation')).getByRole('group', { name: 'Set-up' })
+    const link = within(section).getByRole('link', { name: 'Configuration' })
+    expect(link.getAttribute('href')).toBe('/v2/configuration?sample=barcode02')
+    expect(within(section).queryByRole('button', { name: /^Configuration/ })).toBeNull()
+    expect(section.querySelector('.nm-nav-item')).toBe(link)
   })
 
   it('shows the other pages as disabled controls with the hint visible', async () => {

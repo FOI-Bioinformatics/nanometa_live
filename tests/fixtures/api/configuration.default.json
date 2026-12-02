@@ -7,6 +7,7 @@
     "derived_results_folder": "/data/project/results/demo",
     "groups": [
       {
+        "advanced": false,
         "fields": [
           {
             "badge": "input",
@@ -280,9 +281,12 @@
             "value_text": "conda"
           }
         ],
-        "title": "Essential Settings"
+        "note": null,
+        "title": "Essential Settings",
+        "tooltip": null
       },
       {
+        "advanced": false,
         "fields": [
           {
             "badge": null,
@@ -503,9 +507,12 @@
             "value_text": "/data/nanometa"
           }
         ],
-        "title": "Confirmation Testing"
+        "note": "Reference genomes are downloaded in the Watchlist & Preparation tab, where you also enable the organisms you want to monitor.",
+        "title": "Confirmation Testing",
+        "tooltip": "After initial species identification, confirmation testing compares DNA sequences against known reference genomes to verify results. This reduces false positives."
       },
       {
+        "advanced": true,
         "fields": [
           {
             "badge": null,
@@ -609,9 +616,12 @@
             "value_text": ""
           }
         ],
-        "title": "Pipeline Source"
+        "note": "Tip: toggle Offline mode from the switch in the header bar.",
+        "title": "Pipeline Source",
+        "tooltip": null
       },
       {
+        "advanced": true,
         "fields": [
           {
             "badge": null,
@@ -872,9 +882,12 @@
             "value_text": false
           }
         ],
-        "title": "Processing Settings"
+        "note": null,
+        "title": "Processing Settings",
+        "tooltip": null
       },
       {
+        "advanced": true,
         "fields": [
           {
             "badge": null,
@@ -1021,9 +1034,12 @@
             "value_text": "0"
           }
         ],
-        "title": "Read Filtering"
+        "note": "For amplicon or short-read protocols: lower the length filter. The defaults below assume ONT whole-genome reads (5-50 kb). The validation identity threshold is in the Confirmation Testing section above.",
+        "title": "Read Filtering",
+        "tooltip": null
       },
       {
+        "advanced": true,
         "fields": [
           {
             "badge": null,
@@ -1205,9 +1221,12 @@
             "value_text": false
           }
         ],
-        "title": "Analysis Options"
+        "note": null,
+        "title": "Analysis Options",
+        "tooltip": null
       },
       {
+        "advanced": true,
         "fields": [
           {
             "badge": null,
@@ -1234,9 +1253,12 @@
             "value_text": "10"
           }
         ],
-        "title": "Display Settings"
+        "note": null,
+        "title": "Display Settings",
+        "tooltip": null
       },
       {
+        "advanced": true,
         "fields": [
           {
             "badge": null,
@@ -1287,7 +1309,9 @@
             "value_text": "8050"
           }
         ],
-        "title": "Performance"
+        "note": null,
+        "title": "Performance",
+        "tooltip": null
       }
     ],
     "offline": false,

@@ -75,5 +75,39 @@ describe('api client', () => {
     await expect(api.samples()).rejects.toBe(failure)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
-})
 
+  it('the configuration routes: writes are guarded like post, a 409 is an answer, the reads carry their query', async () => {
+    const view = fixture('configuration', 'default')
+    const fetchMock = answer(200, view)
+    vi.stubGlobal('fetch', fetchMock)
+    await api.configApply('v1', { analysis_name: 'a', blast_validation: true, negative_control_samples: ['b'] })
+    await api.configReset('v1')
+    await api.configPresetSave('x y')
+    await api.configPresetLoad('x/y', 'v1')
+    await api.configPresetDelete('x y')
+    await api.configOffline(true)
+    await api.configPathCheck('kraken_db', '/a b&c')
+    await api.configFolders({ path: '~' })
+    await api.configFolders({ field: 'kraken_db' })
+    const calls = fetchMock.mock.calls.map((c) => c as unknown as [string, RequestInit])
+    expect(calls.map(([url, init]) => `${init.method ?? 'GET'} ${url}`)).toEqual([
+      'PUT /api/v1/config', 'POST /api/v1/config/reset', 'POST /api/v1/config/presets',
+      'POST /api/v1/config/presets/x%2Fy/load', 'DELETE /api/v1/config/presets/x%20y', 'PUT /api/v1/config/offline',
+      'GET /api/v1/config/path-check?field=kraken_db&text=%2Fa+b%26c', 'GET /api/v1/config/folders?path=%7E',
+      'GET /api/v1/config/folders?field=kraken_db',
+    ])
+    for (const [, init] of calls.slice(0, 6)) expect(init.credentials).toBe('same-origin')
+    expect(JSON.parse(calls[0][1].body as string)).toEqual(
+      { version: 'v1', values: { analysis_name: 'a', blast_validation: true, negative_control_samples: ['b'] } })
+    expect(calls[4][1].body).toBeUndefined()
+
+    // GET /config answers its 409 (the view could not be built) as a body; a 403 throws with its sentence.
+    vi.stubGlobal('fetch', answer(409, fixture('configuration', 'error')))
+    expect((await api.config()).refusal).not.toBeNull()
+    vi.stubGlobal('fetch', answer(409, fixture('configuration', 'stale')))
+    expect((await api.configApply('old', {})).status).toBe(409)
+    vi.stubGlobal('fetch', answer(403, { detail: 'not here', code: 'loopback', reload: false }))
+    const err = (await api.config().catch((e: unknown) => e)) as ApiError
+    expect([err.status, err.detail, err.reload]).toEqual([403, 'not here', false])
+  })
+})

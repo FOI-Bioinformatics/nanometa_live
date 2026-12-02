@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { tokens } from './tokens'
 import {
-  alertTierStyle, assemblyStateStyle, headerColor, JOB_STYLES, perfAlertStyle, readinessStyle, runColor, runLevelStyle,
+  alertTierStyle, assemblyStateStyle, configLevelStyle, headerColor, JOB_STYLES, perfAlertStyle, readinessStyle, runColor, runLevelStyle,
   readSupportStyle, toneStyle, validationStyle, type Tone,
 } from './tone'
 
@@ -268,5 +268,17 @@ describe('the run control', () => {
     expect(runLevelStyle('danger').Icon).not.toBe(runLevelStyle('warning').Icon)
     for (const style of Object.values(JOB_STYLES)) expect(['neutral', 'caution', 'info']).toContain(style.tone)
     expect(JOB_STYLES.failed.tone).toBe('caution')
+  })
+})
+
+describe('the Configuration page', () => {
+  it('colours feedback and notices without red or green, telling danger from warning by icon', () => {
+    for (const l of ['ok', 'success', 'info', 'warning', 'danger', 'a level not yet known']) {
+      expect(['neutral', 'caution', 'info']).toContain(configLevelStyle(l).tone)
+    }
+    expect(configLevelStyle('ok').tone).toBe('neutral')
+    expect(configLevelStyle('success').tone).toBe('neutral')
+    expect(configLevelStyle('danger').tone).toBe('caution')
+    expect(configLevelStyle('danger').Icon).not.toBe(configLevelStyle('warning').Icon)
   })
 })

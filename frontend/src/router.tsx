@@ -180,8 +180,16 @@ const validationRoute = createRoute({
   component: lazyRouteComponent(() => import('./validation/ValidationPage'), 'ValidationPage'),
 })
 
+// The Configuration page is its own chunk. It reads no search parameter of
+// its own; its unsaved edits are the page's draft, not URL state.
+const configurationRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/configuration',
+  component: lazyRouteComponent(() => import('./configuration/ConfigurationPage'), 'ConfigurationPage'),
+})
+
 const routeTree = rootRoute.addChildren([dashboardRoute, organismsRoute, taxonomyRoute, qcRoute, validationRoute,
-  reportsRoute, catalogueRoute])
+  reportsRoute, configurationRoute, catalogueRoute])
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, basepath: '/v2', history, ...rootSearchOptions })

@@ -77,6 +77,17 @@ export const keys = {
   // the results, the configuration and the sample list refetch an open detail
   // (V20: a PAF that grows during a run) and the run status does not (it
   // moves no PAF, and a detail is up to about 96 kB).
+  // The Configuration page: one prefix for the form of the current version
+  // and the saved configurations, which a change of the configuration marks
+  // stale. The path checks and the folder listings answer about the
+  // filesystem, not the configuration: prefixes of their own, never marked
+  // stale by a configuration event.
+  configAll: ['config'],
+  config: ['config', 'view'],
+  configPresets: ['config', 'presets'],
+  configPathCheck: (field: string, text: string) => ['config-path-check', field, text] as readonly unknown[],
+  configFolders: (path: string | undefined, field: string | undefined) =>
+    ['config-folders', path ?? null, field ?? null] as readonly unknown[],
   validationCoverageDetailAll: ['validation-coverage-detail'],
   validationCoverageDetail: (sample: string, taxid: number, query: string) =>
     ['validation-coverage-detail', sample, taxid, query] as readonly unknown[],

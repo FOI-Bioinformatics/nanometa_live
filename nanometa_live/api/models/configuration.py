@@ -12,6 +12,7 @@ from typing import Dict, List, Literal, Optional, Union
 from pydantic import BaseModel
 
 from nanometa_live.viewmodels import configuration as cv
+from nanometa_live.viewmodels import configuration_groups as cg
 
 FieldKind = Literal["path", "text", "choice", "multi", "integer",
                     "integer_or_empty", "decimal", "switch", "source"]
@@ -98,8 +99,13 @@ class ConfigFieldView(BaseModel):
 
 
 class ConfigGroupView(BaseModel):
-    """One group of the form, in form order."""
+    """One group of the form, in form order. ``advanced``: drawn collapsed
+    until opened, as in Dash's Advanced accordion; ``note``: the sentence
+    Dash draws with the group; ``tooltip``: its heading's tooltip."""
     title: str
+    advanced: bool
+    note: Optional[str]
+    tooltip: Optional[str]
     fields: List[ConfigFieldView]
 
 
@@ -120,6 +126,9 @@ class ConfigurationViewModel(BaseModel):
         return cls(
             version=v.version,
             groups=[ConfigGroupView(title=title,
+                                    advanced=title in cg.ADVANCED_GROUPS,
+                                    note=cg.GROUP_NOTES.get(title),
+                                    tooltip=cg.GROUP_TOOLTIPS.get(title),
                                     fields=[ConfigFieldView.from_view(f)
                                             for f in fields])
                     for title, fields in v.groups],
