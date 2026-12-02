@@ -72,11 +72,12 @@ Other sources:
    - **Saving.** `POST /config/presets` with `{name}` saves the applied configuration. The name is sanitised to `[A-Za-z0-9 _.-]{1,80}`, and "last-session" and dot-only names are refused with a sentence.
    - **Loading and deleting.** `POST /config/presets/{name}/load` and `DELETE /config/presets/{name}` find the name in the listing first, and an unknown name is 404.
    - **What a Load keeps.** Load keeps `SESSION_IDENTITY_KEYS`, as Reset does (Correction C5).
-6. **Paths are typed, with Python's feedback.**
+6. **Paths are typed or chosen, with Python's feedback.**
    - **The check route.** `GET /config/path-check?field=&text=` (loopback-only) answers the field's feedback sentence: "Directory found.", "Directory does not exist.", "Missing database files: …", or "This folder already contains Nanometa Live results. Start will prompt to archive or resume.".
-   - **No folder browser.** React has no folder browser in 4b; it is a `not ported:` row and an open question. Dash keeps its browser.
-7. **Open Results is a configuration change.** Viewing another folder goes through `view_folder(path)`: it sets `results_output_directory`, `main_dir` and `visualization_only`, and every interface follows it. This is the existing behaviour, made explicit. Per-view folders are an open question.
-8. **The offline switch is a service operation.** `PUT /config/offline` with `{offline}` calls `_init_offline_mode` once in the process and persists, as Dash's toggle does. React shows the switch on the Configuration page; a header switch is left for a later plan.
+   - **A folder browser** (owner's answer, 2026-12-02). `GET /config/folders?path=` (loopback-only) lists the directories inside one directory: directories only, hidden ones left out, sorted, at most 500 with a sentence for the rest, starting at the field's current value or the home directory. A path that is not a readable directory is answered with Dash's sentences ("Permission denied. Cannot access this directory.", "Directory does not exist."). React's `FolderDialog` picks from it. Dash keeps its browser.
+7. **Open Results is a configuration change, refused during a run** (recommendation adopted 2026-12-02, pending the owner's confirmation). Viewing another folder goes through `view_folder(path)`: it sets `results_output_directory`, `main_dir` and `visualization_only`, and every interface follows it, because the hub and the verdict watch one folder. While a run is active it is refused with "Another run's results can be opened once this run has ended." (Correction C13): during a run the pages stay on the run's folder anyway, and Dash said "Now displaying results from …" while they did not.
+8. **The offline switch is a service operation, in the React header** (owner's answer, 2026-12-02). `PUT /config/offline` with `{offline}` calls `_init_offline_mode` once in the process and persists, as Dash's toggle does. The switch sits in the shell header beside the run control, as Dash's does; its state travels in `/run/status` (`RunStatusResponse.offline`, an addition, not sensitive). The Configuration page states the mode and points to the header.
+9. **Dash's controls refuse a page from another machine** (recommendation adopted 2026-12-02, pending the owner's confirmation; Correction C14). Dash's Start, Stop, collision decisions, Apply, Reset, Load, Save, Delete, the offline toggle and Open Results check `flask.request.remote_addr` at their call into the service or the start plan, and refuse a non-loopback peer with 4a's sentence "Changes can be made only on the machine running Nanometa Live." on one toast channel. A Dash page opened from another machine stays readable, as `/v2` is.
 
 ## Global Constraints
 
@@ -90,7 +91,8 @@ Other sources:
   - `POST /config/presets/{name}/load`, with body `{version}`;
   - `DELETE /config/presets/{name}`;
   - `PUT /config/offline`;
-  - `GET /config/path-check`, loopback-only.
+  - `GET /config/path-check`, loopback-only;
+  - `GET /config/folders`, loopback-only (ruling 6).
 
   Every non-GET route takes 4a's `require_write`. `config.changed` keeps its type and gains `version` in its data (an addition); clients still read no payload.
 - **Status codes.**
@@ -131,10 +133,12 @@ Each is a checklist row marked as a correction. Dash takes it unless the row say
 - **C10.** Dash's Start launches the tab's Store, while the API launches the session. Both launch the service's configuration.
 - **C11.** The "Dashboard Port" help says the port takes effect at the next launch, but boot reads it only with `--config`. The help states what happens.
 - **C12.** The readiness input is last-submitter-wins between Dash tabs. Every submission is the service's configuration.
+- **C13.** Open Results during a run said "Now displaying results from …" while every page stayed on the run's folder. It is refused during a run (ruling 7).
+- **C14.** A Dash page opened from another machine could start, stop and reconfigure a run. Dash's controls refuse a non-loopback peer (ruling 9). Dash only.
 
 ### Frontend
 - **Files.** New code goes under `frontend/src/configuration/`:
-  - `ConfigurationPage.tsx`, `FieldGroup.tsx`, `Field.tsx` (one component per kind), `PresetDialogs.tsx` and `ResetDialog.tsx`;
+  - `ConfigurationPage.tsx`, `FieldGroup.tsx`, `Field.tsx` (one component per kind), `FolderDialog.tsx`, `PresetDialogs.tsx` and `ResetDialog.tsx`, plus `frontend/src/run/OfflineSwitch.tsx` in the shell header;
   - `numbers.ts`, the shared grammar, held to the case file;
   - `words.ts`, with `// dash:` citations;
   - tests.
@@ -357,7 +361,10 @@ class ServiceResult: ok: bool; config: dict; version: str; notice: Optional[Tupl
 
 - [ ] **Step 1: Write the failing tests:**
   - one per route and status code;
-  - `test_the_configuration_is_not_readable_from_another_machine` (Review Focus 5, all three GET routes);
+  - `test_the_configuration_is_not_readable_from_another_machine` (Review Focus 5, all four loopback-only GET routes);
+  - `test_the_folder_listing_is_bounded_and_lists_directories_only` (hidden left out, at most 500, a file or unreadable path answered with a sentence);
+  - `test_open_results_is_refused_during_a_run` (C13);
+  - `test_run_status_carries_the_offline_mode`;
   - `test_every_write_route_takes_the_guard` (4a's fence, extended);
   - `test_a_malformed_body_is_a_refusal_never_422`;
   - `test_an_unknown_preset_is_404_and_reads_no_file`;
@@ -391,6 +398,7 @@ class ServiceResult: ok: bool; config: dict; version: str; notice: Optional[Tupl
   - `test_no_dash_callback_writes_the_configuration_except_through_the_service` (a source scan plus call recording);
   - `test_a_dash_tab_follows_a_change_made_elsewhere`;
   - `test_dash_start_plans_from_the_service` (C10);
+  - `test_dash_controls_refuse_a_page_from_another_machine` (C14: every control callback with a non-loopback `remote_addr` refuses and changes nothing; a loopback peer is unaffected);
   - `test_the_readiness_gate_submits_the_services_configuration` (C12);
   - `test_an_open_dash_form_marks_its_draft_stale_on_a_new_version` (the dirty baseline moves; the draft is kept and marked).
 - [ ] **Step 2:** run; expected FAIL.
@@ -415,6 +423,7 @@ class ServiceResult: ok: bool; config: dict; version: str; notice: Optional[Tupl
   - "config.changed with a newer version marks the draft as based on an older configuration";
   - "mode-aware fields follow Python's enabled state";
   - "a path field shows Python's feedback after a pause in typing";
+  - "the folder dialog lists Python's directories and writes the chosen path into the field";
   - "the run-pinned note is shown during a run";
   - "a button that sent a request is disabled until the answer".
   - Browser: the page loads in both schemes, passes axe, makes no external request, and stays within the DOM budget.
@@ -427,7 +436,7 @@ class ServiceResult: ok: bool; config: dict; version: str; notice: Optional[Tupl
 
 ### Task 8: Reset, presets and the offline switch on the page
 
-**Files:** Create `frontend/src/configuration/PresetDialogs.tsx` and `ResetDialog.tsx` with tests; modify `ConfigurationPage.tsx` and `words.ts`.
+**Files:** Create `frontend/src/configuration/PresetDialogs.tsx`, `ResetDialog.tsx` and `frontend/src/run/OfflineSwitch.tsx` with tests; modify `ConfigurationPage.tsx`, `words.ts` and `frontend/src/shell/AppShell.tsx`.
 
 - [ ] **Step 1: Write the failing tests:**
   - "Reset asks with Dash's words and sends the version";
@@ -435,7 +444,7 @@ class ServiceResult: ok: bool; config: dict; version: str; notice: Optional[Tupl
   - "Save refuses a name with Python's sentence";
   - "Load sends the version and replaces the form with the answer";
   - "Delete is not offered for the last session";
-  - "the offline switch shows Python's notice".
+  - "the offline switch in the header shows the mode from the run status and Python's notice when changed".
   - Browser: the dialogs pass axe, in both schemes.
 - [ ] **Step 2:** run; expected FAIL.
 - [ ] **Step 3:** implement.
@@ -468,7 +477,7 @@ class ServiceResult: ok: bool; config: dict; version: str; notice: Optional[Tupl
 **Files:**
 - Modify `docs/parity/configuration.md` (`state: complete`), `docs/api-reference.md`, `docs/developer-guide.md` (adding a configuration field: the registry, a grammar and a case), `frontend/README.md`, `CLAUDE.md` and `CHANGELOG.md`.
 - Create `docs/audit/react-configuration-phase4b-2026-12-02.md`.
-- Correct CLAUDE.md where it describes `ActiveSession`, the hydration callbacks and the "Config form" lists, which are now one registry.
+- Correct CLAUDE.md where it describes `ActiveSession`, the hydration callbacks and the "Config form" lists, which are now one registry, and the round-4 paragraph that calls the real-time timeout a wall-clock timer: nanometanf (`subworkflows/local/realtime_monitoring/main.nf:482-517`, checked 2026-12-02) stops after `realtime_timeout_minutes` without a new file plus the grace period, which is what the form's help says.
 
 - [ ] **Step 1:** settle every open row, with tests. `tests/test_parity_checklists.py` passes with the page complete.
 - [ ] **Step 2:** write the note in the sections of 4a's note:
@@ -486,13 +495,12 @@ class ServiceResult: ok: bool; config: dict; version: str; notice: Optional[Tupl
 
 ## Open questions for the project owner
 
-These are recorded here and in the note. The plan answers none of them.
+Answered on 2026-12-02 (adopted as rulings; those marked are recommendations pending the owner's final confirmation):
 
-1. **A folder browser in React.** Today a typed path gets Python's feedback (ruling 6). Is a server directory-listing route needed (loopback-only, bounded), or is a typed path enough?
-2. **Open Results.** It moves the one configuration, so every interface follows it (ruling 7). Should viewing another run's folder be per-view state instead?
-3. **The real-time timeout's wording.** The Dash help describes an inactivity timer, while CLAUDE.md (round 4) describes a wall-clock timer. Which does the current nanometanf implement? The text should state it.
-4. **The offline switch in the React header**, beside the run control, or on the Configuration page only?
-5. **Carried from 4a:**
-   - confirmation of the four answers adopted on 2026-12-01;
-   - Dash's Start and Stop from other machines before Phase 6;
-   - accepting the machine's own names under a wildcard bind.
+- A folder browser is wanted (ruling 6).
+- Open Results stays one shared choice and is refused during a run (ruling 7, C13; recommendation).
+- The real-time timeout is an inactivity timer in nanometanf (checked in its source); the help text stands and CLAUDE.md is corrected (Task 10).
+- The offline switch goes in the React header (ruling 8).
+- Carried from 4a (recommendations): the four answers of 2026-12-01 are confirmed; Dash's controls refuse a page from another machine (ruling 9, C14); the machine's own names are accepted under a wildcard bind.
+
+No question is open.
