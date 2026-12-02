@@ -8,6 +8,13 @@ stream). One headless Chromium is launched per test process; every test
 gets its own browser context at 1366 by 768. Every server, context and page
 is closed in teardown, also when the test fails.
 
+The run control tests (plan 4a Task 9) use ``run_control_server`` instead:
+a server of a real ``BackendManager`` whose workflow manager is the
+``FakeWorkflow`` of ``tests/e2e/fake_workflow.py`` (no Nextflow), with the
+real readiness gate over a fixed checklist and, on request, the full Dash
+app beside ``/v2``. ``live_server.with_backend`` builds it; the fixture
+ends a run still active before the servers stop.
+
 The tests are marked ``e2e`` and skipped unless ``NANOMETA_E2E=1`` is set; with it set, a missing
 Playwright, build, Chromium or axe-core fails (``tests/e2e_gate.py``).
 Under pytest-xdist each worker process starts its own browser and its own
@@ -355,14 +362,16 @@ class MockBackend:
     def get_status(self) -> Dict[str, Any]:
         return dict(self.status)
 
+    def transition_in_progress(self) -> bool:
+        """No start or stop is in progress: a start is then refused by the
+        start planner for a real reason (readiness), not by an exception."""
+        return False
+
 
 class FullDashBackend(MockBackend):
     """What the application's Dash callbacks read besides the status: no
     transition in progress, and None from any other method (no run to start,
     stop or describe)."""
-
-    def transition_in_progress(self) -> bool:
-        return False
 
     def __getattr__(self, name: str):
         if name.startswith("_"):
@@ -412,7 +421,12 @@ class LiveServer(str):
 
 
 def _start_server(results, *, running: bool, watchlist: Optional[Path],
-                  config_dir: Path, full_dash: bool = False) -> LiveServer:
+                  config_dir: Path, full_dash: bool = False,
+                  backend: Any = None,
+                  config: Optional[Dict[str, Any]] = None) -> LiveServer:
+    """A live server; with ``backend`` and ``config`` given (the run-control
+    servers), those are served in place of a mock backend and a
+    configuration naming ``results``."""
     import dash
     import uvicorn
     from dash import html
@@ -420,18 +434,20 @@ def _start_server(results, *, running: bool, watchlist: Optional[Path],
     from nanometa_live.api.server import GRACEFUL_SHUTDOWN_S, build_asgi_app
     from nanometa_live.viewmodels.readiness import get_readiness_service
 
-    if isinstance(results, Dataset):
-        watchlist = watchlist or results.watchlist
-        results = results.results_dir
-    config: Dict[str, Any] = {
-        "main_dir": str(results),
-        "data_dir": str(config_dir / "data"),
-        "project_dir": str(config_dir / "project"),
-    }
-    if watchlist is not None:
-        config["watchlist"] = {"custom_files": [str(watchlist)]}
+    if config is None:
+        if isinstance(results, Dataset):
+            watchlist = watchlist or results.watchlist
+            results = results.results_dir
+        config = {
+            "main_dir": str(results),
+            "data_dir": str(config_dir / "data"),
+            "project_dir": str(config_dir / "project"),
+        }
+        if watchlist is not None:
+            config["watchlist"] = {"custom_files": [str(watchlist)]}
 
-    backend = FullDashBackend(running) if full_dash else MockBackend(running)
+    if backend is None:
+        backend = FullDashBackend(running) if full_dash else MockBackend(running)
     if full_dash:
         # The application's own Dash interface at "/", as the server serves it.
         # Offline mode: the pipeline-source picker then lists its fallback
@@ -488,6 +504,16 @@ class ServerFactory:
         self.servers.append(url)
         return url
 
+    def with_backend(self, backend, config: Dict[str, Any], *,
+                     full_dash: bool = False) -> LiveServer:
+        """A server of ``backend`` (a real ``BackendManager``) and ``config``."""
+        url = _start_server(
+            None, running=False, watchlist=None,
+            config_dir=self._config_root / f"server{len(self.servers)}",
+            full_dash=full_dash, backend=backend, config=config)
+        self.servers.append(url)
+        return url
+
     def origins(self) -> set:
         return {u.origin for u in self.servers}
 
@@ -519,6 +545,44 @@ def live_server(tmp_path):
         yield factory
     finally:
         factory.stop_all()
+
+
+@pytest.fixture
+def run_control_server(live_server, tmp_path, monkeypatch):
+    """``run_control_server(*, checker=ReadyChecker, full_dash=False) -> LiveServer``.
+
+    A server of a real ``BackendManager`` whose workflow manager is a
+    ``FakeWorkflow`` (tests/e2e/fake_workflow.py), with a configuration a
+    start can launch (``run_control_config``; the watchlist of B. anthracis).
+    The process's readiness service runs ``checker``, so the Start gate is
+    the real one over a fixed checklist. The returned URL carries
+    ``.backend``, ``.workflow``, ``.config`` and ``.root``. Teardown releases
+    a held start and stops a run still active, before the servers stop.
+    """
+    from nanometa_live.viewmodels import readiness
+
+    from .fake_workflow import ReadyChecker, end_run, fake_backend, run_control_config
+
+    rigs: List[LiveServer] = []
+
+    def make(*, checker=ReadyChecker, full_dash: bool = False) -> LiveServer:
+        monkeypatch.setattr(readiness, "_service",
+                            readiness.ReadinessService(checker_factory=checker))
+        root = tmp_path / f"run_control{len(rigs)}"
+        root.mkdir()
+        watchlist = write_watchlist(root / "watchlist.yaml", [WATCHED_ENTRY])
+        config = run_control_config(root, watchlist)
+        backend, workflow = fake_backend(config["data_dir"])
+        url = live_server.with_backend(backend, config, full_dash=full_dash)
+        url.workflow, url.config, url.root = workflow, config, root
+        rigs.append(url)
+        return url
+
+    try:
+        yield make
+    finally:
+        for url in rigs:
+            end_run(url.backend, url.workflow)
 
 
 # --------------------------------------------------------------------------- #

@@ -112,6 +112,8 @@ def test_a_refused_start_is_announced_with_the_servers_sentence(live_server, pag
     # the server's own Host); the start planner refused it.
     assert response.status == 409, response.text()
     refusal = response.json()["refusal"]
+    # A real refusal of the start planner, not its answer to an exception.
+    assert refusal["code"] != "unexpected", refusal
     alert = page.get_by_role("alert", name="Run control notices")
     _expect()(alert).to_contain_text(refusal["title"])
     _expect()(alert).to_contain_text(" ".join(refusal["message"].split()))
