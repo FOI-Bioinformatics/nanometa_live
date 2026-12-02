@@ -21,8 +21,11 @@ plan 4a; decision record 0014). A write is allowed when, in this order:
    ``Path=/api/v1``) for a loopback peer only, so a restart makes every
    open tab's token stale.
 
-A refusal is 403 with ``{"detail": <sentence>}`` and changes nothing: the
-dependency runs before the route's body.
+A refusal is 403 with ``{"detail": <sentence>, "code": <cause>, "reload":
+<bool>}`` and changes nothing: the dependency runs before the route's body.
+``code`` names the check that refused (``REFUSAL_CODES``) and ``reload`` says
+whether reloading the page can help (a restart, or a page without the
+token); the page offers Reload only then (final fix wave of plan 4a, F-M1).
 """
 
 from __future__ import annotations
@@ -33,7 +36,8 @@ import logging
 import secrets
 from typing import FrozenSet, Optional
 
-from fastapi import HTTPException, Request
+from fastapi import Request
+from fastapi.responses import JSONResponse
 
 from nanometa_live.app.utils.network_posture import LOOPBACK_HOSTS
 from nanometa_live.app.utils.same_origin import (
@@ -90,6 +94,20 @@ NO_TOKEN_SENTENCE = ("The change was refused because this page holds no "
                      "permission to make changes. Reload the page to "
                      "continue.")
 NO_GUARD_SENTENCE = "The change was refused because no write guard is set."
+
+#: The cause of each refusal, sent as ``code``.
+REFUSAL_CODES = {
+    RESTART_SENTENCE: "restart",
+    NO_TOKEN_SENTENCE: "token",
+    CROSS_ORIGIN_SENTENCE: "origin",
+    UNKNOWN_HOST_SENTENCE: "host",
+    LOOPBACK_SENTENCE: "loopback",
+    NO_GUARD_SENTENCE: "guard",
+}
+
+#: The causes a reload of the page can remove: it fetches the /v2 page,
+#: which sets this process's token.
+RELOAD_HELPS = frozenset({"restart", "token"})
 
 #: Loopback names as they appear in a Host header.
 _LOOPBACK_HOST_FORMS = ("127.0.0.1", "localhost", "[::1]")
@@ -154,6 +172,28 @@ class WriteGuard:
         return None
 
 
+class WriteRefused(Exception):
+    """Raised by ``require_write``; answered by ``write_refused_response``."""
+
+    def __init__(self, sentence: str) -> None:
+        super().__init__(sentence)
+        self.sentence = sentence
+
+
+def refusal_body(sentence: str) -> dict:
+    """The 403 body of ``sentence``: the sentence, its cause and whether a
+    reload can help."""
+    code = REFUSAL_CODES[sentence]
+    return {"detail": sentence, "code": code, "reload": code in RELOAD_HELPS}
+
+
+async def write_refused_response(_request: Request,
+                                 exc: WriteRefused) -> JSONResponse:
+    """The exception handler the API registers for ``WriteRefused``."""
+    return JSONResponse(refusal_body(exc.sentence), status_code=403,
+                        headers=_NOSNIFF)
+
+
 def require_write(request: Request) -> None:
     """FastAPI dependency of every write route: 403 with a sentence."""
     guard = getattr(request.app.state, "write_guard", None)
@@ -164,4 +204,4 @@ def require_write(request: Request) -> None:
         _logged.add(sentence)
         logger.warning("Refused a %s to %s: %s", request.method,
                        request.url.path, sentence)
-    raise HTTPException(status_code=403, detail=sentence, headers=_NOSNIFF)
+    raise WriteRefused(sentence)

@@ -42,7 +42,9 @@ from nanometa_live.api.models import (
     VerdictResponse,
 )
 from nanometa_live.api.session import ActiveSession
-from nanometa_live.api.write_guard import DEFAULT_HOST, DEFAULT_PORT, WriteGuard
+from nanometa_live.api.write_guard import (
+    DEFAULT_HOST, DEFAULT_PORT, WriteGuard, WriteRefused,
+    write_refused_response)
 from nanometa_live.app.utils import freshness
 from nanometa_live.app.utils.start_gate import readiness_blocks_start
 from nanometa_live.viewmodels.readiness import (
@@ -309,6 +311,7 @@ def _install_write_guard(app: FastAPI,
     port is made (tests; the composed server passes its own)."""
     guard = write_guard or WriteGuard(DEFAULT_HOST, DEFAULT_PORT)
     app.state.write_guard = guard
+    app.add_exception_handler(WriteRefused, write_refused_response)
     return guard
 
 

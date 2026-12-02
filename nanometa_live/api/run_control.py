@@ -39,7 +39,7 @@ from fastapi.responses import JSONResponse
 from nanometa_live.api.jobs import JobFailed, JobManager, type_failure_text
 from nanometa_live.api.models.run_control import (
     UNEXPECTED_CODE, CollisionView, RefusalView, RunControlsView,
-    RunStartRequest, RunStartResponse, RunStopResponse)
+    RunStartRequest, RunStartResponse, RunStopResponse, WriteRefusalView)
 from nanometa_live.api.write_guard import require_write
 from nanometa_live.core.watchlist.snapshot import watchlist_entries_snapshot
 from nanometa_live.viewmodels import run_control as rc
@@ -350,7 +350,8 @@ def add_run_control_routes(router: APIRouter, control: RunControl) -> None:
         responses={
             409: {"model": RunStartResponse,
                   "description": "A collision to decide, or a refusal"},
-            403: {"description": "Refused by the write guard"}})
+            403: {"model": WriteRefusalView,
+                  "description": "Refused by the write guard"}})
     async def run_start(request: Request) -> JSONResponse:
         """Start the session's configuration, or answer why not.
 
@@ -367,7 +368,8 @@ def add_run_control_routes(router: APIRouter, control: RunControl) -> None:
         dependencies=[Depends(require_write)],
         responses={409: {"model": RunStopResponse,
                          "description": "A refusal"},
-                   403: {"description": "Refused by the write guard"}})
+                   403: {"model": WriteRefusalView,
+                  "description": "Refused by the write guard"}})
     def run_stop() -> JSONResponse:
         """Stop the active run, or answer why not. The body is ignored."""
         code, answer = control.stop()

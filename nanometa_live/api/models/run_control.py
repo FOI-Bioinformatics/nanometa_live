@@ -17,6 +17,19 @@ from nanometa_live.viewmodels import run_control as rc
 #: exception while deciding, named by its type only.
 UNEXPECTED_CODE = "unexpected"
 
+WriteRefusalCode = Literal["restart", "token", "origin", "host", "loopback",
+                           "guard"]
+
+
+class WriteRefusalView(BaseModel):
+    """The write guard's 403 (``api/write_guard.py``): the sentence, the
+    check that refused (``code``) and whether reloading the page can help
+    (``reload``: a restart, or a page without the token)."""
+    detail: str
+    code: WriteRefusalCode
+    reload: bool
+
+
 RefusalCode = Literal[
     "no_config", "not_ready", "readiness_other_config", "visualization_only",
     "in_progress", "orphan", "no_folder", "resume_without_record",

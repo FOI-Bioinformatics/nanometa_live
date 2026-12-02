@@ -6804,6 +6804,38 @@
         ],
         "title": "WatchedRowView",
         "type": "object"
+      },
+      "WriteRefusalView": {
+        "description": "The write guard's 403 (``api/write_guard.py``): the sentence, the\ncheck that refused (``code``) and whether reloading the page can help\n(``reload``: a restart, or a page without the token).",
+        "properties": {
+          "code": {
+            "enum": [
+              "restart",
+              "token",
+              "origin",
+              "host",
+              "loopback",
+              "guard"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "reload": {
+            "title": "Reload",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "detail",
+          "code",
+          "reload"
+        ],
+        "title": "WriteRefusalView",
+        "type": "object"
       }
     }
   },
@@ -7505,6 +7537,13 @@
             "description": "Successful Response"
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
             "description": "Refused by the write guard"
           },
           "409": {
@@ -7555,6 +7594,13 @@
             "description": "Successful Response"
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
             "description": "Refused by the write guard"
           },
           "409": {

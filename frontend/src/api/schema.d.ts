@@ -3604,6 +3604,23 @@ export interface components {
             /** Validation */
             validation: components["schemas"]["ValidationBadgeView"][];
         };
+        /**
+         * WriteRefusalView
+         * @description The write guard's 403 (``api/write_guard.py``): the sentence, the
+         *     check that refused (``code``) and whether reloading the page can help
+         *     (``reload``: a restart, or a page without the token).
+         */
+        WriteRefusalView: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "restart" | "token" | "origin" | "host" | "loopback" | "guard";
+            /** Detail */
+            detail: string;
+            /** Reload */
+            reload: boolean;
+        };
     };
     responses: never;
     parameters: never;
@@ -4164,7 +4181,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
             };
             /** @description A collision to decide, or a refusal */
             409: {
@@ -4220,7 +4239,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
             };
             /** @description A refusal */
             409: {

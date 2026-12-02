@@ -656,3 +656,50 @@ def test_a_refused_dash_post_is_logged_once_per_host_with_the_reason(
     assert "fieldlaptop.local" in unknown       # the names that are accepted
     assert "reverse proxy" in unknown and "Host and Origin" in unknown
     assert "Origin" in cross and "evil.example" in cross
+
+
+# --- the refusal's code (final fix wave, F-M1) ----------------------------------
+#
+# The page offered Reload under every 403, also under the loopback sentence,
+# where reloading cannot help. The refusal now carries a code and whether a
+# reload can help, decided here.
+
+def test_a_refusal_names_its_cause_and_whether_a_reload_can_help(dist):
+    from nanometa_live.api.write_guard import (
+        CROSS_ORIGIN_SENTENCE, LOOPBACK_SENTENCE, NO_TOKEN_SENTENCE,
+        RESTART_SENTENCE, UNKNOWN_HOST_SENTENCE)
+    app = _api(dist)
+    name = _cookie()
+    cases = [
+        (_write(_client(app)), NO_TOKEN_SENTENCE, "token", True),
+        (_client(app).post(WRITE, headers={
+            "Origin": LOCAL, "Cookie": f"{name}={'x' * 43}"}),
+         RESTART_SENTENCE, "restart", True),
+        (_write(_client(app), origin="http://evil.example"),
+         CROSS_ORIGIN_SENTENCE, "origin", False),
+        (_client(app).post(WRITE, headers={
+            "Origin": "http://evil.example:8050",
+            "Host": "evil.example:8050"}),
+         UNKNOWN_HOST_SENTENCE, "host", False),
+        (_write(_client(app, peer=LAN_PEER)), LOOPBACK_SENTENCE, "loopback",
+         False),
+    ]
+    for response, sentence, code, reload in cases:
+        _refused(response, sentence)
+        assert response.json() == {"detail": sentence, "code": code,
+                                   "reload": reload}, code
+    assert app.state.writes == []
+
+
+def test_the_refusal_body_is_in_the_schema(dist):
+    schema = _api(dist).openapi()
+    for path in ("/api/v1/run/start", "/api/v1/run/stop"):
+        ref = schema["paths"][path]["post"]["responses"]["403"]["content"][
+            "application/json"]["schema"]["$ref"]
+        model = schema["components"]["schemas"][ref.rsplit("/", 1)[-1]]
+        assert set(model["properties"]) == {"detail", "code", "reload"}
+    from typing import get_args
+
+    from nanometa_live.api.models.run_control import WriteRefusalCode
+    from nanometa_live.api.write_guard import REFUSAL_CODES
+    assert set(get_args(WriteRefusalCode)) == set(REFUSAL_CODES.values())
