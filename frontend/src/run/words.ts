@@ -50,7 +50,7 @@ export const OWN_WORDS = {
   controlError: 'Run control unavailable',
   // The run status is not current (connection lost, or a refetch failed): Dash's button follows its own poll.
   staleReason: 'The run status is not current, so Start and Stop wait until the server can be reached.',
-  // A 403 answer offers a reload (the write guard's sentences ask for one); Dash's toasts offer none.
+  // Offered under a 403 whose body does not say a reload cannot help (the write guard says it can for a restart or a page without its permission); Dash's toasts offer none.
   reload: 'Reload',
   // A 403 without a sentence in its body; the write guard always sends one.
   deniedFallback: 'The change was refused by the server. Reload the page to continue.',

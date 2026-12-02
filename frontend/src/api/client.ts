@@ -32,6 +32,7 @@ export type CollisionView = Schemas['CollisionView']
 export type RefusalView = Schemas['RefusalView']
 export type JobView = Schemas['JobView']
 export type JobsResponse = Schemas['JobsResponse']
+export type WriteRefusalView = Schemas['WriteRefusalView']
 /** A collision decision; a first press sends none. */
 export type StartDecision = 'archive' | 'continue'
 
@@ -88,12 +89,18 @@ export class ApiError extends Error {
   readonly status: number
   /** The `detail` sentence of a JSON error body (FastAPI's), or null when there is none. */
   readonly detail: string | null
+  /**
+   * False when the body says that reloading the page cannot help (the write
+   * guard's `reload`, WriteRefusalView); true otherwise.
+   */
+  readonly reload: boolean
 
-  constructor(status: number, message: string, detail: string | null = null) {
+  constructor(status: number, message: string, detail: string | null = null, reload = true) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.detail = detail
+    this.reload = reload
   }
 }
 
@@ -103,14 +110,34 @@ export const API_BASE = '/api/v1'
 const REPORT_ROUTES = { alert: '/alerts', organism: '/organisms', watched: '/watched' } as const
 export type ReportRoute = keyof typeof REPORT_ROUTES
 
-async function errorDetail(response: Response): Promise<string | null> {
+async function errorBody(response: Response): Promise<{ detail: string | null; reload: boolean }> {
   try {
-    const body: unknown = await response.json()
-    const detail = (body as { detail?: unknown } | null)?.detail
-    return typeof detail === 'string' ? detail : null
+    const body = (await response.json()) as { detail?: unknown; reload?: unknown } | null
+    return { detail: typeof body?.detail === 'string' ? body.detail : null, reload: body?.reload !== false }
   } catch {
-    return null
+    return { detail: null, reload: true }
   }
+}
+
+async function apiError(response: Response, message: string): Promise<ApiError> {
+  const { detail, reload } = await errorBody(response)
+  return new ApiError(response.status, message, detail, reload)
+}
+
+/** How long a write waits for its answer before it is abandoned as failed. */
+const WRITE_TIMEOUT_MS = 30_000
+
+/**
+ * A signal that aborts after WRITE_TIMEOUT_MS with a TimeoutError, and the
+ * function that cancels it once the answer was read. A timer of the page,
+ * not AbortSignal.timeout, so that it runs on the page's clock.
+ */
+function writeTimeout(): { signal: AbortSignal; clear: () => void } {
+  const controller = new AbortController()
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException('The write was not answered in time.', 'TimeoutError'))
+  }, WRITE_TIMEOUT_MS)
+  return { signal: controller.signal, clear: () => clearTimeout(timer) }
 }
 
 // A network failure rejects with the error fetch raised; an aborted request
@@ -122,8 +149,7 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
     signal,
   })
   if (!response.ok) {
-    throw new ApiError(response.status, `GET ${API_BASE}${path} answered HTTP ${response.status}`,
-      await errorDetail(response))
+    throw await apiError(response, `GET ${API_BASE}${path} answered HTTP ${response.status}`)
   }
   return (await response.json()) as T
 }
@@ -141,22 +167,29 @@ export interface WriteAnswer<T> {
 
 // The write guard's token is an HttpOnly cookie the /v2 page set; it is sent
 // on a same-origin request (credentials 'same-origin'). The browser adds the
-// Origin header the guard compares. A write is never retried here.
+// Origin header the guard compares. A write is never retried here; one
+// unanswered after WRITE_TIMEOUT_MS is abandoned and rejects with a
+// TimeoutError, which the page shows as a request that could not be completed.
 async function post<T>(path: string, body?: unknown): Promise<WriteAnswer<T>> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    method: 'POST',
-    cache: 'no-store',
-    credentials: 'same-origin',
-    headers: body === undefined
-      ? { Accept: 'application/json' }
-      : { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  if (response.ok || response.status === 409) {
-    return { status: response.status, body: (await response.json()) as T }
+  const timeout = writeTimeout()
+  try {
+    const response = await fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      signal: timeout.signal,
+      headers: body === undefined
+        ? { Accept: 'application/json' }
+        : { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    if (response.ok || response.status === 409) {
+      return { status: response.status, body: (await response.json()) as T }
+    }
+    throw await apiError(response, `POST ${API_BASE}${path} answered HTTP ${response.status}`)
+  } finally {
+    timeout.clear()
   }
-  throw new ApiError(response.status, `POST ${API_BASE}${path} answered HTTP ${response.status}`,
-    await errorDetail(response))
 }
 
 export const api = {

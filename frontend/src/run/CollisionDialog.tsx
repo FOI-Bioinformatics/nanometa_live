@@ -10,8 +10,9 @@ function Body({ view }: { view: CollisionView }) {
   const again = JOB_STYLES.described_again
   return (
     <>
+      {/* Announced: the dialog stays open and its text changes under the reader. */}
       {view.notice !== null && (
-        <p className="nm-run-section" style={{ background: again.bg, borderColor: again.border, color: again.fg }}>
+        <p role="alert" className="nm-run-section" style={{ background: again.bg, borderColor: again.border, color: again.fg }}>
           <again.Icon size={16} aria-hidden="true" />
           <span>{view.notice}</span>
         </p>

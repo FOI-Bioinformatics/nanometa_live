@@ -9,11 +9,15 @@ import type { CollisionView, RefusalView, StartDecision } from '../api/client'
 /**
  * What the notice region shows besides a job: the answer of the last request
  * this page sent. A refusal, a denial (403) and a failed request are
- * announced assertively; a cancelled collision politely.
+ * announced assertively; a cancelled collision politely. A notice describes
+ * the state it was given in: it is removed when the run status's controls
+ * change from those held then, or the stream makes the page read everything
+ * again (hello, resync). A denial offers Reload when `reload` is true (the
+ * server says a reload can help).
  */
 export type Notice =
   | { kind: 'refusal'; refusal: RefusalView }
-  | { kind: 'denied'; sentence: string | null }
+  | { kind: 'denied'; sentence: string | null; reload: boolean }
   | { kind: 'failed' }
   | { kind: 'cancelled' }
 

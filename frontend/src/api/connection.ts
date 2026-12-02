@@ -62,9 +62,13 @@ export type Connection = 'live' | 'lost' | 'polling'
 
 const ConnectionContext = createContext<Connection | null>(null)
 
-/** Join the stream and keep `report` told of the state; returns the cleanup. */
+/**
+ * Join the stream and keep `report` told of the state; returns the cleanup.
+ * `resynced` is called when an event makes the page read everything again
+ * (hello, resync, or the first event after events may have been missed).
+ */
 function watchConnection(queryClient: QueryClient, report: (state: Connection) => void,
-  contact: () => void): () => void {
+  contact: () => void, resynced: () => void): () => void {
   let missed = false                  // events may have been missed since the last one
   let current: Connection = 'live'
   let lastEventAt = Date.now()        // wall clock (ms) of the last event, or of the start
@@ -138,10 +142,13 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
       missed = false
       set('live')
       refetchAll()
+      resynced()
     } else {
       const mapped = INVALIDATES[type]
-      if (mapped === 'all') refetchAll()
-      else for (const queryKey of mapped) void queryClient.invalidateQueries({ queryKey })
+      if (mapped === 'all') {
+        refetchAll()
+        resynced()
+      } else for (const queryKey of mapped) void queryClient.invalidateQueries({ queryKey })
     }
     armSilence()
   }
@@ -188,19 +195,24 @@ function latestData(queryClient: QueryClient): number | null {
 
 const LastContactContext = createContext<number | null | undefined>(undefined)
 
+/** How many times the stream made the page read everything again (see watchConnection). */
+const ResyncContext = createContext<number>(0)
+
 export function ConnectionProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const [connection, setConnection] = useState<Connection>(() => (streamSupported() ? 'live' : 'polling'))
   // The last contact with the server: the last stream event, successful
   // fetch or answered probe, whichever is later.
   const [lastContact, setLastContact] = useState<number | null>(() => latestData(queryClient))
+  const [resyncs, setResyncs] = useState(0)
 
   useEffect(() => {
     const later = (at: number) => setLastContact((prev) => (prev === null || at > prev ? at : prev))
     const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
       if (event.type === 'updated' && event.action.type === 'success') later(event.query.state.dataUpdatedAt)
     })
-    const stop = watchConnection(queryClient, setConnection, () => later(Date.now()))
+    const stop = watchConnection(queryClient, setConnection, () => later(Date.now()),
+      () => setResyncs((n) => n + 1))
     return () => {
       unsubscribe()
       stop()
@@ -210,7 +222,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   return createElement(
     ConnectionContext.Provider,
     { value: connection },
-    createElement(LastContactContext.Provider, { value: lastContact }, children),
+    createElement(LastContactContext.Provider, { value: lastContact },
+      createElement(ResyncContext.Provider, { value: resyncs }, children)),
   )
 }
 
@@ -247,4 +260,14 @@ export function useLastContact(): number | null {
   const at = useContext(LastContactContext)
   if (at === undefined) throw new Error('useLastContact needs a ConnectionProvider above it')
   return at
+}
+
+/**
+ * A count that grows each time the stream makes the page read everything
+ * again (hello, resync, or events after a gap). An answer the page shows from
+ * its own request (a refusal) may no longer hold after one. 0 outside a
+ * ConnectionProvider's stream (FixedConnectionProvider).
+ */
+export function useResyncCount(): number {
+  return useContext(ResyncContext)
 }

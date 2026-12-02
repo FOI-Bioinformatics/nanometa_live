@@ -11,6 +11,7 @@ import { NoticeRegion } from './NoticeRegion'
 import { RunControl } from './RunControl'
 import { page } from './context'
 import { RunControlProvider } from './RunControlProvider'
+import runCss from './run.css?raw'
 import { OWN_WORDS, WORDS } from './words'
 
 const RESTART = 'The server was restarted since this page was loaded. Reload the page to continue.'
@@ -414,5 +415,140 @@ describe('RunControl', () => {
     await renderWithData(<Harness />, { answers: { '/run/status': () => new Response('down', { status: 503 }) } })
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
     expect(await screen.findByText(OWN_WORDS.controlError)).toBeInTheDocument()
+  })
+})
+
+
+// The final fix wave of plan 4a (F-I1, F-I2, F-M1 to F-M5).
+describe('RunControl, final fix wave', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    installStreamFakes()
+  })
+  afterEach(() => {
+    uninstallStreamFakes()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('F-I1: a job that ends before the start answer arrives still shows its outcome', async () => {
+    // The job's events can arrive before the 202 is handled. The page then
+    // holds only the 202's queued record, which nothing would read again.
+    const queued = startAnswer('start_job')
+    const id = (queued.job as JobView).id
+    let release: (r: Response) => void = () => {}
+    await show(status('standby'), {
+      '/run/start': () => new Promise<Response>((resolve) => { release = resolve }),
+      [`/jobs/${id}`]: json({ ...job('failed'), id, outcome_text: 'SENTINEL early failure' }),
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Start Analysis' }))
+    await waitFor(() => expect(calls('/run/start')).toHaveLength(1))
+    await emit('job.progress')
+    await emit('job.done')
+    await act(async () => { release(Response.json(queued, { status: 202 })) })
+    expect(await within(assertive()).findByText('SENTINEL early failure')).toBeInTheDocument()
+  })
+
+  it('F-I2: a refusal is removed when the run controls change from those it was shown under', async () => {
+    let current = status('standby')
+    const answer = startAnswer('start_refused_in_progress')
+    const refusal = answer.refusal as RefusalView
+    await show(current, { '/run/start': json(answer, 409), '/run/status': () => Response.json(current) })
+    await userEvent.click(screen.getByRole('button', { name: 'Start Analysis' }))
+    expect(await within(assertive()).findByText(refusal.title)).toBeInTheDocument()
+    // A run status with the same controls keeps it.
+    const before = calls('/run/status').length
+    await emit('run.status')
+    await waitFor(() => expect(calls('/run/status').length).toBeGreaterThan(before))
+    expect(within(assertive()).getByText(refusal.title)).toBeInTheDocument()
+    // Other controls: the refusal no longer describes the state.
+    current = status('starting')
+    expect(current.controls).not.toEqual(status('standby').controls)
+    await emit('run.status')
+    await waitFor(() => expect(within(assertive()).queryByText(refusal.title)).toBeNull())
+  })
+
+  it('F-I2: hello and resync remove a request notice', async () => {
+    for (const type of ['hello', 'resync']) {
+      const answer = startAnswer('start_refused_not_ready')
+      const refusal = answer.refusal as RefusalView
+      const { unmount } = await show(status('standby'), { '/run/start': json(answer, 409) })
+      await userEvent.click(screen.getByRole('button', { name: 'Start Analysis' }))
+      expect(await within(assertive()).findByText(refusal.title)).toBeInTheDocument()
+      await emit(type)
+      await waitFor(() => expect(within(assertive()).queryByText(refusal.title), type).toBeNull())
+      unmount()
+      uninstallStreamFakes()
+      installStreamFakes()
+    }
+  })
+
+  it('F-M1: Reload is offered only where the server says a reload can help', async () => {
+    const reload = vi.spyOn(page, 'reload').mockImplementation(() => {})
+    const loopback = 'SENTINEL loopback sentence.'
+    const { unmount } = await show(status('standby'), {
+      '/run/start': json({ detail: loopback, code: 'loopback', reload: false }, 403),
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Start Analysis' }))
+    expect(await within(assertive()).findByText(loopback)).toBeInTheDocument()
+    expect(within(assertive()).queryByRole('button', { name: OWN_WORDS.reload })).toBeNull()
+    unmount()
+
+    await show(status('standby'), {
+      '/run/start': json({ detail: RESTART, code: 'restart', reload: true }, 403),
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Start Analysis' }))
+    expect(await within(assertive()).findByText(RESTART)).toBeInTheDocument()
+    await userEvent.click(within(assertive()).getByRole('button', { name: OWN_WORDS.reload }))
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('F-M2: a collision described again is announced', async () => {
+    const answer = startAnswer('start_collision')
+    const changed = startAnswer('start_collision_changed')
+    const second: CollisionView = { ...(changed.collision as CollisionView), notice: 'SENTINEL described again' }
+    const answers = [Response.json(answer, { status: 409 }), Response.json({ ...changed, collision: second }, { status: 409 })]
+    await show(status('standby'), { '/run/start': () => answers.shift() ?? Response.json(changed, { status: 409 }) })
+    await userEvent.click(screen.getByRole('button', { name: 'Start Analysis' }))
+    let dialog = await screen.findByRole('dialog', { name: WORDS.collisionTitle })
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+    await userEvent.click(within(dialog).getByRole('button', { name: WORDS.collisionArchive }))
+    dialog = await screen.findByRole('dialog', { name: WORDS.collisionTitle })
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('SENTINEL described again')
+  })
+
+  it('F-M3: a write unanswered for 30 s ends in the failed notice', async () => {
+    await show(status('standby'), {})
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== '/api/v1/run/start') return Response.json(status('standby'))
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+      })
+    })
+    const start = screen.getByRole('button', { name: 'Start Analysis' })
+    await userEvent.click(start)
+    await waitFor(() => expect(start).toBeDisabled())
+    await act(async () => { await vi.advanceTimersByTimeAsync(29_000) })
+    expect(within(assertive()).queryByText(OWN_WORDS.requestFailed)).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_500) })
+    expect(await within(assertive()).findByText(OWN_WORDS.requestFailed)).toBeInTheDocument()
+    await waitFor(() => expect(start).toBeEnabled())
+  })
+
+  it('F-M4: the notice region scrolls beyond 30% of the viewport height', () => {
+    const rule = /\.nm-run-notices\s*\{([^}]*)\}/.exec(runCss)?.[1] ?? ''
+    expect(rule).toMatch(/max-height:\s*30vh/)
+    expect(rule).toMatch(/overflow:\s*auto/)
+  })
+
+  it('F-M5: the Stop confirmation closes when the server no longer offers Stop', async () => {
+    let current = status('running_batch')
+    await show(current, { '/run/status': () => Response.json(current) })
+    await userEvent.click(screen.getByRole('button', { name: current.controls.stop.label }))
+    await screen.findByRole('dialog', { name: WORDS.stopTitle })
+    current = status('standby')
+    await emit('run.status')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(calls('/run/stop')).toHaveLength(0)
   })
 })

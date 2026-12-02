@@ -36,7 +36,7 @@ function noticeBox(notice: Notice): ReactNode {
     case 'denied':
       return (
         <NoticeBox style={runLevelStyle('danger')} text={notice.sentence ?? OWN_WORDS.deniedFallback}>
-          <Button size="xs" variant="default" onClick={() => page.reload()}>{OWN_WORDS.reload}</Button>
+          {notice.reload && <Button size="xs" variant="default" onClick={() => page.reload()}>{OWN_WORDS.reload}</Button>}
         </NoticeBox>
       )
     case 'failed':

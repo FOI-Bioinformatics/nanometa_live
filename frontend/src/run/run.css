@@ -7,6 +7,13 @@
   align-items: center;
 }
 
+/* A long refusal (a readiness refusal lists its failing checks) scrolls
+   instead of pushing the page below the fold at 390 px. */
+.nm-run-notices {
+  max-height: 30vh;
+  overflow: auto;
+}
+
 .nm-run-notices:has(> div:not(:empty)) {
   padding: 0 16px 8px;
 }
