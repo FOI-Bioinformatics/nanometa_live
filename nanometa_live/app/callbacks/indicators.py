@@ -54,6 +54,11 @@ _COLOR_TO_TOAST_TYPE = {
     "secondary": "info",
 }
 
+# Toast types some writers use that the container draws as another type:
+# "error" (emit_analyze_error_toast, a crashed run) is drawn as "danger",
+# which has the icon and the CSS (final fix wave of plan 4a, S-M1).
+_TOAST_TYPE_DRAWN_AS = {"error": "danger"}
+
 # Icon class per toast severity.
 _TOAST_ICON_MAP = {
     "success": "bi-check-circle-fill text-success",
@@ -124,6 +129,7 @@ def _append_toast(payload, current_toasts):
         toast_type = payload.get("type") or _COLOR_TO_TOAST_TYPE.get(
             payload.get("color", "info"), "info"
         )
+        toast_type = _TOAST_TYPE_DRAWN_AS.get(toast_type, toast_type)
         title = payload.get("title", "Notification")
         message = payload.get("message", "")
 

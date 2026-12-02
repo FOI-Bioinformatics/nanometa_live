@@ -190,3 +190,17 @@ def test_a_burst_of_identical_toasts_in_one_tab_is_shown_once(ind_app):
     assert _notification_fn(ind_app)({**payload, "color": "info"}, shown) is no_update
     other = fn({**payload, "message": "2/3"}, shown)
     assert _toast_texts(apply_list_patch([], other)) == [("Validated", "2/3")]
+
+
+def test_an_error_toast_is_drawn_as_danger(ind_app):
+    """``emit_analyze_error_toast`` writes ``"type": "error"``, the only
+    announcement of a crashed run since plan 4a Task 9; with no icon or CSS
+    for "error" it was drawn as an info toast (final fix wave, S-M1)."""
+    result = _toast_fn(ind_app)(
+        {"type": "error", "title": "Analysis error", "message": "boom"}, [])
+    node = apply_list_patch([], result)[0]
+    props = node.to_plotly_json()["props"] if hasattr(node, "to_plotly_json") else node["props"]
+    assert props["className"] == "toast-notification toast-danger"
+    icon = props["children"][0]
+    icon_class = icon.className if hasattr(icon, "className") else icon["props"]["className"]
+    assert "bi-x-circle-fill" in icon_class and "text-danger" in icon_class
