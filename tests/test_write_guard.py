@@ -625,6 +625,33 @@ def test_other_names_stay_refused(machine_named, bind, host, origin):
     assert r.get_data(as_text=True) == DASH_REFUSAL
 
 
+@pytest.mark.parametrize("failing", ["gethostname", "getfqdn"])
+def test_a_name_the_resolver_cannot_encode_is_left_out(monkeypatch, failing):
+    # getfqdn() -> gethostbyaddr() raises UnicodeError for a host name with a
+    # label longer than 63 characters or an empty label; under a wildcard
+    # bind that was raised from set_bind_host at start-up.
+    import socket
+
+    from nanometa_live.app.utils import same_origin
+
+    def refuse(*_args, **_kwargs):
+        raise UnicodeError("label too long")
+
+    monkeypatch.setattr(socket, "gethostname", lambda: "fieldlaptop")
+    monkeypatch.setattr(socket, "getfqdn",
+                        lambda name="": "fieldlaptop.lab.example")
+    monkeypatch.setattr(socket, failing, refuse)
+    same_origin.machine_names.cache_clear()
+    try:
+        names = same_origin.machine_names()
+    finally:
+        same_origin.machine_names.cache_clear()
+    if failing == "getfqdn":
+        assert names == {"fieldlaptop", "fieldlaptop.local"}
+    else:
+        assert names == {"fieldlaptop.lab.example"}
+
+
 def test_an_api_write_by_the_machines_name_reads_the_loopback_sentence(
         machine_named, dist):
     # The API's writes stay loopback-only; the machine's name under a

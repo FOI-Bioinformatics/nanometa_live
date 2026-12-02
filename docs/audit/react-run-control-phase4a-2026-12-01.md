@@ -499,6 +499,20 @@ unrelated workload:
 
 No gate failed.
 
+### After the merge
+
+The scoped re-review of the fix wave found that `machine_names()` caught
+only `OSError`: `socket.getfqdn()` (through `gethostbyaddr`) raises
+`UnicodeError` for a host name with a label longer than 63 characters or an
+empty label, so under a wildcard bind such a machine failed at start-up in
+`set_bind_host`. Fixed on 2026-12-02 after the merge: both calls catch
+`(OSError, UnicodeError)` and leave that name out
+(`tests/test_write_guard.py::test_a_name_the_resolver_cannot_encode_is_left_out`,
+seen failing with the uncaught `UnicodeError` first; full suite 8191
+passed). Still recorded as known limits: the resolver call has no start-up
+timeout of its own, and `ANNOUNCE_WINDOW_S` is a fixed 120 s, so an idle
+interval of about 110 s or more can drop a Dash start-failure toast.
+
 ## Checks of this note
 
 The commit hashes were checked against `git log --oneline 225caa1..HEAD`;

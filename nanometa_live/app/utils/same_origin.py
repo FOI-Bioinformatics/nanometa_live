@@ -89,18 +89,18 @@ def machine_names() -> frozenset:
     """This machine's own names, lower case: ``socket.gethostname()``, its
     ``.local`` form (the first label with ``.local``) and
     ``socket.getfqdn()``. Accepted under a wildcard bind only. Read once per
-    process (``getfqdn`` may ask the resolver); a name that cannot be read
-    is left out."""
+    process (``getfqdn`` may ask the resolver); a name that cannot be read,
+    or that the resolver cannot encode (``UnicodeError``), is left out."""
     names = set()
     try:
         hostname = socket.gethostname().strip().lower()
-    except OSError:
+    except (OSError, UnicodeError):
         hostname = ""
     if hostname:
         names.update({hostname, hostname.split(".")[0] + ".local"})
     try:
         names.add(socket.getfqdn().strip().lower())
-    except OSError:
+    except (OSError, UnicodeError):     # a label over 63 characters or empty
         pass
     names.discard("")
     names.discard(".local")
