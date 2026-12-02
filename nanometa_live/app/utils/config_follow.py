@@ -3,13 +3,17 @@
 The configuration service (``api/config_service.py``) holds the one
 configuration of the process. A Dash tab keeps a copy in its ``app-config``
 Store, which follows the service through the tab's ``config-version`` Store
-(``{"version": <the version the copy holds>}``), and every change a Dash
+(``{"version", "running", "digest"}``: the service version the copy was
+made from, whether a run was active then, and a digest of the copy without
+its watchlist block), and every change a Dash
 control makes is a service operation. This module holds what those callbacks
 share: the service, the copy a tab holds, the source banner's Store value and
 the toasts of a service result. It runs in the main process only: the service
 is process state, and a background callback's worker holds none.
 """
 
+import hashlib
+import json
 from typing import Any, Dict, Mapping, Optional, Tuple
 
 from nanometa_live.viewmodels.configuration import DEFAULT_SOURCE_NAME
@@ -54,14 +58,41 @@ def with_tab_watchlist(config: Mapping[str, Any],
     return out
 
 
-def held_for_tab(service, tab_config: Optional[Mapping[str, Any]]
-                 ) -> Tuple[Dict[str, Any], Dict[str, str]]:
+def copy_digest(config: Optional[Mapping[str, Any]]) -> str:
+    """A digest of a tab's copy without its watchlist block, which plan 4d's
+    watchlist writers keep in the copy. About 0.1 ms for a whole
+    configuration, so the follow can check it on every tick."""
+    body = {k: v for k, v in (config or {}).items() if k != "watchlist"}
+    text = json.dumps(body, sort_keys=True, default=str)
+    return hashlib.md5(text.encode("utf-8")).hexdigest()
+
+
+def held_for_tab(service, tab_config: Optional[Mapping[str, Any]],
+                 status: Optional[Mapping[str, Any]] = None
+                 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """(the tab's ``app-config``, its ``config-version``) for the service's
-    configuration now. The version is read first: a change between the two
-    reads is followed on the next comparison, never missed."""
+    configuration now, as the run state ``status`` makes it effective (the
+    backend's when None). The version is read first: a change between the
+    two reads is followed on the next comparison, never missed."""
     version = service.version
-    config = with_tab_watchlist(service.effective_config(), tab_config)
-    return config, {"version": version}
+    status = service.backend_status() if status is None else dict(status)
+    config = with_tab_watchlist(service.effective_config(status), tab_config)
+    return config, {"version": version, "running": bool(status.get("running")),
+                    "digest": copy_digest(config)}
+
+
+def held_is_current(held: Optional[Mapping[str, Any]], service,
+                    tab_config: Optional[Mapping[str, Any]],
+                    status: Optional[Mapping[str, Any]]) -> bool:
+    """True when a tab's copy is what the service would give it now: the
+    same version, the same run state, and the copy itself unchanged since
+    it was written (a writer that wrote back an older copy moves the
+    digest)."""
+    if not isinstance(held, Mapping):
+        return False
+    return (held.get("version") == service.version
+            and held.get("running") == bool((status or {}).get("running"))
+            and held.get("digest") == copy_digest(tab_config))
 
 
 def source_info(service) -> Dict[str, Any]:

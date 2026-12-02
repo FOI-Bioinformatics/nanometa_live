@@ -20,7 +20,7 @@ from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.api.config_service import get_config_service
 from nanometa_live.app.utils.config_follow import (
-    held_for_tab, held_version, source_info)
+    held_for_tab, held_is_current, source_info)
 from nanometa_live.app.utils.debounce import (
     should_skip_update, get_trigger_type,
     interval_render_is_redundant, mark_rendered,
@@ -38,6 +38,14 @@ def _without_watchlist(config):
     """A configuration without its watchlist block, which plan 4d's
     watchlist writers keep in the tab's copy."""
     return {k: v for k, v in (config or {}).items() if k != "watchlist"}
+
+
+def _announced_now() -> bool:
+    """Whether the bridge's ``config-announced`` mark brought this call."""
+    try:
+        return dash.ctx.triggered_id == "config-announced"
+    except Exception:
+        return False
 
 
 def register_startup(app, backend_manager):
@@ -58,32 +66,38 @@ def register_startup(app, backend_manager):
         Output("config-source", "data", allow_duplicate=True),
         Output("refresh-form-trigger", "data", allow_duplicate=True),
         Input("update-interval", "n_intervals"),
-        Input("config-version", "data"),
+        Input("config-announced", "data"),
+        State("config-version", "data"),
         State("app-config", "data"),
         State("config-source", "data"),
         State("refresh-form-trigger", "data"),
+        State("backend-status", "data"),
         prevent_initial_call="initial_duplicate",
     )
-    def follow_config_service(_n, held, tab_config, tab_source, refresh):
+    def follow_config_service(_n, _announced, held, tab_config, tab_source,
+                              refresh, status):
         """Keep this tab's copy of the configuration on the service's.
 
-        The tab's ``config-version`` Store says which version its
-        ``app-config`` holds. A polling tick compares it with the service's
-        version: equal is the whole cost of a quiet tick. The event-stream
-        bridge replaces it with a mark on ``config.changed``
-        (``sse_client.js``), and the page load starts without one, so both
-        read the service at once. The copy is the service's effective
-        configuration (the run's folders during a run) with the live
-        watchlist block (``with_tab_watchlist``).
+        The tab's ``config-version`` Store says what its ``app-config`` was
+        made from: the service version, whether a run was active (the
+        effective configuration is the run's view during a run) and a digest
+        of the copy. A polling tick compares the three with the service, the
+        tab's backend-status and the copy (``held_is_current``): equal is
+        the whole cost of a quiet tick, with no read of the service's
+        configuration or the backend. The event-stream bridge writes the
+        tab's ``config-announced`` Store on ``config.changed``
+        (``sse_client.js``), which brings this callback at once and also
+        refreshes the copy's watchlist block from the live manager; it never
+        writes ``config-version``, so an edit made meanwhile is dated with
+        the version the copy holds. A page load starts with no version.
 
         When the configuration itself differs from the copy, the dirty
         baseline of the Configuration form moves to it and the form is
         reloaded; the form's unsaved edits (``config-form-draft``) are
         overlaid as before and keep the version they were made on, so they
         read as based on an older configuration (``mark_stale_draft``) and
-        their Apply is refused as stale. A watchlist block that differs, or
-        a version that moved with nothing else, is written without touching
-        the form. The source banner follows the service's source.
+        their Apply is refused as stale. The source banner follows the
+        service's source.
 
         Replaces the two hydration callbacks of the old model
         (``reseed_config_after_refresh``, ``hydrate_app_config_from_live_run``):
@@ -93,19 +107,24 @@ def register_startup(app, backend_manager):
         service = get_config_service()
         if service is None:
             raise PreventUpdate
-        if held_version(held) == service.version:
+        status = status or {}
+        current = held_is_current(held, service, tab_config, status)
+        if current and not _announced_now():
             raise PreventUpdate
-        config, version = held_for_tab(service, tab_config)
+        config, new_held = held_for_tab(service, tab_config, status)
         tab_config = tab_config or {}
         source = source_info(service)
         differs = _without_watchlist(config) != _without_watchlist(tab_config)
-        return (
+        outputs = (
             config if config != tab_config else no_update,
-            version,
+            new_held if new_held != held else no_update,
             config if differs else no_update,
             source if source != tab_source else no_update,
             (not refresh) if differs else no_update,
         )
+        if all(o is no_update for o in outputs):
+            raise PreventUpdate
+        return outputs
 
     @app.callback(
         Output("toast-message", "data", allow_duplicate=True),

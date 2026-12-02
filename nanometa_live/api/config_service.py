@@ -216,6 +216,11 @@ class ConfigService:
             return ""
         return resolve_outdir_for_fingerprint(config) or ""
 
+    def backend_status(self) -> Dict[str, Any]:
+        """The backend's status (an empty dict without a backend), as the
+        effective configuration reads it."""
+        return self._status()
+
     def held(self) -> Tuple[Dict[str, Any], str, Optional[str]]:
         """A copy of the configuration, its version and its source name,
         read together."""

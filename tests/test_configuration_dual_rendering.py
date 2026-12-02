@@ -97,7 +97,16 @@ def _startup_app(backend=None):
 
 
 def _follow(app):
-    return get_callback_fn(app, "saved-config-snapshot", input_contains="config-version")
+    """``follow_config_service`` as ``call(n, held, tab, source, refresh,
+    announced=None, status=None)``: the tick count, the tab's config-version,
+    its copy, its source Store, its form trigger, the bridge's mark and the
+    tab's backend-status."""
+    fn = get_callback_fn(app, "saved-config-snapshot", input_contains="config-announced")
+
+    def call(n, held, tab, source, refresh, announced=None, status=None):
+        return fn(n, announced, held, tab, source, refresh,
+                  status if status is not None else {"running": False})
+    return call
 
 
 def _form_order(app):
@@ -203,7 +212,7 @@ def test_dash_states_what_the_api_states(name, hold):
     startup = _startup_app()
     tab_config, held, snapshot, source, _refresh = _follow(startup)(
         0, None, {"analysis_name": "boot"}, None, False)
-    assert held == {"version": service.version}
+    assert held["version"] == service.version
     assert snapshot == tab_config
 
     view = gather_configuration(config=service.config(), status={}, samples=[],
@@ -479,7 +488,7 @@ def test_a_dash_tab_follows_a_change_made_elsewhere(tmp_path, hold):
     service = hold(config)
     follow = _follow(_startup_app())
     tab, held, *_ = follow(0, None, {}, None, False)
-    assert held == {"version": service.version}
+    assert held["version"] == service.version
 
     # A tick with nothing new.
     from dash.exceptions import PreventUpdate
@@ -493,23 +502,33 @@ def test_a_dash_tab_follows_a_change_made_elsewhere(tmp_path, hold):
     assert result.ok
     tab2, held2, snapshot, source, refresh = follow(2, held, tab, None, False)
     assert tab2["negative_control_samples"] == ["barcode07"]
-    assert held2 == {"version": service.version}
+    assert held2["version"] == service.version
     assert snapshot == tab2, "the dirty baseline moves with the change"
     assert refresh is True, "the form shows the new values"
 
     # The bridge's mark on config.changed brings the same at once; an
-    # announcement of a change the tab already holds writes the version only.
+    # announcement the tab already holds writes nothing, and one whose only
+    # news is the watchlist block (another tab's toggle) writes the copy
+    # alone, leaving the form and its baseline.
     service.apply({"negative_control_samples": ["barcode08"]}, service.version)
-    tab3, held3, *_ = follow(2, {"announced": 1}, tab2, None, False)
-    assert tab3["negative_control_samples"] == ["barcode08"]
-    again = follow(2, {"announced": 2}, tab3, None, True)
-    assert again[0] is no_update and again[1] == {"version": service.version}
-    assert again[2] is no_update and again[4] is no_update
+    with ctx_with("config-announced"):
+        tab3, held3, _snap, source3, _r = follow(2, held2, tab2, source, False,
+                                                 announced={"announced": 1})
+        assert tab3["negative_control_samples"] == ["barcode08"]
+        with pytest.raises(PreventUpdate):
+            follow(2, held3, tab3, source, True, announced={"announced": 2})
+        from nanometa_live.core.watchlist import watchlist_manager
+        manager = MagicMock(_loaded=True)
+        manager.export_config.return_value = {"enabled": True, "custom": ["x"]}
+        with patch.object(watchlist_manager, "get_watchlist_manager", return_value=manager):
+            again = follow(2, held3, tab3, source, True, announced={"announced": 3})
+    assert again[0]["watchlist"] == {"enabled": True, "custom": ["x"]}
+    assert again[1] is no_update and again[2] is no_update and again[4] is no_update
 
-    # The bridge writes config-version on config.changed and does not bump
+    # The bridge writes config-announced on config.changed and does not bump
     # sse-tick for it.
     js = (APP / "assets" / "sse_client.js").read_text()
-    assert "'config-version'" in js
+    assert "'config-announced'" in js and "'config-version'" not in js
     refresh = js[js.index("var REFRESH = {"):]
     assert "config.changed" not in refresh[:refresh.index("};")]
 
@@ -530,7 +549,7 @@ def test_a_new_or_reloaded_tab_reads_the_running_configuration(tmp_path, hold):
     tab, held, *_ = _follow(_startup_app())(0, None, boot, None, False)
     assert tab["results_output_directory"] == launched["results_output_directory"]
     assert tab["negative_control_samples"] == ["barcode12"]
-    assert held == {"version": service.version}
+    assert held["version"] == service.version
     names = {spec["callback"].__wrapped__.__name__
              for spec in _startup_app().callback_map.values()}
     assert "follow_config_service" in names
@@ -852,12 +871,13 @@ setTimeout(function () { console.log(JSON.stringify(writes)); }, 600);
 
 
 @pytest.mark.parametrize("event_type,stores", [
-    ("config.changed", ["config-version"]), ("verdict.changed", ["sse-tick"])])
+    ("config.changed", ["config-announced"]), ("verdict.changed", ["sse-tick"])])
 def test_the_bridge_marks_the_config_version_on_config_changed(
         tmp_path, event_type, stores):
-    """config.changed writes the tab's config-version Store (a mark without
-    a version, which makes follow_config_service read the service) and no
-    sse-tick; a refresh event writes sse-tick only."""
+    """config.changed writes the tab's config-announced Store (a mark that
+    makes follow_config_service read the service), never the config-version
+    Store, so the version the tab's copy holds is kept; and no sse-tick. A
+    refresh event writes sse-tick only."""
     import shutil
     import subprocess
     node = shutil.which("node")
@@ -873,3 +893,108 @@ def test_the_bridge_marks_the_config_version_on_config_changed(
     if event_type == "config.changed":
         mark = writes[0][1]["data"]
         assert set(mark) == {"announced"}
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 1 of Task 6: the copy keeps its version, content and run state
+# --------------------------------------------------------------------------- #
+
+def test_the_bridge_mark_keeps_the_held_version():
+    """M2: the follow is brought by its own mark Store; config-version is
+    not one of its Inputs and the bridge never writes it, so an edit made
+    while the follow's answer is on its way is dated with the held version."""
+    app = _startup_app()
+    spec = next(s for k, s in app.callback_map.items()
+                if "saved-config-snapshot" in k
+                and any(i["id"] == "config-announced" for i in s["inputs"]))
+    assert [i["id"] for i in spec["inputs"]] == ["update-interval", "config-announced"]
+    assert "config-version" in [s_["id"] for s_ in spec["state"]]
+    js = (APP / "assets" / "sse_client.js").read_text()
+    assert "'config-version'" not in js
+    from nanometa_live.app.utils.config_follow import dated_draft
+    held = {"version": "abc-3", "running": False, "digest": "d"}
+    assert dated_draft({"analysis_name": "x"}, held, None)["_version"] == "abc-3"
+
+
+def test_a_stale_copy_under_the_current_version_is_followed(tmp_path, hold):
+    """M1: a writer of the tab's watchlist block (plan 4d) writes back the
+    copy it read; when that read preceded a follow, the tab holds the older
+    configuration under the current version. The held digest of the copy
+    finds it on the next quiet tick."""
+    service = hold(_config(tmp_path))
+    follow = _follow(_startup_app())
+    tab, held, *_ = follow(0, None, {}, None, False)
+    service.apply({"negative_control_samples": ["barcode05"]}, service.version)
+    tab2, held2, *_ = follow(1, held, tab, None, False)
+    assert tab2["negative_control_samples"] == ["barcode05"]
+    # The late watchlist write: the older copy, the current version.
+    stale = dict(tab, watchlist={"enabled": True})
+    tab3, *_ = follow(2, held2, stale, None, False)
+    assert tab3["negative_control_samples"] == ["barcode05"]
+    # A watchlist block alone does not move the digest.
+    from dash.exceptions import PreventUpdate
+    with pytest.raises(PreventUpdate):
+        follow(3, held2, dict(tab2, watchlist={"enabled": False}), None, False)
+
+
+def test_a_run_that_begins_or_ends_without_a_version_move_is_followed(tmp_path, hold):
+    """M3: the effective configuration depends on whether a run is active.
+    A tab whose stored configuration differs from the launched one follows
+    the run's view when the run begins and the stored one when it ends,
+    with no version move."""
+    launched = _config(tmp_path, analysis_name="Launched",
+                       results_output_directory=str(tmp_path / "runs" / "launched"))
+    backend = _backend(config=launched)
+    service = hold(_config(tmp_path, analysis_name="Stored",
+                           results_output_directory=str(tmp_path / "runs" / "stored")),
+                   backend=backend)
+    follow = _follow(_startup_app())
+    tab, held, *_ = follow(0, None, {}, None, False, status={"running": False})
+    assert tab["analysis_name"] == "Stored"
+    version = service.version
+    tab2, held2, *_ = follow(1, held, tab, None, False, status={"running": True})
+    assert tab2["analysis_name"] == "Launched" and service.version == version
+    tab3, *_ = follow(2, held2, tab2, None, False, status={"running": False})
+    assert tab3["analysis_name"] == "Stored"
+
+
+def test_after_a_run_a_moved_results_folder_survives_quiet_ticks(tmp_path, hold):
+    """The guarantee of the removed TestPostRunReconfigurationSurvives: after
+    a run has ended, an Apply that moves the results folder for the next run
+    is kept by the follow over several quiet ticks (the launched
+    configuration persists in the backend after the run)."""
+    from dash.exceptions import PreventUpdate
+    launched = _config(tmp_path, results_output_directory=str(tmp_path / "runs" / "r1"))
+    service = hold(launched, backend=_backend(running=False, config=launched))
+    follow = _follow(_startup_app())
+    tab, held, *_ = follow(0, None, {}, None, False)
+    app = _config_app()
+    moved = str(tmp_path / "next")
+    out = _apply(app)(held, **(_form_of(tab) | {"results_dir": moved}))
+    assert out[2]["color"] == "success", out[2]
+    tab, held = out[0], out[6]
+    assert tab["results_output_directory"] == moved
+    for n in range(1, 4):
+        with pytest.raises(PreventUpdate):
+            follow(n, held, tab, None, False, status={"running": False})
+    assert service.effective_config({"running": False})["results_output_directory"] == moved
+
+
+def test_the_readiness_gate_reads_the_tabs_status(tmp_path, hold):
+    """M5: the gate passes this tab's backend-status to the service; it asks
+    the backend for nothing on a tick."""
+    from dash.exceptions import PreventUpdate
+    from nanometa_live.app.callbacks.readiness import register_readiness
+    backend = _backend()
+    backend.get_status.side_effect = AssertionError("status read on a tick")
+    service = hold(_config(tmp_path), backend=backend)
+    app = make_callback_app(lambda a: register_readiness(a, MagicMock()))
+    gate = get_callback_fn(app, "readiness-recompute-due")
+    submitted = []
+    readiness = SimpleNamespace(ensure_started=lambda: None,
+                                submit=lambda c, e, **k: submitted.append(c))
+    with patch("nanometa_live.app.callbacks.readiness.get_readiness_service",
+               return_value=readiness), ctx_with("update-interval"), \
+            pytest.raises(PreventUpdate):
+        gate(1, {}, None, None, [], None, {"running": False})
+    assert submitted == [service.effective_config({"running": False})]

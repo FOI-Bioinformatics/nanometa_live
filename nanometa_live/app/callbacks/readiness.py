@@ -128,10 +128,11 @@ def register_readiness(app, backend_manager):
         Input("genome-download-complete", "data"),
         State("watchlist-entries-snapshot", "data"),
         State("readiness-recompute-due", "data"),
+        State("backend-status", "data"),
         prevent_initial_call=False,
     )
     def gate_readiness_recompute(_n, _config, _clicks, _genome,
-                                 watchlist_entries, due):
+                                 watchlist_entries, due, status=None):
         """Main-process gate: feed the probe thread of the readiness service.
 
         Round 3: the worker had update-interval as a direct Input, so
@@ -164,8 +165,10 @@ def register_readiness(app, backend_manager):
         # (Correction C12 of plan 4b): every tab submits the one
         # configuration, so tabs no longer overwrite each other's input.
         # The tab's copy (an Input) still brings the submission at once
-        # when it changes.
-        service.submit(config_service().effective_config(), watchlist_entries,
+        # when it changes. The tab's backend-status gives the run state, so
+        # a tick asks the backend for nothing.
+        service.submit(config_service().effective_config(status or {}),
+                       watchlist_entries,
                        genome_changed=(trig == "genome-download-complete"))
         raise PreventUpdate
 

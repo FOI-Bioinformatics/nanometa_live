@@ -450,13 +450,17 @@ def create_app(
         # re-walked the whole results tree and cascaded into every
         # fingerprint-gated callback (round-2 audit, 2026-08-22).
         dcc.Store(id='results-dir-path', data=None),
-        # The version of the configuration service this tab's app-config
-        # holds ({"version": ...}); follow_config_service (callbacks/startup.py)
-        # compares it with the service on every tick, and sse_client.js
-        # replaces it with a mark on config.changed so the tab follows at
-        # once. Memory storage: a new or reloaded tab starts without one and
-        # reads the service on its first call (plan 4b).
+        # What this tab's app-config was made from: the configuration
+        # service's version, whether a run was active and a digest of the
+        # copy ({"version", "running", "digest"}); follow_config_service
+        # (callbacks/startup.py) compares it with the service on every tick.
+        # Memory storage: a new or reloaded tab starts without one and reads
+        # the service on its first call (plan 4b).
         dcc.Store(id='config-version', data=None),
+        # Written by sse_client.js on config.changed ({announced: <ms>}): it
+        # brings follow_config_service at once without touching the version
+        # the tab's copy holds (config-version).
+        dcc.Store(id='config-announced', data=None),
         # Round 3: export-watchdog tracking (progress value + since-when).
         dcc.Store(id='export-watchdog-state', data=None),
         # Round 3: bumps only when a readiness recompute is genuinely due,
