@@ -239,7 +239,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 2307,
           "pident": 93.8,
@@ -252,7 +252,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1889,
           "pident": 94.4,
@@ -265,7 +265,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 3668,
           "pident": 100.0,
@@ -278,7 +278,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 2900,
           "pident": 97.5,
@@ -291,7 +291,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1331,
           "pident": 100.0,
@@ -304,7 +304,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 3936,
           "pident": 97.6,
@@ -317,7 +317,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1039,
           "pident": 97.6,
@@ -330,7 +330,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 647,
           "pident": 97.5,
@@ -343,7 +343,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 3951,
           "pident": 97.3,
@@ -356,7 +356,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 2046,
           "pident": 96.1,
@@ -369,7 +369,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 3316,
           "pident": 97.1,
@@ -382,7 +382,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 3951,
           "pident": 95.6,
@@ -395,7 +395,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 2503,
           "pident": 98.5,
@@ -408,7 +408,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 3647,
           "pident": 99.2,
@@ -421,7 +421,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1503,
           "pident": 97.2,
@@ -434,7 +434,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 2651,
           "pident": 96.5,
@@ -447,7 +447,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 2043,
           "pident": 97.5,
@@ -460,7 +460,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 485,
           "pident": 96.8,
@@ -473,7 +473,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1764,
           "pident": 97.0,
@@ -486,7 +486,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1875,
           "pident": 97.6,
@@ -499,7 +499,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 751,
           "pident": 94.4,
@@ -512,7 +512,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 2803,
           "pident": 94.7,
@@ -525,7 +525,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1907,
           "pident": 93.7,
@@ -538,7 +538,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1158,
           "pident": 95.2,
@@ -551,7 +551,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 2716,
           "pident": 100.0,
@@ -564,7 +564,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 975,
           "pident": 98.5,
@@ -577,7 +577,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 2824,
           "pident": 98.1,
@@ -590,7 +590,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1576,
           "pident": 97.3,
@@ -603,7 +603,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 3767,
           "pident": 97.6,
@@ -616,7 +616,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 2841,
           "pident": 99.1,
@@ -629,7 +629,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1463,
           "pident": 97.0,
@@ -642,7 +642,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 989,
           "pident": 97.8,
@@ -655,7 +655,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 2413,
           "pident": 95.5,
@@ -668,7 +668,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1790,
           "pident": 97.6,
@@ -681,7 +681,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 975,
           "pident": 96.6,
@@ -694,7 +694,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 3850,
           "pident": 97.4,
@@ -707,7 +707,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 3917,
           "pident": 98.7,
@@ -720,7 +720,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1482,
           "pident": 99.6,
@@ -733,7 +733,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 3194,
           "pident": 100.0,
@@ -746,7 +746,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1498,
           "pident": 97.1,
@@ -759,7 +759,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1437,
           "pident": 96.9,
@@ -772,7 +772,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 2376,
           "pident": 95.3,
@@ -785,7 +785,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 512,
           "pident": 98.8,
@@ -798,7 +798,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1674,
           "pident": 100.0,
@@ -811,7 +811,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 3921,
           "pident": 95.6,
@@ -824,7 +824,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1245,
           "pident": 99.0,
@@ -837,7 +837,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 2438,
           "pident": 97.3,
@@ -850,7 +850,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 1648,
           "pident": 98.0,
@@ -863,7 +863,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 575,
           "pident": 97.7,
@@ -876,7 +876,7 @@
         {
           "bitscore": 500.0,
           "bitscore_text": "500.0",
-          "evalue": 9.999999999999999e-51,
+          "evalue": 1e-50,
           "evalue_text": "1.0e-50",
           "length": 3841,
           "pident": 99.2,
