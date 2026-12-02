@@ -92,6 +92,23 @@ def ctx_with(triggered_id):
         yield
 
 
+def apply_list_patch(value, patch):
+    """Apply a ``dash.Patch`` of Append and Delete operations to a list, as
+    dash-renderer applies it to the property's current value."""
+    from dash import Patch
+
+    assert isinstance(patch, Patch), f"expected a Patch, got {patch!r}"
+    result = list(value)
+    for op in patch.to_plotly_json()["operations"]:
+        if op["operation"] == "Append" and op["location"] == []:
+            result.append(op["params"]["value"])
+        elif op["operation"] == "Delete" and len(op["location"]) == 1:
+            del result[op["location"][0]]
+        else:
+            raise AssertionError(f"unexpected patch operation {op}")
+    return result
+
+
 def collect_string_ids(component, acc=None):
     """Recursively collect string ids from a Dash component tree."""
     if acc is None:

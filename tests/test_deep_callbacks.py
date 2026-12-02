@@ -32,7 +32,7 @@ def app_backend():
     return app, backend
 
 
-from dash_test_utils import get_callback_fn as _fn, ctx_with as _ctx
+from dash_test_utils import apply_list_patch, get_callback_fn as _fn, ctx_with as _ctx
 
 
 # --------------------------------------------------------------------------
@@ -152,25 +152,23 @@ class TestTrackLastUpdateTime:
 # --------------------------------------------------------------------------
 
 class TestDisplayToast:
-    # display_toast now renders both the toast-message and notification-trigger
-    # channels into one container: fn(toast_data, notification_data, current).
+    # One renderer per channel (toast-message, notification-trigger), each
+    # appending to the one container through a Patch: fn(payload, current).
     def test_appends_toast_message(self, app_backend):
-        fn = _fn(app_backend[0], "toast-container.children")
-        with _ctx("toast-message"):
-            result = fn({"type": "success", "title": "Done"}, None, [])
-        assert len(result) == 1
+        fn = _fn(app_backend[0], "toast-container.children", input_contains="toast-message")
+        result = fn({"type": "success", "title": "Done"}, [])
+        assert len(apply_list_patch([], result)) == 1
 
     def test_renders_notification_trigger_channel(self, app_backend):
         # A notification-trigger payload (color, not type) must also render.
-        fn = _fn(app_backend[0], "toast-container.children")
-        with _ctx("notification-trigger"):
-            result = fn(None, {"title": "Started", "message": "x", "color": "success"}, [])
-        assert len(result) == 1
+        fn = _fn(app_backend[0], "toast-container.children",
+                 input_contains="notification-trigger")
+        result = fn({"title": "Started", "message": "x", "color": "success"}, [])
+        assert len(apply_list_patch([], result)) == 1
 
     def test_no_data_keeps_current(self, app_backend):
-        fn = _fn(app_backend[0], "toast-container.children")
-        with _ctx("toast-message"):
-            assert fn(None, None, ["existing"]) == ["existing"]
+        fn = _fn(app_backend[0], "toast-container.children", input_contains="toast-message")
+        assert fn(None, ["existing"]) is no_update
 
 
 class TestSwitchToResultsTab:
