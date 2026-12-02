@@ -102,7 +102,8 @@ class FieldView:
     ``refusal`` is the sentence a refused number reads. ``note`` is a
     sentence beside the field (the auto-detect line, the run's pin, a
     repository-URL source) at ``note_level``. ``browse`` says whether the
-    field offers a folder browser.
+    field offers a folder browser. ``minimum_exclusive`` says that the
+    minimum itself is refused (the E-value's 0).
     """
     key: str
     label: str
@@ -125,6 +126,7 @@ class FieldView:
     by_mode: Tuple[ModeState, ...] = ()
     refusal: Optional[str] = None
     browse: bool = False
+    minimum_exclusive: bool = False
 
 
 @dataclass(frozen=True)
@@ -509,7 +511,8 @@ def _field_view(spec: FieldSpec, values: Mapping[str, Any], config: Mapping[str,
         enabled=enabled, note=note, note_level=note_level,
         placeholder=spec.placeholder, badge=spec.badge, required=spec.required,
         shown=shown, shown_when=spec.shown_when, by_mode=by_mode,
-        refusal=refusal_sentence(spec) if number else None, browse=browse)
+        refusal=refusal_sentence(spec) if number else None, browse=browse,
+        minimum_exclusive=spec.minimum_exclusive)
 
 
 def gather_configuration(*, config: Optional[Mapping[str, Any]],

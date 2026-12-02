@@ -423,3 +423,113 @@ def test_dash_apply_uses_the_parser(tree):
     assert out[2] == {"title": refusal.title, "message": refusal.message,
                       "color": refusal.level}
     assert out[2]["message"] == f"- {_number('gui_port')}"
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 1
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("key, kept", [
+    ("pipeline_profile", "apptainer"), ("pipeline_profile", "conda,server"),
+    ("validation_method", "legacy"), ("sample_handling", "per_barcode"),
+    ("processing_mode", "stream")])
+def test_a_choice_the_configuration_holds_is_kept_not_offered(key, kept, tree):
+    """I1: a choice the configuration already holds (a profile the launcher
+    accepts, such as apptainer or conda,server) is kept by an Apply, from
+    Dash's whole form and from a page that sends it back unchanged; an
+    unknown value the operator changes TO is refused."""
+    from nanometa_live.app.tabs.config_tab_helpers import build_config_from_form
+
+    current = dict(_rooted(ORACLE["current"], tree), **{key: kept})
+    if key in ("sample_handling", "processing_mode"):
+        # The layout check needs a known mode; keep this case about the choice.
+        current["nanopore_output_directory"] = os.path.join(tree, "empty")
+    form = dict(_rooted(ORACLE["base"], tree), **{FIELD_BY_KEY[key].form_keyword: kept})
+    form["nanopore_dir"] = current["nanopore_output_directory"]
+    config, errors = build_config_from_form(dict(current), **form)
+    assert errors == [] and config[key] == kept
+
+    config, refusal = parse_config_values({key: kept}, dict(current))
+    assert refusal is None and config[key] == kept
+
+    allowed = ", ".join(c for c, _ in FIELD_BY_KEY[key].choices)
+    _config, refusal = parse_config_values({key: "unheard-of"}, dict(current))
+    assert refusal.fields == {
+        key: f"{FIELD_BY_KEY[key].label} must be one of: {allowed}."}
+
+
+_ODD = (10 ** 400, -10 ** 400, math.nan, math.inf, -math.inf, True, None, 3, -7,
+        2.5, "", "abc", "a\x00b", [], ["x", 1], {"a": 1}, b"x", object(), ("t",))
+
+
+@pytest.mark.parametrize("spec", FIELDS, ids=lambda s: s.key)
+def test_nothing_raises_from_values_or_current(spec, tree):
+    """Never raises: every field with odd types and values, given in
+    ``values`` and held in ``current`` (also for a key the Apply does not
+    edit, which the results folder's derivation reads)."""
+    base = _rooted(ORACLE["current"], tree)
+    for odd in _ODD:
+        given = parse_config_values({spec.key: odd}, dict(base))
+        assert (given[0] is None) != (given[1] is None), (spec.key, odd)
+        held = dict(base, **{spec.config_key: odd})
+        for values in ({}, {"update_interval_seconds": "20"}, {spec.key: odd}):
+            result = parse_config_values(values, dict(held))
+            assert (result[0] is None) != (result[1] is None), (spec.key, odd, values)
+
+
+def test_a_malformed_results_override_in_the_configuration_is_refused(tree):
+    """A results folder the configuration holds as a number or a list cannot
+    name a folder: an Apply that does not edit it is refused with the
+    field's sentence, and an Apply that sets it is accepted."""
+    current = dict(_rooted(ORACLE["current"], tree), results_dir_override=12)
+    config, refusal = parse_config_values({"update_interval_seconds": "20"}, current)
+    assert config is None
+    assert refusal.fields == {"results_dir_override": "Results folder must be a folder path."}
+    config, refusal = parse_config_values({"results_dir_override": ""}, dict(current))
+    assert refusal is None and config["results_dir_override"] == ""
+
+
+def test_m1_a_zero_evalue_is_refused():
+    """M1: the launch replaces an E-value of 0 by 1e-10
+    (``_coerce_blast_evalue``), so the Strictness Filter's lower bound is
+    exclusive: 0 is refused with the field's sentence, a small positive
+    value is taken."""
+    from nanometa_live.viewmodels.configuration_fields import number_accepted
+
+    sentence = "Strictness Filter must be a number greater than 0 and at most 1."
+    assert refusal_sentence(FIELD_BY_KEY["e_val_cutoff"]) == sentence
+    for text in ("0", "0.0", "-0", "0e5"):
+        assert number_accepted("e_val_cutoff", text) == (False, None, sentence)
+    assert number_accepted("e_val_cutoff", "1e-10") == (True, 1e-10, None)
+    assert number_accepted("e_val_cutoff", "1") == (True, 1.0, None)
+    for value in (0, 0.0, "0"):
+        _config, refusal = parse_config_values({"e_val_cutoff": value}, {})
+        assert refusal.fields["e_val_cutoff"] == sentence
+
+
+def test_m3_a_number_in_the_negative_controls_is_read_as_its_name(tree):
+    """M3: a hand-written YAML may list a barcode as a number ([16]); Dash
+    applied str() and so does the parser. A bool is not a name."""
+    current = dict(_rooted(ORACLE["current"], tree), negative_control_samples=[16])
+    form = _values_of_form(_rooted(ORACLE["base"], tree))
+    form["negative_control_samples"] = [16, " barcode17 "]
+    config, refusal = parse_config_values(form, dict(current))
+    assert refusal is None and config["negative_control_samples"] == ["16", "barcode17"]
+    _config, refusal = parse_config_values({"negative_control_samples": [True]}, dict(current))
+    assert "negative_control_samples" in refusal.fields
+
+
+def test_m4b_a_url_source_must_be_a_url(tree):
+    """M4b: the url kind keeps a repository URL; a location without a URL
+    prefix under it is refused."""
+    from nanometa_live.viewmodels.configuration_apply import URL_SOURCE_NOT_A_URL
+
+    current = _rooted(ORACLE["current"], tree)
+    config, refusal = parse_config_values(
+        {"pipeline_source_type": "url", "pipeline_local_path": "git@host:x/y.git"},
+        dict(current))
+    assert refusal is None and config["pipeline_source"] == "git@host:x/y.git"
+    _config, refusal = parse_config_values(
+        {"pipeline_source_type": "url", "pipeline_local_path": "/srv/nanometanf"},
+        dict(current))
+    assert refusal.fields == {"pipeline_local_path": URL_SOURCE_NOT_A_URL}

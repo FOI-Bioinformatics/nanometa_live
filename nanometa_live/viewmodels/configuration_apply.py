@@ -37,7 +37,7 @@ from nanometa_live.viewmodels.configuration_fields import (
     number_accepted,
     pipeline_source_parts,
     refusal_sentence,
-    upper_bound,
+    within_bounds,
 )
 
 #: The title and level of a refused Apply (Dash's toast).
@@ -50,6 +50,8 @@ REQUIRED_SENTENCES = {
     "kraken_db": "Species Identification Database is required",
 }
 LOCAL_SOURCE_REQUIRED = "Local pipeline path is required when 'Local Path' is selected"
+URL_SOURCE_NOT_A_URL = ("Repository URL (from the configuration file) must start "
+                        "with https://, http://, ssh:// or git@.")
 
 #: Whole-number fields Dash's Apply stored as a float.
 _FLOAT_KEYS = frozenset({"validation_identity_threshold", "assembly_min_depth"})
@@ -93,6 +95,16 @@ def apply_notice(config: Mapping[str, Any], pinned: bool) -> Tuple[str, str, str
 # Reading one value
 # --------------------------------------------------------------------------- #
 
+def _finite(value: Any) -> Optional[float]:
+    """``value`` when it is an int (not a bool) or a finite float, else None.
+    An int is never passed to ``math.isfinite`` (10**400 overflows it)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, int) or math.isfinite(value):
+        return value
+    return None
+
+
 def _read_number(spec: FieldSpec, value: Any) -> Tuple[Any, Optional[str]]:
     if value is None:
         return (None if spec.kind == "integer_or_empty" else _KEEP), None
@@ -100,18 +112,22 @@ def _read_number(spec: FieldSpec, value: Any) -> Tuple[Any, Optional[str]]:
         accepted, number, sentence = number_accepted(spec.key, value)
         if not accepted:
             return _KEEP, sentence
-    elif isinstance(value, bool) or not isinstance(value, (int, float)):
+    elif _finite(value) is None:
         return _KEEP, refusal_sentence(spec)
-    elif not math.isfinite(value):
-        return _KEEP, refusal_sentence(spec)
+    elif isinstance(value, int):
+        # Compared as an int (exactly, against the float bounds): an int
+        # beyond float range is out of bounds, never an OverflowError.
+        number = value
     elif spec.kind == "decimal":
         number = float(value) + 0.0
-    elif isinstance(value, float) and not value.is_integer():
+    elif not value.is_integer():
         return _KEEP, refusal_sentence(spec)
     else:
         number = int(value)
-    if number is not None and not spec.minimum <= number <= upper_bound(spec):
+    if number is not None and not within_bounds(spec, number):
         return _KEEP, refusal_sentence(spec)
+    if number is not None and spec.kind == "decimal":
+        number = float(number) + 0.0
     if number is not None and spec.key in _FLOAT_KEYS:
         number = float(number)
     return number, None
@@ -129,7 +145,7 @@ def _read_path(spec: FieldSpec, value: Any) -> Tuple[Any, Optional[str]]:
     return normalise_path(value), None
 
 
-def _read_other(spec: FieldSpec, value: Any) -> Tuple[Any, Optional[str]]:
+def _read_other(spec: FieldSpec, value: Any, held: Any) -> Tuple[Any, Optional[str]]:
     if value is None:
         return _KEEP, None
     if spec.kind == "switch":
@@ -138,16 +154,22 @@ def _read_other(spec: FieldSpec, value: Any) -> Tuple[Any, Optional[str]]:
         return _KEEP, f"{spec.label} must be on or off."
     if spec.kind == "choice":
         allowed = [choice for choice, _label in spec.choices]
-        if isinstance(value, str) and value in allowed:
+        # A value the configuration already holds is kept, not offered: a
+        # profile the launcher accepts (apptainer, conda,server) is not in
+        # the form's list, and Dash's form sends it back unchanged.
+        if isinstance(value, str) and (value in allowed or value == held):
             return value, None
         return _KEEP, f"{spec.label} must be one of: {', '.join(allowed)}."
     if spec.kind == "multi":
         names = [value] if isinstance(value, str) else value
         if not isinstance(names, (list, tuple)) or not all(
-                isinstance(name, str) for name in names):
+                isinstance(name, (str, int)) and not isinstance(name, bool)
+                for name in names):
             return _KEEP, f"{spec.label} must be a list of sample names."
-        # Trimmed, blanks dropped: negative controls are matched exactly.
-        return [name.strip() for name in names if name.strip()], None
+        # A number from a hand-written file names its barcode (Dash applied
+        # str()); trimmed, blanks dropped: negative controls match exactly.
+        names = [str(name).strip() for name in names]
+        return [name for name in names if name], None
     if not isinstance(value, str):
         return _KEEP, f"{spec.label} must be text."
     if spec.key == "sample_name" and not value.strip():
@@ -155,13 +177,15 @@ def _read_other(spec: FieldSpec, value: Any) -> Tuple[Any, Optional[str]]:
     return value, None
 
 
-def _read_value(spec: FieldSpec, value: Any) -> Tuple[Any, Optional[str]]:
-    """(value to write or ``_KEEP``, refusal sentence or None)."""
+def _read_value(spec: FieldSpec, value: Any, held: Any = None
+                ) -> Tuple[Any, Optional[str]]:
+    """(value to write or ``_KEEP``, refusal sentence or None); ``held`` is
+    the value the configuration holds for the key."""
     if spec.kind in NUMBER_KINDS:
         return _read_number(spec, value)
     if spec.kind == "path":
         return _read_path(spec, value)
-    return _read_other(spec, value)
+    return _read_other(spec, value, held)
 
 
 # --------------------------------------------------------------------------- #
@@ -284,12 +308,12 @@ def _check_read_lengths(read, current, refusals) -> None:
     """The longest read kept is empty (no limit) or at least the shortest."""
     if "chopper_maxlength" in refusals:
         return
-    maximum = (read["chopper_maxlength"] if "chopper_maxlength" in read
-               else current.get("chopper_maxlength") or None)
-    if isinstance(maximum, bool) or not isinstance(maximum, (int, float)):
+    maximum = _finite(read["chopper_maxlength"] if "chopper_maxlength" in read
+                      else current.get("chopper_maxlength") or None)
+    if maximum is None:
         return
-    minimum = _effective("chopper_minlength", read, current)
-    floor = max(1, minimum if isinstance(minimum, (int, float)) else 1)
+    minimum = _finite(_effective("chopper_minlength", read, current))
+    floor = max(1, minimum if minimum is not None else 1)
     if maximum < floor:
         refusals["chopper_maxlength"] = (
             f"{FIELD_BY_KEY['chopper_maxlength'].label} must be empty for no limit, "
@@ -322,6 +346,9 @@ def _read_source(values, current, refusals) -> Any:
             from nanometa_live.viewmodels.configuration import URL_SOURCE_REQUIRED
             refusals["pipeline_local_path"] = URL_SOURCE_REQUIRED
             return _KEEP
+        if pipeline_source_parts(location.strip())[0] != "url":
+            refusals["pipeline_local_path"] = URL_SOURCE_NOT_A_URL
+            return _KEEP
         return location.strip()
     if kind != "local":
         allowed = ", ".join(c for c, _label in FIELD_BY_KEY["pipeline_source_type"].choices)
@@ -337,6 +364,18 @@ def _read_source(values, current, refusals) -> Any:
     else:
         return path
     return _KEEP
+
+
+def _check_held_results_folder(values, current, refusals) -> None:
+    """The results folder the configuration holds, when the Apply does not
+    give one: the results folder is derived from it, so a value that cannot
+    name a folder (a number, a list) refuses the Apply with the field's
+    sentence instead of failing the derivation."""
+    key = "results_dir_override"
+    if key not in values and current.get(key) is not None:
+        _value, sentence = _read_path(FIELD_BY_KEY[key], current[key])
+        if sentence is not None:
+            refusals[key] = sentence
 
 
 def _refusal(refusals: Mapping[str, str]) -> ConfigRefusal:
@@ -381,12 +420,13 @@ def parse_config_values(values: Mapping[str, Any], current: Mapping[str, Any]
     for spec in FIELDS:
         if spec.kind == "source" or spec.key not in values:
             continue
-        value, sentence = _read_value(spec, values[spec.key])
+        value, sentence = _read_value(spec, values[spec.key], current.get(spec.key))
         if sentence is not None:
             refusals[spec.key] = sentence
         elif value is not _KEEP:
             read[spec.key] = value
     source = _read_source(values, current, refusals)
+    _check_held_results_folder(values, current, refusals)
     _check_folders(values, read, current, refusals)
     _check_read_lengths(read, current, refusals)
     if refusals:

@@ -7,8 +7,16 @@
 
 export type NumberKind = 'integer' | 'integer_or_empty' | 'decimal'
 
-/** A number field's grammar and bounds, as the view states them. */
-export type NumberField = { kind: NumberKind; minimum: number; maximum: number | null }
+/**
+ * A number field's grammar and bounds, as the view states them; with
+ * `minimumExclusive` the minimum itself is refused (the E-value's 0).
+ */
+export type NumberField = {
+  kind: NumberKind
+  minimum: number
+  minimumExclusive: boolean
+  maximum: number | null
+}
 
 /** Whether Apply takes a text, and the value it reads (null: no value). */
 export type NumberReading = { accepted: true; value: number | null } | { accepted: false }
@@ -37,7 +45,8 @@ export function readNumber(field: NumberField, text: string): NumberReading {
   if (match === null) return { accepted: false }
   const value = Number(match[1]) + 0
   if (!Number.isFinite(value)) return { accepted: false }
-  if (value < field.minimum || (field.maximum !== null && value > field.maximum)) {
+  const below = field.minimumExclusive ? value <= field.minimum : value < field.minimum
+  if (below || (field.maximum !== null && value > field.maximum)) {
     return { accepted: false }
   }
   return { accepted: true, value }

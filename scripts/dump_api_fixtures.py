@@ -1077,10 +1077,10 @@ def config_number_rules() -> Dict[str, Any]:
     """For each number field of the Configuration form and each text of
     ``_CONFIG_NUMBER_TEXTS`` plus the field's bounds: whether Apply takes
     the text, the value it reads, and the sentence a refusal reads
-    (``number_accepted``). ``kind``, ``minimum`` and ``maximum`` are the
-    field's grammar and bounds (``maximum`` the effective one,
-    ``upper_bound``), which the page's view also carries, so the browser's
-    check needs no table of its own."""
+    (``number_accepted``). ``kind``, ``minimum``, ``minimum_exclusive`` and
+    ``maximum`` are the field's grammar and bounds (``maximum`` the
+    effective one, ``upper_bound``), which the page's view also carries, so
+    the browser's check needs no table of its own."""
     from nanometa_live.viewmodels.configuration_fields import (
         FIELDS, NUMBER_KINDS, number_accepted, upper_bound)
     cases = []
@@ -1090,7 +1090,8 @@ def config_number_rules() -> Dict[str, Any]:
         high = upper_bound(spec)
         bounds = [spec.minimum, high, spec.minimum - 1, high + 1]
         if spec.kind == "decimal":
-            bounds += [spec.minimum - 0.001, high + 0.001, (spec.minimum + high) / 2]
+            bounds += [spec.minimum - 0.001, spec.minimum + 0.001, high + 0.001,
+                       (spec.minimum + high) / 2]
         texts = list(_CONFIG_NUMBER_TEXTS)
         for bound in bounds:
             text = str(int(bound)) if float(bound).is_integer() else repr(float(bound))
@@ -1099,7 +1100,9 @@ def config_number_rules() -> Dict[str, Any]:
         for text in texts:
             accepted, value, sentence = number_accepted(spec.key, text)
             cases.append({"key": spec.key, "kind": spec.kind,
-                          "minimum": spec.minimum, "maximum": high,
+                          "minimum": spec.minimum,
+                          "minimum_exclusive": spec.minimum_exclusive,
+                          "maximum": high,
                           "text": text, "accepted": accepted, "value": value,
                           "sentence": sentence})
     return {"cases": cases}

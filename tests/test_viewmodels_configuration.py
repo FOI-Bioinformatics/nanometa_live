@@ -247,8 +247,8 @@ def test_every_number_grammar_case():
         ok, value, sentence = number_accepted(c["key"], c["text"])
         assert (ok, value, sentence) == (c["accepted"], c["value"], c["sentence"]), c
         spec = FIELD_BY_KEY[c["key"]]
-        assert (c["kind"], c["minimum"], c["maximum"]) == (
-            spec.kind, spec.minimum, upper_bound(spec))
+        assert (c["kind"], c["minimum"], c["minimum_exclusive"], c["maximum"]) == (
+            spec.kind, spec.minimum, spec.minimum_exclusive, upper_bound(spec))
         if not ok:
             assert sentence == refusal_sentence(spec)
             assert sentence.startswith(spec.label + " must be ")
@@ -278,8 +278,9 @@ def test_every_number_grammar_case():
         "Dashboard Port must be a whole number from 1024 to 65535.")
     assert case("max_cpus", "0")[2] == (
         "CPU Cores must be empty or a whole number from 1 to 999999999.")
+    # Task 3 fix round 1 (M1): the E-value's minimum is exclusive.
     assert case("e_val_cutoff", "2")[2] == (
-        "Strictness Filter must be a number from 0 to 1.")
+        "Strictness Filter must be a number greater than 0 and at most 1.")
 
 
 # --------------------------------------------------------------------------- #

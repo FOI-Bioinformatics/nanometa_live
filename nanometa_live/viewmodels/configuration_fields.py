@@ -63,7 +63,8 @@ class FieldSpec:
     ``key`` is the configuration key the value is written to (for the three
     pipeline-source widgets, the name of the part). ``widget`` is the Dash
     component id. ``minimum``/``maximum``/``step`` are the bounds (``step``
-    None: any decimal). ``browse`` marks a folder field Dash offers a
+    None: any decimal); with ``minimum_exclusive`` the minimum itself is
+    refused. ``browse`` marks a folder field Dash offers a
     folder browser for. ``shown_when`` is (key, values):
     the field is shown only while that field holds one of the values.
     ``keyword`` is the name ``build_config_from_form`` takes the widget's
@@ -80,6 +81,7 @@ class FieldSpec:
     minimum: Optional[float] = None
     maximum: Optional[float] = None
     step: Optional[float] = None
+    minimum_exclusive: bool = False
     choices: Tuple[Tuple[str, str], ...] = ()
     default: Any = None
     placeholder: Optional[str] = None
@@ -302,6 +304,8 @@ FIELDS: Tuple[FieldSpec, ...] = (
                 "Lower values are stricter (fewer false positives). "
                 "0.01 is recommended for most uses.",
         kind="decimal", group=CONFIRMATION, minimum=0, maximum=1, step=None,
+        # The launch replaces 0 by 1e-10 (_coerce_blast_evalue): 0 is refused.
+        minimum_exclusive=True,
         default=_d("e_val_cutoff"), keyword="e_value_cutoff"),
     FieldSpec(
         key="minimap2_preset", widget="minimap2-preset-input",
@@ -688,10 +692,19 @@ def upper_bound(spec: FieldSpec) -> float:
     return INTEGER_CEILING if spec.kind != "decimal" else math.inf
 
 
+def within_bounds(spec: FieldSpec, value: float) -> bool:
+    """Whether ``value`` lies within the bounds of the number field ``spec``
+    (above an exclusive minimum, at most ``upper_bound``)."""
+    above = value > spec.minimum if spec.minimum_exclusive else value >= spec.minimum
+    return above and value <= upper_bound(spec)
+
+
 def refusal_sentence(spec: FieldSpec) -> str:
     """The one sentence a refused text of the number field ``spec`` reads,
     naming the field by its label and stating what it accepts."""
     low, high = _bound_text(spec.minimum), _bound_text(upper_bound(spec))
+    if spec.minimum_exclusive:
+        return f"{spec.label} must be a number greater than {low} and at most {high}."
     if spec.kind == "integer_or_empty":
         return f"{spec.label} must be empty or a whole number from {low} to {high}."
     if spec.kind == "integer":
@@ -716,7 +729,7 @@ def number_accepted(key: str, text: Any) -> Tuple[bool, Optional[float], Optiona
       value is a float.
 
     Digits other than ASCII 0-9 (full-width, Arabic-Indic) are refused, and
-    -0 reads as 0. A refused text, or a text that is not a string, returns
+    -0 reads as 0. A field with ``minimum_exclusive`` refuses its minimum. A refused text, or a text that is not a string, returns
     (False, None, ``refusal_sentence``).
     """
     spec = FIELD_BY_KEY[key]
@@ -738,6 +751,6 @@ def number_accepted(key: str, text: Any) -> Tuple[bool, Optional[float], Optiona
         if not _INTEGER_TEXT.fullmatch(stripped):
             return refused
         value = int(stripped)
-    if not spec.minimum <= value <= upper_bound(spec):
+    if not within_bounds(spec, value):
         return refused
     return True, value, None
