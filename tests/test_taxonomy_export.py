@@ -125,3 +125,59 @@ def test_the_file_name_names_view_and_sample():
         "taxonomy_sunburst_barcode 01_20261203_100507.html"
     assert taxonomy_export_name(v, "///", now) == \
         "taxonomy_sunburst_sample_20261203_100507.html"
+
+
+def _strip_uids(obj):
+    if isinstance(obj, dict):
+        return {k: _strip_uids(v) for k, v in obj.items() if k != "uid"}
+    if isinstance(obj, list):
+        return [_strip_uids(v) for v in obj]
+    return obj
+
+
+def test_the_files_figure_equals_the_decorated_view(_isolated, monkeypatch,
+                                                    tmp_path):
+    import json
+    from nanometa_live.app.tabs.taxonomy_render import decorate_figure
+    from nanometa_live.viewmodels.taxonomy import (
+        gather_taxonomy, normalise_taxonomy_settings)
+    results, entries = _small(tmp_path)
+    _install(monkeypatch, _isolated, entries)
+    client, hub = _build(results)
+    _get(client, "/taxonomy")
+    raw = {"view": "sunburst", "min_reads": "banana", "color": "nope"}
+    with patch(FINDER, return_value=FAKE_JS):
+        r = _export(client, "/taxonomy/export.html",
+                    "view=sunburst&min_reads=banana&color=nope")
+    snap = hub.snapshot()
+    config = client.app.state.config_service.effective_config(snap.status)
+    settings = normalise_taxonomy_settings(
+        raw, config=config, n_samples=len(snap.samples), aggregate=True)
+    view = gather_taxonomy(config=config, sample=None, main_dir=snap.results_dir,
+                           settings=settings, has_output=True,
+                           n_samples=len(snap.samples))
+    expected = json.loads(decorate_figure(view).to_json())
+    m = re.search(r"Plotly\.newPlot\(\s*\"[^\"]+\",\s*(\[.*?\])\s*,\s*(\{.*?\})"
+                  r"\s*,\s*\{\"responsive\"", r.text, re.S)
+    assert m
+    got = {"data": json.loads(m.group(1)), "layout": json.loads(m.group(2))}
+    assert _strip_uids(got) == _strip_uids(expected)
+
+
+def test_one_export_request_is_within_200_ms(_isolated, monkeypatch, tmp_path):
+    """Measured with the real plotly bundle (about 4.6 MB). Wall-clock: the
+    budget is generous so a loaded machine does not flake it."""
+    import time
+    results, entries = _small(tmp_path)
+    _install(monkeypatch, _isolated, entries)
+    client, _hub = _build(results)
+    _get(client, "/taxonomy")
+    _export(client, "/taxonomy/export.html")  # warm the view memo and bundle
+    times = []
+    for _ in range(5):
+        t = time.perf_counter()
+        r = _export(client, "/taxonomy/export.html")
+        times.append(time.perf_counter() - t)
+        assert r.status_code == 200
+    assert max(times) < 1.0, times
+    assert sorted(times)[len(times) // 2] < 0.2, times

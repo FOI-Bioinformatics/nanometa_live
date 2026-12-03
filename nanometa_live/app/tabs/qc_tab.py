@@ -38,6 +38,7 @@ from nanometa_live.app.tabs.qc_render import (
     technical_texts,
 )
 from nanometa_live.app.tabs.qc_tab_helpers import build_qc_figures
+from nanometa_live.app.utils.export_dir import export_dir_refusal
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.config_follow import notification
 from nanometa_live.app.utils.remote_gate import register_request_gate
@@ -405,16 +406,14 @@ def _write_plot_images(set_progress, export_dir, export_filename, config,
         main_dir = resolve_outdir_for_fingerprint(config)
         export_path = export_dir or os.path.join(main_dir, "reports")
 
-        # Path traversal protection: ensure export path is within main_dir
-        if main_dir:
-            resolved_export = os.path.realpath(export_path)
-            resolved_base = os.path.realpath(main_dir)
-            if not resolved_export.startswith(resolved_base + os.sep) and resolved_export != resolved_base:
-                return {
-                    "title": "Export Failed",
-                    "message": "Export directory must be within the results directory.",
-                    "color": "danger",
-                }
+        # Path traversal protection: within the results folder only
+        problem = export_dir_refusal(main_dir, export_path)
+        if problem:
+            return {
+                "title": "Export Failed",
+                "message": problem,
+                "color": "danger",
+            }
 
         os.makedirs(export_path, exist_ok=True)
         base_filename = export_filename or "qc_plots"
