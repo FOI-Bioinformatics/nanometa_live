@@ -27,7 +27,9 @@ from nanometa_live.app.utils.config_follow import (
     form_version,
     held_for_tab,
     held_version,
+    live_draft,
     notification,
+    refused_marker,
     remote_refusal,
     result_words,
     source_info,
@@ -40,6 +42,10 @@ from nanometa_live.app.tabs.config_tab_helpers import (
     _pipeline_source_from_form,
 )
 from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS  # noqa: E402
+from nanometa_live.app.components.config_form import (  # noqa: E402
+    FORM_FIELDS_PENDING_STYLE,
+    FORM_FIELDS_STYLE,
+)
 from nanometa_live.viewmodels.configuration import (  # noqa: E402
     AUTODETECT_NONE,
     HELD_CHOICE_KEYS,
@@ -270,6 +276,7 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
             State("config-form-initialized", "data"),
             State("config-version", "data"),
             State("config-form-draft", "data"),
+            State("config-draft-refused", "data"),
         ],
         prevent_initial_call=True,
     )
@@ -289,12 +296,13 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         enable_assembly, assembler,
         assembly_scope, assembly_min_depth, assembly_batch_interval,
         assembly_allow_low_depth,
-        saved_snapshot, currently_modified, form_initialized, held=None, draft=None
+        saved_snapshot, currently_modified, form_initialized, held=None, draft=None, refused=None
     ):
         """Flag the form as modified when any saved field differs from the
         snapshot. Comparison mirrors what the parser writes via the
         config_form_dirty helper, so all operator-editable fields are covered.
-        The draft records the version its edits were made on (``dated_draft``)."""
+        The draft records the version its edits were made on (``dated_draft``),
+        never that of a draft refused as stale (``live_draft``)."""
         # Form (re)initialization cascades value changes into this callback;
         # consume the initialized flag and skip the check. Leave the draft
         # untouched (no_update) so a tab-switch re-init does not wipe it.
@@ -348,10 +356,10 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
                 assembly_batch_interval, assembly_allow_low_depth),
         }
         dirty = config_form_dirty(saved_snapshot, form=form)
-        # Persist the in-progress edits as a session draft when the form differs
-        # from the saved snapshot; clear it once the form matches saved again so
-        # a stale draft cannot resurrect discarded edits on the next tab visit.
-        return dirty, no_update, (dated_draft(form, held, draft) if dirty else None)
+        # The session draft holds the edits while the form differs from the
+        # saved snapshot and is cleared once it matches it again.
+        return dirty, no_update, (dated_draft(form, held, live_draft(draft, refused))
+                                  if dirty else None)
 
     @app.callback(
         Output("load-config-modal", "is_open"),
@@ -637,6 +645,7 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
             Output("config-version", "data", allow_duplicate=True),
             Output("config-form-draft", "data", allow_duplicate=True),
             Output("refresh-form-trigger", "data", allow_duplicate=True),
+            Output("config-draft-refused", "data", allow_duplicate=True),
         ],
         # Fired by the browser-side check below, not by the click itself. A
         # number input holding a value outside its min/max/step never sends
@@ -650,7 +659,18 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         # draft (which records the version its edits were made on) and the
         # form-refresh trigger.
         [*_FORM_STATES, State("config-version", "data"),
-         State("config-form-draft", "data"), State("refresh-form-trigger", "data")],
+         State("config-form-draft", "data"), State("refresh-form-trigger", "data"),
+         State("config-draft-refused", "data")],
+        # While the answer is pending the form takes no input and Apply no
+        # second click (Task 9 finding A): an edit typed then was overwritten
+        # by the answer or by the follow of the service it brings, without a
+        # word. The follow also waits while the fieldset is disabled.
+        running=[
+            (Output("config-form-fields", "disabled"), True, False),
+            (Output("config-form-fields", "style"),
+             FORM_FIELDS_PENDING_STYLE, FORM_FIELDS_STYLE),
+            (Output("apply-config-button", "disabled"), True, False),
+        ],
         prevent_initial_call=True,
     )
     def apply_config_changes(request, *form_values_and_state):
@@ -667,9 +687,11 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         draft's when the form holds unsaved edits, else this tab's. When the
         configuration changed elsewhere since then, the service refuses it
         as stale and changes nothing; the form is then reloaded from the
-        current values and its draft dropped.
+        current values and its draft dropped; the refused draft's version is
+        recorded (``config-draft-refused``), so a form-change check that
+        answers after the refusal cannot bring those edits back.
         """
-        nothing = (no_update,) * 9
+        nothing = (no_update,) * 10
         if not request or not request.get("n"):
             return nothing
 
@@ -680,13 +702,15 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
                 "Nothing was applied. These values are outside "
                 "the field's allowed range:\n"
                 + "\n".join(f"- {f}" for f in invalid_fields),
-                "danger"), False) + (no_update,) * 5
+                "danger"), False) + (no_update,) * 6
 
-        *form_values, held, draft, refresh = form_values_and_state
-        refused = remote_refusal()
-        if refused:
-            return (no_update, "Apply Settings", notification(*refused),
-                    False) + (no_update,) * 5
+        form_values = form_values_and_state[:len(_FORM_STATES)]
+        held, draft, refresh, *rest = form_values_and_state[len(_FORM_STATES):]
+        draft = live_draft(draft, rest[0] if rest else None)
+        remote = remote_refusal()
+        if remote:
+            return (no_update, "Apply Settings", notification(*remote),
+                    False) + (no_update,) * 6
 
         service = config_service()
         values = form_config_values(**dict(zip(_FORM_KWARGS, form_values)))
@@ -694,16 +718,17 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         if result.stale:
             app_config, new_held = held_for_tab(service, None)
             return (app_config, "Apply Settings", notification(*result_words(result)),
-                    False, app_config, False, new_held, None, not refresh)
+                    False, app_config, False, new_held, None, not refresh,
+                    refused_marker(draft, held))
         if not result.ok:
             # Rejected: no success alert, the badge and the draft stay (A2).
             return (no_update, no_update, notification(*result_words(result)),
-                    False) + (no_update,) * 5
+                    False) + (no_update,) * 6
         app_config, new_held = held_for_tab(service, None)
         # Feedback alert, baseline rebased, badge cleared; the draft is
         # applied, so it goes.
         return (app_config, "Apply Settings", notification(*result.notice), True,
-                app_config, False, new_held, None, no_update)
+                app_config, False, new_held, None, no_update, no_update)
 
     # Browser-side check of every number input in the Configuration form on
     # the Apply click. The browser knows which fields hold a refused value
@@ -867,8 +892,9 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         Input("refresh-form-trigger", "data"),
         State("app-config", "data"),
         State("config-form-draft", "data"),
+        State("config-draft-refused", "data"),
     )
-    def initialize_form_from_config(refresh_trigger, config, draft):
+    def initialize_form_from_config(refresh_trigger, config, draft, refused=None):
         """Initialize form fields from the current configuration.
 
         Unsaved edits are restored from ``config-form-draft`` (a session Store
@@ -877,7 +903,9 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         config; it is cleared on Load/Reset so those authoritative actions win.
         """
         # Overlay any unsaved draft edits on top of the saved config so the
-        # operator's in-progress changes survive a tab switch.
+        # operator's in-progress changes survive a tab switch. Edits whose
+        # Apply was refused as stale are not shown again.
+        draft = live_draft(draft, refused)
         config = {**(config or {}), **(draft or {})}
         if not config:
             # One value per declared Output: every registry widget plus
@@ -1260,11 +1288,12 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         Output("config-stale-note", "children"),
         Input("config-form-draft", "data"),
         Input("config-version", "data"),
+        Input("config-draft-refused", "data"),
     )
-    def mark_stale_draft(draft, held):
+    def mark_stale_draft(draft, held, refused=None):
         """State that the form's unsaved edits are based on an older
         configuration, whose Apply the service refuses as stale."""
-        if not draft_is_stale(held, draft):
+        if not draft_is_stale(held, live_draft(draft, refused)):
             return ""
         return dbc.Alert([html.I(className="bi bi-exclamation-triangle-fill me-2"),
                           DRAFT_STALE_NOTE],
@@ -1284,10 +1313,16 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         [
             Input("config-source", "data"),
             Input("config-modified", "data"),
+            Input("config-form-draft", "data"),
+            Input("config-draft-refused", "data"),
         ],
     )
-    def update_config_status_display(source_info, is_modified):
-        """Update the config status banner display."""
+    def update_config_status_display(source_info, is_modified, draft=None, refused=None):
+        """Update the config status banner display. The form is Modified
+        while it holds unsaved edits, not the edits of an Apply refused as
+        stale, which a late form-change check may have written back."""
+        if is_modified and draft and live_draft(draft, refused) is None:
+            is_modified = False
         if not source_info:
             source_info = {
                 "type": "default",

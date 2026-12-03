@@ -1120,3 +1120,121 @@ def test_an_imported_bundle_changes_the_services_configuration(tmp_path, hold):
         out, tab, held = finalize(dict(payload, _click=2))
     assert "The configuration could not be changed: RuntimeError." in _label_text(out)
     assert tab is no_update and held is no_update
+
+
+# --------------------------------------------------------------------------- #
+# Task 9 fix round 1: no answer discards input the operator has not sent
+# --------------------------------------------------------------------------- #
+
+def _callback_spec(app, output, input_contains):
+    return next(spec for key, spec in app.callback_map.items()
+                if output in key and any(input_contains in i.get("id", "")
+                                         for i in spec["inputs"]))
+
+
+def test_the_form_takes_no_input_while_its_apply_is_answered():
+    """Finding A: Dash disables the form's fields (one fieldset) and Apply
+    while the Apply is answered, as React does (Task 7 M4)."""
+    app = _config_app()
+    running = next(c.get("running") or {} for c in app._callback_list
+                   if "app-config.data" in c["output"]
+                   and "apply-config-request" in str(c["inputs"]))
+    assert running.get("running", {}).get("config-form-fields.disabled") is True
+    assert running.get("runningOff", {}).get("config-form-fields.disabled") is False
+    assert running.get("running", {}).get("apply-config-button.disabled") is True
+    from nanometa_live.app.layouts.config_layout import create_config_layout
+    from dash import html
+
+    def find(node, wanted):
+        if getattr(node, "id", None) == wanted:
+            return node
+        children = getattr(node, "children", None)
+        for child in children if isinstance(children, list) else [children]:
+            if child is not None and not isinstance(child, str):
+                hit = find(child, wanted)
+                if hit is not None:
+                    return hit
+        return None
+    fields = find(create_config_layout(), "config-form-fields")
+    assert isinstance(fields, html.Fieldset)
+    assert find(fields, "analysis-name-input") is not None
+    assert find(fields, "pipeline-profile-input") is not None
+
+
+def test_the_follow_waits_while_this_tabs_apply_is_answered(tmp_path, hold):
+    """Finding A: a follow requested while the tab's own Apply is answered
+    reloads nothing; the Apply's answer writes the copy and its version."""
+    from dash.exceptions import PreventUpdate
+    config = _config(tmp_path)
+    service = hold(config)
+    held = {"version": service.version}
+    service.apply({"analysis_name": "Applied here"}, service.version)
+    fn = get_callback_fn(_startup_app(), "saved-config-snapshot",
+                         input_contains="config-announced")
+    with pytest.raises(PreventUpdate):
+        fn(3, {"announced": 1}, held, config, None, False, {"running": False}, True)
+    # Once the answer is in, the follow does its work as before.
+    out = fn(4, {"announced": 2}, held, config, None, False, {"running": False}, False)
+    assert out[0]["analysis_name"] == "Applied here"
+
+
+def test_a_stale_apply_discards_its_draft_for_every_reader(tmp_path, hold):
+    """Finding B: a draft whose Apply was refused as stale is discarded, also
+    when the form-change check answers after the refusal and writes it back:
+    the reload ignores it, no stale note or Modified badge is shown, a new
+    edit is dated with the current version, and the next Apply is taken."""
+    from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS
+    config = _config(tmp_path)
+    service = hold(config)
+    app = _config_app()
+    old = {"version": service.version}
+    detect = get_callback_fn(app, "config-form-draft", input_contains="batch-chunking-input")
+    spec = _callback_spec(app, "config-form-draft.data", "batch-chunking-input")
+    ids = [i["id"] for i in spec["inputs"]]
+    form = _load_form(app, config)
+    form["analysis-name-input"] = "From Dash"
+    _m, _i, draft = detect(*[form[i] for i in ids], config, False, False, old, None, None)
+    service.apply({"analysis_name": "From v2"}, service.version)
+
+    kwargs = {kw: form[w] for w, kw in CONFIG_FORM_FIELDS}
+    fn = get_callback_fn(app, "app-config", input_contains="apply-config-request")
+    out = fn({"n": 1}, *[kwargs[kw] for _, kw in CONFIG_FORM_FIELDS], old, draft, False, None)
+    refused, new_held = out[9], out[6]
+    assert refused == {"version": draft["_version"]}
+    # The late form-change answer writes the refused draft back.
+    late = draft
+    load = get_callback_fn(app, "config-form-initialized.data",
+                           input_contains="refresh-form-trigger")
+    loaded = dict(zip(_form_order(app), load(True, out[0], late, refused)))
+    assert loaded["analysis-name-input"] == "From v2"
+    mark = get_callback_fn(app, "config-stale-note.children")
+    assert not _label_text(mark(late, new_held, refused))
+    status = get_callback_fn(app, "config-modified-badge.style")
+    assert status(None, True, late, refused)[2] == {"display": "none"}
+    # A new edit is dated with the current version; its Apply is taken.
+    form["analysis-name-input"] = "From Dash again"
+    _m, _i, fresh = detect(*[form[i] for i in ids], out[4], False, False, new_held,
+                           late, refused)
+    assert fresh["_version"] == service.version
+    kwargs["analysis_name"] = "From Dash again"
+    again = fn({"n": 2}, *[kwargs[kw] for _, kw in CONFIG_FORM_FIELDS],
+               new_held, late, False, refused)
+    assert again[2]["title"] == "Changes Applied"
+    assert service.config()["analysis_name"] == "From Dash again"
+
+
+def test_the_profile_select_keeps_no_value_of_its_own():
+    """Finding C: no form control persists its value in the browser; the
+    session draft alone restores unsaved edits, compared with the
+    configuration (the Modified badge)."""
+    from nanometa_live.app.components.config_form import create_config_form
+
+    def walk(node):
+        yield node
+        children = getattr(node, "children", None)
+        for child in children if isinstance(children, list) else [children]:
+            if child is not None and not isinstance(child, str):
+                yield from walk(child)
+    persisted = [getattr(n, "id", None) for n in walk(create_config_form())
+                 if getattr(n, "persistence", None)]
+    assert persisted == []

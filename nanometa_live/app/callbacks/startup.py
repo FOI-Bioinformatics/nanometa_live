@@ -72,10 +72,11 @@ def register_startup(app, backend_manager):
         State("config-source", "data"),
         State("refresh-form-trigger", "data"),
         State("backend-status", "data"),
+        State("config-form-fields", "disabled"),
         prevent_initial_call="initial_duplicate",
     )
     def follow_config_service(_n, _announced, held, tab_config, tab_source,
-                              refresh, status):
+                              refresh, status, applying=None):
         """Keep this tab's copy of the configuration on the service's.
 
         The tab's ``config-version`` Store says what its ``app-config`` was
@@ -103,9 +104,16 @@ def register_startup(app, backend_manager):
         (``reseed_config_after_refresh``, ``hydrate_app_config_from_live_run``):
         a new tab, a reloaded tab and a tab whose copy another interface
         changed all read the one configuration.
+
+        While this tab's Apply is answered (``applying``: the form's fieldset
+        is disabled) nothing is done: the copy this request carries predates
+        the Apply, so it would differ from the service and reload the form
+        after the answer, over edits typed since (Task 9 finding A). The
+        Apply's answer writes the copy and its version; a change made
+        elsewhere meanwhile is followed on the next tick.
         """
         service = get_config_service()
-        if service is None:
+        if service is None or applying:
             raise PreventUpdate
         status = status or {}
         current = held_is_current(held, service, tab_config, status)

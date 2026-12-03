@@ -172,6 +172,25 @@ def held_version(held: Optional[Mapping[str, Any]]) -> Optional[str]:
     return held.get("version") if isinstance(held, Mapping) else None
 
 
+def refused_marker(draft: Optional[Mapping[str, Any]],
+                   held: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """The ``config-draft-refused`` value after an Apply refused as stale:
+    the version the refused form's values were based on."""
+    return {"version": form_version(held, draft)}
+
+
+def live_draft(draft: Optional[Mapping[str, Any]],
+               refused: Optional[Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
+    """The draft, or None when its edits are those of an Apply refused as
+    stale (a form-change check that answered after the refusal wrote them
+    back). The refusal asked the operator to review the current values, so
+    those edits are not shown, marked or applied again."""
+    if (draft and isinstance(refused, Mapping) and "version" in refused
+            and draft_version(draft) == refused["version"]):
+        return None
+    return draft
+
+
 def draft_is_stale(held: Optional[Mapping[str, Any]],
                    draft: Optional[Mapping[str, Any]]) -> bool:
     """True when the tab's copy holds a known version and a draft's edits

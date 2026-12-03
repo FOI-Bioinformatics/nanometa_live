@@ -35,6 +35,11 @@ def create_config_layout():
         # config and discard in-progress edits. The draft is overlaid on load so
         # edits survive a tab switch; it is cleared on Load/Reset.
         dcc.Store(id="config-form-draft", storage_type="session"),
+        # The version of the draft whose Apply was last refused as stale
+        # ({"version": v}). A form-change check answering after the refusal
+        # writes those edits back; every reader of the draft treats a draft
+        # of that version as discarded (config_follow.live_draft).
+        dcc.Store(id="config-draft-refused", storage_type="session"),
         # Sink for the clientside tab-change tooltip-dismiss callback. dbc
         # tooltips/popovers render into a portal and can linger visible after
         # the operator switches tabs (the hover/focus target is hidden, not

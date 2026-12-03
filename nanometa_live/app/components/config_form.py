@@ -111,6 +111,15 @@ def _path_input(widget):
     ])
 
 
+#: The form's fieldset: no frame of its own. While an Apply is answered it
+#: also takes no pointer input (``FORM_FIELDS_PENDING_STYLE``): a disabled
+#: fieldset disables native controls, and the style covers the searchable
+#: dropdowns, which are not native.
+FORM_FIELDS_STYLE = {"border": 0, "padding": 0, "margin": 0, "minWidth": 0}
+FORM_FIELDS_PENDING_STYLE = {**FORM_FIELDS_STYLE, "pointerEvents": "none",
+                             "opacity": 0.65}
+
+
 def create_config_form():
     """
     Create the configuration form.
@@ -118,7 +127,11 @@ def create_config_form():
     Returns:
         A dash component representing the configuration form
     """
-    return html.Div([
+    # One fieldset holds every field: Apply disables it while its answer is
+    # pending (apply_config_changes, running=), so no edit is typed that the
+    # answer, or a follow of the service it brings, would then overwrite.
+    return html.Fieldset(id="config-form-fields", disabled=False,
+                         style=FORM_FIELDS_STYLE, children=[
         _essential_settings_card(),
         _confirmation_testing_card(),
         dbc.Accordion(
@@ -223,8 +236,11 @@ def _essential_settings_card():
             dbc.Row([
                 dbc.Col([
                     _label("pipeline-profile-input", "profile-info"),
-                    _select("pipeline-profile-input", persistence=True,
-                            persistence_type="session"),
+                    # No browser persistence of its own: the session draft
+                    # restores an unsaved choice and the dirty check marks it
+                    # Modified (with persistence a reload showed the unapplied
+                    # engine as unmodified; Task 9 finding C).
+                    _select("pipeline-profile-input"),
                     _tooltip("pipeline-profile-input", "profile-info"),
                     _help("pipeline-profile-input"),
                 ], md=12)

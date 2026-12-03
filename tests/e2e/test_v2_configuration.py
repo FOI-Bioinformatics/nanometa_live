@@ -21,6 +21,7 @@ check that sees the value, polled every 25 ms, over five Applies each, and
 printed with the 1-minute load average.
 """
 
+import json
 import os
 import statistics
 import time
@@ -156,24 +157,125 @@ _WATCH_FIELD = """([label, text]) => {
 
 def _dash_settled(page, applied: str) -> None:
     """Wait until the tab announced its Apply of ``applied`` and its form
-    has been quiet (no change in its DOM) for a second."""
+    takes edits again (the form's fields are disabled while an Apply is
+    answered)."""
     wait_until(lambda: any(f"Analysis name: {applied}" in t for t in _dash_toasts(page)),
                20, f"Dash's Apply of {applied!r} to be announced")
-    _form_quiet(page)
+    _expect()(page.locator("#config-form-fields[disabled]")).to_have_count(0)
 
 
-def _form_quiet(page) -> None:
-    """Wait until Dash's Configuration form has not changed for a second."""
-    page.evaluate("""() => {
-      window.__nmQuiet = performance.now();
-      if (window.__nmQuietObserver) return;
-      window.__nmQuietObserver = new MutationObserver(() => {
-        window.__nmQuiet = performance.now(); });
-      window.__nmQuietObserver.observe(document.getElementById('config-form-root'),
-        {subtree: true, attributes: true, childList: true});
-    }""")
-    wait_until(lambda: page.evaluate("performance.now() - window.__nmQuiet") > 1000,
-               20, "Dash's form to settle")
+def _is_dash_call(request) -> bool:
+    return request.method == "POST" and request.url.endswith("/_dash-update-component")
+
+
+def _outputs(request) -> str:
+    try:
+        return str(json.loads(request.post_data or "{}").get("output", ""))
+    except ValueError:
+        return ""
+
+
+def _changed(request) -> list:
+    try:
+        return list(json.loads(request.post_data or "{}").get("changedPropIds") or [])
+    except ValueError:
+        return []
+
+
+def _is_apply_call(request) -> bool:
+    """Dash's Apply (fired by the apply-config-request Store)."""
+    return _is_dash_call(request) and "apply-config-request.data" in _changed(request)
+
+
+def _is_follow_call(request) -> bool:
+    """The tab's follow of the configuration service, brought by the
+    event-stream bridge (config-announced)."""
+    return _is_dash_call(request) and "config-announced.data" in _changed(request)
+
+
+def _is_draft_call(request, value: str) -> bool:
+    """Dash's form-change check (it writes the draft and the form's
+    initialised flag, never the copy) for a form holding ``value``."""
+    outputs = _outputs(request)
+    return (_is_dash_call(request) and "config-form-draft.data" in outputs
+            and "config-form-initialized.data" in outputs and "app-config.data" not in outputs
+            and json.dumps(value) in (request.post_data or ""))
+
+
+def _dash_edit(page, locator, value: str, *, select: bool = False) -> None:
+    """Edit a Dash form control and wait for the form-change check of the
+    new value to be answered (the draft and the Modified flag written), so
+    an Apply that follows carries the edit and its version."""
+    with page.expect_response(lambda r: _is_draft_call(r.request, value)):
+        if select:
+            locator.select_option(value)
+        else:
+            locator.fill(value)
+
+
+class DashCalls:
+    """The page's Dash callback requests, with a hold on chosen ones.
+
+    ``hold(name, predicate, response=True)``: every matching request is
+    sent and its answer withheld (``response=True``), or the request itself
+    is withheld (``response=False``), until ``release(name)``, which lets
+    them through in the order they came and ends the hold. ``idle()`` waits
+    until no callback request is in flight apart from the held ones, over
+    four checks 50 ms apart (the renderer dispatches a callback brought by
+    an answer within the same task, so a gap shorter than that does not
+    occur between them)."""
+
+    def __init__(self, page):
+        self.page = page
+        self.inflight = set()
+        self.rules = {}
+        self.held = {}
+        page.on("request", lambda r: self.inflight.add(id(r)) if _is_dash_call(r) else None)
+        page.on("requestfinished", lambda r: self.inflight.discard(id(r)))
+        page.on("requestfailed", lambda r: self.inflight.discard(id(r)))
+        page.route("**/_dash-update-component", self._route)
+
+    def _route(self, route):
+        for name, (predicate, response) in self.rules.items():
+            if predicate(route.request):
+                self.held[name].append((route, route.fetch() if response else None))
+                return
+        route.continue_()
+
+    def hold(self, name, predicate, *, response: bool = True) -> None:
+        self.rules[name] = (predicate, response)
+        self.held[name] = []
+
+    def wait_held(self, name, what: str) -> None:
+        _wait_in(self.page, lambda: bool(self.held[name]), 20, what)
+
+    def release(self, name) -> None:
+        del self.rules[name]
+        for route, answer in self.held.pop(name):
+            if answer is None:
+                route.continue_()
+            else:
+                route.fulfill(response=answer)
+
+    def idle(self) -> None:
+        quiet = 0
+        deadline = time.monotonic() + 30
+        while quiet < 4:
+            if time.monotonic() > deadline:
+                raise AssertionError("Dash callbacks did not settle")
+            self.page.wait_for_timeout(50)
+            withheld = sum(len(v) for v in self.held.values())
+            quiet = quiet + 1 if len(self.inflight) <= withheld else 0
+
+
+def _wait_in(page, predicate, timeout_s: float, what: str) -> None:
+    """``wait_until`` that lets Playwright deliver the page's events between
+    checks (the sync API dispatches them only inside its own calls)."""
+    deadline = time.monotonic() + timeout_s
+    while not predicate():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"timed out after {timeout_s} s waiting for {what}")
+        page.wait_for_timeout(25)
 
 
 def _wait_value(page, selector_or_locator, expected: str, timeout_s: float) -> float:
@@ -268,9 +370,9 @@ def test_concurrent_applies_from_dash_and_v2(configuration_server, context, orde
         mine = {"v2": ("From v2", "docker"), "dash": ("From Dash", "singularity")}
         _field(v2, view, "analysis_name").fill(mine["v2"][0])
         _field(v2, view, "pipeline_profile").select_option(mine["v2"][1])
-        dash.locator("#analysis-name-input").fill(mine["dash"][0])
-        dash.locator("#pipeline-profile-input").select_option(mine["dash"][1])
-        dash.wait_for_timeout(500)          # Dash's draft of the edit is written
+        _dash_edit(dash, dash.locator("#analysis-name-input"), mine["dash"][0])
+        _dash_edit(dash, dash.locator("#pipeline-profile-input"), mine["dash"][1],
+                   select=True)
 
         v2_answers = []
         v2.on("response", lambda r: v2_answers.append(r) if r.url.endswith("/api/v1/config")
@@ -290,8 +392,8 @@ def test_concurrent_applies_from_dash_and_v2(configuration_server, context, orde
             v2_apply.click()
             wait_until(lambda: (v2.wait_for_timeout(25), v2_answers)[1], 20,
                        "the /v2 Apply to be answered")
-            # The Dash tab follows the change and marks its edits stale
-            # (an Apply sent before that follow is the finding pinned by
+            # The Dash tab follows the change and marks its edits stale (an
+            # Apply sent before that follow is
             # test_a_dash_apply_refused_as_stale_shows_the_current_values).
             expect(dash.locator("#config-stale-note")).to_contain_text(STALE_DRAFT)
             dash_apply.click()
@@ -328,25 +430,22 @@ def test_concurrent_applies_from_dash_and_v2(configuration_server, context, orde
         else:
             stale = [t for t in _dash_toasts(dash) if t.startswith(STALE_TITLE)]
             assert stale and STALE_MESSAGE in stale[0], _dash_toasts(dash)
-            _form_quiet(dash)
-            if order == "together" and dash.locator("#analysis-name-input").input_value() \
-                    == mine["dash"][0]:
-                # The Apply crossed the tab's own follow (the finding above):
-                # its edits are still marked stale, and Apply is refused
-                # again rather than taking them.
-                expect(dash.locator("#config-stale-note")).to_contain_text(STALE_DRAFT)
-                dash_apply.click()
-                wait_until(lambda: len([t for t in _dash_toasts(dash)
-                                        if t.startswith(STALE_TITLE)]) == 2,
-                           20, "the second Apply to be refused")
         expect(_field(v2, view, "analysis_name")).to_have_value(mine[winner][0])
         expect(_field(v2, view, "pipeline_profile")).to_have_value(mine[winner][1])
         expect(dash.locator("#analysis-name-input")).to_have_value(mine[winner][0])
         expect(dash.locator("#pipeline-profile-input")).to_have_value(mine[winner][1])
         expect(dash.locator("#config-stale-note")).to_have_text("")
+        expect(dash.locator("#config-modified-badge")).to_be_hidden()
         final = _view(server)
         values = {f["key"]: f["value_text"] for g in final["groups"] for f in g["fields"]}
         assert (values["analysis_name"], values["pipeline_profile"]) == mine[winner]
+        if loser == "dash":
+            # The next Apply carries the current version: it is taken.
+            dash.locator("#apply-config-button").click()
+            wait_until(lambda: sum(t.startswith("Changes Applied")
+                                   for t in _dash_toasts(dash)) == 1,
+                       20, "Dash's next Apply to be taken")
+            assert _run_name(server) == mine[winner][0]
     finally:
         v2.close()
         dash.close()
@@ -371,8 +470,7 @@ def test_a_dash_apply_reaches_an_open_v2_page_within_3_s(configuration_server, c
                             {capture: true})""")
         for run in range(LATENCY_RUNS):
             text = f"Applied in Dash {run}"
-            dash.locator("#analysis-name-input").fill(text)
-            dash.wait_for_timeout(300)
+            _dash_edit(dash, dash.locator("#analysis-name-input"), text)
             assert name.input_value() != text
             v2.evaluate(_WATCH_FIELD, [label, text])
             loads.append(_load())
@@ -382,9 +480,6 @@ def test_a_dash_apply_reaches_an_open_v2_page_within_3_s(configuration_server, c
             seen, clicked = v2.evaluate("window.__nmSeen"), dash.evaluate("window.__nmClick")
             times.append(round((seen - clicked) / 1000, 3))
             assert _run_name(server) == text
-            # The tab's own follow reloads its form about a second after
-            # its Apply; the next edit waits for it (an edit typed before
-            # it is lost: test_an_edit_typed_while_a_dash_apply_is_answered_is_kept).
             _dash_settled(dash, text)
     finally:
         v2.close()
@@ -507,7 +602,8 @@ def test_configuration_dom_budget(configuration_server, page):
     _start_available(server)
     page.goto(server + "/v2/configuration")
     expect(page.get_by_role("button", name=APPLY)).to_be_enabled()
-    page.wait_for_timeout(600)              # the path checks after their pause
+    # The path checks, answered after their pause.
+    expect(page.get_by_text("Directory found.").first).to_be_visible()
     closed = page.evaluate("document.querySelectorAll('*').length")
     # Closed means not rendered: no field of an advanced group is in the page.
     advanced = [f["label"] for g in view["groups"] if g["advanced"] for f in g["fields"]]
@@ -520,12 +616,13 @@ def test_configuration_dom_budget(configuration_server, page):
     _field(page, view, "analysis_name").fill("Counted")
     assert _apply_v2(page).status == 200
     expect(page.get_by_role("status", name=NOTICES)).to_contain_text("Changes Applied")
-    page.wait_for_timeout(600)
+    expect(page.get_by_text("Directory found.").first).to_be_visible()
     running = page.evaluate("document.querySelectorAll('*').length")
     for group in view["groups"]:
         if group["advanced"]:
-            page.get_by_role("button", name=group["title"], exact=True).click()
-    page.wait_for_timeout(600)
+            toggle = page.get_by_role("button", name=group["title"], exact=True)
+            toggle.click()
+            expect(toggle).to_have_attribute("aria-expanded", "true")
     opened = page.evaluate("document.querySelectorAll('*').length")
     print(f"\n/v2/configuration: {closed} elements closed, {running} during a run "
           f"with a notice, {opened} with every group open (budget {DOM_BUDGET} closed)")
@@ -631,19 +728,22 @@ def _reload_with_docker_chosen(server, dash):
     select = dash.locator("#pipeline-profile-input")
     _expect()(select).to_have_value("apptainer")
     assert "apptainer (from the configuration file)" in select.inner_text()
-    select.select_option("docker")
+    _dash_edit(dash, select, "docker", select=True)
     _expect()(dash.locator("#config-modified-badge")).to_be_visible()
-    dash.wait_for_timeout(800)          # the draft and the persisted value are written
     dash.reload()
     _open_dash_configuration_after_reload(dash, server)
-    dash.wait_for_timeout(1500)
+    # The reloaded form restores the session draft and compares it with
+    # the configuration: shown as Modified.
+    _expect()(select).to_have_value("docker")
+    _expect()(dash.locator("#config-modified-badge")).to_be_visible()
     return (select.input_value(), dash.locator("#config-modified-badge").is_visible(),
             dash.locator("#config-stale-note").inner_text())
 
 
 def test_a_held_profile_after_a_reload_shows_what_apply_keeps(configuration_server, context):
-    """Task 3's risk 22: the select keeps its value in the browser session
-    (``persistence``). After the reload it must show what an Apply keeps."""
+    """Task 3's risk 22: after a reload the select shows what an Apply
+    keeps, and says that it is not yet applied (Modified) while the
+    configuration, which Start launches, still holds apptainer."""
     from nanometa_live.api.config_service import get_config_service
     server = configuration_server(full_dash=True, pipeline_profile="apptainer")
     dash = context.new_page()
@@ -654,30 +754,32 @@ def test_a_held_profile_after_a_reload_shows_what_apply_keeps(configuration_serv
         wait_until(lambda: any(t.startswith("Changes Applied") for t in _dash_toasts(dash)),
                    20, "Dash's Apply to be answered")
         kept = get_config_service().config()["pipeline_profile"]
+        _expect()(dash.locator("#config-modified-badge")).to_be_hidden()
     finally:
         dash.close()
     print(f"\nPERSISTENCE after a reload: shows {shown!r}, Modified badge shown "
           f"{modified}, stale note {stale_note!r}, the service holds {held!r}, "
           f"Apply keeps {kept!r}")
     assert held == "apptainer"
+    assert (shown, modified, stale_note) == ("docker", True, "")
     assert shown == kept
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Task 9 finding (risk 22): after a reload Dash's How-tools-are-run select "
-    "shows the unapplied docker its persistence kept while the Modified badge "
-    "is hidden and the configuration (what Start launches) still holds "
-    "apptainer; an Apply keeps docker"))
-def test_a_reloaded_tab_showing_an_unapplied_profile_says_modified(configuration_server,
-                                                                   context):
+def test_a_tab_switch_keeps_an_unapplied_profile_as_modified(configuration_server, context):
+    """The unapplied pick also outlives a switch to another tab and back."""
     server = configuration_server(full_dash=True, pipeline_profile="apptainer")
     dash = context.new_page()
     try:
-        shown, modified, _note = _reload_with_docker_chosen(server, dash)
+        _open_dash_configuration(dash, server)
+        select = dash.locator("#pipeline-profile-input")
+        _dash_edit(dash, select, "docker", select=True)
+        dash.locator(".tab-dashboard").click()
+        _expect()(dash.locator("#apply-config-button")).to_be_hidden()
+        dash.locator(".tab-config").click()
+        _expect()(select).to_have_value("docker")
+        _expect()(dash.locator("#config-modified-badge")).to_be_visible()
     finally:
         dash.close()
-    assert shown == "docker"
-    assert modified is True
 
 
 def _open_dash_configuration_after_reload(page, server) -> None:
@@ -692,44 +794,100 @@ def _open_dash_configuration_after_reload(page, server) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Findings of this task, recorded for a fix round (strict xfails)
+# Dash's form while an Apply is answered (Task 9 findings A and B), each
+# arrival order forced with routes
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Task 9 finding: Dash's own Apply is followed by a form reload from the "
-    "service (its follow, brought by the config.changed of that Apply, reads "
-    "the copy the tab held before the Apply's answer and reloads the form), "
-    "so an edit typed while the Apply is answered is overwritten without a "
-    "word; before 4b Dash's Apply did not reload the form"))
 def test_an_edit_typed_while_a_dash_apply_is_answered_is_kept(configuration_server, context):
+    """Finding A, the order in which the tab's follow is requested before
+    its own Apply is answered and answered after an edit typed meanwhile:
+    the edit is kept (the follow does not reload a form whose Apply is
+    pending, and the fields take no input until the answer)."""
     server = configuration_server(full_dash=True)
     dash = context.new_page()
     try:
         _open_dash_configuration(dash, server)
-        dash.locator("#analysis-name-input").fill("First")
-        dash.wait_for_timeout(300)
-        with dash.expect_request(lambda r: r.url.endswith("/_dash-update-component")
-                                 and "apply-config-request" in (r.post_data or "")
-                                 and "app-config" in (r.post_data or "")):
-            dash.locator("#apply-config-button").click()
-        dash.locator("#analysis-name-input").fill("Typed while applying")
+        field = dash.locator("#analysis-name-input")
+        _dash_edit(dash, field, "First")
+        calls = DashCalls(dash)
+        calls.hold("apply", _is_apply_call)
+        calls.hold("follow", _is_follow_call)
+        dash.locator("#apply-config-button").click()
+        calls.wait_held("apply", "the Apply to be answered by the server")
+        # While the answer is withheld the form takes no input.
+        _expect()(dash.locator("#config-form-fields[disabled]")).to_have_count(1)
+        _expect()(field).to_be_disabled()
+        # The service has the change; its announcement brings the follow.
+        calls.wait_held("follow", "the tab's follow to be answered by the server")
+        calls.release("apply")
         _dash_settled(dash, "First")
-        shown = dash.locator("#analysis-name-input").input_value()
+        calls.hold("draft", lambda r: _is_draft_call(r, "Typed after"))
+        field.fill("Typed after")
+        calls.wait_held("draft", "the form-change check of the typed edit")
+        calls.release("follow")
+        calls.idle()
+        calls.release("draft")
+        calls.idle()
+        shown = field.input_value()
+        modified = dash.locator("#config-modified-badge").is_visible()
     finally:
         dash.close()
     assert _run_name(server) == "First"
-    assert shown == "Typed while applying"
+    assert (shown, modified) == ("Typed after", True)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Task 9 finding: a Dash Apply sent after another interface's Apply and "
-    "before the tab has followed it is refused as stale (right), but the "
-    "form-change callback answering the follow's reload writes the tab's "
-    "edits back as its draft after the refusal cleared it, so the form goes "
-    "on showing the refused values with the stale note instead of the current "
-    "ones; a second Apply is refused again and then shows them. Nothing is "
-    "overwritten"))
+def test_an_edit_typed_after_a_dash_apply_is_kept_when_the_follow_comes_later(
+        configuration_server, context):
+    """Finding A, the other order: the tab's follow is requested after its
+    own Apply was answered (the event stream is closed here, so the follow
+    is brought by hand, as the bridge brings it), with the edit's
+    form-change check still unanswered: the edit is kept."""
+    server = configuration_server(full_dash=True)
+    dash = context.new_page()
+    dash.route("**/api/v1/events", lambda route: route.abort())
+    try:
+        _open_dash_configuration(dash, server)
+        field = dash.locator("#analysis-name-input")
+        _dash_edit(dash, field, "First")
+        calls = DashCalls(dash)
+        dash.locator("#apply-config-button").click()
+        _dash_settled(dash, "First")
+        calls.hold("draft", lambda r: _is_draft_call(r, "Typed after"))
+        field.fill("Typed after")
+        calls.wait_held("draft", "the form-change check of the typed edit")
+        with dash.expect_response(lambda r: _is_follow_call(r.request)):
+            dash.evaluate("window.dash_clientside.set_props('config-announced', "
+                          "{data: {announced: Date.now()}})")
+        calls.idle()
+        calls.release("draft")
+        calls.idle()
+        shown = field.input_value()
+        modified = dash.locator("#config-modified-badge").is_visible()
+    finally:
+        dash.close()
+    assert _run_name(server) == "First"
+    assert (shown, modified) == ("Typed after", True)
+
+
+#: In the Dash page: what the form-change check answering late writes
+#: (args[0], the draft it computed from the form it was sent with), then the
+#: form reload that follows it (a fresh value of the reload trigger).
+_LATE_CHECK = """([draft]) => {
+  const set = window.dash_clientside.set_props;
+  set('config-form-draft', {data: draft});
+  set('config-modified', {data: true});
+  set('config-form-initialized', {data: false});
+  set('refresh-form-trigger', {data: 'late form-change answer'});
+}"""
+
+
 def test_a_dash_apply_refused_as_stale_shows_the_current_values(configuration_server, context):
+    """Finding B, forced: Dash's Apply of edits made before a /v2 Apply is
+    refused as stale; then the form-change check of those edits answers
+    late, as it did in the race (Task 9), writing them back as the draft,
+    and the form reloads. The form shows the current values, unmodified and
+    without the stale note, and the next Apply carries the current version
+    and is taken."""
     from nanometa_live.api.config_service import STALE_TITLE
     server = configuration_server(full_dash=True)
     view = _view(server)
@@ -739,16 +897,32 @@ def test_a_dash_apply_refused_as_stale_shows_the_current_values(configuration_se
         _expect()(v2.get_by_role("button", name=APPLY)).to_be_enabled()
         _open_dash_configuration(dash, server)
         _field(v2, view, "analysis_name").fill("From v2")
-        dash.locator("#analysis-name-input").fill("From Dash")
-        dash.wait_for_timeout(500)
+        field = dash.locator("#analysis-name-input")
+        with dash.expect_response(lambda r: _is_draft_call(r.request, "From Dash")) as check:
+            field.fill("From Dash")
+        draft = check.value.json()["response"]["config-form-draft"]["data"]
+        assert draft["analysis_name"] == "From Dash"
+        calls = DashCalls(dash)
         assert _apply_v2(v2).status == 200
+        _expect()(dash.locator("#config-stale-note")).to_contain_text(STALE_DRAFT)
+        calls.idle()
         dash.locator("#apply-config-button").click()
         wait_until(lambda: any(t.startswith(STALE_TITLE) for t in _dash_toasts(dash)),
                    20, "Dash's Apply to be refused")
-        dash.wait_for_timeout(4000)
-        shown = dash.locator("#analysis-name-input").input_value()
+        calls.idle()
+        _expect()(field).to_have_value("From v2")
+        dash.evaluate(_LATE_CHECK, [draft])
+        calls.idle()
+        shown = field.input_value()
+        note = dash.locator("#config-stale-note").inner_text()
+        modified = dash.locator("#config-modified-badge").is_visible()
+        assert (shown, note, modified) == ("From v2", "", False)
+        # The next Apply is taken (a second refusal would be the same toast,
+        # which the tab coalesces, so the taken one is waited for).
+        dash.locator("#apply-config-button").click()
+        wait_until(lambda: any(t.startswith("Changes Applied") for t in _dash_toasts(dash)),
+                   20, "Dash's next Apply to be taken")
     finally:
         v2.close()
         dash.close()
     assert _run_name(server) == "From v2"
-    assert shown == "From v2"
