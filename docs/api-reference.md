@@ -1256,9 +1256,14 @@ refused with 403 and "The request was refused because it did not come from
 a page of this server." unless its `Origin` equals `<scheme>://<Host>` and
 the name in `Host` is a loopback name, the `--host` value, or (under a
 wildcard bind `0.0.0.0` or `::`) any IP literal or one of the machine's own
-names (`socket.gethostname()`, its `.local` form and `socket.getfqdn()`; a
-ruling pending the owner's confirmation). A Dash page served to a network
-address can still start and stop runs. dash-renderer shows nothing for a
+names (`socket.gethostname()`, its `.local` form and `socket.getfqdn()`;
+confirmed by the project owner on 2026-12-03). A Dash page served to a
+network address passes this check, and every Dash action that changes
+something refuses it in the callback itself ("Change refused" with the
+sentence "Changes can be made only on the machine running Nanometa Live."):
+Start, Stop, the configuration controls, the Kraken2 download, the bundle
+import, on-demand validation, Export Results and watchlist edits.
+dash-renderer shows nothing for a
 refused callback, so the server logs the first refusal for each `Host` with
 its reason and the names accepted. A reverse proxy in front of the Dash
 interface must pass the original `Host` and `Origin` headers unchanged.

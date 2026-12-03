@@ -128,26 +128,40 @@ rulings (ledger, "Open questions for the project owner"): a folder browser
 is wanted (ruling 6); the real-time timeout is an inactivity timer in
 nanometanf (checked in its source; the form's help stands and CLAUDE.md is
 corrected in this task); the offline switch goes in the React header
-(ruling 8). Adopted as recommendations, **pending the owner's
-confirmation**:
+(ruling 8). The four recommendations adopted pending confirmation were
+answered by the project owner on 2026-12-03:
 
 1. Open Results stays one shared choice for every interface and is refused
-   during a run (ruling 7, C13).
+   during a run (ruling 7, C13). **Confirmed.**
 2. Dash's controls refuse a page from another machine (ruling 9, C14), and
    the machine's own names are accepted under a wildcard bind (carried from
-   4a). C14 does not gate the two service operations Dash calls outside
-   the Configuration tab: the Kraken2 download's finalize (`use_database`)
-   and the bundle import (`adopt_import`), nor on-demand validation, Export
-   Results or watchlist edits. Whether these should refuse a page from
-   another machine as well is part of this question.
-3. The four answers of 2026-12-01 carried from plan 4a.
-4. CFG-04: a fresh visualization-mode Dash page can show Modified, because
-   the form loader shows `genome_cache_dir` as the data folder while the
-   boot snapshot holds `~/.nanometa` (Task 6, predates the plan). Whether
-   the data-folder field should show the data folder or the genome cache
-   is a question of what the field means.
+   4a). **Confirmed and extended**: every Dash action that changes something
+   refuses such a page, so the refusal now also covers the Kraken2
+   download (its gate `request_kraken_download` and its finalize, which
+   calls `use_database`), the bundle import (`request_bundle_import` and the
+   finalize that calls `adopt_import`), on-demand validation
+   (`request_on_demand_validation`), Export Results (`request_export`) and
+   every watchlist edit (the Watchlist tab's toggles, Enable/Disable All,
+   the edit dialog's Save, Verify and its finalize, Add custom species, the
+   upload, its replace and cancel, the import's finalize and Delete, and
+   the two stars of the Organisms tab). A background worker serves no
+   request, so each of the four jobs now starts from a request Store that a
+   main-process gate writes only for a page on this machine
+   (`tests/test_dash_refuses_remote_changes.py`, with a fence over the
+   source).
+3. The four answers of 2026-12-01 carried from plan 4a. **Confirmed**, with
+   the Phase 4 order (4c Export, 4d Watchlist, 4e Preparation and
+   Deployment, 4f on-demand validation with Acknowledge and Dismiss).
+4. CFG-04: a fresh visualization-mode Dash page could show Modified,
+   because the form loader showed `genome_cache_dir` as the data folder
+   while the configuration held none (Task 6, predates the plan).
+   **Answered**: the field shows the configuration's value; an empty value
+   stays empty and the placeholder names the default. The form loader, the
+   view and Dash's dirty check now read it so, and an Apply with the field
+   empty writes no path; the default still applies where the folder is
+   used (genome manager, readiness, the pipeline parameters).
 
-No other question is open.
+No question is open.
 
 ## The checklist
 
@@ -183,7 +197,8 @@ Rows settled in this task (open at Task 9's end: 23, counted with `grep -c
 
 The rows CFG-04, CFG-44 and CFG-62 were named as open items in this task's
 brief. CFG-04 (the Modified badge) was already ported for React in Task 8;
-the Dash fresh-page case is a known limit below. CFG-44 and CFG-62 are not
+the Dash fresh-page case was a known limit, settled by the owner's answer
+of 2026-12-03 (above). CFG-44 and CFG-62 are not
 ported, each with its reason, and listed under known limits. The Dash
 source column of eight rows named functions this plan removed; it now names
 the functions that replaced them.
@@ -425,9 +440,14 @@ From the ledger's `minor (deferred)` lines (11), none fixed in this plan:
   `adopt_launch` without one (4a R8; Task 4).
 - **Dash's POST from a network page.** Dash's POST routes take only 4a's
   same-origin check. C14 gates Start, Stop, the collision decisions, Apply,
-  Reset, Load, Save, Delete, the offline switch and Open Results; on-demand
-  validation, Export Results, watchlist edits and the Kraken2 download are
-  not gated (Task 6).
+  Reset, Load, Save, Delete, the offline switch and Open Results, and since
+  the owner's answer of 2026-12-03 also the Kraken2 download, the bundle
+  import, on-demand validation, Export Results and watchlist edits. The
+  other changing actions of the Preparation tab (genome downloads and
+  deletes, BLAST database builds, the bundle export, the preparation and
+  wizard runs, mapping regeneration, the database scan and the profile
+  override) are not gated: the answer named the five actions above, and
+  these belong to the pages of plan 4e.
 - **No Open Results in React.** The brief listed "no folder browser in
   React"; Task 7 built the folder dialog (ruling 6), so the limit as it
   stands is: React has no Open Results, no Storage Locations and no results
@@ -445,10 +465,9 @@ From the ledger's `minor (deferred)` lines (11), none fixed in this plan:
   the tab's copy and cannot open the gate (Task 6).
 - In Dash, an edit made before a tab's first follow answer (one round trip
   after the page loads) is refused once as stale; the draft is then cleared
-  and later edits are dated correctly (Task 6). A fresh visualization-mode
-  page can show Modified because the loader shows `genome_cache_dir` as the
-  data folder while the boot snapshot holds `~/.nanometa` (Task 6 concern,
-  predates the plan, not re-measured in this task).
+  and later edits are dated correctly (Task 6). (A fresh visualization-mode
+  page that showed Modified because of the genome storage field was
+  settled on 2026-12-03, CFG-04.)
 - Presets are file stems dated by modification time; an empty preset file
   is listed and Load gives the defaults with "Successfully loaded"; an
   invalid YAML file is listed and loading it is a refusal naming the

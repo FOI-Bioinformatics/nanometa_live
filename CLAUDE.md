@@ -3856,15 +3856,15 @@ The API changes only by addition within v1.
   to `<scheme>://<Host>` and a `Host` that is a loopback name, the `--host`
   value or, under a wildcard bind, any IP literal or one of the machine's
   own names (`machine_names`: `socket.gethostname()`, its `.local` form,
-  `socket.getfqdn()`, read once per process; final fix wave S-I1, a ruling
-  pending the owner's confirmation). Any other host name is refused (a
+  `socket.getfqdn()`, read once per process; final fix wave S-I1, confirmed
+  by the owner on 2026-12-03). Any other host name is refused (a
   DNS-rebinding defence): until the fix wave `machine.local` under
   `0.0.0.0` was refused too, and the page drew its layout and updated
   nothing, because dash-renderer shows nothing for a refused callback. The
   first refusal per `Host` is logged with its reason and the names
   accepted (`refusal_reason`); the exposure warning says a reverse proxy
   must pass `Host` and `Origin` unchanged. Dash pages on a network address
-  keep working and can still start and stop runs (owner question)
+  keep working for reading; their changes are refused by C14 (below)
   (`tests/test_write_guard.py::test_a_cross_origin_dash_post_is_refused`,
   `::test_a_same_origin_dash_post_still_works`,
   `::test_the_dash_app_registers_the_check`,
@@ -4086,7 +4086,23 @@ The API changes only by addition within v1.
   `config_follow.remote_refusal`, "Change refused" with `LOOPBACK_SENTENCE`):
   Start, Stop, collision decisions, Apply, Reset, Load, Save, Delete, the
   offline switch and Open Results
-  (`::test_dash_controls_refuse_a_page_from_another_machine`).
+  (`::test_dash_controls_refuse_a_page_from_another_machine`), and since
+  the owner's answer of 2026-12-03 every other Dash action that changes
+  something: the Kraken2 download, the bundle import, on-demand validation,
+  Export Results and every watchlist edit (Watchlist tab and the Organisms
+  stars). `request_from_another_machine()` answers False outside a Flask
+  request, so a check inside a `background=True` worker refuses nothing:
+  each changing job starts from a request Store that a main-process gate
+  writes only for a page on this machine (`request_kraken_download`,
+  `request_bundle_import`, `request_on_demand_validation`,
+  `request_export`, the watchlist's `request_validation` and
+  `handle_upload`), and every main-process finalize that applies a side
+  effect refuses too. A refusal is stated on the channel the action already
+  uses (its status line, the dialog's message or `toast-message`). Fence:
+  `tests/test_dash_refuses_remote_changes.py::test_every_changing_dash_callback_refuses_a_page_from_another_machine`
+  (a source scan: a main-process callback that calls a service, run or
+  watchlist change calls `remote_refusal`, and a changing background job
+  starts only from Stores whose every writer does).
 - **The configuration is read only on this machine.** `GET /config`,
   `/config/presets`, `/config/path-check` and `/config/folders` take
   `require_local_read` (a loopback peer and a loopback `Host`, so a DNS
@@ -4499,10 +4515,11 @@ and Consensus sub-tabs):
 
 Known limits of Phase 4a (2026-12-02, run control):
 
-- Dash's POST routes take only the same-origin check until Phase 6: a Dash
-  page served to a network address (`--host`) can start and stop runs,
-  while the API's writes are loopback-only (owner question 1 of the plan).
-  Under a wildcard bind Dash accepts the machine's own names and any IP
+- Dash's POST routes take only the same-origin check until Phase 6; a Dash
+  page served to a network address (`--host`) reads every page, and its
+  changes are refused by C14 (plan 4b, confirmed and extended by the owner
+  on 2026-12-03), while the API's writes are loopback-only. Under a
+  wildcard bind Dash accepts the machine's own names and any IP
   address; another name (a DNS alias, or a reverse proxy that rewrites
   `Host` or `Origin`) is refused, and only the server log says why.
 - (Closed by plan 4b, C10.) `POST /run/start` and Dash's Start both
@@ -4551,8 +4568,12 @@ Known limits of Phase 4b (2026-12-03, configuration; note
   Reset or Load while a start is in flight is replaced by `adopt_launch`
   without one (4a R8).
 - Dash's POST routes take only the same-origin check; C14 gates the
-  configuration and run controls, not on-demand validation, Export Results,
-  watchlist edits or the Kraken2 download.
+  configuration and run controls and, since 2026-12-03, the Kraken2
+  download, the bundle import, on-demand validation, Export Results and
+  watchlist edits. The Preparation tab's other changing actions (genome
+  downloads and deletes, BLAST builds, the bundle export, the preparation
+  and wizard runs, mapping regeneration, the database scan, the profile
+  override) are not gated.
 - React has no Open Results, no Storage Locations and no results folder in
   the header (CFG-29, CFG-31, CFG-32); its folder dialog lists this
   machine's folders only (loopback read). The branch list is the
@@ -4563,9 +4584,10 @@ Known limits of Phase 4b (2026-12-03, configuration; note
 - In Dash: an edit made before a tab's first follow answer (one round trip
   after the page loads) is refused once as stale; a change announced during
   the tab's own pending Apply is followed on the next polling tick (up to
-  60 s idle); Reset and Load have no pending-state fieldset; a fresh
-  visualization-mode page can show Modified (the `genome_cache_dir`
-  fallback, reported in Task 6, predates the plan; an owner question).
+  60 s idle); Reset and Load have no pending-state fieldset. (A fresh
+  visualization-mode page no longer shows Modified: the genome storage
+  field shows the configuration's value, empty when it holds none, CFG-04,
+  the owner's answer of 2026-12-03.)
 - A preset saved on another machine keeps its `results_dir_override`
   (not an identity key; pre-existing Dash behaviour): the derived folder is
   shown, and a Start on a path that does not exist fails with the

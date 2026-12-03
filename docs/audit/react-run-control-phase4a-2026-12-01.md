@@ -95,29 +95,35 @@ changed no loader code.
 
 ## Open questions for the project owner
 
+Answered by the project owner on 2026-12-03; none is open.
+
 The plan's questions 1 to 4 of its first draft were answered on 2026-12-01
-by recommendation and adopted pending the project owner's confirmation:
-Continue over a different input is refused (ruling 7, R10); Dash's POST
-takes a same-origin check, no token (ruling 1, R11); API writes are
-loopback-only (ruling 1); Export is plan 4c, and Phase 4's order is 4b
-Configuration, 4c Export, 4d Watchlist, 4e Preparation and Deployment, 4f
-on-demand validation with Acknowledge and Dismiss. **Confirmation of these
-four answers and of the order is open.** Further open:
+by recommendation and adopted: Continue over a different input is refused
+(ruling 7, R10); Dash's POST takes a same-origin check, no token (ruling 1,
+R11); API writes are loopback-only (ruling 1); Export is plan 4c, and Phase
+4's order is 4b Configuration, 4c Export, 4d Watchlist, 4e Preparation and
+Deployment, 4f on-demand validation with Acknowledge and Dismiss. **The
+owner confirmed the four answers and the order on 2026-12-03.** The two
+further questions:
 
 1. **Dash viewers on a network address.** A Dash page served to a `--host`
-   address can still start and stop runs (only the new API is
-   loopback-only). Should Dash's control callbacks refuse a non-loopback
-   client as well, before Phase 6?
+   address could still start and stop runs (only the new API is
+   loopback-only). Answered through plan 4b's C14, which the owner confirmed
+   and extended on 2026-12-03: every Dash action that changes something
+   refuses a page from another machine ("Change refused", the API's
+   `LOOPBACK_SENTENCE`), Start, Stop and the collision decisions among
+   them. The extension added the Kraken2 database download, the bundle
+   import, on-demand validation, Export Results and watchlist edits
+   (`tests/test_dash_refuses_remote_changes.py`). Dash's POST routes keep
+   the same-origin check; a page from the network still reads every page.
 2. **Dash under a wildcard bind with machine names.** Under `--host
    0.0.0.0` (or `::`) Dash accepted any IP literal in `Host` but refused a
    host name such as `machine.local` (a DNS-rebinding defence; Task 2
    concern 1), and the page then drew its layout and updated nothing. The
    final fix wave (S-I1) accepts `socket.gethostname()`, its `.local` form
-   and `socket.getfqdn()` under a wildcard bind, by the controller's
-   ruling, **pending the owner's confirmation**: those are names an
-   attacker's DNS cannot make a browser send as the page's own `Host`, so
-   the rebinding defence is unchanged. If it is not confirmed, the change
-   is one function (`same_origin.machine_names`) and its tests.
+   and `socket.getfqdn()` under a wildcard bind. **Confirmed by the owner on
+   2026-12-03**: those are names an attacker's DNS cannot make a browser
+   send as the page's own `Host`, so the rebinding defence is unchanged.
 
 ## The checklist
 
@@ -380,8 +386,8 @@ From the ledger's `minor (deferred)` lines, none fixed in this plan:
   change of the run controls or a resync (final fix wave, F-I2); Dash's
   toasts close by themselves (Task 8 concern 4).
 - **Dash under a wildcard bind** accepts the machine's own names and any IP
-  address (final fix wave S-I1, a ruling pending the owner's
-  confirmation); a page opened by another name, or through a reverse
+  address (final fix wave S-I1, confirmed by the owner on 2026-12-03); a
+  page opened by another name, or through a reverse
   proxy that rewrites `Host` or `Origin`, is refused, and only the server
   log says why.
 - Nothing was measured with Nextflow running, in a live run, on a field
@@ -440,8 +446,8 @@ the remaining plans build on: the write guard (every later write route takes
 it) and jobs (every later long action reports through them).
 
 Not yet from `/v2` alone: configuring the run (the configuration still comes
-from a Dash tab; last writer wins), and exporting it. The order adopted
-pending the owner's confirmation: 4b, the Configuration page and the
+from a Dash tab; last writer wins), and exporting it. The order the owner
+confirmed on 2026-12-03: 4b, the Configuration page and the
 configuration service as the authority (Apply, Reset, load and save on the
 server; the last-writer-wins session ends); 4c, Export (Export Results and
 Export Plots), which meets Phase 4's exit; 4d, the Watchlist page; 4e,
@@ -460,7 +466,7 @@ under a deliberate break; the evidence is in the fix report
 
 | Finding | Change | Test (shown failing first) | Commit |
 |---|---|---|---|
-| S-I1 (Important) Dash refused every POST from a page opened by the machine's name under `--host 0.0.0.0`; the layout appeared and nothing updated | Under a wildcard bind the machine's own names (`gethostname`, its `.local` form, `getfqdn`; `same_origin.machine_names`) are accepted; any other name is refused as before. The first refusal per `Host` is logged with its reason and the accepted names; the exposure warning says a reverse proxy must pass `Host` and `Origin` unchanged. A ruling pending the owner's confirmation (open question 2) | `tests/test_write_guard.py::test_the_machines_own_names_reach_dash_under_a_wildcard_bind`, `::test_other_names_stay_refused`, `::test_an_api_write_by_the_machines_name_reads_the_loopback_sentence`, `::test_a_refused_dash_post_is_logged_once_per_host_with_the_reason`; `tests/test_network_posture.py::test_the_reverse_proxy_advice_says_host_and_origin_must_pass_through` | 97872cc |
+| S-I1 (Important) Dash refused every POST from a page opened by the machine's name under `--host 0.0.0.0`; the layout appeared and nothing updated | Under a wildcard bind the machine's own names (`gethostname`, its `.local` form, `getfqdn`; `same_origin.machine_names`) are accepted; any other name is refused as before. The first refusal per `Host` is logged with its reason and the accepted names; the exposure warning says a reverse proxy must pass `Host` and `Origin` unchanged. Confirmed by the owner on 2026-12-03 (open question 2) | `tests/test_write_guard.py::test_the_machines_own_names_reach_dash_under_a_wildcard_bind`, `::test_other_names_stay_refused`, `::test_an_api_write_by_the_machines_name_reads_the_loopback_sentence`, `::test_a_refused_dash_post_is_logged_once_per_host_with_the_reason`; `tests/test_network_posture.py::test_the_reverse_proxy_advice_says_host_and_origin_must_pass_through` | 97872cc |
 | S-M1 The crash toast (`"type": "error"`) was drawn as info | `_append_toast` draws `error` as `danger` | `tests/test_indicators_callbacks.py::test_an_error_toast_is_drawn_as_danger` | 592af25 |
 | S-M2 A transition that raised a `BaseException` refused every later start and stop | `_run` catches `BaseException` and ends the transition in a `finally` | `tests/test_backend_start_transition_status.py::test_a_transition_that_raises_a_base_exception_ends_and_frees_the_backend` (`SystemExit`, `KeyboardInterrupt`) | 76e20f9 |
 | S-M3 A start from `/v2` with no Dash tab open was toasted hours later in a Dash tab opened then | `consume_transition_result` announces only an outcome that ended within `ANNOUNCE_WINDOW_S` (120 s, two idle polls); `transition_outcome(id)` still reads it | `::test_dashs_toast_announces_only_an_outcome_that_ended_recently` | 525fa8e |
