@@ -166,7 +166,10 @@ answered by the project owner on 2026-12-03:
    folder. An independent review of the branch (round 3) found that a page
    could still post straight to a worker callback; the refusal is now also
    enforced where Dash starts a job (`ReapingDiskcacheManager.call_job_fn`),
-   with seven read-only jobs allowed, and it now also covers the native
+   with six read-only jobs allowed (seven in round 3; the readiness worker
+   of "Check Everything" was taken off in round 4 because it can create
+   folders and run makeblastdb, and every wizard step, checks included, is
+   now refused at its gate), and it now also covers the native
    pickers, Storage Locations' Open (only listed folders), the adoption of
    a checked readiness state and the start/stop outcome toast.
 3. The four answers of 2026-12-01 carried from plan 4a. **Confirmed**, with
@@ -463,10 +466,11 @@ From the ledger's `minor (deferred)` lines (11), none fixed in this plan:
   another computer can look but not change anything") every Dash action
   that changes something refuses such a page (C14): a background job at
   its start, in the background manager (so a POST crafted straight to a
-  worker callback starts nothing), unless it is one of the seven read-only
+  worker callback starts nothing), unless it is one of the six read-only
   jobs; a main-process callback in the callback. A page from the network
-  can still start the read-only actions (bundle verify, readiness checks,
-  the wizard's check steps, species lookup, branch listing). The fence's
+  can still start the read-only actions (bundle verify, species lookup,
+  branch listing) and reads the readiness service's periodic result;
+  "Check Everything" and the wizard's steps are refused for it. The fence's
   source scan names a closed list of changing calls; a change outside it
   is not checked by the scan.
 - **No Open Results in React.** The brief listed "no folder browser in

@@ -4106,8 +4106,13 @@ The API changes only by addition within v1.
   `ReapingDiskcacheManager.call_job_fn` (`app/utils/background_manager.py`)
   calls `remote_gate.refuse_remote_job`, which raises `PreventUpdate` (Dash
   answers 204, no process starts) for a page from another computer unless
-  the job is in `remote_gate.READ_ONLY_BACKGROUND_JOBS` (seven render, look
-  up or check jobs, each with its reason). This holds for a POST crafted
+  the job is in `remote_gate.READ_ONLY_BACKGROUND_JOBS` (six render, look
+  up or probe jobs, each with its reason; the "Check Everything" readiness
+  worker is not one of them, because it builds a genome manager for the
+  page's genome folder, which creates folders and can run makeblastdb, so
+  "Check Everything" and every wizard step, checks included, are refused
+  for such a page, with the C14 toast or alert; its periodic readiness
+  comes from the service and starts no job). This holds for a POST crafted
   straight to a worker callback with the request Store's value in the
   body, which the round-3 review reproduced. (2) The user-facing layer:
   each changing job starts from a request Store that a main-process gate
@@ -4602,10 +4607,11 @@ Known limits of Phase 4b (2026-12-03, configuration; note
   without one (4a R8).
 - Dash's POST routes take only the same-origin check; since 2026-12-03
   C14 refuses the changing Dash actions for a page from another computer:
-  background jobs at their start (all but the seven read-only jobs) and
+  background jobs at their start (all but the six read-only jobs) and
   main-process callbacks in the callback. Such a page can still run the
-  read-only actions (bundle verify, readiness checks, the wizard's check
-  steps, species lookup, branch listing). A main-process callback that
+  read-only actions (bundle verify, species lookup, branch listing) and
+  reads the service's periodic readiness result; "Check Everything" and
+  the wizard's steps are refused for it. A main-process callback that
   changes something and is not named in the fence's list of changing
   calls is not checked by the fence.
 - React has no Open Results, no Storage Locations and no results folder in
