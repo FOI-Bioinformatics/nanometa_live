@@ -53,6 +53,28 @@ export type WatchlistEntryView = Schemas['WatchlistEntryView']
 export type WatchlistListView = Schemas['WatchlistListView']
 export type WatchlistChanged = Schemas['WatchlistChanged']
 export type WatchlistRefusal = Schemas['WatchlistRefusal']
+export type WatchlistJobStarted = Schemas['WatchlistJobStarted']
+export type WatchlistJobRefusal = Schemas['WatchlistJobRefusal']
+/** The answer of a watchlist job route: 202 with the job, or 409 with why none was started. */
+export type WatchlistJobAnswer = WriteAnswer<WatchlistJobStarted | WatchlistJobRefusal>
+export type WatchlistListEntriesResponse = Schemas['WatchlistListEntriesResponse']
+export type WatchlistLookupResponse = Schemas['WatchlistLookupResponse']
+export type WatchlistLookupRecord = Schemas['WatchlistLookupRecord']
+export type LookupResult = Schemas['LookupResult']
+export type WatchlistVerificationView = Schemas['WatchlistVerificationView']
+/** The databases Verify and Look up ask. */
+export type WatchlistDatabase = 'ncbi' | 'gtdb'
+/** What Add custom species sends (POST /watchlist/custom); a number the form could not read is sent as typed. */
+export interface WatchlistCustomSpecies {
+  name: string
+  taxid: number | string | null
+  db_taxid: number | string | null
+  threat_level: string
+  alert_threshold: number | string
+  organism_type: string | null
+  annotation: string
+  lookup?: WatchlistLookupRecord | null
+}
 /** The answer of a watchlist write: 200 with the change, or 409 with the refusal. */
 export type WatchlistWriteAnswer = WriteAnswer<WatchlistChanged | WatchlistRefusal>
 /**
@@ -168,6 +190,9 @@ export class ApiError extends Error {
 
 export const API_BASE = '/api/v1'
 
+/** The switched-on entries as a v2.0 watchlist file (Download as YAML), as an attachment. */
+export const WATCHLIST_DOWNLOAD_URL = `${API_BASE}/watchlist/download.yaml`
+
 /** The download of an export's report.html (served to this machine only, as an attachment). */
 export function exportReportUrl(id: string): string {
   return `${API_BASE}/exports/${encodeURIComponent(id)}/report.html`
@@ -237,7 +262,7 @@ export interface WriteAnswer<T> {
 // Origin header the guard compares. A write is never retried here; one
 // unanswered after WRITE_TIMEOUT_MS is abandoned and rejects with a
 // TimeoutError, which the page shows as a request that could not be completed.
-async function write<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<WriteAnswer<T>> {
+async function write<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, raw?: RawBody): Promise<WriteAnswer<T>> {
   const timeout = writeTimeout()
   try {
     const response = await fetch(`${API_BASE}${path}`, {
@@ -245,10 +270,12 @@ async function write<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: 
       cache: 'no-store',
       credentials: 'same-origin',
       signal: timeout.signal,
-      headers: body === undefined
-        ? { Accept: 'application/json' }
-        : { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: raw !== undefined
+        ? { Accept: 'application/json', 'Content-Type': raw.type }
+        : body === undefined
+          ? { Accept: 'application/json' }
+          : { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: raw !== undefined ? raw.data : body === undefined ? undefined : JSON.stringify(body),
     })
     if (response.ok || response.status === 409) {
       return { status: response.status, body: (await response.json()) as T }
@@ -258,6 +285,9 @@ async function write<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: 
     timeout.clear()
   }
 }
+
+/** A body sent as it is (a file), with its media type. */
+interface RawBody { data: Blob; type: string }
 
 const post = <T,>(path: string, body?: unknown) => write<T>('POST', path, body)
 const put = <T,>(path: string, body: unknown) => write<T>('PUT', path, body)
@@ -349,6 +379,34 @@ export const api = {
     del<WatchlistChanged | WatchlistRefusal>(`/watchlist/custom/${encodeURIComponent(entryId)}`),
   /** Dismiss the note of what the watchlist service found at startup. */
   watchlistStartupNoteDismiss: () => post<WatchlistChanged | WatchlistRefusal>('/watchlist/startup-note/dismiss'),
+  /** The entries of one watchlist file, in the file's order (the files section, when a list is opened). */
+  watchlistListEntries: (listId: string) =>
+    get<WatchlistListEntriesResponse>(`/watchlist/lists/${encodeURIComponent(listId)}/entries`),
+  /** Switch a custom watchlist file off and delete it. */
+  watchlistListDelete: (listId: string) =>
+    del<WatchlistChanged | WatchlistRefusal>(`/watchlist/lists/${encodeURIComponent(listId)}`),
+  /**
+   * Import a watchlist file: its bytes are the body, its name the query.
+   * 202 with the job; 409 `exists` offers the same import with `replace`.
+   */
+  watchlistImport: (file: Blob, name: string, replace: boolean) =>
+    write<WatchlistJobStarted | WatchlistJobRefusal>(
+      'POST', `/watchlist/imports${queryOf({ name, replace: replace ? 'true' : undefined })}`,
+      undefined, { data: file, type: 'application/x-yaml' }),
+  /** Verify Taxonomy IDs: every entry (scope all) or the entries named, as a cancellable job. */
+  watchlistVerify: (databases: WatchlistDatabase[], entryIds?: string[]) =>
+    post<WatchlistJobStarted | WatchlistJobRefusal>('/watchlist/verify', entryIds === undefined
+      ? { scope: 'all', databases }
+      : { scope: 'entries', entry_ids: entryIds, databases }),
+  /** Look a species name up in NCBI and/or GTDB, as a job. */
+  watchlistLookup: (name: string, databases: WatchlistDatabase[]) =>
+    post<WatchlistJobStarted | WatchlistJobRefusal>('/watchlist/lookup', { name, databases }),
+  /** A lookup's candidates and the record Add custom species takes (this machine only). */
+  watchlistLookupResult: (jobId: string) =>
+    get<WatchlistLookupResponse>(`/watchlist/lookups/${encodeURIComponent(jobId)}`),
+  /** Add a custom species. */
+  watchlistCustomAdd: (species: WatchlistCustomSpecies) =>
+    post<WatchlistChanged | WatchlistRefusal>('/watchlist/custom', species),
   runStatus: () => get<RunStatusResponse>('/run/status'),
   verdict: () => get<VerdictResponse>('/verdict'),
   samples: () => get<SamplesResponse>('/samples'),

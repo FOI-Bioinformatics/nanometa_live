@@ -97,6 +97,11 @@ export const keys = {
   // query of the URL's search and page, so each combination is its own answer.
   watchlistAll: ['watchlist'],
   watchlist: (query: string) => ['watchlist', 'page', query] as readonly unknown[],
+  // The entries of one watchlist file, under the page's prefix so that a
+  // change of the watchlist marks an opened list stale too.
+  watchlistListEntries: (listId: string) => ['watchlist', 'list', listId] as readonly unknown[],
+  // One lookup's result, under the jobs prefix so that its job's events mark it stale.
+  watchlistLookup: (jobId: string) => ['jobs', 'watchlist-lookup', jobId] as const,
   validationCoverageDetailAll: ['validation-coverage-detail'],
   validationCoverageDetail: (sample: string, taxid: number, query: string) =>
     ['validation-coverage-detail', sample, taxid, query] as readonly unknown[],

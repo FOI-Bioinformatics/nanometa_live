@@ -331,3 +331,260 @@ td > .nm-wl-badge:first-child,
     grid-template-columns: 1fr;
   }
 }
+
+/* Verify Taxonomy IDs, its Databases choice and its job (Task 11). */
+.nm-wl-verify {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nm-wl-verify-row,
+.nm-wl-databases {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 12px;
+}
+
+.nm-wl-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nm-wl-job {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nm-wl-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--nm-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+
+.nm-wl-detail-name {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.nm-wl-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.nm-wl-lineage {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* The section toggles of Watchlist Files and Add Custom Species. */
+.nm-wl-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--nm-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.nm-wl-section-toggle small {
+  font-weight: 400;
+}
+
+.nm-wl-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.nm-wl-files > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nm-wl-subheading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nm-text-muted);
+}
+
+.nm-wl-file-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-wl-file {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--nm-border);
+}
+
+.nm-wl-file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.nm-wl-file-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--nm-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.nm-wl-file-count {
+  font-size: 12px;
+}
+
+.nm-wl-file-desc {
+  padding-left: 24px;
+}
+
+.nm-wl-file-entries {
+  max-height: 320px;
+  overflow-y: auto;
+  margin-left: 12px;
+  padding-left: 8px;
+  border-left: 3px solid var(--nm-border);
+}
+
+.nm-wl-nested {
+  font-size: 12px;
+}
+
+.nm-wl-upload,
+.nm-wl-download {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: 1px dashed var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  color: var(--nm-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.nm-wl-download {
+  border-style: solid;
+  text-decoration: none;
+}
+
+.nm-wl-upload:focus-within,
+.nm-wl-download:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 1px;
+}
+
+.nm-wl-upload[data-disabled] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* The file input is reached through its label: the visible control. */
+.nm-wl-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.nm-wl-import {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nm-wl-help-details summary {
+  cursor: pointer;
+}
+
+.nm-wl-help-details p {
+  margin: 4px 0;
+}
+
+.nm-wl-example {
+  margin: 0;
+  padding: 8px;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface-muted, var(--nm-surface));
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+/* Add Custom Species and its lookup. */
+.nm-wl-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-wl-add[hidden] {
+  display: none;
+}
+
+.nm-wl-lookup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-wl-candidate {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.nm-wl-candidate-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.nm-wl-candidate-head > .nm-wl-badge {
+  margin-left: 0;
+}
+
+.nm-wl-candidate-head > button {
+  margin-left: auto;
+}

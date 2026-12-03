@@ -11,6 +11,8 @@ export type WatchlistNotice =
   | { kind: 'refusal'; title: string; detail: string }
   | { kind: 'denied'; sentence: string | null; reload: boolean }
   | { kind: 'failed' }
+  /** A Cancel the server refused (the job had ended, or cannot be cancelled): its sentence. */
+  | { kind: 'cancelRefused'; detail: string }
 
 /** The notice of a write's answer: 200 a change, 409 a refusal. */
 export function noticeOf(answer: WatchlistWriteAnswer): WatchlistNotice {

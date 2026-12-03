@@ -122,6 +122,35 @@ export function useWatchlist(query: string) {
 }
 
 /**
+ * The entries of one watchlist file (GET /watchlist/lists/{id}/entries),
+ * requested only while the list is opened. A change of the watchlist marks
+ * it stale with the page (the prefix of keys.watchlistAll).
+ */
+export function useWatchlistListEntries(listId: string) {
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    queryKey: keys.watchlistListEntries(listId),
+    queryFn: () => api.watchlistListEntries(listId),
+  })
+}
+
+/**
+ * One lookup's result (GET /watchlist/lookups/{job_id}), read once its job
+ * has ended (`enabled`); its job's events mark it stale. A 404 (the server
+ * no longer holds it) or a 403 (read from another computer) is not retried.
+ */
+export function useWatchlistLookup(jobId: string | null, enabled: boolean) {
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) =>
+      !isGone(error) && !(error instanceof ApiError && error.status === 403) && failures < shared.retry,
+    queryKey: keys.watchlistLookup(jobId ?? ''),
+    queryFn: jobId !== null && enabled ? () => api.watchlistLookupResult(jobId) : skipToken,
+  })
+}
+
+/**
  * The saved configurations (GET /config/presets), requested only while
  * `enabled` (the Load dialog is open). A Save or a Delete in another tab
  * moves no configuration version, so no event says the list changed: it is

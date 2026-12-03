@@ -6,18 +6,23 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 
 import {
-  api, watchlistQuery, type WatchlistEntryView, type WatchlistResponse, type WatchlistSearchText,
+  api, watchlistQuery, type WatchlistDatabase, type WatchlistEntryView, type WatchlistListView, type WatchlistResponse, type WatchlistSearchText,
 } from '../api/client'
 import { useWatchlist } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { StaleMark, StateFrame, type Stale } from '../components/StateFrame'
 import { configLevelStyle } from '../theme/tone'
+import { AddSpecies } from './AddSpecies'
 import { DisableAllDialog } from './DisableAllDialog'
 import { EditDialog } from './EditDialog'
 import { EntryTable } from './EntryTable'
+import { ImportList } from './ImportList'
+import { useWatchlistJob, type WatchlistJob } from './jobs'
+import { ListFiles, RemoveListDialog } from './ListFiles'
 import { NoticeRegions } from './notices'
 import { QuickStart } from './QuickStart'
 import { RemoveDialog } from './RemoveDialog'
+import { VerificationDialog, VerifyIds } from './VerifyIds'
 import { OWN_WORDS, WORDS } from './words'
 import { useWatchlistWrite } from './write'
 
@@ -68,11 +73,36 @@ function Stats({ view }: { view: WatchlistResponse }) {
 
 type Write = ReturnType<typeof useWatchlistWrite>
 
+/**
+ * The page's jobs (an import, a verification, a lookup) and the Databases
+ * choice that Verify and Look up send (both ticked, as in Dash). They belong
+ * to the page above the body, so a job's progress and outcome outlive a
+ * change of the body.
+ */
+export interface WatchlistTasks {
+  importJob: WatchlistJob
+  verifyJob: WatchlistJob
+  lookupJob: WatchlistJob
+  databases: WatchlistDatabase[]
+  setDatabases: (databases: WatchlistDatabase[]) => void
+}
+
+function useWatchlistTasks(): WatchlistTasks {
+  const importJob = useWatchlistJob()
+  const verifyJob = useWatchlistJob()
+  // A lookup changes nothing on the watchlist: its end reads nothing again.
+  const lookupJob = useWatchlistJob(false)
+  const [databases, setDatabases] = useState<WatchlistDatabase[]>(['ncbi', 'gtdb'])
+  return { importJob, verifyJob, lookupJob, databases, setDatabases }
+}
+
 /** Which dialog is open: the edit dialog or the Remove confirmation of one entry, or Disable All's confirmation. */
 type Dialog =
   | { kind: 'edit'; entry: WatchlistEntryView }
   | { kind: 'remove'; entry: WatchlistEntryView }
   | { kind: 'disable-all' }
+  | { kind: 'remove-list'; list: WatchlistListView }
+  | { kind: 'details'; entry: WatchlistEntryView }
 
 /**
  * The Watchlist page of one answer: the startup note, the shared-instances
@@ -83,12 +113,21 @@ type Dialog =
  * the page above this body, so an answer that arrives while another page of
  * the table is asked for is still stated.
  */
-export function WatchlistBody({ view, stale, write, updating = false }: {
-  view: WatchlistResponse; stale: Stale; write: Write; updating?: boolean
+export function WatchlistBody({ view, stale, write, tasks, updating = false }: {
+  view: WatchlistResponse; stale: Stale; write: Write; tasks: WatchlistTasks; updating?: boolean
 }) {
   const [search, setSearch] = useWatchlistSearch()
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const waiting = write.pending !== null
+  const { verifyJob } = tasks
+  const verifying = verifyJob.pending !== null || verifyJob.running
+  // A verification of every entry, or of the entries named; the job it
+  // starts replaces the outcome of the one before.
+  const verify = (entryIds?: string[]) => {
+    verifyJob.clear()
+    void verifyJob.start(() => api.watchlistVerify(tasks.databases, entryIds))
+  }
+  const verifyAll = () => verify()
   const startup = configLevelStyle('warning')
 
   // A Mantine Modal mounted open and unmounted on close returns no focus, so
@@ -128,6 +167,12 @@ export function WatchlistBody({ view, stale, write, updating = false }: {
       )}
       {view.shared_note !== null && <Note level="info" text={view.shared_note} />}
       <Stats view={view} />
+      <VerifyIds
+        databases={tasks.databases}
+        onDatabases={tasks.setDatabases}
+        follow={tasks.verifyJob}
+        onVerifyAll={verifyAll}
+      />
       <p className="nm-wl-help">
         <IconInfoCircle size={14} aria-hidden="true" className="nm-wl-icon" /> {WORDS.intro}
       </p>
@@ -152,7 +197,20 @@ export function WatchlistBody({ view, stale, write, updating = false }: {
           () => api.watchlistEntriesEnabled([entry.entry_id], enabled))}
         onEdit={(entry, trigger) => open({ kind: 'edit', entry }, trigger)}
         onRemove={(entry, trigger) => open({ kind: 'remove', entry }, trigger)}
+        onVerify={(entry) => verify([entry.entry_id])}
+        verifying={verifying}
+        onDetails={(entry, trigger) => open({ kind: 'details', entry }, trigger)}
       />
+      <ListFiles
+        lists={view.lists}
+        waiting={waiting}
+        onSetList={(list, enabled) => void write.send(`list:${list.list_id}`, () => api.watchlistList(list.list_id, enabled))}
+        onSetEntry={(entry, enabled) => void write.send(`entry:${entry.entry_id}`,
+          () => api.watchlistEntriesEnabled([entry.entry_id], enabled))}
+        onRemoveList={(list, trigger) => open({ kind: 'remove-list', list }, trigger)}
+        importControl={<ImportList follow={tasks.importJob} />}
+      />
+      <AddSpecies follow={tasks.lookupJob} databases={tasks.databases} waiting={waiting} />
       {dialog?.kind === 'edit' && (
         <EditDialog
           key={dialog.entry.entry_id}
@@ -172,6 +230,19 @@ export function WatchlistBody({ view, stale, write, updating = false }: {
           onConfirm={() => {
             const { entry } = dialog
             void write.send(`remove:${entry.entry_id}`, () => api.watchlistCustomRemove(entry.entry_id))
+              .then(() => setDialog(null))
+          }}
+        />
+      )}
+      {dialog?.kind === 'details' && <VerificationDialog entry={dialog.entry} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'remove-list' && (
+        <RemoveListDialog
+          list={dialog.list}
+          waiting={waiting}
+          onClose={() => setDialog(null)}
+          onConfirm={() => {
+            const { list } = dialog
+            void write.send(`remove-list:${list.list_id}`, () => api.watchlistListDelete(list.list_id))
               .then(() => setDialog(null))
           }}
         />
@@ -201,6 +272,7 @@ export function WatchlistPage() {
   const [search] = useWatchlistSearch()
   const query = useWatchlist(watchlistQuery(search))
   const write = useWatchlistWrite()
+  const tasks = useWatchlistTasks()
   return (
     <div className="nm-wl">
       <h1 className="nm-wl-title">{WORDS.page}</h1>
@@ -214,7 +286,7 @@ export function WatchlistPage() {
               <NoticeRegions notice={write.notice} label={OWN_WORDS.notices} onDismiss={write.dismiss} />
             </>
           )
-          : <WatchlistBody view={d} stale={stale} write={write} updating={query.isPlaceholderData} />)}
+          : <WatchlistBody view={d} stale={stale} write={write} tasks={tasks} updating={query.isPlaceholderData} />)}
       </QueryFrame>
     </div>
   )

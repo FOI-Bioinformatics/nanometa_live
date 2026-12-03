@@ -1,5 +1,7 @@
-import { Button } from '@mantine/core'
-import { IconPencil, IconSearch, IconShieldExclamation, IconToggleLeft, IconToggleRight, IconTrash } from '@tabler/icons-react'
+import { Button, VisuallyHidden } from '@mantine/core'
+import {
+  IconCircleCheck, IconPencil, IconSearch, IconShieldExclamation, IconToggleLeft, IconToggleRight, IconTrash,
+} from '@tabler/icons-react'
 import { useId, useState, type FormEvent, type ReactNode, type Ref } from 'react'
 
 import type { WatchlistEntryView, WatchlistResponse } from '../api/client'
@@ -26,6 +28,12 @@ export interface EntryTableProps {
   /** The control that opened a dialog is `trigger`; it takes the focus back when the dialog closes. */
   onEdit: (entry: WatchlistEntryView, trigger: HTMLElement) => void
   onRemove: (entry: WatchlistEntryView, trigger: HTMLElement) => void
+  /** A row's Verify: this entry, against the chosen databases. */
+  onVerify: (entry: WatchlistEntryView) => void
+  /** True while a verification is asked for or runs: every Verify waits. */
+  verifying: boolean
+  /** The validated badge was pressed: its dialog; `trigger` takes the focus back. */
+  onDetails: (entry: WatchlistEntryView, trigger: HTMLElement) => void
   /** The table's heading, which takes the focus when the control that opened a dialog is gone. */
   headingRef?: Ref<HTMLHeadingElement>
 }
@@ -43,10 +51,11 @@ function Caution({ text, children }: { text: string; children?: ReactNode }) {
   )
 }
 
-function Row({ entry, waiting, onSet, onEdit, onRemove }: {
+type RowActions = Pick<EntryTableProps, 'onSet' | 'onEdit' | 'onRemove' | 'onVerify' | 'verifying' | 'onDetails'>
+
+function Row({ entry, waiting, onSet, onEdit, onRemove, onVerify, verifying, onDetails }: {
   entry: WatchlistEntryView; waiting: boolean
-  onSet: EntryTableProps['onSet']; onEdit: EntryTableProps['onEdit']; onRemove: EntryTableProps['onRemove']
-}) {
+} & RowActions) {
   const type = entry.organism_type === null ? null : TYPE_LABELS.get(entry.organism_type) ?? entry.organism_type
   return (
     <tr data-entry-id={entry.entry_id} data-off={entry.enabled ? undefined : ''}>
@@ -66,7 +75,16 @@ function Row({ entry, waiting, onSet, onEdit, onRemove }: {
         )}
         {entry.mapping_db_taxid !== null && <span className="nm-wl-muted nm-wl-line">{WORDS.dbTaxid(entry.mapping_db_taxid)}</span>}
       </td>
-      <td><span className="nm-wl-muted">{entry.validation_label}</span></td>
+      <td>
+        {entry.verification === null ? (
+          <span className="nm-wl-muted">{entry.validation_label}</span>
+        ) : (
+          <button type="button" className="nm-wl-link" title={WORDS.detailsTitle} onClick={(e) => onDetails(entry, e.currentTarget)}>
+            <IconCircleCheck size={14} aria-hidden="true" className="nm-wl-icon" /> {entry.validation_label}
+            <VisuallyHidden>{OWN_WORDS.detailsOf(entry.name)}</VisuallyHidden>
+          </button>
+        )}
+      </td>
       <td>
         {entry.genome_label !== null && <span className="nm-wl-line">{entry.genome_label}</span>}
         {entry.blast_label !== null && <span className="nm-wl-muted nm-wl-line">{entry.blast_label}</span>}
@@ -76,6 +94,10 @@ function Row({ entry, waiting, onSet, onEdit, onRemove }: {
           <Button size="xs" variant="default" aria-label={WORDS.editTitle(entry.name)} title={WORDS.editTitle(entry.name)}
             leftSection={<IconPencil size={14} aria-hidden="true" />} onClick={(e) => onEdit(entry, e.currentTarget)}>
             {WORDS.edit}
+          </Button>
+          <Button size="xs" variant="default" aria-label={OWN_WORDS.verifyEntry(entry.name)} title={WORDS.verifyTitle(entry.name)}
+            leftSection={<IconCircleCheck size={14} aria-hidden="true" />} disabled={verifying} onClick={() => onVerify(entry)}>
+            {WORDS.verify}
           </Button>
           <input
             type="checkbox"
@@ -105,7 +127,8 @@ function Row({ entry, waiting, onSet, onEdit, onRemove }: {
  * drawn) and the page controls. Every word about an entry is the server's.
  */
 export function EntryTable({
-  view, search, waiting, updating = false, onSearch, onPage, onEnableAll, onDisableAll, onSet, onEdit, onRemove, headingRef,
+  view, search, waiting, updating = false, onSearch, onPage, onEnableAll, onDisableAll, onSet, onEdit, onRemove, onVerify,
+  verifying, onDetails, headingRef,
 }: EntryTableProps) {
   const heading = useId()
   const [text, setText] = useState(search)
@@ -177,7 +200,8 @@ export function EntryTable({
             </thead>
             <tbody>
               {view.entries.map((entry) => (
-                <Row key={entry.entry_id} entry={entry} waiting={waiting} onSet={onSet} onEdit={onEdit} onRemove={onRemove} />
+                <Row key={entry.entry_id} entry={entry} waiting={waiting} onSet={onSet} onEdit={onEdit} onRemove={onRemove}
+                  onVerify={onVerify} verifying={verifying} onDetails={onDetails} />
               ))}
             </tbody>
           </table>

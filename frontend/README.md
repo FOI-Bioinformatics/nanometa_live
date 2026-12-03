@@ -34,8 +34,9 @@ the shell header (`src/run/OfflineSwitch.tsx`), the Watchlist page at
 `/v2/watchlist` (`src/watchlist/`, plan 4d: the stats, the quick-start lists,
 the Monitored Pathogens table with its search, pages, switches, Enable All
 and Disable All, the edit dialog, Remove for a custom species, and the
-startup and shared-instances notes; the list files, import, download, Add
-custom species and Verify Taxonomy IDs are Task 11 of that plan), plus a
+startup and shared-instances notes, the Watchlist Files section with
+import and Download as YAML, Add custom species with its lookup, and Verify
+Taxonomy IDs with the validated badge's details), plus a
 component catalogue at `/v2/catalogue`. Preparation and deployment are still
 Dash only (plans 4e and 4f), so the Dash interface at `/` remains the one to
 operate from for those.
@@ -225,7 +226,15 @@ More: `docs/developer-guide.md`, section "Frontend (React, preview)".
   the control that opened it, or to the table's heading when that control
   is gone. The edit dialog sends the values it
   opened with; a refusal because the entry changed since then refills the
-  dialog with the current values and keeps it open. Its write controls stay
+  dialog with the current values and keeps it open. An import, a
+  verification and a lookup are jobs (`src/watchlist/jobs.ts`): the page
+  follows each through `job.progress` and `job.done`, shows its progress,
+  offers Cancel when the job can be cancelled, states its outcome and reads
+  the page again when it ends. An import's file is the request body; the
+  replace offer is worded without the folder the server names. An opened
+  list reads its entries only while open and draws 25 of them until Show
+  all. The Databases choice is the page's state and is sent as it is: with
+  none ticked the server says why nothing started. Its write controls stay
   out of the catalogue, as the Configuration page's do: the catalogue is
   served by the real server and holds the write cookie.
 - The offline switch in the header reads `/run/status` `offline` and writes
