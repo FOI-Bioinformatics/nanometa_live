@@ -4087,22 +4087,36 @@ The API changes only by addition within v1.
   Start, Stop, collision decisions, Apply, Reset, Load, Save, Delete, the
   offline switch and Open Results
   (`::test_dash_controls_refuse_a_page_from_another_machine`), and since
-  the owner's answer of 2026-12-03 every other Dash action that changes
+  the owner's answer of 2026-12-03 ("a page from another computer can look
+  but not change anything") every other Dash action that changes
   something: the Kraken2 download, the bundle import, on-demand validation,
-  Export Results and every watchlist edit (Watchlist tab and the Organisms
-  stars). `request_from_another_machine()` answers False outside a Flask
+  Export Results, every watchlist edit (Watchlist tab and the Organisms
+  stars), the QC plot export and every changing action of the Preparation
+  and Deployment tabs (preparation run, bundle export, mapping
+  regeneration, genome imports, downloads, deletes and BLAST builds, the
+  database scan, the profile override, the wizard's changing steps and Run
+  All). `request_from_another_machine()` answers False outside a Flask
   request, so a check inside a `background=True` worker refuses nothing:
   each changing job starts from a request Store that a main-process gate
-  writes only for a page on this machine (`request_kraken_download`,
-  `request_bundle_import`, `request_on_demand_validation`,
-  `request_export`, the watchlist's `request_validation` and
+  writes only for a page on this machine
+  (`app/utils/remote_gate.register_request_gate`; the wizard step's MATCH
+  gate `request_wizard_step`, the watchlist's `request_validation` and
   `handle_upload`), and every main-process finalize that applies a side
-  effect refuses too. A refusal is stated on the channel the action already
-  uses (its status line, the dialog's message or `toast-message`). Fence:
+  effect refuses too. The gate disables the button with the request and
+  ignores a click from a disabled button (or, for the per-row genome
+  download, while its note says one runs), so a second click does not ask
+  for a second job; the job's `running=` enables the button again (it is
+  applied on every answer, PreventUpdate included). A refusal is stated on
+  the channel the action already uses (its status line, the dialog's
+  message, `toast-message` or `notification-trigger`). Fence:
   `tests/test_dash_refuses_remote_changes.py::test_every_changing_dash_callback_refuses_a_page_from_another_machine`
-  (a source scan: a main-process callback that calls a service, run or
-  watchlist change calls `remote_refusal`, and a changing background job
-  starts only from Stores whose every writer does).
+  (a source scan: a main-process callback that calls a configuration, run,
+  watchlist, genome-cache or profile change calls `remote_refusal` unless
+  `UNREFUSED_CHANGES` says why, and every background callback is either in
+  `READ_ONLY_JOBS` with its reason or starts only from Stores whose every
+  writer refuses). Cancel-replace of an upload is the one unrefused change:
+  it removes only a file staged under `.pending/` (`_discard_pending_upload`
+  refuses any other path).
 - **The configuration is read only on this machine.** `GET /config`,
   `/config/presets`, `/config/path-check` and `/config/folders` take
   `require_local_read` (a loopback peer and a loopback `Host`, so a DNS
@@ -4567,13 +4581,11 @@ Known limits of Phase 4b (2026-12-03, configuration; note
   Open Results are service operations without a version check. An Apply,
   Reset or Load while a start is in flight is replaced by `adopt_launch`
   without one (4a R8).
-- Dash's POST routes take only the same-origin check; C14 gates the
-  configuration and run controls and, since 2026-12-03, the Kraken2
-  download, the bundle import, on-demand validation, Export Results and
-  watchlist edits. The Preparation tab's other changing actions (genome
-  downloads and deletes, BLAST builds, the bundle export, the preparation
-  and wizard runs, mapping regeneration, the database scan, the profile
-  override) are not gated.
+- Dash's POST routes take only the same-origin check; since 2026-12-03
+  C14 refuses every changing Dash action for a page from another computer.
+  Such a page can still open the Preparation tab's native file and folder
+  pickers on this machine's screen (they change nothing) and run the
+  read-only actions.
 - React has no Open Results, no Storage Locations and no results folder in
   the header (CFG-29, CFG-31, CFG-32); its folder dialog lists this
   machine's folders only (loopback read). The branch list is the

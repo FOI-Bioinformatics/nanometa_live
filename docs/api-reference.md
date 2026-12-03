@@ -1262,7 +1262,9 @@ network address passes this check, and every Dash action that changes
 something refuses it in the callback itself ("Change refused" with the
 sentence "Changes can be made only on the machine running Nanometa Live."):
 Start, Stop, the configuration controls, the Kraken2 download, the bundle
-import, on-demand validation, Export Results and watchlist edits.
+import and export, on-demand validation, Export Results, the QC plot export,
+watchlist edits and every changing action of the Preparation tab. A page
+from another computer can look but not change anything.
 dash-renderer shows nothing for a
 refused callback, so the server logs the first refusal for each `Host` with
 its reason and the names accepted. A reverse proxy in front of the Dash

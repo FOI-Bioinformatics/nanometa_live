@@ -143,12 +143,27 @@ answered by the project owner on 2026-12-03:
    (`request_on_demand_validation`), Export Results (`request_export`) and
    every watchlist edit (the Watchlist tab's toggles, Enable/Disable All,
    the edit dialog's Save, Verify and its finalize, Add custom species, the
-   upload, its replace and cancel, the import's finalize and Delete, and
-   the two stars of the Organisms tab). A background worker serves no
-   request, so each of the four jobs now starts from a request Store that a
+   upload and its replace, the import's finalize and Delete, and the two
+   stars of the Organisms tab). A background worker serves no request, so
+   each of the four jobs now starts from a request Store that a
    main-process gate writes only for a page on this machine
    (`tests/test_dash_refuses_remote_changes.py`, with a fence over the
-   source).
+   source). In a follow-up round the same day the owner stated the rule as
+   "a page from another computer can look but not change anything", and
+   the refusal now covers every other changing action as well: on the
+   Preparation and Deployment tabs the preparation run, the bundle export
+   (and its forced export), mapping regeneration, the three genome
+   imports, the database scan, the genome downloads (all, one, the test
+   download), the BLAST builds, the wizard's changing steps (index and
+   mappings, genomes, BLAST, taxonomy cache, export) and Run All, genome
+   delete and Remove All, and the profile override; and the QC tab's plot
+   export, which writes files. Each changing job starts from a request
+   Store written by a gate (`app/utils/remote_gate.register_request_gate`)
+   that also disables the button with the request, so a second click does
+   not ask for a second job; the job's running clause enables it again.
+   Cancelling an upload's replacement is not refused: it removes only a
+   file the upload staged, and the removal is now confined to the staging
+   folder.
 3. The four answers of 2026-12-01 carried from plan 4a. **Confirmed**, with
    the Phase 4 order (4c Export, 4d Watchlist, 4e Preparation and
    Deployment, 4f on-demand validation with Acknowledge and Dismiss).
@@ -439,15 +454,13 @@ From the ledger's `minor (deferred)` lines (11), none fixed in this plan:
   Apply, Reset or Load while a start is in flight is replaced by
   `adopt_launch` without one (4a R8; Task 4).
 - **Dash's POST from a network page.** Dash's POST routes take only 4a's
-  same-origin check. C14 gates Start, Stop, the collision decisions, Apply,
-  Reset, Load, Save, Delete, the offline switch and Open Results, and since
-  the owner's answer of 2026-12-03 also the Kraken2 download, the bundle
-  import, on-demand validation, Export Results and watchlist edits. The
-  other changing actions of the Preparation tab (genome downloads and
-  deletes, BLAST database builds, the bundle export, the preparation and
-  wizard runs, mapping regeneration, the database scan and the profile
-  override) are not gated: the answer named the five actions above, and
-  these belong to the pages of plan 4e.
+  same-origin check. Since the owner's answer of 2026-12-03 ("a page from
+  another computer can look but not change anything") every Dash action
+  that changes something refuses such a page (C14). A page from the network
+  can still open the native file and folder pickers of the Preparation tab
+  on this machine's screen (they fill a field and change nothing) and
+  start the read-only actions (bundle verify, readiness checks, the
+  wizard's check steps, species lookup).
 - **No Open Results in React.** The brief listed "no folder browser in
   React"; Task 7 built the folder dialog (ruling 6), so the limit as it
   stands is: React has no Open Results, no Storage Locations and no results
