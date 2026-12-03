@@ -242,6 +242,27 @@ describe('DashboardExport', () => {
     expect(folderBox(screen.getByRole('dialog', { name: WORDS.exportResults }))).toHaveValue('/SENTINEL chosen')
   })
 
+  it('Escape in the folder browser closes the browser alone and the focus returns to Browse', async () => {
+    const listing: ConfigFoldersResponse = {
+      path: defaults().folder, parent: '/', folders: [], more: null, error: null,
+    }
+    await show({ [`/config/folders?path=${encodeURIComponent(defaults().folder)}`]: json(listing) })
+    const dialog = await openDialog()
+    await waitFor(() => expect(folderBox(dialog)).toHaveValue(defaults().folder))
+    await userEvent.click(within(dialog).getByRole('button', { name: WORDS.browse }))
+    const folders = await screen.findByRole('dialog', { name: FOLDER_WORDS.folderTitle })
+    const box = within(folders).getByLabelText(FOLDER_OWN_WORDS.folderPath)
+    await waitFor(() => expect(box).toHaveValue(defaults().folder))
+    box.focus()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: FOLDER_WORDS.folderTitle })).toBeNull())
+    // The export dialog stays open, its folder as it was, and holds the focus again.
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+    const still = screen.getByRole('dialog', { name: WORDS.exportResults })
+    expect(folderBox(still)).toHaveValue(defaults().folder)
+    expect(within(still).getByRole('button', { name: WORDS.browse })).toHaveFocus()
+  })
+
   it('Generate is disabled while a request or a job is pending', async () => {
     const answer = started()
     let release: (r: Response) => void = () => undefined

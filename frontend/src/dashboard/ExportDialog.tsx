@@ -1,7 +1,7 @@
 import { Button, Checkbox, Modal, TextInput } from '@mantine/core'
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { IconDownload, IconFolderOpen } from '@tabler/icons-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import {
   api, ApiError, exportReportUrl, type ExportRefusal, type ExportStarted, type ExportStatus,
@@ -130,6 +130,15 @@ export function DashboardExport() {
   const [notice, setNotice] = useState<Notice | null>(null)
   const [followed, setFollowed] = useState<Followed | null>(null)
 
+  // The folder browser is unmounted when it closes, so Mantine returns no
+  // focus from it: the focus is put back on Browse, inside this dialog.
+  const browseRef = useRef<HTMLButtonElement>(null)
+  const wasBrowsing = useRef(false)
+  useEffect(() => {
+    if (wasBrowsing.current && !browsing) browseRef.current?.focus()
+    wasBrowsing.current = browsing
+  }, [browsing])
+
   const defaults = useExportDefaults(open)
   const job = useJob(followed?.jobId ?? null)
   // A job the server no longer keeps has ended; the export's own record says how.
@@ -235,8 +244,11 @@ export function DashboardExport() {
         title={WORDS.exportResults}
         centered
         withCloseButton={false}
-        closeOnClickOutside={pending === null}
-        closeOnEscape={pending === null}
+        // While the folder browser is stacked on it, this dialog does not
+        // close: Escape reaches both modals and closed this one with the
+        // browser (found in the browser tests of plan 4c Task 7).
+        closeOnClickOutside={pending === null && !browsing}
+        closeOnEscape={pending === null && !browsing}
       >
         <div className="nm-export">
           <div className="nm-export-folder">
@@ -249,6 +261,7 @@ export function DashboardExport() {
               onChange={(e) => setTyped(e.currentTarget.value)}
             />
             <Button
+              ref={browseRef}
               variant="default"
               size="sm"
               leftSection={<IconFolderOpen size={16} aria-hidden="true" />}
