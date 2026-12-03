@@ -25,8 +25,9 @@ owner, and the whole-branch review of this plan follows this note.
 
 The process holds one configuration. `api/config_service.ConfigService`
 replaces the API's last-writer-wins session (`api/session.py`, removed with
-no alias): one dict, a version `"<boot id>-<n>"` that never repeats across a
-restart, the name of its source, and operations that validate, persist where
+no alias): one dict, a version `"<boot id>-<n>"` that does not repeat in
+practice across a restart (32 random bits per process), the name of its
+source, and operations that validate, persist where
 Dash persisted, and notify once outside the lock. Dash's Configuration tab,
 the hub, the readiness service, every API route and both Starts read it;
 every Dash writer of `app-config` calls it, and each Dash tab's copy follows
@@ -134,8 +135,17 @@ confirmation**:
    during a run (ruling 7, C13).
 2. Dash's controls refuse a page from another machine (ruling 9, C14), and
    the machine's own names are accepted under a wildcard bind (carried from
-   4a).
+   4a). C14 does not gate the two service operations Dash calls outside
+   the Configuration tab: the Kraken2 download's finalize (`use_database`)
+   and the bundle import (`adopt_import`), nor on-demand validation, Export
+   Results or watchlist edits. Whether these should refuse a page from
+   another machine as well is part of this question.
 3. The four answers of 2026-12-01 carried from plan 4a.
+4. CFG-04: a fresh visualization-mode Dash page can show Modified, because
+   the form loader shows `genome_cache_dir` as the data folder while the
+   boot snapshot holds `~/.nanometa` (Task 6, predates the plan). Whether
+   the data-folder field should show the data folder or the genome cache
+   is a question of what the field means.
 
 No other question is open.
 
@@ -188,7 +198,7 @@ Each is a checklist row; Dash takes it unless marked.
 | C2 | A configured 0 for "Minimum depth to assemble" and "Re-assemble every (files)" reaches the launch (ruled from nanometanf's schema: 0 has the help's meaning) | CFG-76 | `tests/test_viewmodels_configuration_apply.py::test_c2_assembly_zero` |
 | C3 | A repository-URL pipeline source in a configuration file is kept, named "Repository URL (from the configuration file)" and stated as not accepted by Start; it is not offered (narrowed by ruling) | CFG-65 | `tests/test_viewmodels_configuration.py::test_c3_a_repository_url_source_round_trips` and three further C3 tests |
 | C4 | The offline branch fallback is master and dev (it offered "main") | CFG-63 | `tests/test_viewmodels_configuration_apply.py::test_c4_the_branch_fallback_is_master_and_dev` |
-| C5 | Load keeps the session's identity keys and does not change offline mode | CFG-21 | `tests/test_config_service.py::test_loading_a_preset_keeps_this_sessions_identity` |
+| C5 | Load keeps the session's identity keys and does not change offline mode; it leaves visualization-only mode by Apply's rule when the loaded configuration names an input folder and a database (amended in the final fix wave, S-I1) | CFG-21 | `tests/test_config_service.py::test_loading_a_preset_keeps_this_sessions_identity`, `::test_load_after_open_results_takes_the_session_out_of_viewing` |
 | C6 | Save sanitises the name, refuses "last-session", writes where Load looks, and does not change the live configuration | CFG-24 | `::test_c6_save_sanitises_and_never_touches_the_live_configuration` |
 | C7 | The Update Interval tooltip names no removed field | CFG-92 | `tests/test_viewmodels_configuration.py::test_c7_the_update_interval_tooltip_names_no_removed_field` |
 | C8 | Every field is bounded and parsed on the server, with a sentence naming it by its label | CFG-53, CFG-96, CFG-08 | `tests/test_viewmodels_configuration_apply.py::test_c8_every_field_is_bounded_and_nothing_raises` |
@@ -390,16 +400,22 @@ From the ledger's `minor (deferred)` lines (11), none fixed in this plan:
 - The finding A browser tests read `input_value()` and `is_visible()` once
   after `DashCalls.idle` (a time heuristic) rather than with retrying
   expects (Task 9).
-- A form-change check answering after Apply's success can write the
-  applied values back as a draft at the old version: the stale note and
-  Modified then show after one's own Apply, and the next Apply is refused
-  once (pre-existing since Task 6; the refused-version marker would cover
-  it) (Task 9).
+- A form-change check answering after Apply's success could write the
+  applied values back as a draft at the old version (pre-existing since
+  Task 6; Task 9). Fixed in the final fix wave (S-m2).
 - `config-modified` can stay True under a masked badge until the next edit
   (its only reader is the status display) (Task 9).
 
 ## Known limits
 
+- **A hung operation delays the next one.** An operation that hangs in
+  disk I/O (a database on a hung mount) holds the service's operation lock:
+  the readers, the hub and Stop are not delayed (final fix wave S-I2), but
+  the next Apply, Reset, Load or offline switch waits for it.
+- **A preset from another machine keeps its `results_dir_override`** (not
+  an identity key; pre-existing Dash behaviour): the derived folder is
+  shown, and a Start on a path that does not exist fails with the
+  launcher's error (ruled in the final review).
 - **Writes outside a version.** Watchlist edits write `last-session.yaml`
   themselves (the watchlist block; plan 4d) and the `watchlist` key of the
   tab's copy, outside the copy's digest. The Kraken2 download
@@ -480,7 +496,7 @@ datasets; nothing was regenerated.
 |---|---|
 | Full suite, `nf-core`: `python -m pytest -q -p no:cacheprovider --basetemp=/tmp/nm-pytest-4b10full` | 8480 passed, 254 skipped, 5 xfailed in 61.32 s (03:28:47; load 2.32 at the start, 8.00 at the end) |
 | `scripts/check_code_size.py` | OK, no new code-size violations (162 baselined; 169 at the end of plan 4a) (load 3.12) |
-| `scripts/dump_api_fixtures.py --check` | exit 0, no difference (the unreadable-report fixture logs its expected warning) |
+| `scripts/dump_api_fixtures.py --check` | exit 0, no difference (the unreadable-report fixture logs its expected warning) (load 3.12) |
 | `tests/test_api_openapi_snapshot.py`, `tests/test_api_fixtures.py` | 29 passed in 4.38 s (load 3.12) |
 | Per-poll cost gate, CI arguments (`python -m scripts.perf.scaling_bench --n 1,6,24 --scenarios quiet,incremental --layouts batch,realtime_incremental --no-figures --repeat 1 --check`) | "Per-poll cost gate: OK" (03:34:15; load 3.03); wall times at n=24 (batch quiet, batch incremental, real-time quiet, real-time incremental) 33.0, 38.8, 50.8, 86.9 ms (informational; 48.1, 54.9, 68.5, 122.0 ms at the end of plan 4a at a load of 14) |
 | `python -m scripts.perf.validation_coverage_time --check`, twice | memo hit 1.62 and 1.63 ms median of 20 (budget 10 ms), first request (200 contigs) 266 and 259 ms, 78,934 bytes, load 3.41; exit 0 |
@@ -512,6 +528,52 @@ Then 4d, the Watchlist page (which takes the watchlist's writes into the
 service); 4e, Preparation (readiness "Check Everything", database scan,
 mappings, genomes, the Kraken2 download) and Deployment (bundles); 4f,
 on-demand validation, Acknowledge and Dismiss.
+
+## Final fix wave (2026-12-03)
+
+Two whole-branch reviews (a server seat and a frontend seat) found three
+Important findings, eleven minors and three documentation items; the
+controller ruled on them
+(`.superpowers/sdd/2026-12-02-react-migration-phase4b-configuration/final-findings.md`).
+Each code fix has a test shown failing first, on an unmodified checkout of
+`8245fee` or before the change; the evidence is in the fix report
+(`final-fix-report.md` beside the findings).
+
+| Finding | Change | Test (shown failing first) | Commit |
+|---|---|---|---|
+| S-I1 (Important) Load after Open Results left the session view-only, and Start was refused "Not available in visualization mode" | Load applies Apply's rule (`_built`): a loaded configuration that names an input folder and a database leaves visualization-only mode; otherwise the folder Open Results shows is kept, as Reset keeps it. Ruling C5 amended for these two keys | `tests/test_config_service.py::test_load_after_open_results_takes_the_session_out_of_viewing`, `::test_load_of_a_preset_without_inputs_keeps_the_viewed_folder` | ad2f6d2 |
+| S-I2 (Important) The service's lock was held across disk I/O, so a hung mount blocked the hub, every follow and Stop | An operation lock serialises operations and is held across their disk I/O; the data lock is held only to read or commit; a version moved meanwhile by `adopt_launch` makes the operation stale at its commit | `::test_a_reader_is_not_blocked_by_an_operation_in_disk_io`, `::test_a_version_moved_during_an_operation_is_stale_at_commit`; `::test_concurrent_applies_serialise` unchanged | ad2f6d2, 91285ca |
+| F-I1 (Important) The page's own offline switch made its draft stale, and the next Apply discarded the edits (React and Dash) | Server rule: the edit version (the version of the last change other than the offline switch) is in the view and each Dash tab's `config-version`; Apply, Reset and Load accept a version from the edit version to the current one; both interfaces date a draft with the edit version and compare by equality | `::test_the_offline_switch_does_not_make_a_draft_stale`, `::test_a_real_change_after_the_offline_switch_is_still_stale` (a guard, passing before as well); `tests/test_configuration_dual_rendering.py::test_dash_keeps_its_draft_across_the_offline_switch`; `ConfigurationPage.test.tsx` > "final fix wave" > "the offline switch alone does not mark the draft stale, and Apply sends the draft's edit version (F-I1)" | ad2f6d2, db08c42, d8715b6 |
+| S-m1 The follow read `ctx.triggered_id` | `triggered_by(ctx, "config-announced")` | `::test_an_announcement_that_comes_with_a_tick_is_followed` | db08c42 |
+| S-m2 A late form-change answer after one's own Apply read as a stale draft | A taken Apply records the version its values were based on in `config-draft-refused` (`superseded_marker`) | `::test_a_late_form_check_after_ones_own_apply_is_not_a_stale_draft` | db08c42 |
+| S-m3 The mid-run notice did not name what acts now | `RUN_PINNED_NOTE` names the display settings, the watchlist, the negative controls and the minimum reads, and `apply_notice` uses it | `tests/test_viewmodels_configuration_apply.py::test_apply_notice_is_dashs_toast` (updated); fixtures regenerated | ad2f6d2 |
+| S-m4 The database notice during a run | Adds `DATABASE_NEXT_START` | `tests/test_config_service.py::test_a_mid_run_database_change_says_it_applies_at_the_next_start` | ad2f6d2 |
+| S-m5 The `--config` help claimed a last-session load | The text of `app/__main__.py` | `tests/test_cli_prepare.py::test_the_config_help_does_not_claim_a_last_session_load` | db08c42 |
+| S-m6 `nanometa-prepare import` said nothing about `--config` | `IMPORT_RESTART_NOTE` moved to `bundle_manager` (one definition for the GUI and the CLI) and printed by the CLI | `tests/test_cli_prepare.py::TestImportHandlerRestartNote::test_import_names_the_config_file_to_start_with` | db08c42 |
+| F-m2 Three dialogs did not return focus | The page records the control that opened a dialog and focuses it again when no dialog is open | "each dialog returns the focus to the button that opened it (F-m2)" | d8715b6 |
+| F-m3 `setQueryData` without `cancelQueries` | `cancelQueries` first, on the page and in `OfflineProvider` | "a refetch that started before Apply cannot put the pre-Apply view back (F-m3)"; the `OfflineSwitch` test passes before the change as well (the provider's `invalidateQueries` already cancels a read in flight) | d8715b6 |
+| F-m4 A fixed 600 ms wait before the DOM count | The count waits for each path field's sentence (`_path_checks_shown`) | `tests/e2e/test_v2_configuration_page.py::test_the_configuration_page_loads_in_both_schemes` | d8715b6 |
+| F-m5 No 390 px horizontal-scroll check | Added; passes on the code as it was (a guard) | `::test_the_configuration_page_has_no_horizontal_scroll_at_390_px` | d8715b6 |
+| D-1, D-2, D-3 (DOC) | CLAUDE.md jobs bullet and the developer guide name the service's data lock; the Dash Stores table; CFG-04 and C14's scope as owner questions; the dump_api_fixtures load; "does not repeat in practice" | not applicable | docs commit |
+
+Left, as ruled: the foreign `results_dir_override` of a preset from another
+machine (now a known limit) and the minors both seats marked "may stay".
+New known limit: an operation that hangs in disk I/O delays the next
+operation (not the readers).
+
+Gates after the fixes, 2026-12-03, this machine (11 CPUs):
+
+| Gate | Result |
+|---|---|
+| Full suite, `nf-core`: `python -m pytest -q -p no:cacheprovider --basetemp=/tmp/nm-pytest-4bfwfull` | 8493 passed, 255 skipped, 5 xfailed in 61.25 s (04:44; load 2.62 at the start, 8.21 at the end) |
+| `scripts/check_code_size.py` | OK, no new code-size violations (162 baselined) after `api/config_presets.py` was split out; it had failed at 847 lines |
+| `scripts/dump_api_fixtures.py --check`; `tests/test_api_openapi_snapshot.py`, `tests/test_api_fixtures.py` | exit 0; 29 passed (load 4.18) |
+| Per-poll cost gate, CI arguments (`python -m scripts.perf.scaling_bench --n 1,6,24 --scenarios quiet,incremental --layouts batch,realtime_incremental --no-figures --repeat 1 --check`) | "Per-poll cost gate: OK" (05:01; load 2.32 to 2.21) |
+| `npm --prefix frontend run typecheck`, `lint`, `check:api` | exit 0 each; schema matches (load 2.1) |
+| `npm --prefix frontend run test` | 91 files, 795 passed (load 2.1 at the start, 6.05 at the end) |
+| `npm --prefix frontend run build`, `size` | initial JavaScript 190.0 kB gzip (250), CSS 40.7 kB (60); Configuration route 8.4 kB (25); Quality Control 10.7 kB (20); Validation 15.9 kB (20); Taxonomy 408.6 kB (425) (load 5.6) |
+| `NANOMETA_E2E=1 pytest tests/e2e -q -p no:cacheprovider -o addopts="" -s -rxXfE`, after the build, twice | first run 132 passed and 1 failed (`test_v2_configuration.py::test_a_v2_apply_reaches_a_dash_tab`) in 679.75 s (04:26 to 04:38; load 5.51 to 2.81); the failure's message was lost to the log filter used. Second run 133 passed in 653.11 s (04:46 to 04:56; load 7.87 to 3.21): Dash Apply to `/v2` 0.100 / 0.336 / 0.439 s (load 4.45 to 4.68), `/v2` Apply to Dash 1.500 / 2.411 / 2.605 s (load 4.36 to 4.49), start to starting 33.9 ms, stop to stopped 16.7 ms, page DOM 473 / 474 |
+| `test_a_v2_apply_reaches_a_dash_tab` again: alone; with `test_v2_configuration.py`, `test_v2_configuration_page.py` and `test_v2_run_control.py` (32 passed in 283.76 s); and twice more with the Dash-to-`/v2` test | passed each time; `/v2` Apply to Dash 1.491 / 2.322 / 2.680 s (load 2.44 to 2.75), 1.225 / 2.362 / 2.473 s (load 3.27 to 3.38), 1.234 / 2.390 / 2.575 s (load 3.72 to 3.74), 1.434 / 2.287 / 2.398 s (load 3.49 to 3.69); Dash Apply to `/v2` 0.121 / 0.361 / 0.381, 0.113 / 0.355 / 0.404, 0.117 / 0.179 / 0.372 s. The first run's failure was not reproduced in five later runs of the test; it is recorded as unexplained |
 
 ## Checks of this note
 

@@ -1345,8 +1345,8 @@ maps no colour from a code.
 
 Plan 4b (2026-12-03; decision records 0012 and 0014). The process holds one
 configuration, in `api/config_service.ConfigService`: a dict, a version
-`"<boot id>-<n>"` (the boot id is random per process, so a version never
-repeats across a restart) and the name of its source (the boot file, a
+`"<boot id>-<n>"` (the boot id is 32 random bits per process, so a version
+does not repeat in practice across a restart) and the name of its source (the boot file, a
 loaded preset, or "Default Configuration"). Dash's Configuration tab, the
 hub, the readiness service, every route and both Starts read it.
 
@@ -1359,11 +1359,14 @@ refused). Otherwise 403 `{detail, code: "loopback", reload: false}` with
 Live.". The configuration names every data path and the pipeline source.
 
 **Writes take the write guard** (section "The write guard"). Apply, Reset
-and Load carry the `version` the page edited. A version that is not the
-current one (absent, a number, an older text) answers 409 `{stale: {view,
-message}}` with the current view and "The configuration was changed
-elsewhere since this page loaded it. Review the current values and apply
-again.", and changes nothing.
+and Load carry the `version` the page edited. The view's `edit_version` is
+the version of the last change other than the offline switch (offline mode
+is not a form field), and a page dates its draft with it, so the switch
+does not make a draft stale. A version accepted is one of this process
+from the edit version to the current one; any other (absent, a number, an
+older text) answers 409 `{stale: {view, message}}` with the current view
+and "The configuration was changed elsewhere since this page loaded it.
+Review the current values and apply again.", and changes nothing.
 
 `PUT /config` takes `{version, values: {key: text | bool | [text]}}`,
 with only the keys the page edits (the registry's keys; the pipeline source
@@ -1380,8 +1383,9 @@ progress)"). A folder is checked on disk only when the Apply edits it or a
 key it is checked against; the input folder and the database must always
 be named. During a run the run's folders (`results_output_directory`,
 `results_dir_override`, `nanopore_output_directory`) are kept from the
-launched configuration, and the notice states which settings wait for the
-next Start.
+launched configuration, and the notice states which settings act now (the
+display settings, the watchlist, the negative controls and the minimum
+reads) and which wait for the next Start.
 
 `POST /config/reset {version}` restores the defaults, keeping the
 session's identity keys (`data_dir`, `project_dir`, `offline_mode` and the
@@ -1394,7 +1398,9 @@ sanitised name (`[A-Za-z0-9 _.-]`, at most 80 characters; "last-session"
 and dot-only names refused) and changes neither the configuration nor the
 version. Load and Delete find the name in the listing first: an unknown
 name is 404 `{detail}` before the body is read. Load keeps the identity
-keys and does not change the offline mode. `PUT /config/offline
+keys and does not change the offline mode; a loaded configuration that
+names an input folder and a database leaves visualization-only mode (the
+rule an Apply follows), otherwise the folder Open Results shows is kept. `PUT /config/offline
 {offline}` initialises offline mode once in the process and persists it,
 as Dash's switch does.
 
@@ -1409,7 +1415,7 @@ does not exist.", "Permission denied. Cannot access this directory.").
 A listed link to a directory carries `link: true` and is named as chosen.
 
 The view (`ConfigurationViewModel`) is `{version, groups, derived_results_folder,
-run_pinned, pinned_note, offline, source_name}`; each group `{title,
+run_pinned, pinned_note, offline, source_name, edit_version}`; each group `{title,
 advanced, note, tooltip, fields}`; each field carries its label, help,
 tooltip, kind, `value_text` (the stored value as the page sends it back),
 options, bounds (`minimum_exclusive` included), `enabled`, `note` and
@@ -1546,8 +1552,9 @@ Data stores available in callbacks:
 
 | Store ID | Type | Description |
 |----------|------|-------------|
-| `app-config` | dict | This tab's copy of the configuration service's configuration (written only from service answers) |
-| `config-version` | dict | `{version, running, digest}` of that copy; `follow_config_service` compares it with the service |
+| `app-config` | dict | This tab's copy of the configuration service's configuration (written from service answers, and its watchlist key by the watchlist tab, plan 4d) |
+| `config-version` | dict | `{version, edit_version, running, digest}` of that copy; `follow_config_service` compares it with the service, and the form's draft is dated with `edit_version` |
+| `config-draft-refused` | dict | `{version}`: the version of a draft refused as stale, or of the form's values an Apply of this tab already took; a draft dated with it is discarded (`live_draft`) |
 | `backend-status` | dict | Pipeline status |
 | `selected-sample` | str | Current sample selection |
 | `available-samples` | list | Detected sample names |

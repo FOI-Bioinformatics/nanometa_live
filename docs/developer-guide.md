@@ -503,7 +503,7 @@ state. A write route has four parts, each with a fence.
    included) and `job.done` through the hub's ordered publish path, and keeps
    a record for 10 minutes after it ends, at most 50. **Lock rule:** never
    call `report()` while holding a lock the hub tick reads (the backend's
-   status and transition locks, the configuration service's, the readiness
+   status and transition locks, the configuration service's data lock, the readiness
    service's): a
    job event is published under the hub's tick lock, so `report()` may wait
    for one tick, and a tick waiting on a lock the job holds would never end

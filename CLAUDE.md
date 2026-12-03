@@ -155,7 +155,7 @@ Full walkthrough: [`docs/developer-guide.md`](docs/developer-guide.md).
 | Store ID | Purpose |
 |----------|---------|
 | `app-config` | This tab's copy of the configuration service's configuration |
-| `config-version` | `{version, running, digest}` of the copy; the follow compares it with the service |
+| `config-version` | `{version, edit_version, running, digest}` of the copy; the follow compares it with the service, and the form's draft is dated with `edit_version` |
 | `config-announced` | Written by `sse_client.js` on `config.changed`; makes the follow read the service |
 | `backend-status` | Pipeline status (running, stage, processes) |
 | `selected-sample` | Currently selected sample name |
@@ -3923,7 +3923,8 @@ The API changes only by addition within v1.
   order with the hub's events; nothing is added to `tick()`. Dash's page
   script relays them to other tabs and does not bump `sse-tick`. Never call
   `report()` while holding a lock the tick reads (backend status or
-  transition, session, readiness): it may wait one tick. Any exception,
+  transition, the configuration service's data lock, readiness): it may
+  wait one tick. Any exception,
   `BaseException` included, ends a job as failed with the type only, and a
   dead worker is replaced (Task 4: a `BaseException` left a job running for
   ever) (`tests/test_jobs.py::test_job_events_reach_clients_in_order_with_hub_events`,
@@ -4008,16 +4009,43 @@ The API changes only by addition within v1.
 - **One configuration, held by the service** (plan 4b, 2026-12-03;
   `api/config_service.py`, `ConfigService`, registered with
   `install_config_service` on both servers). It holds one dict, a version
-  `"<boot id>-<n>"` (random per process, so it never repeats across a
-  restart) and the source name. Apply, Reset and Load take the version the
-  page edited; any other value (None, a number, an older version) is stale:
-  the answer carries the current view and `STALE_MESSAGE`, and nothing
-  changes. Save and Delete address a preset by a sanitised name, never a
-  path, and change neither the configuration nor the version (C6); Load
-  keeps `SESSION_IDENTITY_KEYS` (C5). `set_offline`, `view_folder` (Open
-  Results, refused during a run, C13), `use_database` (the Kraken2
-  download's finalize) and `adopt_import` (a bundle import) take no version.
-  `on_change` (hub wake and readiness submit) runs once, outside the lock
+  `"<boot id>-<n>"` (32 random bits per process, so it does not repeat in
+  practice across a restart) and the source name. Apply, Reset and Load
+  take the version the page edited; anything but a version of this process
+  from the edit version to the current one (None, a number, an older
+  version) is stale: the answer carries the current view and
+  `STALE_MESSAGE`, and nothing changes. The edit version (`edit_version`,
+  in the view and in each tab's `config-version`) is the version of the
+  last change other than the offline switch: offline mode is not a form
+  field, so the switch does not make a draft stale in either interface,
+  and drafts are dated with it (final fix wave F-I1;
+  `tests/test_config_service.py::test_the_offline_switch_does_not_make_a_draft_stale`,
+  `::test_a_real_change_after_the_offline_switch_is_still_stale`,
+  `tests/test_configuration_dual_rendering.py::test_dash_keeps_its_draft_across_the_offline_switch`,
+  `frontend/src/configuration/ConfigurationPage.test.tsx`, "the offline
+  switch alone does not mark the draft stale"). Save and Delete address a
+  preset by a sanitised name, never a path, and change neither the
+  configuration nor the version (C6); Load keeps `SESSION_IDENTITY_KEYS`
+  (C5), except that it leaves visualization-only mode by Apply's rule
+  (`_built`) when the loaded configuration names an input folder and a
+  database, and otherwise keeps the folder Open Results shows, as Reset
+  does (final fix wave S-I1,
+  `tests/test_config_service.py::test_load_after_open_results_takes_the_session_out_of_viewing`,
+  `::test_load_of_a_preset_without_inputs_keeps_the_viewed_folder`).
+  `set_offline`, `view_folder` (Open Results, refused during a run, C13),
+  `use_database` (the Kraken2 download's finalize; during a run its notice
+  says the database is used from the next Start) and `adopt_import` (a
+  bundle import) take no version. An operation lock serialises the
+  operations and is held across their disk I/O (folder and database checks,
+  the `last-session.yaml` write, the offline initialisation); the data lock
+  is held only to read or commit, so `version`, `config()`, `held()` and
+  `effective_config()` never wait for a hung mount, and a version moved
+  meanwhile by `adopt_launch` makes the operation stale at its commit
+  (final fix wave S-I2,
+  `tests/test_config_service.py::test_a_reader_is_not_blocked_by_an_operation_in_disk_io`,
+  `::test_a_version_moved_during_an_operation_is_stale_at_commit`,
+  `::test_concurrent_applies_serialise`).
+  `on_change` (hub wake and readiness submit) runs once, outside the locks
   (`tests/test_config_service.py::test_a_stale_version_is_refused_and_changes_nothing`,
   `::test_a_write_without_the_version_it_was_based_on_is_stale`,
   `::test_loading_a_preset_keeps_this_sessions_identity`,
@@ -4035,15 +4063,21 @@ The API changes only by addition within v1.
   the watchlist tab's three writers change only the `watchlist` key, plan
   4d). A tab's copy follows the service through `follow_config_service`
   (`app/callbacks/startup.py`): the per-tab `config-version` Store holds
-  `{version, running, digest}` of the copy, `sse_client.js` writes the
-  `config-announced` Store on `config.changed` (no `sse-tick`), and the
-  polling tick compares the held value with the service. The follow does
-  nothing while the tab's own Apply is answered (the form's fieldset
-  `config-form-fields` is disabled then), and a draft refused as stale is
-  discarded for every reader (`config-draft-refused`, `live_draft`)
+  `{version, edit_version, running, digest}` of the copy, `sse_client.js`
+  writes the `config-announced` Store on `config.changed` (no `sse-tick`),
+  and the polling tick compares the held value with the service; the
+  follow asks `triggered_by(ctx, "config-announced")`, so an announcement
+  that arrives with a tick is not dropped (final fix wave S-m1,
+  `::test_an_announcement_that_comes_with_a_tick_is_followed`). The follow
+  does nothing while the tab's own Apply is answered (the form's fieldset
+  `config-form-fields` is disabled then), and a draft refused as stale, or
+  one a late form-change check writes back after the tab's own Apply was
+  taken (`superseded_marker`, S-m2), is discarded for every reader
+  (`config-draft-refused`, `live_draft`)
   (`::test_a_dash_tab_follows_a_change_made_elsewhere`,
   `::test_the_follow_waits_while_this_tabs_apply_is_answered`,
   `::test_a_stale_apply_discards_its_draft_for_every_reader`,
+  `::test_a_late_form_check_after_ones_own_apply_is_not_a_stale_draft`,
   `::test_the_profile_select_keeps_no_value_of_its_own`). Start plans from
   the service (C10, `::test_dash_start_plans_from_the_service`) and the
   readiness gate submits it (C12,
@@ -4079,7 +4113,9 @@ The API changes only by addition within v1.
   and its subfolders' mtimes, wired into both reset paths
   (`::test_the_input_folder_scan_is_memoised`).
 - **A mid-run Apply keeps the run's folders** (see round 5) and its notice
-  states which settings wait for the next Start
+  (`RUN_PINNED_NOTE`, also the view's `pinned_note`) states which settings
+  act now (the display settings, the watchlist, the negative controls and
+  the minimum reads) and which wait for the next Start
   (`tests/e2e/test_v2_configuration.py::test_a_mid_run_apply_from_v2`).
   Two Applies from one version (Dash and `/v2`) take exactly one, whole
   (`::test_concurrent_applies_from_dash_and_v2`).
@@ -4527,11 +4563,16 @@ Known limits of Phase 4b (2026-12-03, configuration; note
 - In Dash: an edit made before a tab's first follow answer (one round trip
   after the page loads) is refused once as stale; a change announced during
   the tab's own pending Apply is followed on the next polling tick (up to
-  60 s idle); Reset and Load have no pending-state fieldset; a form-change
-  check answering after Apply's success can leave the stale note and
-  Modified until the next Apply is refused once; a fresh visualization-mode
-  page can show Modified (the `genome_cache_dir` fallback, reported in
-  Task 6, predates the plan).
+  60 s idle); Reset and Load have no pending-state fieldset; a fresh
+  visualization-mode page can show Modified (the `genome_cache_dir`
+  fallback, reported in Task 6, predates the plan; an owner question).
+- A preset saved on another machine keeps its `results_dir_override`
+  (not an identity key; pre-existing Dash behaviour): the derived folder is
+  shown, and a Start on a path that does not exist fails with the
+  launcher's error.
+- An operation that hangs in disk I/O (a database on a hung mount) holds
+  the operation lock: readers and the hub are not delayed, but the next
+  Apply, Reset, Load or offline switch waits for it.
 - Presets are file stems dated by mtime; an empty or invalid YAML file is
   listed (Load of an empty file gives the defaults with "Successfully
   loaded"; an invalid one is a refusal naming the exception's type). Load
@@ -4586,7 +4627,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-8480 tests passed on 2026-12-03 (254 skipped by default, 5 strict xfails
+8493 tests passed on 2026-12-03 (255 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.
