@@ -105,4 +105,41 @@ describe('AppShell', () => {
     expect(changed).toHaveLength(1)
     expect(changed[0]).toHaveTextContent('Connection to the server lost')
   })
+
+  it("the offline switch's notice sits in the banner's flow after the run details, never over the verdict strip", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    installStreamFakes({ sharing: false })
+    const ok = (body: unknown) => () => Response.json(body)
+    const changed = structuredClone(fixture('configuration', 'offline'))
+    changed.notice = { title: 'SENTINEL offline title', message: 'SENTINEL offline message', level: 'info' }
+    const { container } = await renderApp({
+      seed,
+      answers: {
+        '/health': ok({ status: 'ok' }),
+        '/run/status': ok(seed.runStatus), '/verdict': ok(seed.verdict),
+        '/samples': ok(seed.samples), '/run/readiness': ok(seed.readiness),
+        '/alerts': ok(seed.alerts),
+        '/dashboard': ok(fixture('dashboard', 'waiting_for_first_batch')),
+        '/dashboard/samples': ok(fixture('dashboard_samples', 'every_status')),
+        '/run/notices': ok(fixture('notices', 'running_with_backlog')),
+        '/config/offline': ok(changed),
+      },
+    })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    act(() => { screen.getByRole('switch', { name: 'Offline' }).click() })
+    const message = await screen.findByText('SENTINEL offline message')
+    const banner = container.querySelector('.nm-banner') as HTMLElement
+    const details = container.querySelector('.nm-details') as HTMLElement
+    const strip = container.querySelector('.nm-strip') as HTMLElement
+    const region = message.closest('[role="status"]') as HTMLElement
+    // In the banner, not in the top bar, and after the run details (so after the strip).
+    expect(banner.contains(region)).toBe(true)
+    expect(region.closest('.nm-topbar')).toBeNull()
+    expect(details.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(strip.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // No ancestor of the notice up to the banner is placed out of the flow.
+    for (let el: HTMLElement | null = region; el !== null && el !== banner; el = el.parentElement) {
+      expect(getComputedStyle(el).position).not.toBe('absolute')
+    }
+  })
 })

@@ -88,11 +88,18 @@ describe('ResetDialog', () => {
     const view = viewOf('default')
     const stale = structuredClone(fixture('configuration', 'stale'))
     stale.stale!.message = 'SENTINEL stale message'
+    stale.stale!.view.version = 'boot-changed-elsewhere'
+    stale.stale!.view.groups.flatMap((g) => g.fields).find((f) => f.key === 'analysis_name')!.value_text = 'SENTINEL current value'
     const { fetch } = await show(view, { 'POST /config/reset': json(stale, 409) })
+    const label = view.groups.flatMap((g) => g.fields).find((f) => f.key === 'analysis_name')!.label
+    fireEvent.change(screen.getByLabelText(label), { target: { value: 'an unsaved edit' } })
     fireEvent.click(screen.getByRole('button', { name: WORDS.reset }))
     const dialog = await screen.findByRole('dialog', { name: WORDS.resetQuestion })
     fireEvent.click(within(dialog).getByRole('button', { name: WORDS.resetConfirm }))
     expect(await within(screen.getByRole('alert', { name: OWN_WORDS.notices })).findByText('SENTINEL stale message')).toBeInTheDocument()
     expect(requests(fetch, 'POST /config/reset')).toHaveLength(1)
+    // The stale answer's view, the current one, replaces the form; the edit goes with the draft.
+    expect(screen.getByLabelText(label)).toHaveValue('SENTINEL current value')
+    expect(screen.queryByText(WORDS.modified)).toBeNull()
   })
 })

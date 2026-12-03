@@ -3,7 +3,8 @@ import { Outlet } from '@tanstack/react-router'
 import './shell.css'
 import { ReportHost } from '../report/ReportHost'
 import { NoticeRegion } from '../run/NoticeRegion'
-import { OfflineSwitch } from '../run/OfflineSwitch'
+import { OfflineProvider } from '../run/OfflineProvider'
+import { OfflineNotices, OfflineSwitch } from '../run/OfflineSwitch'
 import { RunControl } from '../run/RunControl'
 import { RunControlProvider } from '../run/RunControlProvider'
 import { ConnectionNotice } from './ConnectionNotice'
@@ -22,8 +23,10 @@ import { VerdictStrip } from './VerdictStrip'
  * and controls (one row), the connection notice when the page is
  * not receiving events (directly above the strip it qualifies), the verdict
  * strip, the run details, which wrap freely on their own line, and the run
- * control's notices (RunControlProvider holds its dialogs). The banner does not scroll; the navigation and
- * the page below it do, each on its own. The Pathogen Report dialog is held
+ * control's notices (RunControlProvider holds its dialogs) and the offline
+ * switch's (OfflineProvider), both in the flow, never over the strip. The
+ * banner does not scroll; the navigation and the page below it do, each on
+ * its own. The Pathogen Report dialog is held
  * here for every page (ReportHost), so the URL that names it opens it on any
  * page and after a reload.
  */
@@ -31,6 +34,7 @@ export function AppShell() {
   return (
     <ReportHost>
       <RunControlProvider>
+        <OfflineProvider>
         <div className="nm-shell">
           <header className="nm-banner">
             <div className="nm-topbar">
@@ -49,6 +53,7 @@ export function AppShell() {
             <VerdictStrip />
             <HeaderStatus />
             <NoticeRegion />
+            <OfflineNotices />
           </header>
           <div className="nm-body">
             <Navigation />
@@ -57,6 +62,7 @@ export function AppShell() {
             </main>
           </div>
         </div>
+        </OfflineProvider>
       </RunControlProvider>
     </ReportHost>
   )

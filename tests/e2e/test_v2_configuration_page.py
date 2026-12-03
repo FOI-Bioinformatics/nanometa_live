@@ -213,3 +213,41 @@ def test_reset_presets_and_the_offline_switch_in_both_schemes(live_server, brows
     for name, found in violations.items():
         assert _serious(found) == [], name
     assert outside == []
+
+
+def _overlap(a, b) -> bool:
+    return (a["x"] < b["x"] + b["width"] and b["x"] < a["x"] + a["width"]
+            and a["y"] < b["y"] + b["height"] and b["y"] < a["y"] + a["height"])
+
+
+def test_the_offline_notice_never_covers_the_verdict_strip_at_390_px(live_server, browser,
+                                                                     dataset_with_detection,
+                                                                     monkeypatch):
+    """The offline switch's notice sits in the banner's flow, below the run
+    details: at phone width, where the top bar wraps, it covers neither the
+    verdict strip nor its text (Task 8, fix round 1)."""
+    import nanometa_live.app.app as app_module
+
+    monkeypatch.setattr(app_module, "_init_offline_mode", lambda offline, cache_dir=None: None)
+    server = live_server(dataset_with_detection)
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    try:
+        page = context.new_page()
+        page.goto(server + "/v2/configuration")
+        expect = _expect()
+        strip = page.locator(".nm-strip")
+        expect(strip).to_be_visible()
+        page.get_by_role("switch", name="Offline").click()
+        notice = page.get_by_role("status", name="Offline mode notices")
+        expect(notice).to_contain_text("Network calls are now disabled; using local caches only.")
+        box = notice.bounding_box()
+        texts = [strip.bounding_box()] + [el.bounding_box() for el in strip.locator("*").all()
+                                           if el.is_visible()]
+        covered = [t for t in texts if t and _overlap(box, t)]
+        print(f"390 px: notice {box}, strip {texts[0]}")
+        assert covered == []
+        assert box["y"] >= texts[0]["y"] + texts[0]["height"]
+        page.get_by_role("switch", name="Offline").click()
+        expect(page.get_by_role("switch", name="Offline")).not_to_be_checked()
+    finally:
+        context.close()

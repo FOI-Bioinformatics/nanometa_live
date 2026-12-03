@@ -10,12 +10,15 @@ import { FakeEventSource, installStreamFakes, uninstallStreamFakes } from '../te
 import { ConfigurationPage } from '../configuration/ConfigurationPage'
 import { OWN_WORDS as CONFIG_WORDS, WORDS as CONFIG_LABELS } from '../configuration/words'
 import { page } from './context'
-import { OfflineSwitch } from './OfflineSwitch'
+import { OfflineProvider } from './OfflineProvider'
+import { OfflineNotices, OfflineSwitch } from './OfflineSwitch'
 import { OWN_WORDS, WORDS } from './words'
 
 const status = (offline: boolean): RunStatusResponse => ({ ...structuredClone(fixture('run_status', 'standby')), offline })
 const answer = (): ConfigurationResponse => structuredClone(fixture('configuration', 'offline'))
 
+/** The switch and its notices, as the shell holds them. */
+const renderSwitch = () => renderWithData(<OfflineProvider><OfflineSwitch /><OfflineNotices /></OfflineProvider>)
 const control = () => screen.getByRole('switch', { name: WORDS.offlineLabel })
 const polite = () => screen.getByRole('status', { name: OWN_WORDS.offlineNotices })
 const assertive = () => screen.getByRole('alert', { name: OWN_WORDS.offlineNotices })
@@ -40,7 +43,7 @@ describe('OfflineSwitch', () => {
       return Response.json(changed)
     })
     const fn = serve({ 'GET /run/status': () => Response.json(status(offline)), 'PUT /config/offline': put.handler })
-    await renderWithData(<OfflineSwitch />)
+    await renderSwitch()
     // The mode is the run status's: off, and no OFFLINE badge.
     await waitFor(() => expect(control()).not.toBeChecked())
     expect(control()).toHaveAttribute('title', WORDS.offlineTitle)
@@ -78,7 +81,7 @@ describe('OfflineSwitch', () => {
       return Response.json(same)
     }
     serve({ 'GET /run/status': () => Response.json(status(offline)), 'PUT /config/offline': () => next() })
-    await renderWithData(<OfflineSwitch />)
+    await renderSwitch()
     await waitFor(() => expect(control()).toBeEnabled())
     fireEvent.click(control())
     await waitFor(() => expect(control()).toBeChecked())
@@ -109,5 +112,20 @@ describe('OfflineSwitch', () => {
       expect(screen.queryByText(offline ? CONFIG_WORDS.offlineOff : CONFIG_WORDS.offlineOn)).toBeNull()
       unmount()
     }
+  })
+
+  it("a refusal (409) is stated with Python's words and the switch keeps the server's mode", async () => {
+    const refusal = { title: 'SENTINEL refusal title', message: 'SENTINEL refusal message', level: 'danger' as const, fields: {} }
+    serve({
+      'GET /run/status': () => Response.json(status(false)),
+      'PUT /config/offline': () => Response.json({ epoch: 1, view: null, notice: null, refusal, stale: null }, { status: 409 }),
+    })
+    await renderSwitch()
+    await waitFor(() => expect(control()).toBeEnabled())
+    fireEvent.click(control())
+    expect(await within(assertive()).findByText('SENTINEL refusal message')).toBeInTheDocument()
+    expect(within(assertive()).getByText('SENTINEL refusal title')).toBeInTheDocument()
+    await waitFor(() => expect(control()).toBeEnabled())
+    expect(control()).not.toBeChecked()
   })
 })

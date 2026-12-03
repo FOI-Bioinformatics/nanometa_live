@@ -121,10 +121,9 @@
 }
 
 /* The offline switch in the top bar: a native checkbox (role switch) drawn
-   as a track, the OFFLINE badge while it is on, and its notice, which hangs
-   below the bar so that the bar keeps its height. */
+   as a track, and the OFFLINE badge while it is on. Its notices are in the
+   banner's flow (OfflineNotices, the .nm-run-notices rules above). */
 .nm-offline {
-  position: relative;
   display: inline-flex;
   align-items: center;
 }
@@ -198,16 +197,4 @@
   border-radius: var(--mantine-radius-sm);
   font-size: 12px;
   font-weight: 600;
-}
-
-.nm-offline-notices {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  z-index: 300;
-  width: min(360px, calc(100vw - 32px));
-}
-
-.nm-offline-notices:not(:has(> div:not(:empty))) {
-  pointer-events: none;
 }

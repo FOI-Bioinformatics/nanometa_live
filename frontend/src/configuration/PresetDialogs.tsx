@@ -34,7 +34,7 @@ function PresetItem({ preset, waiting, onLoad, onDelete }: {
 }
 
 export interface LoadDialogProps {
-  /** True while the load this dialog asked for is unanswered: every Load and Delete waits. */
+  /** True while the load this dialog asked for is unanswered: every Load, Delete and Close waits. */
   waiting: boolean
   /** Load the saved configuration `name`; the page sends it and closes the dialog with the answer. */
   onLoad: (name: string) => void
@@ -47,7 +47,8 @@ export interface LoadDialogProps {
  * only, no path), each with Load, and Delete for those Python marks
  * deletable. The list is asked for each time the dialog opens and after a
  * delete, since another tab's Save moves no configuration version. A
- * delete's answer is stated in the dialog, which stays open.
+ * delete's answer is stated in the dialog, which stays open: while a load
+ * or a delete is answered it cannot be closed, so no answer is lost.
  */
 export function LoadDialog({ waiting, onLoad, onClose }: LoadDialogProps) {
   const client = useQueryClient()
@@ -89,11 +90,11 @@ export function LoadDialog({ waiting, onLoad, onClose }: LoadDialogProps) {
   }
   return (
     <Modal opened onClose={onClose} title={WORDS.loadTitle} size="lg" withCloseButton={false}
-      closeOnClickOutside={!waiting} closeOnEscape={!waiting}>
+      closeOnClickOutside={!busy} closeOnEscape={!busy}>
       <div aria-busy={query.isFetching || undefined}>{content}</div>
       <NoticeRegions notice={notice} label={OWN_WORDS.dialogNotices} onDismiss={() => setNotice(null)} />
       <div className="nm-config-dialog-actions">
-        <Button size="sm" variant="default" disabled={waiting} onClick={onClose}>{WORDS.loadClose}</Button>
+        <Button size="sm" variant="default" disabled={busy} onClick={onClose}>{WORDS.loadClose}</Button>
       </div>
     </Modal>
   )
@@ -115,7 +116,6 @@ export interface SaveDialogProps {
  * open. Saving changes nothing on the page.
  */
 export function SaveDialog({ initialName, onSaved, onClose }: SaveDialogProps) {
-  const client = useQueryClient()
   const [name, setName] = useState(initialName)
   const [pending, setPending] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
@@ -130,7 +130,6 @@ export function SaveDialog({ initialName, onSaved, onClose }: SaveDialogProps) {
     try {
       const outcome = outcomeOf(await api.configPresetSave(name))
       if (outcome.view !== null) {
-        void client.invalidateQueries({ queryKey: keys.configPresets })
         onSaved(outcome.notice)
         return
       }

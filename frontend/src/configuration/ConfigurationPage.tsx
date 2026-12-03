@@ -88,8 +88,6 @@ function ConfigurationForm({ view, stale }: { view: ConfigurationViewModel; stal
       setNotice(outcome.notice)
     } catch (error) {
       setNotice(failureOf(error))
-      // A saved configuration no longer listed: the next opening lists what is there.
-      if (error instanceof ApiError && error.status === 404) void client.invalidateQueries({ queryKey: keys.configPresets })
     } finally {
       setPending(false)
     }

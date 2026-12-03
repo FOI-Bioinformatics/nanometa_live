@@ -1,21 +1,13 @@
 import { ActionIcon, Button, VisuallyHidden } from '@mantine/core'
-import { useQueryClient } from '@tanstack/react-query'
 import { IconInfoCircle, IconX } from '@tabler/icons-react'
-import { useId, useState } from 'react'
+import { useId } from 'react'
 
-import { api, ApiError, type ConfigNoticeView, type RunStatusResponse } from '../api/client'
-import { keys, useRunStatus } from '../api/queries'
+import { useRunStatus } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { runLevelStyle } from '../theme/tone'
 import { page } from './context'
+import { useOffline, type OfflineNotice } from './offline'
 import { OWN_WORDS, WORDS } from './words'
-
-/** What the last switch this page sent came back with; every sentence is the server's but the failed request's. */
-type OfflineNotice =
-  | { kind: 'notice'; notice: ConfigNoticeView }
-  | { kind: 'refused'; title: string; message: string; level: string }
-  | { kind: 'denied'; sentence: string | null; reload: boolean }
-  | { kind: 'failed' }
 
 function NoticeBox({ notice, onDismiss }: { notice: OfflineNotice; onDismiss: () => void }) {
   let level = 'danger'
@@ -31,7 +23,7 @@ function NoticeBox({ notice, onDismiss }: { notice: OfflineNotice; onDismiss: ()
   }
   const style = runLevelStyle(level)
   return (
-    <div className="nm-run-notice nm-offline-notice" style={{ background: style.bg, borderColor: style.border, color: style.fg }}>
+    <div className="nm-run-notice" style={{ background: style.bg, borderColor: style.border, color: style.fg }}>
       <style.Icon size={16} aria-hidden="true" className="nm-run-notice-icon" />
       <div className="nm-run-notice-body">
         {title !== undefined && <strong>{title}</strong>}
@@ -49,46 +41,17 @@ function NoticeBox({ notice, onDismiss }: { notice: OfflineNotice; onDismiss: ()
 
 /**
  * The offline switch in the header, beside the run control, as Dash's
- * (ruling 8). The mode shown is the server's (/run/status `offline`); a
- * switch sends PUT /config/offline, which Python applies once for the
- * process and keeps for the next session, and its notice is shown below the
- * switch. While the request is unanswered, or the run status is not
- * current, the switch waits. The OFFLINE badge follows the same mode.
+ * (ruling 8). The mode shown is the server's (/run/status `offline`). While
+ * the switch this page sent is unanswered, or the run status is not
+ * current, the switch waits. The OFFLINE badge follows the same mode. Its
+ * answer is shown by OfflineNotices.
  */
 export function OfflineSwitch() {
-  const client = useQueryClient()
   const query = useRunStatus()
-  const [pending, setPending] = useState(false)
-  const [notice, setNotice] = useState<OfflineNotice | null>(null)
+  const offlineActions = useOffline()
   const helpId = useId()
   const staleId = useId()
-
-  const change = async (offline: boolean) => {
-    setPending(true)
-    setNotice(null)
-    try {
-      const { status, body } = await api.configOffline(offline)
-      if (status !== 409 && body.view) {
-        const held = body.view.offline
-        client.setQueryData<RunStatusResponse>(keys.runStatus, (old) => (old ? { ...old, offline: held } : old))
-        setNotice(body.notice ? { kind: 'notice', notice: body.notice } : null)
-      } else if (body.refusal) {
-        setNotice({ kind: 'refused', ...body.refusal })
-      } else {
-        throw new Error('an answer without a view or a refusal')
-      }
-    } catch (error) {
-      setNotice(error instanceof ApiError && error.status === 403
-        ? { kind: 'denied', sentence: error.detail, reload: error.reload }
-        : { kind: 'failed' })
-    } finally {
-      setPending(false)
-      void client.invalidateQueries({ queryKey: keys.runStatus })
-      void client.invalidateQueries({ queryKey: keys.configAll })
-    }
-  }
-
-  const box = notice === null ? null : <NoticeBox notice={notice} onDismiss={() => setNotice(null)} />
+  const badge = runLevelStyle('warning')
   return (
     <div className="nm-offline">
       <QueryFrame query={query} inline retry={false} marksStale errorText={OWN_WORDS.offlineStale}>
@@ -102,10 +65,10 @@ export function OfflineSwitch() {
                   role="switch"
                   className="nm-offline-switch"
                   checked={offline}
-                  disabled={pending || notCurrent}
+                  disabled={offlineActions.pending || notCurrent}
                   title={WORDS.offlineTitle}
                   aria-describedby={notCurrent ? `${helpId} ${staleId}` : helpId}
-                  onChange={(e) => void change(e.currentTarget.checked)}
+                  onChange={(e) => offlineActions.change(e.currentTarget.checked)}
                 />
                 {WORDS.offlineLabel}
               </label>
@@ -115,10 +78,7 @@ export function OfflineSwitch() {
               <VisuallyHidden id={helpId}>{WORDS.offlineHelp}</VisuallyHidden>
               {notCurrent && <VisuallyHidden id={staleId}>{OWN_WORDS.offlineStale}</VisuallyHidden>}
               {offline && (
-                <span className="nm-offline-badge" style={(() => {
-                  const s = runLevelStyle('warning')
-                  return { background: s.bg, borderColor: s.border, color: s.fg }
-                })()}>
+                <span className="nm-offline-badge" style={{ background: badge.bg, borderColor: badge.border, color: badge.fg }}>
                   {WORDS.offlineBadge}
                 </span>
               )}
@@ -126,10 +86,23 @@ export function OfflineSwitch() {
           )
         }}
       </QueryFrame>
-      <div className="nm-offline-notices">
-        <div role="status" aria-live="polite" aria-label={OWN_WORDS.offlineNotices}>{notice?.kind === 'notice' ? box : null}</div>
-        <div role="alert" aria-live="assertive" aria-label={OWN_WORDS.offlineNotices}>{notice !== null && notice.kind !== 'notice' ? box : null}</div>
-      </div>
+    </div>
+  )
+}
+
+/**
+ * The offline switch's answer, in the banner's flow below the run details,
+ * beside the run control's notices: two live regions, polite for Python's
+ * notice and assertive for a refusal, a 403 or a failed request. In the
+ * flow, never placed over the verdict strip or a dialog.
+ */
+export function OfflineNotices() {
+  const { notice, dismiss } = useOffline()
+  const box = notice === null ? null : <NoticeBox notice={notice} onDismiss={dismiss} />
+  return (
+    <div className="nm-run-notices">
+      <div role="status" aria-live="polite" aria-label={OWN_WORDS.offlineNotices}>{notice?.kind === 'notice' ? box : null}</div>
+      <div role="alert" aria-live="assertive" aria-label={OWN_WORDS.offlineNotices}>{notice !== null && notice.kind !== 'notice' ? box : null}</div>
     </div>
   )
 }

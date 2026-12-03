@@ -145,7 +145,11 @@ describe('PresetDialogs', () => {
     fireEvent.click(within(item(dialog, 'Field kit')).getByRole('button', { name: WORDS.loadOne }))
     expect(await within(screen.getByRole('alert', { name: OWN_WORDS.notices })).findByText('SENTINEL not found')).toBeInTheDocument()
     // The list is asked for again: the next opening names what is there.
-    await waitFor(() => expect(requests(fetch, 'GET /config/presets').length).toBeGreaterThanOrEqual(1))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: WORDS.loadTitle })).toBeNull())
+    expect(requests(fetch, 'GET /config/presets')).toHaveLength(1)
+    const again = await openLoad()
+    await within(again).findByRole('list', { name: OWN_WORDS.presetList })
+    expect(requests(fetch, 'GET /config/presets')).toHaveLength(2)
   })
 
   it('Delete is not offered for the last session', async () => {
@@ -231,5 +235,21 @@ describe('PresetDialogs', () => {
     fireEvent.click(within(item(load, 'Field kit')).getByRole('button', { name: WORDS.deleteOne }))
     expect(await within(load).findByText('SENTINEL loopback')).toBeInTheDocument()
     expect(within(load).queryByRole('button', { name: 'Reload' })).toBeNull()
+  })
+
+  it('the Load dialog stays open while a Delete is answered, so its answer is not lost', async () => {
+    const deleted = { title: 'SENTINEL deleted title', message: 'SENTINEL deleted message', level: 'info' as const }
+    const answer = held(() => Response.json(body(viewOf('default'), { notice: deleted })))
+    await show(viewOf('default'), { 'DELETE /config/presets/Field kit': answer.handler })
+    const dialog = await openLoad()
+    await within(dialog).findByRole('list', { name: OWN_WORDS.presetList })
+    fireEvent.click(within(item(dialog, 'Field kit')).getByRole('button', { name: WORDS.deleteOne }))
+    const close = within(dialog).getByRole('button', { name: WORDS.loadClose })
+    await waitFor(() => expect(close).toBeDisabled())
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.getByRole('dialog', { name: WORDS.loadTitle })).toBeInTheDocument()
+    answer.release()
+    expect(await within(dialog).findByText(deleted.message)).toBeInTheDocument()
+    expect(close).toBeEnabled()
   })
 })
