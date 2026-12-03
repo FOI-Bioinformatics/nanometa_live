@@ -559,6 +559,9 @@ def build_import_bundle_card():
             # a main-process callback renders it + activates offline mode (the
             # worker cannot re-init the live singletons).
             dcc.Store(id="import-bundle-result-store"),
+            # Written by the main-process gate request_bundle_import for a
+            # page on this machine; the import worker starts from it.
+            dcc.Store(id="import-bundle-request"),
             dcc.Loading(html.Div(id="import-result", className="mt-2"),
                         type="default"),
             # Result area for the "Regenerate mappings for this database"
@@ -631,6 +634,9 @@ def _create_kraken_db_download_card() -> dbc.Card:
             # The download worker's extracted path, which the main-process
             # finalize_kraken_download hands to the configuration service.
             dcc.Store(id="kraken-download-result"),
+            # Written by the main-process gate request_kraken_download for a
+            # page on this machine; the download worker starts from it.
+            dcc.Store(id="kraken-download-request"),
         ]),
     ], className="mb-4")
 

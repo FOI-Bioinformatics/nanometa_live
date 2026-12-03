@@ -58,6 +58,7 @@ from nanometa_live.app.tabs.main_tab_helpers import (  # noqa: E402
     validation_store_entry,
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
+from nanometa_live.app.utils.config_follow import remote_refusal, toast_message
 from nanometa_live.viewmodels.configuration_fields import field_default
 from nanometa_live.app.utils.on_demand_results import on_demand_results
 from nanometa_live.app.callbacks.samples import _dataless_samples
@@ -519,6 +520,7 @@ def register_main_callbacks(app: Dash):
     # Toggle watch button on organism cards - connects to WatchlistManager
     @app.callback(
         Output("main-watchlist-store", "data", allow_duplicate=True),
+        Output("toast-message", "data", allow_duplicate=True),
         Input({"type": "toggle-watch", "taxid": dash.ALL}, "n_clicks"),
         [
             State({"type": "toggle-watch", "taxid": dash.ALL}, "id"),
@@ -531,16 +533,20 @@ def register_main_callbacks(app: Dash):
     def toggle_watch_species(n_clicks_list, button_ids, watchlist, config, selected_sample):
         """Toggle a species in/out of the watchlist using WatchlistManager."""
         if not any(n_clicks_list) or not ctx.triggered:
-            return no_update
+            return no_update, no_update
 
         # Get the triggered button's taxid
         triggered_id = ctx.triggered_id
         if not isinstance(triggered_id, dict):
-            return no_update
+            return no_update, no_update
 
         taxid = triggered_id.get("taxid")
         if taxid is None:
-            return no_update
+            return no_update, no_update
+
+        refused = remote_refusal()
+        if refused:
+            return no_update, toast_message(*refused)
 
         # Get WatchlistManager and ensure it's loaded
         manager = get_watchlist_manager()
@@ -590,7 +596,7 @@ def register_main_callbacks(app: Dash):
             manager.add_custom_entry(entry_data)
             logging.info(f"Added custom watchlist entry: {species_name} (taxid: {taxid})")
 
-        return _watchlist_store_data(manager)
+        return _watchlist_store_data(manager), no_update
 
     # The star of a WATCHED card: it names its entry by the manager's key
     # and toggles that entry; it never adds one. Keyed by the card's taxid
@@ -600,6 +606,7 @@ def register_main_callbacks(app: Dash):
     # to MONITORING.
     @app.callback(
         Output("main-watchlist-store", "data", allow_duplicate=True),
+        Output("toast-message", "data", allow_duplicate=True),
         Input({"type": "toggle-watch-entry", "key": dash.ALL}, "n_clicks"),
         [
             State({"type": "toggle-watch-entry", "key": dash.ALL}, "id"),
@@ -618,18 +625,21 @@ def register_main_callbacks(app: Dash):
         # click of the triggered star.
         clicked = ctx.triggered[0].get("value") if ctx.triggered else None
         if not isinstance(triggered_id, dict) or not clicked:
-            return no_update
+            return no_update, no_update
+        refused = remote_refusal()
+        if refused:
+            return no_update, toast_message(*refused)
         manager = get_watchlist_manager()
         if not manager._loaded and config:
             manager.load_config(config)
         key = triggered_id.get("key")
         entry = manager._entries.get(key)
         if entry is None:
-            return no_update
+            return no_update, no_update
         manager.toggle_entry(key, not entry.enabled)
         logging.info(f"Toggled watchlist entry {entry.name} (key: {key}) "
                      f"to enabled={entry.enabled}")
-        return _watchlist_store_data(manager)
+        return _watchlist_store_data(manager), no_update
 
     # Toggle collapse for "Not Detected" watchlist section. The cards are
     # rendered HERE, on open, from the species dicts the results callback
@@ -866,6 +876,26 @@ def register_main_callbacks(app: Dash):
         return no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update
 
     @app.callback(
+        Output("validation-status-text", "children", allow_duplicate=True),
+        Output("on-demand-validation-request", "data"),
+        Input("start-on-demand-validation", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def request_on_demand_validation(n_clicks):
+        """Main-process gate in front of the validation worker: a page on
+        another machine is refused here (C14, extended by the owner's answer
+        of 2026-12-03), because the worker serves no request and could not
+        tell. Only a page on this machine writes the request the worker
+        starts from."""
+        if not n_clicks:
+            raise PreventUpdate
+        refused = remote_refusal()
+        if refused:
+            title, sentence, _level = refused
+            return f"{title}: {sentence}", no_update
+        return no_update, n_clicks
+
+    @app.callback(
         [
             Output("validation-progress-bar", "value", allow_duplicate=True),
             Output("validation-status-text", "children", allow_duplicate=True),
@@ -877,7 +907,7 @@ def register_main_callbacks(app: Dash):
             Output("close-on-demand-validation", "style", allow_duplicate=True),
             Output("on-demand-validation-results", "data", allow_duplicate=True),
         ],
-        Input("start-on-demand-validation", "n_clicks"),
+        Input("on-demand-validation-request", "data"),
         [
             State("on-demand-validation-target", "data"),
             State("app-config", "data"),

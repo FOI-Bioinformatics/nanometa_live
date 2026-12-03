@@ -238,7 +238,7 @@ class TestStoreWritersAreSlim:
                           lambda cfg: None), \
              patch.object(watchlist_tab, "ctx") as mock_ctx:
             mock_ctx.triggered_id = trig
-            _state, updated_config = fn([False], [trig], {})
+            _state, updated_config, _toast = fn([False], [trig], {})
         for entry in updated_config["watchlist"]["custom"]:
             assert set(entry) <= SLIM_KEYS
 

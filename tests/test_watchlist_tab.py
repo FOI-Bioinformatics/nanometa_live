@@ -178,7 +178,7 @@ class TestGuards:
             triggered=[{"prop_id": "{...}.n_clicks", "value": 1}],
         )
         with patch.object(wt, "ctx", real):
-            req = request_fn(None, [1])
+            req, _toast = request_fn(None, [1])
         assert req["scope"] == "row" and req["taxid"] == 263
 
     def test_validate_all_click_writes_an_all_request(self, request_fn):
@@ -187,7 +187,7 @@ class TestGuards:
             triggered=[{"prop_id": "watchlist-validate-all-btn.n_clicks", "value": 2}],
         )
         with patch.object(wt, "ctx", real):
-            assert request_fn(2, [])["scope"] == "all"
+            assert request_fn(2, [])[0]["scope"] == "all"
 
     def test_worker_validates_the_requested_row(self, validate_fn):
         manager = MagicMock()

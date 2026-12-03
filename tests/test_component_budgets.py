@@ -502,7 +502,7 @@ class TestNestedToggleSpuriousFire:
                     "index": 4242, "watchlist": "custom_list"}
             with patch.object(watchlist_tab, "ctx") as mock_ctx:
                 mock_ctx.triggered_id = trig
-                state, _config = self._fn(app)([False], [trig], {})
+                state, _config, _toast = self._fn(app)([False], [trig], {})
             assert mgr._entries[4242].enabled is False
             assert "4242" in state["last_update"]
 

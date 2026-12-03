@@ -41,7 +41,7 @@ def app():
 def _spec(app):
     for cb_id, spec in app.callback_map.items():
         if "on-demand-validation-results" in cb_id and \
-                "start-on-demand-validation" in str(spec.get("inputs")):
+                "on-demand-validation-request" in str(spec.get("inputs")):
             return spec
     raise AssertionError("validation callback not found")
 
@@ -69,7 +69,7 @@ class TestOnDemandValidationCallback:
     def _fn(self, app):
         return get_callback_fn(
             app, "on-demand-validation-results.data",
-            input_contains="start-on-demand-validation",
+            input_contains="on-demand-validation-request",
         )
 
     def _results_dir(self, tmp_path):

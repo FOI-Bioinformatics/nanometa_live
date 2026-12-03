@@ -347,7 +347,7 @@ class TestImportWorkerHome:
         bundle.write_bytes(b"x" * 64)
         fn = get_callback_fn(
             app, "import-bundle-result-store.data",
-            input_contains="import-bundle-btn",
+            input_contains="import-bundle-request",
         )
         manager = MagicMock()
         manager.import_bundle.return_value = {"success": True, "warnings": []}

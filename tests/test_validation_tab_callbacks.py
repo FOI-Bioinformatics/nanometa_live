@@ -432,7 +432,7 @@ class TestOnDemandOpenModal:
 class TestOnDemandRun:
     def _fn(self, app):
         return get_callback_fn(app, "on-demand-validation-results",
-                               input_contains="start-on-demand-validation")
+                               input_contains="on-demand-validation-request")
 
     def test_missing_results_dir_fails_cleanly(self, main_app):
         fn = self._fn(main_app)

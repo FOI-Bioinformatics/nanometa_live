@@ -158,7 +158,7 @@ class TestImportBundleWorker:
     def _fn(self, app):
         return get_callback_fn(
             app, "import-bundle-result-store.data",
-            input_contains="import-bundle-btn",
+            input_contains="import-bundle-request",
         )
 
     def _drive(self, app, result, tmp_path):

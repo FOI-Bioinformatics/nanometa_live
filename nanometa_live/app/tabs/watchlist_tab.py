@@ -38,6 +38,8 @@ from nanometa_live.app.layouts.watchlist_layout import (
     create_missing_genome_item,
 )
 from nanometa_live.app.app import background_callback_manager
+from nanometa_live.app.utils.config_follow import (
+    refusal_alert, remote_refusal, toast_message)
 
 logger = logging.getLogger(__name__)
 
@@ -257,6 +259,9 @@ def register_watchlist_callbacks(app: Dash) -> None:
 
         wl_id = watchlist_map.get(button_id)
         if wl_id:
+            refused = remote_refusal()
+            if refused:
+                return no_update, no_update, refusal_alert(refused), no_update
             manager = get_watchlist_manager()
             try:
                 # Check if watchlist is currently enabled
@@ -453,6 +458,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
             Output("watchlist-tab-state", "data", allow_duplicate=True),
             Output("watchlist-table-refresh", "data", allow_duplicate=True),
             Output("app-config", "data", allow_duplicate=True),
+            Output("toast-message", "data", allow_duplicate=True),
         ],
         Input({"type": "watchlist-file-toggle", "index": ALL}, "value"),
         [
@@ -462,7 +468,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         ],
         prevent_initial_call=True,
     )
-    def toggle_watchlist_file(values: List[bool], ids: List[Dict], current_refresh: int, current_config: Optional[Dict]) -> Tuple[Dict, int, Dict]:
+    def toggle_watchlist_file(values: List[bool], ids: List[Dict], current_refresh: int, current_config: Optional[Dict]) -> Tuple[Dict, int, Dict, Any]:
         """Handle watchlist file enable/disable toggles."""
         if not ctx.triggered_id:
             raise PreventUpdate
@@ -490,6 +496,12 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if changed_id and bool(changed_value) == (
                 changed_id in manager.get_enabled_watchlists()):
             raise PreventUpdate
+        refused = remote_refusal()
+        if refused:
+            # The tab state moves so the list is drawn again with the switch
+            # at the state the watchlist holds; nothing else changes.
+            return ({"last_update": f"refused-{changed_id}"}, no_update, no_update,
+                    toast_message(*refused))
         if changed_id:
             if changed_value:
                 manager.enable_watchlist(changed_id)
@@ -505,7 +517,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
 
         # Return updated state and increment refresh counter
         new_refresh = (current_refresh or 0) + 1
-        return {"last_update": str(ctx.triggered_id)}, new_refresh, updated_config
+        return {"last_update": str(ctx.triggered_id)}, new_refresh, updated_config, no_update
 
     # ---------------------------------------------------------------------
     # Watchlist Expand/Collapse
@@ -561,6 +573,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         [
             Output("watchlist-tab-state", "data", allow_duplicate=True),
             Output("app-config", "data", allow_duplicate=True),
+            Output("toast-message", "data", allow_duplicate=True),
         ],
         Input({"type": "watchlist-nested-pathogen-toggle", "index": ALL, "watchlist": ALL}, "value"),
         [
@@ -569,7 +582,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         ],
         prevent_initial_call=True,
     )
-    def toggle_nested_pathogen(values: List[bool], ids: List[Dict], current_config: Optional[Dict]) -> Tuple[Dict, Dict]:
+    def toggle_nested_pathogen(values: List[bool], ids: List[Dict], current_config: Optional[Dict]) -> Tuple[Dict, Dict, Any]:
         """Handle individual pathogen enable/disable toggles within watchlist sections."""
         if not ctx.triggered_id:
             raise PreventUpdate
@@ -599,6 +612,11 @@ def register_watchlist_callbacks(app: Dash) -> None:
                 entry = manager.get_entry_by_taxid(taxid)
                 if entry is not None and bool(entry.enabled) == bool(value):
                     raise PreventUpdate
+                refused = remote_refusal()
+                if refused:
+                    # Drawn again at the held state; nothing else changes.
+                    return ({"last_update": f"refused-{taxid}"}, no_update,
+                            toast_message(*refused))
                 if not manager.toggle_entry(taxid, value):
                     # The manager cannot resolve this taxid (entries from a
                     # db_taxid-keyed watchlist are stored under the database
@@ -614,7 +632,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
                 updated_config["watchlist"] = manager.export_config(slim=True)
                 _save_last_session(updated_config)
 
-                return {"last_update": f"nested-toggle-{taxid}"}, updated_config
+                return {"last_update": f"nested-toggle-{taxid}"}, updated_config, no_update
 
         raise PreventUpdate
 
@@ -889,6 +907,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         [
             Output("watchlist-tab-state", "data", allow_duplicate=True),
             Output("watchlist-table-refresh", "data", allow_duplicate=True),
+            Output("toast-message", "data", allow_duplicate=True),
         ],
         [
             Input("watchlist-enable-all-btn", "n_clicks"),
@@ -901,10 +920,13 @@ def register_watchlist_callbacks(app: Dash) -> None:
         enable_clicks: int,
         disable_clicks: int,
         current_refresh: int,
-    ) -> Tuple[Dict, int]:
+    ) -> Tuple[Dict, int, Any]:
         """Enable or disable ALL pathogens in the current watchlist."""
         if not ctx.triggered_id:
             raise PreventUpdate
+        refused = remote_refusal()
+        if refused:
+            return no_update, no_update, toast_message(*refused)
 
         manager = get_watchlist_manager()
         entries = manager.get_entries_with_toggle_state()
@@ -931,7 +953,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
 
         new_refresh = (current_refresh or 0) + 1
         action = "enable-all" if enable else "disable-all"
-        return {"last_update": action}, new_refresh
+        return {"last_update": action}, new_refresh, no_update
 
     # ---------------------------------------------------------------------
     # Individual Pathogen Actions
@@ -941,6 +963,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         [
             Output("watchlist-tab-state", "data", allow_duplicate=True),
             Output("watchlist-table-refresh", "data", allow_duplicate=True),
+            Output("toast-message", "data", allow_duplicate=True),
         ],
         Input({"type": "watchlist-row-toggle", "index": ALL}, "n_clicks"),
         [
@@ -949,7 +972,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         ],
         prevent_initial_call=True,
     )
-    def toggle_pathogen_entry(n_clicks: List[int], ids: List[Dict], current_refresh: int) -> Tuple[Dict, int]:
+    def toggle_pathogen_entry(n_clicks: List[int], ids: List[Dict], current_refresh: int) -> Tuple[Dict, int, Any]:
         """Handle individual pathogen enable/disable toggles."""
         if not ctx.triggered_id or not any(n_clicks):
             raise PreventUpdate
@@ -963,13 +986,17 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if taxid is None:
             raise PreventUpdate
 
+        refused = remote_refusal()
+        if refused:
+            return no_update, no_update, toast_message(*refused)
+
         manager = get_watchlist_manager()
         entry = manager.get_entry_by_taxid(taxid)
         if entry:
             manager.toggle_entry(taxid, not entry.enabled)
 
         new_refresh = (current_refresh or 0) + 1
-        return {"last_update": f"toggle-{taxid}"}, new_refresh
+        return {"last_update": f"toggle-{taxid}"}, new_refresh, no_update
 
     # ---------------------------------------------------------------------
     # Edit Modal
@@ -992,6 +1019,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
             Output("watchlist-edit-ncbi-taxid", "children"),
             Output("watchlist-edit-kraken-taxid", "children"),
             Output("watchlist-edit-kraken-name", "children"),
+            Output("toast-message", "data", allow_duplicate=True),
         ],
         [
             Input({"type": "watchlist-row-edit", "index": ALL}, "n_clicks"),
@@ -1037,8 +1065,8 @@ def register_watchlist_callbacks(app: Dash) -> None:
 
         trigger = str(ctx.triggered_id)
 
-        # Default return values (15 outputs)
-        default_return = (no_update, False, None, "", "", "moderate", "", 10, True, "", "", "", "-", "-", "-")
+        # Default return values (15 outputs and the toast)
+        default_return = (no_update, False, None, "", "", "moderate", "", 10, True, "", "", "", "-", "-", "-", no_update)
 
         # Cancel or close
         if "cancel" in trigger:
@@ -1046,6 +1074,10 @@ def register_watchlist_callbacks(app: Dash) -> None:
 
         # Save
         if "save" in trigger and edit_taxid:
+            refused = remote_refusal()
+            if refused:
+                # The dialog stays open with the edits; nothing is saved.
+                return (no_update,) * 15 + (toast_message(*refused),)
             from nanometa_live.core.config.pathogen_loader import BiosaftyLevel
             manager = get_watchlist_manager()
             entry = manager.get_entry_by_taxid(edit_taxid)
@@ -1068,7 +1100,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
                 entry.organism_type = normalize_organism_type(organism_type)
                 entry.annotation = (annotation or "").strip()
             # Return tab state update to trigger table refresh
-            return ({"last_update": f"edit-{edit_taxid}"}, False, None, "", "", "moderate", "", 10, True, "", "", "", "-", "-", "-")
+            return ({"last_update": f"edit-{edit_taxid}"}, False, None, "", "", "moderate", "", 10, True, "", "", "", "-", "-", "-", no_update)
 
         # Open modal for edit
         if any(edit_clicks):
@@ -1125,6 +1157,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
                     str(ncbi_taxid),
                     kraken_taxid,
                     kraken_name,
+                    no_update,
                 )
 
         raise PreventUpdate
@@ -1135,6 +1168,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
 
     @app.callback(
         Output("watchlist-validate-request", "data"),
+        Output("toast-message", "data", allow_duplicate=True),
         [
             Input("watchlist-validate-all-btn", "n_clicks"),
             Input({"type": "watchlist-row-validate", "index": ALL}, "n_clicks"),
@@ -1161,13 +1195,18 @@ def register_watchlist_callbacks(app: Dash) -> None:
         triggered_value = ctx.triggered[0].get("value") if ctx.triggered else None
         if not triggered_value:
             raise PreventUpdate
+        # The worker serves no request, so a page on another machine is
+        # refused here (C14, extended by the owner's answer of 2026-12-03).
+        refused = remote_refusal()
+        if refused:
+            return no_update, toast_message(*refused)
         if (
             isinstance(ctx.triggered_id, dict)
             and ctx.triggered_id.get("type") == "watchlist-row-validate"
         ):
             return {"scope": "row", "taxid": ctx.triggered_id.get("index"),
-                    "requested_at": datetime.now().isoformat()}
-        return {"scope": "all", "requested_at": datetime.now().isoformat()}
+                    "requested_at": datetime.now().isoformat()}, no_update
+        return {"scope": "all", "requested_at": datetime.now().isoformat()}, no_update
 
     @app.callback(
         Output("watchlist-validation-results", "data"),
@@ -1323,6 +1362,10 @@ def register_watchlist_callbacks(app: Dash) -> None:
             }
         if payload.get("error") == "no_entries":
             raise PreventUpdate
+
+        refused = remote_refusal()
+        if refused:
+            return no_update, no_update, toast_message(*refused)
 
         manager = get_watchlist_manager()
         if not manager._loaded:
@@ -1585,6 +1628,10 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if not n_clicks or not name:
             raise PreventUpdate
 
+        refused = remote_refusal()
+        if refused:
+            return (no_update, refusal_alert(refused), *([no_update] * 7))
+
         manager = get_watchlist_manager()
 
         problem = custom_species_problem(
@@ -1800,6 +1847,10 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if not contents or not filename:
             raise PreventUpdate
 
+        refused = remote_refusal()
+        if refused:
+            return refusal_alert(refused), no_update, no_update
+
         from nanometa_live.core.watchlist.watchlist_loader import get_watchlist_loader
 
         pending_path = None
@@ -1968,6 +2019,10 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if not result:
             raise PreventUpdate
 
+        refused = remote_refusal()
+        if refused:
+            return no_update, refusal_alert(refused)
+
         from nanometa_live.core.watchlist.watchlist_loader import get_watchlist_loader
 
         _discard_pending_upload(result.get("path"))
@@ -2007,6 +2062,9 @@ def register_watchlist_callbacks(app: Dash) -> None:
         """Operator confirmed replacing their existing watchlist file."""
         if not n_clicks or not pending:
             raise PreventUpdate
+        refused = remote_refusal()
+        if refused:
+            return refusal_alert(refused), no_update, no_update
 
         filename = pending.get("filename", "")
         return (
@@ -2032,6 +2090,9 @@ def register_watchlist_callbacks(app: Dash) -> None:
         """Operator declined the replacement; drop the pending upload."""
         if not n_clicks:
             raise PreventUpdate
+        refused = remote_refusal()
+        if refused:
+            return refusal_alert(refused), no_update
         if pending:
             _discard_pending_upload(pending.get("path"))
         return (
@@ -2103,6 +2164,10 @@ def register_watchlist_callbacks(app: Dash) -> None:
         watchlist_id = triggered.get("index", "")
         if not watchlist_id:
             raise PreventUpdate
+
+        refused = remote_refusal()
+        if refused:
+            return no_update, refusal_alert(refused)
 
         from pathlib import Path
         from nanometa_live.core.watchlist.watchlist_loader import get_watchlist_loader

@@ -463,6 +463,9 @@ def create_app(
         dcc.Store(id='config-announced', data=None),
         # Round 3: export-watchdog tracking (progress value + since-when).
         dcc.Store(id='export-watchdog-state', data=None),
+        # Written by the main-process gate request_export for a page on this
+        # machine; the Export Results worker starts from it.
+        dcc.Store(id='export-request', data=None),
         # Round 3: bumps only when a readiness recompute is genuinely due,
         # so the background worker is not spawned once per tick.
         dcc.Store(id='readiness-recompute-due', data=None),

@@ -1035,7 +1035,7 @@ def test_a_downloaded_database_changes_the_services_configuration(tmp_path, hold
     new_db = _kraken_db(tmp_path / "downloaded" / "k2_standard")
     app = _prep_app()
     worker = get_callback_fn(app, "kraken-download-result.data",
-                             input_contains="download-kraken-db-btn")
+                             input_contains="kraken-download-request")
     with patch.object(kraken_utils, "download_kraken_database",
                       return_value=(True, "Downloaded k2_standard", new_db)), \
             patch("nanometa_live.app.utils.config_follow.config_service",

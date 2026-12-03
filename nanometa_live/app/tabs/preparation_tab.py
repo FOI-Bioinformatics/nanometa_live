@@ -24,6 +24,7 @@ from dash import html, Input, Output, State, callback, no_update, ctx, ALL, MATC
 from dash.exceptions import PreventUpdate
 
 from nanometa_live.app.app import background_callback_manager
+from nanometa_live.app.utils.config_follow import refusal_alert, remote_refusal
 from nanometa_live.app.tabs.preparation_helpers import (
     _run_export,
     _build_export_opts,
@@ -1022,8 +1023,26 @@ def register_preparation_callbacks(app):
     # with the click count so re-importing produces a distinct Store value and
     # the finalize callback re-fires.
     @app.callback(
-        Output("import-bundle-result-store", "data"),
+        Output("import-result", "children", allow_duplicate=True),
+        Output("import-bundle-request", "data"),
         Input("import-bundle-btn", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def request_bundle_import(n_clicks):
+        """Main-process gate in front of the import worker: a page on another
+        machine is refused here (C14, extended by the owner's answer of
+        2026-12-03); only a page on this machine writes the request the
+        worker starts from."""
+        if not n_clicks:
+            raise PreventUpdate
+        refused = remote_refusal()
+        if refused:
+            return refusal_alert(refused), no_update
+        return no_update, n_clicks
+
+    @app.callback(
+        Output("import-bundle-result-store", "data"),
+        Input("import-bundle-request", "data"),
         State("import-bundle-path", "value"),
         State("import-kraken-db-path", "value"),
         State("import-force-check", "value"),
@@ -1136,6 +1155,9 @@ def register_preparation_callbacks(app):
 
         if not payload:
             raise PreventUpdate
+        refused = remote_refusal()
+        if refused:
+            return refusal_alert(refused), no_update, no_update
         result = payload.get("result") or {}
         rendered = _render_import_result(result)
         if not result.get("success"):
@@ -3011,9 +3033,28 @@ def register_preparation_callbacks(app):
         return not bool(selected)
 
     @app.callback(
+        Output("kraken-download-status", "children", allow_duplicate=True),
+        Output("kraken-download-request", "data"),
+        Input("download-kraken-db-btn", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def request_kraken_download(n_clicks):
+        """Main-process gate in front of the download worker: a page on
+        another machine is refused here (C14, extended by the owner's answer
+        of 2026-12-03), because the worker serves no request and could not
+        tell. Only a page on this machine writes the request the worker
+        starts from."""
+        if not n_clicks:
+            raise PreventUpdate
+        refused = remote_refusal()
+        if refused:
+            return refusal_alert(refused), no_update
+        return no_update, n_clicks
+
+    @app.callback(
         Output("kraken-download-status", "children"),
         Output("kraken-download-result", "data"),
-        Input("download-kraken-db-btn", "n_clicks"),
+        Input("kraken-download-request", "data"),
         State("external-kraken-input", "value"),
         State("kraken-databases", "data"),
         State("app-config", "data"),
@@ -3096,6 +3137,9 @@ def register_preparation_callbacks(app):
         nothing changes."""
         if not result or not result.get("path"):
             raise PreventUpdate
+        refused = remote_refusal()
+        if refused:
+            return refusal_alert(refused), no_update, no_update
         from nanometa_live.app.utils.config_follow import config_service, held_for_tab
         service = config_service()
         changed = service.use_database(result["path"])

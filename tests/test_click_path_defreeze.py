@@ -105,7 +105,7 @@ class TestBackgroundExport:
         main = self._results_tree(tmp_path)
         app = make_callback_app(register_dashboard_callbacks)
         fn = get_callback_fn(app, "export-status-message",
-                             input_contains="export-generate-btn")
+                             input_contains="export-request")
         progress_calls = []
         status, toast = fn(
             lambda payload: progress_calls.append(payload),

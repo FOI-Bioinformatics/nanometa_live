@@ -115,13 +115,31 @@ REMOTE_REFUSAL_TITLE = "Change refused"
 def remote_refusal() -> Optional[Tuple[str, str, str]]:
     """(title, sentence, level) when the request comes from a page on another
     machine, which no Dash control may change anything for (Correction
-    C14); None for a page on this machine."""
+    C14); None for a page on this machine.
+
+    Called in the main process only: a background callback's worker serves
+    no request, so there it would answer None whatever the page. A changing
+    job is therefore started from a request Store that a main-process gate
+    writes after this check (owner's answer of 2026-12-03)."""
     from nanometa_live.app.utils.same_origin import (
         LOOPBACK_SENTENCE, request_from_another_machine)
 
     if request_from_another_machine():
         return REMOTE_REFUSAL_TITLE, LOOPBACK_SENTENCE, "warning"
     return None
+
+
+def refusal_alert(refused: Tuple[str, str, str]):
+    """A refusal (title, sentence, level) as an alert, for a control whose
+    answer is shown beside it rather than as a toast (the owner's extension
+    of C14, 2026-12-03: the Kraken2 download, the bundle import and the
+    watchlist's feedback lines)."""
+    import dash_bootstrap_components as dbc
+    from dash import html
+
+    title, sentence, level = refused
+    return dbc.Alert([html.Strong(f"{title}: "), sentence], color=level,
+                     className="mt-2 py-2")
 
 
 def notification(title: str, message: str, level: str) -> Dict[str, Any]:
