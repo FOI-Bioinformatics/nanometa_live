@@ -39,6 +39,8 @@ from nanometa_live.app.tabs.qc_render import (
 )
 from nanometa_live.app.tabs.qc_tab_helpers import build_qc_figures
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
+from nanometa_live.app.utils.config_follow import notification
+from nanometa_live.app.utils.remote_gate import register_request_gate
 from nanometa_live.viewmodels.qc import gather_qc, qc_csv
 from nanometa_live.viewmodels.qc_charts import gather_qc_charts
 from nanometa_live.viewmodels.qc_inputs import _UNSET, inbox_files_from_status
@@ -316,9 +318,18 @@ def _register_modals_and_exports(app: Dash):
             return not is_open
         return is_open
 
+    # The plot export writes files on this machine: it starts from a request
+    # Store that this main-process gate writes only for a page on this
+    # machine (C14 as extended on 2026-12-03; app/utils/remote_gate.py).
+    register_request_gate(
+        app, button="confirm-qc-export", request="qc-export-request",
+        refusal_outputs=[Output("notification-trigger", "data", allow_duplicate=True)],
+        refuse_with=lambda refused: (notification(*refused),),
+    )
+
     @app.callback(
         Output("notification-trigger", "data", allow_duplicate=True),
-        Input("confirm-qc-export", "n_clicks"),
+        Input("qc-export-request", "data"),
         [
             State("qc-export-dir", "value"),
             State("qc-export-filename", "value"),

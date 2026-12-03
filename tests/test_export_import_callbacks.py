@@ -40,7 +40,7 @@ class TestExportBundleReadinessGate:
     """The readiness gate branches + the singleton-snapshot regression guard."""
 
     def _fn(self, app):
-        return get_callback_fn(app, "export-result.children", input_contains="export-bundle-btn")
+        return get_callback_fn(app, "export-result.children", input_contains="export-bundle-request")
 
     def _drive(self, app, report, snapshot):
         checker = MagicMock()
@@ -231,7 +231,7 @@ class TestRegenerateMappingsCallback:
     def _fn(self, app):
         return get_callback_fn(
             app, "regenerate-mappings-result.children",
-            input_contains="regenerate-mappings-btn",
+            input_contains="regenerate-mappings-request",
         )
 
     def test_prefers_import_db_and_forwards_snapshot(self, app):

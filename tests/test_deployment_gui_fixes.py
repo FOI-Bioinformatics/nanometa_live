@@ -57,7 +57,7 @@ def _alert_text(component):
 class TestContainerExportGuards:
     def _fn(self, app):
         return get_callback_fn(
-            app, "export-result.children", input_contains="export-bundle-btn"
+            app, "export-result.children", input_contains="export-bundle-request"
         )
 
     def test_docker_without_local_pipeline_blocks(self, app):

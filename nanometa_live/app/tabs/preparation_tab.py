@@ -24,7 +24,9 @@ from dash import html, Input, Output, State, callback, no_update, ctx, ALL, MATC
 from dash.exceptions import PreventUpdate
 
 from nanometa_live.app.app import background_callback_manager
-from nanometa_live.app.utils.config_follow import refusal_alert, remote_refusal
+from nanometa_live.app.utils.config_follow import (
+    refusal_alert, remote_refusal, toast_message)
+from nanometa_live.app.utils.remote_gate import register_request_gate
 from nanometa_live.app.tabs.preparation_helpers import (
     _run_export,
     _build_export_opts,
@@ -660,11 +662,20 @@ def register_preparation_callbacks(app):
         ], color="info", className="mt-2 mb-3 py-2")
 
     # --- Start Preparation ---
+    # The changing jobs of this tab start from request Stores that these
+    # main-process gates write only for a page on this machine (C14 as
+    # extended on 2026-12-03; app/utils/remote_gate.py).
+    register_request_gate(
+        app, button="start-prep-btn", request="prep-request",
+        refusal_outputs=[Output("prep-result-area", "children", allow_duplicate=True)],
+        refuse_with=lambda refused: (refusal_alert(refused),),
+    )
+
     @app.callback(
         Output("prep-progress-area", "children"),
         Output("prep-result-area", "children"),
         Output("start-prep-btn", "disabled"),
-        Input("start-prep-btn", "n_clicks"),
+        Input("prep-request", "data"),
         State("app-config", "data"),
         State("prep-options", "value"),
         # Watchlist entries hydrated by the main process; the worker's
@@ -817,12 +828,18 @@ def register_preparation_callbacks(app):
             raise PreventUpdate
         return path
 
+    register_request_gate(
+        app, button="export-bundle-btn", request="export-bundle-request",
+        refusal_outputs=[Output("export-result", "children", allow_duplicate=True)],
+        refuse_with=lambda refused: (refusal_alert(refused),),
+    )
+
     @app.callback(
         Output("export-readiness-issues", "children"),
         Output("export-force-area", "style"),
         Output("export-result", "children"),
         Output("export-force-check", "value"),
-        Input("export-bundle-btn", "n_clicks"),
+        Input("export-bundle-request", "data"),
         State("bundle-export-directory", "value"),
         State("bundle-export-filename", "value"),
         State("bundle-export-prewarm", "value"),
@@ -962,9 +979,15 @@ def register_preparation_callbacks(app):
             "deployment, switch to Docker mode above.",
         ]
 
+    register_request_gate(
+        app, button="export-force-btn", request="export-force-request",
+        refusal_outputs=[Output("export-result", "children", allow_duplicate=True)],
+        refuse_with=lambda refused: (refusal_alert(refused),),
+    )
+
     @app.callback(
         Output("export-result", "children", allow_duplicate=True),
-        Input("export-force-btn", "n_clicks"),
+        Input("export-force-request", "data"),
         State("bundle-export-directory", "value"),
         State("bundle-export-filename", "value"),
         State("bundle-export-prewarm", "value"),
@@ -1022,23 +1045,13 @@ def register_preparation_callbacks(app):
     # activates offline mode on success, and renders. The result dict is wrapped
     # with the click count so re-importing produces a distinct Store value and
     # the finalize callback re-fires.
-    @app.callback(
-        Output("import-result", "children", allow_duplicate=True),
-        Output("import-bundle-request", "data"),
-        Input("import-bundle-btn", "n_clicks"),
-        prevent_initial_call=True,
+    # Main-process gate in front of the import worker (C14 as extended on
+    # 2026-12-03).
+    register_request_gate(
+        app, button="import-bundle-btn", request="import-bundle-request",
+        refusal_outputs=[Output("import-result", "children", allow_duplicate=True)],
+        refuse_with=lambda refused: (refusal_alert(refused),),
     )
-    def request_bundle_import(n_clicks):
-        """Main-process gate in front of the import worker: a page on another
-        machine is refused here (C14, extended by the owner's answer of
-        2026-12-03); only a page on this machine writes the request the
-        worker starts from."""
-        if not n_clicks:
-            raise PreventUpdate
-        refused = remote_refusal()
-        if refused:
-            return refusal_alert(refused), no_update
-        return no_update, n_clicks
 
     @app.callback(
         Output("import-bundle-result-store", "data"),
@@ -1222,9 +1235,15 @@ def register_preparation_callbacks(app):
             logger.error(f"Bundle verify failed: {e}", exc_info=True)
             return _render_verify_result({"exception": str(e)})
 
+    register_request_gate(
+        app, button="regenerate-mappings-btn", request="regenerate-mappings-request",
+        refusal_outputs=[Output("regenerate-mappings-result", "children", allow_duplicate=True)],
+        refuse_with=lambda refused: (refusal_alert(refused),),
+    )
+
     @app.callback(
         Output("regenerate-mappings-result", "children"),
-        Input("regenerate-mappings-btn", "n_clicks"),
+        Input("regenerate-mappings-request", "data"),
         State("app-config", "data"),
         State("import-kraken-db-path", "value"),
         State("watchlist-entries-snapshot", "data"),
@@ -1278,9 +1297,15 @@ def register_preparation_callbacks(app):
             color="info", className="mt-3",
         ),)
 
+    register_request_gate(
+        app, button="genome-import-dir-btn", request="genome-import-dir-request",
+        refusal_outputs=[Output("genome-import-result", "children", allow_duplicate=True)],
+        refuse_with=lambda refused: (refusal_alert(refused),),
+    )
+
     @app.callback(
         Output("genome-import-result-store", "data", allow_duplicate=True),
-        Input("genome-import-dir-btn", "n_clicks"),
+        Input("genome-import-dir-request", "data"),
         State("genome-import-dir-path", "value"),
         State("app-config", "data"),
         background=True,
@@ -1313,9 +1338,15 @@ def register_preparation_callbacks(app):
             logger.error(f"Genome import failed: {e}", exc_info=True)
             return _genome_import_payload(n_clicks, {"source": "dir", "error": str(e)})
 
+    register_request_gate(
+        app, button="genome-import-archive-btn", request="genome-import-archive-request",
+        refusal_outputs=[Output("genome-import-result", "children", allow_duplicate=True)],
+        refuse_with=lambda refused: (refusal_alert(refused),),
+    )
+
     @app.callback(
         Output("genome-import-result-store", "data", allow_duplicate=True),
-        Input("genome-import-archive-btn", "n_clicks"),
+        Input("genome-import-archive-request", "data"),
         State("genome-import-archive-path", "value"),
         State("app-config", "data"),
         background=True,
@@ -1348,9 +1379,15 @@ def register_preparation_callbacks(app):
             logger.error(f"Genome archive import failed: {e}", exc_info=True)
             return _genome_import_payload(n_clicks, {"source": "archive", "error": str(e)})
 
+    register_request_gate(
+        app, button="genome-import-mapped-btn", request="genome-import-mapped-request",
+        refusal_outputs=[Output("genome-import-result", "children", allow_duplicate=True)],
+        refuse_with=lambda refused: (refusal_alert(refused),),
+    )
+
     @app.callback(
         Output("genome-import-result-store", "data", allow_duplicate=True),
-        Input("genome-import-mapped-btn", "n_clicks"),
+        Input("genome-import-mapped-request", "data"),
         State("genome-import-unrecognized", "data"),
         State({"type": "genome-taxid-input", "index": ALL}, "value"),
         State({"type": "genome-taxid-input", "index": ALL}, "id"),
@@ -1488,6 +1525,12 @@ def register_preparation_callbacks(app):
 
         return watchlist_entries_snapshot(config)
 
+    register_request_gate(
+        app, button="taxmap-rescan-btn", request="taxmap-rescan-request",
+        refusal_outputs=[Output("taxmap-rescan-status", "children", allow_duplicate=True)],
+        refuse_with=lambda refused: (f"{refused[0]}: {refused[1]}",),
+    )
+
     @app.callback(
         Output("taxmap-collection", "data", allow_duplicate=True),
         Output("taxmap-database-info", "data", allow_duplicate=True),
@@ -1497,7 +1540,7 @@ def register_preparation_callbacks(app):
         Output("taxmap-rescan-progress-container", "style"),
         Output("taxmap-rescan-progress", "value"),
         Output("taxmap-rescan-progress-label", "children"),
-        Input("taxmap-rescan-btn", "n_clicks"),
+        Input("taxmap-rescan-request", "data"),
         State("app-config", "data"),
         State("watchlist-table-refresh", "data"),
         State("watchlist-entries-snapshot", "data"),
@@ -1790,6 +1833,10 @@ def register_preparation_callbacks(app):
         if not ctx.triggered_id:
             raise PreventUpdate
 
+        refused = remote_refusal()
+        if refused:
+            return f"{refused[0]}: {refused[1]}", no_update
+
         kraken_db = (config or {}).get("kraken_db", "")
         # Guard the empty path explicitly: Path("") is ".", which exists, so
         # get_database_hash("") silently hashes the working directory.
@@ -1965,12 +2012,18 @@ def register_preparation_callbacks(app):
             missing_data,
         )
 
+    register_request_gate(
+        app, button="genome-download-all-btn", request="genome-download-all-request",
+        refusal_outputs=[Output("toast-message", "data", allow_duplicate=True)],
+        refuse_with=lambda refused: (toast_message(*refused),),
+    )
+
     @app.callback(
         output=[
             Output("genome-download-complete", "data", allow_duplicate=True),
         ],
         inputs=[
-            Input("genome-download-all-btn", "n_clicks"),
+            Input("genome-download-all-request", "data"),
         ],
         state=[
             State("app-config", "data"),
@@ -2211,6 +2264,7 @@ def register_preparation_callbacks(app):
 
     @app.callback(
         Output("genome-download-complete", "data", allow_duplicate=True),
+        Output("toast-message", "data", allow_duplicate=True),
         Input({"type": "genome-delete-btn", "index": ALL}, "n_clicks"),
         State({"type": "genome-delete-btn", "index": ALL}, "id"),
         prevent_initial_call=True,
@@ -2234,12 +2288,16 @@ def register_preparation_callbacks(app):
         if not taxid:
             raise PreventUpdate
 
+        refused = remote_refusal()
+        if refused:
+            return no_update, toast_message(*refused)
+
         if taxid:
             from nanometa_live.core.utils.genome_manager import get_genome_manager
             genome_mgr = get_genome_manager()
             genome_mgr.delete_genome(taxid)
             logger.info(f"Deleted genome for taxid {taxid}")
-            return datetime.now().isoformat()
+            return datetime.now().isoformat(), no_update
 
         raise PreventUpdate
 
@@ -2267,6 +2325,7 @@ def register_preparation_callbacks(app):
         [
             Output("genome-remove-all-modal", "is_open", allow_duplicate=True),
             Output("genome-download-complete", "data", allow_duplicate=True),
+            Output("toast-message", "data", allow_duplicate=True),
         ],
         [
             Input("genome-remove-all-confirm-btn", "n_clicks"),
@@ -2278,19 +2337,46 @@ def register_preparation_callbacks(app):
         if not ctx.triggered_id:
             raise PreventUpdate
         if ctx.triggered_id == "genome-remove-all-cancel-btn":
-            return False, no_update
+            return False, no_update, no_update
+        refused = remote_refusal()
+        if refused:
+            return False, no_update, toast_message(*refused)
         # Confirmed — delete all
         from nanometa_live.core.utils.genome_manager import get_genome_manager
         genome_mgr = get_genome_manager()
         deleted = genome_mgr.delete_all_genomes()
         logger.info(f"Removed all genomes ({deleted} deleted)")
-        return False, datetime.now().isoformat()
+        return False, datetime.now().isoformat(), no_update
+
+    def _single_download_request(_n_clicks):
+        """The request of a real click on a row's Download button: its
+        taxid; None for a row added to the list (Dash fires an ALL input
+        for added components with their current clicks)."""
+        trigger_value = ctx.triggered[0].get("value") if ctx.triggered else None
+        if not trigger_value or not isinstance(trigger_value, int) or trigger_value < 1:
+            return None
+        taxid = (ctx.triggered_id.get("index")
+                 if isinstance(ctx.triggered_id, dict) else None)
+        if not taxid:
+            return None
+        return {"taxid": taxid, "n": trigger_value}
+
+    # The per-row buttons cannot be disabled (an ALL running output crashes
+    # the renderer), so the gate ignores a click while the note says a
+    # download runs.
+    register_request_gate(
+        app, button={"type": "genome-download-single-btn", "index": ALL},
+        request="genome-download-single-request",
+        refusal_outputs=[Output("toast-message", "data", allow_duplicate=True)],
+        refuse_with=lambda refused: (toast_message(*refused),),
+        disable=False, busy=State("genome-single-download-note", "children"),
+        accept=_single_download_request,
+    )
 
     @app.callback(
         Output("genome-download-complete", "data", allow_duplicate=True),
-        Input({"type": "genome-download-single-btn", "index": ALL}, "n_clicks"),
+        Input("genome-download-single-request", "data"),
         [
-            State({"type": "genome-download-single-btn", "index": ALL}, "id"),
             State("watchlist-entries-snapshot", "data"),
             State("app-config", "data"),
         ],
@@ -2310,8 +2396,7 @@ def register_preparation_callbacks(app):
         )],
     )
     def download_single_genome(
-        download_clicks: List[int],
-        download_ids: List[Dict],
+        request: Optional[Dict],
         watchlist_entries_snapshot: Optional[List[Dict]],
         config: Dict,
     ) -> Any:
@@ -2323,18 +2408,11 @@ def register_preparation_callbacks(app):
         ``watchlist-entries-snapshot`` store hydrated by the main process --
         the WatchlistManager singleton is empty in this worker. The genome
         and BLAST DB are written to the on-disk cache, so the main process
-        picks them up via the genome-download-complete refresh."""
+        picks them up via the genome-download-complete refresh. It starts
+        from the request the main-process gate writes for a real click
+        (``{"taxid", "n"}``)."""
 
-        if not ctx.triggered_id:
-            raise PreventUpdate
-
-        # Check that a button was actually clicked
-        trigger_value = ctx.triggered[0].get("value")
-        if not trigger_value or not isinstance(trigger_value, int) or trigger_value < 1:
-            raise PreventUpdate
-
-        # ctx.triggered_id is the dict ID for pattern-matching callbacks
-        taxid = ctx.triggered_id.get("index") if isinstance(ctx.triggered_id, dict) else None
+        taxid = (request or {}).get("taxid") if isinstance(request, dict) else None
         if not taxid:
             raise PreventUpdate
 
@@ -2370,12 +2448,18 @@ def register_preparation_callbacks(app):
     # BLAST Database Building (moved from watchlist_tab.py)
     # =========================================================================
 
+    register_request_gate(
+        app, button="genome-build-blast-btn", request="blast-build-request",
+        refusal_outputs=[Output("toast-message", "data", allow_duplicate=True)],
+        refuse_with=lambda refused: (toast_message(*refused),),
+    )
+
     @app.callback(
         output=[
             Output("blast-build-complete", "data", allow_duplicate=True),
         ],
         inputs=[
-            Input("genome-build-blast-btn", "n_clicks"),
+            Input("blast-build-request", "data"),
         ],
         state=[
             State("app-config", "data"),
@@ -2614,9 +2698,15 @@ def register_preparation_callbacks(app):
 
         return html.Div(status_items)
 
+    register_request_gate(
+        app, button="test-genome-download-btn", request="test-genome-download-request",
+        refusal_outputs=[Output("genome-test-result", "children", allow_duplicate=True)],
+        refuse_with=lambda refused: (refusal_alert(refused),),
+    )
+
     @app.callback(
         Output("genome-test-result", "children"),
-        Input("test-genome-download-btn", "n_clicks"),
+        Input("test-genome-download-request", "data"),
         State("app-config", "data"),
         background=True,
         manager=background_callback_manager,
@@ -2728,6 +2818,11 @@ def register_preparation_callbacks(app):
         MobileLabPreparer, PrepStage,
     )
 
+    #: The wizard steps that change something on this machine (see
+    #: _WIZARD_STAGE_MAP): 2 index and mappings, 3 genome downloads, 4 BLAST
+    #: builds, 5 taxonomy cache, 7 bundle export.
+    CHANGING_WIZARD_STEPS = frozenset({2, 3, 4, 5, 7})
+
     _WIZARD_STAGE_MAP = {
         0: [PrepStage.VERIFY_DB],           # Select watchlists (no engine stage, handled locally)
         1: [PrepStage.VERIFY_DB],           # Verify Kraken2 DB
@@ -2793,8 +2888,38 @@ def register_preparation_callbacks(app):
         return statuses, pct, label
 
     @app.callback(
-        Output({"type": "wizard-step-progress", "index": MATCH}, "children"),
+        Output({"type": "wizard-step-progress", "index": MATCH}, "children",
+               allow_duplicate=True),
+        Output({"type": "wizard-step-request", "index": MATCH}, "data"),
+        Output({"type": "wizard-step-run", "index": MATCH}, "disabled",
+               allow_duplicate=True),
         Input({"type": "wizard-step-run", "index": MATCH}, "n_clicks"),
+        State({"type": "wizard-step-run", "index": MATCH}, "disabled"),
+        prevent_initial_call=True,
+    )
+    def request_wizard_step(n_clicks, disabled):
+        """Main-process gate of one wizard step. The steps that change
+        something (``CHANGING_WIZARD_STEPS``: the index and mappings, the
+        genome downloads, the BLAST builds, the taxonomy cache and the bundle
+        export) refuse a page from another computer (C14 as extended on
+        2026-12-03); the checks (watchlist, database, readiness) run for any
+        page. Like ``register_request_gate``, the gate disables the button
+        with the request, and the worker's running clause enables it again."""
+        if not n_clicks or disabled:
+            raise PreventUpdate
+        step_idx = (ctx.triggered_id or {}).get("index") \
+            if isinstance(ctx.triggered_id, dict) else None
+        if step_idx is None:
+            raise PreventUpdate
+        if step_idx in CHANGING_WIZARD_STEPS:
+            refused = remote_refusal()
+            if refused:
+                return refusal_alert(refused), no_update, no_update
+        return no_update, n_clicks, True
+
+    @app.callback(
+        Output({"type": "wizard-step-progress", "index": MATCH}, "children"),
+        Input({"type": "wizard-step-request", "index": MATCH}, "data"),
         State("wizard-step-state", "data"),
         State("app-config", "data"),
         State("bundle-export-directory", "value"),
@@ -2899,9 +3024,15 @@ def register_preparation_callbacks(app):
         "Readiness check", "Export bundle",
     ]
 
+    register_request_gate(
+        app, button="wizard-run-all-btn", request="wizard-run-all-request",
+        refusal_outputs=[Output("wizard-run-all-result", "children", allow_duplicate=True)],
+        refuse_with=lambda refused: (refusal_alert(refused),),
+    )
+
     @app.callback(
         Output("wizard-step-state", "data", allow_duplicate=True),
-        Input("wizard-run-all-btn", "n_clicks"),
+        Input("wizard-run-all-request", "data"),
         State("wizard-step-state", "data"),
         State("app-config", "data"),
         State("bundle-export-directory", "value"),
@@ -3032,24 +3163,13 @@ def register_preparation_callbacks(app):
         """Enable the download button only when a database is selected."""
         return not bool(selected)
 
-    @app.callback(
-        Output("kraken-download-status", "children", allow_duplicate=True),
-        Output("kraken-download-request", "data"),
-        Input("download-kraken-db-btn", "n_clicks"),
-        prevent_initial_call=True,
+    # The worker serves no request, so a page from another computer is
+    # refused by this main-process gate (C14 as extended on 2026-12-03).
+    register_request_gate(
+        app, button="download-kraken-db-btn", request="kraken-download-request",
+        refusal_outputs=[Output("kraken-download-status", "children", allow_duplicate=True)],
+        refuse_with=lambda refused: (refusal_alert(refused),),
     )
-    def request_kraken_download(n_clicks):
-        """Main-process gate in front of the download worker: a page on
-        another machine is refused here (C14, extended by the owner's answer
-        of 2026-12-03), because the worker serves no request and could not
-        tell. Only a page on this machine writes the request the worker
-        starts from."""
-        if not n_clicks:
-            raise PreventUpdate
-        refused = remote_refusal()
-        if refused:
-            return refusal_alert(refused), no_update
-        return no_update, n_clicks
 
     @app.callback(
         Output("kraken-download-status", "children"),

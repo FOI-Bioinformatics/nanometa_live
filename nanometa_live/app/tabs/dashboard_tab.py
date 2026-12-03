@@ -64,7 +64,8 @@ from nanometa_live.app.tabs.dashboard_helpers import (
     compute_detection_confidence,
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
-from nanometa_live.app.utils.config_follow import notification, remote_refusal
+from nanometa_live.app.utils.config_follow import notification
+from nanometa_live.app.utils.remote_gate import register_request_gate
 from nanometa_live.app.utils.previous_run import format_duration
 from nanometa_live.viewmodels.alerts import (
     attribution_failure_text, build_alert_panel, build_failure_text,
@@ -1020,28 +1021,19 @@ def register_dashboard_callbacks(app: Dash):
             return True
         return is_open
 
-    @app.callback(
-        Output("export-status-message", "children", allow_duplicate=True),
-        Output("notification-trigger", "data", allow_duplicate=True),
-        Output("export-request", "data"),
-        Input("export-generate-btn", "n_clicks"),
-        prevent_initial_call=True,
+    # Main-process gate in front of the export worker, which serves no
+    # request (C14 as extended on 2026-12-03; app/utils/remote_gate.py). A
+    # refusal is stated as the worker states a failure: in the dialog and
+    # as a notification.
+    register_request_gate(
+        app, button="export-generate-btn", request="export-request",
+        refusal_outputs=[
+            Output("export-status-message", "children", allow_duplicate=True),
+            Output("notification-trigger", "data", allow_duplicate=True)],
+        refuse_with=lambda refused: (
+            html.Div(f"{refused[0]}: {refused[1]}", className="text-warning mt-2"),
+            notification(*refused)),
     )
-    def request_export(n_clicks):
-        """Main-process gate in front of the export worker: a page on another
-        machine is refused here (C14, extended by the owner's answer of
-        2026-12-03), because the worker serves no request and could not
-        tell. Only a page on this machine writes the request the worker
-        starts from. The refusal is stated as the worker states a failure:
-        in the dialog and as a notification."""
-        if not n_clicks:
-            raise PreventUpdate
-        refused = remote_refusal()
-        if refused:
-            title, sentence, level = refused
-            return (html.Div(f"{title}: {sentence}", className="text-warning mt-2"),
-                    notification(title, sentence, level), no_update)
-        return no_update, no_update, n_clicks
 
     @app.callback(
         [

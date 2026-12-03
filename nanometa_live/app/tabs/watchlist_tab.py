@@ -1801,8 +1801,21 @@ def register_watchlist_callbacks(app: Dash) -> None:
         return pending_path
 
     def _discard_pending_upload(path_str) -> None:
-        if path_str:
-            Path(path_str).unlink(missing_ok=True)
+        """Remove a staged upload. The path comes back from a browser-held
+        Store, so only a file directly inside the pending directory is
+        removed; any other path is left alone."""
+        if not path_str:
+            return
+        from nanometa_live.core.watchlist.watchlist_loader import get_watchlist_loader
+        try:
+            pending_dir = _pending_upload_dir(get_watchlist_loader()).resolve()
+            target = Path(path_str).resolve()
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return
+        if target.parent != pending_dir:
+            logger.warning("Not removing %s: it is not a staged upload", path_str)
+            return
+        target.unlink(missing_ok=True)
 
     def _replace_offer_alert(message: str) -> dbc.Alert:
         """The confirm-or-cancel offer shown on a replaceable collision."""
@@ -2087,12 +2100,15 @@ def register_watchlist_callbacks(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def handle_cancel_replace(n_clicks: int, pending: Optional[Dict]) -> Tuple:
-        """Operator declined the replacement; drop the pending upload."""
+        """Operator declined the replacement; drop the pending upload.
+
+        Not refused for a page from another computer: it removes only a
+        file staged under ``.pending/`` (``_discard_pending_upload`` refuses
+        any other path), which no other action reads, and the watchlist
+        itself is not touched (fence allow-list,
+        tests/test_dash_refuses_remote_changes.py)."""
         if not n_clicks:
             raise PreventUpdate
-        refused = remote_refusal()
-        if refused:
-            return refusal_alert(refused), no_update
         if pending:
             _discard_pending_upload(pending.get("path"))
         return (

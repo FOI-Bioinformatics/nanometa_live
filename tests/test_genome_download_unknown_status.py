@@ -45,7 +45,7 @@ def download_fn():
     preparation_tab.register_preparation_callbacks(app)
     return get_callback_fn(
         app, "genome-download-complete",
-        input_contains="genome-download-all-btn",
+        input_contains="genome-download-all-request",
     )
 
 

@@ -1006,6 +1006,17 @@ def _create_import_genomes_card() -> dbc.Card:
             # here and a main-process finalize renders it + reloads the
             # genome-manager singleton so the live app sees the new genomes.
             dcc.Store(id="genome-import-result-store"),
+            # Request Stores of this tab's changing jobs. Each is written by a
+            # main-process gate (app/utils/remote_gate.py) only for a page on
+            # this machine, and its worker starts from it (C14 as extended on
+            # 2026-12-03).
+            *[dcc.Store(id=store_id) for store_id in (
+                "prep-request", "export-bundle-request", "export-force-request",
+                "regenerate-mappings-request", "genome-import-dir-request",
+                "genome-import-archive-request", "genome-import-mapped-request",
+                "taxmap-rescan-request", "genome-download-all-request",
+                "genome-download-single-request", "blast-build-request",
+                "test-genome-download-request", "wizard-run-all-request")],
             # Import result area
             html.Div(id="genome-import-result", className="mt-3"),
 
@@ -1295,6 +1306,9 @@ def _wizard_step_item(step):
                         size="sm",
                         n_clicks=0,
                     ),
+                    # Written by the step's main-process gate; the step's
+                    # worker starts from it.
+                    dcc.Store(id={"type": "wizard-step-request", "index": idx}),
                 ], width="auto"),
                 dbc.Col([
                     html.Div(

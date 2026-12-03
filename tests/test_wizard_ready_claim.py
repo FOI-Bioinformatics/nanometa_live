@@ -116,7 +116,7 @@ class TestTheWizardLoopReadsTheOutcome:
         from tests.dash_test_utils import get_callback_fn
 
         fn = get_callback_fn(
-            app, "wizard-step-state", input_contains="wizard-run-all-btn"
+            app, "wizard-step-state", input_contains="wizard-run-all-request"
         )
 
         seen = []
@@ -199,7 +199,7 @@ class TestTheWizardLoopReadsTheOutcome:
         from tests.dash_test_utils import get_callback_fn
 
         fn = get_callback_fn(
-            app, "wizard-step-state", input_contains="wizard-run-all-btn"
+            app, "wizard-step-state", input_contains="wizard-run-all-request"
         )
         seen = []
         with patch.object(

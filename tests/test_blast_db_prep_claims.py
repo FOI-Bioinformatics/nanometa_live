@@ -63,7 +63,7 @@ class TestBuildingOverNoGenomes:
     """Defect 1: vacuous completeness."""
 
     def _run(self, genomes, has_db):
-        fn = _fn("blast-build-complete", "genome-build-blast-btn")
+        fn = _fn("blast-build-complete", "blast-build-request")
         mgr = MagicMock()
         mgr.get_all_genomes.return_value = genomes
         mgr.has_blast_db.side_effect = has_db
@@ -89,7 +89,7 @@ class TestBuildingOverNoGenomes:
         Asserted here rather than left implicit, so patching `shutil.which`
         above cannot quietly disable a real guard.
         """
-        fn = _fn("blast-build-complete", "genome-build-blast-btn")
+        fn = _fn("blast-build-complete", "blast-build-request")
         seen = []
         with patch(
             "shutil.which",
@@ -123,7 +123,7 @@ class TestDownloadDoesNotHideBlastFailures:
 
     def _run(self, built):
         """One genome missing; it downloads fine; `built` databases result."""
-        fn = _fn("genome-download-complete", "genome-download-all-btn")
+        fn = _fn("genome-download-complete", "genome-download-all-request")
         mgr = MagicMock()
         mgr.download_genome.return_value = (True, "/tmp/263.fasta")
         mgr.build_blast_dbs_batch.return_value = built

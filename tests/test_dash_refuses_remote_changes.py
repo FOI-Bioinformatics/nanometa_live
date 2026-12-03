@@ -136,9 +136,9 @@ def test_the_kraken2_download_refuses_a_page_from_another_machine(tmp_path, hold
     before = (service.config(), service.version)
 
     with _request_from(LAN_PEER):
-        status, request = gate(1)
+        status, request, disabled = gate(1)
     _assert_refused("download", (status, request))
-    assert request is no_update
+    assert request is no_update and disabled is no_update
     with _request_from(LAN_PEER):
         out = finalize({"path": new_db, "message": "Downloaded"}, service.config())
     _assert_refused("download finalize", out)
@@ -146,8 +146,8 @@ def test_the_kraken2_download_refuses_a_page_from_another_machine(tmp_path, hold
     assert (service.config(), service.version) == before
 
     with _request_from(LOOPBACK):
-        status, request = gate(1)
-    assert request == 1 and status is no_update
+        status, request, disabled = gate(1)
+    assert request == 1 and status is no_update and disabled is True
     with _request_from(LOOPBACK):
         _assert_not_refused("download finalize", lambda: finalize(
             {"path": new_db, "message": "Downloaded"}, service.config()))
@@ -178,7 +178,7 @@ def test_the_bundle_import_refuses_a_page_from_another_machine(tmp_path, hold):
     with patch("nanometa_live.app.app._init_offline_mode") as init_off, \
             patch.object(prep, "_reload_watchlists_from_config") as reload_wm:
         with _request_from(LAN_PEER):
-            out, request = gate(1)
+            out, request, _disabled = gate(1)
             _assert_refused("import", (out, request))
             assert request is no_update
             out = finalize(payload)
@@ -188,8 +188,8 @@ def test_the_bundle_import_refuses_a_page_from_another_machine(tmp_path, hold):
         assert (service.config(), service.version) == before
 
         with _request_from(LOOPBACK):
-            out, request = gate(1)
-            assert request == 1 and out is no_update
+            out, request, disabled = gate(1)
+            assert request == 1 and out is no_update and disabled is True
             _assert_not_refused("import finalize", lambda: finalize(payload))
         assert init_off.called and reload_wm.called
     assert service.config()["kraken_db"] == "/field/db"
@@ -209,12 +209,12 @@ def test_on_demand_validation_refuses_a_page_from_another_machine():
                            input_contains="start-on-demand-validation")
     with patch("nanometa_live.core.workflow.on_demand_validator.OnDemandValidator") as validator:
         with _request_from(LAN_PEER):
-            status, request = gate(1)
+            status, request, _disabled = gate(1)
         _assert_refused("on-demand", (status, request))
         assert request is no_update
         with _request_from(LOOPBACK):
-            status, request = gate(1)
-        assert request == 1 and status is no_update
+            status, request, disabled = gate(1)
+        assert request == 1 and status is no_update and disabled is True
     assert not validator.called
 
 
@@ -234,10 +234,10 @@ def test_export_results_refuses_a_page_from_another_machine(tmp_path):
         with _request_from(LAN_PEER):
             out = gate(1)
         _assert_refused("export", out)
-        assert out[-1] is no_update
+        assert out[2] is no_update and out[3] is no_update
         with _request_from(LOOPBACK):
             out = gate(1)
-        assert out == (no_update, no_update, 1)
+        assert out == (no_update, no_update, 1, True)
     assert not generator.called
     assert list(tmp_path.iterdir()) == []
 
@@ -265,7 +265,7 @@ def _watchlist_actions(tmp_path):
     loopback check). The check reads the recorders after a loopback call."""
     from nanometa_live.app.tabs import main_tab, watchlist_tab as wt
 
-    pending = tmp_path / "pending.yaml"
+    pending = tmp_path / "user_watchlists" / ".pending" / "staged.yaml"
     dest = tmp_path / "dest"
     dest.mkdir()
     (dest / "mine.yaml").write_text("x")
@@ -313,9 +313,6 @@ def _watchlist_actions(tmp_path):
         ("replace", wt, "watchlist-import-request.data", "watchlist-upload-replace-btn",
          None, (1, {"path": str(pending), "filename": "mine.yaml"}),
          lambda m, r: isinstance(r["result"][2], dict)),
-        ("cancel replace", wt, "watchlist-upload-pending.data",
-         "watchlist-upload-cancel-btn", None, (1, {"path": str(pending)}),
-         lambda m, r: r["discarded"]()),
         ("delete", wt, "watchlist-upload-feedback.children", "watchlist-file-delete",
          {"type": "watchlist-file-delete", "index": "mine"}, ([1],),
          lambda m, r: m.disable_watchlist.called and r["target"].file_path.unlink.called),
@@ -343,11 +340,11 @@ def _run_watchlist_action(tmp_path, app, module, output, inp, trigger, args, pee
     import shutil
     from nanometa_live.app.tabs import main_tab, watchlist_tab as wt
 
-    pending = tmp_path / "pending.yaml"
-    pending.write_text("x")
     user_dir = tmp_path / "user_watchlists"
     shutil.rmtree(user_dir, ignore_errors=True)
-    user_dir.mkdir()
+    pending = user_dir / ".pending" / "staged.yaml"
+    pending.parent.mkdir(parents=True)
+    pending.write_text("x")
 
     entry = _entry()
     manager = MagicMock()
@@ -368,7 +365,7 @@ def _run_watchlist_action(tmp_path, app, module, output, inp, trigger, args, pee
     loader.discover_watchlists.return_value = [target]
     loader.user_watchlist_dir = str(user_dir)
     rec = {"entry": entry, "target": target, "save": MagicMock(),
-           "written": lambda: (user_dir / ".pending").exists(),
+           "written": lambda: (user_dir / ".pending" / "mine.yaml").exists(),
            "discarded": lambda: not pending.exists()}
     fn = get_callback_fn(app, output, input_contains=inp)
     patches = [
@@ -430,35 +427,274 @@ def test_a_refused_switch_is_drawn_again_at_its_held_state(tmp_path):
     assert isinstance(state, dict) and state.get("last_update")
 
 
+def test_cancelling_a_replacement_is_not_refused_and_removes_only_a_staged_file(
+        tmp_path):
+    """Cancel-replace is allowed for any page (fence allow-list): it removes
+    only a file staged under ``.pending/``; a path elsewhere, which a crafted
+    Store could carry, is left alone."""
+    app = _watchlist_app()
+    from nanometa_live.app.tabs import watchlist_tab as wt
+    outside = tmp_path / "keep.yaml"
+    outside.write_text("x")
+    for path, removed in ((None, True), (str(outside), False)):
+        user_dir = tmp_path / "user_watchlists"
+        _m, _l, rec = _run_watchlist_action(
+            tmp_path, app, wt, "watchlist-upload-pending.data",
+            "watchlist-upload-cancel-btn", None,
+            (1, {"path": path or str(user_dir / ".pending" / "staged.yaml")}),
+            LAN_PEER)
+        assert not any(_sentence() in t for t in _texts(rec["result"]))
+        assert rec["discarded"]() is removed
+    assert outside.exists()
+
+
+# --------------------------------------------------------------------------- #
+# Round 2: every other changing action of the Preparation and Deployment
+# tabs, and the QC plot export (a page from another computer can look but
+# not change anything)
+# --------------------------------------------------------------------------- #
+
+#: (button, request Store) of every gate registered by
+#: ``register_request_gate`` on the Preparation tab.
+PREPARATION_GATES = [
+    ("download-kraken-db-btn", "kraken-download-request"),
+    ("import-bundle-btn", "import-bundle-request"),
+    ("start-prep-btn", "prep-request"),
+    ("export-bundle-btn", "export-bundle-request"),
+    ("export-force-btn", "export-force-request"),
+    ("regenerate-mappings-btn", "regenerate-mappings-request"),
+    ("genome-import-dir-btn", "genome-import-dir-request"),
+    ("genome-import-archive-btn", "genome-import-archive-request"),
+    ("genome-import-mapped-btn", "genome-import-mapped-request"),
+    ("taxmap-rescan-btn", "taxmap-rescan-request"),
+    ("genome-download-all-btn", "genome-download-all-request"),
+    ("genome-build-blast-btn", "blast-build-request"),
+    ("test-genome-download-btn", "test-genome-download-request"),
+    ("wizard-run-all-btn", "wizard-run-all-request"),
+]
+
+
+def _background_job_from(app, request):
+    """The background callback whose only Input is the request Store."""
+    for spec in app.callback_map.values():
+        ids = [f'{i["id"]}.{i["property"]}' for i in spec["inputs"]]
+        if ids == [f"{request}.data"] and spec.get("background"):
+            return spec
+    raise AssertionError(f"no background job starts from {request}")
+
+
+def _assert_gate(name, gate):
+    with _request_from(LAN_PEER):
+        out = gate(1)
+    _assert_refused(name, out)
+    assert out[-2:] == (no_update, no_update), name
+    with _request_from(LOOPBACK):
+        out = gate(1)
+    assert not any(_sentence() in t for t in _texts(out)), name
+    assert out[-2:] == (1, True), name
+    assert all(v is no_update for v in out[:-2]), name
+
+
+@pytest.mark.parametrize("button,store", PREPARATION_GATES)
+def test_each_preparation_job_starts_only_from_a_gate_that_refuses(button, store):
+    app = _prep_app()
+    _background_job_from(app, store)
+    gate = get_callback_fn(app, f"{store}.data", input_contains=button)
+    _assert_gate(button, gate)
+
+
+def test_the_qc_plot_export_starts_only_from_a_gate_that_refuses():
+    from nanometa_live.app.tabs.qc_tab import register_qc_callbacks
+
+    app = make_callback_app(register_qc_callbacks)
+    _background_job_from(app, "qc-export-request")
+    _assert_gate("qc export", get_callback_fn(app, "qc-export-request.data",
+                                              input_contains="confirm-qc-export"))
+
+
+@pytest.mark.parametrize("app_of,button,store", [
+    (_prep_app, "download-kraken-db-btn", "kraken-download-request"),
+    ("export", "export-generate-btn", "export-request"),
+])
+def test_a_second_click_while_the_request_is_answered_asks_for_no_second_job(
+        app_of, button, store):
+    """The gate disables the button together with the request (the worker's
+    running clause enables it again when the job ends), and a click that
+    arrives from a disabled button writes no request: one job per click
+    sequence, not one per click."""
+    if app_of == "export":
+        from nanometa_live.app.tabs.dashboard_tab import register_dashboard_callbacks
+        app = make_callback_app(register_dashboard_callbacks)
+    else:
+        app = app_of()
+    gate = get_callback_fn(app, f"{store}.data", input_contains=button)
+    _background_job_from(app, store)
+    with _request_from(LOOPBACK):
+        first = gate(1, False)
+        assert first[-2:] == (1, True)
+        with pytest.raises(PreventUpdate):
+            gate(2, True)
+    # The worker's running clause is what enables the button again.
+    running = next(c.get("running") for c in app._callback_list
+                   if [i["id"] for i in c["inputs"]] == [store])
+    assert running["runningOff"] == {f"{button}.disabled": False}
+
+
+def test_a_single_genome_download_is_refused_and_not_asked_twice():
+    from nanometa_live.app.tabs import preparation_tab as prep
+
+    app = _prep_app()
+    _background_job_from(app, "genome-download-single-request")
+    gate = get_callback_fn(app, "genome-download-single-request.data",
+                           input_contains="genome-download-single-btn")
+    click = {"type": "genome-download-single-btn", "index": 562}
+    with _ctx(prep, click):
+        with _request_from(LAN_PEER):
+            out = gate([1], None)
+        _assert_refused("single download", out)
+        assert out[-1] is no_update
+        with _request_from(LOOPBACK):
+            assert gate([1], None)[-1] == {"taxid": 562, "n": 1}
+            # While a download runs (its note is shown) a click asks for none.
+            with pytest.raises(PreventUpdate):
+                gate([1], "Downloading the selected genome...")
+    # A row added to the list fires the ALL input with no click: no request.
+    with _ctx(prep, click, value=None), _request_from(LOOPBACK):
+        with pytest.raises(PreventUpdate):
+            gate([None], None)
+
+
+def test_genome_deletes_and_the_profile_override_refuse_a_page_from_another_machine(
+        tmp_path):
+    from nanometa_live.app.tabs import preparation_tab as prep
+
+    app = _prep_app()
+    delete = get_callback_fn(app, "genome-download-complete.data",
+                             input_contains="genome-delete-btn")
+    remove_all = get_callback_fn(app, "genome-remove-all-modal.is_open",
+                                 input_contains="genome-remove-all-confirm-btn")
+    override = get_callback_fn(app, "taxmap-override-status.children",
+                               input_contains="taxmap-override-save")
+    manager = MagicMock()
+    calls = [
+        ("delete", {"type": "genome-delete-btn", "index": 562},
+         lambda: delete([1], [{"index": 562}]), lambda: manager.delete_genome.called),
+        ("remove all", "genome-remove-all-confirm-btn",
+         lambda: remove_all(1, None), lambda: manager.delete_all_genomes.called),
+        ("override", "taxmap-override-save",
+         lambda: override(1, None, "true", "ncbi", {"kraken_db": "/db"}, {}),
+         lambda: saved.called),
+    ]
+    with patch("nanometa_live.core.utils.genome_manager.get_genome_manager",
+               return_value=manager), \
+            patch("nanometa_live.core.taxonomy.database_profile.save_override") as saved, \
+            patch("nanometa_live.core.taxonomy.taxid_mapping.get_database_hash",
+                  return_value="abc"), \
+            patch.object(prep, "_refresh_live_profile",
+                         return_value=SimpleNamespace(display_label="NCBI")), \
+            patch("nanometa_live.app.utils.db_info.build_db_info", return_value={}):
+        for name, trigger, call, changed in calls:
+            with _ctx(prep, trigger), _request_from(LAN_PEER):
+                _assert_refused(name, call())
+            assert not changed(), name
+            with _ctx(prep, trigger), _request_from(LOOPBACK):
+                _assert_not_refused(name, call)
+            assert changed(), name
+
+
+def test_a_wizard_step_that_changes_something_is_refused_and_a_check_is_not():
+    from nanometa_live.app.tabs import preparation_tab as prep
+
+    app = _prep_app()
+    gate = get_callback_fn(app, "wizard-step-request", input_contains="wizard-step-run")
+    for step, changes in ((1, False), (3, True), (6, False), (7, True)):
+        trigger = {"type": "wizard-step-run", "index": step}
+        with _ctx(prep, trigger), _request_from(LAN_PEER):
+            out = gate(1, False)
+        if changes:
+            _assert_refused(f"step {step}", out)
+            assert out[1:] == (no_update, no_update)
+        else:
+            assert out == (no_update, 1, True), step
+        with _ctx(prep, trigger), _request_from(LOOPBACK):
+            assert gate(1, False) == (no_update, 1, True)
+            with pytest.raises(PreventUpdate):
+                gate(2, True)
+
+
 # --------------------------------------------------------------------------- #
 # The fence
 # --------------------------------------------------------------------------- #
 
-#: A call that changes the configuration, a run or the watchlist from a
-#: main-process callback.
+#: A call that changes the configuration, a run, the watchlist, the genome
+#: cache or the database profile from a main-process callback.
 WRITE_CALLS = re.compile(
     r"\b(?:service|config_service\(\))\.(?:apply|reset|load_preset|save_preset|"
     r"delete_preset|set_offline|view_folder|use_database|adopt_import)\("
     r"|\bbackend_manager\.(?:start_async|stop_async)\("
     r"|\.(?:" + "|".join(MUTATORS) + r")\("
+    r"|\.(?:delete_genome|delete_all_genomes)\(|\b(?:save_override|clear_override)\("
     r"|\b_save_last_session\(|\b_write_pending_upload\(|\b_discard_pending_upload\("
     r"|\bentry\.(?:common_name|threat_level|bsl_level|alert_threshold|enabled|notes|"
     r"organism_type|annotation)\s*=(?!=)")
 
-#: A background job that changes something: a download, an import, an
-#: on-demand validation, a report export, a watchlist file import or a
-#: verification.
-JOB_CALLS = re.compile(
-    r"download_kraken_database as|\.import_bundle\(|\.validate_organism\("
-    r"|ReportGenerator\(|\.import_watchlist\(|\.bulk_validate_entries\(")
+#: Main-process callbacks that call one of WRITE_CALLS and are not refused,
+#: with the reason.
+UNREFUSED_CHANGES = {
+    ("tabs/watchlist_tab.py", "handle_cancel_replace"):
+        "removes only a file staged under .pending/ by an upload (any other "
+        "path is refused by _discard_pending_upload); no watchlist, entry or "
+        "setting the operator owns is touched",
+}
+
+#: Background callbacks that change nothing, with the reason. Every other
+#: background callback must start only from Stores whose every writer
+#: refuses a page from another computer.
+READ_ONLY_JOBS = {
+    ("tabs/watchlist_tab.py", "lookup_species"):
+        "looks a name up at NCBI/GTDB and fills the add form",
+    ("tabs/main_tab.py", "update_main_results"): "renders the Organisms page",
+    ("tabs/config_tab.py", "populate_pipeline_branch_options"):
+        "lists the pipeline repository's branches",
+    ("tabs/preparation_tab.py", "browse_export_directory"):
+        "opens the folder picker and fills a field",
+    ("tabs/preparation_tab.py", "browse_import_bundle"):
+        "opens the file picker and fills a field",
+    ("tabs/preparation_tab.py", "browse_import_kraken_db"):
+        "opens the folder picker and fills a field",
+    ("tabs/preparation_tab.py", "verify_bundle_worker"):
+        "the non-mutating dry run of an import",
+    ("tabs/qc_tab.py", "update_qc_stats"): "renders the QC lines",
+    ("callbacks/startup.py", "check_internet_on_startup"): "probes connectivity",
+    ("callbacks/readiness.py", "update_readiness_state"):
+        "computes the readiness checklist",
+}
+
+#: Keyword arguments of ``app.callback`` that name dependencies (``cancel``,
+#: ``running`` and ``progress`` do not ask for a job).
+_DEPENDENCY_KEYWORDS = ("output", "inputs", "state")
+
+
+def _gate_writers(tree):
+    """The request Stores a ``register_request_gate(...)`` call writes."""
+    found = []
+    for call in ast.walk(tree):
+        if (isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+                and call.func.id == "register_request_gate"):
+            for kw in call.keywords:
+                if kw.arg == "request":
+                    found.append(ast.unparse(kw.value))
+    return found
 
 
 def _callbacks():
     """(file, name, text of the function and the helpers it calls by name,
-    background, input ids, output ids) of every ``app.callback`` under app/."""
+    background, input ids, output ids) of every ``app.callback`` under app/,
+    and a gate entry for every ``register_request_gate`` call."""
     found = []
     for path in APP.rglob("*.py"):
         tree = ast.parse(path.read_text())
+        rel = str(path.relative_to(APP))
         defs = {}
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -477,6 +713,9 @@ def _callbacks():
                         todo.extend(defs.get(call.func.id, []))
             return "\n".join(texts)
 
+        for store in _gate_writers(tree):
+            found.append((rel, "register_request_gate", "remote_refusal(", False,
+                          [], [store]))
         for node in ast.walk(tree):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
@@ -486,8 +725,10 @@ def _callbacks():
                     continue
                 background = any(k.arg == "background" and ast.unparse(k.value) == "True"
                                  for k in deco.keywords)
+                args = list(deco.args) + [k.value for k in deco.keywords
+                                          if k.arg in _DEPENDENCY_KEYWORDS]
                 inputs, outputs = [], []
-                for arg in deco.args:
+                for arg in args:
                     for call in ast.walk(arg):
                         if (isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
                                 and call.args):
@@ -496,36 +737,58 @@ def _callbacks():
                                 inputs.append(ident)
                             elif call.func.id == "Output":
                                 outputs.append(ident)
-                found.append((str(path.relative_to(APP)), node.name, closure(node),
-                              background, inputs, outputs))
+                found.append((rel, node.name, closure(node), background, inputs, outputs))
     return found
 
 
+def test_the_gate_factory_refuses():
+    text = (APP / "utils" / "remote_gate.py").read_text()
+    assert "refused = remote_refusal()" in text
+
+
 def test_every_changing_dash_callback_refuses_a_page_from_another_machine():
-    """A main-process callback that calls a configuration, run or watchlist
-    change calls ``remote_refusal`` (itself or through a helper of its
-    module); a background callback that runs a changing job starts only
-    from Stores whose every writer calls it."""
+    """A page from another computer can look but not change anything.
+
+    (a) A main-process callback that calls a configuration, run, watchlist,
+    genome-cache or profile change calls ``remote_refusal`` (itself or
+    through a helper of its module), unless ``UNREFUSED_CHANGES`` says why
+    not. (b) Every background callback is either listed in
+    ``READ_ONLY_JOBS`` or starts only from Stores whose every writer is a
+    main-process callback (or ``register_request_gate``) that calls
+    ``remote_refusal``."""
     callbacks = _callbacks()
     missing = sorted((f, n) for f, n, text, bg, _i, _o in callbacks
                      if not bg and WRITE_CALLS.search(text)
-                     and "remote_refusal(" not in text)
+                     and "remote_refusal(" not in text
+                     and (f, n) not in UNREFUSED_CHANGES)
     assert missing == []
+    for key in UNREFUSED_CHANGES:
+        assert any((f, n) == key for f, n, *_r in callbacks), key
 
     writers = {}
     for f, n, text, bg, _i, outputs in callbacks:
         for out in outputs:
             writers.setdefault(out, []).append((f, n, bg, "remote_refusal(" in text))
-    jobs = [(f, n, inputs) for f, n, text, bg, inputs, _o in callbacks
-            if bg and (JOB_CALLS.search(text) or WRITE_CALLS.search(text))]
-    names = {n for _f, n, _i in jobs}
-    assert {"download_kraken_database", "import_bundle_worker",
-            "run_on_demand_validation", "generate_export",
-            "import_watchlist_worker", "validate_entries"} <= names
-    for f, n, inputs in jobs:
+    background = [(f, n, inputs) for f, n, _t, bg, inputs, _o in callbacks if bg]
+    listed = {(f, n) for f, n, _i in background}
+    assert set(READ_ONLY_JOBS) <= listed
+    gated = set()
+    for f, n, inputs in background:
+        if (f, n) in READ_ONLY_JOBS:
+            continue
+        assert inputs, (f, n)
         for ident in inputs:
-            assert ident.startswith(("'", '"')), (f, n, ident)
             store_writers = writers.get(ident, [])
             assert store_writers, (f, n, ident)
             for wf, wn, wbg, refuses in store_writers:
                 assert not wbg and refuses, (f, n, ident, wf, wn)
+        gated.add(n)
+    assert {"download_kraken_database", "import_bundle_worker",
+            "run_on_demand_validation", "generate_export",
+            "import_watchlist_worker", "validate_entries", "run_preparation",
+            "export_bundle", "force_export_bundle", "regenerate_mappings",
+            "import_genomes_from_dir_worker", "import_genomes_from_archive_worker",
+            "import_mapped_genomes_worker", "run_rescan", "download_missing_genomes",
+            "download_single_genome", "build_missing_blast_dbs",
+            "test_genome_download", "run_wizard_step", "run_all_wizard_steps",
+            "export_qc_plots"} <= gated

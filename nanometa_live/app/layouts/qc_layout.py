@@ -596,7 +596,10 @@ def _qc_export_modal():
         ]),
         dbc.ModalFooter([
             dbc.Button("Export", id="confirm-qc-export", color="primary"),
-            dbc.Button("Cancel", id="cancel-qc-export", color="secondary")
+            dbc.Button("Cancel", id="cancel-qc-export", color="secondary"),
+            # Written by the main-process gate for a page on this machine;
+            # the plot export worker starts from it.
+            dcc.Store(id="qc-export-request"),
         ])
     ], id="qc-export-modal")
 

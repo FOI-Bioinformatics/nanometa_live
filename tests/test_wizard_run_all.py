@@ -25,7 +25,7 @@ from nanometa_live.app.tabs.preparation_tab import register_preparation_callback
 def run_all_fn():
     app = Dash(__name__, suppress_callback_exceptions=True)
     register_preparation_callbacks(app)
-    return get_callback_fn(app, "wizard-step-state.data", input_contains="wizard-run-all-btn")
+    return get_callback_fn(app, "wizard-step-state.data", input_contains="wizard-run-all-request")
 
 
 def _call(fn, execute_side_effect=None):

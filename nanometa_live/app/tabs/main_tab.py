@@ -59,6 +59,7 @@ from nanometa_live.app.tabs.main_tab_helpers import (  # noqa: E402
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.config_follow import remote_refusal, toast_message
+from nanometa_live.app.utils.remote_gate import register_request_gate
 from nanometa_live.viewmodels.configuration_fields import field_default
 from nanometa_live.app.utils.on_demand_results import on_demand_results
 from nanometa_live.app.callbacks.samples import _dataless_samples
@@ -875,25 +876,16 @@ def register_main_callbacks(app: Dash):
 
         return no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update
 
-    @app.callback(
-        Output("validation-status-text", "children", allow_duplicate=True),
-        Output("on-demand-validation-request", "data"),
-        Input("start-on-demand-validation", "n_clicks"),
-        prevent_initial_call=True,
+    # Main-process gate in front of the validation worker, which serves no
+    # request: a page from another computer is refused here (C14 as
+    # extended on 2026-12-03; app/utils/remote_gate.py).
+    register_request_gate(
+        app, button="start-on-demand-validation",
+        request="on-demand-validation-request",
+        refusal_outputs=[Output("validation-status-text", "children",
+                                allow_duplicate=True)],
+        refuse_with=lambda refused: (f"{refused[0]}: {refused[1]}",),
     )
-    def request_on_demand_validation(n_clicks):
-        """Main-process gate in front of the validation worker: a page on
-        another machine is refused here (C14, extended by the owner's answer
-        of 2026-12-03), because the worker serves no request and could not
-        tell. Only a page on this machine writes the request the worker
-        starts from."""
-        if not n_clicks:
-            raise PreventUpdate
-        refused = remote_refusal()
-        if refused:
-            title, sentence, _level = refused
-            return f"{title}: {sentence}", no_update
-        return no_update, n_clicks
 
     @app.callback(
         [
