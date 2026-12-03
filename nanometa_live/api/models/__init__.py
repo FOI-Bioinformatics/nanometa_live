@@ -19,7 +19,7 @@ from nanometa_live.api.models.dashboard import (
     SampleStatus, SampleTableResponse, SampleTableRowView)
 from nanometa_live.api.models.exports import (
     ExportDefaults, ExportRefusal, ExportRefusalCode, ExportRequest,
-    ExportStarted)
+    ExportStarted, ExportStatus)
 from nanometa_live.api.models.jobs import (
     JobCancelRefusal, JobCancelRefusalCode, JobsResponse, JobView)
 from nanometa_live.api.models.run_control import (
@@ -126,7 +126,7 @@ __all__ = [
     "ValidationCoverageSeriesView", "ValidationCoverageStatView",
     "ValidationCoverageState", "ValidationRangeView",
     "ExportDefaults", "ExportRefusal", "ExportRefusalCode", "ExportRequest",
-    "ExportStarted",
+    "ExportStarted", "ExportStatus",
     "JobCancelRefusal", "JobCancelRefusalCode", "JobsResponse", "JobView",
     "CollisionSectionView", "CollisionView", "RefusalView", "RunControlsView",
     "RunStartRequest", "RunStartResponse", "RunStopResponse",

@@ -3,7 +3,7 @@
   "ended_at": "2026-12-01T08:00:31+00:00",
   "id": "0123456789abcdef0123456789abcdef",
   "kind": "export",
-  "outcome_text": "The report was written to /results/demo/reports/nanometa_report_2026-12-01_08-00-31. Links to the pipeline reports and raw files work from the report in /results/demo/reports/nanometa_report_2026-12-01_08-00-31. The watchlist could not be loaded (OSError: [Errno 5] Input/output error); this report is not screened.",
+  "outcome_text": "The report was written. It is not screened: the watchlist could not be loaded (OSError).",
   "progress_text": "Done. (100%)",
   "started_at": "2026-12-01T08:00:00+00:00",
   "state": "done"

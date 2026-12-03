@@ -3,7 +3,7 @@
   "ended_at": "2026-12-01T08:00:31+00:00",
   "id": "0123456789abcdef0123456789abcdef",
   "kind": "export",
-  "outcome_text": "The report could not be written to /results/demo/reports: the disk is full. Nothing was kept.",
+  "outcome_text": "The report could not be written (OSError). Nothing was kept.",
   "progress_text": "Copying raw result files: kraken2 (1 of 4)... (10%)",
   "started_at": "2026-12-01T08:00:00+00:00",
   "state": "failed"

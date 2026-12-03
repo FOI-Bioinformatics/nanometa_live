@@ -430,9 +430,6 @@ def _clear_run_memos():
     # The taxpasta profiles' rows belong to the run that wrote them.
     from nanometa_live.core.utils.taxpasta_loader import clear_taxpasta_cache
     clear_taxpasta_cache()
-    # The /v2 exports' download links (plan 4c, decision 10; stdlib only).
-    from nanometa_live.api.export_registry import reset_export_registry
-    reset_export_registry()
 
 
 _saturation_warned: set = set()

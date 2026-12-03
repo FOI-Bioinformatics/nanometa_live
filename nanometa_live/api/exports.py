@@ -6,9 +6,11 @@ the run-control routes do:
 
 - 202 with the export's id and a cancellable job. The job writes the report
   into a new subfolder ``nanometa_report_<stamp>`` of the chosen folder
-  (decision 1); its progress text is the generator's stage with its percent,
-  and its outcome names the subfolder, and says when and why the report is
-  not screened.
+  (decision 1); its progress text is the generator's stage with its percent.
+  Its outcome, which ``GET /jobs/{id}`` serves to any page, names no folder
+  and only the type of an exception (ruling 7, as S-M5 of plan 4a); the
+  full sentence, with the subfolder and the reason a report is not screened
+  or could not be written, is ``GET /exports/{export_id}``.
 - 409 with a refusal decided before any job starts: no results folder or no
   Kraken2 report in it (``no_results``), a relative path (``~`` is expanded;
   a relative path would be read from the server's working directory), a
@@ -21,8 +23,8 @@ The report screens the live watchlist manager's active entries, read inside
 the job (``WatchlistInput.from_manager``): the API and Dash share one
 process, and the hub's verdict screens the same manager (decision 8).
 
-The two reads take ``require_local_read``: the folder is the operator's, so
-its report is served to this machine only (decision 4), under the report
+The three reads take ``require_local_read``: the folder is the operator's,
+so its report is served to this machine only (decision 4), under the report
 files' sandbox and as an attachment. Exports are remembered for the
 process's life (``export_registry``, decision 10).
 
@@ -47,9 +49,9 @@ from nanometa_live.api.configuration import AsciiJSONResponse
 from nanometa_live.api.export_registry import (  # noqa: F401 -- re-exported
     EXPORTS_MAX, ExportRegistry, get_export_registry, reset_export_registry)
 from nanometa_live.api.jobs import (
-    JobCancelled, JobFailed, JobManager, type_failure_text)
+    CANCELLED_TEXT, JobCancelled, JobFailed, JobManager, type_failure_text)
 from nanometa_live.api.models.exports import (
-    ExportDefaults, ExportRefusal, ExportRequest, ExportStarted)
+    ExportDefaults, ExportRefusal, ExportRequest, ExportStarted, ExportStatus)
 from nanometa_live.api.models.run_control import WriteRefusalView
 from nanometa_live.api.reports import report_file_response
 from nanometa_live.api.write_guard import require_local_read, require_write
@@ -95,6 +97,16 @@ BUSY = ("An export to {folder} is already running. Wait for it to end, or "
         "cancel it.")
 
 WRITTEN = "The report was written to {folder}."
+#: The job's outcomes (any page reads them): no folder, the type only.
+WRITTEN_SHORT = "The report was written."
+NOT_SCREENED_SHORT = ("It is not screened: the watchlist could not be loaded "
+                      "({type}).")
+SCREEN_FAILED_SHORT = "It is not screened: the watchlist screen failed ({type})."
+FAILED_SHORT = "The report could not be written ({type}). Nothing was kept."
+#: ``GET /exports/{id}`` while the job has not ended.
+EXPORT_QUEUED = "The export is waiting to start."
+EXPORT_RUNNING = "The report is being written."
+OUTCOME_LOST = "The outcome of this export is no longer held by the server."
 #: Decision 11: the downloaded copy's relative links do not work.
 LINKS_NOTE = ("Links to the pipeline reports and raw files work from the "
               "report in {folder}.")
@@ -214,9 +226,29 @@ def destination_failure(folder: str, error: OSError) -> str:
     return DESTINATION_FAILED.format(folder=folder, reason=reason)
 
 
+def error_type(text: str) -> str:
+    """The exception type of a ``"<Type>: <message>"`` text, else a word
+    that names no message."""
+    head = text.split(":", 1)[0].strip()
+    return head if head.isidentifier() else "unknown cause"
+
+
+def written_outcome_short(watchlist: WatchlistInput,
+                          screen_error: Optional[str]) -> str:
+    """The job's outcome of a written report: no folder, the type only."""
+    if watchlist.load_error:
+        return " ".join((WRITTEN_SHORT, NOT_SCREENED_SHORT.format(
+            type=error_type(watchlist.load_error))))
+    if screen_error:
+        return " ".join((WRITTEN_SHORT, SCREEN_FAILED_SHORT.format(
+            type=error_type(screen_error))))
+    return WRITTEN_SHORT
+
+
 def written_outcome(report_folder: Path, watchlist: WatchlistInput,
                     screen_error: Optional[str]) -> str:
-    """Where the report was written, and why it is not screened, if so."""
+    """Where the report was written, and why it is not screened, if so
+    (``GET /exports/{id}``, this machine only)."""
     parts = [WRITTEN.format(folder=report_folder),
              LINKS_NOTE.format(folder=report_folder)]
     if watchlist.load_error:
@@ -237,6 +269,16 @@ def export_job(results_dir: str, config: Dict[str, Any], folder: str,
     it removes its subfolder and the job ends cancelled. A destination that
     fails ends the job failed, with nothing kept.
     """
+    def end(state: str, sentence: str) -> None:
+        export_id = holder.get("export_id")
+        if export_id:
+            registry.end(export_id, state, sentence)
+
+    def fail(error: OSError) -> JobFailed:
+        logger.warning("Export to %s failed: %s", folder, error)
+        end("failed", destination_failure(folder, error))
+        return JobFailed(FAILED_SHORT.format(type=type(error).__name__))
+
     def run(report: Callable[[str], None]) -> str:
         registered.wait(REGISTER_WAIT_S)
 
@@ -255,18 +297,18 @@ def export_job(results_dir: str, config: Dict[str, Any], folder: str,
                 folder, watchlist=watchlist, include_raw=include_raw,
                 progress_cb=progress)
         except ExportCancelled:
+            end("cancelled", CANCELLED_TEXT)
             raise JobCancelled() from None
         except ExportDestinationError as exc:
-            logger.warning("Export to %s failed: %s", folder, exc.error)
-            raise JobFailed(destination_failure(folder, exc.error)) from None
+            raise fail(exc.error) from None
         except OSError as exc:
-            logger.warning("Export to %s failed: %s", folder, exc)
-            raise JobFailed(destination_failure(folder, exc)) from None
+            raise fail(exc) from None
         export_id = holder.get("export_id")
         if export_id:
             registry.attach(export_id, written.parent)
-        return written_outcome(written.parent, watchlist,
-                               getattr(generator, "_watchlist_screen_error", None))
+        screen_error = getattr(generator, "_watchlist_screen_error", None)
+        end("done", written_outcome(written.parent, watchlist, screen_error))
+        return written_outcome_short(watchlist, screen_error)
     return run
 
 
@@ -338,6 +380,35 @@ class ExportJobs:
             folder=os.path.join(results, "reports") if results else "",
             results_dir=results)
 
+    def status(self, export_id: str) -> ExportStatus:
+        """The export as this machine reads it; 404 for an id not held."""
+        record = self.registry.record(export_id)
+        if record is None:
+            raise _not_found(UNKNOWN_EXPORT)
+        view = self.jobs.get(record.job_id)
+        if record.state is not None:
+            state, sentence = record.state, record.sentence or ""
+        elif view is not None and view.state in ("queued", "running"):
+            state = view.state
+            sentence = EXPORT_QUEUED if state == "queued" else EXPORT_RUNNING
+        elif view is not None:
+            # Ended without a sentence of its own (a cancel while queued, an
+            # unexpected exception): the job's outcome.
+            state, sentence = view.state, view.outcome_text or OUTCOME_LOST
+        else:
+            state, sentence = "failed", OUTCOME_LOST
+        folder = record.report_folder
+        available = False
+        if folder is not None:
+            try:
+                available = (folder / "report.html").is_file()
+            except OSError:
+                available = False
+        return ExportStatus(
+            export_id=export_id, state=state,
+            folder=None if folder is None else str(folder),
+            report_available=available, sentence=sentence)
+
     def report_file(self, export_id: str) -> StreamingResponse:
         if not self.registry.known(export_id):
             raise _not_found(UNKNOWN_EXPORT)
@@ -396,6 +467,16 @@ def add_export_job_routes(router: APIRouter, hub, config_service,
     def export_defaults() -> AsciiJSONResponse:
         """The export dialog's default folder: ``<results>/reports``."""
         return _json(200, exports.defaults())
+
+    @router.get("/exports/{export_id}", response_model=ExportStatus,
+                dependencies=local,
+                responses={404: {"description": "No export with this id is held"},
+                           **_GUARD_403})
+    def export_status(export_id: str) -> AsciiJSONResponse:
+        """The export's state, the subfolder it wrote and its full sentence
+        (the folder, and the reason a report is not screened or could not be
+        written), for this machine only."""
+        return _json(200, exports.status(export_id))
 
     @router.get(
         "/exports/{export_id}/report.html", response_class=StreamingResponse,

@@ -53,7 +53,12 @@
     "refusal_no_results",
     "refusal_not_understood",
     "refusal_unexpected",
-    "started"
+    "started",
+    "status_cancelled",
+    "status_done",
+    "status_done_not_screened",
+    "status_failed_disk_full",
+    "status_running"
   ],
   "jobs": [
     "cancel_refused_ended",

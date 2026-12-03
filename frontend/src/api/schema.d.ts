@@ -366,6 +366,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exports/{export_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Status
+         * @description The export's state, the subfolder it wrote and its full sentence
+         *     (the folder, and the reason a report is not screened or could not be
+         *     written), for this machine only.
+         */
+        get: operations["export_status_api_v1_exports__export_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exports/{export_id}/report.html": {
         parameters: {
             query?: never;
@@ -1939,6 +1961,27 @@ export interface components {
             /** Folder */
             folder: string;
             job: components["schemas"]["JobView"];
+        };
+        /**
+         * ExportStatus
+         * @description One export as this machine reads it: the job's state, the subfolder
+         *     it wrote and the full sentence, folder and reason included. The job's
+         *     outcome (``GET /jobs/{id}``, readable by any page) names neither.
+         */
+        ExportStatus: {
+            /** Export Id */
+            export_id: string;
+            /** Folder */
+            folder: string | null;
+            /** Report Available */
+            report_available: boolean;
+            /** Sentence */
+            sentence: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "done" | "failed" | "cancelled";
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -4915,6 +4958,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+        };
+    };
+    export_status_api_v1_exports__export_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportStatus"];
+                };
+            };
+            /** @description Refused by the guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description No export with this id is held */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

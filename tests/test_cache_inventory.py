@@ -57,8 +57,11 @@ WATCHED_MODULES = [
     "viewmodels/validation_consensus.py",
     "viewmodels/configuration.py",
     # The /v2 exports' registry (plan 4c): its records live in an
-    # ExportRegistry instance, reset by reset_export_registry on both paths
-    # (pinned in tests/test_api_exports.py); listed so a module-level dict
+    # ExportRegistry instance. Deliberately NOT cleared at a run boundary
+    # (clear_all_loader_caches): an export's download lives as long as the
+    # process (decision 10, ruling 6), it holds at most 20 small records,
+    # and none describes a run's data. instrument.reset_caches empties it
+    # (pinned in tests/test_api_exports.py). Listed so a module-level dict
     # added beside it is caught.
     "api/export_registry.py",
 ]

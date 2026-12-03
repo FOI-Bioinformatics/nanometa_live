@@ -1,0 +1,7 @@
+{
+  "export_id": "Zm9yLWZpeHR1cmVzLW9ubHk",
+  "folder": "/results/demo/reports/nanometa_report_2026-12-01_08-00-31",
+  "report_available": true,
+  "sentence": "The report was written to /results/demo/reports/nanometa_report_2026-12-01_08-00-31. Links to the pipeline reports and raw files work from the report in /results/demo/reports/nanometa_report_2026-12-01_08-00-31. The watchlist could not be loaded (OSError: [Errno 5] Input/output error); this report is not screened.",
+  "state": "done"
+}

@@ -1,15 +1,16 @@
-"""Export responses (plan 4c): ``POST /exports``, ``GET /exports/defaults``.
+"""Export responses (plan 4c): ``POST /exports``, ``GET /exports/defaults``,
+``GET /exports/{export_id}``.
 
 ``ExportRequest`` documents the body of ``POST /exports``; the route reads
 the body itself, so a body it cannot use is the refusal ``not_understood``,
 never 422.
 """
 
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import BaseModel
 
-from nanometa_live.api.jobs import JobView
+from nanometa_live.api.jobs import JobState, JobView
 
 #: Why an export was not started.
 ExportRefusalCode = Literal[
@@ -48,3 +49,16 @@ class ExportDefaults(BaseModel):
     #: ``<results>/reports``, or "" when no results folder is open.
     folder: str
     results_dir: str
+
+
+class ExportStatus(BaseModel):
+    """One export as this machine reads it: the job's state, the subfolder
+    it wrote and the full sentence, folder and reason included. The job's
+    outcome (``GET /jobs/{id}``, readable by any page) names neither."""
+    export_id: str
+    state: JobState
+    #: The subfolder holding ``report.html``; null until it is written.
+    folder: Optional[str]
+    #: Whether ``GET /exports/{export_id}/report.html`` can serve the file.
+    report_available: bool
+    sentence: str

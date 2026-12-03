@@ -1768,6 +1768,54 @@
         "title": "ExportStarted",
         "type": "object"
       },
+      "ExportStatus": {
+        "description": "One export as this machine reads it: the job's state, the subfolder\nit wrote and the full sentence, folder and reason included. The job's\noutcome (``GET /jobs/{id}``, readable by any page) names neither.",
+        "properties": {
+          "export_id": {
+            "title": "Export Id",
+            "type": "string"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "report_available": {
+            "title": "Report Available",
+            "type": "boolean"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "export_id",
+          "state",
+          "folder",
+          "report_available",
+          "sentence"
+        ],
+        "title": "ExportStatus",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -8611,6 +8659,59 @@
           }
         },
         "summary": "Export Defaults"
+      }
+    },
+    "/api/v1/exports/{export_id}": {
+      "get": {
+        "description": "The export's state, the subfolder it wrote and its full sentence\n(the folder, and the reason a report is not screened or could not be\nwritten), for this machine only.",
+        "operationId": "export_status_api_v1_exports__export_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "title": "Export Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the guard"
+          },
+          "404": {
+            "description": "No export with this id is held"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Status"
       }
     },
     "/api/v1/exports/{export_id}/report.html": {

@@ -9,7 +9,13 @@ export; the report stays in its folder, which the job's outcome names.
 Each record holds the job that writes the export, the folder the operator
 chose and, once the job has written it, the export's own subfolder
 (``nanometa_report_<stamp>``). The subfolder is made by the job, so it is
-recorded after the record is added (``attach``).
+recorded after the record is added (``attach``). When the job ends it
+records its state and the full sentence (``end``): the folder and the
+reason, which ``GET /exports/{id}`` serves to this machine only, while the
+job's outcome, readable by any page, names neither (ruling 7).
+
+A run boundary does not clear the registry: the download lives as long as
+the process (decision 10, ruling 6). Only the perf harness's cold reset does.
 
 Standard library only: ``clear_all_loader_caches`` resets the registry, and
 the Dash app, which calls it, must start where fastapi and pydantic are
@@ -35,6 +41,19 @@ class _Export:
     base: Path
     #: The subfolder holding ``report.html``, once the job has written it.
     report_folder: Optional[Path] = None
+    #: The job's final state and full sentence, once it has ended.
+    state: Optional[str] = None
+    sentence: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class ExportRecord:
+    """One export as ``GET /exports/{id}`` reads it."""
+    job_id: str
+    report_folder: Optional[Path]
+    #: None while the job has not ended (its state is the job manager's).
+    state: Optional[str]
+    sentence: Optional[str]
 
 
 class ExportRegistry:
@@ -63,6 +82,22 @@ class ExportRegistry:
             record = self._exports.get(export_id)
             if record is not None:
                 record.report_folder = Path(report_folder)
+
+    def end(self, export_id: str, state: str, sentence: str) -> None:
+        """Record how the export's job ended and its full sentence."""
+        with self._lock:
+            record = self._exports.get(export_id)
+            if record is not None:
+                record.state, record.sentence = state, sentence
+
+    def record(self, export_id: str) -> Optional[ExportRecord]:
+        """The export ``export_id``, or None for an id not held."""
+        with self._lock:
+            r = self._exports.get(export_id)
+            if r is None:
+                return None
+            return ExportRecord(job_id=r.job_id, report_folder=r.report_folder,
+                                state=r.state, sentence=r.sentence)
 
     def known(self, export_id: str) -> bool:
         with self._lock:
@@ -93,6 +128,7 @@ def get_export_registry() -> ExportRegistry:
 
 
 def reset_export_registry() -> None:
-    """Forget every export (both reset paths: ``clear_all_loader_caches``
-    and ``scripts/perf/instrument.reset_caches``)."""
+    """Forget every export: the perf harness's cold reset
+    (``scripts/perf/instrument.reset_caches``) and tests. Not a run
+    boundary: ``clear_all_loader_caches`` keeps the registry (ruling 6)."""
     _registry.clear()

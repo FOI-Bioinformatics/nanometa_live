@@ -206,6 +206,20 @@ def _refusal(answer, code):
     return body
 
 
+def _no_path_and_no_message(text, *paths, message=None):
+    """The job's outcome (readable by any page through GET /jobs/{id}, S-M5)
+    names no folder and no exception message."""
+    for path in paths:
+        assert str(path) not in text, (path, text)
+    assert "/" not in text, text
+    if message:
+        assert message not in text, text
+
+
+def _status(rig, export_id, client=None):
+    return (client or rig.client).get(f"{EXPORTS}/{export_id}")
+
+
 def _summary(report_html: Path) -> dict:
     return json.loads((report_html.parent / "summary.json").read_text())
 
@@ -237,10 +251,18 @@ def test_an_export_writes_the_report_and_offers_its_download(make_rig, tmp_path)
     job = rig.job(body["job"]["id"])
     assert job.state == "done", job.outcome_text
     (written,) = list(out.glob("nanometa_report_*/report.html"))
-    assert str(written.parent) in job.outcome_text
-    assert ("Links to the pipeline reports and raw files work from the "
-            f"report in {written.parent}.") in job.outcome_text
+    _no_path_and_no_message(job.outcome_text, out, written.parent)
+    assert job.outcome_text.startswith("The report was written.")
     assert job.progress_text.endswith("(100%)")
+
+    status = _status(rig, export_id)
+    assert status.status_code == 200
+    assert status.json() == {
+        "export_id": export_id, "state": "done",
+        "folder": str(written.parent), "report_available": True,
+        "sentence": (f"The report was written to {written.parent}. Links to "
+                     "the pipeline reports and raw files work from the "
+                     f"report in {written.parent}.")}
 
     download = rig.client.get(f"{EXPORTS}/{export_id}/report.html")
     assert download.status_code == 200
@@ -358,9 +380,18 @@ def test_a_full_or_read_only_destination_ends_failed_and_leaves_nothing(
             assert answer.status_code == 202, answer.text
             job = rig.job(answer.json()["job"]["id"])
         assert job.state == "failed"
-        assert str(out) in job.outcome_text and words in job.outcome_text
-        assert job.outcome_text.endswith("Nothing was kept.")
+        _no_path_and_no_message(job.outcome_text, out,
+                                message=os.strerror(code))
+        assert job.outcome_text == \
+            "The report could not be written (OSError). Nothing was kept."
         assert list(out.glob("nanometa_report_*")) == []
+        status = _status(rig, answer.json()["export_id"]).json()
+        assert status["state"] == "failed"
+        assert status["folder"] is None and status["report_available"] is False
+        assert str(out) in status["sentence"] and words in status["sentence"]
+        assert status["sentence"].endswith("Nothing was kept.")
+        lan = TestClient(rig.app, base_url=LOCAL, client=LAN_PEER)
+        assert _status(rig, answer.json()["export_id"], lan).status_code == 403
         gone = rig.client.get(
             f"{EXPORTS}/{answer.json()['export_id']}/report.html")
         assert gone.status_code == 404
@@ -392,6 +423,10 @@ def test_a_cancelled_export_ends_cancelled_and_leaves_nothing(make_rig,
     assert job.state == "cancelled"
     assert job.outcome_text == CANCELLED_TEXT
     assert list(out.glob("nanometa_report_*")) == []
+    status = _status(rig, answer.json()["export_id"]).json()
+    assert (status["state"], status["sentence"], status["folder"],
+            status["report_available"]) == ("cancelled", CANCELLED_TEXT,
+                                             None, False)
 
 
 def test_an_export_during_a_run_states_an_interim_snapshot(make_rig, tmp_path):
@@ -447,10 +482,25 @@ def test_a_watchlist_that_fails_to_load_is_stated_in_the_outcome(make_rig,
         answer = rig.export(tmp_path / "out")
         job = rig.job(answer.json()["job"]["id"])
     assert job.state == "done"
-    assert ("The watchlist could not be loaded (OSError: disk gone); "
-            "this report is not screened.") in job.outcome_text
     (written,) = list((tmp_path / "out").glob("nanometa_report_*/report.html"))
     assert "NOT SCREENED" in written.read_text()
+    # GET /jobs/{id}, which any page can read, holds the type only.
+    outcome = rig.client.get(f"/api/v1/jobs/{job.id}").json()["outcome_text"]
+    _no_path_and_no_message(outcome, tmp_path, written.parent,
+                            message="disk gone")
+    assert outcome == ("The report was written. It is not screened: the "
+                       "watchlist could not be loaded (OSError).")
+    # This machine reads the folder and the reason.
+    status = _status(rig, answer.json()["export_id"])
+    assert status.status_code == 200
+    sentence = status.json()["sentence"]
+    assert str(written.parent) in sentence
+    assert ("The watchlist could not be loaded (OSError: disk gone); "
+            "this report is not screened.") in sentence
+    lan = TestClient(rig.app, base_url=LOCAL, client=LAN_PEER)
+    refused = _status(rig, answer.json()["export_id"], lan)
+    assert refused.status_code == 403
+    assert "disk gone" not in refused.text
 
 
 def test_dash_and_the_api_write_the_same_summary(make_rig, tmp_path):
@@ -503,7 +553,8 @@ def test_the_download_is_refused_from_another_machine_and_the_post_is_guarded(
     assert rig.job(answer.json()["job"]["id"]).state == "done"
 
     lan = TestClient(rig.app, base_url=LOCAL, client=LAN_PEER)
-    for path in (f"{EXPORTS}/{export_id}/report.html", f"{EXPORTS}/defaults"):
+    for path in (f"{EXPORTS}/{export_id}/report.html", f"{EXPORTS}/defaults",
+                 f"{EXPORTS}/{export_id}"):
         refused = lan.get(path)
         assert refused.status_code == 403, path
         assert refused.json()["code"] == "loopback"
@@ -534,6 +585,7 @@ def test_the_download_is_refused_from_another_machine_and_the_post_is_guarded(
     assert require_local_read in deps(
         "/api/v1/exports/{export_id}/report.html", "GET")
     assert require_local_read in deps("/api/v1/exports/defaults", "GET")
+    assert require_local_read in deps("/api/v1/exports/{export_id}", "GET")
 
 
 def test_an_unknown_export_is_404_with_a_sentence(make_rig, tmp_path):
@@ -544,6 +596,36 @@ def test_an_unknown_export_is_404_with_a_sentence(make_rig, tmp_path):
     assert answer.json() == {"detail": UNKNOWN_EXPORT}
     assert answer.headers["x-content-type-options"] == "nosniff"
     assert UNKNOWN_EXPORT.endswith(".") and "restart" in UNKNOWN_EXPORT
+    status = rig.client.get(f"{EXPORTS}/not-an-export")
+    assert status.status_code == 404
+    assert status.json() == {"detail": UNKNOWN_EXPORT}
+    assert status.headers["x-content-type-options"] == "nosniff"
+
+
+def test_a_running_export_states_that_it_runs(make_rig, tmp_path):
+    from nanometa_live.core.export.report_generator import ReportGenerator
+    rig = make_rig(_tree(tmp_path / "results"))
+    hold, inside = threading.Event(), threading.Event()
+    real = ReportGenerator.generate
+
+    def held(self, *args, **kwargs):
+        inside.set()
+        hold.wait(10)
+        return real(self, *args, **kwargs)
+
+    try:
+        with patch.object(ReportGenerator, "generate", held):
+            answer = rig.export(tmp_path / "out")
+            assert inside.wait(10)
+            status = _status(rig, answer.json()["export_id"]).json()
+            assert status["state"] == "running"
+            assert status["folder"] is None
+            assert status["report_available"] is False
+            assert status["sentence"].endswith(".")
+            hold.set()
+            rig.job(answer.json()["job"]["id"])
+    finally:
+        hold.set()
 
 
 def test_a_deleted_report_is_404_with_a_sentence(make_rig, tmp_path):
@@ -588,7 +670,8 @@ def test_routes_answer_within_200_ms(make_rig, tmp_path, capsys):
         return folder / "report.html"
 
     timings = {"POST /exports": [], "GET /exports/defaults": [],
-               "GET report.html": [], "POST cancel (ended)": []}
+               "GET report.html": [], "GET /exports/{id}": [],
+               "POST cancel (ended)": []}
     with patch.object(ReportGenerator, "generate", quick):
         for i in range(5):
             began = time.perf_counter()
@@ -602,6 +685,8 @@ def test_routes_answer_within_200_ms(make_rig, tmp_path, capsys):
                      lambda: rig.client.get(f"{EXPORTS}/defaults")),
                     ("GET report.html", lambda: rig.client.get(
                         f"{EXPORTS}/{answer.json()['export_id']}/report.html")),
+                    ("GET /exports/{id}", lambda: rig.client.get(
+                        f"{EXPORTS}/{answer.json()['export_id']}")),
                     ("POST cancel (ended)", lambda: rig.post(
                         f"/api/v1/jobs/{job_id}/cancel"))):
                 began = time.perf_counter()
@@ -633,7 +718,10 @@ def test_routes_add_nothing_to_the_tick(make_rig, tmp_path):
     assert submit.call_count == 0
 
 
-def test_the_registry_keeps_20_and_is_reset_by_both_paths(tmp_path):
+def test_the_registry_keeps_20_outlives_a_run_and_is_reset_for_tests(tmp_path):
+    """D10: the download lives as long as the process, so a run boundary
+    (clear_all_loader_caches, at Archive and at every Start) keeps the
+    registry; the perf harness's cold reset empties it (ruling 6)."""
     from nanometa_live.api.exports import (
         ExportRegistry, get_export_registry, reset_export_registry)
     registry = ExportRegistry()
@@ -646,12 +734,28 @@ def test_the_registry_keeps_20_and_is_reset_by_both_paths(tmp_path):
 
     from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
     shared = get_export_registry()
-    shared.add(tmp_path, "job")
+    reset_export_registry()
+    kept = shared.add(tmp_path, "job")
     clear_all_loader_caches()
-    assert len(shared) == 0
+    assert shared.known(kept) and len(shared) == 1
 
     from scripts.perf import instrument
     shared.add(tmp_path, "job")
     instrument.reset_caches()
     assert len(shared) == 0
     reset_export_registry()
+
+
+def test_the_export_job_fixtures_name_no_folder_and_no_message():
+    """The job outcomes the React client is tested against hold no path and
+    no exception message (ruling 7); the status fixtures hold both."""
+    fixtures = Path(__file__).resolve().parent / "fixtures" / "api"
+    outcomes = [json.loads(p.read_text())["outcome_text"]
+                for p in fixtures.glob("jobs.export_*.json")]
+    assert len(outcomes) == 5
+    for text in filter(None, outcomes):
+        assert "/" not in text and "Errno" not in text, text
+    status = json.loads(
+        (fixtures / "exports.status_done_not_screened.json").read_text())
+    assert "/results/demo/reports/" in status["sentence"]
+    assert "Errno 5" in status["sentence"]

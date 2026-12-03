@@ -2755,19 +2755,25 @@ EXPORT_FOLDER = RESULTS_DIR + "/reports"
 EXPORT_SUBFOLDER = EXPORT_FOLDER + "/nanometa_report_2026-12-01_08-00-31"
 
 
+#: A watchlist that was read, and one whose load failed.
+_LOAD_ERROR = "OSError: [Errno 5] Input/output error"
+
+
+def _export_watchlists():
+    from nanometa_live.core.export.report_inputs import WatchlistInput
+    return WatchlistInput({}, None), WatchlistInput(None, _LOAD_ERROR)
+
+
 def _export_views() -> Dict[str, Any]:
     """The export jobs of the fixtures: running, done (screened and not
     screened), failed on a full disk, and cancelled."""
-    from nanometa_live.api.exports import (
-        destination_failure, written_outcome)
+    from nanometa_live.api.exports import FAILED_SHORT, written_outcome_short
     from nanometa_live.api.jobs import CANCELLED_TEXT
-    from nanometa_live.core.export.report_inputs import WatchlistInput
     progress = "Copying raw result files: kraken2 (1 of 4)... (10%)"
-    done = written_outcome(Path(EXPORT_SUBFOLDER), WatchlistInput({}, None), None)
-    unscreened = written_outcome(
-        Path(EXPORT_SUBFOLDER),
-        WatchlistInput(None, "OSError: [Errno 5] Input/output error"), None)
-    full = destination_failure(EXPORT_FOLDER, OSError(28, "No space left on device"))
+    screened, not_screened = _export_watchlists()
+    done = written_outcome_short(screened, None)
+    unscreened = written_outcome_short(not_screened, None)
+    full = FAILED_SHORT.format(type="OSError")
     return {
         "export_running": _job("export", "running", progress=progress,
                                cancellable=True),
@@ -2809,6 +2815,29 @@ def job_fixtures() -> Dict[str, dict]:
     return out
 
 
+def _export_status_fixtures() -> Dict[str, dict]:
+    """``GET /exports/{export_id}`` (this machine only): the full sentences."""
+    from nanometa_live.api import exports as ex
+    from nanometa_live.api.jobs import CANCELLED_TEXT
+    from nanometa_live.api.models import ExportStatus
+    screened, not_screened = _export_watchlists()
+    sub = Path(EXPORT_SUBFOLDER)
+    cases = {
+        "running": ("running", None, ex.EXPORT_RUNNING),
+        "done": ("done", EXPORT_SUBFOLDER,
+                 ex.written_outcome(sub, screened, None)),
+        "done_not_screened": ("done", EXPORT_SUBFOLDER,
+                              ex.written_outcome(sub, not_screened, None)),
+        "failed_disk_full": ("failed", None, ex.destination_failure(
+            EXPORT_FOLDER, OSError(28, "No space left on device"))),
+        "cancelled": ("cancelled", None, CANCELLED_TEXT),
+    }
+    return {f"exports.status_{name}": ExportStatus(
+        export_id="Zm9yLWZpeHR1cmVzLW9ubHk", state=state, folder=folder,
+        report_available=folder is not None, sentence=sentence).model_dump(
+            mode="json") for name, (state, folder, sentence) in cases.items()}
+
+
 def export_fixtures() -> Dict[str, dict]:
     """``POST /exports`` answers and ``GET /exports/defaults``."""
     from nanometa_live.api import exports as ex
@@ -2829,6 +2858,7 @@ def export_fixtures() -> Dict[str, dict]:
         "unexpected": type_failure_text("export", "RuntimeError"),
     }
     out = {"exports.started": started.model_dump(mode="json"),
+           **_export_status_fixtures(),
            "exports.defaults": ExportDefaults(
                folder=EXPORT_FOLDER, results_dir=RESULTS_DIR).model_dump(
                    mode="json"),
