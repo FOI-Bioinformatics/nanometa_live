@@ -44,7 +44,7 @@ import json
 import logging
 import secrets
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
@@ -87,6 +87,9 @@ BUILTIN_LIST = "builtin_list"
 CHANGED_SINCE_OPENED = "changed_since_opened"
 INVALID = "invalid"
 NOT_SAVED = "not_saved"
+#: A change that was made (``ok``) and names switched-on lists that no
+#: watchlist folder of the project holds (``adopt_state_file``).
+LISTS_MISSING = "lists_missing"
 
 #: The keys of a configuration that place the project's watchlist folders.
 LIST_DIRS_KEYS = ("data_dir", "project_dir", "results_output_directory", "main_dir")
@@ -448,18 +451,6 @@ class WatchlistService:
                 logger.warning("Watchlist: %s", note.sentence)
             return note
 
-    def boot_again(self, config: Mapping[str, Any]) -> StartupNote:
-        """``boot`` on the project ``config`` names, announced as a change:
-        the version moves and ``on_change`` is called. A bundle import that
-        moved the session to the imported home calls it; the configuration's
-        ``watchlist`` block seeds that project only when it has no state
-        file yet."""
-        note = self.boot(config)
-        with self._op_lock:
-            self._n += 1
-        self._notify()
-        return note
-
     def refresh_if_changed(self) -> bool:
         """Reload when the state file changed since this process last read
         or wrote it (another instance on the project). One ``stat`` when
@@ -506,7 +497,13 @@ class WatchlistService:
     @_never_raises
     def adopt_state_file(self, path: Path) -> WatchlistOutcome:
         """Replace the project's watchlist with the state file at ``path``
-        (a deployment bundle's), as one change."""
+        (a deployment bundle's), as one change.
+
+        The state is written to this service's own state file (the running
+        session's project), so a restart on that project keeps it. A list
+        the state names as switched on that none of the project's watchlist
+        folders holds is stated in the sentence (the change is still made:
+        its records are kept, and it applies when the file is found)."""
         try:
             with open(path, "rb") as handle:
                 imported = WatchlistState.from_yaml(
@@ -515,8 +512,20 @@ class WatchlistService:
             return self._outcome(False, INVALID,
                                  f"The watchlist state in the bundle could not be "
                                  f"read ({_type(exc)}).")
-        return self._run(lambda _held: _copy(imported),
-                         "The watchlist of the bundle is used.")
+        outcome = self._run(lambda _held: _copy(imported),
+                            "The watchlist of the bundle is used.")
+        if not outcome.ok:
+            return outcome
+        available = self._available_list_ids()
+        missing = [w for w in imported.enabled_lists if w not in available]
+        if not missing:
+            return outcome
+        plural = len(missing) > 1
+        return replace(outcome, code=LISTS_MISSING, sentence=(
+            f"{outcome.sentence} The watchlist file{'s' if plural else ''} "
+            f"{', '.join(missing)} named as switched on could not be found in "
+            "this project's watchlist folders; nothing is screened from "
+            f"{'them' if plural else 'it'}."))
 
     # ------------------------------------------------------------------
     # Operations

@@ -145,7 +145,7 @@ class TestFinalizeImportRefreshesApp:
             input_contains="import-bundle-result-store",
         )
 
-    def test_success_pushes_imported_config_and_reloads_watchlists(self, app):
+    def test_success_pushes_imported_config_and_adopts_the_watchlist(self, app):
         imported_cfg = {"offline_mode": True, "kraken_db": "/field/db"}
         payload = {
             "_click": 1,
@@ -156,10 +156,10 @@ class TestFinalizeImportRefreshesApp:
         from tests.dash_test_utils import hold_config
         service = hold_config({})
         with patch("nanometa_live.app.app._init_offline_mode") as init_off, \
-             patch.object(prep, "_reload_watchlists_from_config") as reload_wm:
+             patch.object(prep, "_adopt_bundle_watchlist", return_value=None) as adopt_wl:
             out = self._fn(app)(payload)
         init_off.assert_called_once_with(True)
-        reload_wm.assert_called_once_with(imported_cfg)
+        adopt_wl.assert_called_once_with(payload["result"])
         # Outputs: (import-result children, app-config data, config-version)
         assert {k: out[1][k] for k in imported_cfg} == imported_cfg
         assert {k: service.config()[k] for k in imported_cfg} == imported_cfg
@@ -169,10 +169,10 @@ class TestFinalizeImportRefreshesApp:
 
         payload = {"_click": 1, "result": {"success": False, "warnings": ["x"]}}
         with patch("nanometa_live.app.app._init_offline_mode") as init_off, \
-             patch.object(prep, "_reload_watchlists_from_config") as reload_wm:
+             patch.object(prep, "_adopt_bundle_watchlist", return_value=None) as adopt_wl:
             out = self._fn(app)(payload)
         assert not init_off.called
-        assert not reload_wm.called
+        assert not adopt_wl.called
         assert out[1] is no_update
 
     def test_success_without_imported_config_skips_store(self, app):
@@ -180,7 +180,7 @@ class TestFinalizeImportRefreshesApp:
 
         payload = {"_click": 1, "result": {"success": True}}
         with patch("nanometa_live.app.app._init_offline_mode"), \
-             patch.object(prep, "_reload_watchlists_from_config"):
+             patch.object(prep, "_adopt_bundle_watchlist", return_value=None):
             out = self._fn(app)(payload)
         assert out[1] is no_update
 

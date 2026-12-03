@@ -29,7 +29,10 @@ from nanometa_live.core.watchlist.service import (
     entry_values,
     get_watchlist_service,
 )
-from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+from nanometa_live.core.watchlist.watchlist_manager import (
+    entry_ref,
+    get_watchlist_manager,
+)
 from nanometa_live.app.layouts.watchlist_layout import (
     _create_watchlist_pathogen_list,
     create_pathogen_row,
@@ -1199,10 +1202,14 @@ def register_watchlist_callbacks(app: Dash) -> None:
         Runs in a DiskcacheManager worker so the (potentially multi-minute)
         NCBI/GTDB probes never hold the Werkzeug request thread. The
         WatchlistManager singleton is empty in this worker, so it is loaded
-        from config here; the per-entry results are returned as
-        WatchlistEntry.to_dict() payloads via the watchlist-validation-results
-        store, and apply_background_validation_results (main process) copies
-        them onto the singleton the table reads. set_progress drives the
+        from the project's state file (``ensure_manager_loaded``); the
+        per-entry results are returned as WatchlistEntry.to_dict() payloads,
+        each with the entry's stable ``entry_id``, via the
+        watchlist-validation-results store, and
+        apply_background_validation_results (main process) records them
+        through the watchlist service (``apply_verification``), which saves
+        them in the state file and loads them into the singleton the table
+        reads. set_progress drives the
         modal progress bar; the modal open/close and button-disable are
         handled by the running= clause. Fires only from the request Store that
         request_validation writes for a genuine click (see there for why the
@@ -1278,7 +1285,11 @@ def register_watchlist_callbacks(app: Dash) -> None:
             except (TypeError, ValueError):
                 entry = None
             if entry is not None:
-                payloads.append(entry.to_dict())
+                # The stable id names the entry in the main process: a
+                # fork pair shares the NCBI taxid, and storage keys depend
+                # on load order.
+                payloads.append({**entry.to_dict(),
+                                 "entry_id": entry_ref(entry).id})
 
         validated = summary.get("validated", 0)
         set_progress((100, f"Validated {validated} of {total} entries", api_label))
@@ -1302,15 +1313,15 @@ def register_watchlist_callbacks(app: Dash) -> None:
             Output("toast-message", "data", allow_duplicate=True),
         ],
         Input("watchlist-validation-results", "data"),
-        [
-            State("watchlist-table-refresh", "data"),
-            State("app-config", "data"),
-        ],
+        State("watchlist-table-refresh", "data"),
         prevent_initial_call=True,
     )
-    def apply_background_validation_results(payload, current_refresh, config):
-        """Apply background-validation results onto the main-process
-        WatchlistManager singleton and refresh the table."""
+    def apply_background_validation_results(payload, current_refresh):
+        """Record the background verification's results through the
+        watchlist service (``apply_verification``): one change that saves
+        them in the state file and loads them into the main-process
+        WatchlistManager, then refresh the table. A change the service
+        refuses is stated and nothing is refreshed."""
         if not payload:
             raise PreventUpdate
 
@@ -1327,9 +1338,12 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if refused:
             return no_update, no_update, toast_message(*refused)
 
-        ensure_manager_loaded(config)
-        manager = get_watchlist_manager()
-        applied = manager.apply_validation_results(payload.get("results", []))
+        service = get_watchlist_service()
+        if service is None:
+            return no_update, no_update, _not_changed(NO_SERVICE_SENTENCE)
+        outcome = service.apply_verification(payload.get("results") or [])
+        if not outcome.ok:
+            return no_update, no_update, _not_changed(outcome.sentence)
 
         validated = payload.get("validated", 0)
         total = payload.get("total", 0)
@@ -1352,9 +1366,11 @@ def register_watchlist_callbacks(app: Dash) -> None:
         toast = {
             "type": "success" if validated and not failed else "warning" if failed else "info",
             "title": "Validation complete",
-            "message": f"Validated {validated} of {total} entries. {detail}",
+            "message": (f"Validated {validated} of {total} entries. "
+                        f"{outcome.sentence} {detail}"),
         }
-        return {"last_update": f"validate-{validated}-{applied}"}, new_refresh, toast
+        return ({"last_update": f"validate-{validated}-{outcome.version}"},
+                new_refresh, toast)
 
     # ---------------------------------------------------------------------
     # API Details Modal
@@ -2031,13 +2047,15 @@ def register_watchlist_callbacks(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def finalize_watchlist_import(result: Dict) -> Tuple:
-        """Main-process half of the import: session side effects + render.
+        """Main-process half of the import: the watchlist change + render.
 
-        The worker ran in a separate OS process, so its loader cache clears
-        and any manager state died with it. Everything the live app must
-        see happens here: cache invalidation, loading the imported file
-        into the WatchlistManager singleton, and the tab-state bump that
-        re-renders the watchlist views.
+        The worker ran in a separate OS process and only wrote the file.
+        The watchlist service switches the imported list on
+        (``adopt_imported_list``): it reads the file's current content, so
+        a replaced file's removed entries stop being screened, saves the
+        change in the state file and loads it into the WatchlistManager
+        singleton. The tab-state bump re-renders the watchlist views. A
+        change the service refuses is stated below the import's result.
         """
         if not result:
             raise PreventUpdate
@@ -2046,27 +2064,28 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if refused:
             return no_update, refusal_alert(refused)
 
-        from nanometa_live.core.watchlist.watchlist_loader import get_watchlist_loader
-
         _discard_pending_upload(result.get("path"))
 
         if not result.get("success"):
             return no_update, _render_import_result(result)
 
-        loader = get_watchlist_loader()
-        loader.invalidate_cache()
-
-        # Load into active session. The destination name must come from
-        # the same sanitizer import_watchlist used -- deriving it from
-        # the raw browser filename made the two disagree for any name
-        # the sanitizer changed, so the file was imported but never
-        # activated while the alert still claimed success (finding W1).
-        manager = get_watchlist_manager()
+        # The destination name must come from the same sanitizer
+        # import_watchlist used -- deriving it from the raw browser filename
+        # made the two disagree for any name the sanitizer changed, so the
+        # file was imported but never activated while the alert still
+        # claimed success (finding W1).
         dest_file = Path(result.get("dest_dir", "")) / result.get("dest_name", "")
-        if dest_file.exists():
-            # Reload, not add: a replaced file's removed entries must stop
-            # being screened (live test 2026-11-24).
-            manager.reload_custom_yaml_file(str(dest_file))
+        service = get_watchlist_service()
+        if service is None:
+            sentence = NO_SERVICE_SENTENCE
+        else:
+            outcome = service.adopt_imported_list(dest_file)
+            sentence = None if outcome.ok else outcome.sentence
+        if sentence is not None:
+            return no_update, html.Div([
+                _render_import_result(result),
+                dbc.Alert(sentence, color="warning", className="mt-2"),
+            ])
 
         filename = result.get("filename", "")
         return {"last_update": f"upload-{filename}"}, _render_import_result(result)
@@ -2178,7 +2197,11 @@ def register_watchlist_callbacks(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def handle_delete_watchlist(n_clicks_list):
-        """Delete a custom (user) watchlist file and remove from session."""
+        """Delete a custom (user) watchlist through the watchlist service
+        (``delete_list``): the list is switched off in the state file, its
+        file is deleted and its entries leave the manager. A built-in list,
+        or one of the project's own folder, is refused with the service's
+        sentence."""
         if not n_clicks_list or not any(n_clicks_list):
             raise PreventUpdate
 
@@ -2194,47 +2217,25 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if refused:
             return no_update, refusal_alert(refused)
 
-        from pathlib import Path
-        from nanometa_live.core.watchlist.watchlist_loader import get_watchlist_loader
-
-        # Only allow deleting user watchlists
-        loader = get_watchlist_loader()
-        watchlists = loader.discover_watchlists()
-        target = None
-        for wl in watchlists:
-            if wl.id == watchlist_id and wl.source == "user":
-                target = wl
-                break
-
-        if not target:
-            return (
-                no_update,
-                dbc.Alert("Only custom watchlists can be deleted.", color="warning", duration=5000),
-            )
-
-        try:
-            # Disable in manager first
-            manager = get_watchlist_manager()
-            manager.disable_watchlist(watchlist_id)
-
-            # Delete the file
-            target.file_path.unlink(missing_ok=True)
-
-            # Clear loader cache so it's no longer discovered
-            loader._cached_watchlists.pop(watchlist_id, None)
-            loader._loaded_pathogens.pop(watchlist_id, None)
-
-            return (
-                {"last_update": f"delete-{watchlist_id}"},
-                dbc.Alert([
-                    html.I(className="bi bi-trash me-2"),
-                    f"Removed: {target.name}",
-                ], color="info", duration=5000),
-            )
-        except Exception as e:
-            return (
-                no_update,
-                dbc.Alert(f"Delete failed: {e}", color="danger", duration=5000),
-            )
+        service = get_watchlist_service()
+        if service is None:
+            return no_update, dbc.Alert(NO_SERVICE_SENTENCE, color="warning",
+                                        duration=5000)
+        before = service.version
+        outcome = service.delete_list(watchlist_id)
+        # A list switched off whose file could not be deleted is a change
+        # (the version moved) that is refused: the views are drawn again.
+        state = ({"last_update": f"delete-{watchlist_id}"}
+                 if outcome.version != before else no_update)
+        if not outcome.ok:
+            return state, dbc.Alert(outcome.sentence, color="warning",
+                                    duration=8000)
+        return (
+            state,
+            dbc.Alert([
+                html.I(className="bi bi-trash me-2"),
+                outcome.sentence,
+            ], color="info", duration=5000),
+        )
 
     logger.info("Watchlist tab callbacks registered")

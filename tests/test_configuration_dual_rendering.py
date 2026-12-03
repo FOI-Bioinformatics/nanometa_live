@@ -1082,7 +1082,7 @@ def test_a_refused_database_shows_the_refusal(tmp_path, hold):
 def test_an_imported_bundle_changes_the_services_configuration(tmp_path, hold):
     """The import finalizer holds the bundle's rebased configuration in the
     service (``ConfigService.adopt_import``), which every tab follows, and
-    reloads the watchlists; a failure of that change is stated."""
+    adopts the bundle's watchlist; a failure of that change is stated."""
     from nanometa_live.app.tabs import preparation_tab as prep
 
     service = hold(_config(tmp_path))
@@ -1095,10 +1095,10 @@ def test_an_imported_bundle_changes_the_services_configuration(tmp_path, hold):
                                input_contains="import-bundle-result-store")
     before = service.version
     with patch("nanometa_live.app.app._init_offline_mode") as init_off, \
-            patch.object(prep, "_reload_watchlists_from_config") as reload_wm:
+            patch.object(prep, "_adopt_bundle_watchlist", return_value=None) as adopt_wl:
         out, tab, held = finalize(payload)
     init_off.assert_called_once_with(True)
-    reload_wm.assert_called_once_with(imported)
+    adopt_wl.assert_called_once_with(payload["result"])
     held_config = service.config()
     assert held_config["kraken_db"] == "/field/db" and held_config["offline_mode"] is True
     assert held_config["data_dir"] == str(tmp_path / "field")
@@ -1111,7 +1111,7 @@ def test_an_imported_bundle_changes_the_services_configuration(tmp_path, hold):
     with patch("nanometa_live.api.config_service.resolve_run_outdir",
                side_effect=RuntimeError("boom")), \
             patch("nanometa_live.app.app._init_offline_mode"), \
-            patch.object(prep, "_reload_watchlists_from_config"):
+            patch.object(prep, "_adopt_bundle_watchlist", return_value=None):
         out, tab, held = finalize(dict(payload, _click=2))
     assert "The configuration could not be changed: RuntimeError." in _label_text(out)
     assert tab is no_update and held is no_update

@@ -10,6 +10,7 @@ tests") against a temporary watchlist directory.
 import base64
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -105,6 +106,22 @@ def _reset_manager_loader_cache():
     wm_mod._watchlist_loader = None
 
 
+def _outcome(ok=True, sentence="done", version="v-1", code="ok"):
+    return SimpleNamespace(ok=ok, code=code, sentence=sentence, version=version)
+
+
+@pytest.fixture(autouse=True)
+def service():
+    """The watchlist service the import and delete go through (plan 4d):
+    a recorder whose operations succeed unless a test says otherwise."""
+    svc = MagicMock()
+    svc.version = "v-0"
+    svc.adopt_imported_list.return_value = _outcome(sentence="Imported: field")
+    svc.delete_list.return_value = _outcome(sentence="Removed: Field List")
+    with patch.object(wt, "get_watchlist_service", return_value=svc):
+        yield svc
+
+
 @pytest.fixture
 def user_wl_dir(tmp_path, monkeypatch):
     """Point the whole watchlist stack at a throwaway directory."""
@@ -193,20 +210,19 @@ def fresh_loader(user_wl_dir):
 
 class TestUploadCallback:
     def test_valid_upload_persists_and_loads(
-        self, import_chain, fresh_loader, user_wl_dir
+        self, import_chain, fresh_loader, user_wl_dir, service
     ):
-        manager = MagicMock()
-        with patch.object(wt, "get_watchlist_manager", return_value=manager):
-            state, alert, _fb, _p, _r = import_chain(
-                _contents(VALID_YAML), "field.yaml")
+        state, alert, _fb, _p, _r = import_chain(
+            _contents(VALID_YAML), "field.yaml")
 
         saved = user_wl_dir / "field.yaml"
         assert saved.exists(), "upload must persist to the user watchlist dir"
         assert yaml.safe_load(saved.read_text())["metadata"]["name"] == "Field List"
         assert state["last_update"] == "upload-field.yaml"
-        # The session manager is told to load the persisted file, or the
-        # organisms would not appear until the next restart.
-        manager.reload_custom_yaml_file.assert_called_once_with(str(saved))
+        # The watchlist service switches the persisted file on, or the
+        # organisms would not appear (plan 4d: and the choice would not
+        # survive a restart).
+        service.adopt_imported_list.assert_called_once_with(saved)
         text = _alert_text(alert)
         assert "Imported: field.yaml" in text
         assert "2 pathogens" in text
@@ -227,10 +243,8 @@ class TestUploadCallback:
     def test_entries_without_taxid_are_flagged(
         self, import_chain, fresh_loader, user_wl_dir
     ):
-        manager = MagicMock()
-        with patch.object(wt, "get_watchlist_manager", return_value=manager):
-            _s, alert, _fb, _p, _r = import_chain(
-                _contents(NO_TAXID_YAML), "names.yaml")
+        _s, alert, _fb, _p, _r = import_chain(
+            _contents(NO_TAXID_YAML), "names.yaml")
 
         text = _alert_text(alert)
         assert "no taxonomy ID" in text
@@ -241,10 +255,8 @@ class TestUploadCallback:
     def test_all_entries_with_taxid_gives_clean_success(
         self, import_chain, fresh_loader
     ):
-        manager = MagicMock()
-        with patch.object(wt, "get_watchlist_manager", return_value=manager):
-            _s, alert, _fb, _p, _r = import_chain(
-                _contents(VALID_YAML), "field.yaml")
+        _s, alert, _fb, _p, _r = import_chain(
+            _contents(VALID_YAML), "field.yaml")
         assert alert.color == "success"
         assert "no taxonomy ID" not in _alert_text(alert)
 
@@ -289,7 +301,7 @@ class TestImportWorkerIsolation:
     OS process, where singleton mutations are invisible to the app)."""
 
     def test_worker_never_touches_the_manager_and_reports_progress(
-        self, upload_fn, worker_fn, fresh_loader, user_wl_dir
+        self, upload_fn, worker_fn, fresh_loader, user_wl_dir, service
     ):
         manager = MagicMock()
         progress_calls = []
@@ -301,7 +313,7 @@ class TestImportWorkerIsolation:
         assert result["success"] is True
         assert result["count"] == 2
         assert result["dest_name"] == "field.yaml"
-        manager.reload_custom_yaml_file.assert_not_called()
+        assert manager.method_calls == [] and service.method_calls == []
         assert len(progress_calls) >= 2, "the worker must report progress"
 
     def test_worker_result_for_missing_pending_file(
@@ -317,39 +329,55 @@ class TestImportWorkerIsolation:
 
 
 class TestImportParseCount:
-    def test_full_import_parses_the_yaml_at_most_twice(
-        self, import_chain, fresh_loader, user_wl_dir, monkeypatch
+    def test_the_imported_file_is_parsed_three_times_with_the_first_render(
+        self, import_chain, fresh_loader, user_wl_dir, tmp_path, monkeypatch
     ):
         """One upload used to be parsed 5-6 times (validate, taxid audit,
         import re-validate, session validate + load, cache-refill load).
-        The budget: once in the worker (validate_and_parse), once for the
-        destination file in the finalize path."""
+        The budget, for the import and the tab's first render after it:
+        once in the worker (validate_and_parse), and in the finalize once
+        for the discovery of the new file and once for its entries, which
+        the watchlist service loads (plan 4d). The render that follows is
+        served from the discovery cache. Before plan 4d the finalize parsed
+        once and that render's discovery once: the same three."""
         from nanometa_live.core.watchlist import watchlist_loader as wl_mod
+        from nanometa_live.core.watchlist import watchlist_manager as wm_mod
+        from nanometa_live.core.watchlist.service import WatchlistService
+        from nanometa_live.core.watchlist.watchlist_manager import (
+            WatchlistManager,
+        )
+
+        manager = WatchlistManager()
+        real = WatchlistService(manager=manager)
+        real.boot({"data_dir": str(tmp_path / "data_home")})
 
         counts = {"n": 0}
         real_safe_load = yaml.safe_load
 
+        def is_imported(stream):
+            if isinstance(stream, bytes):
+                return b"Field List" in stream
+            if isinstance(stream, str):
+                return "Field List" in stream
+            return str(getattr(stream, "name", "")).endswith("field.yaml")
+
         def counting(stream):
-            counts["n"] += 1
+            if is_imported(stream):
+                counts["n"] += 1
             return real_safe_load(stream)
 
         monkeypatch.setattr(wl_mod.yaml, "safe_load", counting)
-        from nanometa_live.core.watchlist import watchlist_manager as wm_mod
         monkeypatch.setattr(wm_mod.yaml, "safe_load", counting)
 
-        from nanometa_live.core.watchlist.watchlist_manager import (
-            WatchlistManager,
-        )
-        manager = WatchlistManager()
-        manager._entries.clear()
-        manager._name_index.clear()
-        with patch.object(wt, "get_watchlist_manager",
-                          return_value=manager):
+        with patch.object(wt, "get_watchlist_service", return_value=real):
             state, _a, _fb, _p, _r = import_chain(
                 _contents(VALID_YAML), "field.yaml")
+            assert state["last_update"] == "upload-field.yaml"
+            assert any(e.name == "Listeria monocytogenes"
+                       for e in manager.get_active_entries().values())
+            manager.get_available_watchlists()
 
-        assert state is not None
-        assert counts["n"] <= 2, (
+        assert counts["n"] <= 3, (
             f"import parsed the watchlist YAML {counts['n']} times"
         )
 
@@ -375,11 +403,9 @@ class TestReplaceFlow:
     def test_collision_returns_pending_payload_without_the_blob(
         self, import_chain, upload_fn, fresh_loader, user_wl_dir
     ):
-        manager = MagicMock()
-        with patch.object(wt, "get_watchlist_manager", return_value=manager):
-            import_chain(_contents(VALID_YAML), "field.yaml")
-            other = VALID_YAML.replace("Field List", "Corrected List")
-            alert, pending, _req = upload_fn(_contents(other), "field.yaml")
+        import_chain(_contents(VALID_YAML), "field.yaml")
+        other = VALID_YAML.replace("Field List", "Corrected List")
+        alert, pending, _req = upload_fn(_contents(other), "field.yaml")
         assert pending is not None
         assert pending["filename"] == "field.yaml"
         assert Path(pending["path"]).exists()
@@ -391,17 +417,15 @@ class TestReplaceFlow:
 
     def test_confirmed_replace_overwrites_and_activates(
         self, import_chain, upload_fn, replace_fn, worker_fn, finalize_fn,
-        fresh_loader, user_wl_dir
+        fresh_loader, user_wl_dir, service
     ):
-        manager = MagicMock()
-        with patch.object(wt, "get_watchlist_manager", return_value=manager):
-            import_chain(_contents(VALID_YAML), "field.yaml")
-            other = VALID_YAML.replace("Field List", "Corrected List")
-            _a, pending, _req = upload_fn(_contents(other), "field.yaml")
-            _alert2, cleared, request = replace_fn(1, pending)
-            assert request["overwrite"] is True
-            result = worker_fn(lambda *_a: None, request)
-            state, alert = finalize_fn(result)
+        import_chain(_contents(VALID_YAML), "field.yaml")
+        other = VALID_YAML.replace("Field List", "Corrected List")
+        _a, pending, _req = upload_fn(_contents(other), "field.yaml")
+        _alert2, cleared, request = replace_fn(1, pending)
+        assert request["overwrite"] is True
+        result = worker_fn(lambda *_a: None, request)
+        state, alert = finalize_fn(result)
 
         saved = user_wl_dir / "field.yaml"
         assert yaml.safe_load(saved.read_text())["metadata"]["name"] == "Corrected List"
@@ -409,8 +433,9 @@ class TestReplaceFlow:
         assert "Replaced: field.yaml" in _alert_text(alert)
         assert cleared is None
         # Activation runs for the replacement too (snapshot rehydration
-        # depends on the tab-state write; the manager reload on this call).
-        assert manager.reload_custom_yaml_file.call_count == 2
+        # depends on the tab-state write; the service reads the file's new
+        # content on this call).
+        assert service.adopt_imported_list.call_count == 2
         # The consumed pending file is gone.
         assert not (user_wl_dir / ".pending" / "field.yaml").exists()
 
@@ -551,37 +576,28 @@ class TestFindEntriesWithoutTaxid:
 
 
 class TestDeleteCallback:
-    def test_delete_removes_file_and_disables_entry(
-        self, delete_fn, fresh_loader, user_wl_dir, tmp_path
-    ):
-        src = tmp_path / "field.yaml"
-        src.write_text(VALID_YAML)
-        assert fresh_loader.import_watchlist(src)[0]
-        target = user_wl_dir / "field.yaml"
-        assert target.exists()
-        fresh_loader.discover_watchlists()
+    """The delete goes through the watchlist service (plan 4d); the file,
+    state and entries it changes are tested with the real service in
+    tests/test_watchlist_dash_service.py."""
 
-        manager = MagicMock()
-        with patch.object(wt, "get_watchlist_manager", return_value=manager), \
-                patch.object(wt, "ctx", MagicMock(
-                    triggered_id={"type": "watchlist-file-delete",
-                                  "index": "field"})):
+    def test_delete_goes_through_the_service(self, delete_fn, service):
+        with patch.object(wt, "ctx", MagicMock(
+                triggered_id={"type": "watchlist-file-delete", "index": "field"})):
             state, alert = delete_fn([1])
 
-        assert not target.exists()
-        manager.disable_watchlist.assert_called_once_with("field")
+        service.delete_list.assert_called_once_with("field")
         assert state["last_update"] == "delete-field"
-        assert "Removed" in _alert_text(alert)
+        assert "Removed: Field List" in _alert_text(alert)
 
-    def test_builtin_watchlist_cannot_be_deleted(
-        self, delete_fn, fresh_loader, tmp_path
-    ):
+    def test_builtin_watchlist_cannot_be_deleted(self, delete_fn, service):
         from dash import no_update
+        from nanometa_live.core.watchlist.service import BUILTIN_LIST_SENTENCE
 
-        with patch.object(fresh_loader, "discover_watchlists", return_value=[]), \
-                patch.object(wt, "ctx", MagicMock(
-                    triggered_id={"type": "watchlist-file-delete",
-                                  "index": "biothreat"})):
+        service.delete_list.return_value = _outcome(
+            ok=False, code="builtin_list", sentence=BUILTIN_LIST_SENTENCE,
+            version=service.version)
+        with patch.object(wt, "ctx", MagicMock(
+                triggered_id={"type": "watchlist-file-delete", "index": "biothreat"})):
             state, alert = delete_fn([1])
 
         assert state is no_update

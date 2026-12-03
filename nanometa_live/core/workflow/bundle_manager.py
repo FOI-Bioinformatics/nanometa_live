@@ -82,6 +82,10 @@ _PLUGIN_PREFIXES = ("nf-schema", "nf-validation", "nf-wave", "nf-console")
 # copied from ``~/.nanometa/containers``.
 _BUNDLED_PIPELINE_CONTAINERS_DIRNAME = "pipeline_containers"
 
+# The watchlist state file (plan 4d), at the top level of a bundle. Its name
+# is ``NanometaPaths.watchlist_state``'s.
+_WATCHLIST_STATE_FILENAME = "watchlist_state.yaml"
+
 # Default container registry for refs that omit one. nanometanf sets
 # `docker.registry = 'quay.io'` (nextflow.config), so a bare ref like
 # `biocontainers/seqkit:2.9.0--h9ee0642_0` resolves to
@@ -698,7 +702,9 @@ bioconda/conda-forge and fail.
 - pipeline_containers/           Pipeline module images pulled at export
                                  (docker .tar / singularity .img), for
                                  docker/singularity bundles
-- watchlist_toggle_state.yaml    Per-entry enable/disable selections
+- watchlist_state.yaml           The watchlist: switched-on lists, entries
+                                 switched off, custom species, edited
+                                 fields and verification results
 - config.yaml                    Application configuration snapshot
 - manifest.json                  Bundle manifest with checksums
 
@@ -946,13 +952,11 @@ class BundleManager:
                 )
                 manifest["export_warnings"].extend(meta_warnings)
 
-            # Copy per-entry watchlist toggle state so the field machine
-            # restores the operator's enable/disable selections instead of
-            # falling back to defaults. Older bundles may lack this file.
-            toggle_src = home / "watchlist_toggle_state.yaml"
-            if toggle_src.exists():
-                toggle_dst = staging / "watchlist_toggle_state.yaml"
-                shutil.copy2(toggle_src, toggle_dst)
+            # Carry the project's watchlist state file (plan 4d): the
+            # configuration holds no watchlist, so this file is the only
+            # record of which lists are on, the entries switched off, the
+            # custom species, edited fields and verification results.
+            self._stage_watchlist_state(staging, config, home, manifest)
 
             # Bundle the pipeline source checkout so the field machine does
             # not depend on the build-machine's absolute path.
@@ -1900,16 +1904,11 @@ class BundleManager:
             if config_src.exists():
                 shutil.copy2(config_src, home / "config.yaml")
 
-            # Restore per-entry watchlist toggle state if the bundle
-            # carries one. Older bundles predate this file, so absence
-            # is silently tolerated.
-            toggle_src = tmp / "watchlist_toggle_state.yaml"
-            if toggle_src.exists():
-                toggle_dst = home / "watchlist_toggle_state.yaml"
-                shutil.copy2(toggle_src, toggle_dst)
-                logger.info(
-                    "Imported watchlist_toggle_state.yaml from bundle"
-                )
+            # Restore the watchlist state file if the bundle carries one.
+            # Older bundles predate it, so absence is silently tolerated.
+            state_src = tmp / _WATCHLIST_STATE_FILENAME
+            if state_src.exists():
+                self._restore_watchlist_state(state_src, home, result)
 
             # Import taxonomy snapshot
             taxonomy_snapshot = tmp / "cache" / "taxonomy_snapshot.json"
@@ -2114,6 +2113,12 @@ class BundleManager:
                     # directory, which always exists on this machine.
                     if cfg.get("results_dir_override"):
                         cfg["results_dir_override"] = ""
+                    # The project folder is the build machine's too. Without
+                    # it the project-scoped state (the watchlist state file,
+                    # mappings, operator watchlists) resolves to this home,
+                    # where the import restored it; a launch with --project
+                    # or the default project folder sets it again.
+                    cfg.pop("project_dir", None)
                     if kraken_db_path:
                         cfg["kraken_db"] = kraken_db_path
                     # No DB path supplied: config still carries the export-time
@@ -3182,6 +3187,88 @@ class BundleManager:
         if shutil.which("docker"):
             return "docker"
         return None
+
+    def _stage_watchlist_state(
+        self,
+        staging: Path,
+        config: Optional[Dict[str, Any]],
+        home: Path,
+        manifest: Dict[str, Any],
+    ) -> None:
+        """Copy the exporting project's watchlist state file into the bundle.
+
+        The file is the one ``NanometaPaths`` resolves for the configuration
+        (its project, else ``home``). Every change replaces it atomically, so
+        a plain copy reads one complete version. A project without a state
+        file (no watchlist service has run on it) ships none; a file that
+        cannot be read is not shipped and the export says so.
+        """
+        from nanometa_live.core.utils.paths import NanometaPaths
+        import yaml
+
+        from nanometa_live.core.watchlist.state_file import (
+            StateFileError,
+            WatchlistState,
+        )
+
+        src = NanometaPaths.from_config(
+            {**(config or {}), "data_dir": str(home)}).watchlist_state
+        if not src.exists():
+            logger.info("No watchlist state file at %s; the bundle carries none",
+                        src)
+            return
+        try:
+            data = src.read_bytes()
+            WatchlistState.from_yaml(yaml.safe_load(data.decode("utf-8")))
+        except (OSError, UnicodeDecodeError, yaml.YAMLError, StateFileError) as exc:
+            manifest["export_warnings"].append(
+                f"The watchlist state file {src} could not be read "
+                f"({type(exc).__name__}); the bundle carries no watchlist, and "
+                "the field machine starts without one.")
+            return
+        (staging / _WATCHLIST_STATE_FILENAME).write_bytes(data)
+
+    def _restore_watchlist_state(
+        self, src: Path, home: Path, result: Dict[str, Any]
+    ) -> None:
+        """Write the bundle's watchlist state as the state file of ``home``.
+
+        ``home`` is the project the rebased configuration resolves to (the
+        build machine's project folder is dropped from it). The file is
+        written as every watchlist change writes it (under its lock,
+        atomically, the replaced file kept as ``.previous``), and its path is
+        returned in ``result["watchlist_state_path"]``: a running app adopts
+        it into its own watchlist (``WatchlistService.adopt_state_file``).
+        """
+        from nanometa_live.core.utils.paths import NanometaPaths
+        import yaml
+
+        from nanometa_live.core.watchlist.state_file import (
+            StateFileError,
+            StateWriteError,
+            WatchlistState,
+            change_state,
+        )
+
+        try:
+            imported = WatchlistState.from_yaml(
+                yaml.safe_load(src.read_bytes().decode("utf-8")))
+        except (OSError, UnicodeDecodeError, yaml.YAMLError, StateFileError) as exc:
+            result["warnings"].append(
+                "The watchlist state in the bundle could not be read "
+                f"({type(exc).__name__}); the watchlist was not restored.")
+            return
+        dest = NanometaPaths.from_data_dir(home).watchlist_state
+        try:
+            change_state(dest, lambda _held: imported, datetime.now())
+        except StateWriteError as exc:
+            result["warnings"].append(
+                f"The watchlist state could not be written to {dest} "
+                f"({type(exc).__name__}); the watchlist was not restored.")
+            return
+        result["watchlist_state_path"] = str(dest)
+        logger.info("Restored the watchlist state file from the bundle to %s",
+                    dest)
 
     def _copy_builtin_watchlists(
         self, dst_dir: Path, manifest: Dict[str, Any]

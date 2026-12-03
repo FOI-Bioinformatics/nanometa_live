@@ -35,7 +35,7 @@ from nanometa_live.core.watchlist.watchlist_manager import (
     reset_watchlist_manager,
 )
 from tests.dash_test_utils import get_callback_fn, make_callback_app
-from tests.test_watchlist_service import ALPHA, BETA, _write_list
+from tests.test_watchlist_service import ALPHA, BETA, GAMMA, _write_list
 
 pytestmark = pytest.mark.callback
 
@@ -869,6 +869,219 @@ def test_the_werkzeug_server_resubmits_readiness_on_a_watchlist_change(tmp_path)
     # test_a_watchlist_change_wakes_the_hub_and_resubmits_readiness.
 
 
+
+# --------------------------------------------------------------------------- #
+# Import, list delete and verification (Task 6)
+# --------------------------------------------------------------------------- #
+
+FICTIVA = stable_entry_id(999991, None, "Examplea fictiva")
+
+
+def _boot_config(project: Path) -> dict:
+    return {"project_dir": str(project), "data_dir": str(project.parent / "data")}
+
+
+def _restart(project: Path):
+    """A new process on the same project: the service boots from the file."""
+    reset_watchlist_service()
+    reset_watchlist_manager()
+    _get_watchlist_loader().invalidate_cache()
+    return install_watchlist_service(_boot_config(project))
+
+
+def _user_dir(project: Path) -> Path:
+    """The operator watchlist folder of the project (uploads land here)."""
+    return project / ".nanometa" / "watchlists"
+
+
+def test_an_import_is_adopted_through_the_service_and_survives_a_restart(
+        project, wl_app):
+    dest = _write_list(_user_dir(project), "gamma", GAMMA)
+    pending = _user_dir(project) / ".pending" / "gamma.yaml"
+    pending.parent.mkdir(parents=True)
+    pending.write_text("x")
+    service = get_watchlist_service()
+    fn = get_callback_fn(wl_app, "watchlist-tab-state.data",
+                         input_contains="watchlist-import-result")
+    result = {"success": True, "path": str(pending), "dest_dir": str(dest.parent),
+              "dest_name": "gamma.yaml", "filename": "gamma.yaml", "count": 1,
+              "watchlist_id": "gamma"}
+    with patch.object(service, "adopt_imported_list",
+                      wraps=service.adopt_imported_list) as op:
+        state, alert = fn(result)
+    op.assert_called_once_with(dest)
+    assert state["last_update"] == "upload-gamma.yaml"
+    assert "Imported: gamma.yaml" in _component_text(alert)
+    assert not pending.exists()
+    assert _key(FICTIVA) is not None
+    assert "gamma" in _state_file(project)["enabled_lists"]
+
+    _restart(project)
+    assert _key(FICTIVA) is not None
+    assert "gamma" in get_watchlist_service().state().enabled_lists
+
+
+def test_a_replaced_import_withdraws_the_entries_it_dropped(project, wl_app):
+    fn = get_callback_fn(wl_app, "watchlist-tab-state.data",
+                         input_contains="watchlist-import-result")
+    dest = _write_list(_user_dir(project), "gamma", GAMMA)
+    result = {"success": True, "dest_dir": str(dest.parent),
+              "dest_name": "gamma.yaml", "filename": "gamma.yaml"}
+    fn(result)
+    assert _key(FICTIVA) is not None
+    replaced = {**GAMMA, "pathogens": [
+        {"name": "Examplea altera", "taxid_ncbi": 999_993,
+         "threat_level": "high", "alert_threshold": 5}]}
+    _write_list(_user_dir(project), "gamma", replaced)
+    fn(dict(result, overwrite=True))
+    assert _key(FICTIVA) is None
+    assert _key(stable_entry_id(999993, None, "Examplea altera")) is not None
+
+
+def test_a_refused_import_states_the_sentence(project, wl_app):
+    dest = _write_list(_user_dir(project), "gamma", GAMMA)
+    service = _refused_service()
+    service.adopt_imported_list.return_value = REFUSED
+    fn = get_callback_fn(wl_app, "watchlist-tab-state.data",
+                         input_contains="watchlist-import-result")
+    with patch.object(_wt(), "get_watchlist_service", return_value=service):
+        state, alert = fn({"success": True, "dest_dir": str(dest.parent),
+                           "dest_name": "gamma.yaml", "filename": "gamma.yaml"})
+    from dash import no_update
+    assert state is no_update
+    assert REFUSED.sentence in _component_text(alert)
+
+
+def _delete(wl_app, list_id):
+    fn = get_callback_fn(wl_app, "watchlist-upload-feedback.children",
+                         input_contains="watchlist-file-delete")
+    return _call(_wt(), fn, {"type": "watchlist-file-delete", "index": list_id}, [1])
+
+
+def test_deleting_a_custom_list_removes_its_entries_and_survives_a_restart(
+        project, wl_app):
+    path = _write_list(_user_dir(project), "gamma", GAMMA)
+    service = get_watchlist_service()
+    assert service.adopt_imported_list(path).ok
+    assert _key(FICTIVA) is not None
+
+    with patch.object(service, "delete_list", wraps=service.delete_list) as op:
+        state, alert = _delete(wl_app, "gamma")
+    op.assert_called_once_with("gamma")
+    assert state["last_update"] == "delete-gamma"
+    assert "Removed: Gamma list" in _component_text(alert)
+    assert not path.exists()
+    assert _key(FICTIVA) is None
+    assert "gamma" not in _state_file(project)["enabled_lists"]
+
+    _restart(project)
+    assert _key(FICTIVA) is None
+    assert "gamma" not in get_watchlist_service().state().enabled_lists
+
+
+def test_a_builtin_list_cannot_be_deleted(project, wl_app):
+    from dash import no_update
+    from nanometa_live.core.watchlist.service import BUILTIN_LIST_SENTENCE
+
+    builtin = next(meta for meta in _get_watchlist_loader().discover_watchlists()
+                   if meta.source == "builtin")
+    before = _state_file(project)
+    state, alert = _delete(wl_app, builtin.id)
+    assert state is no_update
+    assert BUILTIN_LIST_SENTENCE in _component_text(alert)
+    assert Path(builtin.file_path).exists()
+    assert _state_file(project) == before
+    # A list of the project's own folder is not deletable either.
+    state, alert = _delete(wl_app, "alpha")
+    assert state is no_update
+    assert BUILTIN_LIST_SENTENCE in _component_text(alert)
+    assert (project / "watchlists" / "alpha.yaml").exists()
+
+
+def test_a_refused_delete_states_the_sentence(wl_app):
+    from dash import no_update
+
+    service = _refused_service()
+    service.delete_list.return_value = REFUSED
+    service.version = REFUSED.version  # a refusal that changed nothing
+    with patch.object(_wt(), "get_watchlist_service", return_value=service):
+        state, alert = _delete(wl_app, "gamma")
+    assert state is no_update
+    assert REFUSED.sentence in _component_text(alert)
+
+
+def test_verification_results_are_applied_through_the_service_and_survive_a_restart(
+        project, wl_app):
+    from nanometa_live.core.watchlist.service import ensure_manager_loaded
+    from nanometa_live.core.watchlist.watchlist_manager import WatchlistManager
+
+    wt = _wt()
+    config = _boot_config(project)
+    live = get_watchlist_manager()
+    key = _key(TULARENSIS)
+
+    # The worker runs in its own process: an empty manager there, loaded
+    # from the project's state file through ensure_manager_loaded.
+    worker_manager = WatchlistManager()
+    loads = []
+
+    def load(cfg):
+        loads.append(cfg)
+        ensure_manager_loaded(cfg, manager=worker_manager)
+
+    def verify(taxids, use_ncbi, use_gtdb, progress_callback, offline_mode):
+        for taxid in taxids:
+            entry = worker_manager._entries[int(taxid)]
+            entry.validated = True
+            entry.validation_date = "2026-12-03"
+            entry.ncbi_link = "https://www.ncbi.nlm.nih.gov/taxonomy/263"
+            entry.api_sciname = "Francisella tularensis"
+        return {"validated": len(taxids), "failed": 0}
+
+    worker_manager.bulk_validate_entries = verify
+    worker = get_callback_fn(wl_app, "watchlist-validation-results.data")
+    with patch.object(wt, "ensure_manager_loaded", side_effect=load), \
+            patch.object(wt, "get_watchlist_manager", return_value=worker_manager):
+        payload = worker(lambda *_a: None, {"scope": "row", "taxid": key},
+                         ["ncbi"], config)
+    assert loads == [config]
+    assert [p["entry_id"] for p in payload["results"]] == [TULARENSIS]
+    # Nothing reached the live manager from the worker.
+    assert not live.get_all_entries()[key].validated
+
+    service = get_watchlist_service()
+    finalize = get_callback_fn(wl_app, "toast-message.data",
+                               input_contains="watchlist-validation-results")
+    with patch.object(service, "apply_verification",
+                      wraps=service.apply_verification) as op:
+        tab_state, refresh, toast = finalize(payload, 0)
+    op.assert_called_once_with(payload["results"])
+    assert tab_state["last_update"] and refresh == 1
+    assert "Validated 1 of 1 entries" in toast["message"]
+    assert "1 verification result saved." in toast["message"]
+    assert get_watchlist_manager().get_all_entries()[key].validated
+    records = _state_file(project)["verification"]
+    assert [r["name"] for r in records] == ["Francisella tularensis"]
+
+    _restart(project)
+    entry = _entry(TULARENSIS)
+    assert entry.validated and entry.ncbi_link.endswith("/263")
+
+
+def test_a_refused_verification_states_the_sentence(wl_app):
+    from dash import no_update
+
+    service = _refused_service()
+    service.apply_verification.return_value = REFUSED
+    finalize = get_callback_fn(wl_app, "toast-message.data",
+                               input_contains="watchlist-validation-results")
+    with patch.object(_wt(), "get_watchlist_service", return_value=service):
+        tab_state, refresh, toast = finalize(
+            {"results": [{"entry_id": TULARENSIS}], "validated": 1, "total": 1}, 0)
+    assert tab_state is no_update and refresh is no_update
+    assert toast["message"] == REFUSED.sentence
+
+
 # --------------------------------------------------------------------------- #
 # The fence
 # --------------------------------------------------------------------------- #
@@ -878,18 +1091,6 @@ MANAGER_MUTATORS = ("toggle_entry", "set_entries_enabled", "enable_watchlist",
                     "disable_watchlist", "add_custom_entry", "remove_entry",
                     "apply_validation_results", "update_entry_threshold",
                     "toggle_category", "reload_custom_yaml_file", "load_config")
-
-#: Callers that remain until plan 4d Task 6 moves import, delete and
-#: verification onto the service, as (file under nanometa_live/, function).
-UNTIL_TASK_6 = {
-    ("app/tabs/watchlist_tab.py", "apply_background_validation_results"):
-        "apply_validation_results: verification results (Task 6)",
-    ("app/tabs/watchlist_tab.py", "finalize_watchlist_import"):
-        "reload_custom_yaml_file: import (Task 6)",
-    ("app/tabs/watchlist_tab.py", "handle_delete_watchlist"):
-        "disable_watchlist: list delete (Task 6)",
-}
-
 
 def _receiver_is_allowed(method: str, receiver: str, rel: str) -> bool:
     """A call on the watchlist service, or a configuration file loader's
@@ -926,8 +1127,5 @@ def test_only_the_service_calls_a_manager_mutator():
     by_line = {}
     for rel, name, method, line in found:
         by_line[(rel, line)] = (rel, name, method)
-    callers = {(rel, name) for rel, name, _m in by_line.values()}
-    assert callers - set(UNTIL_TASK_6) == set(), sorted(by_line.values())
-    for key in UNTIL_TASK_6:
-        assert key in callers, f"{key} no longer calls a mutator: remove it"
+    assert by_line == {}, sorted(by_line.values())
 

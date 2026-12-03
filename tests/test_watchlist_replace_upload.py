@@ -49,11 +49,15 @@ def test_reload_withdraws_entries_the_new_file_dropped(tmp_path):
     assert "Imaginary organismus" not in names
 
 
-def test_finalize_uses_reload(tmp_path):
-    """The import finalizer must reload, not add on top."""
+def test_finalize_goes_through_the_service(tmp_path):
+    """The import finalizer asks the watchlist service to switch the list
+    on, which reads the file's current content (not added on top; the
+    replaced file's dropped entries are withdrawn:
+    tests/test_watchlist_dash_service.py::
+    test_a_replaced_import_withdraws_the_entries_it_dropped)."""
     import inspect
     from nanometa_live.app.tabs import watchlist_tab
     src = inspect.getsource(watchlist_tab)
     i = src.index("def finalize_watchlist_import")
     body = src[i:src.index("@app.callback", i)]
-    assert "reload_custom_yaml_file" in body
+    assert "adopt_imported_list" in body

@@ -316,74 +316,236 @@ class TestBuiltinWatchlistResolution:
         )
 
 
-class TestWatchlistToggleStateRoundTrip:
-    """GAP-3: per-entry enable/disable state must survive export and import.
+# --------------------------------------------------------------------------- #
+# The watchlist travels as its state file (plan 4d, design goal 5)
+# --------------------------------------------------------------------------- #
 
-    The watchlist_toggle_state.yaml file at ~/.nanometa records which
-    individual pathogen entries the operator enabled. Without it the
-    field machine sees default toggle state for every entry.
-    """
+FICTIVA_LIST = {
+    "version": "2.0",
+    "metadata": {"name": "Gamma list"},
+    "pathogens": [{"name": "Examplea fictiva", "taxid_ncbi": 999_991,
+                   "threat_level": "critical", "alert_threshold": 5}],
+}
 
-    def _make_export_home(self, tmp_path, toggle_payload):
-        home = tmp_path / "build_home"
-        home.mkdir()
-        (home / "genomes").mkdir()
-        (home / "genomes" / "1.fasta").write_text(">x\nA\n")
-        toggle = home / "watchlist_toggle_state.yaml"
-        toggle.write_text(toggle_payload)
-        return home
 
-    def test_toggle_state_round_trips(self, tmp_path):
-        toggle_yaml = (
-            "version: 1\n"
-            "entries:\n"
-            "  '1639': enabled\n"
-            "  '562': disabled\n"
-        )
-        build_home = self._make_export_home(tmp_path, toggle_yaml)
-        bundle_path = tmp_path / "bundle.tar.gz"
+@pytest.fixture
+def watchlist_machine(monkeypatch):
+    """Switch the process to a machine: its data folder, its project (or
+    none), and a watchlist manager, service and loader cache of its own."""
+    from nanometa_live.core.watchlist.service import reset_watchlist_service
+    from nanometa_live.core.watchlist.watchlist_manager import (
+        _get_watchlist_loader,
+        reset_watchlist_manager,
+    )
 
-        mgr = BundleManager()
-        mgr.export_bundle(
-            str(bundle_path),
-            config={"kraken_db": "", "results_output_directory": str(tmp_path / "results")},
-            nanometa_home=str(build_home),
-        )
+    loader = _get_watchlist_loader()
 
-        # Confirm the bundle archive carries the file at the top level.
-        with tarfile.open(str(bundle_path), "r:gz") as tar:
+    def use(data_dir, project=None):
+        monkeypatch.setenv("NANOMETA_DATA_DIR", str(data_dir))
+        if project is not None:
+            monkeypatch.setenv("NANOMETA_PROJECT_DIR", str(project))
+        else:
+            monkeypatch.delenv("NANOMETA_PROJECT_DIR", raising=False)
+        reset_watchlist_service()
+        reset_watchlist_manager()
+        loader.set_project_dir(None)
+        loader.invalidate_cache()
+
+    yield use
+    reset_watchlist_service()
+    reset_watchlist_manager()
+    loader.set_project_dir(None)
+    loader.invalidate_cache()
+
+
+def _build_machine_bundle(tmp_path, use):
+    """Export a bundle from a project whose watchlist has a built-in list
+    and a custom list switched on, a custom species and an edit of a
+    built-in entry. Returns (bundle path, what to look for)."""
+    import yaml
+    from nanometa_live.core.watchlist.service import (
+        entry_values,
+        install_watchlist_service,
+    )
+    from nanometa_live.core.watchlist.state_file import stable_entry_id
+    from nanometa_live.core.watchlist.watchlist_manager import (
+        _get_watchlist_loader,
+    )
+
+    build_home = tmp_path / "build_home"
+    project = tmp_path / "build_project"
+    (build_home / "genomes").mkdir(parents=True)
+    (build_home / "genomes" / "1.fasta").write_text(">x\nA\n")
+    uploads = project / ".nanometa" / "watchlists"
+    uploads.mkdir(parents=True)
+    (uploads / "gamma.yaml").write_text(yaml.safe_dump(FICTIVA_LIST))
+    # The retired toggle file is neither read nor carried.
+    (build_home / "watchlist_toggle_state.yaml").write_text("version: 1\n")
+    use(build_home, project)
+
+    config = {"data_dir": str(build_home), "project_dir": str(project),
+              "kraken_db": "", "results_output_directory": str(tmp_path / "results")}
+    service = install_watchlist_service(config)
+    builtin = sorted(meta.id for meta in _get_watchlist_loader().discover_watchlists()
+                     if meta.source == "builtin")[0]
+    assert service.set_list_enabled(builtin, True).ok
+    assert service.set_list_enabled("gamma", True).ok
+    assert service.add_custom({"name": "Examplea secunda", "taxid": 999_992,
+                               "threat_level": "high", "alert_threshold": 7}).ok
+    edited_id, (_key, entry) = next(
+        (eid, pair) for eid, pair in sorted(service.manager.entries_by_id().items())
+        if pair[1].watchlist_id == builtin)
+    assert service.update_entry(edited_id, {"alert_threshold": 77},
+                                entry_values(entry)).ok
+
+    bundle = tmp_path / "bundle.tar.gz"
+    BundleManager().export_bundle(str(bundle), config=config,
+                                  nanometa_home=str(build_home))
+    return bundle, {
+        "builtin": builtin,
+        "edited": edited_id,
+        "fictiva": stable_entry_id(999_991, None, "Examplea fictiva"),
+        "secunda": stable_entry_id(999_992, None, "Examplea secunda"),
+    }
+
+
+def _holds(service, ids):
+    by_id = service.manager.entries_by_id()
+    return {name: entry_id in by_id for name, entry_id in ids.items()
+            if name != "builtin"}
+
+
+class TestWatchlistStateTravelsInTheBundle:
+    def test_a_bundle_carries_the_watchlist_state(self, tmp_path, watchlist_machine):
+        from nanometa_live.core.watchlist.service import install_watchlist_service
+
+        bundle, ids = _build_machine_bundle(tmp_path, watchlist_machine)
+        with tarfile.open(str(bundle), "r:gz") as tar:
             names = tar.getnames()
-        assert "watchlist_toggle_state.yaml" in names
+            readme = tar.extractfile("README_FIELD.md").read().decode()
+        assert "watchlist_state.yaml" in names
+        assert "watchlist_toggle_state.yaml" not in names
+        assert "watchlist_state.yaml" in readme
+        assert "watchlist_toggle_state" not in readme
 
-        # Import on a fresh field-machine home and verify content.
+        # A fresh field machine: the import restores the state file where
+        # the imported configuration's project resolves, and a service
+        # booted from that configuration has all three.
         field_home = tmp_path / "field_home"
         field_home.mkdir()
-        result = mgr.import_bundle(
-            str(bundle_path),
-            kraken_db_path="",
-            nanometa_home=str(field_home),
-        )
-        assert result["success"] is True
-        restored = field_home / "watchlist_toggle_state.yaml"
-        assert restored.exists(), (
-            "import_bundle must restore watchlist_toggle_state.yaml"
-        )
-        assert restored.read_text() == toggle_yaml
+        watchlist_machine(field_home)
+        result = BundleManager().import_bundle(
+            str(bundle), kraken_db_path="", nanometa_home=str(field_home))
+        assert result["success"] is True, result["warnings"]
+        restored = field_home / "watchlist_state.yaml"
+        assert result["watchlist_state_path"] == str(restored)
+        assert restored.exists()
+        imported = result["imported_config"]
+        assert not imported.get("project_dir"), (
+            "the build machine's project folder does not exist here")
 
-    def test_import_silently_tolerates_missing_toggle_state(self, tmp_path):
+        service = install_watchlist_service(imported)
+        assert service.path == restored
+        state = service.state()
+        assert ids["builtin"] in state.enabled_lists and "gamma" in state.enabled_lists
+        assert _holds(service, ids) == {"edited": True, "fictiva": True,
+                                        "secunda": True}
+        edited = service.manager.entries_by_id()[ids["edited"]][1]
+        assert edited.alert_threshold == 77
+        assert service.startup_note.sentence is None
+
+    def test_an_unreadable_state_in_the_bundle_is_stated(self, tmp_path):
+        bundle_path, _ = _make_minimal_bundle(
+            tmp_path, extra_files={"watchlist_state.yaml": "version: 99\n"})
+        field_home = tmp_path / "field_home"
+        field_home.mkdir()
+        result = BundleManager().import_bundle(
+            str(bundle_path), kraken_db_path="", nanometa_home=str(field_home))
+        assert result["success"] is True
+        assert "watchlist_state_path" not in result
+        assert not (field_home / "watchlist_state.yaml").exists()
+        assert any("watchlist state in the bundle could not be read" in w
+                   for w in result["warnings"])
+
+    def test_import_silently_tolerates_a_bundle_without_watchlist_state(
+            self, tmp_path):
         """Older bundles do not carry this file -- import must not warn or fail."""
         bundle_path, _ = _make_minimal_bundle(tmp_path)
         field_home = tmp_path / "field_home"
         field_home.mkdir()
 
-        mgr = BundleManager()
-        result = mgr.import_bundle(
-            str(bundle_path),
-            kraken_db_path="",
-            nanometa_home=str(field_home),
-        )
+        result = BundleManager().import_bundle(
+            str(bundle_path), kraken_db_path="", nanometa_home=str(field_home))
         assert result["success"] is True
-        assert not (field_home / "watchlist_toggle_state.yaml").exists()
+        assert "watchlist_state_path" not in result
+        assert not (field_home / "watchlist_state.yaml").exists()
+
+    def test_a_bundle_import_changes_the_live_watchlist(
+            self, tmp_path, watchlist_machine):
+        """The Preparation tab's import on a running field machine: the live
+        service (on the session's own project) adopts the bundle's state
+        through ``adopt_state_file``, saves it in that project's state file,
+        and the manager the verdict screens with holds it."""
+        from dash import Dash
+
+        from nanometa_live.app.tabs import preparation_tab as prep
+        from nanometa_live.core.watchlist.service import (
+            get_watchlist_service,
+            install_watchlist_service,
+        )
+        from nanometa_live.core.watchlist.watchlist_manager import (
+            get_watchlist_manager,
+        )
+        from tests.dash_test_utils import get_callback_fn, hold_config
+
+        bundle, ids = _build_machine_bundle(tmp_path, watchlist_machine)
+
+        field_home = tmp_path / "field_home"
+        field_project = tmp_path / "field_project"
+        field_home.mkdir()
+        field_project.mkdir()
+        watchlist_machine(field_home, field_project)
+        live_config = {"data_dir": str(field_home), "project_dir": str(field_project)}
+        live = install_watchlist_service(live_config)
+        assert live.state().enabled_lists == []
+        before = live.version
+        hold_config(dict(live_config))
+
+        result = BundleManager().import_bundle(
+            str(bundle), kraken_db_path="", nanometa_home=str(field_home))
+        assert result["success"] is True, result["warnings"]
+
+        app = Dash(__name__, suppress_callback_exceptions=True)
+        prep.register_preparation_callbacks(app)
+        finalize = get_callback_fn(app, "import-result.children",
+                                   input_contains="import-bundle-result-store")
+        with patch.object(live, "adopt_state_file",
+                          wraps=live.adopt_state_file) as op, \
+                patch("nanometa_live.app.app._init_offline_mode"):
+            rendered, _config, _held = finalize({"_click": 1, "result": result})
+        op.assert_called_once_with(Path(result["watchlist_state_path"]))
+
+        assert get_watchlist_service() is live and live.version != before
+        assert live.path == field_project / ".nanometa" / "watchlist_state.yaml"
+        assert ids["builtin"] in live.state().enabled_lists
+        manager = get_watchlist_manager()
+        by_id = manager.entries_by_id()
+        assert ids["secunda"] in by_id and ids["edited"] in by_id
+        assert by_id[ids["edited"]][1].alert_threshold == 77
+        assert any(e.watchlist_id == ids["builtin"]
+                   for e in manager.get_active_entries().values())
+        # The bundle's own list file lies in the data folder, which is not
+        # one of this project's watchlist folders: it is stated, never
+        # dropped in silence.
+        text = str(rendered)
+        assert "The watchlist of the bundle is used." in text
+        assert "gamma" in text and "could not be found" in text
+
+        # A restart on the same project keeps it.
+        watchlist_machine(field_home, field_project)
+        again = install_watchlist_service(live_config)
+        assert ids["builtin"] in again.state().enabled_lists
+        assert ids["secunda"] in again.manager.entries_by_id()
 
 
 class TestReadmeFieldGuidance:

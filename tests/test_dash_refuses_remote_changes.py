@@ -176,7 +176,7 @@ def test_the_bundle_import_refuses_a_page_from_another_machine(tmp_path, hold):
     before = (service.config(), service.version)
 
     with patch("nanometa_live.app.app._init_offline_mode") as init_off, \
-            patch.object(prep, "_reload_watchlists_from_config") as reload_wm:
+            patch.object(prep, "_adopt_bundle_watchlist", return_value=None) as adopt_wl:
         with _request_from(LAN_PEER):
             out, request, _disabled = gate(1)
             _assert_refused("import", (out, request))
@@ -184,14 +184,14 @@ def test_the_bundle_import_refuses_a_page_from_another_machine(tmp_path, hold):
             out = finalize(payload)
         _assert_refused("import finalize", out)
         assert out[1] is no_update and out[2] is no_update
-        assert not init_off.called and not reload_wm.called
+        assert not init_off.called and not adopt_wl.called
         assert (service.config(), service.version) == before
 
         with _request_from(LOOPBACK):
             out, request, disabled = gate(1)
             assert request == 1 and out is no_update and disabled is True
             _assert_not_refused("import finalize", lambda: finalize(payload))
-        assert init_off.called and reload_wm.called
+        assert init_off.called and adopt_wl.called
     assert service.config()["kraken_db"] == "/field/db"
 
 
@@ -252,7 +252,7 @@ def test_export_results_refuses_a_page_from_another_machine(tmp_path):
 
 #: The watchlist service's operations (plan 4d), and the manager and
 #: loader methods that change the watchlist (the manager's are called only
-#: by the service and by the sites plan 4d Task 6 moves onto it).
+#: by the service).
 SERVICE_OPERATIONS = ("set_list_enabled", "set_entries_enabled", "set_all_enabled",
                       "update_entry", "add_custom", "remove_custom", "delete_list",
                       "adopt_imported_list", "apply_verification",
@@ -313,8 +313,8 @@ def _watchlist_actions(tmp_path):
          "watchlist-validate-all-btn", (1, []),
          lambda m, r: isinstance(r["result"][0], dict)),
         ("verify finalize", wt, "toast-message.data", "watchlist-validation-results",
-         None, ({"results": [], "validated": 0, "total": 0}, 0, {}),
-         lambda m, r: m.apply_validation_results.called),
+         None, ({"results": [], "validated": 0, "total": 0}, 0),
+         lambda m, r: r["service"].apply_verification.called),
         ("add species", wt, "watchlist-add-feedback.children", "watchlist-add-btn",
          None, (1, "Bacillus anthracis", 1392, None, "high", 10, None, "", None),
          lambda m, r: r["service"].add_custom.called),
@@ -324,13 +324,13 @@ def _watchlist_actions(tmp_path):
         ("import finalize", wt, "watchlist-tab-state.data", "watchlist-import-result",
          None, ({"success": True, "path": str(pending), "dest_dir": str(dest),
                  "dest_name": "mine.yaml", "filename": "mine.yaml"},),
-         lambda m, r: m.reload_custom_yaml_file.called and r["discarded"]()),
+         lambda m, r: r["service"].adopt_imported_list.called and r["discarded"]()),
         ("replace", wt, "watchlist-import-request.data", "watchlist-upload-replace-btn",
          None, (1, {"path": str(pending), "filename": "mine.yaml"}),
          lambda m, r: isinstance(r["result"][2], dict)),
         ("delete", wt, "watchlist-upload-feedback.children", "watchlist-file-delete",
          {"type": "watchlist-file-delete", "index": "mine"}, ([1],),
-         lambda m, r: m.disable_watchlist.called and r["target"].file_path.unlink.called),
+         lambda m, r: r["service"].delete_list.called),
         ("organism star", main_tab, "main-watchlist-store.data", "toggle-watch",
          {"type": "toggle-watch", "taxid": 1392},
          ([1], [{"type": "toggle-watch", "taxid": 1392}], ["off"], {}, {}, None),
@@ -374,7 +374,6 @@ def _run_watchlist_action(tmp_path, app, module, output, inp, trigger, args, pee
     manager.get_all_entries.return_value = {1392: entry}
     manager.get_watchlist_pathogens_preview.return_value = []
     manager.toggle_entry.return_value = True
-    manager.apply_validation_results.return_value = 0
     # The watchlist service every change goes through (plan 4d): each
     # operation answers ok.
     service = MagicMock()

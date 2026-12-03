@@ -340,32 +340,36 @@ def _container_export_preflight(containerization, config, pre_warm=False):
     return None
 
 
-def _reload_watchlists_from_config(config):
-    """Load the LIVE watchlist of the project an imported config names.
+def _adopt_bundle_watchlist(result):
+    """Make the imported bundle's watchlist the LIVE one.
 
-    Main-process only: a bundle import restores watchlist YAMLs on disk, but
-    the running app's manager still holds the pre-import lists until this
-    reload (2026-08-27 audit, GUI finding 5). The watchlist service boots
-    again on the imported project: its state file when it has one, else the
-    imported configuration's ``watchlist`` block seeds it. Without a service
-    (tests) the manager is loaded read-only.
+    Main-process only. ``import_bundle`` restores the bundle's watchlist
+    state file at the imported home (``result["watchlist_state_path"]``);
+    the running session's watchlist service adopts it as one change
+    (``adopt_state_file``): it is written to the session's own state file
+    (its project), so a restart on that project keeps it, and loaded into
+    the manager the verdict, readiness and Start read (2026-08-27 audit,
+    GUI finding 5: without this the running app kept the pre-import
+    watchlist until a restart). Returns the service's outcome, or None
+    when the bundle carries no watchlist state (an older bundle: the live
+    watchlist is left as it is). Without a service nothing is changed and
+    the outcome says so.
     """
-    try:
-        from nanometa_live.core.watchlist.service import (
-            WatchlistService,
-            get_watchlist_service,
-        )
+    from nanometa_live.core.watchlist.service import (
+        NO_SERVICE_SENTENCE,
+        NOT_SAVED,
+        WatchlistOutcome,
+        get_watchlist_service,
+    )
 
-        service = get_watchlist_service()
-        if service is not None:
-            service.boot_again(config or {})
-        else:
-            WatchlistService(read_only=True).boot(config or {})
-    except Exception:
-        logger.warning(
-            "Could not reload watchlists from the imported config",
-            exc_info=True,
-        )
+    path = result.get("watchlist_state_path")
+    if not path:
+        return None
+    service = get_watchlist_service()
+    if service is None:
+        return WatchlistOutcome(ok=False, code=NOT_SAVED,
+                                sentence=NO_SERVICE_SENTENCE, version="")
+    return service.adopt_state_file(Path(path))
 
 
 def _refresh_live_profile(kraken_db: str, db_hash: str, mappings_dir: Path):
@@ -1192,8 +1196,9 @@ def register_preparation_callbacks(app):
         On a successful import: activates offline mode (re-inits the live
         singletons -- only possible here, not in the worker), makes the
         imported configuration the configuration service's
-        (``ConfigService.adopt_import``; every tab follows it), and reloads
-        the live WatchlistManager. Without the change the running app keeps
+        (``ConfigService.adopt_import``; every tab follows it), and makes
+        the bundle's watchlist the live one (``_adopt_bundle_watchlist``,
+        stated below the result). Without the change the running app keeps
         the PRE-import config: the OFFLINE badge stays hidden, the readiness
         checklist evaluates stale paths, the next Start launches the old
         settings, and the bundle's watchlists are invisible until a restart
@@ -1216,7 +1221,12 @@ def register_preparation_callbacks(app):
         imported_cfg = result.get("imported_config")
         if not imported_cfg:
             return rendered, no_update, no_update
-        _reload_watchlists_from_config(imported_cfg)
+        watchlist = _adopt_bundle_watchlist(result)
+        if watchlist is not None:
+            rendered = html.Div([rendered, dbc.Alert(
+                watchlist.sentence, className="mt-2",
+                color="info" if watchlist.ok and watchlist.code == "ok"
+                else "warning")])
         from nanometa_live.app.utils.config_follow import config_service, held_for_tab
         service = config_service()
         source = os.path.basename(str(result.get("config_path") or "")) or None
