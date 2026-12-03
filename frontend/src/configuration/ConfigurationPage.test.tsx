@@ -6,6 +6,7 @@ import cases from '@fixtures/rules.config_numbers.json'
 import type {
   ConfigFieldView, ConfigFoldersResponse, ConfigurationResponse, ConfigurationViewModel,
 } from '../api/client'
+import { OWN_WORDS as FOLDER_OWN_WORDS, WORDS as FOLDER_WORDS } from '../components/folderWords'
 import { page } from '../run/context'
 import { axeViolations } from '../test/axe'
 import { fixture } from '../test/fixtures'
@@ -403,7 +404,7 @@ describe('ConfigurationPage', () => {
     fireEvent.click(browse())
     await settle()
     expect(screen.getByRole('button', { name: 'SENTINEL old' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: WORDS.folderCancel }))
+    fireEvent.click(screen.getByRole('button', { name: FOLDER_WORDS.folderCancel }))
     await tick(1000)
     listing = 'SENTINEL new'
     fireEvent.click(browse())
@@ -474,30 +475,30 @@ describe('ConfigurationPage', () => {
       },
     })
     fireEvent.click(screen.getByRole('button', { name: `${WORDS.browse} ${field.label}` }))
-    const dialog = await screen.findByRole('dialog', { name: WORDS.folderTitle })
+    const dialog = await screen.findByRole('dialog', { name: FOLDER_WORDS.folderTitle })
     // The listing starts at the field's value (the server is told which field).
     await within(dialog).findByRole('button', { name: 'SENTINEL a' })
     expect(requests(fetch, 'GET /config/folders')[0].url.searchParams.get('field')).toBe(field.key)
-    expect(within(dialog).getByRole('button', { name: /SENTINEL b/ })).toHaveAccessibleName(`SENTINEL b ${OWN_WORDS.folderLink}`)
+    expect(within(dialog).getByRole('button', { name: /SENTINEL b/ })).toHaveAccessibleName(`SENTINEL b ${FOLDER_OWN_WORDS.folderLink}`)
     expect(within(dialog).getByText('SENTINEL more')).toBeInTheDocument()
-    expect(within(dialog).getByLabelText(OWN_WORDS.folderPath)).toHaveValue('/SENTINEL root')
+    expect(within(dialog).getByLabelText(FOLDER_OWN_WORDS.folderPath)).toHaveValue('/SENTINEL root')
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'SENTINEL a' }))
-    expect(await within(dialog).findByText(WORDS.folderEmpty)).toBeInTheDocument()
-    expect(within(dialog).getByLabelText(OWN_WORDS.folderPath)).toHaveValue('/SENTINEL root/SENTINEL a')
+    expect(await within(dialog).findByText(FOLDER_WORDS.folderEmpty)).toBeInTheDocument()
+    expect(within(dialog).getByLabelText(FOLDER_OWN_WORDS.folderPath)).toHaveValue('/SENTINEL root/SENTINEL a')
 
     // Home: a folder the server cannot list states its sentence, and nothing can be selected there.
-    fireEvent.click(within(dialog).getByRole('button', { name: WORDS.folderHome }))
+    fireEvent.click(within(dialog).getByRole('button', { name: FOLDER_WORDS.folderHome }))
     expect(await within(dialog).findByText('SENTINEL error')).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: WORDS.folderSelect })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: FOLDER_WORDS.folderSelect })).toBeDisabled()
     // Back to the folder chosen (typed, then Enter), and Select writes the folder
     // the server listed into the field, not the text typed.
-    const box = within(dialog).getByLabelText(OWN_WORDS.folderPath)
+    const box = within(dialog).getByLabelText(FOLDER_OWN_WORDS.folderPath)
     fireEvent.change(box, { target: { value: `${inner.path}/` } })
     fireEvent.keyDown(box, { key: 'Enter' })
-    await within(dialog).findByText(WORDS.folderEmpty)
-    fireEvent.click(within(dialog).getByRole('button', { name: WORDS.folderSelect }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: WORDS.folderTitle })).toBeNull())
+    await within(dialog).findByText(FOLDER_WORDS.folderEmpty)
+    fireEvent.click(within(dialog).getByRole('button', { name: FOLDER_WORDS.folderSelect }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: FOLDER_WORDS.folderTitle })).toBeNull())
     expect(input(field.label).value).toBe(inner.path)
     expect(screen.getByText(WORDS.modified)).toBeInTheDocument()
   })
@@ -746,7 +747,7 @@ describe('ConfigurationPage', () => {
       const cases: [string, string, string][] = [
         [WORDS.load, WORDS.loadTitle, WORDS.loadClose],
         [WORDS.save, WORDS.saveTitle, WORDS.saveCancel],
-        [`${WORDS.browse} ${field.label}`, WORDS.folderTitle, WORDS.folderCancel],
+        [`${WORDS.browse} ${field.label}`, FOLDER_WORDS.folderTitle, FOLDER_WORDS.folderCancel],
       ]
       for (const [opener, title, close] of cases) {
         const trigger = screen.getByRole('button', { name: opener })

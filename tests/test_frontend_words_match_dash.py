@@ -2,8 +2,9 @@
 
 Each page's `frontend/src/<page>/words.ts` (``WORDS_FILES``: the Organisms
 page, the Dashboard, the shell, the Pathogen Report dialog, the Reports
-page, the Quality Control page, the Taxonomy page and the Validation page)
-holds its
+page, the Quality Control page, the Taxonomy page, the Validation page, the
+run control and the Configuration page; and the folder browser's
+`frontend/src/components/folderWords.ts`, which two pages open) holds its
 fixed vocabulary. Every
 entry is preceded by a line `// dash: <path under the repository root>` naming
 the Python file that writes the same text; the line applies to the one entry
@@ -36,9 +37,12 @@ TAXONOMY_WORDS = ROOT / "frontend" / "src" / "taxonomy" / "words.ts"
 VALIDATION_WORDS = ROOT / "frontend" / "src" / "validation" / "words.ts"
 RUN_WORDS = ROOT / "frontend" / "src" / "run" / "words.ts"
 CONFIGURATION_WORDS = ROOT / "frontend" / "src" / "configuration" / "words.ts"
+#: The folder browser's words: a shared component (the Configuration page and
+#: the Dashboard's Export Results open it), held to Dash as a page's are.
+FOLDER_WORDS = ROOT / "frontend" / "src" / "components" / "folderWords.ts"
 WORDS_FILES = (WORDS, DASHBOARD_WORDS, SHELL_WORDS, REPORT_WORDS, REPORTS_WORDS,
                QC_WORDS, TAXONOMY_WORDS, VALIDATION_WORDS, RUN_WORDS,
-               CONFIGURATION_WORDS)
+               CONFIGURATION_WORDS, FOLDER_WORDS)
 
 _DASH = re.compile(r"^\s*//\s*dash:\s*(\S+)\s*$")
 _STRING = re.compile(r"^  (\w+): '((?:[^'\\]|\\.)*)',$")
@@ -418,7 +422,8 @@ OWN_FILES = {WORDS: DASH_ORGANISM_FILES, DASHBOARD_WORDS: DASH_DASHBOARD_FILES,
              TAXONOMY_WORDS: DASH_TAXONOMY_FILES,
              VALIDATION_WORDS: DASH_VALIDATION_FILES,
              RUN_WORDS: DASH_RUN_FILES,
-             CONFIGURATION_WORDS: DASH_CONFIGURATION_FILES}
+             CONFIGURATION_WORDS: DASH_CONFIGURATION_FILES,
+             FOLDER_WORDS: DASH_CONFIGURATION_FILES + DASH_DASHBOARD_FILES}
 
 
 @pytest.mark.parametrize("path", WORDS_FILES, ids=lambda p: p.parent.name)

@@ -56,6 +56,40 @@ export function useJob(id: string | null) {
 }
 
 /**
+ * The folder the Export Results dialog opens with (GET /exports/defaults),
+ * requested only while `enabled` (the dialog is open). The results folder can
+ * change without an event this page follows, so it is asked again each time
+ * the dialog opens. A refusal by the read guard (403) is not retried.
+ */
+export function useExportDefaults(enabled: boolean) {
+  return useQuery({
+    ...shared,
+    ...askedEachTime,
+    retry: (failures: number, error: Error) => !(error instanceof ApiError && error.status === 403) && failures < shared.retry,
+    queryKey: keys.exportDefaults,
+    queryFn: api.exportDefaults,
+    enabled,
+  })
+}
+
+/**
+ * One export as this machine reads it (GET /exports/{id}): its state, the
+ * folder it wrote and its sentence, which the dialog states once the export's
+ * job has ended (`enabled`). The job's own outcome text names no folder, so
+ * the dialog's final sentence comes from here. Its job's events mark it
+ * stale. A 404 (the server no longer holds the export) or a 403 is not retried.
+ */
+export function useExportStatus(id: string | null, enabled: boolean) {
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) =>
+      !isGone(error) && !(error instanceof ApiError && error.status === 403) && failures < shared.retry,
+    queryKey: keys.exportStatus(id ?? ''),
+    queryFn: id !== null && enabled ? () => api.exportStatus(id) : skipToken,
+  })
+}
+
+/**
  * The Configuration form of the current configuration version (GET /config):
  * the view, or the refusal that says why it could not be built.
  */

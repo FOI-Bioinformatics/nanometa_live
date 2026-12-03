@@ -14,6 +14,11 @@ export const keys = {
   jobsAll: ['jobs'],
   jobs: ['jobs', 'list'],
   job: (id: string) => ['jobs', 'one', id] as const,
+  // One export as this machine reads it (GET /exports/{id}), under the jobs
+  // prefix so that the job events of its job mark it stale too.
+  exportStatus: (id: string) => ['jobs', 'export', id] as const,
+  // The folder the Export Results dialog opens with.
+  exportDefaults: ['export-defaults'],
   // One prefix for every organisms query, so that one prefix key marks them all
   // stale. All Samples and a sample are told apart by a tag, so a sample named
   // 'all' or 'sample' cannot collide with either.

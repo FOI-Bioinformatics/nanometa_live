@@ -26,8 +26,12 @@ type Bodies = {
   validation_consensus: Schemas['ValidationConsensusResponse']
   // The answers of POST /run/start (start_*) and POST /run/stop (stop_*).
   run_control: Schemas['RunStartResponse'] | Schemas['RunStopResponse']
-  // One job (queued, running, done, failed) or the list (list).
-  jobs: Schemas['JobView'] | Schemas['JobsResponse']
+  // One job (queued, running, done, failed, export_*), the list (list) or a
+  // refused cancel (cancel_refused_*).
+  jobs: Schemas['JobView'] | Schemas['JobsResponse'] | Schemas['JobCancelRefusal']
+  // The answers of the export routes: GET /exports/defaults (defaults*),
+  // POST /exports (started, refusal_*) and GET /exports/{id} (status_*).
+  exports: Schemas['ExportDefaults'] | Schemas['ExportStarted'] | Schemas['ExportRefusal'] | Schemas['ExportStatus']
   // The answers of GET /config and of its writes (200 view, 409 refusal or stale).
   configuration: Schemas['ConfigurationResponse']
   config_presets: Schemas['ConfigPresetsResponse']

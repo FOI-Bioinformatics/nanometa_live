@@ -200,6 +200,27 @@ export const WORDS = {
   noActiveAlerts: 'No Active Alerts',
   // dash: nanometa_live/app/layouts/dashboard_layout.py
   operatingNormally: 'System is operating normally',
+
+  /** The Export Results control and its dialog (report-export-modal). */
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  exportResults: 'Export Results',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  outputDirectory: 'Output Directory',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  outputPlaceholder: 'Path to export directory...',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  includeRaw: 'Include raw data files (kraken2, fastp, validation)',
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  generateReport: 'Generate Report',
+  /** Closes the dialog before an export; cancels the export while it runs, as Dash's export-cancel-btn does. */
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  exportCancel: 'Cancel',
+  /** Closes the dialog once an export ended (Dash's dialogs close with this word). */
+  // dash: nanometa_live/app/layouts/dashboard_layout.py
+  exportClose: 'Close',
+  /** The folder browser's control beside the folder box, as the configuration's path fields write it. */
+  // dash: nanometa_live/app/components/config_form.py
+  browse: 'Browse',
 }
 
 /** The tier label of each alert card, from the words above. */
@@ -272,6 +293,22 @@ export const OWN_WORDS = {
   // (the verdict's tone is info) and every state that needs attention in
   // amber, and names each state in words (a correction, parity row DASH-34).
   helpVerdictColours: 'Background color indicates urgency: green (all clear), red (action required), blue (screening in progress), amber (monitoring, or a result that needs attention) and grey (standby). Each state is also named in words.',
+  // The export's report.html, downloaded through the browser; Dash writes the folder only (decision C of plan 4c).
+  downloadReport: 'Download report.html',
+  // Accessible name of the export dialog's notice regions; Dash's message area has none.
+  exportNotices: 'Export notices',
+  // GET /exports/defaults failed without a sentence; Dash fills no default folder.
+  exportDefaultsError: 'The default export folder could not be read.',
+  // A write that got no answer (or none within 30 s); Dash runs its export in process.
+  exportRequestFailed: 'The request could not be completed, so it is not known whether an export started.',
+  // A 403 without a sentence of its own; Dash has no write guard.
+  exportDenied: 'The export was refused by the server. Reload the page to continue.',
+  // Offered under a 403 whose body says a reload can help; Dash's message offers none.
+  exportReload: 'Reload',
+  // GET /jobs/{id} failed without a sentence; Dash reads its progress in process.
+  exportJobUnreadable: 'The progress of this export could not be read.',
+  // GET /exports/{id} failed without a sentence; Dash states its outcome in process.
+  exportStatusUnreadable: 'The outcome of this export could not be read.',
   // The page's foot.
   footLead: 'More of the dashboard is in the',
   footLink: 'current interface',

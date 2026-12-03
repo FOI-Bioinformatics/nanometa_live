@@ -31,21 +31,6 @@ export const WORDS = {
   staleDraft: 'This page\'s values are based on an older configuration. Applying them is refused; review the current values and apply again.',
   // dash: nanometa_live/app/components/config_form.py
   browse: 'Browse',
-  /** The folder browser (the Select Directory dialog). */
-  // dash: nanometa_live/app/layouts/config_layout.py
-  folderTitle: 'Select Directory',
-  // dash: nanometa_live/app/layouts/config_layout.py
-  folderPlaceholder: 'Type path or browse...',
-  // dash: nanometa_live/app/layouts/config_layout.py
-  folderHome: 'Go to home directory',
-  // dash: nanometa_live/app/layouts/config_layout.py
-  folderParent: 'Go to parent directory',
-  // dash: nanometa_live/app/layouts/config_layout.py
-  folderSelect: 'Select',
-  // dash: nanometa_live/app/layouts/config_layout.py
-  folderCancel: 'Cancel',
-  // dash: nanometa_live/app/tabs/config_tab.py
-  folderEmpty: 'No subdirectories',
   /** The Database Settings item of the advanced settings, which holds no field. */
   // dash: nanometa_live/app/components/config_form.py
   databaseTitle: 'Database Settings',
@@ -116,14 +101,6 @@ export const OWN_WORDS = {
   dismiss: 'Close notice',
   // Accessible name of the page's notice region; Dash's toasts have none.
   notices: 'Configuration notices',
-  // Accessible name of the path box in the folder dialog; Dash's box has a placeholder only.
-  folderPath: 'Folder path',
-  // Accessible name of the folder list in the folder dialog; Dash's tree has none.
-  folderList: 'Folders',
-  // The folder listing request failed and nothing was received; Dash lists in process.
-  folderError: 'The folders could not be listed.',
-  // Marks a listed folder that is a symbolic link; Dash's tree does not list links apart.
-  folderLink: 'symbolic link',
   // Accessible name of the list of saved configurations; Dash's list group has none.
   presetList: 'Saved configurations',
   // GET /config/presets failed and nothing was received; Dash lists in process.

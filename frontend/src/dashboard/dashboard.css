@@ -581,13 +581,96 @@
   color: var(--nm-text-muted);
 }
 
-/* The freshness badge with the Help control at the end of its line. */
+/* The freshness badge with the Export Results and Help controls at the end
+   of its line. */
 .nm-dashboard-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.nm-dashboard-tool-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The Export Results dialog: the folder box with Browse beside it, the raw
+   files switch, the notices (progress, outcome, refusals) and the actions. */
+.nm-export {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nm-export-folder {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.nm-export-folder-box {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.nm-export-help {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* The two live regions stay in the page when empty (so a change is
+   announced); only a region with content takes space. */
+.nm-export-notices > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-export-notices > div:not(:empty) + div:not(:empty) {
+  margin-top: 8px;
+}
+
+.nm-export-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+}
+
+.nm-export-notice-icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.nm-export-notice-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* A sentence names a full path: it wraps anywhere rather than widening the dialog. */
+.nm-export-message {
+  overflow-wrap: anywhere;
+}
+
+.nm-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
 }
 
 /* An alert card's report control, at the end of the card. */

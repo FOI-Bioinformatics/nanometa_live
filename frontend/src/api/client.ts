@@ -43,6 +43,11 @@ export type ConfigPathCheckResponse = Schemas['ConfigPathCheckResponse']
 export type ConfigFoldersResponse = Schemas['ConfigFoldersResponse']
 export type ConfigPresetsResponse = Schemas['ConfigPresetsResponse']
 export type ConfigPresetView = Schemas['ConfigPresetView']
+export type ExportDefaults = Schemas['ExportDefaults']
+export type ExportStarted = Schemas['ExportStarted']
+export type ExportRefusal = Schemas['ExportRefusal']
+export type ExportStatus = Schemas['ExportStatus']
+export type JobCancelRefusal = Schemas['JobCancelRefusal']
 /** A value Apply sends for one field: a text, a switch's state, or a multiple choice's texts. */
 export type ConfigValue = string | boolean | string[]
 /** A collision decision; a first press sends none. */
@@ -117,6 +122,11 @@ export class ApiError extends Error {
 }
 
 export const API_BASE = '/api/v1'
+
+/** The download of an export's report.html (served to this machine only, as an attachment). */
+export function exportReportUrl(id: string): string {
+  return `${API_BASE}/exports/${encodeURIComponent(id)}/report.html`
+}
 
 /** The route of each control that opens the Pathogen Report (report/opening.ts). */
 const REPORT_ROUTES = { alert: '/alerts', organism: '/organisms', watched: '/watched' } as const
@@ -261,6 +271,18 @@ export const api = {
   /** The folders inside `path`, or, without one, inside the field's value or the home folder. */
   configFolders: (place: { path?: string; field?: string }, signal?: AbortSignal) =>
     get<ConfigFoldersResponse>(`/config/folders${queryOf(place)}`, signal),
+  /** The folder the Export Results dialog opens with (this machine only). */
+  exportDefaults: () => get<ExportDefaults>('/exports/defaults'),
+  /**
+   * Start an export into a new subfolder of `folder`: 202 with its id and its
+   * job, or 409 with the refusal that says why none was started.
+   */
+  exportStart: (folder: string, includeRaw: boolean) =>
+    post<ExportStarted | ExportRefusal>('/exports', { folder, include_raw: includeRaw }),
+  /** One export as this machine reads it: its state, the folder it wrote and its sentence. */
+  exportStatus: (id: string) => get<ExportStatus>(`/exports/${encodeURIComponent(id)}`),
+  /** Ask a cancellable job (an export) to stop: 202 with the job, or 409 with why not. */
+  jobCancel: (id: string) => post<JobView | JobCancelRefusal>(`/jobs/${encodeURIComponent(id)}/cancel`),
   /** One job of this process (a start, a stop); 404 once it is no longer kept. */
   job: (id: string) => get<JobView>(`/jobs/${encodeURIComponent(id)}`),
   runStatus: () => get<RunStatusResponse>('/run/status'),

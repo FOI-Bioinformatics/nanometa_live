@@ -1,5 +1,6 @@
 /* The Configuration page: the form of the current configuration, its groups
-   (the advanced ones collapsed), Apply, and the folder dialog. Sizes follow
+   (the advanced ones collapsed) and Apply (the folder dialog has its own
+   rules, components/FolderDialog.css). Sizes follow
    the shell (8 px grid; 12, 14, 18 px text); colours are theme tokens, so
    one rule serves both schemes. */
 
@@ -281,48 +282,6 @@
 .nm-config-notice-lines {
   margin: 0;
   padding-left: 16px;
-}
-
-.nm-config-folders-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.nm-config-folders {
-  max-height: 400px;
-  overflow-y: auto;
-  padding: 8px;
-  border: 1px solid var(--nm-border);
-  border-radius: var(--mantine-radius-sm);
-}
-
-.nm-config-folder-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.nm-config-folder {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--mantine-radius-sm);
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.nm-config-folder:hover,
-.nm-config-folder:focus-visible {
-  background: var(--nm-tone-neutral-bg);
 }
 
 .nm-config-dialog-actions {

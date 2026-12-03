@@ -16,7 +16,7 @@ import { configLevelStyle } from '../theme/tone'
 import { useDraft } from './draft'
 import { Field } from './Field'
 import { FieldGroup } from './FieldGroup'
-import { FolderDialog } from './FolderDialog'
+import { FolderDialog } from '../components/FolderDialog'
 import {
   draftValue, editDraft, fieldsByKey, fieldState, formMode, isShown, numberRefusals, requestValues,
 } from './form'
