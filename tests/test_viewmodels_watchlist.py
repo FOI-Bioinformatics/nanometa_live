@@ -10,6 +10,8 @@ queries are normalised, never refused.
 
 from __future__ import annotations
 
+import re
+
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -469,3 +471,40 @@ def test_dash_downloads_the_same_yaml(project):
         payload = fn(1)
         assert payload["content"] == vw.watchlist_yaml(get_watchlist_service())
     assert payload["filename"] == "watchlist-2026-12-03_09-05-07.yaml"
+
+
+def test_a_problem_sentence_carries_no_path():
+    """``safe_problem``: the loader's problem texts with every path reduced
+    to the file name (fix round 1)."""
+    import yaml as _yaml
+    from nanometa_live.viewmodels.watchlist import safe_problem
+    path = "/Users/someone/.nanometa/watchlists/bad.yaml"
+    try:
+        _yaml.safe_load(open_stream("pathogens:\n  - name: [unclosed\n", path))
+    except _yaml.YAMLError as exc:
+        raw = f"Invalid YAML syntax: {exc}"
+    assert path in raw
+    safe = safe_problem(raw, "bad.yaml")
+    assert "/" not in safe and "someone" not in safe
+    assert safe.startswith("Invalid YAML syntax: ")
+    assert re.search(r"\(line \d+, column \d+\)$", safe), safe
+    assert safe_problem(
+        f"[Errno 13] Permission denied: '{path}'", "bad.yaml") == \
+        "The file could not be read (PermissionError)."
+    assert safe_problem(
+        f"[Errno 2] No such file or directory: '{path}'", "bad.yaml") == \
+        "The file could not be read (FileNotFoundError)."
+    assert safe_problem(f"File not found: {path}", "bad.yaml") == \
+        "File not found: bad.yaml"
+    assert safe_problem("Pathogen 1: invalid threat_level 'x'", "bad.yaml") == \
+        "Pathogen 1: invalid threat_level 'x'"
+    # Any other absolute path is reduced to its last part.
+    assert safe_problem(f"cannot use {path} or '/tmp/a b/c.yml'", "c.yml") == \
+        "cannot use bad.yaml or 'c.yml'"
+
+
+def open_stream(text, name):
+    import io
+    stream = io.StringIO(text)
+    stream.name = name
+    return stream

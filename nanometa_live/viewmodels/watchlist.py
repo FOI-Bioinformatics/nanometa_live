@@ -332,9 +332,53 @@ def _stats(entries: Sequence[WatchlistEntry]) -> WatchlistStats:
         moderate=levels["moderate"], low=levels["low"])
 
 
+_YAML_PREFIX = "Invalid YAML syntax: "
+#: A PyYAML mark line: ``  in "<stream name>", line L, column C``.
+_YAML_MARK = re.compile(r'^\s*in "[^"]*", line (\d+), column (\d+)\s*$')
+_ERRNO = re.compile(r"^\[Errno (\d+)\] ")
+_QUOTED_PATH = re.compile(r"(['\"])((?:[A-Za-z]:)?[/\\][^'\"]*)\1")
+_BARE_PATH = re.compile(r"(?<![\w.:/\\])(?:[A-Za-z]:)?[/\\][^\s'\"]+")
+
+
+def _last_part(path: str) -> str:
+    return path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+
+
+def safe_problem(problem: str, file_name: str) -> str:
+    """A watchlist file's problem with no path in it (the page is readable
+    from another computer).
+
+    The loader's texts can name the file by its full path: a YAML syntax
+    error carries PyYAML's marks (``in "<path>", line L, column C``), an
+    unreadable file ``str(OSError)`` (``[Errno 13] Permission denied:
+    '<path>'``) and a missing one ``File not found: <path>``. A YAML error
+    becomes its problem and the problem's line and column; an ``OSError``
+    its type only; any other absolute path is reduced to its last part.
+    """
+    text = str(problem or "")
+    errno = _ERRNO.match(text)
+    if errno:
+        kind = type(OSError(int(errno.group(1)), "")).__name__
+        return f"The file could not be read ({kind})."
+    if text.startswith(_YAML_PREFIX):
+        lines = text[len(_YAML_PREFIX):].split("\n")
+        marks = [i for i, line in enumerate(lines) if _YAML_MARK.match(line)]
+        if marks:
+            last = marks[-1]
+            line_no, column = _YAML_MARK.match(lines[last]).groups()
+            before = [line.strip() for line in lines[:last]
+                      if line.strip() and not _YAML_MARK.match(line)]
+            what = before[-1] if before else "the file could not be parsed"
+            text = f"{_YAML_PREFIX}{what} (line {line_no}, column {column})"
+    text = _QUOTED_PATH.sub(lambda m: m.group(1) + _last_part(m.group(2))
+                            + m.group(1), text)
+    return _BARE_PATH.sub(lambda m: _last_part(m.group(0)), text)
+
+
 def _invalid_files(loader) -> List[InvalidFileView]:
     try:
-        return [InvalidFileView(file_name=str(name), problem=str(problem))
+        return [InvalidFileView(file_name=str(name),
+                                problem=safe_problem(problem, str(name)))
                 for name, problem in loader.find_invalid_watchlist_files()]
     except Exception:
         logger.exception("The invalid watchlist files could not be listed")

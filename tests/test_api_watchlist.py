@@ -374,3 +374,34 @@ def test_routes_answer_within_200_ms(rig, capsys):
         print(f"\nwatchlist route medians (ms) at load "
               f"{os.getloadavg()[0]:.1f}: {medians}")
     assert max(medians.values()) < 200, medians
+
+
+def test_a_watchlist_files_problem_names_the_file_never_its_path(rig):
+    """A YAML syntax error (PyYAML's mark names the stream by its path) and
+    an unreadable file (str(OSError) names the path) in the operator's
+    folder: the page, read from another computer, names each file and the
+    problem without any path (fix round 1)."""
+    import os
+    user = rig.project / ".nanometa" / "watchlists"
+    user.mkdir(parents=True, exist_ok=True)
+    (user / "bad.yaml").write_text("pathogens:\n  - name: [unclosed\n")
+    locked = user / "locked.yaml"
+    locked.write_text(yaml.safe_dump(BETA))
+    locked.chmod(0)
+    _get_watchlist_loader().invalidate_cache()
+    try:
+        if os.access(locked, os.R_OK):
+            pytest.skip("this user can read a file with mode 000")
+        response = rig.get("/watchlist", client=rig.lan)
+    finally:
+        locked.chmod(0o644)
+    assert response.status_code == 200
+    text = response.text
+    for path in (rig.project, rig.project.parent, Path.home(), user):
+        assert str(path) not in text, path
+    problems = {f["file_name"]: f["problem"]
+                for f in response.json()["invalid_files"]}
+    assert problems["locked.yaml"] == "The file could not be read (PermissionError)."
+    assert problems["bad.yaml"].startswith("Invalid YAML syntax: ")
+    assert re.search(r"line \d+, column \d+", problems["bad.yaml"])
+    assert "/" not in problems["bad.yaml"]
