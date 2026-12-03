@@ -144,6 +144,12 @@ def _render_import_result(result):
     return dbc.Alert(_import_success_children(result), color="success")
 
 
+#: An imported configuration is the session's until the app stops; boot reads
+#: only the file named with --config.
+IMPORT_RESTART_NOTE = ("After a restart, Nanometa Live uses this configuration "
+                       "only when it is started with --config {path}.")
+
+
 def _import_success_children(result):
     """Build the body of the success Alert: header, action-required items, the
     DB-hash regenerate button, warnings, and the next-steps line.
@@ -196,6 +202,13 @@ def _import_success_children(result):
                 className="mt-1 mb-2",
             )
         )
+    if result.get("config_path"):
+        # Boot reads the file given with --config, never last-session.yaml
+        # (plan 4b, Task 10).
+        children.append(html.Div(
+            IMPORT_RESTART_NOTE.format(path=result["config_path"]),
+            className="small mt-1",
+        ))
     if result.get("warnings"):
         children.append(html.Br())
         children.append(html.Strong("Warnings: "))
