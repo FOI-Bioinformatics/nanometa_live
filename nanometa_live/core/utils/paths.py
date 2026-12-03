@@ -274,7 +274,8 @@ def resolve_project_dir(
     config_path: str | os.PathLike[str] | None = None,
 ) -> str:
     """Resolve the project root: flag > environment > the configuration
-    file's ``project_dir`` (when it names an existing folder) >
+    file's ``project_dir`` (only when it is the file's own folder, as an
+    imported bundle's ``<home>/config.yaml`` names ``<home>``) >
     ``~/nanometa-projects/<name>``.
 
     The default used to be :func:`os.getcwd`, which meant launching from a
@@ -301,15 +302,17 @@ def resolve_project_dir(
 
 
 def _existing_project_in(config_path: str | os.PathLike[str] | None) -> str | None:
-    """The ``project_dir`` a configuration file names, when that folder
-    exists on this machine; else None.
+    """The ``project_dir`` a configuration file names, when that is the
+    file's own folder; else None.
 
-    A deployment bundle's imported configuration names its home as its
-    project, where the import restored the watchlist state (plan 4d, Ruling
-    H), so a launch with ``--config <home>/config.yaml`` reads it. A folder
-    that does not exist here (a configuration copied from another machine)
-    is not created. A file that cannot be read gives None; the
-    configuration load that follows reports it.
+    A deployment bundle's import writes ``<home>/config.yaml`` naming
+    ``<home>`` as its project, where it restored the watchlist state (plan
+    4d, Ruling H), so a launch with ``--config <home>/config.yaml`` reads
+    it. Any other ``project_dir`` a file carries is not used: every
+    GUI-saved preset and ``last-session.yaml`` carry the session's project,
+    and booting on it would make two instances started from presets of one
+    session share one project and state file. A file that cannot be read
+    gives None; the configuration load that follows reports it.
     """
     if not config_path:
         return None
@@ -318,13 +321,14 @@ def _existing_project_in(config_path: str | os.PathLike[str] | None) -> str | No
 
         with open(config_path, encoding="utf-8") as handle:
             data = yaml.safe_load(handle)
+        named = data.get("project_dir") if isinstance(data, dict) else None
+        if not isinstance(named, str) or not named.strip():
+            return None
+        folder = os.path.realpath(os.path.expanduser(named.strip()))
+        own = os.path.realpath(os.path.dirname(os.path.abspath(config_path)))
     except Exception:  # noqa: BLE001 -- any unreadable file reads as "names none"
         return None
-    named = data.get("project_dir") if isinstance(data, dict) else None
-    if not isinstance(named, str) or not named.strip():
-        return None
-    folder = os.path.expanduser(named.strip())
-    return folder if os.path.isdir(folder) else None
+    return folder if folder == own else None
 
 
 def get_project_dir_from_env() -> str | None:

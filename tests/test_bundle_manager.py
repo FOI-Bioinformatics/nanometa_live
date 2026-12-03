@@ -493,6 +493,53 @@ class TestWatchlistStateTravelsInTheBundle:
         assert edited.alert_threshold == 77
         assert service.startup_note.sentence is None
 
+    def test_a_bundle_exported_after_an_import_carries_the_live_watchlist(
+            self, tmp_path, watchlist_machine):
+        """After a Preparation-tab import the session keeps its project
+        (``adopt_import``), so a change made afterwards is in the state file
+        the next export ships, not the imported copy at the import folder
+        (Task 6 fix round 1)."""
+        import yaml
+        from dash import Dash
+
+        from nanometa_live.app.tabs import preparation_tab as prep
+        from nanometa_live.core.watchlist.service import install_watchlist_service
+        from tests.dash_test_utils import get_callback_fn, hold_config
+
+        bundle, ids = _build_machine_bundle(tmp_path, watchlist_machine)
+        field_home = tmp_path / "field_home"
+        field_project = tmp_path / "field_project"
+        field_home.mkdir()
+        field_project.mkdir()
+        watchlist_machine(field_home, field_project)
+        live_config = {"data_dir": str(field_home), "project_dir": str(field_project),
+                       "kraken_db": "", "analysis_name": "Field run"}
+        live = install_watchlist_service(live_config)
+        config_service = hold_config(dict(live_config))
+
+        result = BundleManager().import_bundle(
+            str(bundle), kraken_db_path="", nanometa_home=str(field_home))
+        assert result["success"] is True, result["warnings"]
+        app = Dash(__name__, suppress_callback_exceptions=True)
+        prep.register_preparation_callbacks(app)
+        finalize = get_callback_fn(app, "import-result.children",
+                                   input_contains="import-bundle-result-store")
+        with patch("nanometa_live.app.app._init_offline_mode"):
+            finalize({"_click": 1, "result": result})
+        held = config_service.config()
+        assert held["project_dir"] == str(field_project)
+        assert held["results_output_directory"].startswith(
+            str(field_project / "results"))
+
+        assert live.add_custom({"name": "Examplea tertia", "taxid": 999_995}).ok
+        again = tmp_path / "again.tar.gz"
+        BundleManager().export_bundle(str(again), config=held,
+                                      nanometa_home=str(field_home))
+        with tarfile.open(str(again), "r:gz") as tar:
+            state = yaml.safe_load(tar.extractfile("watchlist_state.yaml").read())
+        names = {record["name"] for record in state["custom"]}
+        assert {"Examplea secunda", "Examplea tertia"} <= names
+
     def test_an_import_into_the_sessions_own_project_screens_its_custom_lists(
             self, tmp_path, watchlist_machine):
         """A session whose project is the import folder (launched with

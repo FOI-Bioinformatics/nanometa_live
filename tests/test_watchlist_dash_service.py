@@ -1068,6 +1068,64 @@ def test_verification_results_are_applied_through_the_service_and_survive_a_rest
     assert entry.validated and entry.ncbi_link.endswith("/263")
 
 
+def test_a_verification_that_fills_a_taxid_is_applied_to_its_entry(project, wl_app):
+    """Verification can fill an entry's NCBI taxid (a name-only entry found
+    by name), which changes its stable id. The worker takes each id before
+    the check, so the main process names the entry it holds (Ruling I)."""
+    from nanometa_live.core.watchlist.service import ensure_manager_loaded
+    from nanometa_live.core.watchlist.watchlist_manager import WatchlistManager
+
+    _write_list(project / "watchlists", "delta", {
+        "version": "2.0", "metadata": {"name": "Delta list"},
+        "pathogens": [{"name": "Examplea nomen", "threat_level": "high",
+                       "alert_threshold": 5}]})
+    _get_watchlist_loader().invalidate_cache()
+    service = get_watchlist_service()
+    assert service.set_list_enabled("delta", True).ok
+    nomen = stable_entry_id(None, None, "Examplea nomen")
+    key = _key(nomen)
+    assert key is not None
+
+    wt = _wt()
+    worker_manager = WatchlistManager()
+
+    def verify(taxids, use_ncbi, use_gtdb, progress_callback, offline_mode):
+        for taxid in taxids:
+            entry = worker_manager._entries[int(taxid)]
+            entry.taxid = 999_994          # found by name
+            entry.validated = True
+            entry.api_sciname = "Examplea nomen"
+        return {"validated": len(taxids), "failed": 0}
+
+    worker_manager.bulk_validate_entries = verify
+    worker = get_callback_fn(wl_app, "watchlist-validation-results.data")
+    with patch.object(wt, "ensure_manager_loaded",
+                      side_effect=lambda cfg: ensure_manager_loaded(
+                          cfg, manager=worker_manager)), \
+            patch.object(wt, "get_watchlist_manager", return_value=worker_manager):
+        payload = worker(lambda *_a: None, {"scope": "row", "taxid": key},
+                         ["ncbi"], _boot_config(project))
+    assert [p["entry_id"] for p in payload["results"]] == [nomen]
+
+    finalize = get_callback_fn(wl_app, "toast-message.data",
+                               input_contains="watchlist-validation-results")
+    _tab, _refresh, toast = finalize(payload, 0)
+    assert "1 verification result saved." in toast["message"]
+    assert toast["type"] == "success"
+    assert get_watchlist_manager().get_all_entries()[key].validated
+
+
+def test_a_verification_that_names_no_entry_is_a_warning(project, wl_app):
+    finalize = get_callback_fn(wl_app, "toast-message.data",
+                               input_contains="watchlist-validation-results")
+    _tab, _refresh, toast = finalize(
+        {"results": [{"entry_id": "0" * 20, "name": "Nothing held",
+                      "validated": True}],
+         "validated": 1, "failed": 0, "total": 1, "apis": ["NCBI"]}, 0)
+    assert "No verification result named an entry." in toast["message"]
+    assert toast["type"] == "warning"
+
+
 def test_a_refused_verification_states_the_sentence(wl_app):
     from dash import no_update
 

@@ -113,25 +113,34 @@ class TestNameSanitising:
 
 
 class TestTheConfigurationFileNamesItsProject:
-    """A configuration file that names an existing project folder is booted
-    on it when neither ``--project`` nor the environment names one (Ruling
-    H of plan 4d: an imported bundle's configuration names its home, where
-    the import restored the watchlist state). A folder that does not exist
-    on this machine (a configuration copied from another one) is not
-    created: the default applies."""
+    """A configuration file that names its own folder as the project is
+    booted on it when neither ``--project`` nor the environment names one:
+    an imported bundle writes ``<home>/config.yaml`` naming ``<home>``,
+    where the import restored the watchlist state (plan 4d, Ruling H). Any
+    other ``project_dir`` a file carries (every GUI-saved preset and
+    ``last-session.yaml`` carry the session's) is not used: such a launch
+    keeps the default project named after the file (fix round 1)."""
 
-    def _config(self, tmp_path, project):
+    def _config(self, folder, project, name="config.yaml"):
         import yaml
-        path = tmp_path / "config.yaml"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / name
         path.write_text(yaml.safe_dump({"project_dir": str(project),
                                         "analysis_name": "Field"}))
         return path
 
-    def test_an_existing_folder_named_by_the_file_is_the_project(self, tmp_path):
-        project = tmp_path / "home"
-        project.mkdir()
-        got = resolve_project_dir(None, config_path=self._config(tmp_path, project))
-        assert got == str(project.resolve())
+    def test_a_file_that_names_its_own_folder_is_booted_on_it(self, tmp_path):
+        home = tmp_path / "home"
+        got = resolve_project_dir(None, config_path=self._config(home, home))
+        assert got == str(home.resolve())
+
+    def test_a_preset_naming_another_existing_project_keeps_the_stem_project(
+            self, tmp_path):
+        saved_from = tmp_path / "session-project"
+        saved_from.mkdir()
+        preset = self._config(tmp_path / "configs", saved_from, "mp02.yaml")
+        got = resolve_project_dir(None, config_path=preset)
+        assert got == str(HOME_DEFAULT / "mp02")
 
     def test_a_folder_that_does_not_exist_here_is_not_used(self, tmp_path):
         missing = tmp_path / "build-machine-project"
@@ -140,10 +149,9 @@ class TestTheConfigurationFileNamesItsProject:
         assert not missing.exists()
 
     def test_the_flag_and_the_environment_outrank_the_file(self, tmp_path, monkeypatch):
-        project = tmp_path / "home"
-        project.mkdir()
+        home = tmp_path / "home"
+        config = self._config(home, home)
         flag = tmp_path / "flag"
-        config = self._config(tmp_path, project)
         assert resolve_project_dir(str(flag), config_path=config) == str(flag.resolve())
         monkeypatch.setenv("NANOMETA_PROJECT_DIR", str(tmp_path / "env"))
         assert resolve_project_dir(None, config_path=config) == str(

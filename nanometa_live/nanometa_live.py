@@ -159,8 +159,8 @@ def main():
     # before a config is loaded) resolve to the same place as config-aware
     # callers via NanometaPaths.
     # Precedence: --project > environment > the --config file's project_dir
-    # when that folder exists here (an imported bundle's configuration names
-    # its import folder, where the watchlist was restored) >
+    # when it is the file's own folder (an imported bundle's <home>/config.yaml
+    # names <home>, where the watchlist was restored) >
     # ~/nanometa-projects/<name>, never the working directory, so a launch
     # from a source checkout does not write results and .nanometa into it
     # (see resolve_project_dir).

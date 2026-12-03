@@ -443,9 +443,19 @@ class ConfigService:
         Preparation tab's import), with its derived results folder, the
         run's folders during a run, and ``source_name`` as its source. Not
         persisted here: the import wrote the configuration file itself. The
-        offline mode it sets is initialised by the caller, as before."""
-        def change(_current, running):
+        offline mode it sets is initialised by the caller, as before.
+
+        The session keeps its own ``project_dir``, as Load keeps it: the
+        imported configuration names the import folder as its project for a
+        relaunch with ``--config <home>/config.yaml`` (plan 4d, Ruling H),
+        while this session's watchlist, mappings, results folder and
+        ``last-session.yaml`` stay in its project (Task 6 fix round 1)."""
+        def change(current, running):
             imported = dict(config or {})
+            if current.get("project_dir"):
+                imported["project_dir"] = current["project_dir"]
+            else:
+                imported.pop("project_dir", None)
             imported["results_output_directory"] = resolve_run_outdir(imported)
             self._pin_run_folders(imported, running)
             return imported, None, (IMPORT_TITLE, IMPORT_APPLIED, "success"), source_name

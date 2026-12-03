@@ -164,7 +164,8 @@ def _run_visualization_mode(args) -> None:
     # full-mode entry point in nanometa_live.py does the same thing.
     set_data_dir_env(data_dir)
 
-    # --project > environment > the --config file's existing project_dir >
+    # --project > environment > the --config file's project_dir when it is
+    # the file's own folder (an imported bundle's home) >
     # ~/nanometa-projects/<name>, never the working directory -- see
     # resolve_project_dir for why writing into a checkout is a problem.
     project_dir = resolve_project_dir(

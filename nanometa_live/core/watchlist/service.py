@@ -90,6 +90,9 @@ NOT_SAVED = "not_saved"
 #: A change that was made (``ok``) and names switched-on lists that no
 #: watchlist folder of the project holds (``adopt_state_file``).
 LISTS_MISSING = "lists_missing"
+#: An operation that was asked for nothing the watchlist holds and changed
+#: nothing (``apply_verification`` with no result naming an entry).
+NOTHING_APPLIED = "nothing_applied"
 
 #: The keys of a configuration that place the project's watchlist folders.
 LIST_DIRS_KEYS = ("data_dir", "project_dir", "results_output_directory", "main_dir")
@@ -785,7 +788,8 @@ class WatchlistService:
                                **{k: payload.get(k) for k in VERIFICATION_FIELDS}}
             records[ref.id]["validated"] = bool(payload.get("validated", False))
         if not records:
-            return self._outcome(True, OK, "No verification result named an entry.")
+            return self._outcome(True, NOTHING_APPLIED,
+                                 "No verification result named an entry.")
 
         def change(held: Optional[WatchlistState]) -> WatchlistState:
             state = _copy(held if held is not None else self._state)

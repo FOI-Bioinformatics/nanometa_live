@@ -24,6 +24,7 @@ from nanometa_live.core.watchlist.service import (
     CHANGED_SINCE_OPENED,
     INVALID,
     NO_SERVICE_SENTENCE,
+    OK,
     NOT_CHANGED_TITLE,
     ensure_manager_loaded,
     entry_values,
@@ -1269,6 +1270,20 @@ def register_watchlist_callbacks(app: Dash) -> None:
             pct = int(current / total_ * 100) if total_ else 100
             set_progress((pct, f"Validating {current}/{total_}", api_label))
 
+        # The stable id names each entry in the main process (a fork pair
+        # shares the NCBI taxid, and storage keys depend on load order). It
+        # is taken BEFORE the check: verification can fill a name-only
+        # entry's NCBI taxid, which changes the id, and the main process
+        # still holds the entry under the old one.
+        ids_before: Dict[int, str] = {}
+        for taxid in taxids_to_validate:
+            try:
+                entry = manager._entries.get(int(taxid))
+            except (TypeError, ValueError):
+                entry = None
+            if entry is not None:
+                ids_before[int(taxid)] = entry_ref(entry).id
+
         summary = manager.bulk_validate_entries(
             taxids=taxids_to_validate,
             use_ncbi=use_ncbi,
@@ -1285,11 +1300,9 @@ def register_watchlist_callbacks(app: Dash) -> None:
             except (TypeError, ValueError):
                 entry = None
             if entry is not None:
-                # The stable id names the entry in the main process: a
-                # fork pair shares the NCBI taxid, and storage keys depend
-                # on load order.
                 payloads.append({**entry.to_dict(),
-                                 "entry_id": entry_ref(entry).id})
+                                 "entry_id": ids_before.get(int(taxid))
+                                 or entry_ref(entry).id})
 
         validated = summary.get("validated", 0)
         set_progress((100, f"Validated {validated} of {total} entries", api_label))
@@ -1363,8 +1376,12 @@ def register_watchlist_callbacks(app: Dash) -> None:
             detail += f" | {reasons}"
 
         new_refresh = (current_refresh or 0) + 1
+        # A check whose results named no entry the watchlist holds (it
+        # changed meanwhile) applied nothing: a warning, never a success.
+        applied_nothing = outcome.code != OK
         toast = {
-            "type": "success" if validated and not failed else "warning" if failed else "info",
+            "type": ("warning" if failed or applied_nothing
+                     else "success" if validated else "info"),
             "title": "Validation complete",
             "message": (f"Validated {validated} of {total} entries. "
                         f"{outcome.sentence} {detail}"),

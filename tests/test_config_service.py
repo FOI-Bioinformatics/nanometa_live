@@ -1041,3 +1041,27 @@ def test_loading_a_preset_with_a_watchlist_states_it_was_not_loaded(tmp_path):
     result = s.load_preset("new", s.version)
     assert result.notice == ("Configuration Loaded",
                              "Successfully loaded configuration: new", "success")
+
+
+def test_an_import_keeps_the_sessions_project(tmp_path):
+    """An imported bundle's configuration names its home as the project, for
+    a relaunch with --config <home>/config.yaml (Ruling H). The running
+    session keeps its own project, as Load keeps it: its watchlist service,
+    mappings, results folder and last-session.yaml stay where they are
+    (plan 4d, Task 6 fix round 1)."""
+    session = tmp_path / "session-project"
+    home = tmp_path / "home"
+    s = _service(tmp_path, project_dir=str(session))
+    imported = _config(tmp_path, project_dir=str(home), data_dir=str(home),
+                       analysis_name="Field")
+    assert s.adopt_import(imported).ok
+    held = s.config()
+    assert held["project_dir"] == str(session)
+    assert held["data_dir"] == str(home) and held["analysis_name"] == "Field"
+    assert held["results_output_directory"].startswith(str(session / "results"))
+    assert imported["project_dir"] == str(home)  # the caller's copy is untouched
+
+    # A session without a project keeps having none.
+    bare = _service(tmp_path)
+    assert bare.adopt_import(imported).ok
+    assert not bare.config().get("project_dir")
