@@ -5,9 +5,9 @@ configuration of the process. A Dash tab keeps a copy in its ``app-config``
 Store, which follows the service through the tab's ``config-version`` Store
 (``{"version", "edit_version", "running", "digest"}``: the service version
 the copy was made from and its edit version, whether a run was active then,
-and a digest of the copy without its watchlist block), and every change a
-Dash
-control makes is a service operation. This module holds what those callbacks
+and a digest of the copy), and every change a Dash control makes is a
+service operation. The copy holds no watchlist: the watchlist service owns
+it (plan 4d, decision 7). This module holds what those callbacks
 share: the service, the copy a tab holds, the source banner's Store value and
 the toasts of a service result. It runs in the main process only: the service
 is process state, and a background callback's worker holds none.
@@ -40,31 +40,19 @@ def config_service():
     return service
 
 
-def with_tab_watchlist(config: Mapping[str, Any],
-                       tab_config: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
-    """The service's configuration as a tab's ``app-config`` holds it.
-
-    The watchlist block is not the service's (plan 4d owns the watchlist): it
-    is the live watchlist manager's, in the slim form every Store writer
-    ships, or, when no watchlist is loaded, the block the tab already holds.
-    """
-    from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
-
-    out = dict(config)
-    manager = get_watchlist_manager()
-    if getattr(manager, "_loaded", False):
-        out["watchlist"] = manager.export_config(slim=True)
-    elif tab_config and "watchlist" in tab_config:
-        out["watchlist"] = tab_config["watchlist"]
-    return out
+def tab_copy(config: Mapping[str, Any]) -> Dict[str, Any]:
+    """The service's configuration as a tab's ``app-config`` holds it: the
+    configuration without a ``watchlist`` key, which it does not hold (the
+    watchlist service owns the watchlist, plan 4d decision 7)."""
+    return {k: v for k, v in dict(config).items() if k != "watchlist"}
 
 
 def copy_digest(config: Optional[Mapping[str, Any]]) -> str:
-    """A digest of a tab's copy without its watchlist block, which plan 4d's
-    watchlist writers keep in the copy. About 0.1 ms for a whole
-    configuration, so the follow can check it on every tick."""
-    body = {k: v for k, v in (config or {}).items() if k != "watchlist"}
-    text = json.dumps(body, sort_keys=True, default=str)
+    """A digest of a tab's copy. About 0.1 ms for a whole configuration, so
+    the follow can check it on every tick. A copy that still carries a
+    watchlist block (written before plan 4d) differs from the service's, so
+    the follow replaces it."""
+    text = json.dumps(dict(config or {}), sort_keys=True, default=str)
     return hashlib.md5(text.encode("utf-8")).hexdigest()
 
 
@@ -74,10 +62,13 @@ def held_for_tab(service, tab_config: Optional[Mapping[str, Any]],
     """(the tab's ``app-config``, its ``config-version``) for the service's
     configuration now, as the run state ``status`` makes it effective (the
     backend's when None). The version is read first: a change between the
-    two reads is followed on the next comparison, never missed."""
+    two reads is followed on the next comparison, never missed.
+    ``tab_config``, the copy the tab holds, is not read: the copy is the
+    service's configuration whole (it carried the tab's watchlist block
+    before plan 4d)."""
     version, edit_version = service.versions()
     status = service.backend_status() if status is None else dict(status)
-    config = with_tab_watchlist(service.effective_config(status), tab_config)
+    config = tab_copy(service.effective_config(status))
     return config, {"version": version, "edit_version": edit_version,
                     "running": bool(status.get("running")),
                     "digest": copy_digest(config)}

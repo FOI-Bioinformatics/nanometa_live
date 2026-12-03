@@ -565,6 +565,16 @@ def _reset_app_global_state():
         reset_watchlist_service()
     except Exception:
         pass
+    # A watchlist state file a test left in the sandbox would be read by the
+    # next test's watchlist loads (``ensure_manager_loaded``) in place of
+    # the configuration it hands in: remove it, its copies and its lock.
+    for folder in (os.path.join(_HOME_SANDBOX, "data"),
+                   os.path.join(_HOME_SANDBOX, "project", ".nanometa")):
+        for stale in Path(folder).glob("watchlist_state*"):
+            try:
+                stale.unlink()
+            except OSError:
+                pass
     try:
         from nanometa_live.app.utils import debounce as _db
         if hasattr(_db, "reset_debounce"):

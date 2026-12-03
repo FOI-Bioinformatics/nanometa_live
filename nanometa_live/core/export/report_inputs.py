@@ -124,11 +124,16 @@ class WatchlistInput:
     @classmethod
     def from_manager(cls, manager: Any,
                      config: Optional[Mapping[str, Any]]) -> "WatchlistInput":
-        """The manager's active entries, loading it from ``config`` when it
-        has not been loaded. Any exception becomes ``load_error``."""
+        """The manager's active entries. In a process without a watchlist
+        service an unloaded manager is loaded first from the project's
+        state file that ``config`` names (``ensure_manager_loaded``). Any
+        exception becomes ``load_error``."""
         try:
             if not getattr(manager, "_loaded", False):
-                manager.load_config(dict(config or {}))
+                from nanometa_live.core.watchlist.service import (
+                    ensure_manager_loaded,
+                )
+                ensure_manager_loaded(config, manager=manager)
             return cls(dict(manager.get_active_entries()), None)
         except Exception as exc:  # noqa: BLE001 -- stated, never hidden
             logger.warning("The watchlist could not be loaded for the "

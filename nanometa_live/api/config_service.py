@@ -43,6 +43,15 @@ empty one (CLAUDE.md, round 5, RT4); other settings are kept. A changed run
 name still moves the next run, because Start derives the folder from it, and
 the Apply's notice names that folder.
 
+The configuration holds no watchlist (plan 4d, decision 7): the
+watchlist service (``core/watchlist/service.py``) owns it. A ``watchlist``
+key is dropped at boot and from every configuration an operation holds, so
+a saved preset and last-session.yaml carry none; a preset that carries one
+from before is loaded without it, and Load's notice says so
+(``PRESET_WATCHLIST_IGNORED``). The boot configuration's block reaches the
+watchlist service directly, which seeds a project's first state file from
+it.
+
 This module imports no web framework: the Dash callbacks reach the service
 through ``get_config_service`` (``app/utils/config_follow.py``), on the API
 server and on the Werkzeug server alike (``install_config_service``).
@@ -94,6 +103,11 @@ DATABASE_UPDATED = "Configuration updated: kraken_db -> {path}"
 #: database it was launched with.
 DATABASE_NEXT_START = ("The running analysis keeps its database; this one is "
                        "used from the next Start.")
+#: Added to Load's notice when the preset carries a ``watchlist`` block,
+#: which the configuration no longer holds (plan 4d, decision 7).
+PRESET_WATCHLIST_IGNORED = (
+    "This configuration's watchlist settings were not loaded; the watchlist "
+    "is kept as it is and is changed on the Watchlist page.")
 IMPORT_TITLE = "Configuration imported"
 IMPORT_APPLIED = "The imported configuration is now the configuration of this session."
 #: ``expected_version`` of the operations that are not based on a page's
@@ -101,6 +115,11 @@ IMPORT_APPLIED = "The imported configuration is now the configuration of this se
 _NO_VERSION = object()
 #: The source a change leaves as it is (the fourth item a change may return).
 _SAME_SOURCE = object()
+
+
+def without_watchlist(config: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """A copy of ``config`` without its ``watchlist`` key."""
+    return {k: v for k, v in (config or {}).items() if k != "watchlist"}
 
 
 class _PresetNotFound(Exception):
@@ -164,7 +183,7 @@ class ConfigService:
         # The operation lock: one operation at a time, held across its disk
         # I/O; taken before the data lock, never under it.
         self._op_lock = threading.Lock()
-        self._config: Dict[str, Any] = dict(boot_config) if boot_config else {}
+        self._config: Dict[str, Any] = without_watchlist(boot_config)
         self._boot_id = secrets.token_hex(4)
         self._n = 0
         #: ``n`` of the last change that was not the offline switch.
@@ -213,7 +232,7 @@ class ConfigService:
             stored = dict(self._config)
         launched = self._launched()
         if status and status.get("running") and launched:
-            return running_run_config(stored, launched)
+            return without_watchlist(running_run_config(stored, launched))
         return stored
 
     def results_dir(self, status: Optional[Mapping[str, Any]] = None) -> str:
@@ -327,7 +346,8 @@ class ConfigService:
             if path is None:
                 raise _PresetNotFound(name)
             loaded = ConfigLoader(os.path.dirname(path)).load_config(path)
-            config = dict(loaded)
+            had_watchlist = "watchlist" in loaded
+            config = without_watchlist(loaded)
             for key in SESSION_IDENTITY_KEYS:
                 if key in current:
                     config[key] = current[key]
@@ -341,9 +361,10 @@ class ConfigService:
                 viewed = None
             config["results_output_directory"] = viewed or resolve_run_outdir(config)
             self._pin_run_folders(config, running)
-            return config, None, ("Configuration Loaded",
-                                  f"Successfully loaded configuration: {name}",
-                                  "success"), name
+            message = f"Successfully loaded configuration: {name}"
+            if had_watchlist:
+                message = f"{message} {PRESET_WATCHLIST_IGNORED}"
+            return config, None, ("Configuration Loaded", message, "success"), name
         return self._change("load", expected_version, change)
 
     def set_offline(self, flag: Any) -> ServiceResult:
@@ -605,7 +626,7 @@ class ConfigService:
                     logger.debug("Could not load %s (%s); starting fresh",
                                  session_path, exc)
             existing["offline_mode"] = offline
-            loader.save_config(existing, _LAST_SESSION_FILE)
+            loader.save_config(without_watchlist(existing), _LAST_SESSION_FILE)
         except Exception as exc:
             self._log_once(f"Persisting offline mode failed: {type(exc).__name__}: {exc}")
 
@@ -645,6 +666,8 @@ class ConfigService:
             new_source = answer[3] if len(answer) > 3 else _SAME_SOURCE
             if refusal is not None:
                 return self._refused(current, version, source, refusal)
+            if config is not None:
+                config = without_watchlist(config)
             with self._lock:
                 if self._version_locked() != version:
                     return self._stale_locked()
@@ -695,7 +718,7 @@ class ConfigService:
     def _replace(self, config: Optional[Mapping[str, Any]]) -> None:
         if not config:
             return
-        new = dict(config)
+        new = without_watchlist(config)
         with self._lock:
             changed = new != self._config
             if changed:

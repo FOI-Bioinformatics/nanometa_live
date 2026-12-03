@@ -29,6 +29,7 @@ import dash_bootstrap_components as dbc
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 # Chart functionality moved to Taxonomy tab - no chart builders needed here
 from nanometa_live.core.taxonomy import database_profile
+from nanometa_live.core.watchlist.service import ensure_manager_loaded
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.app.app import background_callback_manager
 from nanometa_live.app.utils.callback_helpers import (
@@ -367,8 +368,7 @@ def register_main_callbacks(app: Dash):
             return [], no_update
         try:
             manager = get_watchlist_manager()
-            if not manager._loaded:
-                manager.load_config(config)
+            ensure_manager_loaded(config)
             entries = manager.get_active_entries()
             return (
                 [{"name": e.name, "taxid": e.taxid} for e in entries.values()],
@@ -549,10 +549,8 @@ def register_main_callbacks(app: Dash):
         if refused:
             return no_update, toast_message(*refused)
 
-        # Get WatchlistManager and ensure it's loaded
+        ensure_manager_loaded(config)
         manager = get_watchlist_manager()
-        if not manager._loaded and config:
-            manager.load_config(config)
 
         # The entry this row IS, if any: its own database node, or on an
         # NCBI database the entry's NCBI taxid. Looked up among the keys
@@ -631,8 +629,7 @@ def register_main_callbacks(app: Dash):
         if refused:
             return no_update, toast_message(*refused)
         manager = get_watchlist_manager()
-        if not manager._loaded and config:
-            manager.load_config(config)
+        ensure_manager_loaded(config)
         key = triggered_id.get("key")
         entry = manager._entries.get(key)
         if entry is None:

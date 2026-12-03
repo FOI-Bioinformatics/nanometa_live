@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Dict, Any, Optional, Tuple, List
 
 from nanometa_live.core.config.config_loader import default_config
+from nanometa_live.core.watchlist.service import ensure_manager_loaded
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.core.utils.genome_manager import get_genome_manager
 
@@ -221,10 +222,10 @@ def get_validation_species_from_watchlist(
         - genome_paths: List of paths to downloaded genome FASTA files
     """
     try:
-        # Initialize watchlist manager with config
+        # The live watchlist: the service's, or in a process without one
+        # the project's state file (never the configuration's block).
+        ensure_manager_loaded(config)
         manager = get_watchlist_manager()
-        if not manager._loaded:
-            manager.load_config(config)
 
         # Get genome manager
         genome_manager = get_genome_manager()

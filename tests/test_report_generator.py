@@ -1101,21 +1101,26 @@ class TestWatchlistInput:
         wl = WatchlistInput.from_manager(mgr, {"x": 1})
         assert list(wl.entries) == [1392] and wl.load_error is None
         mgr.load_config.assert_not_called()
+        mgr.apply_state.assert_not_called()
 
     def test_from_manager_loads_an_unloaded_manager(self):
+        """Plan 4d: an unloaded manager is loaded from the project's
+        watchlist state (``ensure_manager_loaded``), never from the
+        configuration (``load_config``)."""
         from nanometa_live.core.export.report_generator import WatchlistInput
         mgr = _mock_manager(_anthracis_entries())
         mgr._loaded = False
         config = {"watchlist": {"builtin": ["x"]}}
         wl = WatchlistInput.from_manager(mgr, config)
-        mgr.load_config.assert_called_once_with(config)
+        mgr.load_config.assert_not_called()
+        mgr.apply_state.assert_called_once()
         assert list(wl.entries) == [1392]
 
     def test_from_manager_states_a_failed_load(self):
         from nanometa_live.core.export.report_generator import WatchlistInput
         mgr = _mock_manager({})
         mgr._loaded = False
-        mgr.load_config.side_effect = OSError("no such file")
+        mgr.apply_state.side_effect = OSError("no such file")
         wl = WatchlistInput.from_manager(mgr, {})
         assert wl.entries is None
         assert wl.load_error == "OSError: no such file"

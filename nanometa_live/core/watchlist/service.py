@@ -332,7 +332,7 @@ class WatchlistService:
             parts: List[str] = []
             recovered_from: Optional[Path] = None
             try:
-                read = read_state(self._path, now)
+                read = read_state(self._path, now, recover=not self.read_only)
             except StateReadError as exc:
                 state = self._seed(config)
                 self._stamp = None
@@ -346,11 +346,15 @@ class WatchlistService:
                 recovered_from = read.recovered_from
                 if read.state is not None:
                     state, self._stamp, source = read.state, read.stamp, read.source
-                    if source == "previous":
-                        moved = recovered_from.name if recovered_from else "aside"
+                    if source == "previous" and recovered_from is not None:
                         parts.append(
                             "The watchlist state file could not be read; it was "
-                            f"moved to {moved} and its previous copy is used.")
+                            f"moved to {recovered_from.name} and its previous "
+                            "copy is used.")
+                    elif source == "previous":
+                        parts.append(
+                            "The watchlist state file could not be read; its "
+                            "previous copy is used.")
                 else:
                     seeded = self._seed(config)
                     state, self._stamp = seeded, None
@@ -402,6 +406,18 @@ class WatchlistService:
                 logger.warning("Watchlist: %s", note.sentence)
             return note
 
+    def boot_again(self, config: Mapping[str, Any]) -> StartupNote:
+        """``boot`` on the project ``config`` names, announced as a change:
+        the version moves and ``on_change`` is called. A bundle import that
+        moved the session to the imported home calls it; the configuration's
+        ``watchlist`` block seeds that project only when it has no state
+        file yet."""
+        note = self.boot(config)
+        with self._op_lock:
+            self._n += 1
+        self._notify()
+        return note
+
     def refresh_if_changed(self) -> bool:
         """Reload when the state file changed since this process last read
         or wrote it (another instance on the project). One ``stat`` when
@@ -418,7 +434,8 @@ class WatchlistService:
         changed = False
         with self._op_lock:
             try:
-                read = read_state(self._path, self._clock())
+                read = read_state(self._path, self._clock(),
+                                  recover=not self.read_only)
             except StateReadError:
                 self.state_unreadable = True
                 return False
@@ -1066,3 +1083,29 @@ def reset_watchlist_service() -> None:
     """Forget the process's service (tests and the perf harness)."""
     global _service
     _service = None
+
+
+def ensure_manager_loaded(config: Optional[Mapping[str, Any]], *,
+                          manager: Optional[WatchlistManager] = None) -> None:
+    """Load the watchlist manager where no service owns it.
+
+    In a process with an installed service (the app process of either
+    server) the service loaded the manager at boot and keeps it current:
+    nothing is done. In a process without one (a Dash background worker,
+    the report command) an unloaded manager is loaded from the state file
+    of the project ``config`` names, by a read-only service: the file is
+    never written, and an unreadable file is not moved aside (the owning
+    process recovers it). Only when the project has no state file yet is
+    the configuration's ``watchlist`` block used, as boot seeds a new
+    project (decisions 7, 8 and 8b). A manager already loaded in this
+    process is kept.
+
+    ``manager`` is the manager to load (default: the process's singleton).
+    A load that fails raises, as the configuration load it replaces did.
+    """
+    target = manager if manager is not None else get_watchlist_manager()
+    if _service is not None and target is _service.manager:
+        return
+    if getattr(target, "_loaded", False):
+        return
+    WatchlistService(read_only=True, manager=manager).boot(dict(config or {}))

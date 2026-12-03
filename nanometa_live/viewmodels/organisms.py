@@ -55,6 +55,7 @@ from nanometa_live.core.utils.read_support import (
 )
 from nanometa_live.core.utils.validation_levels import BLAST_LEVEL_LABELS
 from nanometa_live.core.utils.validation_loaders import load_blast_validation_data
+from nanometa_live.core.watchlist.service import ensure_manager_loaded
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 
 logger = logging.getLogger(__name__)
@@ -698,8 +699,10 @@ def _validation_watchlist(watchlist: Sequence[Mapping[str, Any]] = (),
 
 def _ensure_watchlist_loaded(config: Mapping[str, Any],
                              entries_snapshot) -> Optional[str]:
-    """Load the manager from ``config`` when it was never loaded, as the
-    verdict and Dash's ``sync_watchlist`` do in the app process.
+    """Load the manager when it was never loaded (``ensure_manager_loaded``:
+    nothing where the watchlist service owns it, else the project's state
+    file that ``config`` names), as the verdict and Dash's ``sync_watchlist``
+    do in the app process.
 
     Never in a background worker: there the entries are the snapshot's, and
     the snapshot Store is None until the app process has hydrated it, when
@@ -712,9 +715,7 @@ def _ensure_watchlist_loaded(config: Mapping[str, Any],
     if entries_snapshot is not None or not config or _in_worker_process():
         return None
     try:
-        manager = get_watchlist_manager()
-        if not manager._loaded:
-            manager.load_config(dict(config))
+        ensure_manager_loaded(config)
     except Exception as exc:
         logger.warning("Organisms: the watchlist could not be loaded: %s", exc)
         return str(exc) or type(exc).__name__

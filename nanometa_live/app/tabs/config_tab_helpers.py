@@ -145,25 +145,12 @@ def config_form_dirty(snapshot, *, form):
     return False
 
 
-def _existing_session_watchlist(configs_dir):
-    """Return the ``watchlist`` block already persisted in last-session.yaml, or
-    None. Used to avoid clobbering it when autosave runs where the
-    WatchlistManager singleton is empty (a background worker).
-    """
-    import yaml
-    from pathlib import Path
-    session_path = Path(configs_dir) / "last-session.yaml"
-    if not session_path.exists():
-        return None
-    try:
-        data = yaml.safe_load(session_path.read_text()) or {}
-        return data.get("watchlist")
-    except (OSError, yaml.YAMLError):
-        return None
-
-
 def autosave_session_config(config, configs_dir=None):
-    """Persist the applied config (plus current watchlist) to last-session.yaml.
+    """Persist the applied config to last-session.yaml.
+
+    The file carries no ``watchlist`` key: the configuration holds no
+    watchlist, which the watchlist service keeps in the project's state file
+    (plan 4d, decision 7). A key the configuration still carried is dropped.
 
     ``configs_dir`` is the configurations folder; by default the one
     ``NanometaPaths`` resolves from ``config``. Best-effort: any failure is
@@ -172,24 +159,10 @@ def autosave_session_config(config, configs_dir=None):
     """
     try:
         from nanometa_live.core.config.config_loader import ConfigLoader
-        from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
-        save_config = dict(config)
+        save_config = {k: v for k, v in dict(config).items() if k != "watchlist"}
         from nanometa_live.core.utils.paths import NanometaPaths
         folder = (configs_dir if configs_dir is not None
                   else NanometaPaths.from_config(save_config).configs)
-        # Include current watchlist state if loaded. When the singleton is empty
-        # -- e.g. this runs in a DiskcacheManager background worker, whose
-        # WatchlistManager is a fresh, unloaded instance in a separate process
-        # -- do NOT overwrite the watchlist away: preserve whatever
-        # last-session.yaml already holds, since the worker's action (a Kraken2
-        # DB download) does not change the watchlist.
-        manager = get_watchlist_manager()
-        if manager._loaded:
-            save_config["watchlist"] = manager.export_config()
-        else:
-            existing = _existing_session_watchlist(folder)
-            if existing is not None:
-                save_config["watchlist"] = existing
         loader = ConfigLoader(str(folder))
         loader.save_config(save_config, "last-session.yaml")
         logging.debug("Auto-saved configuration to last-session.yaml")

@@ -142,29 +142,32 @@ def _get_taxonomy_matcher():
 
 
 def unresolved_watchlist_ids(config: Optional[Dict[str, Any]]) -> Dict[str, List[str]]:
-    """Watchlist ids a config names that no watchlist directory provides.
+    """Watchlist ids switched on in the live watchlist that no watchlist
+    directory provides.
 
     Returns ``{watchlist_id: [directories searched]}``, empty when every id
-    resolves. A config that says ``watchlist: {enabled: true, builtin:
-    [bioshield_agents]}`` under a filename whose project directory holds no
-    such file used to load zero entries and say nothing (round-4 audit,
-    H24): the loader logged a warning nobody reads and readiness demoted
-    the result to "No watchlist enabled", as if the operator had chosen
-    none. This is the single question both the readiness check and the
-    startup toast ask.
+    resolves. A list switched on whose file is absent from the project's
+    folders loads zero entries, and the run screens nothing from it
+    (round-4 audit, H24): the loader logged a warning nobody reads and
+    readiness demoted the result to "No watchlist enabled", as if the
+    operator had chosen none. This is the single question both the
+    readiness check and the startup toast ask.
+
+    The ids are those of the live watchlist (plan 4d, decision 8; closes
+    plan 4b ruling 17): the watchlist service's, or in a process without one
+    the project's state file (``ensure_manager_loaded``). A configuration's
+    ``watchlist`` block is not read: the configuration holds no watchlist,
+    and a block in an older file is a stale copy. ``config`` places the
+    project.
     """
-    wl = (config or {}).get("watchlist") or {}
-    # ``enabled`` defaults TRUE, exactly as _load_config_locked reads it. It
-    # defaulted False here, so a config block that names a watchlist without
-    # saying ``enabled: true`` -- which the loader honours and loads from --
-    # was treated as "the operator chose no watchlist" and a missing file
-    # went unreported by both the CRITICAL check and the startup toast
-    # (audit 2026-11-06, finding 19).
-    if not isinstance(wl, dict) or not wl.get("enabled", True):
-        return {}
-    wanted = [str(w) for w in (wl.get("builtin") or []) if w]
+    from nanometa_live.core.watchlist.service import ensure_manager_loaded
+
+    ensure_manager_loaded(config)
+    manager = get_watchlist_manager()
+    wanted = manager.enabled_watchlist_ids()
     if not wanted:
         return {}
+    manager._apply_watchlist_search_path()
     loader = _get_watchlist_loader()
     try:
         available = {m.id for m in loader.discover_watchlists()}

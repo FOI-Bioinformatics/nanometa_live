@@ -902,12 +902,17 @@ def test_a_worker_without_a_snapshot_does_not_load_the_watchlist(
         monkeypatch, tmp_path):
     """In a background worker the snapshot Store can still be None (it is
     None until the app process hydrates it); today's callback then used
-    Dash's legacy list and never loaded the manager there."""
+    Dash's legacy list and never loaded the manager there. In the app
+    process the manager is loaded from the watchlist state (plan 4d:
+    ``apply_state``, never ``load_config``)."""
     results = write_results_tree(tmp_path, ["barcode01"], 20, 4, 2)
     calls = []
     manager = wm_module._watchlist_manager
     manager._loaded = False
-    monkeypatch.setattr(manager, "load_config", lambda c: calls.append(c))
+    monkeypatch.setattr(manager, "load_config",
+                        lambda c: pytest.fail("loaded from the configuration"))
+    monkeypatch.setattr(manager, "apply_state",
+                        lambda state, **k: calls.append(state) or [])
     config = {"main_dir": str(results)}
     monkeypatch.setattr(om, "_in_worker_process", lambda: True)
     om.gather_organisms(config=config, sample="barcode01")
@@ -923,9 +928,9 @@ def test_a_watchlist_that_fails_to_load_is_stated_not_shown_as_empty(monkeypatch
     manager = build_watchlist_manager([])
     manager._loaded = False
 
-    def boom(config):
+    def boom(state, **_k):
         raise OSError("watchlists/bioshield.yaml is unreadable")
-    monkeypatch.setattr(manager, "load_config", boom)
+    monkeypatch.setattr(manager, "apply_state", boom)
     monkeypatch.setattr(wm_module, "_watchlist_manager", manager)
 
     view = om.gather_organisms(config={"main_dir": str(results)}, sample="barcode01")
@@ -936,7 +941,8 @@ def test_a_watchlist_that_fails_to_load_is_stated_not_shown_as_empty(monkeypatch
     assert om.WATCHLIST_LOAD_FAILED == "The watchlist could not be loaded"
 
     # An exception without text is named by its type.
-    monkeypatch.setattr(manager, "load_config", lambda c: (_ for _ in ()).throw(ValueError()))
+    monkeypatch.setattr(manager, "apply_state",
+                        lambda state, **k: (_ for _ in ()).throw(ValueError()))
     view = om.gather_organisms(config={"main_dir": str(results)}, sample="barcode01")
     assert f"{om.WATCHLIST_LOAD_FAILED}: ValueError" in view.notes
 
@@ -1116,29 +1122,36 @@ def test_a_disabled_entry_is_not_watched(monkeypatch):
 def test_the_page_loads_the_watchlist_its_configuration_names(monkeypatch,
                                                               tmp_path):
     """ORG-60: when the watchlist was never loaded in this process, opening
-    the page loads the one the configuration names (as the verdict does), so
-    an organism detected there is a watched card here, not an unwatched
-    row."""
+    the page loads the project's live watchlist (as the verdict does), so an
+    organism detected there is a watched card here, not an unwatched row.
+    Since plan 4d the live watchlist is the project's state file, not a
+    ``watchlist`` block of the configuration."""
     import yaml
 
-    from nanometa_live.core.watchlist.watchlist_manager import WatchlistManager
+    from nanometa_live.core.watchlist.service import WatchlistService
+    from nanometa_live.core.watchlist.watchlist_manager import (
+        WatchlistManager, _get_watchlist_loader)
 
     monkeypatch.setenv("NANOMETA_DATA_DIR", str(tmp_path / "data"))
     watched = (WatchedTaxon(4005020, "Bacillus anthracis", 0, ncbi_taxid=1392,
                             threat_level="critical"),)
     results = _blast_tree(tmp_path)
-    path = tmp_path / "watchlist.yaml"
+    (tmp_path / "project" / "watchlists").mkdir(parents=True)
+    path = tmp_path / "project" / "watchlists" / "organisms_test.yaml"
     path.write_text(yaml.safe_dump({
         "version": "2.0", "metadata": {"name": "Organisms page test"},
         "pathogens": [{"name": "Bacillus anthracis", "taxid_ncbi": 1392,
                        "db_taxid": 4005020, "threat_level": "critical",
                        "alert_threshold": 10}]}, sort_keys=False))
+    config = {"main_dir": str(results), "data_dir": str(tmp_path / "data"),
+              "project_dir": str(tmp_path / "project")}
+    _get_watchlist_loader().invalidate_cache()
+    owner = WatchlistService(manager=WatchlistManager())
+    owner.boot(config)
+    assert owner.set_list_enabled("organisms_test", True).ok
     manager = WatchlistManager()
     assert not manager._loaded
     monkeypatch.setattr(wm_module, "_watchlist_manager", manager)
-    config = {"main_dir": str(results), "data_dir": str(tmp_path / "data"),
-              "project_dir": str(tmp_path / "project"),
-              "watchlist": {"custom_files": [str(path)]}}
 
     view = om.gather_organisms(config=config, sample="barcode01")
     assert manager._loaded

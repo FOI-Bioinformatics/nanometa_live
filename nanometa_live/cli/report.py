@@ -89,12 +89,24 @@ def main():
     config.setdefault("analysis_name",
                       os.path.basename(results.rstrip("/")) or "Nanometa Report")
 
+    # The project's watchlist, read-only (plan 4d, decision 8b): the
+    # project's state file is loaded and never written, so the lists this
+    # command switches on below are for its own run only and cannot
+    # overwrite the GUI's watchlist. The configuration's ``watchlist`` block
+    # is read only for a project that has no state file yet. A load that
+    # fails is stated by WatchlistInput below, which tries it again.
+    from nanometa_live.core.watchlist.service import install_watchlist_service
+    try:
+        install_watchlist_service(config, read_only=True)
+    except Exception as e:  # noqa: BLE001 -- stated with the report below
+        print(f"Warning: the watchlist could not be loaded: {e}", file=sys.stderr)
+
     # Enable watchlist(s) so the pathogen-screening section populates -- the
     # report screens this process's WatchlistManager's active entries (handed
-    # to the generator below), and the manager is empty in a fresh process. When no --watchlist is given, fall
-    # back to the ids the run recorded in .nanometa.run.json, so a post-hoc
-    # report reproduces the run's own screen instead of silently rendering
-    # NOT SCREENED (2026-08-17 storage audit, finding R2).
+    # to the generator below). When no --watchlist is given, fall back to the
+    # ids the run recorded in .nanometa.run.json, so a post-hoc report
+    # reproduces the run's own screen instead of silently rendering NOT
+    # SCREENED (2026-08-17 storage audit, finding R2).
     watchlist_ids = _resolve_watchlist_ids(args.watchlist, results)
     if watchlist_ids:
         from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
@@ -112,9 +124,9 @@ def main():
     from nanometa_live.core.export.report_generator import (
         ReportGenerator, WatchlistInput, not_screened_sentence)
     from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
-    # This process's manager, loaded from the config file when the enabled
-    # ids above did not load it. A failed load is stated in the report and
-    # here, and the exit status is 1; the report is still written.
+    # This process's manager, loaded above from the project's state file. A
+    # failed load is stated in the report and here, and the exit status is
+    # 1; the report is still written.
     watchlist = WatchlistInput.from_manager(get_watchlist_manager(), config)
     generator = ReportGenerator(results, config)
     # In place: <output>/report.html, as before (the default <results>/report

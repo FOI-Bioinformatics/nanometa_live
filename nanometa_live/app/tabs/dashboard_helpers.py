@@ -45,6 +45,7 @@ from nanometa_live.core.utils.attribution import (  # noqa: F401  (re-exported)
     samples_for_detection,
 )
 from nanometa_live.core.utils.pathogen_database import check_for_dangerous_pathogens
+from nanometa_live.core.watchlist.service import ensure_manager_loaded
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.app.utils.organisms_memo import (
     retain_sample_organisms,
@@ -2068,10 +2069,9 @@ def _get_active_watchlist_entries(config: Dict[str, Any]) -> List[Dict[str, Any]
     # Get active entries from WatchlistManager
     try:
         manager = get_watchlist_manager()
-        # Load watchlist manager if not already loaded
-        if not manager._loaded and config:
-            manager.load_config(config)
-            logger.debug(f"Dashboard: Loaded WatchlistManager with {len(manager.get_active_entries())} active entries")
+        # The live watchlist (the service's; in a process without one, the
+        # project's state file).
+        ensure_manager_loaded(config)
         if manager._loaded:
             for entry in manager.get_active_entries().values():
                 active_entries.append({
@@ -2166,8 +2166,7 @@ def _check_pathogens_both(
 
     try:
         manager = get_watchlist_manager()
-        if not manager._loaded and config:
-            manager.load_config(config)
+        ensure_manager_loaded(config)
 
         from nanometa_live.core.taxonomy.taxid_mapping import get_mapping_collection
         mapping_collection = get_mapping_collection()

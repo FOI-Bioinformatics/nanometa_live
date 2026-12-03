@@ -15,14 +15,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import yaml
-
 from dash import Dash, Input, Output, State, ctx, ALL, MATCH, no_update
 from dash.exceptions import PreventUpdate
 import dash_bootstrap_components as dbc
 from dash import html
 
 from nanometa_live.app.tabs.watchlist_add_helpers import custom_species_problem
+from nanometa_live.core.watchlist.service import ensure_manager_loaded
 from nanometa_live.core.watchlist.watchlist_manager import (
     get_watchlist_manager,
     WatchlistEntry,
@@ -42,99 +41,6 @@ from nanometa_live.app.utils.config_follow import (
     refusal_alert, remote_refusal, toast_message)
 
 logger = logging.getLogger(__name__)
-
-
-def _save_last_session(config: Dict[str, Any]) -> None:
-    """Persist the WATCHLIST block to last-session.yaml, nothing else.
-
-    A watchlist toggle owns the ``watchlist`` key and no other setting, so
-    the rest of the file is taken from what is already persisted rather than
-    from this callback's in-memory ``app-config``. That store re-seeds from
-    the BOOT config on every page load (boot is fresh by design), so writing
-    it wholesale silently reverted settings the operator had applied:
-    Apply min_reads_for_validation=50, reload, toggle a watchlist, and the
-    file said 1 again (2026-08-19 config audit). This is the mirror of the
-    protection ``autosave_session_config`` already gives the watchlist when
-    a config write runs with an empty singleton.
-
-    Falls back to the supplied config when nothing is persisted yet (first
-    write) or the file is unreadable -- the toggle must never be lost.
-
-    The persisted block's ``custom`` entries are re-fattened from the live
-    singleton: the app-config Store carries the slim six-field form
-    (round-2 audit, 2026-08-22), and persisting it verbatim would strip
-    action_required/notes/lineage from the file that session restore
-    rebuilds entries from. The rest of the block (enabled/builtin/
-    overrides) stays authoritative from the caller -- it is the toggle
-    that just happened. Fallback rule: with an empty singleton
-    (fresh-boot edge), keep the file's existing custom entries -- never
-    overwrite full data with slim data.
-    """
-    try:
-        from nanometa_live.core.config.config_loader import ConfigLoader
-        from nanometa_live.core.utils.paths import NanometaPaths
-        paths = NanometaPaths.from_config(config)
-        session_path = Path(paths.configs) / "last-session.yaml"
-
-        persisted = None
-        if session_path.is_file():
-            try:
-                import yaml
-                with open(session_path) as fh:
-                    persisted = yaml.safe_load(fh)
-            except (OSError, yaml.YAMLError):
-                logger.debug(
-                    "last-session.yaml unreadable; writing the in-memory "
-                    "config so the watchlist change is not lost",
-                    exc_info=True,
-                )
-
-        persisted_block = (persisted or {}).get("watchlist") \
-            if isinstance(persisted, dict) else None
-        watchlist_block = _full_watchlist_block(
-            config.get("watchlist"), persisted_block)
-
-        if isinstance(persisted, dict):
-            persisted["watchlist"] = (
-                watchlist_block if watchlist_block is not None
-                else persisted.get("watchlist")
-            )
-            save_config = persisted
-        else:
-            save_config = dict(config)
-            if watchlist_block is not None:
-                save_config["watchlist"] = watchlist_block
-
-        loader = ConfigLoader(str(paths.configs))
-        loader.save_config(save_config, "last-session.yaml")
-    except Exception:
-        logger.debug("Could not save last-session.yaml", exc_info=True)
-
-
-def _full_watchlist_block(store_block, persisted_block):
-    """The block to persist: caller's structure, full-form custom entries.
-
-    ``store_block`` is what the callback holds (slim custom entries);
-    ``persisted_block`` is what last-session.yaml already carries. The
-    singleton is the source of full custom data; when it is empty, the
-    persisted full entries win over the caller's slim ones.
-    """
-    if not isinstance(store_block, dict):
-        return store_block if store_block is not None else persisted_block
-    block = dict(store_block)
-    entries_available = False
-    try:
-        manager = get_watchlist_manager()
-        if manager._entries:
-            block["custom"] = manager.export_config(slim=False)["custom"]
-            entries_available = True
-    except Exception:
-        logger.debug("full watchlist export unavailable", exc_info=True)
-    if (not entries_available
-            and isinstance(persisted_block, dict)
-            and persisted_block.get("custom")):
-        block["custom"] = persisted_block["custom"]
-    return block
 
 
 # Rows per page in the pathogens table. Row action ids are keyed by taxid,
@@ -190,9 +96,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         """Update statistics displays in the stats bar."""
         manager = get_watchlist_manager()
 
-        # Initialize manager with config if not loaded
-        if not manager._loaded and config:
-            manager.load_config(config)
+        ensure_manager_loaded(config)
 
         stats = manager.get_statistics()
         # Count validated against the ENABLED set so un-ticking a watchlist
@@ -220,7 +124,6 @@ def register_watchlist_callbacks(app: Dash) -> None:
             Output("watchlist-tab-state", "data", allow_duplicate=True),
             Output("watchlist-table-refresh", "data", allow_duplicate=True),
             Output("quick-start-feedback", "children"),
-            Output("app-config", "data", allow_duplicate=True),
         ],
         [
             Input("quick-start-clinical", "n_clicks"),
@@ -233,13 +136,10 @@ def register_watchlist_callbacks(app: Dash) -> None:
             Input("quick-start-wastewater", "n_clicks"),
             Input("quick-start-zoonotic", "n_clicks"),
         ],
-        [
-            State("watchlist-table-refresh", "data"),
-            State("app-config", "data"),
-        ],
+        State("watchlist-table-refresh", "data"),
         prevent_initial_call=True,
     )
-    def quick_start_watchlist(clinical, foodborne, water, respiratory, cdc, who, nosocomial, wastewater, zoonotic, current_refresh, current_config):
+    def quick_start_watchlist(clinical, foodborne, water, respiratory, cdc, who, nosocomial, wastewater, zoonotic, current_refresh):
         """Toggle a predefined watchlist on/off with one click."""
         if not ctx.triggered_id:
             raise PreventUpdate
@@ -261,7 +161,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if wl_id:
             refused = remote_refusal()
             if refused:
-                return no_update, no_update, refusal_alert(refused), no_update
+                return no_update, no_update, refusal_alert(refused)
             manager = get_watchlist_manager()
             try:
                 # Check if watchlist is currently enabled
@@ -290,15 +190,8 @@ def register_watchlist_callbacks(app: Dash) -> None:
                         f"Enabled {wl_id.replace('_', ' ').title()} ({count} pathogens)"
                     ], className="text-success")
 
-                # Sync watchlist state to app-config and save to disk
-                updated_config = dict(current_config) if current_config else {}
-                # Slim store form; _save_last_session persists the full
-                # form from the singleton (round-2 audit, 2026-08-22).
-                updated_config["watchlist"] = manager.export_config(slim=True)
-                _save_last_session(updated_config)
-
                 action = "disable" if is_enabled else "enable"
-                return {"last_update": f"{action}-{wl_id}"}, new_refresh, feedback, updated_config
+                return {"last_update": f"{action}-{wl_id}"}, new_refresh, feedback
 
             except Exception as e:
                 logger.warning(f"Failed to toggle watchlist {wl_id}: {e}")
@@ -306,7 +199,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
                     html.I(className="bi bi-exclamation-triangle text-warning me-1"),
                     f"Error toggling watchlist: {str(e)}"
                 ], className="text-warning")
-                return no_update, no_update, feedback, no_update
+                return no_update, no_update, feedback
 
         raise PreventUpdate
 
@@ -345,8 +238,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
     def update_quick_start_button_styles(tab_state, table_refresh, config):
         """Update quick-start button colors based on enabled watchlists."""
         manager = get_watchlist_manager()
-        if not manager._loaded and config:
-            manager.load_config(config)
+        ensure_manager_loaded(config)
 
         watchlists = manager.get_available_watchlists()
         enabled_ids = {wl["id"] for wl in watchlists if wl.get("enabled")}
@@ -389,9 +281,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         """Update the watchlist files lists with expandable items."""
         manager = get_watchlist_manager()
 
-        # Initialize manager with config if not loaded
-        if not manager._loaded and config:
-            manager.load_config(config)
+        ensure_manager_loaded(config)
 
         watchlists = manager.get_available_watchlists()
 
@@ -457,18 +347,16 @@ def register_watchlist_callbacks(app: Dash) -> None:
         [
             Output("watchlist-tab-state", "data", allow_duplicate=True),
             Output("watchlist-table-refresh", "data", allow_duplicate=True),
-            Output("app-config", "data", allow_duplicate=True),
             Output("toast-message", "data", allow_duplicate=True),
         ],
         Input({"type": "watchlist-file-toggle", "index": ALL}, "value"),
         [
             State({"type": "watchlist-file-toggle", "index": ALL}, "id"),
             State("watchlist-table-refresh", "data"),
-            State("app-config", "data"),
         ],
         prevent_initial_call=True,
     )
-    def toggle_watchlist_file(values: List[bool], ids: List[Dict], current_refresh: int, current_config: Optional[Dict]) -> Tuple[Dict, int, Dict, Any]:
+    def toggle_watchlist_file(values: List[bool], ids: List[Dict], current_refresh: int) -> Tuple[Dict, int, Any]:
         """Handle watchlist file enable/disable toggles."""
         if not ctx.triggered_id:
             raise PreventUpdate
@@ -490,9 +378,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         # Spurious-fire guard, as in toggle_nested_pathogen: Dash re-fires
         # this ALL callback when the toggles are ADDED to the layout (page
         # load, list re-render) with their current values. Without it every
-        # page load "applied" the current state and rewrote
-        # last-session.yaml, flipping the header badge to Auto-saved with
-        # no operator action.
+        # page load "applied" the current state as an operator change.
         if changed_id and bool(changed_value) == (
                 changed_id in manager.get_enabled_watchlists()):
             raise PreventUpdate
@@ -500,7 +386,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if refused:
             # The tab state moves so the list is drawn again with the switch
             # at the state the watchlist holds; nothing else changes.
-            return ({"last_update": f"refused-{changed_id}"}, no_update, no_update,
+            return ({"last_update": f"refused-{changed_id}"}, no_update,
                     toast_message(*refused))
         if changed_id:
             if changed_value:
@@ -508,16 +394,9 @@ def register_watchlist_callbacks(app: Dash) -> None:
             else:
                 manager.disable_watchlist(changed_id)
 
-        # Sync watchlist state to app-config and save to disk
-        updated_config = dict(current_config) if current_config else {}
-        # Slim store form; _save_last_session persists the full form
-        # from the singleton (round-2 audit, 2026-08-22).
-        updated_config["watchlist"] = manager.export_config(slim=True)
-        _save_last_session(updated_config)
-
         # Return updated state and increment refresh counter
         new_refresh = (current_refresh or 0) + 1
-        return {"last_update": str(ctx.triggered_id)}, new_refresh, updated_config, no_update
+        return {"last_update": str(ctx.triggered_id)}, new_refresh, no_update
 
     # ---------------------------------------------------------------------
     # Watchlist Expand/Collapse
@@ -572,17 +451,13 @@ def register_watchlist_callbacks(app: Dash) -> None:
     @app.callback(
         [
             Output("watchlist-tab-state", "data", allow_duplicate=True),
-            Output("app-config", "data", allow_duplicate=True),
             Output("toast-message", "data", allow_duplicate=True),
         ],
         Input({"type": "watchlist-nested-pathogen-toggle", "index": ALL, "watchlist": ALL}, "value"),
-        [
-            State({"type": "watchlist-nested-pathogen-toggle", "index": ALL, "watchlist": ALL}, "id"),
-            State("app-config", "data"),
-        ],
+        State({"type": "watchlist-nested-pathogen-toggle", "index": ALL, "watchlist": ALL}, "id"),
         prevent_initial_call=True,
     )
-    def toggle_nested_pathogen(values: List[bool], ids: List[Dict], current_config: Optional[Dict]) -> Tuple[Dict, Dict, Any]:
+    def toggle_nested_pathogen(values: List[bool], ids: List[Dict]) -> Tuple[Dict, Any]:
         """Handle individual pathogen enable/disable toggles within watchlist sections."""
         if not ctx.triggered_id:
             raise PreventUpdate
@@ -615,24 +490,17 @@ def register_watchlist_callbacks(app: Dash) -> None:
                 refused = remote_refusal()
                 if refused:
                     # Drawn again at the held state; nothing else changes.
-                    return ({"last_update": f"refused-{taxid}"}, no_update,
+                    return ({"last_update": f"refused-{taxid}"},
                             toast_message(*refused))
                 if not manager.toggle_entry(taxid, value):
                     # The manager cannot resolve this taxid (entries from a
                     # db_taxid-keyed watchlist are stored under the database
                     # node, not the NCBI taxid the row carries). Nothing
-                    # changed, so writing config/tab-state here would only
-                    # feed the re-render cascade.
+                    # changed, so writing tab-state here would only feed the
+                    # re-render cascade.
                     raise PreventUpdate
 
-                # Sync watchlist state to app-config and save to disk
-                updated_config = dict(current_config) if current_config else {}
-                # Slim store form; _save_last_session persists the full
-                # form from the singleton (round-2 audit, 2026-08-22).
-                updated_config["watchlist"] = manager.export_config(slim=True)
-                _save_last_session(updated_config)
-
-                return {"last_update": f"nested-toggle-{taxid}"}, updated_config, no_update
+                return {"last_update": f"nested-toggle-{taxid}"}, no_update
 
         raise PreventUpdate
 
@@ -673,9 +541,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         """
         manager = get_watchlist_manager()
 
-        # Initialize manager with config if not loaded
-        if not manager._loaded and config:
-            manager.load_config(config)
+        ensure_manager_loaded(config)
 
         entries = manager.get_entries_with_toggle_state()
 
@@ -1269,10 +1135,10 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if not use_ncbi and not use_gtdb:
             return {"error": "no_databases"}
 
-        # The singleton is empty in this worker process; load it from config.
+        # The singleton is empty in this worker process: load it from the
+        # project's state file, as the app process holds it.
+        ensure_manager_loaded(config)
         manager = get_watchlist_manager()
-        if not manager._loaded:
-            manager.load_config(config or {})
 
         if request.get("scope") == "all":
             entries = manager.get_entries_with_toggle_state()
@@ -1367,9 +1233,8 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if refused:
             return no_update, no_update, toast_message(*refused)
 
+        ensure_manager_loaded(config)
         manager = get_watchlist_manager()
-        if not manager._loaded:
-            manager.load_config(config or {})
         applied = manager.apply_validation_results(payload.get("results", []))
 
         validated = payload.get("validated", 0)
@@ -2132,10 +1997,9 @@ def register_watchlist_callbacks(app: Dash) -> None:
     def handle_download_watchlist(n_clicks):
         """Serialise the active watchlist selection to a shareable YAML file.
 
-        Species added through "Add custom species" exist only in the session
-        (they reach disk only indirectly, inside last-session.yaml), so this
-        is the only way to turn a curated selection into a file that can be
-        re-imported or handed to another operator.
+        Species added through "Add custom species" are not written to any
+        watchlist file, so this is the only way to turn a curated selection
+        into a file that can be re-imported or handed to another operator.
         """
         if not n_clicks:
             raise PreventUpdate

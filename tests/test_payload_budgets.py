@@ -1,11 +1,12 @@
-"""Wire-payload budgets: the app-config Store carries a SLIM watchlist.
+"""Wire-payload budgets: the app-config Store carries no watchlist.
 
 Measured in the round-2 audit (2026-08-22): config["watchlist"] was 96-99%
 of the app-config Store — 189 kB at 129 validated entries, 721 kB at 500 —
 and rode 24 per-tick callbacks as State (4.4-16.9 MB of browser upload per
-tick) plus a 17-callback fan-out on every toggle (~3.5 MB per click). No
-consumer reads the fat fields off the wire; the disk (last-session.yaml)
-must keep the FULL form, which is why the writers are split.
+tick) plus a 17-callback fan-out on every toggle (~3.5 MB per click). The
+writers then shipped a slim form; since plan 4d (decision 7) the Store
+carries no watchlist block at all, the watchlist service keeping it in the
+project's state file.
 """
 
 import json
@@ -93,65 +94,6 @@ class TestSlimExport:
                [(a["taxid"], a["reads"], a["threat_level"]) for a in expected]
 
 
-class TestDiskKeepsTheFullForm:
-    def test_save_last_session_writes_fat_fields_from_the_singleton(
-            self, manager, tmp_path, monkeypatch):
-        """A toggle with a SLIM store config must not strip the persisted
-        watchlist block."""
-        from nanometa_live.app.tabs import watchlist_tab
-        with patch.object(watchlist_tab, "get_watchlist_manager",
-                          return_value=manager):
-            slim_store_config = {
-                "watchlist": manager.export_config(slim=True),
-                "data_dir": str(tmp_path),
-            }
-            watchlist_tab._save_last_session(slim_store_config)
-
-        from nanometa_live.core.utils.paths import NanometaPaths
-        from pathlib import Path
-        session = (Path(NanometaPaths.from_config(slim_store_config).configs)
-                   / "last-session.yaml")
-        persisted = yaml.safe_load(session.read_text())
-        anthrax = next(e for e in persisted["watchlist"]["custom"]
-                       if e["taxid"] == 1392)
-        assert "action_required" in anthrax, (
-            "last-session.yaml lost the full watchlist form; the disk "
-            "writers must pull slim=False from the live singleton"
-        )
-
-    def test_empty_singleton_never_overwrites_a_full_persisted_block(
-            self, tmp_path, monkeypatch):
-        """Fresh-boot edge: writing with an empty manager must keep the
-        persisted full block rather than replacing it with slim data."""
-        from nanometa_live.app.tabs import watchlist_tab
-        from nanometa_live.core.utils.paths import NanometaPaths
-        from pathlib import Path
-
-        config = {"data_dir": str(tmp_path)}
-        session_dir = Path(NanometaPaths.from_config(config).configs)
-        session_dir.mkdir(parents=True, exist_ok=True)
-        full_block = {"enabled": True, "builtin": [],
-                      "custom": [dict(FAT_ENTRY)], "overrides": []}
-        (session_dir / "last-session.yaml").write_text(
-            yaml.safe_dump({"watchlist": full_block, "data_dir": str(tmp_path)}))
-
-        empty = WatchlistManager()
-        empty._entries.clear()
-        with patch.object(watchlist_tab, "get_watchlist_manager",
-                          return_value=empty):
-            slim_config = {
-                "watchlist": {"enabled": True, "builtin": [], "custom": [
-                    {k: FAT_ENTRY[k] for k in SLIM_KEYS}], "overrides": []},
-                "data_dir": str(tmp_path),
-            }
-            watchlist_tab._save_last_session(slim_config)
-
-        persisted = yaml.safe_load(
-            (session_dir / "last-session.yaml").read_text())
-        anthrax = persisted["watchlist"]["custom"][0]
-        assert "action_required" in anthrax
-
-
 class TestTaxmapStoreSlim:
     """The taxmap-collection Store ships only the fields its consumers
     read (confidence, db_taxid, match_score, db_name, match_method) —
@@ -217,27 +159,34 @@ class TestTaxmapStoreSlim:
 
 
 class TestStoreWritersAreSlim:
-    def test_nested_toggle_writes_a_slim_store_config(self, manager):
-        from tests.dash_test_utils import get_callback_fn, make_callback_app
-        from nanometa_live.app.tabs import watchlist_tab
+    def test_no_watchlist_callback_writes_the_app_config(self):
+        """Plan 4d, decision 7: the app-config Store carries no watchlist
+        block at all (it carried the slim form before), so no watchlist
+        callback writes it."""
+        from tests.dash_test_utils import make_callback_app
         from nanometa_live.app.tabs.watchlist_tab import (
             register_watchlist_callbacks,
         )
         app = make_callback_app(register_watchlist_callbacks)
-        fn = get_callback_fn(
-            app, "watchlist-tab-state",
-            input_contains="watchlist-nested-pathogen-toggle")
-        trig = {"type": "watchlist-nested-pathogen-toggle",
-                "index": 1392, "watchlist": "x"}
-        with patch.object(watchlist_tab, "get_watchlist_manager",
-                          return_value=manager), \
-             patch.object(watchlist_tab, "_save_last_session",
-                          lambda cfg: None), \
-             patch.object(watchlist_tab, "ctx") as mock_ctx:
-            mock_ctx.triggered_id = trig
-            _state, updated_config, _toast = fn([False], [trig], {})
-        for entry in updated_config["watchlist"]["custom"]:
-            assert set(entry) <= SLIM_KEYS
+        writers = [key for key in app.callback_map
+                   if "app-config.data" in key]
+        assert writers == []
+
+    def test_a_tabs_copy_carries_no_watchlist(self, manager):
+        """What a tab's app-config is given is the service's configuration
+        without a watchlist, whatever the live manager holds."""
+        from unittest.mock import MagicMock
+        from nanometa_live.app.utils.config_follow import held_for_tab
+        service = MagicMock()
+        service.versions.return_value = ("b-1", "b-1")
+        service.backend_status.return_value = {}
+        service.effective_config.return_value = {
+            "kraken_db": "/db", "watchlist": {"enabled": True}}
+        with patch("nanometa_live.core.watchlist.watchlist_manager."
+                   "get_watchlist_manager", return_value=manager):
+            copy, _held = held_for_tab(service, {"watchlist": {"custom": []}})
+        assert copy == {"kraken_db": "/db"}
+
 
 class TestValidationStoreEntrySlim:
     """Store-bound validation entries ship without empty fields (round 3).

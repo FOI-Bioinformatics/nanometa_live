@@ -54,7 +54,7 @@ class TestAFailedWatchlistLoadIsStated:
         from unittest.mock import MagicMock
         mgr = MagicMock()
         mgr._loaded = False
-        mgr.load_config.side_effect = OSError("no such file")
+        mgr.apply_state.side_effect = OSError("no such file")
         return mgr
 
     def test_the_run_end_report_and_the_cli_state_a_failed_load(

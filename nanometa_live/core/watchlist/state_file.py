@@ -337,7 +337,7 @@ def _read_unlocked(
     return StateRead(None, "none", recovered, None), None
 
 
-def read_state(path: Path, now: datetime) -> StateRead:
+def read_state(path: Path, now: datetime, recover: bool = True) -> StateRead:
     """Read the state file, recovering from an unreadable one.
 
     An unreadable file is moved aside (``.unreadable-<YYYY-MM-DD_HH-MM-SS>``)
@@ -347,12 +347,19 @@ def read_state(path: Path, now: datetime) -> StateRead:
     lock cannot be taken the copies are read without it and nothing is moved
     (``recovered_from`` is None, an invalid state file stays in place).
 
+    With ``recover=False`` (a read-only reader: a background worker, the
+    report command) the copies are read without the lock and nothing is
+    moved or created; a write replaces the file atomically, so a read
+    without the lock sees one whole version or the other.
+
     Raises ``StateReadError`` when a copy exists but cannot be opened or read;
     nothing is moved then, and the caller should keep the state it holds.
     """
     path = Path(path)
     if not path.parent.is_dir():
         return StateRead(None, "none", None, None)
+    if not recover:
+        return _read_unlocked(path, now, recover=False)[0]
     try:
         lock = _locked(path)
         lock.__enter__()

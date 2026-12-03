@@ -17,16 +17,17 @@ def watchlist_entries_snapshot(
 ) -> List[Dict[str, Any]]:
     """The current watchlist entries, with their enabled state.
 
-    Loads the manager from ``config`` first when it has not been loaded.
-    Must run in the main process, where the singleton is populated.
+    The live watchlist: the watchlist service's in the app process; where no
+    service is installed, the project's state file that ``config`` names is
+    loaded first (``ensure_manager_loaded``).
     """
+    from nanometa_live.core.watchlist.service import ensure_manager_loaded
     from nanometa_live.core.watchlist.watchlist_manager import (
         get_watchlist_manager,
     )
 
+    ensure_manager_loaded(config)
     manager = get_watchlist_manager()
-    if not manager._loaded and config:
-        manager.load_config(config)
 
     entries = manager.get_entries_with_toggle_state()
     return [

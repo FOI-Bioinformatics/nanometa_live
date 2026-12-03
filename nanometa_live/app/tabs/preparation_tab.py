@@ -27,6 +27,7 @@ from nanometa_live.app.app import background_callback_manager
 from nanometa_live.app.utils.config_follow import (
     refusal_alert, remote_refusal, toast_message)
 from nanometa_live.app.utils.remote_gate import register_request_gate
+from nanometa_live.core.watchlist.service import ensure_manager_loaded
 from nanometa_live.app.tabs.preparation_helpers import (
     _run_export,
     _build_export_opts,
@@ -340,18 +341,26 @@ def _container_export_preflight(containerization, config, pre_warm=False):
 
 
 def _reload_watchlists_from_config(config):
-    """Reload the LIVE WatchlistManager from an imported config.
+    """Load the LIVE watchlist of the project an imported config names.
 
-    Main-process only: a bundle import restores watchlist YAMLs and the
-    toggle state on disk, but the running app's singleton still holds the
-    pre-import lists until this reload (2026-08-27 audit, GUI finding 5).
+    Main-process only: a bundle import restores watchlist YAMLs on disk, but
+    the running app's manager still holds the pre-import lists until this
+    reload (2026-08-27 audit, GUI finding 5). The watchlist service boots
+    again on the imported project: its state file when it has one, else the
+    imported configuration's ``watchlist`` block seeds it. Without a service
+    (tests) the manager is loaded read-only.
     """
     try:
-        from nanometa_live.core.watchlist.watchlist_manager import (
-            get_watchlist_manager,
+        from nanometa_live.core.watchlist.service import (
+            WatchlistService,
+            get_watchlist_service,
         )
 
-        get_watchlist_manager().load_config(config or {})
+        service = get_watchlist_service()
+        if service is not None:
+            service.boot_again(config or {})
+        else:
+            WatchlistService(read_only=True).boot(config or {})
     except Exception:
         logger.warning(
             "Could not reload watchlists from the imported config",
@@ -1958,8 +1967,7 @@ def register_preparation_callbacks(app):
             cache_dir = config.get("genome_cache_dir")
         genome_mgr = get_genome_manager(cache_dir=cache_dir)
 
-        if not manager._loaded and config:
-            manager.load_config(config)
+        ensure_manager_loaded(config)
 
         entries = manager.get_entries_with_toggle_state()
 
@@ -2987,14 +2995,10 @@ def register_preparation_callbacks(app):
         )
 
         # The WatchlistManager singleton is empty in this worker; steps
-        # 0/3/4 read it. Load it from config, as run_all_wizard_steps does.
+        # 0/3/4 read it. Load it from the project's state file, as
+        # run_all_wizard_steps does.
         try:
-            from nanometa_live.core.watchlist.watchlist_manager import (
-                get_watchlist_manager,
-            )
-            wm = get_watchlist_manager()
-            if not wm._loaded:
-                wm.load_config(config)
+            ensure_manager_loaded(config)
         except Exception:
             logger.debug(
                 "Could not preload watchlist manager in wizard worker",
@@ -3094,12 +3098,10 @@ def register_preparation_callbacks(app):
 
         # The WatchlistManager singleton is empty in this worker process, and
         # steps 0/3/4 read it (get_active_entries / _get_watchlist_entries).
-        # Load it once from config so every step sees the operator's watchlist.
+        # Load it once from the project's state file so every step sees the
+        # operator's watchlist.
         try:
-            from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
-            wm = get_watchlist_manager()
-            if not wm._loaded:
-                wm.load_config(config)
+            ensure_manager_loaded(config)
         except Exception:
             logger.debug("Could not preload watchlist manager in wizard worker",
                          exc_info=True)

@@ -952,3 +952,92 @@ def test_a_mid_run_database_change_says_it_applies_at_the_next_start(tmp_path):
     idle = _service(tmp_path / "idle")
     _r, idle_db = _inputs(tmp_path / "idle")
     assert DATABASE_NEXT_START not in idle.use_database(idle_db).notice[1]
+
+
+# --------------------------------------------------------------------------- #
+# Plan 4d, Task 4: the configuration holds no watchlist
+# --------------------------------------------------------------------------- #
+
+WATCHLIST_BLOCK = {"enabled": True, "builtin": ["clinical_pathogens"],
+                   "custom": [{"name": "Examplea fictiva", "taxid": 999991}]}
+
+
+def _yaml(path):
+    import yaml
+    with open(path) as handle:
+        return yaml.safe_load(handle) or {}
+
+
+def test_the_configuration_holds_no_watchlist(tmp_path):
+    """Decision 7: the service drops the ``watchlist`` key at boot and in
+    every operation, a saved preset carries none, and last-session.yaml
+    carries none, also when the file held one before."""
+    from nanometa_live.api.config_service import ConfigService
+    from nanometa_live.core.config.config_loader import ConfigLoader
+    launched = _config(tmp_path, watchlist=WATCHLIST_BLOCK)
+    s = ConfigService(_config(tmp_path, watchlist=WATCHLIST_BLOCK),
+                      backend=_backend())
+    assert "watchlist" not in s.config()
+    assert "watchlist" not in s.effective_config()
+    assert "watchlist" not in s.held()[0]
+
+    # A last-session.yaml written before plan 4d holds a block.
+    os.makedirs(_configs_dir(s), exist_ok=True)
+    ConfigLoader(_configs_dir(s)).save_config(
+        {"watchlist": WATCHLIST_BLOCK}, "last-session.yaml")
+    result = s.apply({"update_interval_seconds": "20"}, s.version)
+    assert result.ok, result.refusal
+    assert "watchlist" not in result.config and "watchlist" not in s.config()
+    assert "watchlist" not in _yaml(_last_session(s))
+
+    saved = s.save_preset("kept")
+    assert saved.ok and "watchlist" not in _yaml(saved.saved_path)
+
+    assert s.reset(s.version).ok
+    assert "watchlist" not in s.config()
+    assert "watchlist" not in _yaml(_last_session(s))
+
+    _reads, db = _inputs(tmp_path)
+    assert s.use_database(db).ok
+    assert "watchlist" not in s.config()
+    assert "watchlist" not in _yaml(_last_session(s))
+
+    ConfigLoader(_configs_dir(s)).save_config(
+        {"watchlist": WATCHLIST_BLOCK}, "last-session.yaml")
+    with patch("nanometa_live.app.app._init_offline_mode"):
+        assert s.set_offline(True).ok
+    assert "watchlist" not in s.config()
+    assert "watchlist" not in _yaml(_last_session(s))
+
+    assert s.adopt_import(_config(tmp_path, watchlist=WATCHLIST_BLOCK)).ok
+    assert "watchlist" not in s.config()
+    s.adopt_launch(launched)
+    assert "watchlist" not in s.config()
+
+    running = ConfigService(_config(tmp_path),
+                            backend=_backend(running=True, config=launched))
+    assert "watchlist" not in running.effective_config()
+
+
+def test_loading_a_preset_with_a_watchlist_states_it_was_not_loaded(tmp_path):
+    """A preset saved before plan 4d carries a watchlist block: it is not
+    loaded (the watchlist is kept as it is), and Load's notice says so. A
+    preset without one says nothing about the watchlist."""
+    from nanometa_live.api.config_service import PRESET_WATCHLIST_IGNORED
+    assert PRESET_WATCHLIST_IGNORED == (
+        "This configuration's watchlist settings were not loaded; the "
+        "watchlist is kept as it is and is changed on the Watchlist page.")
+    s = _service(tmp_path)
+    _write_preset(s, "old", {**s.config(), "watchlist": WATCHLIST_BLOCK,
+                             "analysis_name": "Old"})
+    _write_preset(s, "new", {**s.config(), "analysis_name": "New"})
+    result = s.load_preset("old", s.version)
+    assert result.ok, result.refusal
+    assert "watchlist" not in s.config()
+    assert result.notice == (
+        "Configuration Loaded",
+        f"Successfully loaded configuration: old {PRESET_WATCHLIST_IGNORED}",
+        "success")
+    result = s.load_preset("new", s.version)
+    assert result.notice == ("Configuration Loaded",
+                             "Successfully loaded configuration: new", "success")

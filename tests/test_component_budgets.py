@@ -455,7 +455,7 @@ class TestNestedToggleSpuriousFire:
         with patch.object(watchlist_tab, "ctx") as mock_ctx:
             mock_ctx.triggered_id = trig
             with pytest.raises(PreventUpdate):
-                self._fn(app)([True], [trig], {})
+                self._fn(app)([True], [trig])
         assert mgr._entries[4242].enabled is True
 
     def test_unresolvable_taxid_is_a_noop(self, app):
@@ -475,28 +475,26 @@ class TestNestedToggleSpuriousFire:
         with patch.object(watchlist_tab, "ctx") as mock_ctx:
             mock_ctx.triggered_id = trig
             with pytest.raises(PreventUpdate):
-                self._fn(app)([True], [trig], {})
+                self._fn(app)([True], [trig])
 
     def test_a_genuine_change_still_applies(self, app):
         from nanometa_live.app.tabs import watchlist_tab
 
-        with patch.object(watchlist_tab, "_save_last_session",
-                          lambda cfg: None):
-            mgr = get_watchlist_manager()
-            mgr._entries.clear()
-            mgr._name_index.clear()
-            mgr.add_custom_entry({
-                "taxid": 4242, "name": "Testus organismus",
-                "threat_level": "high", "enabled": True,
-                "alert_threshold": 10,
-            })
-            trig = {"type": "watchlist-nested-pathogen-toggle",
-                    "index": 4242, "watchlist": "custom_list"}
-            with patch.object(watchlist_tab, "ctx") as mock_ctx:
-                mock_ctx.triggered_id = trig
-                state, _config, _toast = self._fn(app)([False], [trig], {})
-            assert mgr._entries[4242].enabled is False
-            assert "4242" in state["last_update"]
+        mgr = get_watchlist_manager()
+        mgr._entries.clear()
+        mgr._name_index.clear()
+        mgr.add_custom_entry({
+            "taxid": 4242, "name": "Testus organismus",
+            "threat_level": "high", "enabled": True,
+            "alert_threshold": 10,
+        })
+        trig = {"type": "watchlist-nested-pathogen-toggle",
+                "index": 4242, "watchlist": "custom_list"}
+        with patch.object(watchlist_tab, "ctx") as mock_ctx:
+            mock_ctx.triggered_id = trig
+            state, _toast = self._fn(app)([False], [trig])
+        assert mgr._entries[4242].enabled is False
+        assert "4242" in state["last_update"]
 
 
 class TestWatchlistFilesCallback:

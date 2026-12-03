@@ -276,17 +276,17 @@ def _watchlist_actions(tmp_path):
     contents = "data:application/x-yaml;base64,eA=="
     return [
         ("quick start", wt, "quick-start-feedback.children", "quick-start-clinical",
-         "quick-start-clinical", (1,) + (None,) * 8 + (0, {}),
-         lambda m, r: m.enable_watchlist.called and r["save"]),
+         "quick-start-clinical", (1,) + (None,) * 8 + (0,),
+         lambda m, r: m.enable_watchlist.called),
         ("file toggle", wt, "watchlist-table-refresh.data", "watchlist-file-toggle",
          {"type": "watchlist-file-toggle", "index": "mine"},
-         ([True], [{"index": "mine"}], 0, {}),
-         lambda m, r: m.enable_watchlist.called and r["save"]),
+         ([True], [{"index": "mine"}], 0),
+         lambda m, r: m.enable_watchlist.called),
         ("nested toggle", wt, "watchlist-tab-state.data",
          "watchlist-nested-pathogen-toggle",
          {"type": "watchlist-nested-pathogen-toggle", "index": 1392, "watchlist": "w"},
-         ([False], [{"index": 1392, "watchlist": "w"}], {}),
-         lambda m, r: m.toggle_entry.called and r["save"]),
+         ([False], [{"index": 1392, "watchlist": "w"}]),
+         lambda m, r: m.toggle_entry.called),
         ("enable all", wt, "watchlist-table-refresh.data", "watchlist-enable-all-btn",
          "watchlist-enable-all-btn", (1, None, 0),
          lambda m, r: m.set_entries_enabled.called),
@@ -368,7 +368,7 @@ def _run_watchlist_action(tmp_path, app, module, output, inp, trigger, args, pee
     loader.classify_upload_collision.return_value = None
     loader.discover_watchlists.return_value = [target]
     loader.user_watchlist_dir = str(user_dir)
-    rec = {"entry": entry, "target": target, "save": MagicMock(),
+    rec = {"entry": entry, "target": target,
            "written": lambda: (user_dir / ".pending" / "mine.yaml").exists(),
            "discarded": lambda: not pending.exists()}
     fn = get_callback_fn(app, output, input_contains=inp)
@@ -377,7 +377,6 @@ def _run_watchlist_action(tmp_path, app, module, output, inp, trigger, args, pee
         patch.object(main_tab, "get_watchlist_manager", return_value=manager),
         patch.object(main_tab, "_entry_key_of_row", return_value=1392),
         patch.object(main_tab, "_watchlist_store_data", return_value={}),
-        patch.object(wt, "_save_last_session", rec["save"]),
         patch("nanometa_live.core.watchlist.watchlist_loader.get_watchlist_loader",
               return_value=loader),
     ]
@@ -399,7 +398,6 @@ def _run_watchlist_action(tmp_path, app, module, output, inp, trigger, args, pee
 def _changed(manager, loader, rec, before_entry):
     calls = [c[0] for c in manager.method_calls + loader.method_calls]
     return ([c for c in calls if c in MUTATORS]
-            + (["save"] if rec["save"].called else [])
             + [n for n in ("written", "discarded") if rec[n]()]
             + (["entry"] if vars(rec["entry"]) != before_entry else [])
             + (["file"] if rec["target"].file_path.unlink.called else []))
@@ -939,7 +937,7 @@ WRITE_CALLS = re.compile(
     r"|\bbackend_manager\.(?:start_async|stop_async)\("
     r"|\.(?:" + "|".join(MUTATORS) + r")\("
     r"|\.(?:delete_genome|delete_all_genomes)\(|\b(?:save_override|clear_override)\("
-    r"|\b_save_last_session\(|\b_write_pending_upload\(|\b_discard_pending_upload\("
+    r"|\b_write_pending_upload\(|\b_discard_pending_upload\("
     r"|\.adopt\(|\bopen_in_file_manager\(|\.consume_transition_result\("
     r"|\bpio\.write_html\(|\bpio\.write_image\(|\.write_html\(|\.write_image\("
     r"|\bentry\.(?:common_name|threat_level|bsl_level|alert_threshold|enabled|notes|"

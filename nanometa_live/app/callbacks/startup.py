@@ -34,12 +34,6 @@ from nanometa_live.app.app import background_callback_manager
 _taxid_mapping_db_path: Optional[str] = None
 
 
-def _without_watchlist(config):
-    """A configuration without its watchlist block, which plan 4d's
-    watchlist writers keep in the tab's copy."""
-    return {k: v for k, v in (config or {}).items() if k != "watchlist"}
-
-
 def _announced_now() -> bool:
     """Whether the bridge's ``config-announced`` mark is among the triggers
     of this call (``triggered_by``: with an interval tick it may not be the
@@ -90,8 +84,7 @@ def register_startup(app, backend_manager):
         the whole cost of a quiet tick, with no read of the service's
         configuration or the backend. The event-stream bridge writes the
         tab's ``config-announced`` Store on ``config.changed``
-        (``sse_client.js``), which brings this callback at once and also
-        refreshes the copy's watchlist block from the live manager; it never
+        (``sse_client.js``), which brings this callback at once; it never
         writes ``config-version``, so an edit made meanwhile is dated with
         the version the copy holds. A page load starts with no version.
 
@@ -125,7 +118,7 @@ def register_startup(app, backend_manager):
         config, new_held = held_for_tab(service, tab_config, status)
         tab_config = tab_config or {}
         source = source_info(service)
-        differs = _without_watchlist(config) != _without_watchlist(tab_config)
+        differs = config != tab_config
         outputs = (
             config if config != tab_config else no_update,
             new_held if new_held != held else no_update,
@@ -169,9 +162,10 @@ def register_startup(app, backend_manager):
         except Exception:
             return no_update
 
-        # A watchlist the config names but no directory provides is the
-        # same class of stale reference, with a worse failure mode: zero
-        # entries load and the run screens nothing (round-4 audit, H24).
+        # A watchlist switched on (in the live watchlist, plan 4d) that no
+        # directory provides is the same class of stale reference, with a
+        # worse failure mode: zero entries load and the run screens nothing
+        # (round-4 audit, H24).
         try:
             from nanometa_live.core.watchlist.watchlist_manager import (
                 unresolved_watchlist_ids,

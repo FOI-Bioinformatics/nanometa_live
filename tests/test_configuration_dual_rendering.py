@@ -400,14 +400,6 @@ SERVICE_WRITERS = {
     ("tabs/preparation_tab.py", "finalize_import"),
     ("tabs/preparation_tab.py", "finalize_kraken_download"),
 }
-#: Writers of the tab's watchlist block (plan 4d), which keep their paths in
-#: 4b (a known limit): they write the watchlist key only, which the copy's
-#: digest leaves out.
-LATER_PLANS = {
-    ("tabs/watchlist_tab.py", "quick_start_watchlist"),
-    ("tabs/watchlist_tab.py", "toggle_watchlist_file"),
-    ("tabs/watchlist_tab.py", "toggle_nested_pathogen"),
-}
 
 
 def _app_config_writers():
@@ -427,7 +419,9 @@ def _app_config_writers():
 
 def test_no_dash_callback_writes_the_configuration_except_through_the_service(
         tmp_path, hold):
-    assert _app_config_writers() == SERVICE_WRITERS | LATER_PLANS
+    # The watchlist tab's writers of the copy's watchlist block are gone:
+    # the copy holds no watchlist (plan 4d, decision 7).
+    assert _app_config_writers() == SERVICE_WRITERS
     # The transitional writer of Task 4 is gone with its last caller.
     from nanometa_live.api.config_service import ConfigService
     assert not hasattr(ConfigService, "adopt_tab_config")
@@ -512,9 +506,9 @@ def test_a_dash_tab_follows_a_change_made_elsewhere(tmp_path, hold):
     assert refresh is True, "the form shows the new values"
 
     # The bridge's mark on config.changed brings the same at once; an
-    # announcement the tab already holds writes nothing, and one whose only
-    # news is the watchlist block (another tab's toggle) writes the copy
-    # alone, leaving the form and its baseline.
+    # announcement the tab already holds writes nothing, and so does one
+    # whose only news is the watchlist (another tab's toggle): the copy
+    # holds no watchlist (plan 4d, decision 7).
     service.apply({"negative_control_samples": ["barcode08"]}, service.version)
     with ctx_with("config-announced"):
         tab3, held3, _snap, source3, _r = follow(2, held2, tab2, source, False,
@@ -525,10 +519,10 @@ def test_a_dash_tab_follows_a_change_made_elsewhere(tmp_path, hold):
         from nanometa_live.core.watchlist import watchlist_manager
         manager = MagicMock(_loaded=True)
         manager.export_config.return_value = {"enabled": True, "custom": ["x"]}
-        with patch.object(watchlist_manager, "get_watchlist_manager", return_value=manager):
-            again = follow(2, held3, tab3, source, True, announced={"announced": 3})
-    assert again[0]["watchlist"] == {"enabled": True, "custom": ["x"]}
-    assert again[1] is no_update and again[2] is no_update and again[4] is no_update
+        with patch.object(watchlist_manager, "get_watchlist_manager", return_value=manager), \
+                pytest.raises(PreventUpdate):
+            follow(2, held3, tab3, source, True, announced={"announced": 3})
+    assert "watchlist" not in tab3
 
     # The bridge writes config-announced on config.changed and does not bump
     # sse-tick for it.
@@ -922,24 +916,25 @@ def test_the_bridge_mark_keeps_the_held_version():
 
 
 def test_a_stale_copy_under_the_current_version_is_followed(tmp_path, hold):
-    """M1: a writer of the tab's watchlist block (plan 4d) writes back the
-    copy it read; when that read preceded a follow, the tab holds the older
-    configuration under the current version. The held digest of the copy
-    finds it on the next quiet tick."""
+    """M1: a writer that writes back the copy it read, when that read
+    preceded a follow, leaves the tab holding the older configuration under
+    the current version. The held digest of the copy finds it on the next
+    quiet tick. A copy that still carries a watchlist block (written before
+    plan 4d) is replaced by the service's, which holds none."""
     service = hold(_config(tmp_path))
     follow = _follow(_startup_app())
     tab, held, *_ = follow(0, None, {}, None, False)
     service.apply({"negative_control_samples": ["barcode05"]}, service.version)
     tab2, held2, *_ = follow(1, held, tab, None, False)
     assert tab2["negative_control_samples"] == ["barcode05"]
-    # The late watchlist write: the older copy, the current version.
-    stale = dict(tab, watchlist={"enabled": True})
+    # The late write: the older copy, the current version.
+    stale = dict(tab)
     tab3, *_ = follow(2, held2, stale, None, False)
     assert tab3["negative_control_samples"] == ["barcode05"]
-    # A watchlist block alone does not move the digest.
-    from dash.exceptions import PreventUpdate
-    with pytest.raises(PreventUpdate):
-        follow(3, held2, dict(tab2, watchlist={"enabled": False}), None, False)
+    # A watchlist block in the copy moves the digest; the follow drops it.
+    tab4, *_ = follow(3, held2, dict(tab2, watchlist={"enabled": False}), None, False)
+    assert "watchlist" not in tab4
+    assert tab4["negative_control_samples"] == ["barcode05"]
 
 
 def test_a_run_that_begins_or_ends_without_a_version_move_is_followed(tmp_path, hold):
@@ -1323,12 +1318,11 @@ def test_a_late_form_check_after_ones_own_apply_is_not_a_stale_draft(tmp_path, h
 
 def test_an_announcement_that_comes_with_a_tick_is_followed(tmp_path, hold):
     """S-m1. The bridge's ``config-announced`` mark and an interval tick fire
-    the follow together, with the interval named by ``ctx.triggered_id``: a
-    watchlist-only announcement (another tab's toggle) still refreshes the
-    copy's watchlist block (``debounce.triggered_by``)."""
+    the follow together, with the interval named by ``ctx.triggered_id``:
+    the announced change is followed (``debounce.triggered_by``), and the
+    copy carries no watchlist (plan 4d, decision 7)."""
     import dash
     from nanometa_live.app.utils.config_follow import held_for_tab
-    from nanometa_live.core.watchlist import watchlist_manager
     config = _config(tmp_path)
     service = hold(config)
     tab, held = held_for_tab(service, config)
@@ -1338,12 +1332,12 @@ def test_an_announcement_that_comes_with_a_tick_is_followed(tmp_path, hold):
     both = MagicMock(triggered_id="update-interval",
                      triggered_prop_ids={"update-interval.n_intervals": "update-interval",
                                          "config-announced.data": "config-announced"})
-    manager = MagicMock(_loaded=True)
-    manager.export_config.return_value = {"enabled": True, "custom": ["y"]}
-    with patch.object(dash, "ctx", both), \
-            patch.object(watchlist_manager, "get_watchlist_manager", return_value=manager):
+    assert service.apply({"negative_control_samples": ["barcode09"]},
+                         service.version).ok
+    with patch.object(dash, "ctx", both):
         out = follow(5, held, tab, source, False, announced={"announced": 4})
-    assert out[0]["watchlist"] == {"enabled": True, "custom": ["y"]}
+    assert out[0]["negative_control_samples"] == ["barcode09"]
+    assert "watchlist" not in out[0]
 
 
 # --------------------------------------------------------------------------- #
