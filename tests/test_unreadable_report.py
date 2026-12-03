@@ -665,11 +665,12 @@ class TestExportedReport:
     a negative result over a tree in which a report could not be read."""
 
     def _html(self, results, tmp_path):
-        from nanometa_live.core.export.report_generator import ReportGenerator
+        from nanometa_live.core.export.report_generator import (
+            ReportGenerator, WatchlistInput)
 
         out = tmp_path / "export"
         ReportGenerator(results, {"analysis_name": "x"}).generate(
-            str(out), include_raw=False)
+            str(out), include_raw=False, watchlist=WatchlistInput({}, None))
         (page,) = list(out.rglob("*.html"))
         return page.read_text()
 

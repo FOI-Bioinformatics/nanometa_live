@@ -55,6 +55,12 @@ def watchlist_entries_snapshot(
             "category": e.get("category"),
             "annotation": e.get("annotation"),
             "organism_type": e.get("organism_type"),
+            # What the exported report screens by: the Dash export worker
+            # builds its entries from this snapshot (plan 4c, decision 8),
+            # and without the entry's own threshold a detection below it
+            # would read ACTION REQUIRED in the report.
+            "alert_threshold": e.get("alert_threshold"),
+            "action_required": e.get("action_required"),
         }
         for e in entries
     ]

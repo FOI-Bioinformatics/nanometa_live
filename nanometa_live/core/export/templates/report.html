@@ -74,6 +74,11 @@
     color: #856404;
     border: 2px solid #ffc107;
   }
+  .banner-note {
+    margin-top: 6px;
+    font-size: 0.95rem;
+    font-weight: normal;
+  }
 
   /* Summary grid */
   .summary-grid {
@@ -332,6 +337,7 @@
   #}
   <div class="decision-banner banner-review">
     PIPELINE ERROR - results reflect only data classified before the failure{% if data.pipeline_error_detail %} ({{ data.pipeline_error_detail }}){% endif %}
+    {% if data.not_screened_note %}<div class="banner-note">{{ data.not_screened_note }}</div>{% endif %}
   </div>
   {% elif not data.watched_results %}
   {#
@@ -345,8 +351,16 @@
     The report matters more: it is the artifact handed to someone else, and it
     outlives the session that produced it.
   #}
+  {#
+    A watchlist that could not be read, or a screen that failed, is stated
+    with its reason (plan 4c, E1): the same NOT SCREENED, but never without
+    saying why when the cause is known. The sentence is decided in Python
+    (report_generator.not_screened_sentence / screen_failed_sentence).
+  #}
   <div class="decision-banner banner-review">
-    NOT SCREENED - no watchlist was active, so no organisms were checked{{ run_clause }}
+    {% if data.not_screened_note %}NOT SCREENED - no organisms were checked{{ run_clause }}
+    <div class="banner-note">{{ data.not_screened_note }}</div>
+    {% else %}NOT SCREENED - no watchlist was active, so no organisms were checked{{ run_clause }}{% endif %}
   </div>
   {% elif data.total_reads is not none and data.low_read_floor
           and data.total_reads < data.low_read_floor %}

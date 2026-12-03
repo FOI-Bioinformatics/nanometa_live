@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from nanometa_live.core.export.report_generator import ReportGenerator
+from nanometa_live.core.export.report_generator import (
+    ReportGenerator, WatchlistInput)
 
 pytestmark = pytest.mark.unit
 
@@ -36,7 +37,9 @@ def test_export_links_and_copies_reports(tmp_path):
     results = _results(tmp_path)
     out = tmp_path / "export"
     gen = ReportGenerator(str(results), {"analysis_name": "Test"})
-    report = gen.generate(str(out), include_raw=True)
+    report = gen.generate(str(out), include_raw=True,
+                          watchlist=WatchlistInput({}, None))
+    out = report.parent  # each export writes a new subfolder (plan 4c)
 
     html = Path(report).read_text()
     assert "Pipeline Reports" in html
@@ -50,7 +53,8 @@ def test_no_links_without_raw(tmp_path):
     results = _results(tmp_path)
     out = tmp_path / "export_noraw"
     gen = ReportGenerator(str(results), {"analysis_name": "Test"})
-    report = gen.generate(str(out), include_raw=False)
+    report = gen.generate(str(out), include_raw=False,
+                          watchlist=WatchlistInput({}, None))
     # Links would dangle without the bundled files, so the section is omitted.
     assert "Pipeline Reports" not in Path(report).read_text()
 

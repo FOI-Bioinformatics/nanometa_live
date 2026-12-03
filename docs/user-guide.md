@@ -206,9 +206,12 @@ nanometa-report --results /path/to/results
 
 By default the pathogen screen uses the watchlists recorded by the run in
 `.nanometa.run.json`; override with `--watchlist <ids>` or force an
-unscreened report with `--watchlist none`. The Dashboard's Export Results
-button produces the same report to a directory of your choice, optionally
-bundling raw result files.
+unscreened report with `--watchlist none`. If the watchlist cannot be
+loaded, the report is still written, reads NOT SCREENED with the reason, and
+the command exits with status 1. The Dashboard's Export Results button
+produces the same report in a new subfolder
+(`nanometa_report_<date>_<time>`) of a directory of your choice, so an
+earlier export is never overwritten, optionally bundling raw result files.
 
 ## Subspecies and strains
 

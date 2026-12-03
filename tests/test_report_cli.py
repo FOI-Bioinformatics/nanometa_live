@@ -46,6 +46,57 @@ class TestReportCLI:
             report_cli.main()
 
 
+class TestAFailedWatchlistLoadIsStated:
+    """Decision 9: a failed watchlist load is stated by every caller, and no
+    caller skips the report."""
+
+    def _failing_manager(self):
+        from unittest.mock import MagicMock
+        mgr = MagicMock()
+        mgr._loaded = False
+        mgr.load_config.side_effect = OSError("no such file")
+        return mgr
+
+    def test_the_run_end_report_and_the_cli_state_a_failed_load(
+            self, tmp_path, capsys):
+        import os
+        import time
+
+        from nanometa_live.core.workflow.backend_manager import BackendManager
+
+        results = _results(tmp_path)
+        back = time.time() - 60
+        for root, _d, files in os.walk(results):
+            for f in files:
+                os.utime(os.path.join(root, f), (back, back))
+        sentence = ("The watchlist could not be loaded (OSError: no such "
+                    "file); this report is not screened.")
+        mgr_path = ("nanometa_live.core.watchlist.watchlist_manager"
+                    ".get_watchlist_manager")
+
+        # The automatic run-end report, in <outdir>/report as before.
+        bm = BackendManager(data_dir=str(tmp_path / "data"))
+        bm.config = {"results_output_directory": str(results)}
+        with patch(mgr_path, return_value=self._failing_manager()):
+            path = bm._auto_generate_report()
+        assert path == str(results / "report" / "report.html")
+        html = (results / "report" / "report.html").read_text()
+        assert "NOT SCREENED" in html and sentence in html
+
+        # The CLI writes the report, says why it is not screened, exits 1.
+        out = tmp_path / "cli_report"
+        argv = ["nanometa-report", "--results", str(results),
+                "--output", str(out), "--no-raw", "--watchlist", "none"]
+        with patch("sys.argv", argv), patch(
+                mgr_path, return_value=self._failing_manager()), \
+                pytest.raises(SystemExit) as exc:
+            report_cli.main()
+        assert exc.value.code == 1
+        html = (out / "report.html").read_text()
+        assert "NOT SCREENED" in html and sentence in html
+        assert sentence in capsys.readouterr().err
+
+
 class TestReportAlerts:
     def test_alerts_surface_detected_pathogen(self, tmp_path):
         # Regression: _collect_alerts called a non-existent engine method, so the

@@ -2538,8 +2538,8 @@ Every opening of the dialog, in Dash and in React, renders that one view
 
 **Export Results report generator** (`core/export/report_generator.py`). The
 report's decision banner and Watched Organisms table are driven entirely by
-`watched_results`, so `_screen_watchlist` must iterate
-`get_active_entries()` — a `Dict[int, WatchlistEntry]`, NOT a list of dicts —
+`watched_results`, so `_screen_watchlist` must iterate the handed entries —
+a `Dict[key, WatchlistEntry]`, NOT a list of dicts —
 via `.values()` with attribute access, matching by `db_taxid` → NCBI `taxid` →
 name. Iterating it wrong silently empties the threat screen (a false negative
 in the archived artifact); regression-covered in `tests/test_report_generator.py`.
@@ -2551,17 +2551,31 @@ and once for `S1/S2/S3`. Mixing them would rank a species against its own
 children — *F. tularensis* at 99.87% beside *F. t. holarctica* at 30.9% —
 which invites the reader to add rows that already contain each other. The
 section is omitted entirely when the database resolves nothing below species.
-Raw files copied are `_RAW_SUBDIRS`
+Raw files copied are `RAW_SUBDIRS` (`core/export/raw_copy.py`)
 (kraken2/fastp/seqkit/taxpasta/validation/on_demand_validation/pipeline_info),
 AppleDouble-filtered, skipped above `export_max_raw_bytes` (default 5 GiB).
 Plotly is inlined for offline self-containment; `offline_mode` suppresses the
 CDN fallback so an offline report never emits a dead `<script src>`. The export
 runs as a `background=True` worker with staged `set_progress` (since round 2,
 2026-08-24; it previously ran synchronously because a worker's
-`WatchlistManager` singleton is empty). That objection no longer holds:
-`_screen_watchlist` self-hydrates its empty local singleton via
-`wm.load_config(self.config)` — the second sanctioned worker pattern in
-`tests/test_background_callback_contract.py`. The export modal STAYS OPEN
+`WatchlistManager` singleton is empty). Since plan 4c the generator loads no
+watchlist: `generate(output_dir, *, watchlist: WatchlistInput, ...)` screens
+what its caller hands it (`report_inputs.py`): the Dash worker
+`WatchlistInput.from_snapshot` of `State("watchlist-entries-snapshot")`
+(which carries `alert_threshold` and `action_required` for it), the run-end
+report and the CLI `WatchlistInput.from_manager(get_watchlist_manager(),
+config)`. A failed load (`load_error`, the exception's type and message) or a
+failed screen reads NOT SCREENED with `not_screened_sentence` beside it and
+in `summary.json`; Dash's message says so in amber, the run-end report logs
+it, `nanometa-report` exits 1 after writing. Each export writes a new
+subfolder `nanometa_report_<YYYY-MM-DD_HH-MM-SS>` (`_2`, `_3`, ... by atomic
+`mkdir`, `report_folder.py`) and returns its `report.html`; the run-end
+report and the CLI pass `new_subfolder=False` and keep
+`<results>/report/report.html`, which the Reports page lists. A
+`progress_cb` raising `ExportCancelled` (checked per raw subfolder and at
+most every 0.5 s of file copying) or any failure removes the subfolder and
+re-raises; Dash's Cancel kills its worker, which leaves the partial
+subfolder. The export modal STAYS OPEN
 during the run showing the progress bar, and the terminal status renders
 inside it plus a page toast; never mutate the LIVE singleton from the worker.
 

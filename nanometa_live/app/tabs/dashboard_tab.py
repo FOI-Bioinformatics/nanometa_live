@@ -1044,12 +1044,14 @@ def register_dashboard_callbacks(app: Dash):
         State("export-output-dir", "value"),
         State("export-include-raw", "value"),
         State("app-config", "data"),
+        # The watchlist the report screens: the main process's entries, as
+        # the Dashboard's verdict screens them (plan 4c, decision 8). The
+        # worker's WatchlistManager singleton is empty, so the Store is the
+        # sanctioned way across (CLAUDE.md, "Background callback isolation").
+        State("watchlist-entries-snapshot", "data"),
         # Minutes of raw-file copying (up to the 5 GiB cap) plus chart and
         # report builds ran synchronously on the request thread until
-        # round 2. Safe in a worker process: the only singleton touch on
-        # this path, _screen_watchlist, self-hydrates its (empty) local
-        # WatchlistManager from the config + watchlist files -- the second
-        # sanctioned worker pattern in test_background_callback_contract.
+        # round 2.
         background=True,
         manager=background_callback_manager,
         progress=[
@@ -1067,7 +1069,8 @@ def register_dashboard_callbacks(app: Dash):
         cancel=[Input("export-cancel-btn", "n_clicks")],
         prevent_initial_call=True,
     )
-    def generate_export(set_progress, n_clicks, output_dir, include_raw, config):
+    def generate_export(set_progress, n_clicks, output_dir, include_raw,
+                        config, watchlist_snapshot):
         if not n_clicks or not config:
             raise PreventUpdate
 
@@ -1088,14 +1091,30 @@ def register_dashboard_callbacks(app: Dash):
             set_progress(({"display": "block"}, percent, label))
 
         try:
-            from nanometa_live.core.export.report_generator import ReportGenerator
+            from nanometa_live.core.export.report_generator import (
+                ReportGenerator, WatchlistInput, not_screened_sentence)
 
+            watchlist = WatchlistInput.from_snapshot(watchlist_snapshot)
             generator = ReportGenerator(main_dir, config)
+            # Each export writes a new subfolder of the chosen folder, so an
+            # earlier export is never overwritten (plan 4c, E3).
             report_path = generator.generate(
-                output_dir=output_dir.strip(),
+                output_dir.strip(),
+                watchlist=watchlist,
                 include_raw=include_raw,
                 progress_cb=_progress,
             )
+            if watchlist.load_error:
+                note = not_screened_sentence(watchlist.load_error)
+                return html.Div([
+                    html.I(className="bi bi-exclamation-triangle-fill "
+                                     "text-warning me-2"),
+                    f"Report exported to: {report_path}. {note}",
+                ], className="text-warning mt-2"), {
+                    "title": "Export complete, not screened",
+                    "message": f"Report exported to {report_path}. {note}",
+                    "color": "warning",
+                }
             return html.Div([
                 html.I(className="bi bi-check-circle-fill text-success me-2"),
                 f"Report exported to: {report_path}"

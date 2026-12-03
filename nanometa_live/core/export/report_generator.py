@@ -11,7 +11,7 @@ import os
 import shutil
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import pandas as pd
 
@@ -22,6 +22,16 @@ from nanometa_live.core.export.run_status import (
 from nanometa_live.core.utils.assembly_loader import (
     load_assembly_decisions, load_assembly_stats)
 from nanometa_live.core.export.report_charts import build_charts
+from nanometa_live.core.export.raw_copy import copy_raw_files
+from nanometa_live.core.export.report_folder import new_report_folder
+# Re-exported: callers import these from here (plan 4c, Task 2).
+from nanometa_live.core.export.report_inputs import (  # noqa: F401
+    SNAPSHOT_NOT_READ,
+    ExportCancelled,
+    WatchlistInput,
+    not_screened_sentence,
+    screen_failed_sentence,
+)
 from nanometa_live.core.export.watchlist_screen import (
     EntryRowResolver, resolve_mapping_collection, split_negative_controls)
 from nanometa_live.core.utils.attribution import is_negative_control
@@ -42,32 +52,13 @@ from nanometa_live.core.export.report_charts import find_local_plotly_js  # noqa
 
 _PLOTLY_CDN_URL = "https://cdn.plot.ly/plotly-2.35.2.min.js"
 
-# Result subdirectories copied into the export's raw/ folder. Covers both QC
-# tools (fastp / seqkit are mutually exclusive), both validation paths, the
-# taxpasta aggregates, and the Nextflow provenance under pipeline_info.
-_RAW_SUBDIRS = (
-    "kraken2",
-    "fastp",
-    "seqkit",
-    "taxpasta",
-    "validation",
-    "on_demand_validation",
-    "pipeline_info",
-    # MultiQC report so the export's Pipeline Reports links resolve offline.
-    "multiqc",
+# The raw-copy constants live in raw_copy.py since plan 4c; re-exported so
+# their old names keep working.
+from nanometa_live.core.export.raw_copy import (  # noqa: E402,F401
+    DEFAULT_MAX_RAW_BYTES as _DEFAULT_MAX_RAW_BYTES,
+    IGNORE_SIDECARS as _IGNORE_SIDECARS,
+    RAW_SUBDIRS as _RAW_SUBDIRS,
 )
-
-# Default ceiling on the raw payload. macOS bind-mounts and full result trees
-# can be large; rather than silently copy gigabytes inside a blocking callback,
-# the copy is skipped above this size with a clear log line. Override via the
-# config key ``export_max_raw_bytes`` (0 disables the cap).
-_DEFAULT_MAX_RAW_BYTES = 5 * 1024 ** 3  # 5 GiB
-
-# macOS AppleDouble sidecars (and .DS_Store) written onto non-HFS+ volumes;
-# excluded from the copy so they do not pollute the export or trip Nextflow if
-# the raw tree is ever re-used. See the macOS bind-mount note in CLAUDE.md.
-_IGNORE_SIDECARS = shutil.ignore_patterns("._*", ".DS_Store")
-
 
 
 def _alert_threshold(entry: Any) -> int:
@@ -104,35 +95,84 @@ class ReportGenerator:
         self.results_dir = resolve_analysis_directory(results_dir)
         self.config = config
         self._plotly_js: Optional[str] = None
+        # Set by generate(); None until then, which _screen_watchlist reads
+        # as "no watchlist was handed in" (never a reason to load one).
+        self._watchlist: Optional[WatchlistInput] = None
+        self._progress_cb: Optional[Callable[[int, str], Any]] = None
+        self._watchlist_screen_error: Optional[str] = None
 
     def generate(
-        self, output_dir: str, samples: Optional[List[str]] = None,
+        self, output_dir: str, *,
+        watchlist: WatchlistInput,
+        samples: Optional[List[str]] = None,
         include_raw: bool = True,
-        progress_cb: Optional[Any] = None,
+        progress_cb: Optional[Callable[[int, str], Any]] = None,
+        new_subfolder: bool = True,
     ) -> Path:
         """
         Generate complete export: HTML report + raw files + metadata.
 
         Args:
-            output_dir: Directory to write the export into.
+            output_dir: The folder the operator chose. Each export writes a
+                new subfolder of it, ``nanometa_report_<stamp>`` (with
+                ``_2``, ``_3``, ... when taken), so an earlier export is never
+                overwritten (plan 4c, decision 1).
+            watchlist: The watchlist to screen, handed in by the caller
+                (``WatchlistInput.from_manager`` in the main process,
+                ``from_snapshot`` in a Dash worker). A ``load_error`` makes
+                the report read NOT SCREENED and state the reason.
             samples: Specific samples to include, or None for all.
             include_raw: Whether to copy raw result files.
             progress_cb: Optional ``cb(percent, label)`` at stage
-                boundaries; callback failures never fail the export.
+                boundaries, once per raw subfolder copied and at most every
+                ``_COPY_PROGRESS_INTERVAL_S`` while files are copied. Raising
+                ``ExportCancelled`` from it cancels the export; any other
+                failure of the callback never fails the export.
+            new_subfolder: False writes into ``output_dir`` itself; used by
+                the automatic run-end report and the CLI, whose
+                ``<results>/report/report.html`` the Reports page lists.
 
         Returns:
             Path to the generated report.html file.
-        """
-        def _report(percent: int, label: str) -> None:
-            if progress_cb is None:
-                return
-            try:
-                progress_cb(percent, label)
-            except Exception:
-                logger.debug("export progress callback failed", exc_info=True)
 
-        output_path = Path(output_dir)
-        output_path.mkdir(parents=True, exist_ok=True)
+        A cancelled or failed export removes the subfolder it created and
+        re-raises.
+        """
+        self._watchlist = watchlist
+        self._progress_cb = progress_cb
+
+        if new_subfolder:
+            output_path = new_report_folder(Path(output_dir), datetime.now())
+        else:
+            output_path = Path(output_dir)
+            output_path.mkdir(parents=True, exist_ok=True)
+        try:
+            return self._generate_into(
+                output_path, samples=samples, include_raw=include_raw)
+        except BaseException:
+            if new_subfolder:
+                shutil.rmtree(output_path, ignore_errors=True)
+            raise
+        finally:
+            self._progress_cb = None
+
+    def _report(self, percent: int, label: str) -> None:
+        """Call the progress callback; only ``ExportCancelled`` escapes."""
+        cb = getattr(self, "_progress_cb", None)
+        if cb is None:
+            return
+        try:
+            cb(percent, label)
+        except ExportCancelled:
+            raise
+        except Exception:
+            logger.debug("export progress callback failed", exc_info=True)
+
+    def _generate_into(
+        self, output_path: Path, *, samples: Optional[List[str]],
+        include_raw: bool,
+    ) -> Path:
+        _report = self._report
 
         # Discover samples
         _report(5, "Discovering samples...")
@@ -216,20 +256,8 @@ class ReportGenerator:
         # Alerts (pathogen + QC) from the post-run watchlist screen and QC stats.
         alerts = self._collect_alerts(qc_stats=qc_all, watched_results=watched_results)
 
-        # Pipeline reports (MultiQC, Nextflow) -- linked only for subdirs that
-        # were ACTUALLY copied under raw/ (copied_raw_subdirs), not merely
-        # "include_raw was requested". A report whose top-level subdir (e.g.
-        # multiqc/, pipeline_info/) was skipped by the size cap or failed to
-        # copy would otherwise get a link that 404s with no explanation.
-        pipeline_reports = []
-        if include_raw:
-            from nanometa_live.core.utils.reports_loader import export_report_links
-            copied_set = set(copied_raw_subdirs or [])
-            pipeline_reports = [
-                {"label": r["label"], "href": f"raw/{r['relpath']}"}
-                for r in export_report_links(self.results_dir)
-                if r["relpath"].split("/", 1)[0] in copied_set
-            ]
+        pipeline_reports = self._pipeline_report_links(
+            include_raw, copied_raw_subdirs)
 
         per_sample = self._per_sample_data(samples, sample_frames)
 
@@ -260,11 +288,49 @@ class ReportGenerator:
             "pipeline_reports": pipeline_reports,
             "unreadable_reports": unreadable_report_rows(kraken_all),
             "raw_skip_reason": raw_skip_reason,
+            # Why nothing was screened, when the watchlist could not be read
+            # or the screen itself failed (plan 4c, E1). The template states
+            # it beside NOT SCREENED, summary.json carries it.
+            "watchlist_load_error": self._watchlist_load_error(),
+            "watchlist_screen_error": self._watchlist_screen_error,
+            "not_screened_note": self._not_screened_note(),
             **self._assembly_data(),
             # Run health (round 3): every verdict surface says the same
             # thing -- see core/export/run_status.py.
             **read_final_run_status(self.results_dir),
         }
+
+    def _pipeline_report_links(
+        self, include_raw: bool, copied_raw_subdirs: Optional[List[str]],
+    ) -> List[Dict[str, str]]:
+        """Pipeline reports (MultiQC, Nextflow) -- linked only for subdirs
+        that were ACTUALLY copied under raw/ (copied_raw_subdirs), not merely
+        "include_raw was requested". A report whose top-level subdir (e.g.
+        multiqc/, pipeline_info/) was skipped by the size cap or failed to
+        copy would otherwise get a link that 404s with no explanation."""
+        if not include_raw:
+            return []
+        from nanometa_live.core.utils.reports_loader import export_report_links
+        copied_set = set(copied_raw_subdirs or [])
+        return [
+            {"label": r["label"], "href": f"raw/{r['relpath']}"}
+            for r in export_report_links(self.results_dir)
+            if r["relpath"].split("/", 1)[0] in copied_set
+        ]
+
+    def _watchlist_load_error(self) -> Optional[str]:
+        watchlist = self._watchlist
+        if watchlist is None:
+            return None
+        return watchlist.load_error
+
+    def _not_screened_note(self) -> Optional[str]:
+        load_error = self._watchlist_load_error()
+        if load_error:
+            return not_screened_sentence(load_error)
+        if self._watchlist_screen_error:
+            return screen_failed_sentence(self._watchlist_screen_error)
+        return None
 
     def _assembly_data(self) -> Dict[str, Any]:
         """What assembly produced, and what it declined and why.
@@ -436,7 +502,7 @@ class ReportGenerator:
         kraken_df: pd.DataFrame,
         sample_frames: Optional[Dict[str, pd.DataFrame]] = None,
     ) -> List[Dict[str, Any]]:
-        """Screen kraken results against the active watchlist.
+        """Screen kraken results against the watchlist handed to ``generate``.
 
         Emits one row per active entry (detected and not) so the report's
         Watched Organisms table and decision banner reflect the full screen.
@@ -444,21 +510,24 @@ class ReportGenerator:
         artifact says which barcode a hit came from, not just that the run
         contained it.
 
-        ``get_active_entries()`` returns ``Dict[int, WatchlistEntry]`` -- the
-        prior code iterated it as a list of dicts (``entry.get(...)``), which
-        raised ``AttributeError`` on the first entry, was swallowed by the
-        broad except, and left every exported report showing an empty,
-        all-clear screen even when watchlist pathogens were present.
+        The entries are ``self._watchlist.entries`` (``Dict[key,
+        WatchlistEntry]``). This method never reads the process's
+        ``WatchlistManager``: the caller decides which watchlist the report
+        screens, the one the Dashboard's verdict screens (plan 4c, decision
+        8). A ``load_error`` returns no rows, and ``_collect_data`` states
+        the reason. A failure of the screen itself is recorded in
+        ``_watchlist_screen_error`` and stated the same way, rather than
+        leaving an unexplained NOT SCREENED.
         """
         results: List[Dict[str, Any]] = []
+        self._watchlist_screen_error = None
+        watchlist = self._watchlist
+        if watchlist is None or watchlist.load_error or not watchlist.entries:
+            return results
         try:
-            from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
-            wm = get_watchlist_manager()
-            if not wm._loaded:
-                wm.load_config(self.config)
-            active_entries = wm.get_active_entries()
+            active_entries = watchlist.entries
 
-            if kraken_df.empty or not active_entries:
+            if kraken_df.empty:
                 return results
 
             # Denominator is total reads (classified + unclassified), matching
@@ -486,6 +555,8 @@ class ReportGenerator:
 
         except Exception as e:
             logger.exception("Could not screen watchlist: %s", e)
+            self._watchlist_screen_error = f"{type(e).__name__}: {e}"
+            return []
 
         return results
 
@@ -648,85 +719,11 @@ class ReportGenerator:
         """
         return build_charts(data)
 
-    @staticmethod
-    def _dir_size(path: str) -> int:
-        """Total size in bytes of files under ``path`` (sidecars excluded)."""
-        total = 0
-        for root, _dirs, files in os.walk(path):
-            for f in files:
-                if f.startswith("._") or f == ".DS_Store":
-                    continue
-                try:
-                    total += os.path.getsize(os.path.join(root, f))
-                except OSError:
-                    pass
-        return total
-
-    def _raw_copy_plan(self) -> Tuple[List[str], Optional[str]]:
-        """``_RAW_SUBDIRS`` present on disk, and a reason when the whole copy
-        must be skipped for exceeding the size cap.
-
-        Split out of ``_copy_raw_files`` so ``generate()`` can learn about a
-        cap-triggered skip (for the HTML note and metadata.json) without
-        duplicating the size-cap arithmetic.
-        """
-        present = [
-            s for s in _RAW_SUBDIRS
-            if os.path.isdir(os.path.join(self.results_dir, s))
-        ]
-
-        cap = self.config.get("export_max_raw_bytes", _DEFAULT_MAX_RAW_BYTES)
-        if cap and present:
-            total = sum(self._dir_size(os.path.join(self.results_dir, s)) for s in present)
-            if total > cap:
-                reason = (
-                    f"Raw files omitted: the payload ({total / 1024 ** 3:.1f} GiB) "
-                    f"exceeds the {cap / 1024 ** 3:.1f} GiB export cap "
-                    "(set export_max_raw_bytes to override). The HTML report "
-                    "and metadata below are otherwise complete; only the raw/ "
-                    "directory and its Pipeline Reports links are affected."
-                )
-                logger.warning(reason)
-                return [], reason
-        return present, None
-
     def _copy_raw_files_verbose(self, output_dir: str) -> Tuple[List[str], Optional[str]]:
-        """Copy raw result subdirs into ``output_dir/raw/``.
-
-        Returns ``(copied, skip_reason)``. ``skip_reason`` is set when the
-        whole copy was skipped by the size cap, or when one or more (but not
-        all) subdirs failed to copy -- the caller surfaces this in the HTML
-        and metadata.json instead of leaving a dangling ``raw/`` link with no
-        explanation for the 404. AppleDouble/.DS_Store sidecars are excluded.
-        """
-        present, skip_reason = self._raw_copy_plan()
-        if skip_reason:
-            return [], skip_reason
-
-        raw_dir = os.path.join(output_dir, "raw")
-        copied: List[str] = []
-        failed: List[str] = []
-        for subdir in present:
-            src = os.path.join(self.results_dir, subdir)
-            dst = os.path.join(raw_dir, subdir)
-            try:
-                shutil.copytree(src, dst, dirs_exist_ok=True, ignore=_IGNORE_SIDECARS)
-                copied.append(subdir)
-                logger.info("Copied %s to %s", src, dst)
-            except (FileNotFoundError, PermissionError, OSError, shutil.Error) as e:
-                logger.exception("Could not copy %s: %s", src, e)
-                failed.append(subdir)
-
-        partial_reason = None
-        if failed:
-            partial_reason = (
-                "Raw files partially omitted: " + ", ".join(failed) +
-                " could not be copied (see application log for details). "
-                "Other raw subdirs and their Pipeline Reports links are "
-                "unaffected."
-            )
-            logger.warning(partial_reason)
-        return copied, partial_reason
+        """Copy raw result subdirs into ``output_dir/raw/``; see
+        ``raw_copy.copy_raw_files``. Returns ``(copied, skip_reason)``."""
+        return copy_raw_files(
+            self.results_dir, self.config, output_dir, self._report)
 
     def _copy_raw_files(self, output_dir: str) -> List[str]:
         """Copy raw result subdirs into ``output_dir/raw/``.
@@ -736,7 +733,6 @@ class ReportGenerator:
         only need the copied list, not the skip reason.
         """
         return self._copy_raw_files_verbose(output_dir)[0]
-
     def _write_metadata(self, output_dir: str, data: Dict[str, Any]):
         """Write summary.json and metadata.json."""
         # summary.json - machine-readable results summary
@@ -755,6 +751,9 @@ class ReportGenerator:
             ],
             "alert_count": len(data.get("alerts", [])),
             "qc_source": data.get("qc_summary", {}).get("source", "none"),
+            # Why the watchlist was not screened, or None (plan 4c, E1).
+            "watchlist_load_error": data.get("watchlist_load_error"),
+            "watchlist_screen_error": data.get("watchlist_screen_error"),
         }
 
         summary_path = os.path.join(output_dir, "summary.json")
@@ -772,6 +771,8 @@ class ReportGenerator:
                 if isinstance(v, (str, int, float, bool, type(None)))
             },
             "watchlist_entries": len(data.get("watched_results", [])),
+            "watchlist_load_error": data.get("watchlist_load_error"),
+            "watchlist_screen_error": data.get("watchlist_screen_error"),
             "alerts": data.get("alerts", []),
             "raw_files_included": data.get("raw_files_included", []),
             # Explicit record of a size-cap or partial-copy skip so a reader

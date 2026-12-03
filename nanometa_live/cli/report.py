@@ -11,7 +11,9 @@ server. Point it at a ``nextflow run`` output directory.
 Pathogen screening needs a watchlist: pass ``--watchlist <id>`` (a built-in id
 such as cdc_bioterrorism, clinical_pathogens, ...) so the threat section
 populates. Without it the report still covers classification / validation / QC,
-just with an empty pathogen screen.
+just with an empty pathogen screen. When the watchlist cannot be loaded the
+report is still written, reads NOT SCREENED with the reason, and the command
+exits with status 1.
 """
 
 import argparse
@@ -88,8 +90,8 @@ def main():
                       os.path.basename(results.rstrip("/")) or "Nanometa Report")
 
     # Enable watchlist(s) so the pathogen-screening section populates -- the
-    # report screens get_active_entries() from the WatchlistManager singleton,
-    # which is empty in a fresh process. When no --watchlist is given, fall
+    # report screens this process's WatchlistManager's active entries (handed
+    # to the generator below), and the manager is empty in a fresh process. When no --watchlist is given, fall
     # back to the ids the run recorded in .nanometa.run.json, so a post-hoc
     # report reproduces the run's own screen instead of silently rendering
     # NOT SCREENED (2026-08-17 storage audit, finding R2).
@@ -107,10 +109,23 @@ def main():
               if args.output else os.path.join(results, "report"))
     samples = [s.strip() for s in args.samples.split(",")] if args.samples else None
 
-    from nanometa_live.core.export.report_generator import ReportGenerator
+    from nanometa_live.core.export.report_generator import (
+        ReportGenerator, WatchlistInput, not_screened_sentence)
+    from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+    # This process's manager, loaded from the config file when the enabled
+    # ids above did not load it. A failed load is stated in the report and
+    # here, and the exit status is 1; the report is still written.
+    watchlist = WatchlistInput.from_manager(get_watchlist_manager(), config)
     generator = ReportGenerator(results, config)
-    report_path = generator.generate(output, samples=samples, include_raw=not args.no_raw)
+    # In place: <output>/report.html, as before (the default <results>/report
+    # is what the Reports page lists).
+    report_path = generator.generate(
+        output, watchlist=watchlist, samples=samples,
+        include_raw=not args.no_raw, new_subfolder=False)
     print(f"Report written: {report_path}")
+    if watchlist.load_error:
+        print(not_screened_sentence(watchlist.load_error), file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

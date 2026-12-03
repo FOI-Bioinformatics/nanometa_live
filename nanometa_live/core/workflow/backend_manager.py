@@ -1027,13 +1027,29 @@ class BackendManager(BackendTransitions):
             return None
         try:
             from nanometa_live.core.export.report_generator import (
-                ReportGenerator,
+                ReportGenerator, WatchlistInput, not_screened_sentence,
             )
+            from nanometa_live.core.watchlist.watchlist_manager import (
+                get_watchlist_manager,
+            )
+            # The main process's manager, which the Dashboard's verdict
+            # screens; a failed load is stated in the report, never a reason
+            # to skip it (plan 4c, decision 9).
+            watchlist = WatchlistInput.from_manager(
+                get_watchlist_manager(), config)
+            # In place, not a new subfolder: <outdir>/report/report.html is
+            # what the Reports page lists (plan 4c, decision 1).
             report_path = ReportGenerator(outdir, config).generate(
-                output_dir=os.path.join(outdir, "report"),
+                os.path.join(outdir, "report"),
+                watchlist=watchlist,
                 include_raw=False,
+                new_subfolder=False,
             )
             logging.info(f"Run report written to {report_path}")
+            if watchlist.load_error:
+                logging.warning(
+                    "Run report %s: %s", report_path,
+                    not_screened_sentence(watchlist.load_error))
             return str(report_path)
         except Exception as e:
             logging.warning(f"Automatic run report failed: {e}")
