@@ -100,6 +100,10 @@ READ_LOOPBACK_SENTENCE = ("The configuration can be read only on the machine "
 #: operator's folders and serves the report written there.
 EXPORT_READ_LOOPBACK_SENTENCE = ("Exports can be read only on the machine "
                                  "running Nanometa Live.")
+#: The refusal of a lookup's result (plan 4d): a lookup is started only on
+#: this machine, so its candidates are read only here.
+LOOKUP_READ_LOOPBACK_SENTENCE = ("Lookups can be read only on the machine "
+                                 "running Nanometa Live.")
 
 #: The cause of each refusal, sent as ``code``.
 REFUSAL_CODES = {
@@ -111,6 +115,7 @@ REFUSAL_CODES = {
     NO_GUARD_SENTENCE: "guard",
     READ_LOOPBACK_SENTENCE: "loopback",
     EXPORT_READ_LOOPBACK_SENTENCE: "loopback",
+    LOOKUP_READ_LOOPBACK_SENTENCE: "loopback",
 }
 
 #: The causes a reload of the page can remove: it fetches the /v2 page,
@@ -239,6 +244,12 @@ def require_local_export_read(request: Request) -> None:
     """The same dependency for the export reads (plan 4c), refused with a
     sentence that names exports, not the configuration."""
     _require_local(request, EXPORT_READ_LOOPBACK_SENTENCE)
+
+
+def require_local_lookup_read(request: Request) -> None:
+    """The same dependency for a watchlist lookup's result (plan 4d),
+    refused with a sentence that names lookups."""
+    _require_local(request, LOOKUP_READ_LOOPBACK_SENTENCE)
 
 
 def require_write(request: Request) -> None:

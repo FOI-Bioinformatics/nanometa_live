@@ -1488,6 +1488,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/watchlist/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Watchlist Import
+         * @description Import a watchlist file (the request body) under ``name`` into
+         *     the operator's watchlist folder and switch it on. ``replace=true``
+         *     replaces a file of the operator's of that name (the answer
+         *     ``exists`` offers it); a built-in list's name is refused. Follow the
+         *     job for the outcome.
+         */
+        post: operations["watchlist_import_api_v1_watchlist_imports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/watchlist/lists/{list_id}": {
         parameters: {
             query?: never;
@@ -1535,6 +1559,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/watchlist/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Watchlist Lookup
+         * @description Look a species name up in NCBI and/or GTDB as a job; read the
+         *     candidates from ``GET /watchlist/lookups/{job_id}``.
+         */
+        post: operations["watchlist_lookup_api_v1_watchlist_lookup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlist/lookups/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watchlist Lookup Result
+         * @description A lookup's state, sentence and candidates, and the record ``POST
+         *     /watchlist/custom`` takes as ``lookup``; this machine only.
+         */
+        get: operations["watchlist_lookup_result_api_v1_watchlist_lookups__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/watchlist/startup-note/dismiss": {
         parameters: {
             query?: never;
@@ -1550,6 +1616,29 @@ export interface paths {
          *     until then.
          */
         post: operations["watchlist_startup_note_dismiss_api_v1_watchlist_startup_note_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlist/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Watchlist Verify
+         * @description Check the entries' taxonomy IDs and names against NCBI and/or
+         *     GTDB (Verify Taxonomy IDs) as a cancellable job; the results are
+         *     saved in one change when it ends, and a cancel saves nothing. One
+         *     verification at a time.
+         */
+        post: operations["watchlist_verify_api_v1_watchlist_verify_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2332,6 +2421,29 @@ export interface components {
             text: string;
             /** Value */
             value: number | null;
+        };
+        /**
+         * LookupResult
+         * @description One candidate of a name lookup. ``taxid`` is NCBI's (null for a
+         *     GTDB candidate); ``lineage`` is NCBI's lineage, or the GTDB taxonomy
+         *     string's ranks.
+         */
+        LookupResult: {
+            /** Lineage */
+            lineage: string[];
+            /** Link */
+            link: string | null;
+            /** Name */
+            name: string;
+            /** Rank */
+            rank: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "ncbi" | "gtdb";
+            /** Taxid */
+            taxid: number | null;
         };
         /**
          * NoticeGroupView
@@ -4590,6 +4702,18 @@ export interface components {
             verification: components["schemas"]["WatchlistVerificationView"] | null;
         };
         /**
+         * WatchlistGtdbLookup
+         * @description The GTDB part of a lookup, as Add custom species records it.
+         */
+        WatchlistGtdbLookup: {
+            /** Gtdb Link */
+            gtdb_link: string;
+            /** Gtdb Taxonomy */
+            gtdb_taxonomy: string;
+            /** Species */
+            species: string;
+        };
+        /**
          * WatchlistInvalidFileView
          * @description A watchlist file that failed validation, and its first problem.
          */
@@ -4598,6 +4722,32 @@ export interface components {
             file_name: string;
             /** Problem */
             problem: string;
+        };
+        /**
+         * WatchlistJobRefusal
+         * @description 409: why no job was started; nothing was changed. ``exists`` is the
+         *     replace offer: the same import with ``replace=true`` replaces the
+         *     file.
+         */
+        WatchlistJobRefusal: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "invalid" | "invalid_name" | "too_large" | "builtin_collision" | "exists" | "no_databases" | "unknown_entry" | "no_entries" | "busy" | "no_service" | "unexpected";
+            /** Detail */
+            detail: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * WatchlistJobStarted
+         * @description 202 from ``POST /watchlist/imports``, ``/watchlist/verify`` or
+         *     ``/watchlist/lookup``: the job was started; ``GET /jobs/{id}`` follows
+         *     its progress and outcome sentence.
+         */
+        WatchlistJobStarted: {
+            job: components["schemas"]["JobView"];
         };
         /**
          * WatchlistListEntriesResponse
@@ -4651,6 +4801,58 @@ export interface components {
             source: "builtin" | "user" | "project";
             /** Source Label */
             source_label: string;
+        };
+        /**
+         * WatchlistLookupRecord
+         * @description A lookup's result in the shape ``POST /watchlist/custom`` takes as
+         *     ``lookup`` (Dash's ``api-lookup-result``).
+         */
+        WatchlistLookupRecord: {
+            gtdb: components["schemas"]["WatchlistGtdbLookup"] | null;
+            ncbi: components["schemas"]["WatchlistNcbiLookup"] | null;
+        };
+        /**
+         * WatchlistLookupResponse
+         * @description ``GET /watchlist/lookups/{job_id}`` (this machine only): the name
+         *     looked up, the job's state, its sentence and, once it is done, the
+         *     candidates and the record Add custom species takes. ``offline``: only
+         *     cached data was searched.
+         */
+        WatchlistLookupResponse: {
+            /** Candidates */
+            candidates: components["schemas"]["LookupResult"][];
+            /** Job Id */
+            job_id: string;
+            lookup: components["schemas"]["WatchlistLookupRecord"] | null;
+            /** Name */
+            name: string;
+            /** Offline */
+            offline: boolean;
+            /** Sentence */
+            sentence: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "done" | "failed" | "cancelled";
+        };
+        /**
+         * WatchlistNcbiLookup
+         * @description The NCBI part of a lookup, as Add custom species records it.
+         */
+        WatchlistNcbiLookup: {
+            /** Commonname */
+            commonname: string;
+            /** Lineage */
+            lineage: string[];
+            /** Ncbi Link */
+            ncbi_link: string;
+            /** Rank */
+            rank: string;
+            /** Sciname */
+            sciname: string;
+            /** Taxid */
+            taxid: number;
         };
         /**
          * WatchlistQueryView
@@ -7457,6 +7659,61 @@ export interface operations {
             };
         };
     };
+    watchlist_import_api_v1_watchlist_imports_post: {
+        parameters: {
+            query?: {
+                name?: string | null;
+                replace?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The watchlist file (v2.0 YAML), at most 5,242,880 bytes */
+        requestBody: {
+            content: {
+                "application/x-yaml": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistJobStarted"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description No job was started; nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistJobRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     watchlist_list_set_api_v1_watchlist_lists__list_id__put: {
         parameters: {
             query?: never;
@@ -7601,6 +7858,101 @@ export interface operations {
             };
         };
     };
+    watchlist_lookup_api_v1_watchlist_lookup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description {name, databases} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description The services to ask */
+                    databases: ("ncbi" | "gtdb")[];
+                    /** @description A species name */
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistJobStarted"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description No job was started; nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistJobRefusal"];
+                };
+            };
+        };
+    };
+    watchlist_lookup_result_api_v1_watchlist_lookups__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistLookupResponse"];
+                };
+            };
+            /** @description Read from another computer */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description No lookup with this id is held; `detail` is the sentence */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     watchlist_startup_note_dismiss_api_v1_watchlist_startup_note_dismiss_post: {
         parameters: {
             query?: never;
@@ -7635,6 +7987,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WatchlistRefusal"];
+                };
+            };
+        };
+    };
+    watchlist_verify_api_v1_watchlist_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description {scope, entry_ids?, databases} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description The services to ask */
+                    databases: ("ncbi" | "gtdb")[];
+                    /** @description The entries' stable ids, for scope entries */
+                    entry_ids?: string[];
+                    /**
+                     * @description Every entry (on and off), or the entries named
+                     * @enum {string}
+                     */
+                    scope: "all" | "entries";
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistJobStarted"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description No job was started; nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistJobRefusal"];
                 };
             };
         };

@@ -1,0 +1,10 @@
+{
+  "cancellable": false,
+  "ended_at": "2026-12-01T08:00:31+00:00",
+  "id": "0123456789abcdef0123456789abcdef",
+  "kind": "watchlist_import",
+  "outcome_text": "Imported: survey.yaml. 28 pathogens added. 1 entry has no taxonomy ID: Surveyus nameless. These are shown and counted but cannot match a Kraken2 report. Add taxid_ncbi (or db_taxid) to each, or resolve them with Verify Taxonomy IDs.",
+  "progress_text": "Activating...",
+  "started_at": "2026-12-01T08:00:00+00:00",
+  "state": "done"
+}

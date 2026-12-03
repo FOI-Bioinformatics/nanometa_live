@@ -56,7 +56,8 @@ GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "validation_coverage_detail", "validation_consensus",
           "run_control", "jobs", "rules", "configuration", "config_presets",
           "exports", "watchlist", "watchlist_entries", "watchlist_changed",
-          "watchlist_refusal")
+          "watchlist_refusal", "watchlist_job_started",
+          "watchlist_job_refusal", "watchlist_lookup")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -2803,6 +2804,7 @@ def job_fixtures() -> Dict[str, dict]:
         "failed": _job("start", "failed", progress=START_PROGRESS,
                        outcome=type_failure_text("start", "RuntimeError")),
         **_export_views(),
+        **_watchlist_job_views(),
     }
     out = {f"jobs.{name}": _job_body(view) for name, view in views.items()}
     out["jobs.list"] = JobsResponse(jobs=list(views.values())).model_dump(
@@ -3142,6 +3144,135 @@ def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
     return out
 
 
+# --------------------------------------------------------------------------- #
+# Watchlist jobs (plan 4d, Task 9)
+# --------------------------------------------------------------------------- #
+
+def _watchlist_job_views() -> Dict[str, Any]:
+    """The watchlist jobs of ``GET /jobs``: an import done (with entries
+    without a taxonomy ID) and refused as invalid, a verification running,
+    done, done offline and cancelled, and a lookup done."""
+    from nanometa_live.api import watchlist_jobs as wj
+    from nanometa_live.api.jobs import CANCELLED_TEXT
+    both = ["NCBI", "GTDB"]
+    running = wj.VERIFYING.format(current=12, total=133, apis="NCBI, GTDB")
+    saved = "133 verification results saved."
+    return {
+        "watchlist_import_done": _job(
+            wj.KIND_IMPORT, "done", progress=wj.IMPORT_ACTIVATING,
+            outcome=" ".join((wj.IMPORTED.format(verb="Imported",
+                                                 name="survey.yaml", count=28),
+                              wj._no_taxid_sentence(["Surveyus nameless"])))),
+        "watchlist_import_invalid": _job(
+            wj.KIND_IMPORT, "failed", progress=wj.IMPORT_VALIDATING,
+            outcome=wj._problems_sentence(
+                ["Missing 'pathogens' section", "No pathogens defined"],
+                "survey.yaml")),
+        "watchlist_verify_running": _job(wj.KIND_VERIFY, "running",
+                                         progress=running, cancellable=True),
+        "watchlist_verify_done": _job(
+            wj.KIND_VERIFY, "done", progress=running, cancellable=True,
+            outcome=wj.VERIFIED.format(
+                validated=131, total=133, sentence=saved,
+                detail=wj.api_detail(both, False, 2, {
+                    "GTDB": "SSL certificate verification failed"}))),
+        "watchlist_verify_done_offline": _job(
+            wj.KIND_VERIFY, "done", progress=running, cancellable=True,
+            outcome=wj.VERIFIED.format(validated=133, total=133,
+                                       sentence=saved,
+                                       detail=wj.api_detail(both, True))),
+        "watchlist_verify_cancelled": _job(
+            wj.KIND_VERIFY, "cancelled", progress=running, cancellable=True,
+            outcome=CANCELLED_TEXT),
+        "watchlist_lookup_done": _job(
+            wj.KIND_LOOKUP, "done", progress=wj.LOOKING_UP.format(
+                sources="NCBI and GTDB"),
+            outcome=" ".join((wj.FOUND.format(sources="NCBI and GTDB"),
+                              wj.api_detail(both, False)))),
+    }
+
+
+#: The operator's watchlist folder as the refusal fixtures name it.
+WL_USER_DIR = "/home/operator/project/.nanometa/watchlists"
+
+
+def watchlist_job_fixtures(root: Path) -> Dict[str, dict]:
+    """The job routes' answers: started (202), one refusal (409) per code,
+    and ``GET /watchlist/lookups/{job_id}``."""
+    from nanometa_live.api import watchlist_jobs as wj
+    from nanometa_live.api.models.watchlist import (
+        WatchlistJobStarted, WatchlistLookupResponse)
+    from nanometa_live.core.taxonomy.taxonomy_api import GTDBResult, NCBIResult
+    from nanometa_live.core.watchlist import service as wsvc
+
+    out: Dict[str, dict] = {}
+    for name, kind, cancellable in (("import", wj.KIND_IMPORT, False),
+                                    ("verify", wj.KIND_VERIFY, True),
+                                    ("lookup", wj.KIND_LOOKUP, False)):
+        out[f"watchlist_job_started.{name}"] = WatchlistJobStarted(
+            job=_job(kind, "queued", cancellable=cancellable)).model_dump(
+                mode="json")
+
+    def refusal(code, detail):
+        return wj._refused(code, detail)[1].model_dump(mode="json")
+
+    routes = wj.WatchlistJobs(None, None)
+    collisions = {}
+    with _watchlist_project(root):
+        user = str(wj._loader().user_watchlist_dir)
+        for name in ("imported_survey.yaml", "clinical_pathogens.yaml"):
+            try:
+                routes.import_name(name, None)
+            except wj._Refusal as refused:
+                collisions[refused.code] = refused.detail.replace(
+                    user, WL_USER_DIR)
+    details = {
+        "invalid": wj.BODY_NOT_UNDERSTOOD,
+        "invalid_name": wj.INVALID_SUFFIX.format(name="survey.txt"),
+        "too_large": wj.TOO_LARGE,
+        "builtin_collision": collisions["builtin_collision"],
+        "exists": collisions["exists"],
+        "no_databases": wj.NO_DATABASES_VERIFY,
+        "unknown_entry": wsvc.UNKNOWN_ENTRY_SENTENCE,
+        "no_entries": wj.NO_ENTRIES,
+        "busy": wj.BUSY,
+        "no_service": wsvc.NO_SERVICE_SENTENCE,
+        "unexpected": wj.UNEXPECTED.format(kind="RuntimeError"),
+    }
+    for code, detail in details.items():
+        out[f"watchlist_job_refusal.{code}"] = refusal(code, detail)
+
+    ncbi = NCBIResult(taxid=263, sciname="Francisella tularensis",
+                      commonname="tularemia", rank="species",
+                      lineage=["Bacteria", "Pseudomonadota",
+                               "Gammaproteobacteria"], cached_at="-")
+    gtdb = GTDBResult(gtdb_taxonomy=("d__Bacteria;p__Pseudomonadota;"
+                                     "c__Gammaproteobacteria;"
+                                     "s__Francisella tularensis"),
+                      species="s__Francisella tularensis",
+                      gtdb_link="https://gtdb.ecogenomic.org/searches?s="
+                                "Francisella%20tularensis", cached_at="-")
+    both = ["NCBI", "GTDB"]
+    found, record = wj.lookup_answer({"ncbi_result": ncbi, "gtdb_result": gtdb})
+    nothing, empty = wj.lookup_answer({})
+
+    def lookup(state, sentence, candidates=(), held=None, offline=False):
+        return WatchlistLookupResponse(
+            job_id=JOB_ID, name="Francisella tularensis", state=state,
+            sentence=sentence, candidates=list(candidates), lookup=held,
+            offline=offline).model_dump(mode="json")
+
+    out["watchlist_lookup.running"] = lookup("running", wj.LOOKUP_RUNNING)
+    out["watchlist_lookup.found"] = lookup("done", " ".join((
+        wj.FOUND.format(sources="NCBI and GTDB"), wj.api_detail(both, False))),
+        found, record)
+    out["watchlist_lookup.not_found_offline"] = lookup("done", " ".join((
+        wj.NOT_FOUND, wj.api_detail(both, True))), nothing, empty, offline=True)
+    out["watchlist_lookup.failed"] = lookup(
+        "failed", wj.LOOKUP_FAILED.format(kind="RuntimeError"))
+    return out
+
+
 def build_fixtures() -> Dict[str, dict]:
     """Fixture name (``<group>.<name>``) to response body."""
     _ensure_path()
@@ -3171,6 +3302,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(config_presets_fixtures())
         fixtures.update(watchlist_fixtures(root))
         fixtures.update(watchlist_change_fixtures(root))
+        fixtures.update(watchlist_job_fixtures(root))
         fixtures.update(rule_fixtures())
     return fixtures
 

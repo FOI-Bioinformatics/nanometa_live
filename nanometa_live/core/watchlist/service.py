@@ -343,6 +343,35 @@ class WatchlistService:
         """The storage key of the entry whose stable id is ``entry_id``."""
         return self.manager.entry_ids().get(str(entry_id))
 
+    def verification_copy(self, entry_ids: Optional[Sequence[str]] = None
+                          ) -> Tuple[WatchlistManager, List[Tuple[int, str]]]:
+        """What a verification checks, detached from the live watchlist.
+
+        A manager holding copies of the entries named by ``entry_ids``
+        (every entry, switched on or off, when None, as Dash's Verify
+        Taxonomy IDs checks them), and the (storage key, stable id) of each
+        in Dash's order: threat level, then name. Ids the watchlist does not
+        hold are left out. The stable id is taken before the check, which
+        can fill an entry's NCBI taxid and so change its id. Checking the
+        copy changes no live entry; the results reach the watchlist only
+        through ``apply_verification``. Takes no lock but the manager's own,
+        so a slow check holds nothing a change needs."""
+        held = self.manager.entries_by_id()
+        if entry_ids is None:
+            chosen = list(held.items())
+        else:
+            chosen = [(i, held[i]) for i in dict.fromkeys(map(str, entry_ids))
+                      if i in held]
+        order = {level: rank for rank, level in enumerate(_THREATS)}
+
+        def sort_key(item):
+            _id, (_key, entry) = item
+            return (order.get(entry.threat_level.value, len(order)), entry.name)
+
+        chosen.sort(key=sort_key)
+        targets = [(key, entry_id) for entry_id, (key, _entry) in chosen]
+        return self.manager.detached_copy([key for key, _id in targets]), targets
+
     def custom_keys(self) -> Set[int]:
         """The storage keys of the custom species (the entries the state's
         ``custom`` records resolve to): the entries ``remove_custom`` can

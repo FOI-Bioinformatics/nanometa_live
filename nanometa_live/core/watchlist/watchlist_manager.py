@@ -1065,6 +1065,20 @@ class WatchlistManager:
         if "enabled" in override:
             entry.enabled = override["enabled"]
 
+    def detached_copy(self, keys) -> "WatchlistManager":
+        """A new manager holding deep copies of the entries stored under
+        ``keys`` (keys it does not hold are left out), copied under the
+        lock. A check of the copy (``bulk_validate_entries``) changes none
+        of this manager's entries: the API's verification job checks a copy
+        and hands the results to the watchlist service."""
+        import copy
+        detached = WatchlistManager()
+        with self._lock:
+            detached._entries = {key: copy.deepcopy(self._entries[key])
+                                 for key in keys if key in self._entries}
+            detached._paths_config = dict(self._paths_config)
+        return detached
+
     def get_all_entries(self) -> Dict[int, WatchlistEntry]:
         """Get all watchlist entries (including disabled).
 

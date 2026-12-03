@@ -76,7 +76,14 @@
     "failed",
     "list",
     "queued",
-    "running"
+    "running",
+    "watchlist_import_done",
+    "watchlist_import_invalid",
+    "watchlist_lookup_done",
+    "watchlist_verify_cancelled",
+    "watchlist_verify_done",
+    "watchlist_verify_done_offline",
+    "watchlist_verify_running"
   ],
   "notices": [
     "computation_failed",
@@ -317,6 +324,30 @@
     "error",
     "list_off",
     "list_on"
+  ],
+  "watchlist_job_refusal": [
+    "builtin_collision",
+    "busy",
+    "exists",
+    "invalid",
+    "invalid_name",
+    "no_databases",
+    "no_entries",
+    "no_service",
+    "too_large",
+    "unexpected",
+    "unknown_entry"
+  ],
+  "watchlist_job_started": [
+    "import",
+    "lookup",
+    "verify"
+  ],
+  "watchlist_lookup": [
+    "failed",
+    "found",
+    "not_found_offline",
+    "running"
   ],
   "watchlist_refusal": [
     "builtin_list",

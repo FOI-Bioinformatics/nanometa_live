@@ -29,6 +29,7 @@ from nanometa_live.api.taxonomy import add_taxonomy_routes
 from nanometa_live.api.validation import add_validation_routes
 from nanometa_live.api.validation_coverage import add_validation_coverage_routes
 from nanometa_live.api.watchlist import add_watchlist_routes
+from nanometa_live.api.watchlist_jobs import add_watchlist_job_routes
 from nanometa_live.api.models import (
     AlertPanelView,
     AlertSamplesResponse,
@@ -402,6 +403,7 @@ def create_api(backend_manager, config_service: ConfigService, hub: StateHub,
     _add_alert_routes(router, hub)
     _add_job_routes(router, jobs)
     add_export_job_routes(router, hub, config_service, jobs)
+    add_watchlist_job_routes(router, config_service, jobs)
     for add_page_routes in (
             add_organism_routes, add_export_routes, add_dashboard_routes,
             add_report_routes, add_reports_routes, add_qc_routes,

@@ -1,6 +1,8 @@
-"""Watchlist responses (plan 4d, Tasks 7 and 8): ``GET /watchlist``,
-``GET /watchlist/lists/{list_id}/entries`` and the answers of the write
-routes (``WatchlistChanged``, ``WatchlistRefusal``).
+"""Watchlist responses (plan 4d, Tasks 7 to 9): ``GET /watchlist``,
+``GET /watchlist/lists/{list_id}/entries``, the answers of the write
+routes (``WatchlistChanged``, ``WatchlistRefusal``) and of the job routes
+(``WatchlistJobStarted``, ``WatchlistJobRefusal``, ``GET
+/watchlist/lookups/{job_id}``'s ``WatchlistLookupResponse``).
 
 Every count, word and state is decided in ``viewmodels/watchlist.py``;
 these models carry it. An entry is named by its stable ``entry_id``, which
@@ -13,6 +15,7 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel
 
+from nanometa_live.api.jobs import JobState, JobView
 from nanometa_live.viewmodels import watchlist as wv
 
 WatchlistState = Literal["ok", "error"]
@@ -201,3 +204,76 @@ class WatchlistRefusal(BaseModel):
     title: str
     detail: str
     current: Optional[WatchlistEntryView] = None
+
+
+#: Why an import, a verification or a lookup was not started.
+WatchlistJobRefusalCode = Literal[
+    "invalid", "invalid_name", "too_large", "builtin_collision", "exists",
+    "no_databases", "unknown_entry", "no_entries", "busy", "no_service",
+    "unexpected"]
+
+
+class WatchlistJobStarted(BaseModel):
+    """202 from ``POST /watchlist/imports``, ``/watchlist/verify`` or
+    ``/watchlist/lookup``: the job was started; ``GET /jobs/{id}`` follows
+    its progress and outcome sentence."""
+    job: JobView
+
+
+class WatchlistJobRefusal(BaseModel):
+    """409: why no job was started; nothing was changed. ``exists`` is the
+    replace offer: the same import with ``replace=true`` replaces the
+    file."""
+    code: WatchlistJobRefusalCode
+    title: str
+    detail: str
+
+
+class LookupResult(BaseModel):
+    """One candidate of a name lookup. ``taxid`` is NCBI's (null for a
+    GTDB candidate); ``lineage`` is NCBI's lineage, or the GTDB taxonomy
+    string's ranks."""
+    source: Literal["ncbi", "gtdb"]
+    taxid: Optional[int]
+    name: str
+    rank: Optional[str]
+    lineage: List[str]
+    link: Optional[str]
+
+
+class WatchlistNcbiLookup(BaseModel):
+    """The NCBI part of a lookup, as Add custom species records it."""
+    taxid: int
+    sciname: str
+    commonname: str
+    rank: str
+    ncbi_link: str
+    lineage: List[str]
+
+
+class WatchlistGtdbLookup(BaseModel):
+    """The GTDB part of a lookup, as Add custom species records it."""
+    species: str
+    gtdb_taxonomy: str
+    gtdb_link: str
+
+
+class WatchlistLookupRecord(BaseModel):
+    """A lookup's result in the shape ``POST /watchlist/custom`` takes as
+    ``lookup`` (Dash's ``api-lookup-result``)."""
+    ncbi: Optional[WatchlistNcbiLookup]
+    gtdb: Optional[WatchlistGtdbLookup]
+
+
+class WatchlistLookupResponse(BaseModel):
+    """``GET /watchlist/lookups/{job_id}`` (this machine only): the name
+    looked up, the job's state, its sentence and, once it is done, the
+    candidates and the record Add custom species takes. ``offline``: only
+    cached data was searched."""
+    job_id: str
+    name: str
+    state: JobState
+    sentence: str
+    candidates: List[LookupResult]
+    lookup: Optional[WatchlistLookupRecord]
+    offline: bool

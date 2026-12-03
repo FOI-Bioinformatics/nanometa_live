@@ -443,6 +443,12 @@ WRITE_ROUTES = {
     ("DELETE", "/watchlist/custom/{entry_id}"),
     ("POST", "/watchlist/startup-note/dismiss"),
 }
+#: The job routes (Task 9; ``tests/test_api_watchlist_jobs.py``).
+JOB_WRITE_ROUTES = {
+    ("POST", "/watchlist/imports"),
+    ("POST", "/watchlist/verify"),
+    ("POST", "/watchlist/lookup"),
+}
 FICTIVA = stable_entry_id(999991, None, "Examplea fictiva")
 NOT_CHANGED = "Watchlist not changed"
 
@@ -678,14 +684,14 @@ def _write_routes(app):
 def test_every_watchlist_write_route_takes_the_guard(rig):
     from nanometa_live.api.write_guard import require_write
     routes = _write_routes(rig.app)
-    assert set(routes) == WRITE_ROUTES
+    assert set(routes) == WRITE_ROUTES | JOB_WRITE_ROUTES
     for key, route in routes.items():
         assert any(d.call is require_write
                    for d in route.dependant.dependencies), key
     bare = TestClient(rig.app, base_url=LOCAL, client=PEER)   # no cookie
     version, state = rig.service.version, rig.state_text()
     bodies = _bodies(rig)
-    for method, route in WRITE_ROUTES:
+    for method, route in WRITE_ROUTES | JOB_WRITE_ROUTES:
         r = rig.write(method, _concrete(route), bodies.get((method, route)),
                       client=bare)
         assert r.status_code == 403, (method, route)
@@ -700,7 +706,7 @@ def test_a_lan_peer_changes_nothing(rig):
     rig.lan.cookies.set(cookie_name(PORT), rig.client.cookies[cookie_name(PORT)])
     version, state = rig.service.version, rig.state_text()
     bodies = _bodies(rig)
-    for method, route in WRITE_ROUTES:
+    for method, route in WRITE_ROUTES | JOB_WRITE_ROUTES:
         r = rig.write(method, _concrete(route), bodies.get((method, route)),
                       client=rig.lan)
         assert r.status_code == 403, (method, route, r.text)

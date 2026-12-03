@@ -339,7 +339,9 @@ def test_every_api_write_route_takes_the_guard(dist):
             "/api/v1/watchlist/entries/{entry_id}",
             "/api/v1/watchlist/custom",
             "/api/v1/watchlist/custom/{entry_id}",
-            "/api/v1/watchlist/startup-note/dismiss"} <= {
+            "/api/v1/watchlist/startup-note/dismiss",
+            "/api/v1/watchlist/imports", "/api/v1/watchlist/verify",
+            "/api/v1/watchlist/lookup"} <= {
         r.path for r in writes}
     # The fence detects both kinds, so an empty list above is not vacuous.
     test_app = _api(dist)

@@ -89,6 +89,76 @@
       "progress_text": "Copying raw result files: kraken2 (1 of 4)... (10%)",
       "started_at": "2026-12-01T08:00:00+00:00",
       "state": "cancelled"
+    },
+    {
+      "cancellable": false,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "watchlist_import",
+      "outcome_text": "Imported: survey.yaml. 28 pathogens added. 1 entry has no taxonomy ID: Surveyus nameless. These are shown and counted but cannot match a Kraken2 report. Add taxid_ncbi (or db_taxid) to each, or resolve them with Verify Taxonomy IDs.",
+      "progress_text": "Activating...",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": false,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "watchlist_import",
+      "outcome_text": "Invalid watchlist file: Missing 'pathogens' section; No pathogens defined.",
+      "progress_text": "Validating watchlist...",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "failed"
+    },
+    {
+      "cancellable": true,
+      "ended_at": null,
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "watchlist_verify",
+      "outcome_text": null,
+      "progress_text": "Validating 12/133 (NCBI, GTDB)",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "running"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "watchlist_verify",
+      "outcome_text": "Validated 131 of 133 entries. 133 verification results saved. APIs: NCBI, GTDB | 2 failed | GTDB SSL certificate verification failed",
+      "progress_text": "Validating 12/133 (NCBI, GTDB)",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "watchlist_verify",
+      "outcome_text": "Validated 133 of 133 entries. 133 verification results saved. APIs: NCBI, GTDB | offline mode: cached data only",
+      "progress_text": "Validating 12/133 (NCBI, GTDB)",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "watchlist_verify",
+      "outcome_text": "Cancelled; nothing was kept.",
+      "progress_text": "Validating 12/133 (NCBI, GTDB)",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "cancelled"
+    },
+    {
+      "cancellable": false,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "watchlist_lookup",
+      "outcome_text": "Found in NCBI and GTDB. APIs: NCBI, GTDB",
+      "progress_text": "Querying NCBI and GTDB...",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
     }
   ]
 }
