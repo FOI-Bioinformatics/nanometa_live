@@ -786,3 +786,44 @@ def test_the_input_folder_scan_is_memoised(tmp_path):
     from scripts.perf.instrument import reset_caches
     reset_caches()
     assert not cv._input_scan_memo
+
+
+def test_the_results_and_pipeline_folder_states_are_stated(tmp_path):
+    """CFG-103 and CFG-104: the states Dash drew only as an icon are stated
+    as sentences, for the results folder and the local pipeline path."""
+    from nanometa_live.viewmodels.configuration import path_check
+
+    def said(key, path):
+        check = path_check(key, str(path))
+        return check.level, check.sentence
+
+    writable = tmp_path / "results"
+    writable.mkdir()
+    a_file = tmp_path / "file.txt"
+    a_file.write_text("x")
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o500)
+    try:
+        assert said("results_dir_override", writable) == ("ok", "Directory found.")
+        assert said("results_dir_override", locked) == (
+            "warning", "The directory is not writable.")
+        assert said("results_dir_override", a_file) == (
+            "danger", "Path is not a directory.")
+        assert said("results_dir_override", writable / "new") == (
+            "info", "Directory does not exist; it will be created.")
+        assert said("results_dir_override", locked / "new") == (
+            "warning",
+            "Directory does not exist, and the folder above it is not writable.")
+    finally:
+        locked.chmod(0o700)
+
+    pipeline = tmp_path / "pipeline"
+    pipeline.mkdir()
+    assert said("pipeline_local_path", tmp_path / "missing") == (
+        "danger", "Directory does not exist.")
+    assert said("pipeline_local_path", a_file)[1] == "Path is not a directory."
+    assert said("pipeline_local_path", pipeline) == (
+        "warning", "The directory has no main.nf.")
+    (pipeline / "main.nf").write_text("workflow {}\n")
+    assert said("pipeline_local_path", pipeline) == ("ok", "Directory found.")
