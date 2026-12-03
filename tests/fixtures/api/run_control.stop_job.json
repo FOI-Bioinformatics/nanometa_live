@@ -1,6 +1,7 @@
 {
   "epoch": 7,
   "job": {
+    "cancellable": false,
     "ended_at": null,
     "id": "0123456789abcdef0123456789abcdef",
     "kind": "stop",

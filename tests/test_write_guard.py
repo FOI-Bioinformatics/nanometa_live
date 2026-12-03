@@ -331,6 +331,10 @@ def test_every_api_write_route_takes_the_guard(dist):
     writes = [r for r in _api_routes(production)
               if r.methods - {"GET", "HEAD"}]
     assert not [r.path for r in writes if not _guarded(r)]
+    # The write routes of plans 4a to 4c are among them.
+    assert {"/api/v1/run/start", "/api/v1/run/stop", "/api/v1/config",
+            "/api/v1/exports", "/api/v1/jobs/{job_id}/cancel"} <= {
+        r.path for r in writes}
     # The fence detects both kinds, so an empty list above is not vacuous.
     test_app = _api(dist)
 
@@ -720,7 +724,8 @@ def test_a_refusal_names_its_cause_and_whether_a_reload_can_help(dist):
 
 def test_the_refusal_body_is_in_the_schema(dist):
     schema = _api(dist).openapi()
-    for path in ("/api/v1/run/start", "/api/v1/run/stop"):
+    for path in ("/api/v1/run/start", "/api/v1/run/stop", "/api/v1/exports",
+                 "/api/v1/jobs/{job_id}/cancel"):
         ref = schema["paths"][path]["post"]["responses"]["403"]["content"][
             "application/json"]["schema"]["$ref"]
         model = schema["components"]["schemas"][ref.rsplit("/", 1)[-1]]

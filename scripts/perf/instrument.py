@@ -246,6 +246,9 @@ def reset_caches() -> None:
     from nanometa_live.core.utils.taxpasta_loader import clear_taxpasta_cache
 
     clear_taxpasta_cache()
+    from nanometa_live.api.export_registry import reset_export_registry
+
+    reset_export_registry()
     with lu._parse_locks_lock:
         lu._parse_locks.clear()
 

@@ -17,6 +17,13 @@ burst is announced when the interval closes.
 A job's record is kept for ``KEEP_S`` after it ends, and at most
 ``KEEP_MAX`` records are kept; a queued or running job is never dropped.
 
+A job submitted ``cancellable`` can be cancelled (plan 4c, decision 3): a
+queued one never runs, and a running one is told at its next ``report()``,
+which raises ``JobCancelled``. Cancelling is cooperative: the job's function
+stops there, removes what it wrote and lets the exception through, and the
+job ends ``cancelled`` with ``CANCELLED_TEXT``. A job that is not
+cancellable refuses a cancel.
+
 This module imports neither Dash nor FastAPI nor pydantic: the routes
 serialise ``JobView`` as it is.
 """
@@ -33,7 +40,7 @@ from typing import Callable, Dict, Literal, Optional, Set, Tuple
 
 logger = logging.getLogger(__name__)
 
-JobState = Literal["queued", "running", "done", "failed"]
+JobState = Literal["queued", "running", "done", "failed", "cancelled"]
 
 #: The event types a job publishes; the hub accepts no other type on the
 #: job publish path.
@@ -55,6 +62,10 @@ UNKNOWN_JOB = ("This job is not known to the server. A job's outcome is kept "
                "for 10 minutes after it ends, at most 50 jobs are kept, and "
                "a restart of the server forgets every job.")
 
+#: The outcome of a cancelled job. Only a job that removes what it wrote
+#: when cancelled may be submitted ``cancellable``.
+CANCELLED_TEXT = "Cancelled; nothing was kept."
+
 #: Distinct failure messages remembered for logging once each.
 _LOGGED_MAX = 256
 
@@ -71,6 +82,9 @@ class JobView:
     started_at: str
     #: When the job ended (ISO 8601, UTC), or null while queued or running.
     ended_at: Optional[str]
+    #: Whether ``POST /jobs/{id}/cancel`` can cancel the job while it is
+    #: queued or running.
+    cancellable: bool
 
 
 def failure_text(kind: str, exc: BaseException) -> str:
@@ -98,6 +112,16 @@ class JobFailed(Exception):
         self.sentence = sentence
 
 
+class JobCancelled(Exception):
+    """Raised by a cancellable job's ``report()`` once a cancel was
+    requested. The job's function lets it through (after removing what it
+    wrote), and the job ends ``cancelled`` with ``CANCELLED_TEXT``.
+
+    An ``Exception``, not a ``BaseException``: a function's own ``except
+    Exception`` clean-up sees it.
+    """
+
+
 def not_run_text(kind: str) -> str:
     """The outcome of a job the stopping server did not run."""
     return f"The {kind} did not run: the server is stopping."
@@ -115,6 +139,8 @@ class _Job:
     last_progress_at: Optional[float] = None
     #: The timer that publishes the trailing progress event, or None.
     trailing: Optional[threading.Timer] = None
+    #: Set by ``cancel`` while the job runs; its next ``report()`` raises.
+    cancel_requested: bool = False
 
 
 class JobManager:
@@ -161,17 +187,20 @@ class JobManager:
     # ------------------------------------------------------------------
 
     def submit(self, kind: str,
-               fn: Callable[[Callable[[str], None]], Optional[str]]) -> JobView:
+               fn: Callable[[Callable[[str], None]], Optional[str]], *,
+               cancellable: bool = False) -> JobView:
         """Queue ``fn(report)``; its return value is the outcome sentence.
 
         ``report(text)`` sets the job's progress text; it may block for one
         hub tick, so never call it while holding a lock the tick reads (see
         the class docstring). After ``shutdown`` the job is recorded as
-        failed with ``not_run_text`` and not run.
+        failed with ``not_run_text`` and not run. A ``cancellable`` job's
+        ``report()`` raises ``JobCancelled`` once ``cancel`` was called.
         """
         view = JobView(id=uuid.uuid4().hex, kind=kind, state="queued",
                        progress_text=None, outcome_text=None,
-                       started_at=self._iso(self._wall_clock()), ended_at=None)
+                       started_at=self._iso(self._wall_clock()), ended_at=None,
+                       cancellable=bool(cancellable))
         with self._lock:
             job = _Job(view=view, fn=fn, seq=next(self._seq))
             if self._stopping:
@@ -189,6 +218,27 @@ class JobManager:
             self._prune_locked()
             job = self._jobs.get(job_id)
             return None if job is None else job.view
+
+    def cancel(self, job_id: str) -> bool:
+        """Ask a cancellable job to stop; True when it was queued or running.
+
+        A queued job ends ``cancelled`` at once and never runs. A running
+        job is told at its next ``report()`` (``JobCancelled``) and ends
+        when its function returns. False for an unknown job, one that is not
+        cancellable, and one that has ended.
+        """
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None or not job.view.cancellable:
+                return False
+            if job.view.state == "running":
+                job.cancel_requested = True
+                return True
+            if job.view.state != "queued":
+                return False
+            self._end_locked(job, "cancelled", CANCELLED_TEXT)
+        self._emit("job.done", job_id)
+        return True
 
     def list(self) -> Tuple[JobView, ...]:
         """The jobs held, newest first, at most ``keep_max``."""
@@ -266,13 +316,18 @@ class JobManager:
 
         def report(text: str) -> None:
             """Set the progress text. May block for one hub tick: never
-            call it holding a lock the tick reads."""
+            call it holding a lock the tick reads. Raises ``JobCancelled``
+            once a cancel was requested."""
             self._report(job_id, text)
 
         try:
             outcome = fn(report)
             state = "done"
             outcome = outcome if isinstance(outcome, str) else None
+        except JobCancelled:
+            # Before the clauses below: a cancel is neither a failure nor
+            # an error to log.
+            state, outcome = "cancelled", CANCELLED_TEXT
         except JobFailed as failed:
             state, outcome = "failed", str(failed.sentence)
         except BaseException as exc:
@@ -294,6 +349,8 @@ class JobManager:
             job = self._jobs.get(job_id)
             if job is None or job.view.state != "running":
                 return
+            if job.cancel_requested:
+                raise JobCancelled()
             job.view = replace(job.view, progress_text=str(text))
             now = self._clock()
             since = None if job.last_progress_at is None else now - job.last_progress_at

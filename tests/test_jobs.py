@@ -397,7 +397,7 @@ def test_get_jobs_lists_the_jobs_newest_first():
             "id": a.id, "kind": "start", "state": "done",
             "progress_text": None, "outcome_text": "The run started.",
             "started_at": jobs.get(a.id).started_at,
-            "ended_at": jobs.get(a.id).ended_at}
+            "ended_at": jobs.get(a.id).ended_at, "cancellable": False}
     finally:
         jobs.shutdown()
 
@@ -549,4 +549,160 @@ def test_report_waits_for_a_slow_tick_and_then_completes(test_datasets):
         assert tick_end and reported
         assert reported[0] >= tick_end[0], "the job waited for the tick"
     finally:
+        jobs.shutdown()
+
+
+# ----------------------------------------------------------------------
+# Plan 4c, Task 3: a job can be cancelled
+# ----------------------------------------------------------------------
+
+def test_a_cancel_request_ends_a_cooperative_job_as_cancelled():
+    """After a cancel request the job's next report() raises JobCancelled;
+    a job ending through it is cancelled with CANCELLED_TEXT and announced
+    with job.done."""
+    from nanometa_live.api.jobs import CANCELLED_TEXT, JobCancelled
+    jobs, hub = _manager()
+    started, go_on = threading.Event(), threading.Event()
+    seen = []
+
+    def work(report):
+        report("Copying raw result files (10%)")
+        started.set()
+        go_on.wait(5)
+        try:
+            report("Building the HTML report... (85%)")
+        except JobCancelled:
+            seen.append("cancelled")
+            raise
+        return "never"
+
+    try:
+        view = jobs.submit("export", work, cancellable=True)
+        assert view.cancellable is True
+        assert started.wait(5)
+        assert jobs.cancel(view.id) is True
+        go_on.set()
+        assert _wait(lambda: _state(jobs, view.id) == "cancelled")
+        ended = jobs.get(view.id)
+        assert ended.outcome_text == CANCELLED_TEXT == \
+            "Cancelled; nothing was kept."
+        assert ended.ended_at is not None
+        assert seen == ["cancelled"]
+        # The progress text the cancel interrupted is not overwritten.
+        assert ended.progress_text == "Copying raw result files (10%)"
+        assert hub.of(view.id)[-1][0] == "job.done"
+        assert hub.of(view.id)[-1][2].state == "cancelled"
+        # A job that has ended cannot be cancelled again.
+        assert jobs.cancel(view.id) is False
+        assert issubclass(JobCancelled, Exception)
+    finally:
+        go_on.set()
+        jobs.shutdown()
+
+
+def test_a_queued_job_cancelled_never_runs():
+    from nanometa_live.api.jobs import CANCELLED_TEXT
+    jobs, hub = _manager(workers=1)
+    hold, ran = threading.Event(), []
+    try:
+        first = jobs.submit("export", lambda report: hold.wait(5) and "done")
+        queued = jobs.submit("export", lambda report: ran.append(1) or "ran",
+                             cancellable=True)
+        assert jobs.get(queued.id).state == "queued"
+        assert jobs.cancel(queued.id) is True
+        cancelled = jobs.get(queued.id)
+        assert cancelled.state == "cancelled"
+        assert cancelled.outcome_text == CANCELLED_TEXT
+        assert hub.of(queued.id, "job.done")
+        hold.set()
+        assert _wait(lambda: _state(jobs, first.id) == "done")
+        time.sleep(0.1)
+        assert ran == [] and jobs.get(queued.id).state == "cancelled"
+    finally:
+        hold.set()
+        jobs.shutdown()
+
+
+def test_a_job_that_is_not_cancellable_refuses_a_cancel():
+    jobs, hub = _manager()
+    hold = threading.Event()
+    try:
+        view = jobs.submit("start", lambda report: hold.wait(5) and "started")
+        assert view.cancellable is False
+        assert _wait(lambda: _state(jobs, view.id) == "running")
+        assert jobs.cancel(view.id) is False
+        assert jobs.cancel("not-a-job") is False
+        hold.set()
+        assert _wait(lambda: _state(jobs, view.id) == "done")
+        assert jobs.get(view.id).outcome_text == "started"
+    finally:
+        hold.set()
+        jobs.shutdown()
+
+
+def test_cancel_is_a_guarded_route(tmp_path):
+    """POST /jobs/{id}/cancel takes the write guard: 202 with the job, 409
+    naming why not, 404 for an unknown job, 403 without the page's token."""
+    from fastapi.testclient import TestClient
+    from nanometa_live.api.app import create_api
+    from nanometa_live.api.jobs import UNKNOWN_JOB
+    from nanometa_live.api.write_guard import require_write
+
+    local = "http://127.0.0.1:8050"
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<!doctype html><div id=root></div>")
+    jobs, _ = _manager()
+    hold = threading.Event()
+    app = create_api(MagicMock(), MagicMock(), MagicMock(), jobs=jobs,
+                     frontend_dist=dist)
+    from tests.test_api_exports import api_routes
+    route = next(r for r in api_routes(app)
+                 if r.path == "/api/v1/jobs/{job_id}/cancel")
+    assert any(d.call is require_write for d in route.dependant.dependencies)
+    client = TestClient(app, base_url=local, client=("127.0.0.1", 50000))
+    stranger = TestClient(app, base_url=local, client=("127.0.0.1", 50001))
+    assert client.get("/v2/").status_code == 200
+    origin = {"Origin": local}
+    try:
+        def cooperative(report):
+            while not hold.is_set():
+                report("Copying raw result files (10%)")
+                time.sleep(0.02)
+            return "done"
+
+        export = jobs.submit("export", cooperative, cancellable=True)
+        start = jobs.submit("start", lambda report: hold.wait(5) and "started")
+        assert _wait(lambda: _state(jobs, export.id) == "running")
+        assert _wait(lambda: _state(jobs, start.id) == "running")
+
+        refused = stranger.post(f"/api/v1/jobs/{export.id}/cancel",
+                                headers=origin)
+        assert refused.status_code == 403
+        assert jobs.get(export.id).state == "running"
+
+        not_cancellable = client.post(f"/api/v1/jobs/{start.id}/cancel",
+                                      headers=origin)
+        assert not_cancellable.status_code == 409
+        body = not_cancellable.json()
+        assert body["code"] == "not_cancellable"
+        assert body["detail"].endswith(".")
+
+        unknown = client.post("/api/v1/jobs/nope/cancel", headers=origin)
+        assert unknown.status_code == 404
+        assert unknown.json() == {"detail": UNKNOWN_JOB}
+
+        accepted = client.post(f"/api/v1/jobs/{export.id}/cancel",
+                               headers=origin)
+        assert accepted.status_code == 202
+        assert accepted.json()["id"] == export.id
+        assert accepted.json()["cancellable"] is True
+        assert _wait(lambda: _state(jobs, export.id) == "cancelled")
+
+        ended = client.post(f"/api/v1/jobs/{export.id}/cancel", headers=origin)
+        assert ended.status_code == 409
+        assert ended.json()["code"] == "ended"
+        assert ended.json()["detail"].endswith(".")
+    finally:
+        hold.set()
         jobs.shutdown()

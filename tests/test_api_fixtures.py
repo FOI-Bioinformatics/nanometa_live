@@ -158,13 +158,17 @@ _JOB_GROUP = "jobs"
 #: The saved configurations (``GET /config/presets``): read from the
 #: configurations folder, not from a hub snapshot, so no epoch.
 _PRESETS_GROUP = "config_presets"
+#: The export answers (``POST /exports``, ``GET /exports/defaults``): decided
+#: from the request and the folders, not served from a hub snapshot.
+_EXPORTS_GROUP = "exports"
 
 
 def test_bodies_carry_the_fixed_epoch_and_results_dir():
     bodies = _on_disk()
     assert {name.split(".")[0] for name in bodies} == set(GROUPS)
     for name, body in bodies.items():
-        if name.split(".")[0] in (_RULE_GROUP, _JOB_GROUP, _PRESETS_GROUP):
+        if name.split(".")[0] in (_RULE_GROUP, _JOB_GROUP, _PRESETS_GROUP,
+                                  _EXPORTS_GROUP):
             assert "epoch" not in body, name
             continue
         assert body["epoch"] == EPOCH, name

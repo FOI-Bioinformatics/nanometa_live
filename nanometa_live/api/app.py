@@ -7,9 +7,10 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 import nanometa_live
 from nanometa_live.api.configuration import add_configuration_routes
@@ -18,6 +19,7 @@ from nanometa_live.api.dashboard import (
 from nanometa_live.api.events import event_stream
 from nanometa_live.api.frontend import add_frontend_routes
 from nanometa_live.api.hub import StateHub
+from nanometa_live.api.exports import add_export_job_routes
 from nanometa_live.api.jobs import UNKNOWN_JOB, JobManager
 from nanometa_live.api.organisms import add_export_routes, add_organism_routes
 from nanometa_live.api.qc import add_qc_routes
@@ -34,6 +36,7 @@ from nanometa_live.api.models import (
     Health,
     RunStatus,
     HeaderStatusView,
+    JobCancelRefusal,
     JobsResponse,
     JobView,
     ReadinessResponse,
@@ -43,8 +46,9 @@ from nanometa_live.api.models import (
     VerdictResponse,
 )
 from nanometa_live.api.config_service import ConfigService
+from nanometa_live.api.models.run_control import WriteRefusalView
 from nanometa_live.api.write_guard import (
-    DEFAULT_HOST, DEFAULT_PORT, WriteGuard, WriteRefused,
+    DEFAULT_HOST, DEFAULT_PORT, WriteGuard, WriteRefused, require_write,
     write_refused_response)
 from nanometa_live.app.utils import freshness
 from nanometa_live.app.utils.start_gate import readiness_blocks_start
@@ -288,8 +292,14 @@ def _add_run_routes(router: APIRouter, hub: StateHub,
         return ReadinessResponse.from_snapshot(snap.epoch, readiness, blocks)
 
 
+#: The refusals of ``POST /jobs/{id}/cancel`` (plan 4c).
+NOT_CANCELLABLE = "The {kind} cannot be cancelled."
+ALREADY_ENDED = "The {kind} has already ended; there is nothing to cancel."
+
+
 def _add_job_routes(router: APIRouter, jobs: JobManager) -> None:
-    """GET /jobs and GET /jobs/{job_id}: reads, so no write guard."""
+    """GET /jobs and GET /jobs/{job_id}, reads without the write guard;
+    POST /jobs/{job_id}/cancel behind it."""
 
     @router.get("/jobs", response_model=JobsResponse)
     def job_list() -> JobsResponse:
@@ -307,6 +317,41 @@ def _add_job_routes(router: APIRouter, jobs: JobManager) -> None:
         if view is None:
             raise HTTPException(status_code=404, detail=UNKNOWN_JOB)
         return view
+
+    @router.post(
+        "/jobs/{job_id}/cancel", status_code=202, response_model=JobView,
+        dependencies=[Depends(require_write)],
+        responses={409: {"model": JobCancelRefusal,
+                         "description": "The job cannot be cancelled"},
+                   404: {"description": "No job with this id is held"},
+                   403: {"model": WriteRefusalView,
+                         "description": "Refused by the write guard"}})
+    def job_cancel(job_id: str) -> JSONResponse:
+        """Cancel a cancellable job (an export). A queued job never runs; a
+        running one stops at its next progress step, removes what it wrote
+        and ends ``cancelled``. The body is ignored."""
+        view = jobs.get(job_id)
+        if view is None:
+            raise HTTPException(status_code=404, detail=UNKNOWN_JOB)
+        if jobs.cancel(job_id):
+            return JSONResponse(_job_body(jobs.get(job_id) or view),
+                                status_code=202)
+        view = jobs.get(job_id) or view
+        if not view.cancellable:
+            refusal = JobCancelRefusal(
+                code="not_cancellable", detail=NOT_CANCELLABLE.format(kind=view.kind))
+        else:
+            refusal = JobCancelRefusal(
+                code="ended", detail=ALREADY_ENDED.format(kind=view.kind))
+        return JSONResponse(refusal.model_dump(mode="json"), status_code=409)
+
+
+def _job_body(view: JobView) -> dict:
+    """``view`` as the job routes serve it."""
+    return _JOB_ADAPTER.dump_python(view, mode="json")
+
+
+_JOB_ADAPTER = TypeAdapter(JobView)
 
 
 # Swagger UI and ReDoc load their scripts from a CDN, which an air-gapped
@@ -355,6 +400,7 @@ def create_api(backend_manager, config_service: ConfigService, hub: StateHub,
     _add_snapshot_routes(router, hub)
     _add_alert_routes(router, hub)
     _add_job_routes(router, jobs)
+    add_export_job_routes(router, hub, config_service, jobs)
     for add_page_routes in (
             add_organism_routes, add_export_routes, add_dashboard_routes,
             add_report_routes, add_reports_routes, add_qc_routes,

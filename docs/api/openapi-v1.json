@@ -1693,6 +1693,81 @@
         "title": "DeclinedTargetView",
         "type": "object"
       },
+      "ExportDefaults": {
+        "description": "What the export dialog opens with.",
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "results_dir": {
+            "title": "Results Dir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "results_dir"
+        ],
+        "title": "ExportDefaults",
+        "type": "object"
+      },
+      "ExportRefusal": {
+        "description": "409: why no export was started.",
+        "properties": {
+          "code": {
+            "enum": [
+              "no_results",
+              "folder_relative",
+              "folder_not_folder",
+              "folder_not_writable",
+              "busy",
+              "not_understood",
+              "unexpected"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "title",
+          "detail"
+        ],
+        "title": "ExportRefusal",
+        "type": "object"
+      },
+      "ExportStarted": {
+        "description": "202: the export's job was started.",
+        "properties": {
+          "export_id": {
+            "title": "Export Id",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "job": {
+            "$ref": "#/components/schemas/JobView"
+          }
+        },
+        "required": [
+          "export_id",
+          "job",
+          "folder"
+        ],
+        "title": "ExportStarted",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1761,9 +1836,36 @@
         "title": "Health",
         "type": "object"
       },
+      "JobCancelRefusal": {
+        "description": "The 409 answer of ``POST /jobs/{id}/cancel``.",
+        "properties": {
+          "code": {
+            "enum": [
+              "not_cancellable",
+              "ended"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "JobCancelRefusal",
+        "type": "object"
+      },
       "JobView": {
         "description": "One job as the API serves it.",
         "properties": {
+          "cancellable": {
+            "title": "Cancellable",
+            "type": "boolean"
+          },
           "ended_at": {
             "anyOf": [
               {
@@ -1814,7 +1916,8 @@
               "queued",
               "running",
               "done",
-              "failed"
+              "failed",
+              "cancelled"
             ],
             "title": "State",
             "type": "string"
@@ -1827,7 +1930,8 @@
           "progress_text",
           "outcome_text",
           "started_at",
-          "ended_at"
+          "ended_at",
+          "cancellable"
         ],
         "title": "JobView",
         "type": "object"
@@ -8415,6 +8519,149 @@
         "summary": "Events"
       }
     },
+    "/api/v1/exports": {
+      "post": {
+        "description": "Start an export of the current results folder into a new\nsubfolder of ``folder``; follow its job for progress and outcome.",
+        "operationId": "export_start_api_v1_exports_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "The body of ``POST /exports``.",
+                "properties": {
+                  "folder": {
+                    "title": "Folder",
+                    "type": "string"
+                  },
+                  "include_raw": {
+                    "default": true,
+                    "title": "Include Raw",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "folder"
+                ],
+                "title": "ExportRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportRefusal"
+                }
+              }
+            },
+            "description": "No export was started"
+          }
+        },
+        "summary": "Export Start"
+      }
+    },
+    "/api/v1/exports/defaults": {
+      "get": {
+        "description": "The export dialog's default folder: ``<results>/reports``.",
+        "operationId": "export_defaults_api_v1_exports_defaults_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportDefaults"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the guard"
+          }
+        },
+        "summary": "Export Defaults"
+      }
+    },
+    "/api/v1/exports/{export_id}/report.html": {
+      "get": {
+        "description": "The ``report.html`` an export wrote, unchanged. Its links to the\npipeline reports and raw files are relative to its folder.",
+        "operationId": "export_report_api_v1_exports__export_id__report_html_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "title": "Export Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {}
+            },
+            "description": "The report, as an attachment"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the guard"
+          },
+          "404": {
+            "description": "No report for this export id"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Report"
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "health_api_v1_health_get",
@@ -8492,6 +8739,69 @@
           }
         },
         "summary": "Job"
+      }
+    },
+    "/api/v1/jobs/{job_id}/cancel": {
+      "post": {
+        "description": "Cancel a cancellable job (an export). A queued job never runs; a\nrunning one stops at its next progress step, removes what it wrote\nand ends ``cancelled``. The body is ignored.",
+        "operationId": "job_cancel_api_v1_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "404": {
+            "description": "No job with this id is held"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobCancelRefusal"
+                }
+              }
+            },
+            "description": "The job cannot be cancelled"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Job Cancel"
       }
     },
     "/api/v1/organisms": {

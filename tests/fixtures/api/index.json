@@ -43,8 +43,27 @@
     "ninety_six",
     "no_results"
   ],
+  "exports": [
+    "defaults",
+    "defaults_no_results",
+    "refusal_busy",
+    "refusal_folder_not_folder",
+    "refusal_folder_not_writable",
+    "refusal_folder_relative",
+    "refusal_no_results",
+    "refusal_not_understood",
+    "refusal_unexpected",
+    "started"
+  ],
   "jobs": [
+    "cancel_refused_ended",
+    "cancel_refused_not_cancellable",
     "done",
+    "export_cancelled",
+    "export_done",
+    "export_done_not_screened",
+    "export_failed_disk_full",
+    "export_running",
     "failed",
     "list",
     "queued",

@@ -54,7 +54,8 @@ GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "pathogen_report", "reports", "qc", "qc_samples", "qc_charts",
           "taxonomy", "validation", "validation_reads", "validation_coverage",
           "validation_coverage_detail", "validation_consensus",
-          "run_control", "jobs", "rules", "configuration", "config_presets")
+          "run_control", "jobs", "rules", "configuration", "config_presets",
+          "exports")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -2539,12 +2540,14 @@ def _decided(backend, decision):
                  decided_key=shown.key)
 
 
-def _job(kind: str, state: str, *, progress=None, outcome=None):
+def _job(kind: str, state: str, *, progress=None, outcome=None,
+         cancellable=False):
     from nanometa_live.api.jobs import JobView
-    ended = state in ("done", "failed")
+    ended = state in ("done", "failed", "cancelled")
     return JobView(id=JOB_ID, kind=kind, state=state, progress_text=progress,
                    outcome_text=outcome, started_at=JOB_STARTED_AT,
-                   ended_at=JOB_ENDED_AT if ended else None)
+                   ended_at=JOB_ENDED_AT if ended else None,
+                   cancellable=cancellable)
 
 
 def _job_body(view) -> Dict[str, Any]:
@@ -2747,9 +2750,43 @@ def config_presets_fixtures() -> Dict[str, dict]:
                 ("Barcelona exercise", "2026-10-14 08:02:55")))}
 
 
+#: The folder the export fixtures write into, and the subfolder one wrote.
+EXPORT_FOLDER = RESULTS_DIR + "/reports"
+EXPORT_SUBFOLDER = EXPORT_FOLDER + "/nanometa_report_2026-12-01_08-00-31"
+
+
+def _export_views() -> Dict[str, Any]:
+    """The export jobs of the fixtures: running, done (screened and not
+    screened), failed on a full disk, and cancelled."""
+    from nanometa_live.api.exports import (
+        destination_failure, written_outcome)
+    from nanometa_live.api.jobs import CANCELLED_TEXT
+    from nanometa_live.core.export.report_inputs import WatchlistInput
+    progress = "Copying raw result files: kraken2 (1 of 4)... (10%)"
+    done = written_outcome(Path(EXPORT_SUBFOLDER), WatchlistInput({}, None), None)
+    unscreened = written_outcome(
+        Path(EXPORT_SUBFOLDER),
+        WatchlistInput(None, "OSError: [Errno 5] Input/output error"), None)
+    full = destination_failure(EXPORT_FOLDER, OSError(28, "No space left on device"))
+    return {
+        "export_running": _job("export", "running", progress=progress,
+                               cancellable=True),
+        "export_done": _job("export", "done", progress="Done. (100%)",
+                            outcome=done, cancellable=True),
+        "export_done_not_screened": _job(
+            "export", "done", progress="Done. (100%)", outcome=unscreened,
+            cancellable=True),
+        "export_failed_disk_full": _job("export", "failed", progress=progress,
+                                        outcome=full, cancellable=True),
+        "export_cancelled": _job("export", "cancelled", progress=progress,
+                                 outcome=CANCELLED_TEXT, cancellable=True),
+    }
+
+
 def job_fixtures() -> Dict[str, dict]:
+    from nanometa_live.api.app import ALREADY_ENDED, NOT_CANCELLABLE
     from nanometa_live.api.jobs import type_failure_text
-    from nanometa_live.api.models import JobsResponse
+    from nanometa_live.api.models import JobCancelRefusal, JobsResponse
     from nanometa_live.api.run_control import START_PROGRESS, STOP_PROGRESS
     views = {
         "queued": _job("start", "queued"),
@@ -2758,10 +2795,48 @@ def job_fixtures() -> Dict[str, dict]:
                      outcome="Backend started successfully with profile: conda"),
         "failed": _job("start", "failed", progress=START_PROGRESS,
                        outcome=type_failure_text("start", "RuntimeError")),
+        **_export_views(),
     }
     out = {f"jobs.{name}": _job_body(view) for name, view in views.items()}
     out["jobs.list"] = JobsResponse(jobs=list(views.values())).model_dump(
         mode="json")
+    out["jobs.cancel_refused_not_cancellable"] = JobCancelRefusal(
+        code="not_cancellable",
+        detail=NOT_CANCELLABLE.format(kind="start")).model_dump(mode="json")
+    out["jobs.cancel_refused_ended"] = JobCancelRefusal(
+        code="ended", detail=ALREADY_ENDED.format(kind="export")).model_dump(
+            mode="json")
+    return out
+
+
+def export_fixtures() -> Dict[str, dict]:
+    """``POST /exports`` answers and ``GET /exports/defaults``."""
+    from nanometa_live.api import exports as ex
+    from nanometa_live.api.jobs import type_failure_text
+    from nanometa_live.api.models import ExportDefaults, ExportStarted
+    started = ExportStarted(
+        export_id="Zm9yLWZpeHR1cmVzLW9ubHk", folder=EXPORT_FOLDER,
+        job=_job("export", "queued", cancellable=True))
+    refusals = {
+        "no_results": ex.NO_KRAKEN_REPORT.format(path=RESULTS_DIR),
+        "folder_relative": ex.FOLDER_RELATIVE.format(text="exports"),
+        "folder_not_folder": ex.FOLDER_NOT_FOLDER.format(
+            path="/Volumes/USB/notes.txt"),
+        "folder_not_writable": ex.FOLDER_NOT_WRITABLE.format(
+            path="/Volumes/USB"),
+        "busy": ex.BUSY.format(folder=EXPORT_FOLDER),
+        "not_understood": ex.NOT_UNDERSTOOD,
+        "unexpected": type_failure_text("export", "RuntimeError"),
+    }
+    out = {"exports.started": started.model_dump(mode="json"),
+           "exports.defaults": ExportDefaults(
+               folder=EXPORT_FOLDER, results_dir=RESULTS_DIR).model_dump(
+                   mode="json"),
+           "exports.defaults_no_results": ExportDefaults(
+               folder="", results_dir="").model_dump(mode="json")}
+    for code, detail in refusals.items():
+        out[f"exports.refusal_{code}"] = ex._refusal(code, detail).model_dump(
+            mode="json")
     return out
 
 
@@ -2789,6 +2864,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(validation_coverage_fixtures(root))
         fixtures.update(run_control_fixtures())
         fixtures.update(job_fixtures())
+        fixtures.update(export_fixtures())
         fixtures.update(configuration_fixtures())
         fixtures.update(config_presets_fixtures())
         fixtures.update(rule_fixtures())

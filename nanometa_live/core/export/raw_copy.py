@@ -6,10 +6,17 @@ files are copied, at most every ``COPY_PROGRESS_INTERVAL_S``; a callback that
 raises ``ExportCancelled`` stops the copy there (plan 4c, decision 3).
 ``ExportCancelled`` is not an ``OSError``, so ``shutil.copytree`` lets it
 through instead of collecting it as a failed copy.
+
+A source folder that cannot be copied is skipped and stated (the report
+names it). A destination that is full, read-only or over its quota is not a
+partial copy: every later write would fail too, so the copy stops with
+``ExportDestinationError`` and the export fails, leaving nothing (plan 4c,
+review focus 1).
 """
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import shutil
@@ -50,6 +57,31 @@ IGNORE_SIDECARS = shutil.ignore_patterns("._*", ".DS_Store")
 COPY_PROGRESS_INTERVAL_S = 0.5
 
 Report = Callable[[int, str], None]
+
+#: Errors that only the destination can cause while files are copied.
+DESTINATION_ERRNOS = frozenset(
+    code for code in (getattr(errno, "ENOSPC", None),
+                      getattr(errno, "EROFS", None),
+                      getattr(errno, "EDQUOT", None))
+    if code is not None)
+
+
+class ExportDestinationError(Exception):
+    """The destination of the raw copy filled, turned read-only or ran over
+    its quota. ``error`` is the ``OSError``.
+
+    Not an ``OSError``: ``shutil.copytree`` collects an ``OSError`` raised by
+    its copy function as one failed file and goes on, which would leave a
+    partial export reported as complete.
+    """
+
+    def __init__(self, error: OSError) -> None:
+        super().__init__(str(error))
+        self.error = error
+
+
+def _destination_failure(exc: BaseException) -> bool:
+    return isinstance(exc, OSError) and exc.errno in DESTINATION_ERRNOS
 
 
 def dir_size(path: str) -> int:
@@ -108,7 +140,12 @@ def _throttled_copy(report: Report, percent: int, label: str):
         if now - last[0] >= COPY_PROGRESS_INTERVAL_S:
             last[0] = now
             report(percent, label)
-        return shutil.copy2(src, dst, follow_symlinks=follow_symlinks)
+        try:
+            return shutil.copy2(src, dst, follow_symlinks=follow_symlinks)
+        except OSError as exc:
+            if _destination_failure(exc):
+                raise ExportDestinationError(exc) from exc
+            raise
 
     return copy
 
@@ -148,6 +185,8 @@ def copy_raw_files(
             copied.append(subdir)
             logger.info("Copied %s to %s", src, dst)
         except (FileNotFoundError, PermissionError, OSError, shutil.Error) as e:
+            if _destination_failure(e):
+                raise ExportDestinationError(e) from e
             logger.exception("Could not copy %s: %s", src, e)
             failed.append(subdir)
 

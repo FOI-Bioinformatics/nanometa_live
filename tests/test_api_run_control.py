@@ -940,14 +940,24 @@ def test_run_control_and_job_fixtures_cover_each_answer():
             for p in FIXTURES.glob("jobs.*.json")}
     adapter = TypeAdapter(JobView)
     states = set()
+    from typing import get_args
+    from nanometa_live.api.jobs import JobState
+    from nanometa_live.api.models import JobCancelRefusal
+    refusals = set()
     for name, body in jobs.items():
         if name == "list":
             assert JobsResponse.model_validate(body).model_dump(mode="json") == body
+        elif name.startswith("cancel_refused_"):
+            # The 409 answers of POST /jobs/{id}/cancel (plan 4c).
+            assert JobCancelRefusal.model_validate(body).model_dump(
+                mode="json") == body
+            refusals.add(body["code"])
         else:
             assert adapter.dump_python(adapter.validate_python(body),
                                        mode="json") == body
             states.add(body["state"])
-    assert states == {"queued", "running", "done", "failed"}
+    assert states == set(get_args(JobState))
+    assert refusals == {"not_cancellable", "ended"}
     assert "list" in jobs
 
 

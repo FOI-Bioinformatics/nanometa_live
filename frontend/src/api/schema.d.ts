@@ -325,6 +325,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Start
+         * @description Start an export of the current results folder into a new
+         *     subfolder of ``folder``; follow its job for progress and outcome.
+         */
+        post: operations["export_start_api_v1_exports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exports/defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Defaults
+         * @description The export dialog's default folder: ``<results>/reports``.
+         */
+        get: operations["export_defaults_api_v1_exports_defaults_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exports/{export_id}/report.html": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Report
+         * @description The ``report.html`` an export wrote, unchanged. Its links to the
+         *     pipeline reports and raw files are relative to its folder.
+         */
+        get: operations["export_report_api_v1_exports__export_id__report_html_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -376,6 +438,28 @@ export interface paths {
         get: operations["job_api_v1_jobs__job_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Job Cancel
+         * @description Cancel a cancellable job (an export). A queued job never runs; a
+         *     running one stops at its next progress step, removes what it wrote
+         *     and ends ``cancelled``. The body is ignored.
+         */
+        post: operations["job_cancel_api_v1_jobs__job_id__cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1820,6 +1904,42 @@ export interface components {
             /** Taxid */
             taxid: number | null;
         };
+        /**
+         * ExportDefaults
+         * @description What the export dialog opens with.
+         */
+        ExportDefaults: {
+            /** Folder */
+            folder: string;
+            /** Results Dir */
+            results_dir: string;
+        };
+        /**
+         * ExportRefusal
+         * @description 409: why no export was started.
+         */
+        ExportRefusal: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "no_results" | "folder_relative" | "folder_not_folder" | "folder_not_writable" | "busy" | "not_understood" | "unexpected";
+            /** Detail */
+            detail: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * ExportStarted
+         * @description 202: the export's job was started.
+         */
+        ExportStarted: {
+            /** Export Id */
+            export_id: string;
+            /** Folder */
+            folder: string;
+            job: components["schemas"]["JobView"];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1853,10 +1973,25 @@ export interface components {
             version: string;
         };
         /**
+         * JobCancelRefusal
+         * @description The 409 answer of ``POST /jobs/{id}/cancel``.
+         */
+        JobCancelRefusal: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "not_cancellable" | "ended";
+            /** Detail */
+            detail: string;
+        };
+        /**
          * JobView
          * @description One job as the API serves it.
          */
         JobView: {
+            /** Cancellable */
+            cancellable: boolean;
             /** Ended At */
             ended_at: string | null;
             /** Id */
@@ -1873,7 +2008,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "queued" | "running" | "done" | "failed";
+            state: "queued" | "running" | "done" | "failed" | "cancelled";
         };
         /**
          * JobsResponse
@@ -4705,6 +4840,132 @@ export interface operations {
             };
         };
     };
+    export_start_api_v1_exports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Folder */
+                    folder: string;
+                    /**
+                     * Include Raw
+                     * @default true
+                     */
+                    include_raw?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportStarted"];
+                };
+            };
+            /** @description Refused by the guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description No export was started */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportRefusal"];
+                };
+            };
+        };
+    };
+    export_defaults_api_v1_exports_defaults_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportDefaults"];
+                };
+            };
+            /** @description Refused by the guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+        };
+    };
+    export_report_api_v1_exports__export_id__report_html_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report, as an attachment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": unknown;
+                };
+            };
+            /** @description Refused by the guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description No report for this export id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_v1_health_get: {
         parameters: {
             query?: never;
@@ -4771,6 +5032,62 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_cancel_api_v1_jobs__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobView"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description No job with this id is held */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The job cannot be cancelled */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobCancelRefusal"];
+                };
             };
             /** @description Validation Error */
             422: {

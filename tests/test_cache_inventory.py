@@ -56,6 +56,11 @@ WATCHED_MODULES = [
     "viewmodels/validation_coverage_detail.py",
     "viewmodels/validation_consensus.py",
     "viewmodels/configuration.py",
+    # The /v2 exports' registry (plan 4c): its records live in an
+    # ExportRegistry instance, reset by reset_export_registry on both paths
+    # (pinned in tests/test_api_exports.py); listed so a module-level dict
+    # added beside it is caught.
+    "api/export_registry.py",
 ]
 
 # Names covered by clear_all_loader_caches and/or instrument.reset_caches,
