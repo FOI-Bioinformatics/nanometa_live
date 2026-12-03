@@ -128,4 +128,32 @@ describe('OfflineSwitch', () => {
     await waitFor(() => expect(control()).toBeEnabled())
     expect(control()).not.toBeChecked()
   })
+
+  it('a status read that started before the switch was answered cannot put the earlier mode back (F-m3)', async () => {
+    let offline = false
+    let calls = 0
+    const slow = held(() => Response.json(status(false)))
+    const fn = serve({
+      'GET /run/status': (url, init) => {
+        calls += 1
+        // The second read is the slow one, started before the switch is answered.
+        return calls === 2 ? slow.handler(url, init) : Response.json(status(offline))
+      },
+      'PUT /config/offline': () => {
+        offline = true
+        return Response.json(answer())
+      },
+    })
+    await renderSwitch()
+    await waitFor(() => expect(control()).not.toBeChecked())
+    FakeEventSource.instances[0].emit('run.status')
+    await waitFor(() => expect(calls).toBe(2))
+    fireEvent.click(control())
+    await waitFor(() => expect(requests(fn, 'PUT /config/offline')).toHaveLength(1))
+    await waitFor(() => expect(control()).toBeEnabled())
+    slow.release()
+    await vi.advanceTimersByTimeAsync(20)
+    await waitFor(() => expect(control()).toBeChecked())
+    expect(control()).toBeChecked()
+  })
 })

@@ -52,6 +52,25 @@ def _field(view, key):
     return next(f for g in view["groups"] for f in g["fields"] if f["key"] == key)
 
 
+def _path_checks_shown(page, server, view):
+    """Wait until every path field shown with a value carries the sentence
+    its path check earns (a condition, not a fixed pause): the DOM is then
+    counted with the feedback in place."""
+    from urllib.parse import urlencode
+    expect = _expect()
+    for group in view["groups"]:
+        if group["advanced"]:
+            continue
+        for field in group["fields"]:
+            if field["kind"] != "path" or not field["shown"] or not field["value_text"]:
+                continue
+            query = urlencode({"field": field["key"], "text": field["value_text"]})
+            feedback = server.get_json(f"/api/v1/config/path-check?{query}")["feedback"]
+            if feedback:
+                expect(page.get_by_label(field["label"], exact=True)).to_have_accessible_description(
+                    re.compile(re.escape(feedback["sentence"])))
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_the_configuration_page_loads_in_both_schemes(live_server, browser, run_axe, scheme,
                                                       dataset_with_detection):
@@ -77,7 +96,7 @@ def test_the_configuration_page_loads_in_both_schemes(live_server, browser, run_
                 expect(toggle).to_have_attribute("aria-expanded", "false")
         assert page.evaluate(
             "document.documentElement.getAttribute('data-mantine-color-scheme')") == scheme
-        page.wait_for_timeout(600)      # the path checks after their pause
+        _path_checks_shown(page, server, view)
         count = page.evaluate("document.querySelectorAll('*').length")
         violations = run_axe(page)
 
@@ -251,3 +270,39 @@ def test_the_offline_notice_never_covers_the_verdict_strip_at_390_px(live_server
         expect(page.get_by_role("switch", name="Offline")).not_to_be_checked()
     finally:
         context.close()
+
+
+def test_the_configuration_page_has_no_horizontal_scroll_at_390_px(live_server, browser,
+                                                                   dataset_with_detection):
+    """At phone width, with every group open, the page is no wider than the
+    window: nothing scrolls sideways (final fix wave, F-m5)."""
+    server = live_server(dataset_with_detection)
+    view = server.get_json("/api/v1/config")["view"]
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    try:
+        page = context.new_page()
+        page.goto(server + "/v2/configuration")
+        expect = _expect()
+        expect(page.get_by_role("button", name=APPLY)).to_be_visible()
+        for group in view["groups"]:
+            if group["advanced"]:
+                toggle = page.get_by_role("button", name=group["title"], exact=True)
+                toggle.click()
+                expect(toggle).to_have_attribute("aria-expanded", "true")
+        last = next(g for g in reversed(view["groups"]) if g["advanced"])
+        expect(page.get_by_label(next(f for f in last["fields"] if f["shown"])["label"],
+                                 exact=True)).to_be_visible()
+        widths = page.evaluate(
+            "() => ({scroll: document.documentElement.scrollWidth,"
+            " client: document.documentElement.clientWidth,"
+            " body: document.body.scrollWidth,"
+            " wide: [...document.querySelectorAll('body *')]"
+            "   .filter((el) => el.getBoundingClientRect().right > "
+            "     document.documentElement.clientWidth + 1"
+            "     && getComputedStyle(el).position !== 'fixed')"
+            "   .slice(0, 5).map((el) => el.tagName + '.' + el.className)})")
+    finally:
+        context.close()
+    print(f"390 px, groups open: {widths}")
+    assert widths["scroll"] <= widths["client"], widths
+    assert widths["body"] <= widths["client"], widths

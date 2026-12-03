@@ -23,6 +23,8 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
       const { status, body } = await api.configOffline(offline)
       if (status !== 409 && body.view) {
         const held = body.view.offline
+        // A status read started before the answer would put the earlier mode back.
+        await client.cancelQueries({ queryKey: keys.runStatus })
         client.setQueryData<RunStatusResponse>(keys.runStatus, (old) => (old ? { ...old, offline: held } : old))
         setNotice(body.notice ? { kind: 'notice', notice: body.notice } : null)
       } else if (body.refusal) {

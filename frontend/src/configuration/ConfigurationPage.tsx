@@ -3,7 +3,7 @@ import './configuration.css'
 import { Button } from '@mantine/core'
 import { useQueryClient } from '@tanstack/react-query'
 import { IconArrowBackUp, IconCheck, IconDeviceFloppy, IconFolderOpen } from '@tabler/icons-react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
   api, ApiError, type ConfigFieldView, type ConfigurationResponse, type ConfigurationViewModel,
@@ -48,7 +48,24 @@ function ConfigurationForm({ view, stale }: { view: ConfigurationViewModel; stal
 
   const fields = useMemo(() => fieldsByKey(view), [view])
   const mode = formMode(fields, draft)
-  const staleDraft = draft !== null && draft.base !== view.version
+  // A draft is stale when the configuration changed elsewhere since its
+  // first edit: Python's edit version, which the offline switch does not move.
+  const staleDraft = draft !== null && draft.base !== view.edit_version
+
+  // The control that opened a dialog takes the focus back when it closes:
+  // the Load, Save and folder dialogs mount already open, so the dialog's
+  // own focus return never records the control.
+  const returnTo = useRef<HTMLElement | null>(null)
+  const remember = () => {
+    returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  }
+  const anyOpen = dialog !== null || browsing !== null
+  useEffect(() => {
+    if (anyOpen || returnTo.current === null) return
+    const target = returnTo.current
+    returnTo.current = null
+    if (target.isConnected) target.focus()
+  }, [anyOpen])
 
   const open = useCallback((titles: string[]) => {
     setOpened((prev) => new Set([...prev, ...titles]))
@@ -77,6 +94,8 @@ function ConfigurationForm({ view, stale }: { view: ConfigurationViewModel; stal
       const answer = await write()
       const outcome = outcomeOf(answer)
       if (outcome.view !== null) {
+        // A read started before the answer would put the earlier view back.
+        await client.cancelQueries({ queryKey: keys.config })
         client.setQueryData<ConfigurationResponse>(keys.config,
           { epoch: answer.body.epoch, view: outcome.view, notice: null, refusal: null, stale: null })
         setDraft(null)
@@ -102,7 +121,7 @@ function ConfigurationForm({ view, stale }: { view: ConfigurationViewModel; stal
       setNotice({ kind: 'refusal', refusal: { title: WORDS.invalidTitle, message: WORDS.invalidMessage, level: 'danger' }, lines: Object.values(refused) })
       return
     }
-    await send(() => api.configApply(draft?.base ?? view.version, values))
+    await send(() => api.configApply(draft?.base ?? view.edit_version, values))
   }, [view, draft, open, send])
 
   // Reset and Load replace the whole configuration the page shows: they are
@@ -176,7 +195,7 @@ function ConfigurationForm({ view, stale }: { view: ConfigurationViewModel; stal
                   noteShown={!f.note_follows.some((key) => draft !== null && key in draft.values)}
                   error={errors[f.key] ?? null}
                   onChange={(value) => edit(f, value)}
-                  onBrowse={() => setBrowsing(f)}
+                  onBrowse={() => { remember(); setBrowsing(f) }}
                 />
               )
             })}
@@ -206,15 +225,15 @@ function ConfigurationForm({ view, stale }: { view: ConfigurationViewModel; stal
         </Button>
         <div className="nm-config-more-actions">
           <Button variant="default" title={WORDS.loadButtonTitle} disabled={pending}
-            leftSection={<IconFolderOpen size={16} aria-hidden="true" />} onClick={() => setDialog('load')}>
+            leftSection={<IconFolderOpen size={16} aria-hidden="true" />} onClick={() => { remember(); setDialog('load') }}>
             {WORDS.load}
           </Button>
           <Button variant="default" title={WORDS.saveButtonTitle} disabled={pending}
-            leftSection={<IconDeviceFloppy size={16} aria-hidden="true" />} onClick={() => setDialog('save')}>
+            leftSection={<IconDeviceFloppy size={16} aria-hidden="true" />} onClick={() => { remember(); setDialog('save') }}>
             {WORDS.save}
           </Button>
           <Button variant="default" title={WORDS.resetTitle} disabled={pending}
-            leftSection={<IconArrowBackUp size={16} aria-hidden="true" />} onClick={() => setDialog('reset')}>
+            leftSection={<IconArrowBackUp size={16} aria-hidden="true" />} onClick={() => { remember(); setDialog('reset') }}>
             {WORDS.reset}
           </Button>
         </div>

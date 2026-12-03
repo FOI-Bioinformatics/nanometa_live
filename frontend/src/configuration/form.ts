@@ -9,7 +9,11 @@ import { readNumber, type NumberKind } from './numbers'
 
 export type Values = Record<string, ConfigValue>
 
-/** Unsaved edits: the values typed, and the configuration version they were made on. */
+/**
+ * Unsaved edits: the values typed, and the configuration's edit version they
+ * were made on (Python's `edit_version`: the version of the last change
+ * other than the offline switch, which a draft's Apply is not refused for).
+ */
 export interface Draft {
   base: string
   values: Values
@@ -40,15 +44,15 @@ function sameValue(a: ConfigValue, b: ConfigValue): boolean {
 
 /**
  * The draft after `key` was set to `value` in the form of `view`. The draft
- * keeps the version its first edit was made on; a value set back to the
- * view's, on that same version, is no longer an edit, and a draft without
- * edits is none.
+ * keeps the edit version its first edit was made on; a value set back to
+ * the view's, on that same edit version, is no longer an edit, and a draft
+ * without edits is none.
  */
 export function editDraft(draft: Draft | null, view: ConfigurationViewModel, field: ConfigFieldView,
   value: ConfigValue): Draft | null {
-  const base = draft?.base ?? view.version
+  const base = draft?.base ?? view.edit_version
   const values = { ...(draft?.values ?? {}) }
-  if (base === view.version && sameValue(value, field.value_text)) delete values[field.key]
+  if (base === view.edit_version && sameValue(value, field.value_text)) delete values[field.key]
   else values[field.key] = value
   return Object.keys(values).length === 0 ? null : { base, values }
 }

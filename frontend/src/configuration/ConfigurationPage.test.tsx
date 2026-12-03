@@ -241,7 +241,7 @@ describe('ConfigurationPage', () => {
 
   it('Apply sends the version the page edited', async () => {
     const v1 = viewOf('default')
-    const v2 = { ...withField(v1, 'update_interval_seconds', { value_text: '45' }), version: 'SENTINEL-v2' }
+    const v2 = { ...withField(v1, 'update_interval_seconds', { value_text: '45' }), version: 'SENTINEL-v2', edit_version: 'SENTINEL-v2' }
     let current = v1
     const { fetch } = await show(v1, {
       'GET /config': () => Response.json(body(current)),
@@ -258,7 +258,7 @@ describe('ConfigurationPage', () => {
     await emit('config.changed')
     const name = fieldsByKey(v2).get('analysis_name') as ConfigFieldView
     fireEvent.change(input(name.label), { target: { value: 'run 7' } })
-    current = { ...v2, version: 'SENTINEL-v3' }
+    current = { ...v2, version: 'SENTINEL-v3', edit_version: 'SENTINEL-v3' }
     await emit('config.changed')
     await screen.findByText(WORDS.staleDraft)
     fireEvent.click(applyButton())
@@ -290,7 +290,7 @@ describe('ConfigurationPage', () => {
     let current = v1
     await show(v1, { 'GET /config': () => Response.json(body(current)) })
     // Without a draft, a newer version only shows the new values.
-    current = { ...withField(v1, 'update_interval_seconds', { value_text: '45' }), version: 'SENTINEL-v2' }
+    current = { ...withField(v1, 'update_interval_seconds', { value_text: '45' }), version: 'SENTINEL-v2', edit_version: 'SENTINEL-v2' }
     await emit('config.changed')
     await openAll(v1)
     const interval = fieldsByKey(v1).get('update_interval_seconds') as ConfigFieldView
@@ -299,7 +299,7 @@ describe('ConfigurationPage', () => {
 
     const name = fieldsByKey(v1).get('analysis_name') as ConfigFieldView
     fireEvent.change(input(name.label), { target: { value: 'mine' } })
-    current = { ...withField(current, 'update_interval_seconds', { value_text: '50' }), version: 'SENTINEL-v3' }
+    current = { ...withField(current, 'update_interval_seconds', { value_text: '50' }), version: 'SENTINEL-v3', edit_version: 'SENTINEL-v3' }
     await emit('config.changed')
     expect(await screen.findByText(WORDS.staleDraft)).toBeInTheDocument()
     // The draft is kept; the fields it did not edit show the current values.
@@ -659,7 +659,7 @@ describe('ConfigurationPage', () => {
     await waitFor(() => expect(applyButton()).toBeDisabled())
     expect(input(name.label)).toBeDisabled()
     await act(async () => {
-      release(Response.json(body({ ...withField(view, 'analysis_name', { value_text: 'first' }), version: 'SENTINEL-v2' })))
+      release(Response.json(body({ ...withField(view, 'analysis_name', { value_text: 'first' }), version: 'SENTINEL-v2', edit_version: 'SENTINEL-v2' })))
       await vi.advanceTimersByTimeAsync(0)
     })
     await waitFor(() => expect(input(name.label)).toBeEnabled())
@@ -679,5 +679,83 @@ describe('ConfigurationPage', () => {
     const { container } = await show(view, { 'GET /config/path-check': json({ field: 'x', feedback: null }) })
     await openAll(view)
     expect(await axeViolations(container)).toEqual([])
+  })
+
+  describe('final fix wave', () => {
+    it("the offline switch alone does not mark the draft stale, and Apply sends the draft's edit version (F-I1)", async () => {
+      const v1 = viewOf('default')
+      let current = v1
+      const { fetch } = await show(v1, {
+        'GET /config': () => Response.json(body(current)),
+        'PUT /config': json(body({ ...v1, version: 'SENTINEL-v3', edit_version: 'SENTINEL-v3' })),
+      })
+      const name = fieldsByKey(v1).get('analysis_name') as ConfigFieldView
+      fireEvent.change(input(name.label), { target: { value: 'typed' } })
+      // The header's switch moved the version, not the edit version.
+      current = { ...v1, version: 'SENTINEL-v2', offline: !v1.offline, edit_version: v1.edit_version }
+      await emit('config.changed')
+      await waitFor(() => expect(requests(fetch, 'GET /config').length).toBeGreaterThan(1))
+      await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+      expect(screen.queryByText(WORDS.staleDraft)).toBeNull()
+      expect(input(name.label).value).toBe('typed')
+      fireEvent.click(applyButton())
+      await waitFor(() => expect(requests(fetch, 'PUT /config')).toHaveLength(1))
+      expect(requests(fetch, 'PUT /config')[0].body).toEqual({ version: v1.edit_version, values: { analysis_name: 'typed' } })
+      // A change made elsewhere moves the edit version: the draft is stale again.
+      fireEvent.change(input(name.label), { target: { value: 'typed again' } })
+      current = { ...v1, version: 'SENTINEL-v4', edit_version: 'SENTINEL-v4' }
+      await emit('config.changed')
+      expect(await screen.findByText(WORDS.staleDraft)).toBeInTheDocument()
+    })
+
+    it('a refetch that started before Apply cannot put the pre-Apply view back (F-m3)', async () => {
+      const v1 = viewOf('default')
+      const name = fieldsByKey(v1).get('analysis_name') as ConfigFieldView
+      const applied = { ...withField(v1, 'analysis_name', { value_text: 'SENTINEL applied' }), version: 'SENTINEL-v2', edit_version: 'SENTINEL-v2' }
+      let slow: ((r: Response) => void) | null = null
+      let first = true
+      await show(v1, {
+        'GET /config': () => {
+          if (first) { first = false; return Response.json(body(v1)) }
+          return new Promise<Response>((resolve) => { slow = resolve })
+        },
+        'PUT /config': json(body(applied, { notice: { title: 't', message: 'm', level: 'success' } })),
+      })
+      await emit('config.changed')
+      await waitFor(() => expect(slow).not.toBeNull())
+      fireEvent.change(input(name.label), { target: { value: 'SENTINEL applied' } })
+      fireEvent.click(applyButton())
+      await waitFor(() => expect(input(name.label).value).toBe('SENTINEL applied'))
+      await waitFor(() => expect(applyButton()).toBeEnabled())
+      await act(async () => {
+        ;(slow as unknown as (r: Response) => void)(Response.json(body(v1)))
+        await vi.advanceTimersByTimeAsync(10)
+      })
+      expect(input(name.label).value).toBe('SENTINEL applied')
+    })
+
+    it('each dialog returns the focus to the button that opened it (F-m2)', async () => {
+      const view = viewOf('default')
+      const field = fieldsByKey(view).get('kraken_db') as ConfigFieldView
+      await show(view, {
+        'GET /config/presets': json({ presets: [], error: null }),
+        'GET /config/path-check': json({ field: 'kraken_db', feedback: null }),
+        'GET /config/folders': json({ path: '/SENTINEL', parent: '/', folders: [], more: null, error: null }),
+      })
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const cases: [string, string, string][] = [
+        [WORDS.load, WORDS.loadTitle, WORDS.loadClose],
+        [WORDS.save, WORDS.saveTitle, WORDS.saveCancel],
+        [`${WORDS.browse} ${field.label}`, WORDS.folderTitle, WORDS.folderCancel],
+      ]
+      for (const [opener, title, close] of cases) {
+        const trigger = screen.getByRole('button', { name: opener })
+        await user.click(trigger)
+        const dialog = await screen.findByRole('dialog', { name: title })
+        await user.click(within(dialog).getByRole('button', { name: close }))
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: title })).toBeNull())
+        await waitFor(() => expect(document.activeElement).toBe(trigger))
+      }
+    })
   })
 })
