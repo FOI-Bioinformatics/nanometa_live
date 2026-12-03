@@ -7,7 +7,8 @@ configuration gives (``gather_configuration``) and the path feedback
 sentences (``path_feedback``). The view is compared with Dash's form as it
 was recorded before the registry existed
 (``tests/fixtures/configuration_oracle/``), except the corrections C1, C3, C7
-and C11 of the plan.
+and C11 of the plan and the empty genome storage of CFG-04 (the owner's
+answer of 2026-12-03).
 """
 
 import json
@@ -157,6 +158,10 @@ def test_the_view_states_what_dash_shows(name):
             assert fv.help == record["help"], spec.widget
         if url_source and spec.key == "pipeline_source_type":
             expected = "url"            # C3: Dash read the URL as a local path
+        if spec.key == "genome_cache_dir":
+            # CFG-04 (the owner's answer of 2026-12-03): the configuration's
+            # value, empty when it holds none; Dash filled in the data folder.
+            expected = config.get("genome_cache_dir") or ""
         assert fv.value_text == expected, spec.widget
         if spec.kind == "choice" and spec.key != "validation_method":
             assert fv.options == spec.choices, spec.widget
@@ -166,7 +171,9 @@ def test_the_view_states_what_dash_shows(name):
 def test_dashs_form_loader_still_gives_the_recorded_values(name):
     """Dash's initialize_form_from_config now returns the view's form loader;
     every widget still shows what it showed when the oracle was recorded,
-    except a repository-URL source, which shows as such (C3)."""
+    except a repository-URL source, which shows as such (C3), and an empty
+    genome storage, which stays empty (CFG-04, the owner's answer of
+    2026-12-03)."""
     from dash import Dash
     from dash_test_utils import get_callback_fn
     from nanometa_live.app.tabs.config_tab import register_config_callbacks
@@ -183,6 +190,7 @@ def test_dashs_form_loader_still_gives_the_recorded_values(name):
     expected = {w: _oracle_value(name, w) for w in ORACLE["loader"][name]["values"]}
     if name in ("url_source", "ssh_source"):
         expected["pipeline-source-type-input"] = "url"
+    expected["genome-cache-dir-input"] = _oracle_config(name).get("genome_cache_dir") or ""
     assert got == expected
 
 

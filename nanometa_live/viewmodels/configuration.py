@@ -219,10 +219,9 @@ def form_values(config: Optional[Mapping[str, Any]], *, warn: bool = False
     (miniasm is not offered); a pipeline source is split into its kind,
     branch and location (``pipeline_source_parts``). With ``warn``, a fastp
     or miniasm choice is logged (Dash's form loader does; the view does
-    not, on every request).
+    not, on every request). The genome storage shows the configuration's
+    value, empty when it holds none (CFG-04).
     """
-    from nanometa_live.core.utils.paths import NanometaPaths
-
     config = dict(config or {})
     defaults = default_config()
 
@@ -248,8 +247,11 @@ def form_values(config: Optional[Mapping[str, Any]], *, warn: bool = False
         "minimap2_preset": preset,
         "minimap2_min_mapq": get("minimap2_min_mapq"),
         "e_val_cutoff": get("e_val_cutoff"),
-        "genome_cache_dir": config.get("genome_cache_dir") or str(
-            NanometaPaths.from_config(config).data_dir),
+        # The configuration's value; none shows empty, and the field's
+        # placeholder names the default its users apply (CFG-04, the
+        # owner's answer of 2026-12-03). Filling in the data folder made a
+        # fresh visualization-mode page differ from its configuration.
+        "genome_cache_dir": config.get("genome_cache_dir") or "",
         "max_cpus": _blank_if_none(config.get("max_cpus")),
         "gui_port": get("gui_port"),
         "pipeline_profile": config.get("pipeline_profile", "conda"),

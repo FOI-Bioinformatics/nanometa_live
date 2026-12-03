@@ -120,6 +120,11 @@ def config_form_dirty(snapshot, *, form):
     }
     for key, current_val in form.items():
         snapshot_val = snapshot[key] if key in snapshot else defaults.get(key)
+        if key == "genome_cache_dir":
+            # Shown as held, empty when absent (CFG-04): compared the same way,
+            # not with default_config()'s folder.
+            snapshot_val = snapshot.get(key) or ""
+            current_val = current_val or ""
         if key == "kraken_memory_mapping" and key not in snapshot:
             # Deliberately absent from create_default_config (the resolver's
             # "explicit override wins" rule); the resolver treats absent as

@@ -1344,3 +1344,67 @@ def test_an_announcement_that_comes_with_a_tick_is_followed(tmp_path, hold):
             patch.object(watchlist_manager, "get_watchlist_manager", return_value=manager):
         out = follow(5, held, tab, source, False, announced={"announced": 4})
     assert out[0]["watchlist"] == {"enabled": True, "custom": ["y"]}
+
+
+# --------------------------------------------------------------------------- #
+# The owner's answer of 2026-12-03: an empty genome storage stays empty
+# (CFG-04)
+# --------------------------------------------------------------------------- #
+
+def _visualization_config(tmp_path):
+    """The configuration a visualization-mode boot builds without --config
+    (``app/__main__._build_visualization_config``): no genome storage."""
+    results = str(tmp_path / "results")
+    return {"data_dir": str(tmp_path / "data"), "project_dir": str(tmp_path / "project"),
+            "main_dir": results, "results_output_directory": results,
+            "visualization_only": True}
+
+
+def test_cfg04_the_form_shows_an_absent_genome_storage_empty(tmp_path):
+    """The field shows the configuration's value; with none it is empty and
+    the placeholder names the default (no data folder is filled in)."""
+    from nanometa_live.viewmodels.configuration import form_values, gather_configuration
+    from nanometa_live.viewmodels.configuration_fields import FIELDS
+
+    config = _visualization_config(tmp_path)
+    assert form_values(config)["genome-cache-dir-input"] == ""
+    view = gather_configuration(config=config, status={}, samples=[], version="v1")
+    field = next(fv for _g, fields in view.groups for fv in fields
+                 if fv.key == "genome_cache_dir")
+    spec = next(s for s in FIELDS if s.key == "genome_cache_dir")
+    assert field.value_text == ""
+    assert spec.placeholder == "Path to genome cache (default: the data directory)"
+    # A configured folder is shown as it is.
+    held = dict(config, genome_cache_dir=str(tmp_path / "genomes"))
+    assert form_values(held)["genome-cache-dir-input"] == str(tmp_path / "genomes")
+
+
+def test_cfg04_a_fresh_visualization_page_is_not_modified(tmp_path):
+    """Dash's form loaded from a visualization-mode configuration, unedited,
+    is not Modified: the dirty check compares the loader's values with the
+    snapshot the page holds."""
+    app = _config_app()
+    config = _visualization_config(tmp_path)
+    loaded = _load_form(app, config)
+    spec = next(s for k, s in app.callback_map.items()
+                if "config-modified.data" in k
+                and any(i.get("id") == "genome-cache-dir-input" for i in s["inputs"]))
+    detect = spec["callback"].__wrapped__
+    args = [loaded.get(i["id"]) for i in spec["inputs"]]
+    dirty, _initialized, draft = detect(*args, config, False, False, None, None, None)
+    assert dirty is False and draft is None
+
+
+def test_cfg04_apply_with_the_field_empty_writes_no_path(tmp_path, hold):
+    """An Apply with the storage field empty keeps the key as the service
+    held it: absent stays absent, so the default applies where it is used."""
+    from nanometa_live.viewmodels.configuration_fields import FIELDS
+
+    held_config = {k: v for k, v in _config(tmp_path).items() if k != "genome_cache_dir"}
+    service = hold(held_config)
+    form = _form_of(held_config)
+    keyword = next(s.form_keyword for s in FIELDS if s.key == "genome_cache_dir")
+    assert form[keyword] == ""
+    out = _apply(_config_app())({"version": service.version}, **form)
+    assert out[2]["color"] == "success", out[2]
+    assert "genome_cache_dir" not in service.config()
