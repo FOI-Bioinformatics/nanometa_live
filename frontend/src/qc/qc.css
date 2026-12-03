@@ -458,3 +458,38 @@
   font-size: 14px;
   cursor: not-allowed;
 }
+
+/* The section's title with Export Plots beside it. */
+.nm-qc-disclosure-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 16px;
+}
+
+.nm-qc-disclosure-head .nm-qc-disclosure-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.nm-qc-plots-export {
+  flex: none;
+}
+
+/* What Export Plots came to; empty, it takes no room. */
+.nm-qc-plots-status {
+  margin: 0;
+  padding: 0 16px 8px;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.nm-qc-plots-status:empty {
+  padding: 0;
+}
+
+/* The charts' frame, a box for the export to read the drawn charts from. */
+.nm-qc-chart-set {
+  display: contents;
+}

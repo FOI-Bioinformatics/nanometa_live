@@ -117,6 +117,22 @@ export const WORDS = {
   chartsHeading: 'Processing Metrics Over Time',
   // dash: nanometa_live/app/layouts/qc_layout.py
   chartsLead: 'These charts show how data accumulated during the sequencing run. Useful for troubleshooting if you suspect issues during specific time periods.',
+  /** Export Plots: the button beside the section's title, and its dialog (the charts saved as PNG files). */
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  exportPlots: 'Export Plots',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  exportPlotsTitle: 'Export QC Plots',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  baseFilename: 'Base Filename:',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  baseFilenamePlaceholder: 'e.g., qc_plots',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  exportButton: 'Export',
+  // dash: nanometa_live/app/layouts/qc_layout.py
+  cancel: 'Cancel',
+  /** Before the browser's reason when an image could not be made. */
+  // dash: nanometa_live/app/tabs/qc_tab.py
+  exportFailed: 'Failed to export plots: ',
   /** The four charts' titles, as the view model names them (CHART_TITLES, Dash's rendered titles). */
   // dash: nanometa_live/viewmodels/qc_charts.py
   chartCumulReads: 'Cumulative Processed Sequences',
@@ -238,4 +254,9 @@ export const OWN_WORDS = {
   tableError: 'The sample table could not be loaded.',
   // The error of the processing charts' request; Dash makes no such request.
   chartsError: 'The processing charts could not be loaded.',
+  // Export Plots saves the files as browser downloads, named as Dash names
+  // them; Dash wrote them into a folder on the server and named the folder.
+  plotsSaved: 'Saved as browser downloads:',
+  // Shown while the images are made; Dash showed a toast from its worker.
+  plotsSaving: 'Making the plot images...',
 }

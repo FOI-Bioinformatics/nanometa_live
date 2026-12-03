@@ -61,6 +61,15 @@ function variables(p: Palette): Record<string, string> {
   return out
 }
 
+/**
+ * The theme's CSS variables of one scheme, as the page sets them. A chart
+ * saved as an image takes the light scheme's (charts/savePng.ts), whatever
+ * scheme the page is in.
+ */
+export function schemeVariables(scheme: 'light' | 'dark'): Record<string, string> {
+  return variables(tokens.color[scheme])
+}
+
 export const cssVariablesResolver: CSSVariablesResolver = () => ({
   variables: {},
   light: variables(tokens.color.light),

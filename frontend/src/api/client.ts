@@ -78,6 +78,28 @@ export function taxonomyQuery(settings: TaxonomySettingsText): string {
   return text ? `?${text}` : ''
 }
 
+type AppliedTaxonomySettings = Schemas['TaxonomySettingsView']
+
+/**
+ * The standalone chart file (GET .../taxonomy/export.html) of the settings a
+ * response applied (C6): the server answered with these values, so the file
+ * is of the chart shown, whatever the URL holds. The levels are sent under
+ * every preset; under a named preset the server takes the preset's own.
+ */
+export function taxonomyExportUrl(sample: string | null, s: AppliedTaxonomySettings): string {
+  const route = sample === null ? '/taxonomy/export.html' : `/samples/${encodeURIComponent(sample)}/taxonomy/export.html`
+  return `${API_BASE}${route}${taxonomyQuery({
+    view: s.view,
+    preset: s.preset,
+    levels: [...s.levels],
+    domains: [...s.domains],
+    min_reads: String(s.min_reads),
+    max_taxa: String(s.max_taxa),
+    color: s.color,
+    height: s.height,
+  })}`
+}
+
 /**
  * The Validation page's view settings, in the order of the server's query
  * parameters (VIEW_PARAMS in nanometa_live/api/validation.py). The card

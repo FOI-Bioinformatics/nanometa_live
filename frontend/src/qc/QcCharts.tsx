@@ -1,5 +1,5 @@
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react'
-import { useId, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import type { QcChartsResponse } from '../api/client'
 import { useQcCharts } from '../api/queries'
@@ -7,6 +7,8 @@ import { BarChart } from '../charts/BarChart'
 import { LineChart } from '../charts/LineChart'
 import { QueryFrame } from '../components/QueryFrame'
 import { qcSectionStateStyle } from '../theme/tone'
+import { ExportPlots } from './ExportPlots'
+import { saveQcPlots } from './plotFiles'
 import { OWN_WORDS, WORDS } from './words'
 
 type Charts = QcChartsResponse['charts']
@@ -93,16 +95,63 @@ function ChartsNotice({ charts }: { charts: Charts }) {
   )
 }
 
-/** The open section: mounting it is what requests GET /qc/charts. */
-function ChartsBody() {
+/** An Export Plots request: the base the operator typed. One object per press. */
+type ExportRequest = { base: string }
+
+/** What an Export Plots press came to, stated below the section's title. */
+type ExportOutcome =
+  | { kind: 'saved'; names: string[] }
+  | { kind: 'said'; text: string }
+  | { kind: 'failed'; text: string }
+
+function outcomeText(outcome: ExportOutcome | null, busy: boolean): string {
+  if (busy) return OWN_WORDS.plotsSaving
+  if (outcome === null) return ''
+  if (outcome.kind === 'saved') return `${OWN_WORDS.plotsSaved} ${outcome.names.join(', ')}`
+  return outcome.text
+}
+
+/**
+ * The open section: mounting it is what requests GET /qc/charts. An Export
+ * Plots request is carried out once the charts are drawn: from the charts
+ * as drawn when the answer holds charts, else the answer's own words (or the
+ * request's failure) are the outcome.
+ */
+function ChartsBody({ request, onDone }: { request: ExportRequest | null; onDone: (outcome: ExportOutcome) => void }) {
   const query = useQcCharts()
+  const drawn = useRef<HTMLDivElement>(null)
+  const started = useRef<ExportRequest | null>(null)
+  useEffect(() => {
+    if (request === null || started.current === request) return
+    const data = query.data
+    if (data === undefined) {
+      if (query.isError) {
+        started.current = request
+        onDone({ kind: 'failed', text: `${WORDS.exportFailed}${OWN_WORDS.chartsError}` })
+      }
+      return
+    }
+    const element = drawn.current
+    if (element === null) return
+    started.current = request
+    if (data.charts.state !== 'ok') {
+      onDone({ kind: 'said', text: data.charts.message })
+      return
+    }
+    saveQcPlots(element, request.base, data.charts.caption, new Date()).then(
+      (names) => onDone({ kind: 'saved', names }),
+      (e: unknown) => onDone({ kind: 'failed', text: `${WORDS.exportFailed}${e instanceof Error ? e.message : String(e)}` }),
+    )
+  }, [request, query.data, query.isError, onDone])
   return (
     <>
       <h3 className="nm-qc-chart-heading">{WORDS.chartsHeading}</h3>
       <p className="nm-qc-lead">{WORDS.chartsLead}</p>
-      <QueryFrame query={query} errorText={OWN_WORDS.chartsError}>
-        {(d) => (d.charts.state === 'ok' ? <ChartGrid charts={d.charts} /> : <ChartsNotice charts={d.charts} />)}
-      </QueryFrame>
+      <div ref={drawn} className="nm-qc-chart-set">
+        <QueryFrame query={query} errorText={OWN_WORDS.chartsError}>
+          {(d) => (d.charts.state === 'ok' ? <ChartGrid charts={d.charts} /> : <ChartsNotice charts={d.charts} />)}
+        </QueryFrame>
+      </div>
     </>
   )
 }
@@ -112,29 +161,53 @@ function ChartsBody() {
  * whose content (and its request) exists only while it is open. The answer
  * is kept, so opening it again draws it without a new request until an event
  * marks it stale. The charts cover the whole run, whatever sample is selected.
+ *
+ * Export Plots, beside the title, saves the four charts as PNG files made in
+ * the browser from the charts as drawn (plan 4c, D7), named as Dash names
+ * them. The charts are drawn only while the section is open, so the export
+ * opens it first. Closing the section before the charts arrive drops the
+ * request.
  */
 export function QcCharts() {
   const [open, setOpen] = useState(false)
+  const [request, setRequest] = useState<ExportRequest | null>(null)
+  const [outcome, setOutcome] = useState<ExportOutcome | null>(null)
   const buttonId = useId()
   const panelId = useId()
   const Chevron = open ? IconChevronDown : IconChevronRight
+  const onDone = useCallback((o: ExportOutcome) => {
+    setRequest(null)
+    setOutcome(o)
+  }, [])
+  const onExport = useCallback((base: string) => {
+    setOutcome(null)
+    setRequest({ base })
+    setOpen(true)
+  }, [])
   return (
     <section className="nm-qc-disclosure">
-      <h2 className="nm-qc-disclosure-heading">
-        <button
-          type="button"
-          id={buttonId}
-          aria-expanded={open}
-          aria-controls={open ? panelId : undefined}
-          onClick={() => setOpen((o) => !o)}
-        >
-          <Chevron size={16} aria-hidden="true" />
-          <span>{WORDS.chartsTitle}</span>
-        </button>
-      </h2>
+      <div className="nm-qc-disclosure-head">
+        <h2 className="nm-qc-disclosure-heading">
+          <button
+            type="button"
+            id={buttonId}
+            aria-expanded={open}
+            aria-controls={open ? panelId : undefined}
+            onClick={() => {
+              if (open) setRequest(null)
+              setOpen((o) => !o)
+            }}
+          >
+            <Chevron size={16} aria-hidden="true" />
+            <span>{WORDS.chartsTitle}</span>
+          </button>
+        </h2>
+        <div className="nm-qc-plots-export"><ExportPlots busy={request !== null} onExport={onExport} /></div>
+      </div>
+      <p role="status" className="nm-qc-plots-status">{outcomeText(outcome, request !== null)}</p>
       {open ? (
         <div id={panelId} role="region" aria-labelledby={buttonId} className="nm-qc-disclosure-body">
-          <ChartsBody />
+          <ChartsBody request={request} onDone={onDone} />
         </div>
       ) : null}
     </section>

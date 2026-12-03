@@ -295,3 +295,30 @@
   flex-direction: column;
   gap: 8px;
 }
+
+/* Export: the chart as one HTML file, at the end of the controls as in Dash. */
+.nm-tax-export {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.nm-tax-export a,
+.nm-tax-export-off {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  color: inherit;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.nm-tax-export-off {
+  background: none;
+  color: var(--nm-text-muted);
+  font: inherit;
+  font-size: 14px;
+  cursor: not-allowed;
+}

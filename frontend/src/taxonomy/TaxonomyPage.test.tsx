@@ -83,9 +83,10 @@ describe('TaxonomyPage', () => {
     const note = within(main()).getByText(body.view.notes[0])
     const box = note.closest('[data-tone]') as HTMLElement
     expect(box.getAttribute('data-tone')).toBe('caution')
-    // The page's parts in the order of the current interface.
+    // The page's parts in the order of the current interface; Export follows
+    // the controls, as Dash ends its controls row with it (plan 4c).
     const order = [...main().querySelectorAll('[data-tax-part]')].map((el) => el.getAttribute('data-tax-part'))
-    expect(order).toEqual(['heading', 'controls', 'chart', 'help'])
+    expect(order).toEqual(['heading', 'controls', 'export', 'chart', 'help'])
   })
 
   it("shows the applied settings, not the URL's", async () => {
@@ -420,8 +421,6 @@ describe('TaxonomyPage', () => {
       expect(within(help).getByText(w)).toBeInTheDocument()
     }
     expect(within(help).queryByText(WORDS.helpSunburst)).toBeNull()
-    // The Export tip is left out: the Export button is not on this page (Phase 4).
-    expect(help.textContent).not.toMatch(/Export/)
     unmount()
     await renderApp({ url: '/taxonomy?view=sunburst', answers: answers({ '/taxonomy?view=sunburst': () => Response.json(sunburst) }) })
     await userEvent.click(await within(main()).findByRole('button', { name: WORDS.helpTitle }))
@@ -431,6 +430,63 @@ describe('TaxonomyPage', () => {
       expect(within(ring).getByText(w)).toBeInTheDocument()
     }
     expect(within(ring).queryByText(WORDS.helpSankey)).toBeNull()
+  })
+
+  it('the help lists the Export tip', async () => {
+    // Dash's third tip, left out while the page had no Export (Phase 3d); plan 4c adds the link.
+    await renderApp({ url: '/taxonomy', answers: answers({ '/taxonomy': () => Response.json(sankey) }) })
+    await drawn()
+    await userEvent.click(within(main()).getByRole('button', { name: WORDS.helpTitle }))
+    const tips = within(within(main()).getByRole('region', { name: WORDS.helpTitle })).getAllByRole('listitem').slice(-3)
+    expect(tips.map((li) => li.textContent)).toEqual([WORDS.helpTipMinimum, WORDS.helpTipViews, WORDS.helpTipExport])
+  })
+
+  it("the Taxonomy Export link carries the applied settings, not the URL's", async () => {
+    const applied = withSettings(sankey, {
+      view: 'sunburst', color: 'tableau', height: '800', preset: 'custom', levels: ['F', 'G', 'S'],
+      max_taxa: 30, min_reads: 42, domains: ['Archaea', 'Viruses'],
+    })
+    const url = '/taxonomy?view=pie&max_taxa=7&min_reads=-3&color=pink&height=9&preset=nope&domains=Mars'
+    const path = '/taxonomy?view=pie&preset=nope&domains=Mars&min_reads=-3&max_taxa=7&color=pink&height=9'
+    const { unmount } = await renderApp({ url, answers: answers({ [path]: () => Response.json(applied) }) })
+    await drawn()
+    const link = within(main()).getByRole('link', { name: WORDS.export })
+    const href = link.getAttribute('href') as string
+    expect(href.split('?')[0]).toBe('/api/v1/taxonomy/export.html')
+    const q = new URLSearchParams(href.split('?')[1])
+    expect(q.get('view')).toBe('sunburst')
+    expect(q.get('preset')).toBe('custom')
+    expect(q.getAll('levels')).toEqual(['F', 'G', 'S'])
+    expect(q.getAll('domains')).toEqual(['Archaea', 'Viruses'])
+    expect(q.get('min_reads')).toBe('42')
+    expect(q.get('max_taxa')).toBe('30')
+    expect(q.get('color')).toBe('tableau')
+    expect(q.get('height')).toBe('800')
+    expect(link).toHaveAttribute('download')
+    unmount()
+    // A sample's chart is the sample's route.
+    await renderApp({ url: '/taxonomy?sample=barcode01', answers: answers({ '/samples/barcode01/taxonomy': () => Response.json(sankey) }) })
+    await drawn()
+    const sampleHref = within(main()).getByRole('link', { name: WORDS.export }).getAttribute('href') as string
+    expect(sampleHref.split('?')[0]).toBe('/api/v1/samples/barcode01/taxonomy/export.html')
+    expect(new URLSearchParams(sampleHref.split('?')[1]).get('min_reads')).toBe(String(sankey.view.settings.min_reads))
+  })
+
+  it('the Export link is offered only for a drawn chart, and not while the chart is not current', async () => {
+    const empty = fixture('taxonomy', 'filtered_to_nothing')
+    const { unmount } = await renderApp({ url: '/taxonomy', answers: answers({ '/taxonomy': () => Response.json(empty) }) })
+    await within(main()).findByText(empty.view.empty_text as string)
+    expect(within(main()).queryByRole('link', { name: WORDS.export })).toBeNull()
+    expect(within(main()).queryByRole('button', { name: WORDS.export })).toBeNull()
+    unmount()
+    // While new settings are requested the shown chart is the previous one: the export waits.
+    await renderApp({ url: '/taxonomy', answers: answers({ '/taxonomy': () => Response.json(sankey), '/taxonomy?max_taxa=5': pending }) })
+    await drawn()
+    expect(within(main()).getByRole('link', { name: WORDS.export })).toBeInTheDocument()
+    await userEvent.selectOptions(within(main()).getByRole('combobox', { name: WORDS.maxTaxa }), '5')
+    const off = await within(main()).findByRole('button', { name: WORDS.export })
+    expect(off).toHaveAttribute('aria-disabled', 'true')
+    expect(within(main()).queryByRole('link', { name: WORDS.export })).toBeNull()
   })
 
   it("uses the theme's text colour for the figure's font", async () => {

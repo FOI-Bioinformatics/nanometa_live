@@ -149,6 +149,10 @@ export const WORDS = {
   // dash: nanometa_live/app/layouts/classification_layout.py
   levelsHint: 'Select \'Custom\' preset to freely choose levels. At least 2 levels are needed for Sankey diagrams.',
 
+  /** The chart as one HTML file (plan 4c): the button beside the controls. */
+  // dash: nanometa_live/app/layouts/classification_layout.py
+  export: 'Export',
+
   /** The chart's title, which Dash draws inside the figure. */
   // dash: nanometa_live/app/tabs/classification_helpers.py
   chartTitle: 'How the reads are classified',
@@ -202,6 +206,8 @@ export const WORDS = {
   helpTipMinimum: 'Increase \'Minimum DNA Sequences\' to focus on abundant organisms',
   // dash: nanometa_live/app/tabs/classification_tab.py
   helpTipViews: 'Try both views for different perspectives on the same data',
+  // dash: nanometa_live/app/tabs/classification_tab.py
+  helpTipExport: 'Use the Export button to save for reports',
 }
 
 export const OWN_WORDS = {
@@ -221,6 +227,9 @@ export const OWN_WORDS = {
   minReadsTooLong: 'Enter a number of at most 9 digits.',
   // The accessible name of the view choice, which Dash draws without a label.
   viewChoice: 'Chart type',
+  // While the chart of new settings is requested, the file would be of the
+  // settings chosen, not of the chart shown; Dash has no such state.
+  exportWhileUpdating: 'Updating: the export follows the chart once it has loaded.',
 }
 
 type Settings = components['schemas']['TaxonomySettingsView']

@@ -21,7 +21,8 @@ const page = (node: ReactNode) => <div className="nm-tax-page">{node}</div>
 
 /** The page's sections in the page's frame. */
 export function TaxonomyPagePart() {
-  return page(<TaxonomyPageBody />)
+  // The Export link of an example names no file of the current run.
+  return page(<TaxonomyPageBody exportHref={() => 'about:blank'} />)
 }
 
 /** One part of the page, in the states of the page's own query. */

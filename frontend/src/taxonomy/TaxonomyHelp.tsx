@@ -29,9 +29,9 @@ const GUIDES: Record<ViewKind, { heading: string; items: readonly (readonly [str
   },
 }
 
-// The current interface's third tip, to use the Export button, is left out:
-// the Export button is not on this page before Phase 4.
-const TIPS = [WORDS.helpTipMinimum, WORDS.helpTipViews] as const
+// The current interface's three tips; the third names the Export link beside
+// the controls (plan 4c).
+const TIPS = [WORDS.helpTipMinimum, WORDS.helpTipViews, WORDS.helpTipExport] as const
 
 /**
  * How to read the chart of the view drawn (the applied `view`), in the words
