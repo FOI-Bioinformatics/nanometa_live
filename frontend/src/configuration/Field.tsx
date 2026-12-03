@@ -19,6 +19,8 @@ export interface FieldProps {
   help: string | null
   /** The sentence a refusal gave this field, or null. */
   error: string | null
+  /** False while the draft edits a field Python's note describes (`note_follows`). */
+  noteShown?: boolean
   onChange: (value: ConfigValue) => void
   /** Open the folder dialog for this field (fields that offer one). */
   onBrowse: () => void
@@ -41,10 +43,11 @@ function Sentence({ id, level, text }: { id: string; level: string; text: string
  * and a refusal. Every one of these sentences describes the control
  * (aria-describedby), so a screen reader reads them with it.
  */
-function FieldFrame({ field, help, error, feedback, control }: {
+function FieldFrame({ field, help, error, feedback, control, noteShown = true }: {
   field: ConfigFieldView
   help: string | null
   error: string | null
+  noteShown?: boolean
   feedback?: { level: string; sentence: string } | null
   control: (id: string, describedBy: string | undefined) => ReactNode
 }) {
@@ -52,7 +55,7 @@ function FieldFrame({ field, help, error, feedback, control }: {
   const parts: [string, ReactNode][] = []
   if (help) parts.push([`${id}-help`, <p key="help" id={`${id}-help`} className="nm-config-help">{help}</p>])
   if (field.tooltip) parts.push([`${id}-tip`, <VisuallyHidden key="tip" id={`${id}-tip`}>{field.tooltip}</VisuallyHidden>])
-  if (field.note) {
+  if (field.note && noteShown) {
     parts.push([`${id}-note`, <Sentence key="note" id={`${id}-note`} level={field.note_level ?? 'info'} text={field.note} />])
   }
   if (feedback) parts.push([`${id}-check`, <Sentence key="check" id={`${id}-check`} level={feedback.level} text={feedback.sentence} />])
@@ -126,6 +129,7 @@ function PathField(props: FieldProps) {
       field={field}
       help={help}
       error={error}
+      noteShown={props.noteShown}
       feedback={feedback}
       control={(id, describedBy) => (
         <div className="nm-config-path">
@@ -151,7 +155,7 @@ export function Field(props: FieldProps) {
   if (field.kind === 'path' || (field.kind === 'source' && field.options.length === 0)) return <PathField {...props} />
   if (field.kind === 'switch') {
     return (
-      <FieldFrame field={field} help={help} error={error} control={(id, describedBy) => (
+      <FieldFrame field={field} help={help} error={error} noteShown={props.noteShown} control={(id, describedBy) => (
         <input
           id={id}
           type="checkbox"
@@ -167,7 +171,7 @@ export function Field(props: FieldProps) {
   }
   if (field.kind === 'choice' || field.kind === 'source') {
     return (
-      <FieldFrame field={field} help={help} error={error} control={(id, describedBy) => (
+      <FieldFrame field={field} help={help} error={error} noteShown={props.noteShown} control={(id, describedBy) => (
         <select
           id={id}
           className="nm-config-input"
@@ -185,7 +189,7 @@ export function Field(props: FieldProps) {
   if (field.kind === 'multi') {
     const chosen = Array.isArray(value) ? value : []
     return (
-      <FieldFrame field={field} help={help} error={error} control={(id, describedBy) => (
+      <FieldFrame field={field} help={help} error={error} noteShown={props.noteShown} control={(id, describedBy) => (
         <select
           id={id}
           multiple
@@ -204,7 +208,7 @@ export function Field(props: FieldProps) {
   }
   const numeric = field.kind === 'integer' || field.kind === 'integer_or_empty' || field.kind === 'decimal'
   return (
-    <FieldFrame field={field} help={help} error={error} control={(id, describedBy) => (
+    <FieldFrame field={field} help={help} error={error} noteShown={props.noteShown} control={(id, describedBy) => (
       <TextControl id={id} describedBy={describedBy} field={field} value={typeof value === 'string' ? value : String(value)}
         enabled={enabled} invalid={invalid} onChange={onChange} numeric={numeric} />
     )} />

@@ -73,6 +73,9 @@ class ConfigFieldView(BaseModel):
     refusal: Optional[str]
     #: The field offers a folder browser.
     browse: bool
+    #: The fields whose applied values the note describes: not shown while
+    #: the page's draft edits one of them.
+    note_follows: List[str]
 
     @classmethod
     def from_view(cls, f: cv.FieldView) -> "ConfigFieldView":
@@ -95,7 +98,7 @@ class ConfigFieldView(BaseModel):
             by_mode=[ConfigModeStateView(mode=m.mode, enabled=m.enabled,
                                          help=m.help, value=m.value)
                      for m in f.by_mode],
-            refusal=f.refusal, browse=f.browse)
+            refusal=f.refusal, browse=f.browse, note_follows=list(f.note_follows))
 
 
 class ConfigGroupView(BaseModel):

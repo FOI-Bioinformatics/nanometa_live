@@ -229,9 +229,13 @@ def test_dash_states_what_the_api_states(name, hold):
     held_incremental = sync(mode, shown["kraken2-incremental-input"])[0]
     for spec in FIELDS:
         value = shown[spec.widget]
+        fv = fields[spec.key]
         if spec.widget == "kraken2-incremental-input":
-            value = held_incremental
-        assert _expected_text(spec, value) == fields[spec.key].value_text, spec.widget
+            # Dash shows the value the mode holds; the view sends the stored
+            # value with the held one in by_mode (Task 7 review, I1).
+            held = {s.mode: s.value for s in fv.by_mode}[mode]
+            assert (held if held is not None else fv.value_text) == held_incremental
+        assert _expected_text(spec, value) == fv.value_text, spec.widget
 
     # The pipeline location field: label, folder browser and note.
     kinds = get_callback_fn(app, "pipeline-local-path-label.children")

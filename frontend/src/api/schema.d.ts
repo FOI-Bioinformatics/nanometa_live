@@ -1491,6 +1491,8 @@ export interface components {
             minimum_exclusive: boolean;
             /** Note */
             note: string | null;
+            /** Note Follows */
+            note_follows: string[];
             /** Note Level */
             note_level: ("ok" | "info" | "warning" | "danger") | null;
             /** Options */

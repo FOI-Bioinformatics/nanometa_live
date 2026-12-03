@@ -11,7 +11,7 @@ import {
 } from '../api/client'
 import { keys, useConfiguration } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
-import { StateFrame } from '../components/StateFrame'
+import { StaleMark, StateFrame, type Stale } from '../components/StateFrame'
 import { page } from '../run/context'
 import { OWN_WORDS as RUN_WORDS } from '../run/words'
 import { configLevelStyle } from '../theme/tone'
@@ -90,7 +90,7 @@ function groupsHolding(view: ConfigurationViewModel, fieldKeys: string[]): strin
  * only state the page decides; whether a field is shown, enabled or held,
  * its words, bounds and options, and every outcome of Apply are Python's.
  */
-function ConfigurationForm({ view }: { view: ConfigurationViewModel }) {
+function ConfigurationForm({ view, stale }: { view: ConfigurationViewModel; stale: Stale }) {
   const client = useQueryClient()
   const [draft, setDraft] = useDraft()
   const [pending, setPending] = useState(false)
@@ -168,6 +168,7 @@ function ConfigurationForm({ view }: { view: ConfigurationViewModel }) {
 
   return (
     <>
+      {stale !== null && <div><StaleMark receivedAt={stale.receivedAt} /></div>}
       <div className="nm-config-status">
         <span><strong>{WORDS.current}</strong>{view.source_name}</span>
         {draft !== null && <span className="nm-config-badge nm-config-modified">{WORDS.modified}</span>}
@@ -190,6 +191,9 @@ function ConfigurationForm({ view }: { view: ConfigurationViewModel }) {
         <span>{OWN_WORDS.resultsFolder}</span> <code>{view.derived_results_folder}</code>
       </p>
 
+      {/* While Apply is answered the fields wait: its answer replaces the
+          draft, so an edit made meanwhile would be lost. */}
+      <fieldset className="nm-config-fieldset" disabled={pending}>
       {view.groups.map((group) => (
         <FieldGroup
           key={group.title}
@@ -214,6 +218,7 @@ function ConfigurationForm({ view }: { view: ConfigurationViewModel }) {
                   value={state.held ?? draftValue(f, draft)}
                   enabled={state.enabled}
                   help={state.help}
+                  noteShown={!f.note_follows.some((key) => draft !== null && key in draft.values)}
                   error={errors[f.key] ?? null}
                   onChange={(value) => edit(f, value)}
                   onBrowse={() => setBrowsing(f)}
@@ -237,6 +242,7 @@ function ConfigurationForm({ view }: { view: ConfigurationViewModel }) {
       >
         {null}
       </FieldGroup>
+      </fieldset>
 
       <div className="nm-config-actions">
         <Button size="md" title={WORDS.applyTitle} disabled={pending} loading={pending}
@@ -276,13 +282,19 @@ function ConfigurationForm({ view }: { view: ConfigurationViewModel }) {
  */
 export function ConfigurationPage() {
   const query = useConfiguration()
+  // The read guard's refusal (403) states why; asking again cannot help.
+  const refused = query.error instanceof ApiError && query.error.status === 403
+  const errorText = query.error instanceof ApiError && query.error.detail !== null ? query.error.detail : OWN_WORDS.configError
   return (
     <div className="nm-config">
       <h1 className="nm-config-title">{WORDS.page}</h1>
       <p className="nm-config-help">{WORDS.intro}</p>
-      <QueryFrame query={query} errorText={OWN_WORDS.configError}>
-        {(d) => (d.view
-          ? <ConfigurationForm view={d.view} />
+      {/* The form places its own "Not current" mark: a frame that wrapped it
+          while stale would mount it anew and lose its open groups, sentences,
+          notice and the Apply in flight. */}
+      <QueryFrame query={query} errorText={errorText} retry={!refused} marksStale>
+        {(d, stale) => (d.view
+          ? <ConfigurationForm view={d.view} stale={stale} />
           : <StateFrame state="error" errorText={d.refusal?.message ?? OWN_WORDS.configError}>{null}</StateFrame>)}
       </QueryFrame>
     </div>

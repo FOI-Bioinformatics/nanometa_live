@@ -61,6 +61,36 @@ async function show(view: ConfigurationViewModel, routes: Routes = {}) {
   return { ...result, fetch: fn }
 }
 
+/**
+ * An answer whose body is read without the network stack: a Response's body
+ * is read on Node's own (real) clock, which a fully controlled fake clock
+ * would leave waiting.
+ */
+function now(data: unknown, status = 200): Response {
+  return { ok: status >= 200 && status < 300, status, json: async () => data } as unknown as Response
+}
+
+/** Show the page with a fully controlled fake clock: no waitFor, time moves only by tick(). */
+async function showControlled(view: ConfigurationViewModel, routes: Routes = {}) {
+  const fn = serve({ 'GET /config': () => now(body(view)), ...routes })
+  const result = await renderWithData(<ConfigurationPage />)
+  await settle()
+  expect(screen.getByRole('button', { name: WORDS.apply })).toBeInTheDocument()
+  return { ...result, fetch: fn }
+}
+
+/** Move the fake clock by exactly `ms` and let what is due run. */
+async function tick(ms: number) {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  for (let i = 0; i < 3; i++) await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+}
+
+/** Let answers already requested reach the page: the clock moves by 2 ms in all. */
+async function settle() {
+  await tick(1)
+  await tick(1)
+}
+
 async function emit(type: string) {
   await act(async () => {
     FakeEventSource.instances[0].emit(type)
@@ -303,32 +333,123 @@ describe('ConfigurationPage', () => {
   })
 
   it("a path field shows Python's feedback after a pause in typing", async () => {
+    // A fully controlled clock: time moves only when the test moves it.
+    vi.useFakeTimers({ shouldAdvanceTime: false, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     const view = viewOf('default')
     const field = fieldsByKey(view).get('nanopore_output_directory') as ConfigFieldView
-    const { fetch } = await show(view, {
-      'GET /config/path-check': (url) => Response.json({
+    const { fetch } = await showControlled(view, {
+      'GET /config/path-check': (url) => now({
         field: url.searchParams.get('field'),
         feedback: { level: 'warning', sentence: `SENTINEL feedback ${url.searchParams.get('text')}` },
       }),
     })
     const checked = () => requests(fetch, 'GET /config/path-check').map((r) => r.url.searchParams.get('text'))
-    // The value the page opened with is checked too.
-    expect(await screen.findByText(`SENTINEL feedback ${field.value_text as string}`)).toBeInTheDocument()
+    // The value the page opened with is checked at once: nothing is being typed.
+    expect(checked()).toContain(field.value_text)
+    await settle()
+    expect(screen.getByText(`SENTINEL feedback ${field.value_text as string}`)).toBeInTheDocument()
 
     fireEvent.change(input(field.label), { target: { value: '/typed/a' } })
+    await tick(PATH_CHECK_PAUSE_MS - 1)
     fireEvent.change(input(field.label), { target: { value: '/typed/ab' } })
-    // Not checked while typing: not at once, and not before the pause has passed
-    // (the clock also moves with real time under load, hence the margin).
-    expect(checked()).not.toContain('/typed/ab')
-    await act(async () => { await vi.advanceTimersByTimeAsync(PATH_CHECK_PAUSE_MS - 150) })
+    // Typing went on before the pause: nothing about either text yet.
+    await tick(PATH_CHECK_PAUSE_MS - 1)
     expect(checked()).not.toContain('/typed/a')
     expect(checked()).not.toContain('/typed/ab')
-    await act(async () => { await vi.advanceTimersByTimeAsync(150) })
-    await waitFor(() => expect(checked()).toContain('/typed/ab'))
+    expect(screen.queryByText(/SENTINEL feedback \/(typed|data\/reads)/)).toBeNull()
+    // One millisecond later the pause is complete: the text is checked.
+    await tick(1)
+    expect(checked()).toContain('/typed/ab')
     expect(checked()).not.toContain('/typed/a')
+    await settle()
     expect(requests(fetch, 'GET /config/path-check').at(-1)?.url.searchParams.get('field')).toBe(field.key)
-    expect(await screen.findByText('SENTINEL feedback /typed/ab')).toBeInTheDocument()
+    expect(screen.getByText('SENTINEL feedback /typed/ab')).toBeInTheDocument()
     expect(input(field.label)).toHaveAccessibleDescription(expect.stringContaining('SENTINEL feedback /typed/ab'))
+  })
+
+  it('a path typed again is checked again, and a reopened folder dialog lists again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    const view = viewOf('default')
+    const field = fieldsByKey(view).get('kraken_db') as ConfigFieldView
+    let answer = 'SENTINEL missing'
+    let listing = 'SENTINEL old'
+    const { fetch } = await showControlled(view, {
+      'GET /config/path-check': (url) => now({
+        field: url.searchParams.get('field'), feedback: { level: 'danger', sentence: `${answer} ${url.searchParams.get('text')}` },
+      }),
+      'GET /config/folders': () => now({
+        path: '/r', parent: '/', more: null, error: null, folders: [{ name: listing, path: `/r/${listing}`, link: false }],
+      }),
+    })
+    const checked = (text: string) => requests(fetch, 'GET /config/path-check')
+      .filter((r) => r.url.searchParams.get('text') === text).length
+    fireEvent.change(input(field.label), { target: { value: '/mnt/db' } })
+    await tick(PATH_CHECK_PAUSE_MS)
+    await settle()
+    expect(screen.getByText('SENTINEL missing /mnt/db')).toBeInTheDocument()
+    // The drive is mounted; the same text typed again is asked about again.
+    answer = 'SENTINEL found'
+    fireEvent.change(input(field.label), { target: { value: '/mnt/d' } })
+    await tick(PATH_CHECK_PAUSE_MS)
+    await settle()
+    fireEvent.change(input(field.label), { target: { value: '/mnt/db' } })
+    await tick(PATH_CHECK_PAUSE_MS)
+    await settle()
+    expect(checked('/mnt/db')).toBe(2)
+    expect(screen.getByText('SENTINEL found /mnt/db')).toBeInTheDocument()
+    expect(screen.queryByText('SENTINEL missing /mnt/db')).toBeNull()
+
+    const browse = () => screen.getByRole('button', { name: `${WORDS.browse} ${field.label}` })
+    fireEvent.click(browse())
+    await settle()
+    expect(screen.getByRole('button', { name: 'SENTINEL old' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: WORDS.folderCancel }))
+    await tick(1000)
+    listing = 'SENTINEL new'
+    fireEvent.click(browse())
+    await settle()
+    expect(screen.getByRole('button', { name: 'SENTINEL new' })).toBeInTheDocument()
+    expect(requests(fetch, 'GET /config/folders')).toHaveLength(2)
+  })
+
+  it('a field a mode holds shows the stored value again when the draft leaves that mode', async () => {
+    const view = viewOf('held_values_realtime')
+    const fields = fieldsByKey(view)
+    const incremental = fields.get('kraken2_enable_incremental') as ConfigFieldView
+    const mode = fields.get('processing_mode') as ConfigFieldView
+    expect(mode.value_text).toBe('realtime')
+    const { fetch } = await show(view, {
+      'GET /config/path-check': json({ field: 'x', feedback: null }),
+      'PUT /config': json(body(view, { notice: { title: 't', message: 'm', level: 'success' } })),
+    })
+    await openAll(view)
+    // Real time holds it on and disabled.
+    expect(input(incremental.label)).toBeDisabled()
+    expect(input(incremental.label).checked).toBe(true)
+    // In batch mode it is the configuration's own value, off, and Apply keeps that.
+    fireEvent.change(input(mode.label), { target: { value: 'batch' } })
+    expect(input(incremental.label)).toBeEnabled()
+    expect(input(incremental.label).checked).toBe(false)
+    fireEvent.click(applyButton())
+    await waitFor(() => expect(requests(fetch, 'PUT /config')).toHaveLength(1))
+    expect(requests(fetch, 'PUT /config')[0].body).toEqual({ version: view.version, values: { processing_mode: 'batch' } })
+  })
+
+  it('the auto-detect note is not shown while the input folder or the sample handling is edited', async () => {
+    const view = viewOf('default')
+    const fields = fieldsByKey(view)
+    const handling = fields.get('sample_handling') as ConfigFieldView
+    const folder = fields.get('nanopore_output_directory') as ConfigFieldView
+    expect(handling.note).not.toBeNull()
+    expect(handling.note_follows).toEqual(['nanopore_output_directory', 'sample_handling'])
+    await show(view, { 'GET /config/path-check': json({ field: 'x', feedback: null }) })
+    expect(screen.getByText(handling.note as string)).toBeInTheDocument()
+    fireEvent.change(input(folder.label), { target: { value: '/elsewhere' } })
+    expect(screen.queryByText(handling.note as string)).toBeNull()
+    fireEvent.change(input(folder.label), { target: { value: folder.value_text as string } })
+    expect(screen.getByText(handling.note as string)).toBeInTheDocument()
+    fireEvent.change(input(handling.label), { target: { value: 'per_file' } })
+    expect(screen.queryByText(handling.note as string)).toBeNull()
   })
 
   it("the folder dialog lists Python's directories and writes the chosen path into the field", async () => {
@@ -497,6 +618,60 @@ describe('ConfigurationPage', () => {
     fireEvent.change(input(name.label), { target: { value: name.value_text as string } })
     expect(screen.queryByText(WORDS.modified)).toBeNull()
     expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull()
+  })
+
+  it('a failed refetch keeps the form, its open groups and its notice, and marks it not current', async () => {
+    const view = viewOf('default')
+    let failing = false
+    const refusal = { title: 'SENTINEL title', message: 'SENTINEL message', level: 'danger' as const, fields: { kraken2_confidence: 'SENTINEL confidence' } }
+    await show(view, {
+      'GET /config': () => (failing ? Response.json({ detail: 'down' }, { status: 503 }) : Response.json(body(view))),
+      'GET /config/path-check': json({ field: 'x', feedback: null }),
+      'PUT /config': json({ epoch: 1, view: null, notice: null, stale: null, refusal }, 409),
+    })
+    const confidence = fieldsByKey(view).get('kraken2_confidence') as ConfigFieldView
+    const name = fieldsByKey(view).get('analysis_name') as ConfigFieldView
+    fireEvent.change(input(name.label), { target: { value: 'mine' } })
+    fireEvent.click(applyButton())
+    await within(await waitFor(() => assertive())).findByText('SENTINEL title')
+    const field = input(confidence.label)
+    failing = true
+    await emit('config.changed')
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    await waitFor(() => expect(document.querySelector('[data-stale-mark]')).not.toBeNull())
+    // The same form: the same control, its sentence, the notice and the edit.
+    expect(input(confidence.label)).toBe(field)
+    expect(field).toHaveAccessibleDescription(expect.stringContaining('SENTINEL confidence'))
+    expect(within(assertive()).getByText('SENTINEL title')).toBeInTheDocument()
+    expect(input(name.label).value).toBe('mine')
+  })
+
+  it('the fields wait while Apply is answered, so no edit is lost', async () => {
+    const view = viewOf('default')
+    let release: (r: Response) => void = () => {}
+    await show(view, {
+      'GET /config/path-check': json({ field: 'x', feedback: null }),
+      'PUT /config': () => new Promise((resolve) => { release = resolve }),
+    })
+    const name = fieldsByKey(view).get('analysis_name') as ConfigFieldView
+    fireEvent.change(input(name.label), { target: { value: 'first' } })
+    fireEvent.click(applyButton())
+    await waitFor(() => expect(applyButton()).toBeDisabled())
+    expect(input(name.label)).toBeDisabled()
+    await act(async () => {
+      release(Response.json(body({ ...withField(view, 'analysis_name', { value_text: 'first' }), version: 'SENTINEL-v2' })))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    await waitFor(() => expect(input(name.label)).toBeEnabled())
+    expect(input(name.label).value).toBe('first')
+  })
+
+  it("a configuration the server will not show states the server's sentence, without a Retry that cannot help", async () => {
+    serve({ 'GET /config': json({ detail: 'SENTINEL read refused', code: 'loopback', reload: false }, 403) })
+    await renderWithData(<ConfigurationPage />)
+    expect(await screen.findByText('SENTINEL read refused')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull()
+    expect(screen.queryByText(OWN_WORDS.configError)).toBeNull()
   })
 
   it('the page has no accessibility violations, with every group open', async () => {

@@ -43,6 +43,8 @@ FOLDER_PINNED_NOTE = ("The running analysis keeps this folder; change it "
 #: The keys the running analysis keeps (``RUNNING_RUN_PATH_KEYS`` minus the
 #: computed folder, which no field edits).
 _PINNED_FIELDS = ("nanopore_output_directory", "results_dir_override")
+#: The fields the sample-handling auto-detect line describes.
+_AUTODETECT_FOLLOWS = ("nanopore_output_directory", "sample_handling")
 DEFAULT_SOURCE_NAME = "Default Configuration"
 
 #: Dash's path feedback sentences.
@@ -108,7 +110,9 @@ class FieldView:
     sentence beside the field (the auto-detect line, the run's pin, a
     repository-URL source) at ``note_level``. ``browse`` says whether the
     field offers a folder browser. ``minimum_exclusive`` says that the
-    minimum itself is refused (the E-value's 0).
+    minimum itself is refused (the E-value's 0). ``note_follows`` names the
+    fields whose applied values the note describes: a page whose draft
+    edits one of them does not show it.
     """
     key: str
     label: str
@@ -132,6 +136,7 @@ class FieldView:
     refusal: Optional[str] = None
     browse: bool = False
     minimum_exclusive: bool = False
+    note_follows: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -583,15 +588,17 @@ def _field_view(spec: FieldSpec, values: Mapping[str, Any], config: Mapping[str,
     enabled, help_text = True, spec.help
     for state in by_mode:
         if state.mode == mode:
+            # The value the mode holds the field at travels in by_mode only:
+            # value_text stays what the configuration stores, so a page that
+            # changes the mode shows the stored value again (Task 7, I1).
             enabled, help_text = state.enabled, state.help
-            if state.value is not None:
-                value = state.value
     shown = True
     if spec.shown_when:
         other, allowed = spec.shown_when
         other_spec = next(f for f in FIELDS if f.key == other)
         shown = values[other_spec.widget] in allowed
     note = note_level = None
+    note_follows: Tuple[str, ...] = ()
     label, browse = spec.label, spec.browse
     if spec.key == "pipeline_local_path" and values["pipeline-source-type-input"] == "url":
         label, browse, help_text, note, note_level = location_presentation("url")
@@ -601,6 +608,7 @@ def _field_view(spec: FieldSpec, values: Mapping[str, Any], config: Mapping[str,
         line = sample_handling_autodetect(values["nanopore-dir-input"], value)
         if line:
             note, note_level = line.sentence, line.level
+            note_follows = _AUTODETECT_FOLLOWS
     number = spec.kind in NUMBER_KINDS
     return FieldView(
         key=spec.key, label=label, help=help_text, tooltip=spec.tooltip,
@@ -611,7 +619,7 @@ def _field_view(spec: FieldSpec, values: Mapping[str, Any], config: Mapping[str,
         placeholder=spec.placeholder, badge=spec.badge, required=spec.required,
         shown=shown, shown_when=spec.shown_when, by_mode=by_mode,
         refusal=refusal_sentence(spec) if number else None, browse=browse,
-        minimum_exclusive=spec.minimum_exclusive)
+        minimum_exclusive=spec.minimum_exclusive, note_follows=note_follows)
 
 
 def gather_configuration(*, config: Optional[Mapping[str, Any]],

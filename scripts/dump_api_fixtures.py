@@ -2694,7 +2694,8 @@ def configuration_fixtures() -> Dict[str, dict]:
          "gui_port": "80"}, base, check_unedited_folders=False)
     held = dict(base, processing_mode="realtime", pipeline_profile="apptainer",
                 pipeline_source="https://github.com/example/nanometanf.git",
-                sample_handling="single_sample", sample_name="patient7")
+                sample_handling="single_sample", sample_name="patient7",
+                kraken2_enable_incremental=False)
     title, message, level = apply_notice(base, pinned=True)
     out = {
         "default": ok(base),

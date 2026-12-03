@@ -743,6 +743,13 @@
             ],
             "title": "Note"
           },
+          "note_follows": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Note Follows",
+            "type": "array"
+          },
           "note_level": {
             "anyOf": [
               {
@@ -869,7 +876,8 @@
           "shown_when",
           "by_mode",
           "refusal",
-          "browse"
+          "browse",
+          "note_follows"
         ],
         "title": "ConfigFieldView",
         "type": "object"

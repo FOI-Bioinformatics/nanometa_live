@@ -331,3 +331,14 @@
   gap: 8px;
   margin-top: 12px;
 }
+
+/* The fields' wrapper while Apply is answered: no frame of its own. */
+.nm-config-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

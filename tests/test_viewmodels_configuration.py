@@ -145,8 +145,12 @@ def test_the_view_states_what_dash_shows(name):
             assert fv.tooltip == record["tooltip"], spec.widget
         expected = _expected_text(spec, _oracle_value(name, spec.widget))
         if spec.widget == "kraken2-incremental-input":
-            expected, help_text, enabled = sync[0], sync[2], not sync[1]
+            # Dash shows the value the mode holds; the view sends the stored
+            # value and the held one in by_mode (Task 7 review, I1).
+            help_text, enabled = sync[2], not sync[1]
             assert (fv.help, fv.enabled) == (help_text, enabled)
+            held = {s.mode: s.value for s in fv.by_mode}[mode or "batch"]
+            assert (held if held is not None else fv.value_text) == sync[0]
         elif spec.widget == "batch-chunking-input":
             assert (fv.help, fv.enabled) == (sync[4], not sync[3])
         elif spec.widget not in CORRECTED_HELP:
@@ -520,7 +524,12 @@ def test_mode_aware_fields_follow_the_processing_mode():
             value, disabled, help_text, chunk_disabled, chunk_help = \
                 ORACLE["modes"][f"sync:{mode}:{current}"]
             inc, chunk = fields["kraken2_enable_incremental"], fields["batch_chunking"]
-            assert (inc.value_text, inc.enabled, inc.help) == (value, not disabled, help_text)
+            assert (inc.enabled, inc.help) == (not disabled, help_text)
+            # value_text is the stored value; Dash's shown value is the
+            # mode's held one where the mode holds it (I1).
+            assert inc.value_text is current
+            held = {s.mode: s.value for s in inc.by_mode}[mode]
+            assert (held if held is not None else inc.value_text) == value
             assert (chunk.enabled, chunk.help) == (not chunk_disabled, chunk_help)
             # The state of every mode travels with the field, so a page can
             # follow a mode chosen but not yet applied.
@@ -533,6 +542,23 @@ def test_mode_aware_fields_follow_the_processing_mode():
     assert fields["sample_name"].shown_when == ("sample_handling", ("single_sample",))
     assert fields["pipeline_branch"].shown_when == ("pipeline_source_type", ("remote",))
     assert fields["kraken_db"].by_mode == ()
+
+
+def test_a_mode_held_value_travels_in_by_mode_and_value_text_is_the_stored_one():
+    """value_text is what the configuration stores; the value a processing
+    mode holds a field at travels only in by_mode, so a page that switches
+    the mode shows the stored value again (Task 7 review, I1)."""
+    from nanometa_live.viewmodels.configuration import gather_configuration
+
+    config = _oracle_config("default") | {"processing_mode": "realtime",
+                                          "kraken2_enable_incremental": False}
+    inc = _fields(gather_configuration(config=config, status={}, samples=[],
+                                       version="v"))["kraken2_enable_incremental"]
+    assert inc.value_text is False
+    assert inc.enabled is False
+    states = {s.mode: s for s in inc.by_mode}
+    assert states["realtime"].value is True
+    assert states["batch"].value is None and states["batch"].enabled is True
 
 
 def test_path_feedback_sentences_are_dashs(tmp_path):
