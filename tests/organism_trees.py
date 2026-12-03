@@ -272,3 +272,16 @@ def build_watchlist_manager(entries: Sequence[Dict[str, Any]]):
         manager.add_custom_entry(dict(entry))
     manager._loaded = True
     return manager
+
+
+def service_for(manager):
+    """A read-only ``WatchlistService`` over ``manager`` whose state is what
+    the manager holds, so its operations change that manager (in memory,
+    no state file). Install it with
+    ``monkeypatch.setattr(service_module, "_service", service_for(m))``:
+    Dash's watchlist changes go through the process's service (plan 4d)."""
+    from nanometa_live.core.watchlist.service import (
+        WatchlistService, state_from_manager)
+    service = WatchlistService(read_only=True, manager=manager)
+    service._state = state_from_manager(manager)
+    return service

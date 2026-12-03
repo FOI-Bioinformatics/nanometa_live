@@ -1,0 +1,829 @@
+"""Dash's watchlist changes go through the watchlist service (plan 4d, Task 5;
+design decisions 3, 4, 6, 11 and 12).
+
+Each changing callback of the Watchlist tab and the two Organisms stars
+calls one operation of ``WatchlistService``, keeps its C14 refusal and its
+toast channel, states ``outcome.sentence`` when the operation is refused,
+and bumps ``watchlist-tab-state`` after a change. A toggle sends the state
+the control shows as wanted, never a flip. The fence at the end makes the
+service the only caller of a manager mutator outside ``core/watchlist/``.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import pytest
+import yaml
+from dash.exceptions import PreventUpdate
+
+from nanometa_live.core.watchlist.service import (
+    WatchlistOutcome,
+    entry_values,
+    get_watchlist_service,
+    install_watchlist_service,
+    reset_watchlist_service,
+)
+from nanometa_live.core.watchlist.state_file import stable_entry_id
+from nanometa_live.core.watchlist.watchlist_manager import (
+    _get_watchlist_loader,
+    get_watchlist_manager,
+    reset_watchlist_manager,
+)
+from tests.dash_test_utils import get_callback_fn, make_callback_app
+from tests.test_watchlist_service import ALPHA, BETA, _write_list
+
+pytestmark = pytest.mark.callback
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = ROOT / "nanometa_live"
+
+TULARENSIS = stable_entry_id(263, None, "Francisella tularensis")
+E_COLI = stable_entry_id(562, 4000001, "Escherichia coli")
+REFUSED = WatchlistOutcome(ok=False, code="not_saved",
+                           sentence="The change was not saved (OSError); "
+                                    "the watchlist is unchanged.",
+                           version="x-1")
+
+
+# --------------------------------------------------------------------------- #
+# Fixtures and helpers
+# --------------------------------------------------------------------------- #
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    """A project with two watchlists (alpha on) and an installed service."""
+    project = tmp_path / "project"
+    data = tmp_path / "data"
+    project.mkdir()
+    data.mkdir()
+    monkeypatch.setenv("NANOMETA_DATA_DIR", str(data))
+    monkeypatch.setenv("NANOMETA_PROJECT_DIR", str(project))
+    _write_list(project / "watchlists", "alpha", ALPHA)
+    _write_list(project / "watchlists", "beta", BETA)
+    loader = _get_watchlist_loader()
+    loader.invalidate_cache()
+    reset_watchlist_manager()
+    reset_watchlist_service()
+    install_watchlist_service({"project_dir": str(project), "data_dir": str(data),
+                               "watchlist": {"enabled": True, "builtin": ["alpha"]}})
+    yield project
+    reset_watchlist_service()
+    reset_watchlist_manager()
+    loader.set_project_dir(None)
+    loader.invalidate_cache()
+
+
+def _state_file(project: Path) -> dict:
+    return yaml.safe_load((project / ".nanometa" / "watchlist_state.yaml").read_text())
+
+
+def _key(entry_id):
+    return get_watchlist_service().key_of(entry_id)
+
+
+def _entry(entry_id):
+    return get_watchlist_manager().get_all_entries()[_key(entry_id)]
+
+
+@pytest.fixture
+def wl_app():
+    from nanometa_live.app.tabs.watchlist_tab import register_watchlist_callbacks
+    return make_callback_app(register_watchlist_callbacks)
+
+
+@pytest.fixture
+def main_app():
+    from nanometa_live.app.tabs.main_tab import register_main_callbacks
+    return make_callback_app(register_main_callbacks)
+
+
+class _ctx:
+    """Patch the module-local ``ctx`` of a tab (and ``dash.ctx``)."""
+
+    def __init__(self, module, triggered_id, value=1):
+        import dash
+        fake = MagicMock(triggered_id=triggered_id,
+                         triggered=[{"prop_id": "x.n_clicks", "value": value}])
+        self._patches = [patch.object(dash, "ctx", fake),
+                         patch.object(module, "ctx", fake)]
+
+    def __enter__(self):
+        for p in self._patches:
+            p.start()
+
+    def __exit__(self, *exc):
+        for p in self._patches:
+            p.stop()
+
+
+def _call(module, fn, trigger, *args, value=1):
+    with _ctx(module, trigger, value):
+        return fn(*args)
+
+
+def _wt():
+    from nanometa_live.app.tabs import watchlist_tab
+    return watchlist_tab
+
+
+def _refused_service():
+    """A service whose every operation answers ``REFUSED``."""
+    service = MagicMock()
+    for name in ("set_list_enabled", "set_entries_enabled", "set_all_enabled",
+                 "update_entry", "add_custom", "remove_custom"):
+        getattr(service, name).return_value = REFUSED
+    service.entry_id_of.side_effect = lambda key: f"id-{key}"
+    return service
+
+
+def _texts(result):
+    out = []
+    for item in result if isinstance(result, (tuple, list)) else [result]:
+        if isinstance(item, dict) and "message" in item:
+            out.append(str(item["message"]))
+        elif hasattr(item, "to_plotly_json"):
+            out.append(_component_text(item))
+        elif isinstance(item, str):
+            out.append(item)
+    return out
+
+
+def _component_text(component) -> str:
+    children = getattr(component, "children", None)
+    if children is None:
+        return ""
+    if isinstance(children, (list, tuple)):
+        return " ".join(_component_text(c) if hasattr(c, "to_plotly_json") else str(c)
+                        for c in children)
+    if hasattr(children, "to_plotly_json"):
+        return _component_text(children)
+    return str(children)
+
+
+def _ids(component, acc=None):
+    """Every id (string or pattern dict) in a component tree."""
+    acc = [] if acc is None else acc
+    cid = getattr(component, "id", None)
+    if cid is not None:
+        acc.append(cid)
+    children = getattr(component, "children", None)
+    if isinstance(children, (list, tuple)):
+        for child in children:
+            if hasattr(child, "to_plotly_json"):
+                _ids(child, acc)
+    elif hasattr(children, "to_plotly_json"):
+        _ids(children, acc)
+    return acc
+
+
+def _id_types(component):
+    return [i.get("type") if isinstance(i, dict) else i for i in _ids(component)]
+
+
+# --------------------------------------------------------------------------- #
+# Quick start and the file switches: set_list_enabled
+# --------------------------------------------------------------------------- #
+
+QUICK = ["quick-start-clinical", "quick-start-foodborne", "quick-start-water",
+         "quick-start-respiratory", "quick-start-cdc", "quick-start-who",
+         "quick-start-nosocomial", "quick-start-wastewater", "quick-start-zoonotic"]
+
+
+def _quick(wl_app, button, outline, service):
+    wt = _wt()
+    fn = get_callback_fn(wl_app, "quick-start-feedback.children",
+                         input_contains="quick-start-clinical")
+    clicks = [1 if b == button else None for b in QUICK]
+    outlines = [outline if b == button else True for b in QUICK]
+    with patch.object(wt, "get_watchlist_service", return_value=service):
+        return _call(wt, fn, button, *clicks, *outlines, 0)
+
+
+def test_quick_start_watchlist_goes_through_the_service(wl_app):
+    service = _refused_service()
+    ok = WatchlistOutcome(True, "ok", "cdc_bioterrorism is on.", "x-2")
+    service.set_list_enabled.return_value = ok
+    # An outlined button shows the list off: the click asks for it on.
+    state, refresh, _feedback = _quick(wl_app, "quick-start-cdc", True, service)
+    service.set_list_enabled.assert_called_once_with("cdc_bioterrorism", True)
+    assert state["last_update"] and refresh == 1
+    # A filled button shows it on: the click asks for it off, whatever the
+    # manager holds (the state the button shows, not a flip).
+    service.set_list_enabled.reset_mock()
+    _quick(wl_app, "quick-start-cdc", False, service)
+    service.set_list_enabled.assert_called_once_with("cdc_bioterrorism", False)
+
+
+def test_a_refused_quick_start_states_the_sentence(wl_app):
+    state, refresh, feedback = _quick(wl_app, "quick-start-who", True,
+                                      _refused_service())
+    from dash import no_update
+    assert REFUSED.sentence in " ".join(_texts([feedback]))
+    assert state is no_update and refresh is no_update
+
+
+def test_toggle_watchlist_file_goes_through_the_service(project, wl_app):
+    wt = _wt()
+    fn = get_callback_fn(wl_app, "watchlist-table-refresh.data",
+                         input_contains="watchlist-file-toggle")
+    ids = [{"type": "watchlist-file-toggle", "index": "beta"}]
+    state, refresh, toast = _call(wt, fn, ids[0], [True], ids, 0)
+    assert "beta" in get_watchlist_service().state().enabled_lists
+    assert _state_file(project)["enabled_lists"] == ["alpha", "beta"]
+    assert state["last_update"] and refresh == 1
+
+    # A refusal is stated as a toast and the switch is drawn again.
+    ids = [{"type": "watchlist-file-toggle", "index": "alpha"}]
+    with patch.object(get_watchlist_service(), "set_list_enabled",
+                      return_value=REFUSED) as op:
+        state, _refresh, toast = _call(wt, fn, ids[0], [False], ids, 1)
+    op.assert_called_once_with("alpha", False)
+    assert toast["message"] == REFUSED.sentence
+    assert state["last_update"]
+
+
+def test_a_refired_file_switch_changes_nothing(project, wl_app):
+    wt = _wt()
+    fn = get_callback_fn(wl_app, "watchlist-table-refresh.data",
+                         input_contains="watchlist-file-toggle")
+    ids = [{"type": "watchlist-file-toggle", "index": "alpha"}]
+    with patch.object(get_watchlist_service(), "set_list_enabled") as op, \
+            pytest.raises(PreventUpdate):
+        _call(wt, fn, ids[0], [True], ids, 0)
+    op.assert_not_called()
+
+
+# --------------------------------------------------------------------------- #
+# The entry switches: set_entries_enabled and set_all_enabled
+# --------------------------------------------------------------------------- #
+
+def test_toggle_nested_pathogen_goes_through_the_service(project, wl_app):
+    wt = _wt()
+    fn = get_callback_fn(wl_app, "watchlist-tab-state.data",
+                         input_contains="watchlist-nested-pathogen-toggle")
+    key = _key(TULARENSIS)
+    ids = [{"type": "watchlist-nested-pathogen-toggle", "index": key,
+            "watchlist": "alpha"}]
+    with patch.object(get_watchlist_service(), "set_entries_enabled",
+                      wraps=get_watchlist_service().set_entries_enabled) as op:
+        state, toast = _call(wt, fn, ids[0], [False], ids)
+    op.assert_called_once_with([TULARENSIS], False)
+    assert not _entry(TULARENSIS).enabled
+    assert state["last_update"]
+    # The same value again is a re-fire, not a change.
+    with pytest.raises(PreventUpdate):
+        _call(wt, fn, ids[0], [False], ids)
+    # A key the manager cannot resolve changes nothing.
+    ids = [{"type": "watchlist-nested-pathogen-toggle", "index": 987654,
+            "watchlist": "alpha"}]
+    with pytest.raises(PreventUpdate):
+        _call(wt, fn, ids[0], [False], ids)
+
+
+def test_a_refused_nested_switch_is_stated_and_drawn_again(project, wl_app):
+    wt = _wt()
+    fn = get_callback_fn(wl_app, "watchlist-tab-state.data",
+                         input_contains="watchlist-nested-pathogen-toggle")
+    key = _key(TULARENSIS)
+    ids = [{"type": "watchlist-nested-pathogen-toggle", "index": key,
+            "watchlist": "alpha"}]
+    with patch.object(get_watchlist_service(), "set_entries_enabled",
+                      return_value=REFUSED):
+        state, toast = _call(wt, fn, ids[0], [False], ids)
+    assert toast["message"] == REFUSED.sentence
+    assert state["last_update"]
+    assert _entry(TULARENSIS).enabled
+
+
+def test_toggle_all_pathogens_goes_through_the_service(project, wl_app):
+    wt = _wt()
+    fn = get_callback_fn(wl_app, "watchlist-table-refresh.data",
+                         input_contains="watchlist-enable-all-btn")
+    with patch.object(get_watchlist_service(), "set_all_enabled",
+                      wraps=get_watchlist_service().set_all_enabled) as op:
+        state, refresh, _toast = _call(wt, fn, "watchlist-disable-all-btn",
+                                       None, 1, 0)
+    op.assert_called_once_with(False)
+    assert get_watchlist_manager().get_active_entries() == {}
+    assert state["last_update"] and refresh == 1
+    with patch.object(get_watchlist_service(), "set_all_enabled",
+                      return_value=REFUSED):
+        _state, _refresh, toast = _call(wt, fn, "watchlist-enable-all-btn",
+                                        1, 1, 1)
+    assert toast["message"] == REFUSED.sentence
+
+
+def test_toggle_pathogen_entry_goes_through_the_service(project, wl_app):
+    wt = _wt()
+    fn = get_callback_fn(wl_app, "watchlist-table-refresh.data",
+                         input_contains="watchlist-row-toggle")
+    key = _key(TULARENSIS)
+    ids = [{"type": "watchlist-row-toggle", "index": key}]
+    # The button shows "on" and carries the wanted state "off". Two clicks
+    # answered before the row is drawn again both ask for off.
+    for clicks in (1, 2):
+        state, refresh, _toast = _call(wt, fn, ids[0], [clicks], ids, ["off"], 0)
+        assert not _entry(TULARENSIS).enabled
+        assert state["last_update"] and refresh == 1
+    with patch.object(get_watchlist_service(), "set_entries_enabled",
+                      return_value=REFUSED) as op:
+        _s, _r, toast = _call(wt, fn, ids[0], [3], ids, ["on"], 1)
+    op.assert_called_once_with([TULARENSIS], True)
+    assert toast["message"] == REFUSED.sentence
+
+
+def test_the_row_switch_carries_the_wanted_state():
+    from nanometa_live.app.layouts.watchlist_layout import create_pathogen_row
+    for enabled, wanted in ((True, "off"), (False, "on")):
+        row = create_pathogen_row({"name": "X", "taxid": 5, "manager_key": 5,
+                                   "enabled": enabled}, 0)
+        toggles = [c for c in _walk(row)
+                   if isinstance(getattr(c, "id", None), dict)
+                   and c.id.get("type") == "watchlist-row-toggle"]
+        assert [t.value for t in toggles] == [wanted]
+
+
+def _walk(component):
+    yield component
+    children = getattr(component, "children", None)
+    if isinstance(children, (list, tuple)):
+        for child in children:
+            if hasattr(child, "to_plotly_json"):
+                yield from _walk(child)
+    elif hasattr(children, "to_plotly_json"):
+        yield from _walk(children)
+
+
+# --------------------------------------------------------------------------- #
+# The edit dialog: update_entry with the values it opened with
+# --------------------------------------------------------------------------- #
+
+def _edit_fn(wl_app):
+    return get_callback_fn(wl_app, "watchlist-edit-modal.is_open",
+                           input_contains="watchlist-edit-save-btn")
+
+
+def _open(wl_app, key):
+    wt = _wt()
+    trigger = {"type": "watchlist-row-edit", "index": key}
+    return _call(wt, _edit_fn(wl_app), trigger,
+                 [1], None, None, [trigger], False, None,
+                 "", "moderate", "", 10, True, "", None, "", {})
+
+
+def _save(wl_app, opened, *, common="", threat="moderate", bsl="", threshold=10,
+          enabled=True, notes="", organism=None, annotation=""):
+    wt = _wt()
+    return _call(wt, _edit_fn(wl_app), "watchlist-edit-save-btn",
+                 [0], 1, None, [], True, opened,
+                 common, threat, bsl, threshold, enabled, notes, organism,
+                 annotation, {})
+
+
+def test_the_edit_dialog_sends_the_values_it_opened_with(project, wl_app):
+    key = _key(TULARENSIS)
+    opened_answer = _open(wl_app, key)
+    is_open, opened = opened_answer[1], opened_answer[2]
+    assert is_open is True
+    assert opened["entry_id"] == TULARENSIS
+    assert opened["values"] == entry_values(_entry(TULARENSIS))
+
+    service = get_watchlist_service()
+    with patch.object(service, "update_entry", wraps=service.update_entry) as op:
+        answer = _save(wl_app, opened, common="tularemia", threat="critical",
+                       bsl="3", threshold=25, notes="checked")
+    entry_id, fields, sent_opened = op.call_args.args
+    assert entry_id == TULARENSIS and sent_opened == opened["values"]
+    assert fields["alert_threshold"] == 25 and fields["common_name"] == "tularemia"
+    assert answer[1] is False                      # the dialog closes
+    assert answer[0]["last_update"]                # tab state bumped
+    assert _entry(TULARENSIS).alert_threshold == 25
+    overrides = _state_file(project)["overrides"]
+    assert overrides and overrides[0]["fields"]["alert_threshold"] == 25
+
+
+def test_a_refused_edit_shows_the_current_values(project, wl_app):
+    key = _key(TULARENSIS)
+    opened = _open(wl_app, key)[2]
+    # Another tab changes the entry while this dialog is open.
+    assert get_watchlist_service().update_entry(
+        TULARENSIS, {"alert_threshold": 77}, opened["values"]).ok
+    answer = _save(wl_app, opened, threshold=25)
+    is_open, held, threshold = answer[1], answer[2], answer[7]
+    assert is_open is True
+    assert threshold == 77                          # the current value is shown
+    assert held["values"]["alert_threshold"] == 77  # and is what a Save sends
+    from nanometa_live.core.watchlist.service import CHANGED_SENTENCE
+    assert CHANGED_SENTENCE in " ".join(_texts(list(answer)))
+    assert _entry(TULARENSIS).alert_threshold == 77
+
+
+def test_handle_edit_modal_goes_through_the_service(wl_app):
+    service = _refused_service()
+    opened = {"entry_id": "id-5", "key": 5, "values": {"alert_threshold": 10}}
+    with patch.object(_wt(), "get_watchlist_service", return_value=service):
+        answer = _save(wl_app, opened)
+    service.update_entry.assert_called_once()
+    assert answer[1] is True                        # stays open
+    assert REFUSED.sentence in " ".join(_texts(list(answer)))
+
+
+# --------------------------------------------------------------------------- #
+# Custom species: add_custom and remove_custom (D6)
+# --------------------------------------------------------------------------- #
+
+def _add_fn(wl_app):
+    return get_callback_fn(wl_app, "watchlist-add-feedback.children",
+                           input_contains="watchlist-add-btn")
+
+
+def test_add_custom_species_goes_through_the_service(project, wl_app):
+    service = get_watchlist_service()
+    with patch.object(service, "add_custom", wraps=service.add_custom) as op:
+        answer = _add_fn(wl_app)(1, "Examplea fictiva", 999991, None, "high", 5,
+                                 None, "", None)
+    sent = op.call_args.args[0]
+    assert sent["name"] == "Examplea fictiva" and sent["taxid"] == 999991
+    assert "Added: Examplea fictiva" in " ".join(_texts([answer[1]]))
+    assert answer[0]["last_update"]
+    assert [c["name"] for c in _state_file(project)["custom"]] == ["Examplea fictiva"]
+    # A second addition is refused with the service's sentence.
+    answer = _add_fn(wl_app)(1, "Examplea fictiva", 999991, None, "high", 5,
+                             None, "", None)
+    assert "already" in " ".join(_texts([answer[1]]))
+
+
+def test_a_refused_addition_states_the_sentence(wl_app):
+    with patch.object(_wt(), "get_watchlist_service",
+                      return_value=_refused_service()):
+        answer = _add_fn(wl_app)(1, "Examplea fictiva", 999991, None, "high", 5,
+                                 None, "", None)
+    assert REFUSED.sentence in " ".join(_texts([answer[1]]))
+
+
+def _remove_fn(wl_app):
+    return get_callback_fn(wl_app, "watchlist-remove-modal.is_open",
+                           input_contains="watchlist-row-remove")
+
+
+def test_remove_custom_species_in_dash(project, wl_app):
+    wt = _wt()
+    service = get_watchlist_service()
+    assert service.add_custom({"name": "Examplea fictiva", "taxid": 999991}).ok
+    custom_id = stable_entry_id(999991, None, "Examplea fictiva")
+    custom_key = _key(custom_id)
+
+    # The table offers Remove on the custom row only.
+    table = get_callback_fn(wl_app, "watchlist-pathogens-table.children",
+                            input_contains="watchlist-search-input")
+    rows = _call(wt, table, "watchlist-tab-state", {}, 0, "", None, {}, 1, {})[0]
+    removable = {i["index"] for row in rows for i in _ids(row)
+                 if isinstance(i, dict) and i.get("type") == "watchlist-row-remove"}
+    assert removable == {custom_key}
+
+    # The click asks for a confirmation; nothing is removed yet.
+    fn = _remove_fn(wl_app)
+    trigger = {"type": "watchlist-row-remove", "index": custom_key}
+    answer = _call(wt, fn, trigger, [1], None, None, None, 0)
+    is_open, target = answer[0], answer[1]
+    assert is_open is True and target["entry_id"] == custom_id
+    assert "Examplea fictiva" in str(answer[2])
+    assert _key(custom_id) is not None
+
+    with patch.object(service, "remove_custom", wraps=service.remove_custom) as op:
+        answer = _call(wt, fn, "watchlist-remove-confirm-btn",
+                       [1], 1, None, target, 0)
+    op.assert_called_once_with(custom_id)
+    assert answer[0] is False and answer[3]["last_update"]
+    assert answer[5]["message"] == f"Removed: Examplea fictiva"
+    assert _key(custom_id) is None
+    assert _state_file(project)["custom"] == []
+
+    # Cancel closes the dialog and removes nothing.
+    answer = _call(wt, fn, "watchlist-remove-cancel-btn", [1], None, 1, None, 0)
+    assert answer[0] is False
+
+
+def test_a_refused_removal_states_the_sentence(wl_app):
+    wt = _wt()
+    service = _refused_service()
+    with patch.object(wt, "get_watchlist_service", return_value=service):
+        answer = _call(wt, _remove_fn(wl_app), "watchlist-remove-confirm-btn",
+                       [1], 1, None, {"entry_id": "id-5", "name": "X"}, 0)
+    service.remove_custom.assert_called_once_with("id-5")
+    assert answer[5]["message"] == REFUSED.sentence
+
+
+# --------------------------------------------------------------------------- #
+# The table search (D12) and the inert controls (D11)
+# --------------------------------------------------------------------------- #
+
+def test_the_search_matches_category(project, wl_app):
+    wt = _wt()
+    service = get_watchlist_service()
+    assert service.add_custom({"name": "Examplea fictiva", "taxid": 999991,
+                               "category": "zoonotic_reservoir"}).ok
+    table = get_callback_fn(wl_app, "watchlist-pathogens-table.children",
+                            input_contains="watchlist-search-input")
+    rows, count = _call(wt, table, "watchlist-search-input",
+                        {}, 0, "zoonotic_res", None, {}, 1, {})[:2]
+    assert count == "1"
+    assert "Examplea fictiva" in " ".join(_component_text(r) for r in rows)
+
+
+def test_the_three_inert_controls_are_gone():
+    from nanometa_live.app.layouts.watchlist_layout import (
+        _create_watchlist_pathogen_list, create_pathogen_row,
+        create_watchlist_file_item)
+    row = create_pathogen_row({"name": "X", "taxid": 5, "manager_key": 5,
+                               "enabled": True}, 0,
+                              {"confidence": "exact", "db_taxid": 5})
+    nested = _create_watchlist_pathogen_list(
+        [{"name": "X", "taxid": 5, "manager_key": 5, "enabled": True}], "alpha")
+    item = create_watchlist_file_item({"id": "alpha", "name": "Alpha",
+                                       "source": "user"})
+    types = _id_types(row) + _id_types(nested) + _id_types(item)
+    for gone in ("watchlist-file-view", "watchlist-nested-edit",
+                 "watchlist-row-mapping"):
+        assert gone not in types
+    # The mapping status is still shown, as text.
+    assert "Exact" in _component_text(row)
+
+
+# --------------------------------------------------------------------------- #
+# The unreadable-state notice
+# --------------------------------------------------------------------------- #
+
+def test_the_unreadable_state_notice_is_a_toast(wl_app):
+    from nanometa_live.core.watchlist.service import StartupNote
+    from tests.test_configuration_dual_rendering import LAN_PEER, _request_from
+    wt = _wt()
+    fn = get_callback_fn(wl_app, "toast-message.data",
+                         input_contains="watchlist-tab-state")
+    service = MagicMock()
+    service.startup_note = StartupNote(
+        source="unreadable", recovered_from=None,
+        sentence="The watchlist state file could not be opened (PermissionError).")
+    service.dismiss_startup_note.side_effect = lambda: setattr(
+        service, "startup_note", None)
+    with patch.object(wt, "get_watchlist_service", return_value=service):
+        # A page from another computer leaves the notice for the operator.
+        with _request_from(LAN_PEER), pytest.raises(PreventUpdate):
+            fn({})
+        assert service.startup_note is not None
+        toast = fn({})
+        assert toast["message"] == ("The watchlist state file could not be "
+                                    "opened (PermissionError).")
+        assert toast["type"] == "warning"
+        with pytest.raises(PreventUpdate):           # shown once per process
+            fn({})
+
+
+def test_the_manager_keeps_no_toggle_restore_warning():
+    manager = get_watchlist_manager()
+    assert not hasattr(manager, "consume_toggle_restore_warning")
+
+
+# --------------------------------------------------------------------------- #
+# The Organisms stars
+# --------------------------------------------------------------------------- #
+
+def test_toggle_watch_species_goes_through_the_service(project, main_app):
+    from nanometa_live.app.tabs import main_tab
+    fn = get_callback_fn(main_app, "main-watchlist-store.data",
+                         input_contains="toggle-watch")
+    key = _key(TULARENSIS)
+    service = get_watchlist_service()
+    trigger = {"type": "toggle-watch", "taxid": 263}
+    with patch.object(main_tab, "_entry_key_of_row", return_value=key), \
+            patch.object(service, "set_entries_enabled",
+                         wraps=service.set_entries_enabled) as op:
+        store, _toast, state = _call(main_tab, fn, trigger, [1], [trigger], {}, {},
+                                     None)
+    op.assert_called_once_with([TULARENSIS], False)
+    assert not _entry(TULARENSIS).enabled
+    assert all(e["name"] != "Francisella tularensis" for e in store)
+    assert state["last_update"]                     # the Watchlist tab follows
+
+    # A row no entry is: a custom species is added.
+    trigger = {"type": "toggle-watch", "taxid": 999991}
+    with patch.object(main_tab, "_entry_key_of_row", return_value=None), \
+            patch.object(main_tab.database_profile,
+                         "loaded_database_taxids_are_ncbi", return_value=True), \
+            patch.object(main_tab, "load_kraken_data", side_effect=OSError), \
+            patch.object(service, "add_custom", wraps=service.add_custom) as add:
+        store, _toast, _state = _call(main_tab, fn, trigger, [1], [trigger], {}, {},
+                                      None)
+    assert add.call_args.args[0]["taxid"] == 999991
+    assert any(e["taxid"] == 999991 for e in store)
+
+    # A refusal is a toast.
+    trigger = {"type": "toggle-watch", "taxid": 263}
+    with patch.object(main_tab, "_entry_key_of_row", return_value=key), \
+            patch.object(service, "set_entries_enabled", return_value=REFUSED):
+        store, toast, state = _call(main_tab, fn, trigger, [1], [trigger], {}, {},
+                                    None)
+    assert toast["message"] == REFUSED.sentence
+
+
+def test_toggle_watched_entry_goes_through_the_service(project, main_app):
+    from nanometa_live.app.tabs import main_tab
+    fn = get_callback_fn(main_app, "main-watchlist-store.data",
+                         input_contains="toggle-watch-entry")
+    key = _key(E_COLI)
+    service = get_watchlist_service()
+    trigger = {"type": "toggle-watch-entry", "key": key}
+    with patch.object(service, "set_entries_enabled",
+                      wraps=service.set_entries_enabled) as op:
+        _store, _toast, state = _call(main_tab, fn, trigger, [1], [trigger], {}, {},
+                                      None)
+    op.assert_called_once_with([E_COLI], False)
+    assert not _entry(E_COLI).enabled
+    assert state["last_update"]
+    with patch.object(service, "set_entries_enabled", return_value=REFUSED):
+        _store, toast, _state = _call(main_tab, fn, trigger, [2], [trigger], {}, {},
+                                      None)
+    assert toast["message"] == REFUSED.sentence
+
+
+# --------------------------------------------------------------------------- #
+# The report command (D8b)
+# --------------------------------------------------------------------------- #
+
+def test_the_report_command_does_not_write_the_state_file(project, tmp_path):
+    import os
+    import time
+    from nanometa_live.cli import report as report_cli
+
+    state_path = project / ".nanometa" / "watchlist_state.yaml"
+    before = state_path.read_bytes()
+    stamp = os.stat(state_path).st_mtime_ns
+    reset_watchlist_service()
+    reset_watchlist_manager()
+
+    results = tmp_path / "results"
+    (results / "kraken2").mkdir(parents=True)
+    (results / "kraken2" / "barcode01.kraken2.report.txt").write_text(
+        " 0.00\t0\t0\tU\t0\tunclassified\n"
+        "100.00\t100\t0\tR\t1\troot\n"
+        "100.00\t100\t100\tS\t1392\t  Bacillus anthracis\n")
+    back = time.time() - 60
+    os.utime(results / "kraken2" / "barcode01.kraken2.report.txt", (back, back))
+    config = tmp_path / "config.yaml"
+    config.write_text(yaml.safe_dump({"project_dir": str(project),
+                                      "data_dir": str(project.parent / "data")}))
+    argv = ["nanometa-report", "--results", str(results), "--config", str(config),
+            "--output", str(tmp_path / "report"), "--no-raw", "--watchlist", "beta"]
+    service_calls = []
+    from nanometa_live.core.watchlist import service as svc
+    real = svc.WatchlistService.set_list_enabled
+
+    def recording(self, list_id, on):
+        service_calls.append((self.read_only, list_id, on))
+        return real(self, list_id, on)
+
+    with patch("sys.argv", argv), \
+            patch.object(svc.WatchlistService, "set_list_enabled", recording):
+        report_cli.main()
+    assert service_calls == [(True, "beta", True)]
+    # The list was on for the report (its organism is screened) ...
+    assert "beta" in get_watchlist_service().state().enabled_lists
+    # ... and the project's state file was not written.
+    assert state_path.read_bytes() == before
+    assert os.stat(state_path).st_mtime_ns == stamp
+
+
+# --------------------------------------------------------------------------- #
+# Readiness follows a watchlist change (ruling F)
+# --------------------------------------------------------------------------- #
+
+def test_a_watchlist_change_resubmits_readiness(project):
+    from nanometa_live.api.config_service import (
+        install_config_service, set_config_service)
+    from nanometa_live.viewmodels.readiness import (
+        get_readiness_service, watchlist_change_hook)
+    from nanometa_live.viewmodels.run_control import readiness_refusal
+
+    config = {"project_dir": str(project),
+              "data_dir": str(project.parent / "data")}
+    backend = MagicMock()
+    backend.get_status.return_value = {"running": False}
+    backend.status = {"running": False}
+    backend.config = None
+    backend.transition_in_progress.return_value = False
+    config_service = install_config_service(config, backend=backend)
+    try:
+        readiness = get_readiness_service()
+        wake = MagicMock()
+        get_watchlist_service().on_change = watchlist_change_hook(
+            readiness, config_service, wake)
+        def refusal_code():
+            refusal = readiness_refusal(effective, readiness.latest(), None)
+            return refusal.code if refusal is not None else None
+
+        readiness.submit(config_service.effective_config())
+        readiness._probe_once()
+        effective = config_service.effective_config()
+        # (This configuration names no database, so the checklist may
+        # refuse it as not ready; the question here is only whether the
+        # result describes the configuration and watchlist being started.)
+        assert refusal_code() != "readiness_other_config"
+
+        with patch.object(readiness, "submit", wraps=readiness.submit) as submit:
+            assert get_watchlist_service().set_list_enabled("beta", True).ok
+        submit.assert_called_once()
+        wake.assert_called_once()
+        # Until the probe for the new watchlist is done, Start reads
+        # "readiness for another configuration"; once it is, it does not.
+        assert refusal_code() == "readiness_other_config"
+        readiness._probe_once()
+        assert refusal_code() != "readiness_other_config"
+    finally:
+        set_config_service(None)
+
+
+def test_the_werkzeug_server_resubmits_readiness_on_a_watchlist_change(tmp_path):
+    from nanometa_live.api.config_service import set_config_service
+    from nanometa_live.app import __main__ as entry
+    from nanometa_live.viewmodels.readiness import get_readiness_service
+
+    readiness = get_readiness_service()
+    try:
+        entry._install_werkzeug_config_service(
+            {"data_dir": str(tmp_path / "data")}, MagicMock(), None)
+        with patch.object(readiness, "submit") as submit:
+            get_watchlist_service().on_change()
+        submit.assert_called_once()
+    finally:
+        set_config_service(None)
+    # The API server's composition: tests/test_server_composition.py::
+    # test_a_watchlist_change_wakes_the_hub_and_resubmits_readiness.
+
+
+# --------------------------------------------------------------------------- #
+# The fence
+# --------------------------------------------------------------------------- #
+
+#: The manager methods that change the watchlist.
+MANAGER_MUTATORS = ("toggle_entry", "set_entries_enabled", "enable_watchlist",
+                    "disable_watchlist", "add_custom_entry", "remove_entry",
+                    "apply_validation_results", "update_entry_threshold",
+                    "toggle_category", "reload_custom_yaml_file", "load_config")
+
+#: Callers that remain until plan 4d Task 6 moves import, delete and
+#: verification onto the service, as (file under nanometa_live/, function).
+UNTIL_TASK_6 = {
+    ("app/tabs/watchlist_tab.py", "apply_background_validation_results"):
+        "apply_validation_results: verification results (Task 6)",
+    ("app/tabs/watchlist_tab.py", "finalize_watchlist_import"):
+        "reload_custom_yaml_file: import (Task 6)",
+    ("app/tabs/watchlist_tab.py", "handle_delete_watchlist"):
+        "disable_watchlist: list delete (Task 6)",
+}
+
+
+def _receiver_is_allowed(method: str, receiver: str, rel: str) -> bool:
+    """A call on the watchlist service, or a configuration file loader's
+    ``load_config`` (``ConfigLoader``), which is not the manager's."""
+    if re.search(r"\bservice\b|watchlist_service|get_watchlist_service\(\)", receiver):
+        return True
+    if method == "load_config":
+        return ("loader" in receiver.lower() or "ConfigLoader(" in receiver
+                or (receiver == "self" and rel == "core/config/config_loader.py"))
+    return False
+
+
+def test_only_the_service_calls_a_manager_mutator():
+    found = []
+    for path in sorted(PACKAGE.rglob("*.py")):
+        rel = str(path.relative_to(PACKAGE))
+        if rel.startswith("core/watchlist/"):
+            continue
+        tree = ast.parse(path.read_text())
+        for func in ast.walk(tree):
+            if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for call in ast.walk(func):
+                if not (isinstance(call, ast.Call)
+                        and isinstance(call.func, ast.Attribute)
+                        and call.func.attr in MANAGER_MUTATORS):
+                    continue
+                receiver = ast.unparse(call.func.value)
+                if _receiver_is_allowed(call.func.attr, receiver, rel):
+                    continue
+                found.append((rel, func.name, call.func.attr, call.lineno))
+    # A nested function is walked from its enclosing one too: one row per
+    # (file, line), named by the innermost function.
+    by_line = {}
+    for rel, name, method, line in found:
+        by_line[(rel, line)] = (rel, name, method)
+    callers = {(rel, name) for rel, name, _m in by_line.values()}
+    assert callers - set(UNTIL_TASK_6) == set(), sorted(by_line.values())
+    for key in UNTIL_TASK_6:
+        assert key in callers, f"{key} no longer calls a mutator: remove it"
+

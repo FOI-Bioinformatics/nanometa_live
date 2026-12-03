@@ -1685,17 +1685,6 @@ class WatchlistManager:
         """Get the set of enabled builtin categories."""
         return self._enabled_categories.copy()
 
-    def consume_toggle_restore_warning(self) -> Optional[str]:
-        """One-shot fetch of the corrupt-toggle-state warning, if any.
-
-        Nothing sets it since the toggle file is no longer read (plan 4d);
-        the watchlist service's ``startup_note`` states an unreadable state
-        file instead, and Dash's toast moves to it with plan 4d Task 5.
-        """
-        msg = getattr(self, "_toggle_restore_warning", None)
-        self._toggle_restore_warning = None
-        return msg
-
     # -------------------------------------------------------------------------
     # New methods for YAML-based watchlists and multi-taxonomy support
     # -------------------------------------------------------------------------

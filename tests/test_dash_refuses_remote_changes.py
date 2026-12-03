@@ -250,10 +250,16 @@ def test_export_results_refuses_a_page_from_another_machine(tmp_path):
 # 5. Watchlist edits
 # --------------------------------------------------------------------------- #
 
-#: The manager and loader methods that change the watchlist.
-MUTATORS = ("toggle_entry", "add_custom_entry", "enable_watchlist",
-            "disable_watchlist", "set_entries_enabled", "apply_validation_results",
-            "reload_custom_yaml_file", "import_watchlist")
+#: The watchlist service's operations (plan 4d), and the manager and
+#: loader methods that change the watchlist (the manager's are called only
+#: by the service and by the sites plan 4d Task 6 moves onto it).
+SERVICE_OPERATIONS = ("set_list_enabled", "set_entries_enabled", "set_all_enabled",
+                      "update_entry", "add_custom", "remove_custom", "delete_list",
+                      "adopt_imported_list", "apply_verification",
+                      "adopt_state_file")
+MUTATORS = SERVICE_OPERATIONS + (
+    "toggle_entry", "add_custom_entry", "enable_watchlist", "disable_watchlist",
+    "apply_validation_results", "reload_custom_yaml_file", "import_watchlist")
 
 
 def _entry(**extra):
@@ -276,28 +282,33 @@ def _watchlist_actions(tmp_path):
     contents = "data:application/x-yaml;base64,eA=="
     return [
         ("quick start", wt, "quick-start-feedback.children", "quick-start-clinical",
-         "quick-start-clinical", (1,) + (None,) * 8 + (0,),
-         lambda m, r: m.enable_watchlist.called),
+         "quick-start-clinical", (1,) + (None,) * 8 + (True,) * 9 + (0,),
+         lambda m, r: r["service"].set_list_enabled.called),
         ("file toggle", wt, "watchlist-table-refresh.data", "watchlist-file-toggle",
          {"type": "watchlist-file-toggle", "index": "mine"},
          ([True], [{"index": "mine"}], 0),
-         lambda m, r: m.enable_watchlist.called),
+         lambda m, r: r["service"].set_list_enabled.called),
         ("nested toggle", wt, "watchlist-tab-state.data",
          "watchlist-nested-pathogen-toggle",
          {"type": "watchlist-nested-pathogen-toggle", "index": 1392, "watchlist": "w"},
          ([False], [{"index": 1392, "watchlist": "w"}]),
-         lambda m, r: m.toggle_entry.called),
+         lambda m, r: r["service"].set_entries_enabled.called),
         ("enable all", wt, "watchlist-table-refresh.data", "watchlist-enable-all-btn",
          "watchlist-enable-all-btn", (1, None, 0),
-         lambda m, r: m.set_entries_enabled.called),
+         lambda m, r: r["service"].set_all_enabled.called),
         ("row toggle", wt, "watchlist-table-refresh.data", "watchlist-row-toggle",
-         {"type": "watchlist-row-toggle", "index": 1392}, ([1], [{"index": 1392}], 0),
-         lambda m, r: m.toggle_entry.called),
+         {"type": "watchlist-row-toggle", "index": 1392},
+         ([1], [{"index": 1392}], ["off"], 0),
+         lambda m, r: r["service"].set_entries_enabled.called),
         ("edit save", wt, "watchlist-edit-modal.is_open", "watchlist-edit-save-btn",
          "watchlist-edit-save-btn",
-         ([], 1, None, [], True, 1392, "anthrax", "high", "", 5, True, "", None, "",
-          {}),
-         lambda m, r: r["entry"].common_name == "anthrax"),
+         ([], 1, None, [], True, {"entry_id": "id-1392", "key": 1392, "values": {}},
+          "anthrax", "high", "", 5, True, "", None, "", {}),
+         lambda m, r: r["service"].update_entry.called),
+        ("remove species", wt, "watchlist-remove-modal.is_open", "watchlist-row-remove",
+         "watchlist-remove-confirm-btn",
+         ([0], 1, None, {"entry_id": "id-1392", "name": "Bacillus anthracis"}, 0),
+         lambda m, r: r["service"].remove_custom.called),
         ("verify", wt, "watchlist-validate-request.data", "watchlist-validate-all-btn",
          "watchlist-validate-all-btn", (1, []),
          lambda m, r: isinstance(r["result"][0], dict)),
@@ -306,7 +317,7 @@ def _watchlist_actions(tmp_path):
          lambda m, r: m.apply_validation_results.called),
         ("add species", wt, "watchlist-add-feedback.children", "watchlist-add-btn",
          None, (1, "Bacillus anthracis", 1392, None, "high", 10, None, "", None),
-         lambda m, r: m.add_custom_entry.called),
+         lambda m, r: r["service"].add_custom.called),
         ("upload", wt, "watchlist-upload-feedback.children", "watchlist-upload",
          None, (contents, "mine.yaml"),
          lambda m, r: r["written"]()),
@@ -322,10 +333,10 @@ def _watchlist_actions(tmp_path):
          lambda m, r: m.disable_watchlist.called and r["target"].file_path.unlink.called),
         ("organism star", main_tab, "main-watchlist-store.data", "toggle-watch",
          {"type": "toggle-watch", "taxid": 1392}, ([1], [], {}, {}, None),
-         lambda m, r: m.toggle_entry.called),
+         lambda m, r: r["service"].set_entries_enabled.called),
         ("watched star", main_tab, "main-watchlist-store.data", "toggle-watch-entry",
          {"type": "toggle-watch-entry", "key": 1392}, ([1], [], {}, {}, None),
-         lambda m, r: m.toggle_entry.called),
+         lambda m, r: r["service"].set_entries_enabled.called),
     ]
 
 
@@ -358,27 +369,44 @@ def _run_watchlist_action(tmp_path, app, module, output, inp, trigger, args, pee
     manager.get_enabled_watchlists.return_value = []
     manager.get_entry_by_taxid.return_value = entry
     manager.get_entries_with_toggle_state.return_value = [{"taxid": 1392}]
-    manager.get_all_entries.return_value = {}
+    manager.get_all_entries.return_value = {1392: entry}
     manager.get_watchlist_pathogens_preview.return_value = []
     manager.toggle_entry.return_value = True
     manager.apply_validation_results.return_value = 0
+    # The watchlist service every change goes through (plan 4d): each
+    # operation answers ok.
+    service = MagicMock()
+    for name in SERVICE_OPERATIONS:
+        getattr(service, name).return_value = SimpleNamespace(
+            ok=True, code="ok", sentence=f"{name} done.", version="v-1")
+    service.entry_id_of.return_value = "id-1392"
+    service.key_of.return_value = 1392
+    service.custom_keys.return_value = set()
     target = SimpleNamespace(id="mine", source="user", name="Mine", file_path=MagicMock())
     loader = MagicMock()
     loader.sanitize_upload_name.return_value = "mine.yaml"
     loader.classify_upload_collision.return_value = None
     loader.discover_watchlists.return_value = [target]
     loader.user_watchlist_dir = str(user_dir)
-    rec = {"entry": entry, "target": target,
+    rec = {"entry": entry, "target": target, "service": service,
            "written": lambda: (user_dir / ".pending" / "mine.yaml").exists(),
            "discarded": lambda: not pending.exists()}
     fn = get_callback_fn(app, output, input_contains=inp)
     patches = [
         patch.object(wt, "get_watchlist_manager", return_value=manager),
         patch.object(main_tab, "get_watchlist_manager", return_value=manager),
+        patch.object(wt, "get_watchlist_service", return_value=service),
+        patch.object(main_tab, "get_watchlist_service", return_value=service),
         patch.object(main_tab, "_entry_key_of_row", return_value=1392),
         patch.object(main_tab, "_watchlist_store_data", return_value={}),
         patch("nanometa_live.core.watchlist.watchlist_loader.get_watchlist_loader",
               return_value=loader),
+        # The manager module caches the loader the first call returns; a
+        # first call during this patch kept the mock for the rest of the
+        # worker's tests (tests/test_watchlist_live_readers.py failed after
+        # this one). The cache is patched too, so it is restored.
+        patch("nanometa_live.core.watchlist.watchlist_manager._watchlist_loader",
+              loader),
     ]
     for p in patches:
         p.start()
@@ -396,7 +424,8 @@ def _run_watchlist_action(tmp_path, app, module, output, inp, trigger, args, pee
 
 
 def _changed(manager, loader, rec, before_entry):
-    calls = [c[0] for c in manager.method_calls + loader.method_calls]
+    calls = [c[0] for c in (manager.method_calls + loader.method_calls
+                            + rec["service"].method_calls)]
     return ([c for c in calls if c in MUTATORS]
             + [n for n in ("written", "discarded") if rec[n]()]
             + (["entry"] if vars(rec["entry"]) != before_entry else [])

@@ -272,16 +272,19 @@ def _install_werkzeug_config_service(config, backend_manager, source_name) -> No
 
     The watchlist service is installed beside it from the raw boot
     configuration (``watchlist`` block included), as on the API server;
-    with no hub to wake, it has no ``on_change``.
+    with no hub to wake, its ``on_change`` only submits the configuration
+    to the readiness service (plan 4d, ruling F).
     """
     from nanometa_live.api.config_service import install_config_service
     from nanometa_live.core.watchlist.service import install_watchlist_service
-    from nanometa_live.viewmodels.readiness import get_readiness_service
+    from nanometa_live.viewmodels.readiness import (
+        get_readiness_service, watchlist_change_hook)
 
     service = install_config_service(config, backend=backend_manager,
                                      source_name=source_name)
-    install_watchlist_service(config or {})
     readiness = get_readiness_service()
+    install_watchlist_service(
+        config or {}, on_change=watchlist_change_hook(readiness, service))
     service.on_change = lambda: readiness.submit(service.effective_config())
 
 

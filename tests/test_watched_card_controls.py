@@ -69,8 +69,14 @@ def _click(star, config):
     """Call the main tab's callback whose pattern Input is the star's type,
     with the click as Dash delivers it."""
     from nanometa_live.app.tabs import main_tab
+    from nanometa_live.core.watchlist import service as service_module
+    from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
     from tests.dash_test_utils import make_callback_app
+    from tests.organism_trees import service_for
     app = make_callback_app(main_tab.register_main_callbacks)
+    # The star goes through the process's watchlist service (plan 4d); this
+    # one changes the test's manager in memory.
+    service_module._service = service_for(get_watchlist_manager())
     wanted = f'"type":"{star["type"]}"'
     fns = [spec["callback"].__wrapped__ for spec in app.callback_map.values()
            if any(wanted in str(i.get("id", "")).replace(" ", "")

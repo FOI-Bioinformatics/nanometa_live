@@ -29,7 +29,9 @@ import dash_bootstrap_components as dbc
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 # Chart functionality moved to Taxonomy tab - no chart builders needed here
 from nanometa_live.core.taxonomy import database_profile
-from nanometa_live.core.watchlist.service import ensure_manager_loaded
+from nanometa_live.core.watchlist.service import (
+    NO_SERVICE_SENTENCE, NOT_CHANGED_TITLE, ensure_manager_loaded,
+    get_watchlist_service)
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.app.app import background_callback_manager
 from nanometa_live.app.utils.callback_helpers import (
@@ -126,6 +128,11 @@ def _entry_key_of_row(manager, row_taxid):
             and row_taxid in manager._entries):
         return row_taxid
     return None
+
+
+def _not_changed(sentence):
+    """A ``toast-message`` toast for a watchlist change the service refused."""
+    return toast_message(NOT_CHANGED_TITLE, sentence, "warning")
 
 
 def _watchlist_store_data(manager):
@@ -522,6 +529,9 @@ def register_main_callbacks(app: Dash):
     @app.callback(
         Output("main-watchlist-store", "data", allow_duplicate=True),
         Output("toast-message", "data", allow_duplicate=True),
+        # Bumped after a change, so the Watchlist tab and the worker
+        # snapshot (watchlist-entries-snapshot) follow the star.
+        Output("watchlist-tab-state", "data", allow_duplicate=True),
         Input({"type": "toggle-watch", "taxid": dash.ALL}, "n_clicks"),
         [
             State({"type": "toggle-watch", "taxid": dash.ALL}, "id"),
@@ -534,23 +544,26 @@ def register_main_callbacks(app: Dash):
     def toggle_watch_species(n_clicks_list, button_ids, watchlist, config, selected_sample):
         """Toggle a species in/out of the watchlist using WatchlistManager."""
         if not any(n_clicks_list) or not ctx.triggered:
-            return no_update, no_update
+            return no_update, no_update, no_update
 
         # Get the triggered button's taxid
         triggered_id = ctx.triggered_id
         if not isinstance(triggered_id, dict):
-            return no_update, no_update
+            return no_update, no_update, no_update
 
         taxid = triggered_id.get("taxid")
         if taxid is None:
-            return no_update, no_update
+            return no_update, no_update, no_update
 
         refused = remote_refusal()
         if refused:
-            return no_update, toast_message(*refused)
+            return no_update, toast_message(*refused), no_update
 
         ensure_manager_loaded(config)
         manager = get_watchlist_manager()
+        service = get_watchlist_service()
+        if service is None:
+            return no_update, _not_changed(NO_SERVICE_SENTENCE), no_update
 
         # The entry this row IS, if any: its own database node, or on an
         # NCBI database the entry's NCBI taxid. Looked up among the keys
@@ -559,11 +572,18 @@ def register_main_callbacks(app: Dash):
         entry_key = _entry_key_of_row(manager, taxid)
 
         if entry_key is not None:
-            # Toggle the entry (disable if enabled, enable if disabled)
+            # Switch the entry to the state opposite to the one it holds,
+            # stated to the service (a disabled entry is switched on).
             entry = manager._entries[entry_key]
             new_state = not entry.enabled
-            manager.toggle_entry(entry_key, new_state)
-            logging.info(f"Toggled watchlist entry {entry.name} (key: {entry_key}) to enabled={new_state}")
+            entry_id = service.entry_id_of(entry_key)
+            if entry_id is None:
+                return no_update, no_update, no_update
+            outcome = service.set_entries_enabled([entry_id], new_state)
+            if not outcome.ok:
+                return no_update, _not_changed(outcome.sentence), no_update
+            logging.info(f"Watchlist entry {entry.name} (key: {entry_key}) "
+                         f"set to enabled={new_state}")
         else:
             # Add new custom entry to watchlist
             main_dir = resolve_outdir_for_fingerprint(config)
@@ -592,10 +612,13 @@ def register_main_callbacks(app: Dash):
                 entry_data["taxid"] = taxid
             else:
                 entry_data["db_taxid"] = taxid
-            manager.add_custom_entry(entry_data)
+            outcome = service.add_custom(entry_data)
+            if not outcome.ok:
+                return no_update, _not_changed(outcome.sentence), no_update
             logging.info(f"Added custom watchlist entry: {species_name} (taxid: {taxid})")
 
-        return _watchlist_store_data(manager), no_update
+        return (_watchlist_store_data(manager), no_update,
+                {"last_update": f"star-{taxid}"})
 
     # The star of a WATCHED card: it names its entry by the manager's key
     # and toggles that entry; it never adds one. Keyed by the card's taxid
@@ -606,6 +629,7 @@ def register_main_callbacks(app: Dash):
     @app.callback(
         Output("main-watchlist-store", "data", allow_duplicate=True),
         Output("toast-message", "data", allow_duplicate=True),
+        Output("watchlist-tab-state", "data", allow_duplicate=True),
         Input({"type": "toggle-watch-entry", "key": dash.ALL}, "n_clicks"),
         [
             State({"type": "toggle-watch-entry", "key": dash.ALL}, "id"),
@@ -624,20 +648,28 @@ def register_main_callbacks(app: Dash):
         # click of the triggered star.
         clicked = ctx.triggered[0].get("value") if ctx.triggered else None
         if not isinstance(triggered_id, dict) or not clicked:
-            return no_update, no_update
+            return no_update, no_update, no_update
         refused = remote_refusal()
         if refused:
-            return no_update, toast_message(*refused)
+            return no_update, toast_message(*refused), no_update
         manager = get_watchlist_manager()
         ensure_manager_loaded(config)
+        service = get_watchlist_service()
+        if service is None:
+            return no_update, _not_changed(NO_SERVICE_SENTENCE), no_update
         key = triggered_id.get("key")
         entry = manager._entries.get(key)
-        if entry is None:
-            return no_update, no_update
-        manager.toggle_entry(key, not entry.enabled)
-        logging.info(f"Toggled watchlist entry {entry.name} (key: {key}) "
-                     f"to enabled={entry.enabled}")
-        return _watchlist_store_data(manager), no_update
+        entry_id = service.entry_id_of(key) if entry is not None else None
+        if entry_id is None:
+            return no_update, no_update, no_update
+        new_state = not entry.enabled
+        outcome = service.set_entries_enabled([entry_id], new_state)
+        if not outcome.ok:
+            return no_update, _not_changed(outcome.sentence), no_update
+        logging.info(f"Watchlist entry {entry.name} (key: {key}) "
+                     f"set to enabled={new_state}")
+        return (_watchlist_store_data(manager), no_update,
+                {"last_update": f"star-entry-{key}"})
 
     # Toggle collapse for "Not Detected" watchlist section. The cards are
     # rendered HERE, on open, from the species dicts the results callback

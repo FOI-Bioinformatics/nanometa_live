@@ -477,3 +477,25 @@ def get_readiness_service() -> ReadinessService:
         if _service is None:
             _service = ReadinessService()
         return _service
+
+
+def watchlist_change_hook(readiness: ReadinessService, config_service,
+                          wake: Optional[Callable[[], None]] = None
+                          ) -> Callable[[], None]:
+    """The watchlist service's ``on_change`` on both servers (plan 4d,
+    ruling F).
+
+    The readiness fingerprint includes the switched-on watchlist, so after a
+    watchlist change the held result describes the previous watchlist and
+    Start reads "readiness for another configuration" until the inputs are
+    submitted again. The hook wakes the hub (``wake``; the Werkzeug server
+    has none) and submits the configuration service's effective
+    configuration, whose watchlist ``submit`` reads from the live manager.
+    One submit per change; the watchlist service calls it outside its locks.
+    """
+    def hook() -> None:
+        if wake is not None:
+            wake()
+        readiness.submit(config_service.effective_config())
+
+    return hook

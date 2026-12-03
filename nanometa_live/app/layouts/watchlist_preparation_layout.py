@@ -23,6 +23,7 @@ from nanometa_live.app.layouts.watchlist_layout import (
     _create_collapsible_watchlist_files,
     _create_collapsible_add_species,
     _create_entry_edit_modal,
+    _create_remove_custom_modal,
     _create_api_details_modal,
     _create_validation_progress_modal,
 )
@@ -128,6 +129,7 @@ def create_watchlist_preparation_layout() -> html.Div:
 
         # Modals (watchlist + preparation)
         _create_entry_edit_modal(),
+        _create_remove_custom_modal(),
         _create_api_details_modal(),
         _create_validation_progress_modal(),
         *build_prep_modals(),

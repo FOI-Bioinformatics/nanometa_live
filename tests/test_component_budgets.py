@@ -477,24 +477,34 @@ class TestNestedToggleSpuriousFire:
             with pytest.raises(PreventUpdate):
                 self._fn(app)([True], [trig])
 
-    def test_a_genuine_change_still_applies(self, app):
+    def test_a_genuine_change_still_applies(self, app, tmp_path):
+        # The change goes through the watchlist service (plan 4d), which
+        # saves it to the project's state file.
         from nanometa_live.app.tabs import watchlist_tab
+        from nanometa_live.core.watchlist.service import (
+            install_watchlist_service, reset_watchlist_service)
+        from nanometa_live.core.watchlist.watchlist_manager import (
+            reset_watchlist_manager)
 
-        mgr = get_watchlist_manager()
-        mgr._entries.clear()
-        mgr._name_index.clear()
-        mgr.add_custom_entry({
-            "taxid": 4242, "name": "Testus organismus",
-            "threat_level": "high", "enabled": True,
-            "alert_threshold": 10,
-        })
-        trig = {"type": "watchlist-nested-pathogen-toggle",
-                "index": 4242, "watchlist": "custom_list"}
-        with patch.object(watchlist_tab, "ctx") as mock_ctx:
-            mock_ctx.triggered_id = trig
-            state, _toast = self._fn(app)([False], [trig])
-        assert mgr._entries[4242].enabled is False
-        assert "4242" in state["last_update"]
+        reset_watchlist_manager()
+        try:
+            service = install_watchlist_service(
+                {"project_dir": str(tmp_path), "data_dir": str(tmp_path / "data")})
+            assert service.add_custom({
+                "taxid": 4242, "name": "Testus organismus",
+                "threat_level": "high", "alert_threshold": 10,
+            }).ok
+            mgr = get_watchlist_manager()
+            trig = {"type": "watchlist-nested-pathogen-toggle",
+                    "index": 4242, "watchlist": "custom_list"}
+            with patch.object(watchlist_tab, "ctx") as mock_ctx:
+                mock_ctx.triggered_id = trig
+                state, _toast = self._fn(app)([False], [trig])
+            assert mgr._entries[4242].enabled is False
+            assert "4242" in state["last_update"]
+        finally:
+            reset_watchlist_service()
+            reset_watchlist_manager()
 
 
 class TestWatchlistFilesCallback:

@@ -107,15 +107,21 @@ def main():
     # ids the run recorded in .nanometa.run.json, so a post-hoc report
     # reproduces the run's own screen instead of silently rendering NOT
     # SCREENED (2026-08-17 storage audit, finding R2).
+    # The lists are switched on through the read-only service: in this
+    # process's manager only, never in the state file.
     watchlist_ids = _resolve_watchlist_ids(args.watchlist, results)
     if watchlist_ids:
-        from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
-        wm = get_watchlist_manager()
+        from nanometa_live.core.watchlist.service import get_watchlist_service
+        service = get_watchlist_service()
         for wl in watchlist_ids:
-            try:
-                wm.enable_watchlist(wl)
-            except Exception as e:  # noqa: BLE001 -- surface, keep going
-                print(f"Warning: could not enable watchlist '{wl}': {e}", file=sys.stderr)
+            if service is None:
+                print(f"Warning: could not enable watchlist '{wl}': the "
+                      "watchlist was not loaded.", file=sys.stderr)
+                continue
+            outcome = service.set_list_enabled(wl, True)
+            if not outcome.ok:
+                print(f"Warning: could not enable watchlist '{wl}': "
+                      f"{outcome.sentence}", file=sys.stderr)
 
     output = (os.path.abspath(os.path.expanduser(args.output))
               if args.output else os.path.join(results, "report"))

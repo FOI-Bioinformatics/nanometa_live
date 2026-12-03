@@ -66,16 +66,22 @@ class TestCallersUseTheBatchMethod:
         from nanometa_live.app.tabs.watchlist_tab import (
             register_watchlist_callbacks,
         )
+        from nanometa_live.core.watchlist.service import WatchlistService
+        from tests.organism_trees import service_for
         app = make_callback_app(register_watchlist_callbacks)
         fn = get_callback_fn(
             app, "watchlist-tab-state", input_contains="watchlist-enable-all-btn")
+        # Dash's Disable All is one operation of the watchlist service (one
+        # write of the state file; this read-only one writes none).
+        service = service_for(manager)
 
         with patch.object(watchlist_tab, "get_watchlist_manager",
                           return_value=manager), \
+             patch.object(watchlist_tab, "get_watchlist_service",
+                          return_value=service), \
              patch.object(watchlist_tab, "ctx") as mock_ctx, \
-             patch.object(WatchlistManager, "set_entries_enabled",
-                          autospec=True,
-                          side_effect=WatchlistManager.set_entries_enabled) as batch:
+             patch.object(WatchlistService, "set_all_enabled", autospec=True,
+                          side_effect=WatchlistService.set_all_enabled) as batch:
             mock_ctx.triggered_id = "watchlist-disable-all-btn"
             fn(None, 1, 0)
         assert batch.call_count == 1

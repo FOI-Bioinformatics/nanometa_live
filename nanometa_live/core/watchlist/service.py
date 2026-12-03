@@ -108,6 +108,11 @@ CHANGED_SENTENCE = (
     "This entry was changed since the dialog was opened; nothing was saved. "
     "The current values are shown.")
 NAME_REQUIRED_SENTENCE = "A species name is required."
+#: The title under which Dash states a refused watchlist change.
+NOT_CHANGED_TITLE = "Watchlist not changed"
+NO_SERVICE_SENTENCE = (
+    "The watchlist service is not running in this process; nothing was "
+    "changed.")
 
 
 @dataclass(frozen=True)
@@ -331,6 +336,14 @@ class WatchlistService:
     def key_of(self, entry_id: str) -> Optional[int]:
         """The storage key of the entry whose stable id is ``entry_id``."""
         return self.manager.entry_ids().get(str(entry_id))
+
+    def custom_keys(self) -> Set[int]:
+        """The storage keys of the custom species (the entries the state's
+        ``custom`` records resolve to): the entries ``remove_custom`` can
+        remove. One index pass for all of them."""
+        refs = [ref_of_record(record) for record in self._state.custom]
+        return {key for key in self.manager.keys_for_refs(refs).values()
+                if key is not None}
 
     # ------------------------------------------------------------------
     # Boot and reload

@@ -333,6 +333,30 @@ def test_the_composition_shares_the_process_readiness_service(
         set_config_service(None)
 
 
+def test_a_watchlist_change_wakes_the_hub_and_resubmits_readiness(
+        tmp_path, sample_config, test_datasets):
+    # The readiness fingerprint includes the switched-on watchlist, so a
+    # watchlist change submits the configuration again (plan 4d, ruling F).
+    from nanometa_live.api.server import build_asgi_app
+    from nanometa_live.api.config_service import set_config_service
+    from nanometa_live.core.watchlist.service import get_watchlist_service
+    from nanometa_live.viewmodels.readiness import get_readiness_service
+    from nanometa_live.api.hub import StateHub
+    dash_app, backend = _dash(tmp_path, sample_config)
+    service = get_readiness_service()
+    try:
+        # The hook holds the hub's wake from composition time.
+        with patch.object(StateHub, "wake") as wake:
+            build_asgi_app(dash_app, backend, sample_config)
+            with patch.object(service, "submit") as submit:
+                get_watchlist_service().on_change()
+        wake.assert_called_once()
+        submit.assert_called_once()
+        assert submit.call_args.args[0]["main_dir"] == sample_config["main_dir"]
+    finally:
+        set_config_service(None)
+
+
 def test_lifespan_starts_the_probes_and_submits_the_boot_config(
         tmp_path, sample_config, test_datasets):
     from nanometa_live.api.server import build_asgi_app
