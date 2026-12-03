@@ -29,7 +29,8 @@ import os
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from nanometa_live.viewmodels.configuration import URL_SOURCE_LABEL, URL_SOURCE_REQUIRED
+from nanometa_live.viewmodels.configuration import (
+    RUN_PINNED_NOTE, URL_SOURCE_LABEL, URL_SOURCE_REQUIRED)
 from nanometa_live.viewmodels.configuration_fields import (
     FIELD_BY_KEY,
     FIELDS,
@@ -90,14 +91,12 @@ FOLDERS_NOT_APPLIED = ("Folder changes were not applied; change them after "
 
 def apply_notice(config: Mapping[str, Any], pinned: bool) -> Tuple[str, str, str]:
     """(title, message, level) of an accepted Apply, as Dash's toast: a run
-    in progress keeps its folders (``pinned``) and says so."""
+    in progress keeps its folders (``pinned``) and says which settings act
+    now (``RUN_PINNED_NOTE``, the view's note)."""
     name = (config or {}).get("analysis_name")
     if pinned:
         return ("Changes Applied (run in progress)",
-                "Display and watchlist settings take effect now. The running "
-                "analysis keeps its input and results folders; pipeline "
-                f"settings apply to the next Start. Analysis name: {name}",
-                "warning")
+                f"{RUN_PINNED_NOTE} Analysis name: {name}", "warning")
     return ("Changes Applied",
             f"Configuration changes have been applied. Analysis name: {name}",
             "success")

@@ -34,9 +34,9 @@ logger = logging.getLogger(__name__)
 
 #: The note of a configuration applied while a run is active (Dash's toast).
 RUN_PINNED_NOTE = (
-    "Display and watchlist settings take effect now. The running analysis "
-    "keeps its input and results folders; pipeline settings apply to the "
-    "next Start.")
+    "The display settings, the watchlist, the negative controls and the "
+    "minimum reads take effect now. The running analysis keeps its input "
+    "and results folders; pipeline settings apply to the next Start.")
 #: The note of a folder field the running analysis keeps.
 FOLDER_PINNED_NOTE = ("The running analysis keeps this folder; change it "
                       "after the run has ended.")
@@ -141,7 +141,10 @@ class FieldView:
 
 @dataclass(frozen=True)
 class ConfigurationView:
-    """The Configuration form of one configuration version."""
+    """The Configuration form of one configuration version. ``edit_version``
+    is the version a page's draft is based on and sends with Apply: the
+    version of the last change other than the offline switch (final fix
+    wave, F-I1)."""
     version: str
     groups: Tuple[Tuple[str, Tuple[FieldView, ...]], ...]
     derived_results_folder: str
@@ -149,6 +152,7 @@ class ConfigurationView:
     pinned_note: Optional[str]
     offline: bool
     source_name: str
+    edit_version: str = ""
 
 
 # --------------------------------------------------------------------------- #
@@ -624,7 +628,8 @@ def _field_view(spec: FieldSpec, values: Mapping[str, Any], config: Mapping[str,
 
 def gather_configuration(*, config: Optional[Mapping[str, Any]],
                          status: Optional[Mapping[str, Any]], samples: Any,
-                         version: str, source_name: Optional[str] = None
+                         version: str, source_name: Optional[str] = None,
+                         edit_version: Optional[str] = None
                          ) -> ConfigurationView:
     """The Configuration form of ``config`` (version ``version``).
 
@@ -633,6 +638,7 @@ def gather_configuration(*, config: Optional[Mapping[str, Any]],
     folder is the run's. ``samples`` are the detected sample names, offered
     as negative controls. ``source_name`` names where the configuration came
     from (a preset's name); without it, "Default Configuration".
+    ``edit_version`` is the version a draft is based on (None: ``version``).
     """
     from nanometa_live.app.utils.outdir_resolution import resolve_run_outdir
 
@@ -649,5 +655,6 @@ def gather_configuration(*, config: Optional[Mapping[str, Any]],
         version=version, groups=groups, derived_results_folder=derived or "",
         run_pinned=run_pinned, pinned_note=RUN_PINNED_NOTE if run_pinned else None,
         offline=bool(config.get("offline_mode")),
-        source_name=source_name or DEFAULT_SOURCE_NAME)
+        source_name=source_name or DEFAULT_SOURCE_NAME,
+        edit_version=edit_version or version)
 

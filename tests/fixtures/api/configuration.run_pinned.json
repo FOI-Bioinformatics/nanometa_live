@@ -2,13 +2,14 @@
   "epoch": 7,
   "notice": {
     "level": "warning",
-    "message": "Display and watchlist settings take effect now. The running analysis keeps its input and results folders; pipeline settings apply to the next Start. Analysis name: demo Folder changes were not applied; change them after the run has ended.",
+    "message": "The display settings, the watchlist, the negative controls and the minimum reads take effect now. The running analysis keeps its input and results folders; pipeline settings apply to the next Start. Analysis name: demo Folder changes were not applied; change them after the run has ended.",
     "title": "Changes Applied (run in progress)"
   },
   "refusal": null,
   "stale": null,
   "view": {
     "derived_results_folder": "/data/project/results/demo",
+    "edit_version": "0a1b2c3d-4",
     "groups": [
       {
         "advanced": false,
@@ -1367,7 +1368,7 @@
       }
     ],
     "offline": false,
-    "pinned_note": "Display and watchlist settings take effect now. The running analysis keeps its input and results folders; pipeline settings apply to the next Start.",
+    "pinned_note": "The display settings, the watchlist, the negative controls and the minimum reads take effect now. The running analysis keeps its input and results folders; pipeline settings apply to the next Start.",
     "run_pinned": true,
     "source_name": "Default Configuration",
     "version": "0a1b2c3d-4"

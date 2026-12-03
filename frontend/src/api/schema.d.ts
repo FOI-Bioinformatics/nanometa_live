@@ -1727,6 +1727,8 @@ export interface components {
         ConfigurationViewModel: {
             /** Derived Results Folder */
             derived_results_folder: string;
+            /** Edit Version */
+            edit_version: string;
             /** Groups */
             groups: components["schemas"]["ConfigGroupView"][];
             /** Offline */

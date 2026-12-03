@@ -191,9 +191,10 @@ def test_apply_notice_is_dashs_toast():
         "success")
     assert apply_notice(config, pinned=True) == (
         "Changes Applied (run in progress)",
-        "Display and watchlist settings take effect now. The running analysis "
-        "keeps its input and results folders; pipeline settings apply to the "
-        "next Start. Analysis name: Run A",
+        "The display settings, the watchlist, the negative controls and the "
+        "minimum reads take effect now. The running analysis keeps its input "
+        "and results folders; pipeline settings apply to the next Start. "
+        "Analysis name: Run A",
         "warning")
 
 

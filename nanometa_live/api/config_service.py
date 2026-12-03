@@ -1,9 +1,26 @@
 """The configuration service: the one configuration of the process.
 
 The service holds one configuration dict and a version string
-``"<boot id>-<n>"``. The boot id is random per process and ``n`` rises with
-every change, so a version never repeats across a restart, and a page that
-loaded the configuration before a restart is told that it is stale.
+``"<boot id>-<n>"``. The boot id is 32 random bits per process and ``n``
+rises with every change, so a version does not repeat in practice across a
+restart, and a page that loaded the configuration before a restart is told
+that it is stale.
+
+The edit version (``edit_version``) is the version of the last change that
+was not the offline switch. Offline mode is not a field of the form (Apply
+ignores it; Reset and Load keep it), so the switch does not make a page's
+draft stale: a draft is based on the edit version, and Apply, Reset and
+Load accept any version of this process from the edit version to the
+current one (final fix wave, F-I1).
+
+Operations are serialised by an operation lock, which is held while an
+operation reads the disk (folder and database checks, the
+last-session.yaml write, the offline initialisation). The data lock is
+held only to read or commit the dict and the version, so the readers
+(``version``, ``config()``, ``held()``, ``effective_config()``) never wait
+for disk I/O; a hung mount delays the next operation only. A change that
+does not take the operation lock (``adopt_launch``) and lands while an
+operation computes makes that operation stale at its commit (S-I2).
 
 Every change goes through an operation that validates, persists where Dash
 persisted (``last-session.yaml`` for Apply, Reset and the offline switch,
@@ -84,6 +101,10 @@ PRESET_NAME_RESERVED = ('"last-session" is the automatic save of the applied '
 PRESET_NAME_MAX = 80
 DATABASE_TITLE = "Database configured"
 DATABASE_UPDATED = "Configuration updated: kraken_db -> {path}"
+#: Added to the database notice during a run: the running analysis keeps the
+#: database it was launched with.
+DATABASE_NEXT_START = ("The running analysis keeps its database; this one is "
+                       "used from the next Start.")
 IMPORT_TITLE = "Configuration imported"
 IMPORT_APPLIED = "The imported configuration is now the configuration of this session."
 #: Characters a preset name may hold; any other becomes "_".
@@ -91,6 +112,8 @@ _PRESET_UNSAFE = re.compile(r"[^A-Za-z0-9 _.-]")
 #: ``expected_version`` of the operations that are not based on a page's
 #: copy of the configuration (the offline switch, Open Results).
 _NO_VERSION = object()
+#: The source a change leaves as it is (the fourth item a change may return).
+_SAME_SOURCE = object()
 
 
 class _PresetNotFound(Exception):
@@ -107,7 +130,8 @@ class ServiceResult:
     was not current, ``not_found`` when a preset name is not listed;
     ``saved_path`` is the file a Save wrote. ``source_name`` names where
     the configuration came from (the boot file, a loaded preset; None: the
-    defaults).
+    defaults). ``edit_version`` is the edit version with ``version`` (None:
+    the same as ``version``).
     """
     ok: bool
     config: Dict[str, Any]
@@ -118,6 +142,7 @@ class ServiceResult:
     not_found: bool = False
     saved_path: Optional[str] = None
     source_name: Optional[str] = None
+    edit_version: Optional[str] = None
 
 
 def running_run_config(stored: Mapping[str, Any],
@@ -173,12 +198,19 @@ class ConfigService:
                  configs_dir_for: Optional[Callable[[Mapping[str, Any]], str]] = None,
                  source_name: Optional[str] = None) -> None:
         self._backend = backend
-        # Not reentrant: nothing under it calls back into the service, and
-        # ``on_change`` runs after it is released.
+        # The data lock: held only to read or commit the dict, the version
+        # and the source, never across disk I/O. Not reentrant: nothing
+        # under it calls back into the service, and ``on_change`` runs after
+        # it is released.
         self._lock = threading.Lock()
+        # The operation lock: one operation at a time, held across its disk
+        # I/O; taken before the data lock, never under it.
+        self._op_lock = threading.Lock()
         self._config: Dict[str, Any] = dict(boot_config) if boot_config else {}
         self._boot_id = secrets.token_hex(4)
         self._n = 0
+        #: ``n`` of the last change that was not the offline switch.
+        self._edit_n = 0
         #: Called once, outside the lock, each time the version moves.
         self.on_change = on_change
         self._configs_dir_for = configs_dir_for or _default_configs_dir
@@ -195,6 +227,18 @@ class ConfigService:
     def version(self) -> str:
         with self._lock:
             return self._version_locked()
+
+    @property
+    def edit_version(self) -> str:
+        """The version of the last change other than the offline switch:
+        the version a page's draft is based on (see the module docstring)."""
+        with self._lock:
+            return self._edit_version_locked()
+
+    def versions(self) -> Tuple[str, str]:
+        """(version, edit version), read together."""
+        with self._lock:
+            return self._version_locked(), self._edit_version_locked()
 
     def config(self) -> Dict[str, Any]:
         """A copy of the configuration (not reconciled with a running run)."""
@@ -226,11 +270,12 @@ class ConfigService:
         effective configuration reads it."""
         return self._status()
 
-    def held(self) -> Tuple[Dict[str, Any], str, Optional[str]]:
-        """A copy of the configuration, its version and its source name,
-        read together."""
+    def held(self) -> Tuple[Dict[str, Any], str, Optional[str], str]:
+        """A copy of the configuration, its version, its source name and
+        its edit version, read together."""
         with self._lock:
-            return dict(self._config), self._version_locked(), self._source
+            return (dict(self._config), self._version_locked(), self._source,
+                    self._edit_version_locked())
 
     def presets(self) -> Tuple[Tuple[str, str], ...]:
         """(name, date) of each saved configuration, newest first. The name
@@ -302,15 +347,21 @@ class ConfigService:
             normalise_config_paths(config)
             self._pin_run_folders(config, running)
             autosave_session_config(config, self._configs_dir_for(config))
-            self._source = None           # under the lock (``_change``)
             return config, None, ("Configuration Reset",
-                                  "All settings have been restored to defaults", "info")
+                                  "All settings have been restored to defaults",
+                                  "info"), None
         return self._change("reset", expected_version, change)
 
     def load_preset(self, name: Any, expected_version: str) -> ServiceResult:
         """The saved configuration ``name``, keeping the session identity
         keys (C5), with the derived results folder (the run's during a run).
-        Not persisted, and offline mode does not change."""
+        Not persisted, and offline mode does not change.
+
+        Visualization-only mode follows Apply's rule (``_built``, final fix
+        wave S-I1): a loaded configuration that names an input folder and a
+        database leaves it, so Start comes back and the pages show the
+        preset's folder; otherwise the folder Open Results is showing stays,
+        as Reset keeps it."""
         def change(current, running):
             from nanometa_live.app.tabs.config_tab_helpers import SESSION_IDENTITY_KEYS
             from nanometa_live.core.config.config_loader import ConfigLoader
@@ -324,11 +375,17 @@ class ConfigService:
                     config[key] = current[key]
                 else:
                     config.pop(key, None)
-            config["results_output_directory"] = resolve_run_outdir(config)
+            viewed = _viewed_folder(current)
+            if (config.get("visualization_only")
+                    and config.get("nanopore_output_directory")
+                    and config.get("kraken_db")):
+                config["visualization_only"] = False
+                viewed = None
+            config["results_output_directory"] = viewed or resolve_run_outdir(config)
             self._pin_run_folders(config, running)
-            self._source = name           # under the lock (``_change``)
             return config, None, ("Configuration Loaded",
-                                  f"Successfully loaded configuration: {name}", "success")
+                                  f"Successfully loaded configuration: {name}",
+                                  "success"), name
         return self._change("load", expected_version, change)
 
     def set_offline(self, flag: Any) -> ServiceResult:
@@ -395,8 +452,10 @@ class ConfigService:
             config["external_kraken2_db"] = folder
             self._pin_run_folders(config, running)
             autosave_session_config(config, self._configs_dir_for(config))
-            return config, None, (DATABASE_TITLE,
-                                  DATABASE_UPDATED.format(path=folder), "success")
+            message = DATABASE_UPDATED.format(path=folder)
+            if running:
+                message = f"{message}. {DATABASE_NEXT_START}"
+            return config, None, (DATABASE_TITLE, message, "success")
         return self._change("use_database", _NO_VERSION, change)
 
     def adopt_import(self, config: Optional[Mapping[str, Any]],
@@ -410,8 +469,7 @@ class ConfigService:
             imported = dict(config or {})
             imported["results_output_directory"] = resolve_run_outdir(imported)
             self._pin_run_folders(imported, running)
-            self._source = source_name    # under the lock (``_change``)
-            return imported, None, (IMPORT_TITLE, IMPORT_APPLIED, "success")
+            return imported, None, (IMPORT_TITLE, IMPORT_APPLIED, "success"), source_name
         return self._change("import", _NO_VERSION, change)
 
     def adopt_launch(self, config: Optional[Mapping[str, Any]]) -> None:
@@ -499,6 +557,9 @@ class ConfigService:
 
     def _version_locked(self) -> str:
         return f"{self._boot_id}-{self._n}"
+
+    def _edit_version_locked(self) -> str:
+        return f"{self._boot_id}-{self._edit_n}"
 
     def _status(self) -> Dict[str, Any]:
         if self._backend is None:
@@ -592,48 +653,86 @@ class ConfigService:
 
     def _change(self, operation: str, expected_version: Any,
                 change: Callable) -> ServiceResult:
-        """Run ``change(current, running)`` under the lock and hold what it
-        returns: (config or None, refusal or None, notice or None). The
-        version is checked first unless ``expected_version`` is
-        ``_NO_VERSION``: anything but the current version string (None, a
-        number, an older version) is answered as stale."""
+        """Run ``change(current, running)`` under the operation lock and hold
+        what it returns: (config or None, refusal or None, notice or None),
+        with a fourth item, the new source name, when the change names one.
+
+        The version is checked first unless ``expected_version`` is
+        ``_NO_VERSION`` (``_accepts``: anything but a version of this
+        process from the edit version to the current one is answered as
+        stale), and again at the commit: a version moved meanwhile by a
+        change outside the operation lock makes the operation stale.
+        ``change`` runs without the data lock, so readers do not wait for
+        its disk I/O."""
         status = self._status()
         running = bool(status.get("running") or status.get("starting"))
         changed = False
-        with self._lock:
-            current = dict(self._config)
-            version = self._version_locked()
-            if expected_version is not _NO_VERSION and (
-                    not isinstance(expected_version, str) or expected_version != version):
-                return ServiceResult(ok=False, config=current, version=version,
-                                     refusal=ConfigRefusal(
-                                         title=STALE_TITLE, message=STALE_MESSAGE,
-                                         level="warning", fields={}),
-                                     stale=True, source_name=self._source)
-            source = self._source
+        with self._op_lock:
+            with self._lock:
+                current = dict(self._config)
+                version = self._version_locked()
+                source = self._source
+                if expected_version is not _NO_VERSION and not self._accepts(
+                        expected_version):
+                    return self._stale_locked()
             try:
-                config, refusal, notice = change(current, running)
+                answer = change(current, running)
             except _PresetNotFound as missing:
                 return self._refused(current, version, source,
                                      _not_found(missing.args[0]), not_found=True)
             except Exception as exc:
-                config, refusal, notice = None, self._unexpected(
-                    operation, exc, "The configuration could not be changed"), None
+                answer = (None, self._unexpected(
+                    operation, exc, "The configuration could not be changed"), None)
+            config, refusal, notice = answer[:3]
+            new_source = answer[3] if len(answer) > 3 else _SAME_SOURCE
             if refusal is not None:
-                self._source = source     # a refused change names nothing new
                 return self._refused(current, version, source, refusal)
-            # A Load of a configuration equal to the held one still names a
-            # new source, which every page states: the version moves.
-            if config != self._config or self._source != source:
-                self._config = config
-                self._n += 1
-                changed = True
-            result = ServiceResult(ok=True, config=dict(self._config),
-                                   version=self._version_locked(), notice=notice,
-                                   source_name=self._source)
+            with self._lock:
+                if self._version_locked() != version:
+                    return self._stale_locked()
+                if new_source is not _SAME_SOURCE:
+                    self._source = new_source
+                # A Load of a configuration equal to the held one still
+                # names a new source, which every page states: the version
+                # moves.
+                if config != self._config or self._source != source:
+                    offline_only = (
+                        self._source == source
+                        and _without_offline(config) == _without_offline(self._config))
+                    self._config = config
+                    self._n += 1
+                    if not offline_only:
+                        self._edit_n = self._n
+                    changed = True
+                result = ServiceResult(ok=True, config=dict(self._config),
+                                       version=self._version_locked(), notice=notice,
+                                       source_name=self._source,
+                                       edit_version=self._edit_version_locked())
         if changed:
             self._notify()
         return result
+
+    def _accepts(self, expected_version: Any) -> bool:
+        """Whether a page's ``expected_version`` is current for a change: a
+        version of this process from the edit version to the current one.
+        Under the data lock."""
+        if not isinstance(expected_version, str):
+            return False
+        boot, _, n = expected_version.rpartition("-")
+        if boot != self._boot_id or not n.isascii() or not n.isdigit():
+            return False
+        return self._edit_n <= int(n) <= self._n
+
+    def _stale_locked(self) -> ServiceResult:
+        """The stale answer: the current configuration and the stale
+        sentence. Under the data lock."""
+        return ServiceResult(ok=False, config=dict(self._config),
+                             version=self._version_locked(),
+                             refusal=ConfigRefusal(title=STALE_TITLE,
+                                                   message=STALE_MESSAGE,
+                                                   level="warning", fields={}),
+                             stale=True, source_name=self._source,
+                             edit_version=self._edit_version_locked())
 
     def _replace(self, config: Optional[Mapping[str, Any]]) -> None:
         if not config:
@@ -644,6 +743,7 @@ class ConfigService:
             if changed:
                 self._config = new
                 self._n += 1
+                self._edit_n = self._n
         if changed:
             self._notify()
 
@@ -696,6 +796,12 @@ def _same_path(a: Any, b: Any) -> Optional[bool]:
     if not other:
         return None
     return _path_text(a) == other
+
+
+def _without_offline(config: Mapping[str, Any]) -> Dict[str, Any]:
+    """``config`` without its offline flag (what the offline switch
+    changes)."""
+    return {k: v for k, v in config.items() if k != "offline_mode"}
 
 
 def _viewed_folder(config: Mapping[str, Any]) -> Optional[str]:

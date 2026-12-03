@@ -123,6 +123,10 @@ class ConfigurationViewModel(BaseModel):
     pinned_note: Optional[str]
     offline: bool
     source_name: str
+    #: The version a page's draft is based on and sends with Apply: the
+    #: version of the last change other than the offline switch, which a
+    #: draft's Apply is not refused for.
+    edit_version: str
 
     @classmethod
     def from_view(cls, v: cv.ConfigurationView) -> "ConfigurationViewModel":
@@ -137,7 +141,8 @@ class ConfigurationViewModel(BaseModel):
                     for title, fields in v.groups],
             derived_results_folder=v.derived_results_folder,
             run_pinned=v.run_pinned, pinned_note=v.pinned_note,
-            offline=v.offline, source_name=v.source_name)
+            offline=v.offline, source_name=v.source_name,
+            edit_version=v.edit_version or v.version)
 
 
 class ConfigNoticeView(BaseModel):

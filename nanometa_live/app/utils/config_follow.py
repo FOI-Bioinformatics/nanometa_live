@@ -3,9 +3,10 @@
 The configuration service (``api/config_service.py``) holds the one
 configuration of the process. A Dash tab keeps a copy in its ``app-config``
 Store, which follows the service through the tab's ``config-version`` Store
-(``{"version", "running", "digest"}``: the service version the copy was
-made from, whether a run was active then, and a digest of the copy without
-its watchlist block), and every change a Dash
+(``{"version", "edit_version", "running", "digest"}``: the service version
+the copy was made from and its edit version, whether a run was active then,
+and a digest of the copy without its watchlist block), and every change a
+Dash
 control makes is a service operation. This module holds what those callbacks
 share: the service, the copy a tab holds, the source banner's Store value and
 the toasts of a service result. It runs in the main process only: the service
@@ -74,10 +75,11 @@ def held_for_tab(service, tab_config: Optional[Mapping[str, Any]],
     configuration now, as the run state ``status`` makes it effective (the
     backend's when None). The version is read first: a change between the
     two reads is followed on the next comparison, never missed."""
-    version = service.version
+    version, edit_version = service.versions()
     status = service.backend_status() if status is None else dict(status)
     config = with_tab_watchlist(service.effective_config(status), tab_config)
-    return config, {"version": version, "running": bool(status.get("running")),
+    return config, {"version": version, "edit_version": edit_version,
+                    "running": bool(status.get("running")),
                     "digest": copy_digest(config)}
 
 
@@ -99,7 +101,7 @@ def source_info(service) -> Dict[str, Any]:
     """The ``config-source`` Store value of the service's source: a loaded
     preset or the boot file by name (with the preset's file), the defaults
     otherwise."""
-    _config, _version, name = service.held()
+    _config, _version, name, _edit = service.held()
     if not name:
         return {"type": "default", "path": None, "name": DEFAULT_SOURCE_NAME}
     return {"type": "file", "path": service.preset_file(name), "name": name}
@@ -145,11 +147,12 @@ def result_words(result) -> Optional[Tuple[str, str, str]]:
 def dated_draft(form: Mapping[str, Any], held: Optional[Mapping[str, Any]],
                 draft: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     """The Configuration form's draft of unsaved edits ``form`` with the
-    version they were made on: the version the tab held at the first edit,
-    kept while the draft lives, so an Apply of it is refused as stale once
-    the configuration changed elsewhere."""
+    version they were made on: the edit version the tab held at the first
+    edit, kept while the draft lives, so an Apply of it is refused as stale
+    once the configuration changed elsewhere (and not after the offline
+    switch alone, which does not move the edit version)."""
     based_on = (draft_version(draft) if isinstance(draft, Mapping) and draft
-                else held_version(held))
+                else held_edit_version(held))
     return {**form, DRAFT_VERSION_KEY: based_on}
 
 
@@ -161,15 +164,25 @@ def draft_version(draft: Optional[Mapping[str, Any]]) -> Optional[str]:
 def form_version(held: Optional[Mapping[str, Any]],
                  draft: Optional[Mapping[str, Any]]) -> Optional[str]:
     """The version a Configuration form's values were based on: its draft's
-    when it holds unsaved edits, else the version the tab's copy holds."""
+    when it holds unsaved edits, else the edit version the tab's copy
+    holds."""
     if isinstance(draft, Mapping) and draft:
         return draft_version(draft)
-    return held_version(held)
+    return held_edit_version(held)
 
 
 def held_version(held: Optional[Mapping[str, Any]]) -> Optional[str]:
     """The version a tab's ``config-version`` Store says its copy holds."""
     return held.get("version") if isinstance(held, Mapping) else None
+
+
+def held_edit_version(held: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The edit version a tab's ``config-version`` Store says its copy holds
+    (the version of the last change other than the offline switch; the
+    version itself in a Store written before the edit version existed)."""
+    if not isinstance(held, Mapping):
+        return None
+    return held.get("edit_version") or held.get("version")
 
 
 def refused_marker(draft: Optional[Mapping[str, Any]],
@@ -179,12 +192,29 @@ def refused_marker(draft: Optional[Mapping[str, Any]],
     return {"version": form_version(held, draft)}
 
 
+def superseded_marker(draft: Optional[Mapping[str, Any]],
+                      held: Optional[Mapping[str, Any]],
+                      new_held: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The ``config-draft-refused`` value after this tab's Apply was taken:
+    the version the applied form's values were based on, when the Apply
+    moved the edit version (None otherwise). A form-change check that
+    answers after the Apply writes the applied values back dated with that
+    version; ``live_draft`` then discards them as it discards a refused
+    draft, so they are not marked stale and the next Apply is not refused
+    (final fix wave, S-m2)."""
+    based_on = form_version(held, draft)
+    if based_on is None or based_on == held_edit_version(new_held):
+        return None
+    return {"version": based_on}
+
+
 def live_draft(draft: Optional[Mapping[str, Any]],
                refused: Optional[Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
     """The draft, or None when its edits are those of an Apply refused as
-    stale (a form-change check that answered after the refusal wrote them
-    back). The refusal asked the operator to review the current values, so
-    those edits are not shown, marked or applied again."""
+    stale, or of this tab's own Apply already taken (a form-change check
+    that answered after it wrote them back). A refusal asked the operator
+    to review the current values, and a taken Apply holds them, so those
+    edits are not shown, marked or applied again."""
     if (draft and isinstance(refused, Mapping) and "version" in refused
             and draft_version(draft) == refused["version"]):
         return None
@@ -194,7 +224,7 @@ def live_draft(draft: Optional[Mapping[str, Any]],
 def draft_is_stale(held: Optional[Mapping[str, Any]],
                    draft: Optional[Mapping[str, Any]]) -> bool:
     """True when the tab's copy holds a known version and a draft's edits
-    were made on another one (or on none recorded): an Apply of the form
-    would then be refused as stale."""
-    now = held_version(held)
+    were made on another edit version (or on none recorded): an Apply of
+    the form would then be refused as stale."""
+    now = held_edit_version(held)
     return bool(draft) and now is not None and draft_version(draft) != now

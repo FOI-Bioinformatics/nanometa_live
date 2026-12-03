@@ -9,6 +9,7 @@
   "stale": null,
   "view": {
     "derived_results_folder": "/data/project/results/demo",
+    "edit_version": "0a1b2c3d-4",
     "groups": [
       {
         "advanced": false,

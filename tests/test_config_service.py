@@ -284,7 +284,7 @@ def test_a_mid_run_apply_pins_the_launched_folders(tmp_path):
     assert result.ok, result.refusal
     title, message, level = result.notice
     assert title == "Changes Applied (run in progress)"
-    assert "Display and watchlist settings take effect now" in message
+    assert "the negative controls and the minimum reads take effect now" in message
     assert "The next Start writes to" not in message
     assert level == "warning"
     held = s.config()
@@ -772,3 +772,183 @@ def test_the_next_folder_sentence_compares_normalised_paths(tmp_path):
     t = _service(tmp_path, backend=_backend(running=True, config=unnamed))
     result = t.apply({"analysis_name": "Run B"}, t.version)
     assert result.ok and "The next Start writes to" not in result.notice[1]
+
+
+# --------------------------------------------------------------------------- #
+# Final fix wave of plan 4b (final-findings.md)
+# --------------------------------------------------------------------------- #
+
+def test_load_after_open_results_takes_the_session_out_of_viewing(tmp_path):
+    """S-I1. Open Results, then Load a preset that names an input folder and
+    a database: the session leaves visualization-only mode as an Apply of
+    the same values would (``_built``), the pages show the preset's derived
+    folder, and Start is not refused "Not available in visualization mode"."""
+    from nanometa_live.app.utils.outdir_resolution import resolve_run_outdir
+    from nanometa_live.viewmodels.run_control import plan_start
+    s = _service(tmp_path)
+    old_run = tmp_path / "old_run"
+    old_run.mkdir()
+    assert s.view_folder(str(old_run)).ok
+    (tmp_path / "x").mkdir()
+    _write_preset(s, "field", _config(tmp_path / "x", analysis_name="Field Run"))
+    result = s.load_preset("field", s.version)
+    assert result.ok, result.refusal
+    held = s.config()
+    assert not held.get("visualization_only")
+    assert s.results_dir() == resolve_run_outdir(held) != str(old_run)
+    plan = plan_start(config=s.effective_config(), status={}, readiness=None,
+                      entries=[], backend=MagicMock())
+    assert plan.refusal is None or plan.refusal.code != "visualization_only"
+
+
+def test_load_of_a_preset_without_inputs_keeps_the_viewed_folder(tmp_path):
+    """S-I1, the other branch. A preset that names no input folder or no
+    database leaves the session viewing the folder Open Results chose, as
+    Reset does."""
+    s = _service(tmp_path)
+    old_run = tmp_path / "old_run"
+    old_run.mkdir()
+    assert s.view_folder(str(old_run)).ok
+    (tmp_path / "x").mkdir()
+    _write_preset(s, "bare", _config(tmp_path / "x", nanopore_output_directory="",
+                                     analysis_name="Bare"))
+    assert s.load_preset("bare", s.version).ok
+    assert s.config()["visualization_only"] is True
+    assert s.results_dir() == str(old_run)
+
+
+def test_a_reader_is_not_blocked_by_an_operation_in_disk_io(tmp_path):
+    """S-I2. While an Apply waits in a database check on a hung mount, the
+    readers (``version``, ``config()``, ``held()``, ``effective_config()``)
+    answer at once, and a second operation waits for the first rather than
+    running beside it."""
+    from nanometa_live.core.utils import kraken_utils
+    s = _service(tmp_path)
+    v0 = s.version
+    entered, release = threading.Event(), threading.Event()
+    real = kraken_utils.check_kraken_db
+
+    def hung(path):
+        entered.set()
+        release.wait(10)
+        return real(path)
+
+    other_db = tmp_path / "db2"
+    other_db.mkdir()
+    for name in ("hash.k2d", "opts.k2d", "taxo.k2d"):
+        (other_db / name).write_bytes(b"x")
+    results = {}
+    read = {}
+
+    def readers():
+        read["version"] = s.version
+        read["config"] = s.config()
+        s.held()
+        s.effective_config({})
+
+    with patch.object(kraken_utils, "check_kraken_db", hung):
+        first = threading.Thread(target=lambda: results.setdefault(
+            "a", s.apply({"kraken_db": str(other_db)}, v0)), daemon=True)
+        first.start()
+        try:
+            assert entered.wait(5)
+            reader = threading.Thread(target=readers, daemon=True)
+            reader.start()
+            reader.join(1.0)
+            assert not reader.is_alive(), "a reader waited for the operation's disk I/O"
+            assert read["version"] == v0
+            assert read["config"]["kraken_db"] != str(other_db)
+            second = threading.Thread(target=lambda: results.setdefault(
+                "b", s.apply({"update_interval_seconds": "20"}, v0)), daemon=True)
+            second.start()
+            second.join(0.3)
+            assert second.is_alive()          # waits for the operation lock
+        finally:
+            release.set()
+        first.join(5)
+        second.join(5)
+    assert results["a"].ok and s.config()["kraken_db"] == str(other_db)
+    assert results["b"].stale            # based on the version before "a"
+
+
+def test_a_version_moved_during_an_operation_is_stale_at_commit(tmp_path):
+    """S-I2. A change that does not take the operation lock (a launch's
+    ``adopt_launch``) and lands while an operation computes makes that
+    operation stale at its commit, and nothing of it is held."""
+    from nanometa_live.api import config_service
+    s = _service(tmp_path)
+    v0 = s.version
+    real = config_service.parse_config_values
+
+    def parse_then_launch(values, current, **kwargs):
+        out = real(values, current, **kwargs)
+        s.adopt_launch({**current, "analysis_name": "Launched"})
+        return out
+
+    answer = {}
+    with patch.object(config_service, "parse_config_values", parse_then_launch):
+        worker = threading.Thread(target=lambda: answer.setdefault(
+            "r", s.apply({"update_interval_seconds": "20"}, v0)), daemon=True)
+        worker.start()
+        worker.join(5)
+    assert not worker.is_alive(), "the launch waited for the operation"
+    result = answer["r"]
+    assert result.stale and not result.ok
+    assert s.config()["analysis_name"] == "Launched"
+    assert s.config()["update_interval_seconds"] != 20
+
+
+def test_the_offline_switch_does_not_make_a_draft_stale(tmp_path):
+    """F-I1. A page edits on version v, the header's offline switch moves
+    the version, and the page's Apply of v is accepted with its edits; the
+    Apply leaves offline mode as the switch set it. The edit version is the
+    one a page bases a draft on: the switch does not move it."""
+    s = _service(tmp_path, offline_mode=False)
+    v, e = s.version, s.edit_version
+    assert e == v
+    with patch("nanometa_live.app.app._init_offline_mode"):
+        assert s.set_offline(True).ok
+    assert s.version != v and s.edit_version == e
+    result = s.apply({"analysis_name": "Typed", "update_interval_seconds": "20"}, v)
+    assert result.ok, result.refusal
+    assert s.config()["analysis_name"] == "Typed"
+    assert s.config()["offline_mode"] is True
+    assert s.edit_version == s.version
+
+
+def test_a_real_change_after_the_offline_switch_is_still_stale(tmp_path):
+    """F-I1. A change made elsewhere between the draft and its Apply is
+    refused as before, whether the offline switch moved before or after
+    it, and a version from before that change is not accepted either."""
+    s = _service(tmp_path, offline_mode=False)
+    v = s.version
+    with patch("nanometa_live.app.app._init_offline_mode"):
+        s.set_offline(True)
+        between = s.version
+        assert s.apply({"update_interval_seconds": "25"}, s.version).ok
+        s.set_offline(False)
+    for base in (v, between):
+        result = s.apply({"analysis_name": "Typed"}, base)
+        assert result.stale, base
+    assert s.config()["analysis_name"] == "Run A"
+    assert s.reset(v).stale and s.load_preset("p", v).stale
+    # A version of another process is stale.
+    boot, n = s.version.rsplit("-", 1)
+    assert s.apply({"analysis_name": "X"}, f"00000000-{n}").stale
+    assert s.apply({"analysis_name": "X"}, f"{boot}-{int(n) + 1}").stale
+
+
+def test_a_mid_run_database_change_says_it_applies_at_the_next_start(tmp_path):
+    """S-m4. During a run the database a download points at is used from
+    the next Start, and the notice says so; idle, it says nothing more."""
+    from nanometa_live.api.config_service import DATABASE_NEXT_START
+    _reads, db = _inputs(tmp_path)
+    launched = _config(tmp_path)
+    s = _service(tmp_path, backend=_backend(running=True, config=launched))
+    result = s.use_database(db)
+    assert result.ok, result.refusal
+    assert result.notice[1].endswith(" " + DATABASE_NEXT_START)
+    (tmp_path / "idle").mkdir()
+    idle = _service(tmp_path / "idle")
+    _r, idle_db = _inputs(tmp_path / "idle")
+    assert DATABASE_NEXT_START not in idle.use_database(idle_db).notice[1]

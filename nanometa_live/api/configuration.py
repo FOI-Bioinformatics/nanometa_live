@@ -131,14 +131,15 @@ class ConfigurationRoutes:
     # -- the view ---------------------------------------------------------- #
 
     def _view(self, config: Mapping[str, Any], version: str,
-              source_name: Optional[str]) -> Tuple[int, ConfigurationViewModel]:
-        """(epoch, view) of ``config`` at ``version``, with the run status
-        and the sample names of one hub snapshot."""
+              source_name: Optional[str], edit_version: Optional[str] = None
+              ) -> Tuple[int, ConfigurationViewModel]:
+        """(epoch, view) of ``config`` at ``version`` (and ``edit_version``),
+        with the run status and the sample names of one hub snapshot."""
         snap = self.hub.snapshot()
         view = gather_configuration(
             config=config, status=snap.status,
             samples=[s.name for s in snap.samples], version=version,
-            source_name=source_name)
+            source_name=source_name, edit_version=edit_version)
         return snap.epoch, ConfigurationViewModel.from_view(view)
 
     def _epoch(self) -> int:
@@ -152,8 +153,8 @@ class ConfigurationRoutes:
 
     def read(self) -> Tuple[int, ConfigurationResponse]:
         try:
-            config, version, source = self.service.held()
-            epoch, view = self._view(config, version, source)
+            config, version, source, edit_version = self.service.held()
+            epoch, view = self._view(config, version, source, edit_version)
             return 200, ConfigurationResponse(epoch=epoch, view=view)
         except Exception as exc:
             return self._refused(_refusal_view(
@@ -165,7 +166,7 @@ class ConfigurationRoutes:
             return 404, ConfigNotFoundView(detail=result.refusal.message)
         if result.stale:
             epoch, view = self._view(result.config, result.version,
-                                     result.source_name)
+                                     result.source_name, result.edit_version)
             return 409, ConfigurationResponse(epoch=epoch, stale=ConfigStaleView(
                 view=view, message=result.refusal.message))
         if not result.ok:
@@ -173,7 +174,7 @@ class ConfigurationRoutes:
             return self._refused(_refusal_view(r.title, r.message, r.level, r.fields))
         try:
             epoch, view = self._view(result.config, result.version,
-                                     result.source_name)
+                                     result.source_name, result.edit_version)
         except Exception as exc:
             return self._refused(_refusal_view(
                 SHOWN_FAILED_TITLE, _failed(SHOWN_FAILED, exc), "warning"))

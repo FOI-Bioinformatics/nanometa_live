@@ -1370,6 +1370,10 @@
             "title": "Derived Results Folder",
             "type": "string"
           },
+          "edit_version": {
+            "title": "Edit Version",
+            "type": "string"
+          },
           "groups": {
             "items": {
               "$ref": "#/components/schemas/ConfigGroupView"
@@ -1412,7 +1416,8 @@
           "run_pinned",
           "pinned_note",
           "offline",
-          "source_name"
+          "source_name",
+          "edit_version"
         ],
         "title": "ConfigurationViewModel",
         "type": "object"
