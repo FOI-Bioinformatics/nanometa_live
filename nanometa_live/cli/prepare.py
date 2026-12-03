@@ -363,6 +363,9 @@ def _import_bundle(args):
 
     if result["success"]:
         print(f"{_GREEN}Bundle imported.{_RESET}")
+        if result.get("config_path"):
+            from nanometa_live.core.workflow.bundle_manager import IMPORT_RESTART_NOTE
+            print(IMPORT_RESTART_NOTE.format(path=result["config_path"]))
     else:
         print(f"{_RED}Import failed.{_RESET}")
 

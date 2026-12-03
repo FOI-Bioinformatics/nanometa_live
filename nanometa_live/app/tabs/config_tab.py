@@ -30,6 +30,7 @@ from nanometa_live.app.utils.config_follow import (
     live_draft,
     notification,
     refused_marker,
+    superseded_marker,
     remote_refusal,
     result_words,
     source_info,
@@ -726,9 +727,12 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
                     False) + (no_update,) * 6
         app_config, new_held = held_for_tab(service, None)
         # Feedback alert, baseline rebased, badge cleared; the draft is
-        # applied, so it goes.
+        # applied, so it goes, and the version it was based on is recorded
+        # so a late form-change check cannot write it back (S-m2).
+        superseded = superseded_marker(draft, held, new_held)
         return (app_config, "Apply Settings", notification(*result.notice), True,
-                app_config, False, new_held, None, no_update, no_update)
+                app_config, False, new_held, None, no_update,
+                superseded if superseded is not None else no_update)
 
     # Browser-side check of every number input in the Configuration form on
     # the Apply click. The browser knows which fields hold a refused value

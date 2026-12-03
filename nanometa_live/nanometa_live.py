@@ -36,7 +36,7 @@ def parse_arguments():
     )
 
     parser.add_argument(
-        "--config", help="Path to a configuration file to load on startup (overrides auto-loaded last session)"
+        "--config", help="Path to an existing configuration file to load on startup"
     )
 
     parser.add_argument(

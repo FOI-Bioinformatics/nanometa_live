@@ -13,6 +13,10 @@ from pathlib import Path
 import dash_bootstrap_components as dbc
 from dash import html
 
+# An imported configuration is the session's until the app stops; boot reads
+# only the file named with --config. One definition, shared with the CLI.
+from nanometa_live.core.workflow.bundle_manager import IMPORT_RESTART_NOTE
+
 logger = logging.getLogger(__name__)
 
 
@@ -144,10 +148,6 @@ def _render_import_result(result):
     return dbc.Alert(_import_success_children(result), color="success")
 
 
-#: An imported configuration is the session's until the app stops; boot reads
-#: only the file named with --config.
-IMPORT_RESTART_NOTE = ("After a restart, Nanometa Live uses this configuration "
-                       "only when it is started with --config {path}.")
 
 
 def _import_success_children(result):

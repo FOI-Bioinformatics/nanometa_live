@@ -41,9 +41,12 @@ def _without_watchlist(config):
 
 
 def _announced_now() -> bool:
-    """Whether the bridge's ``config-announced`` mark brought this call."""
+    """Whether the bridge's ``config-announced`` mark is among the triggers
+    of this call (``triggered_by``: with an interval tick it may not be the
+    one ``ctx.triggered_id`` names)."""
+    from nanometa_live.app.utils.debounce import triggered_by
     try:
-        return dash.ctx.triggered_id == "config-announced"
+        return triggered_by(dash.ctx, "config-announced")
     except Exception:
         return False
 

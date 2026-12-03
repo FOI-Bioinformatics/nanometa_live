@@ -443,3 +443,56 @@ class TestDoctorFrontendBuild:
             lambda *a, **k: rows.append((a, k)), dist=tmp_path)
         assert len(rows) == 1 and rows[0][0][0] == "Frontend build"
         assert rows[0][0][1] is True
+
+
+class TestImportHandlerRestartNote:
+    """Final fix wave of plan 4b, S-m6: the CLI import states, as the GUI's
+    does, that a restart uses the imported configuration only with
+    --config, from the one definition."""
+
+    def test_import_names_the_config_file_to_start_with(self, capsys, tmp_path):
+        from nanometa_live.core.workflow.bundle_manager import IMPORT_RESTART_NOTE
+        from nanometa_live.app.tabs import preparation_helpers
+        bundle = tmp_path / "b.tar.gz"
+        bundle.write_bytes(b"x")
+        fake = {"success": True, "warnings": [], "manifest": {},
+                "config_path": "/field/home/config.yaml"}
+        args = _Args(bundle=str(bundle), db="/data/db", home=None, force=False)
+        with patch("nanometa_live.core.workflow.bundle_manager.BundleManager"
+                   ".import_bundle", return_value=fake):
+            with pytest.raises(SystemExit) as exc:
+                cli._import_bundle(args)
+        assert exc.value.code == 0
+        out = capsys.readouterr().out
+        assert IMPORT_RESTART_NOTE.format(path="/field/home/config.yaml") in out
+        assert preparation_helpers.IMPORT_RESTART_NOTE is IMPORT_RESTART_NOTE
+
+    def test_an_import_without_a_config_file_names_none(self, capsys, tmp_path):
+        bundle = tmp_path / "b.tar.gz"
+        bundle.write_bytes(b"x")
+        fake = {"success": True, "warnings": [], "manifest": {}}
+        args = _Args(bundle=str(bundle), db="/data/db", home=None, force=False)
+        with patch("nanometa_live.core.workflow.bundle_manager.BundleManager"
+                   ".import_bundle", return_value=fake):
+            with pytest.raises(SystemExit):
+                cli._import_bundle(args)
+        assert "--config" not in capsys.readouterr().out
+
+
+def test_the_config_help_does_not_claim_a_last_session_load():
+    """S-m5: boot is fresh (defaults or --config), never last-session.yaml;
+    the --config help of both entry points says what happens."""
+    from nanometa_live import nanometa_live as entry
+    import argparse
+    parser_help = []
+    real = argparse.ArgumentParser.add_argument
+
+    def record(self, *a, **k):
+        if "--config" in a:
+            parser_help.append(k.get("help", ""))
+        return real(self, *a, **k)
+    with patch.object(argparse.ArgumentParser, "add_argument", record), \
+            patch("sys.argv", ["nanometa-live"]):
+        entry.parse_arguments()
+    assert parser_help and "last session" not in parser_help[0]
+    assert parser_help[0] == "Path to an existing configuration file to load on startup"

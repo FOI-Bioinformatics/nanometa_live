@@ -46,6 +46,13 @@ class ExportResult:
 
 logger = logging.getLogger(__name__)
 
+#: Said after an import that wrote a configuration file (the GUI's success
+#: message and ``nanometa-prepare import``): the imported configuration is
+#: the session's until the app stops, and boot reads only the file named
+#: with --config, never last-session.yaml.
+IMPORT_RESTART_NOTE = ("After a restart, Nanometa Live uses this configuration "
+                       "only when it is started with --config {path}.")
+
 # Supported offline-deployment engines. The choice is made at bundle
 # build time; the field machine consumes whatever artefacts the
 # selected engine produced. See docs/plan-2026-04-28-throughput-fixes.md

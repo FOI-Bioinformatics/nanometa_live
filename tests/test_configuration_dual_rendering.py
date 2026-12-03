@@ -1238,3 +1238,109 @@ def test_the_profile_select_keeps_no_value_of_its_own():
     persisted = [getattr(n, "id", None) for n in walk(create_config_form())
                  if getattr(n, "persistence", None)]
     assert persisted == []
+
+
+# --------------------------------------------------------------------------- #
+# Final fix wave of plan 4b (final-findings.md)
+# --------------------------------------------------------------------------- #
+
+def test_dash_keeps_its_draft_across_the_offline_switch(tmp_path, hold):
+    """F-I1 in Dash. An edit made on version v, then the header's offline
+    switch (Dash's own callback): the draft is not marked stale, its Apply
+    is taken with the typed values, and offline mode stays as switched."""
+    from nanometa_live.app.callbacks.interval_offline import register_interval_offline
+    from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS
+    from nanometa_live.app.utils.config_follow import held_for_tab
+    config = _config(tmp_path, offline_mode=False)
+    service = hold(config)
+    app = _config_app()
+    tab, held = held_for_tab(service, config)
+    spec = _callback_spec(app, "config-form-draft.data", "batch-chunking-input")
+    ids = [i["id"] for i in spec["inputs"]]
+    detect = get_callback_fn(app, "config-form-draft", input_contains="batch-chunking-input")
+    form = _load_form(app, config)
+    form["analysis-name-input"] = "Typed before offline"
+    _m, _i, draft = detect(*[form[i] for i in ids], tab, False, False, held, None, None)
+
+    off = make_callback_app(lambda a: register_interval_offline(a, _backend()))
+    switch = get_callback_fn(off, "config-version", input_contains="offline-mode-toggle")
+    with patch("nanometa_live.app.app._init_offline_mode"):
+        tab2, _toast, held2 = switch(True, tab)
+    assert held2["version"] != held["version"]
+    mark = get_callback_fn(app, "config-stale-note.children")
+    assert not _label_text(mark(draft, held2, None))
+
+    kwargs = {kw: form[w] for w, kw in CONFIG_FORM_FIELDS}
+    fn = get_callback_fn(app, "app-config", input_contains="apply-config-request")
+    out = fn({"n": 1}, *[kwargs[kw] for _, kw in CONFIG_FORM_FIELDS], held2, draft,
+             False, None)
+    assert out[2]["title"] == "Changes Applied", out[2]
+    assert service.config()["analysis_name"] == "Typed before offline"
+    assert service.config()["offline_mode"] is True
+
+
+def test_a_late_form_check_after_ones_own_apply_is_not_a_stale_draft(tmp_path, hold):
+    """S-m2. A form-change check that answers after this tab's successful
+    Apply writes the applied values back as a draft dated with the version
+    before the Apply: it is discarded (no stale note, no Modified badge), and
+    the next edit's Apply is taken, not refused "changed elsewhere"."""
+    from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS
+    from nanometa_live.app.utils.config_follow import held_for_tab
+    config = _config(tmp_path)
+    service = hold(config)
+    app = _config_app()
+    tab, held = held_for_tab(service, config)
+    spec = _callback_spec(app, "config-form-draft.data", "batch-chunking-input")
+    ids = [i["id"] for i in spec["inputs"]]
+    detect = get_callback_fn(app, "config-form-draft", input_contains="batch-chunking-input")
+    form = _load_form(app, config)
+    form["analysis-name-input"] = "Applied here"
+    _m, _i, draft = detect(*[form[i] for i in ids], tab, False, False, held, None, None)
+    kwargs = {kw: form[w] for w, kw in CONFIG_FORM_FIELDS}
+    fn = get_callback_fn(app, "app-config", input_contains="apply-config-request")
+    out = fn({"n": 1}, *[kwargs[kw] for _, kw in CONFIG_FORM_FIELDS], held, draft,
+             False, None)
+    assert out[2]["title"] == "Changes Applied"
+    new_held, marker = out[6], out[9]
+    # The late answer: computed with the pre-Apply States, it lands after
+    # the Apply's outputs (as set_props would replay it).
+    _m, _i, late = detect(*[form[i] for i in ids], tab, True, False, held, draft, None)
+    assert late and late["_version"] == held.get("edit_version", held["version"])
+    mark = get_callback_fn(app, "config-stale-note.children")
+    assert not _label_text(mark(late, new_held, marker))
+    status = get_callback_fn(app, "config-modified-badge.style")
+    assert status(None, True, late, marker)[2] == {"display": "none"}
+    form["analysis-name-input"] = "Applied again"
+    _m, _i, fresh = detect(*[form[i] for i in ids], out[4], False, False, new_held,
+                           late, marker)
+    assert fresh["_version"] == new_held.get("edit_version", new_held["version"])
+    kwargs["analysis_name"] = "Applied again"
+    again = fn({"n": 2}, *[kwargs[kw] for _, kw in CONFIG_FORM_FIELDS],
+               new_held, late, False, marker)
+    assert again[2]["title"] == "Changes Applied", again[2]
+    assert service.config()["analysis_name"] == "Applied again"
+
+
+def test_an_announcement_that_comes_with_a_tick_is_followed(tmp_path, hold):
+    """S-m1. The bridge's ``config-announced`` mark and an interval tick fire
+    the follow together, with the interval named by ``ctx.triggered_id``: a
+    watchlist-only announcement (another tab's toggle) still refreshes the
+    copy's watchlist block (``debounce.triggered_by``)."""
+    import dash
+    from nanometa_live.app.utils.config_follow import held_for_tab
+    from nanometa_live.core.watchlist import watchlist_manager
+    config = _config(tmp_path)
+    service = hold(config)
+    tab, held = held_for_tab(service, config)
+    source = __import__("nanometa_live.app.utils.config_follow",
+                        fromlist=["x"]).source_info(service)
+    follow = _follow(_startup_app())
+    both = MagicMock(triggered_id="update-interval",
+                     triggered_prop_ids={"update-interval.n_intervals": "update-interval",
+                                         "config-announced.data": "config-announced"})
+    manager = MagicMock(_loaded=True)
+    manager.export_config.return_value = {"enabled": True, "custom": ["y"]}
+    with patch.object(dash, "ctx", both), \
+            patch.object(watchlist_manager, "get_watchlist_manager", return_value=manager):
+        out = follow(5, held, tab, source, False, announced={"announced": 4})
+    assert out[0]["watchlist"] == {"enabled": True, "custom": ["y"]}
