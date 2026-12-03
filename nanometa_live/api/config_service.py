@@ -51,7 +51,6 @@ server and on the Werkzeug server alike (``install_config_service``).
 import datetime
 import logging
 import os
-import re
 import secrets
 import threading
 from dataclasses import dataclass
@@ -74,17 +73,14 @@ from nanometa_live.viewmodels.configuration_apply import (
     parse_config_values,
     parse_database_folder,
 )
-from nanometa_live.viewmodels.configuration_fields import STRIP_CHARS, is_valid_text
+from nanometa_live.viewmodels.configuration_fields import is_valid_text
+from nanometa_live.api.config_presets import (  # noqa: F401 (re-exported)
+    _KEPT_FOLDER_FIELDS, LAST_SESSION, LAST_SESSION_LABEL, NOT_FOUND_TITLE,
+    PRESET_NAME_DOTS, PRESET_NAME_MAX, PRESET_NAME_NOT_TEXT, PRESET_NAME_RESERVED,
+    PRESET_NOT_FOUND, _LAST_SESSION_FILE, _default_configs_dir, _not_found,
+    _path_text, _same_path, _viewed_folder, _without_offline, preset_name)
 
 logger = logging.getLogger(__name__)
-
-#: The name of the file Apply, Reset and the offline switch write, as a
-#: preset name.
-LAST_SESSION = "last-session"
-#: The label the saved-configuration list gives it (Dash's
-#: ``build_config_list_items``).
-LAST_SESSION_LABEL = "Last Session (auto-saved)"
-_LAST_SESSION_FILE = f"{LAST_SESSION}.yaml"
 
 STALE_TITLE = "Not Applied"
 STALE_MESSAGE = ("The configuration was changed elsewhere since this page "
@@ -92,13 +88,6 @@ STALE_MESSAGE = ("The configuration was changed elsewhere since this page "
 RUN_ACTIVE_MESSAGE = "Another run's results can be opened once this run has ended."
 FOLDER_MISSING_MESSAGE = "The selected folder does not exist."
 OPEN_RESULTS_TITLE = "Could not open results"
-NOT_FOUND_TITLE = "Not Found"
-PRESET_NOT_FOUND = 'No saved configuration is named "{name}".'
-PRESET_NAME_NOT_TEXT = "The configuration name must be text."
-PRESET_NAME_DOTS = "The configuration name must contain a character other than a dot."
-PRESET_NAME_RESERVED = ('"last-session" is the automatic save of the applied '
-                        "configuration and cannot be used as a name.")
-PRESET_NAME_MAX = 80
 DATABASE_TITLE = "Database configured"
 DATABASE_UPDATED = "Configuration updated: kraken_db -> {path}"
 #: Added to the database notice during a run: the running analysis keeps the
@@ -107,8 +96,6 @@ DATABASE_NEXT_START = ("The running analysis keeps its database; this one is "
                        "used from the next Start.")
 IMPORT_TITLE = "Configuration imported"
 IMPORT_APPLIED = "The imported configuration is now the configuration of this session."
-#: Characters a preset name may hold; any other becomes "_".
-_PRESET_UNSAFE = re.compile(r"[^A-Za-z0-9 _.-]")
 #: ``expected_version`` of the operations that are not based on a page's
 #: copy of the configuration (the offline switch, Open Results).
 _NO_VERSION = object()
@@ -159,35 +146,6 @@ def running_run_config(stored: Mapping[str, Any],
                        if launched.get(k)})
         return merged
     return dict(launched)
-
-
-def preset_name(text: Any) -> Tuple[Optional[str], Optional[str]]:
-    """(the name a Save writes, None) or (None, the sentence refusing it).
-
-    Blank text is Dash's default name, ``Config_<date>_<time>``. Every
-    character outside ``[A-Za-z0-9 _.-]`` becomes "_", the name is cut to
-    80 characters, leading dots and spaces are dropped (the listing does not
-    show a hidden file) and one trailing ".yaml" is dropped. "last-session"
-    in any case and a name of dots only are refused.
-    """
-    if not isinstance(text, str):
-        return None, PRESET_NAME_NOT_TEXT
-    name = text.strip(STRIP_CHARS) or (
-        f"Config_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}")
-    name = _PRESET_UNSAFE.sub("_", name)[:PRESET_NAME_MAX].strip(" ")
-    if name.lower().endswith(".yaml"):
-        name = name[:-len(".yaml")].rstrip(" ")
-    if not name.strip(". "):
-        return None, PRESET_NAME_DOTS
-    name = name.lstrip(". ")
-    if name.lower() == LAST_SESSION:
-        return None, PRESET_NAME_RESERVED
-    return name, None
-
-
-def _default_configs_dir(config: Mapping[str, Any]) -> str:
-    from nanometa_live.core.utils.paths import NanometaPaths
-    return str(NanometaPaths.from_config(config).configs)
 
 
 class ConfigService:
@@ -776,48 +734,6 @@ class ConfigService:
             return
         self._logged.add(message)
         logger.error(message, exc_info=exc)
-
-
-#: The folder fields a running analysis keeps (``RUNNING_RUN_PATH_KEYS``
-#: without the computed folder, which no field edits).
-_KEPT_FOLDER_FIELDS = ("nanopore_output_directory", "results_dir_override")
-
-
-def _path_text(value: Any) -> str:
-    """A folder value as a normalised path; "" for no text."""
-    from nanometa_live.core.utils.path_utils import normalise_path
-    return normalise_path(value) if isinstance(value, str) else ""
-
-
-def _same_path(a: Any, b: Any) -> Optional[bool]:
-    """Whether two folder values name the same path once normalised; None
-    when ``b`` names none (nothing to compare with)."""
-    other = _path_text(b)
-    if not other:
-        return None
-    return _path_text(a) == other
-
-
-def _without_offline(config: Mapping[str, Any]) -> Dict[str, Any]:
-    """``config`` without its offline flag (what the offline switch
-    changes)."""
-    return {k: v for k, v in config.items() if k != "offline_mode"}
-
-
-def _viewed_folder(config: Mapping[str, Any]) -> Optional[str]:
-    """The folder Open Results is showing (visualization-only, with
-    ``main_dir`` driving the pages), which Reset keeps; else None."""
-    main_dir = config.get("main_dir")
-    if (config.get("visualization_only") and main_dir
-            and resolve_outdir_for_fingerprint(config) == main_dir):
-        return main_dir
-    return None
-
-
-def _not_found(name: Any) -> ConfigRefusal:
-    return ConfigRefusal(title=NOT_FOUND_TITLE,
-                         message=PRESET_NOT_FOUND.format(name=name),
-                         level="warning", fields={})
 
 
 _config_service: Optional[ConfigService] = None
