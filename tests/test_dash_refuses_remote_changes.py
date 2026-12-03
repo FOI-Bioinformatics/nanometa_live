@@ -607,24 +607,73 @@ def test_genome_deletes_and_the_profile_override_refuse_a_page_from_another_mach
             assert changed(), name
 
 
-def test_a_wizard_step_that_changes_something_is_refused_and_a_check_is_not():
+def test_every_wizard_step_is_refused_for_a_page_from_another_machine():
+    """Round 4, N1: the check steps (0, 1, 6) as well: their job would be
+    refused at its start (run_wizard_step is not read-only), so the gate
+    states the refusal instead of the step doing nothing in silence. A page
+    on this machine runs every step, and a second click is not asked."""
     from nanometa_live.app.tabs import preparation_tab as prep
 
     app = _prep_app()
     gate = get_callback_fn(app, "wizard-step-request", input_contains="wizard-step-run")
-    for step, changes in ((1, False), (3, True), (6, False), (7, True)):
+    for step in range(8):
         trigger = {"type": "wizard-step-run", "index": step}
         with _ctx(prep, trigger), _request_from(LAN_PEER):
             out = gate(1, False)
-        if changes:
-            _assert_refused(f"step {step}", out)
-            assert out[1:] == (no_update, no_update)
-        else:
-            assert out == (no_update, 1, True), step
+        _assert_refused(f"step {step}", out)
+        assert out[1:] == (no_update, no_update), step
         with _ctx(prep, trigger), _request_from(LOOPBACK):
             assert gate(1, False) == (no_update, 1, True)
             with pytest.raises(PreventUpdate):
                 gate(2, True)
+
+
+def test_a_remote_check_everything_is_refused_and_starts_no_readiness_job(tmp_path):
+    """Round 4, N2: the readiness worker builds a genome manager for the
+    page's genome folder (creating folders, possibly running makeblastdb),
+    so it is not read-only: "Check Everything" from another computer writes
+    no recompute request and states the refusal, a crafted POST to the
+    worker starts no job, and the periodic path, which never starts the
+    worker, is unchanged."""
+    from dash import DiskcacheManager, html
+    from nanometa_live.app.callbacks import readiness as rd
+    from nanometa_live.app.callbacks.readiness import register_readiness
+    from nanometa_live.app.utils.remote_gate import READ_ONLY_BACKGROUND_JOBS
+
+    assert ("nanometa_live.app.callbacks.readiness.update_readiness_state"
+            not in READ_ONLY_BACKGROUND_JOBS)
+    app = make_callback_app(lambda a: register_readiness(a, MagicMock()))
+    gate = get_callback_fn(app, "readiness-recompute-due.data",
+                           input_contains="check-readiness-btn")
+    refusal = get_callback_fn(app, "toast-message.data",
+                              input_contains="check-readiness-btn")
+    service = MagicMock()
+    with patch.object(rd, "get_readiness_service", return_value=service), \
+            patch.object(rd, "config_service") as cs, \
+            patch.object(rd, "_reap_spawn_children"):
+        cs.return_value.effective_config.return_value = {}
+        with _ctx(rd.dash, "check-readiness-btn"), _request_from(LAN_PEER):
+            with pytest.raises(PreventUpdate):
+                gate(1, None, 1, None, None, None, None)
+            _assert_refused("check everything", refusal(1))
+        with _ctx(rd.dash, "check-readiness-btn"), _request_from(LOOPBACK):
+            assert gate(1, None, 1, None, None, None, None)["forced"] is True
+            with pytest.raises(PreventUpdate):
+                refusal(1)
+        # The periodic tick submits to the service for any page; no job.
+        with _ctx(rd.dash, "update-interval"), _request_from(LAN_PEER):
+            with pytest.raises(PreventUpdate):
+                gate(2, None, None, None, None, None, None)
+        assert service.submit.called
+
+    app.layout = html.Div()
+    app._background_manager = _manager(tmp_path)
+    key = _key_from(app, "readiness-recompute-due")
+    with patch.object(DiskcacheManager, "call_job_fn", return_value=1) as started:
+        assert _post(app, key, LAN_PEER, {"n": 1, "forced": True}).status_code == 204
+        assert not started.called
+        assert _post(app, key, LOOPBACK, {"n": 1, "forced": True}).status_code == 200
+        assert started.called
 
 
 # --------------------------------------------------------------------------- #

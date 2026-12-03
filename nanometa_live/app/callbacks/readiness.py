@@ -15,7 +15,8 @@ from nanometa_live.core.utils.loader_utils import check_data_freshness
 from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.app import background_callback_manager
-from nanometa_live.app.utils.config_follow import config_service
+from nanometa_live.app.utils.config_follow import (
+    config_service, remote_refusal, toast_message)
 from nanometa_live.viewmodels.readiness import (
     NO_CONFIGURATION,
     empty_readiness_state,
@@ -155,6 +156,12 @@ def register_readiness(app, backend_manager):
             pass
 
         if trig == "check-readiness-btn":
+            # The "Check Everything" worker is not read-only (it builds a
+            # genome manager for the page's genome folder), so a page from
+            # another computer writes no request; the refusal is stated by
+            # refuse_remote_readiness_check (round-4 review, N2).
+            if remote_refusal():
+                raise PreventUpdate
             return {
                 "n": int((due or {}).get("n", 0)) + 1,
                 "forced": True,
@@ -171,6 +178,20 @@ def register_readiness(app, backend_manager):
                        watchlist_entries,
                        genome_changed=(trig == "genome-download-complete"))
         raise PreventUpdate
+
+    @app.callback(
+        Output("toast-message", "data", allow_duplicate=True),
+        Input("check-readiness-btn", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def refuse_remote_readiness_check(n_clicks):
+        """The refusal of "Check Everything" for a page from another computer
+        (C14; round-4 review, N2). Only the click asks: the periodic tick,
+        which never starts the worker, says nothing."""
+        refused = remote_refusal() if n_clicks else None
+        if not refused:
+            raise PreventUpdate
+        return toast_message(*refused)
 
     @app.callback(
         Output("readiness-state", "data", allow_duplicate=True),

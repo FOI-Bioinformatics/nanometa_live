@@ -2845,11 +2845,6 @@ def register_preparation_callbacks(app):
         MobileLabPreparer, PrepStage,
     )
 
-    #: The wizard steps that change something on this machine (see
-    #: _WIZARD_STAGE_MAP): 2 index and mappings, 3 genome downloads, 4 BLAST
-    #: builds, 5 taxonomy cache, 7 bundle export.
-    CHANGING_WIZARD_STEPS = frozenset({2, 3, 4, 5, 7})
-
     _WIZARD_STAGE_MAP = {
         0: [PrepStage.VERIFY_DB],           # Select watchlists (no engine stage, handled locally)
         1: [PrepStage.VERIFY_DB],           # Verify Kraken2 DB
@@ -2925,23 +2920,22 @@ def register_preparation_callbacks(app):
         prevent_initial_call=True,
     )
     def request_wizard_step(n_clicks, disabled):
-        """Main-process gate of one wizard step. The steps that change
-        something (``CHANGING_WIZARD_STEPS``: the index and mappings, the
-        genome downloads, the BLAST builds, the taxonomy cache and the bundle
-        export) refuse a page from another computer (C14 as extended on
-        2026-12-03); the checks (watchlist, database, readiness) run for any
-        page. Like ``register_request_gate``, the gate disables the button
-        with the request, and the worker's running clause enables it again."""
+        """Main-process gate of one wizard step. Every step refuses a page
+        from another computer (C14 as extended on 2026-12-03): the steps
+        that change something, and the checks as well, because the step
+        worker is not a read-only job and its start would be refused for
+        such a page anyway (round-4 review, N1). Like
+        ``register_request_gate``, the gate disables the button with the
+        request, and the worker's running clause enables it again."""
         if not n_clicks or disabled:
             raise PreventUpdate
         step_idx = (ctx.triggered_id or {}).get("index") \
             if isinstance(ctx.triggered_id, dict) else None
         if step_idx is None:
             raise PreventUpdate
-        if step_idx in CHANGING_WIZARD_STEPS:
-            refused = remote_refusal()
-            if refused:
-                return refusal_alert(refused), no_update, no_update
+        refused = remote_refusal()
+        if refused:
+            return refusal_alert(refused), no_update, no_update
         return no_update, n_clicks, True
 
     @app.callback(

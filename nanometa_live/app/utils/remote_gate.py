@@ -52,11 +52,13 @@ READ_ONLY_BACKGROUND_JOBS = {
         "renders the QC lines from the loaded statistics",
     "nanometa_live.app.callbacks.startup.check_internet_on_startup":
         "probes connectivity and reports it",
-    "nanometa_live.app.callbacks.readiness.update_readiness_state":
-        "computes the readiness checklist for the tab; only "
-        "adopt_checked_readiness hands it to the shared service, and that "
-        "refuses a page from another computer",
 }
+# Not read-only, and so refused for a page from another computer: the
+# readiness worker of "Check Everything" (update_readiness_state) builds a
+# genome manager for the genome folder of the configuration the page
+# sends, which creates folders there and can save genome metadata or run
+# makeblastdb (round-4 review, N2). Such a page still receives the readiness
+# service's periodic result, which its tick never computes itself.
 
 
 def job_name(fn) -> str:
