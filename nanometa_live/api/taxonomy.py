@@ -131,6 +131,21 @@ def _respond(snap, config_service: ConfigService, request: Request,
             _error_view(sample, settings, hint, SERIALISE_FAILED))
 
 
+def _export_404(sentence: str) -> HTTPException:
+    """A refusal of the chart file, sent with nosniff as every answer of
+    the export routes is (final review of plan 4c, S-M5)."""
+    return HTTPException(404, sentence, headers={
+        "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
+
+
+def _export_sample(snap, sample: str):
+    """``_find_sample`` with its 404 sent as ``_export_404``."""
+    try:
+        return _find_sample(snap, sample)
+    except HTTPException as exc:
+        raise _export_404(str(exc.detail)) from None
+
+
 def _export_html(snap, config_service: ConfigService, request: Request,
                  sample: Optional[str], has_output: bool) -> Response:
     """The chart of the same view ``_respond`` answers, as an attachment.
@@ -139,18 +154,16 @@ def _export_html(snap, config_service: ConfigService, request: Request,
     view, _settings, _hint = _build(snap, config_service, request, sample,
                                     has_output)
     if view.state != "ok" or view.figure is None:
-        raise HTTPException(
-            404, view.message or view.empty_text
-            or "There is no chart to export.")
+        raise _export_404(view.message or view.empty_text
+                          or "There is no chart to export.")
     plotly_js = find_local_plotly_js(False)
     if not plotly_js:
-        raise HTTPException(404, NO_LOCAL_PLOTLY)
+        raise _export_404(NO_LOCAL_PLOTLY)
     try:
         body = standalone_taxonomy_html(view, plotly_js=plotly_js)
     except Exception as exc:  # not a 500
         _log_failure(exc)
-        raise HTTPException(
-            404, "The chart file could not be made: see the log.")
+        raise _export_404("The chart file could not be made: see the log.")
     name = taxonomy_export_name(view, sample, datetime.now())
     return Response(content=body.encode("utf-8"),
                     media_type="text/html; charset=utf-8", headers={
@@ -231,6 +244,6 @@ def add_taxonomy_routes(router: APIRouter, hub: StateHub,
         """The chart of ``GET /samples/{sample}/taxonomy``, as one HTML
         file."""
         snap = hub.snapshot()
-        entry = _find_sample(snap, sample)
+        entry = _export_sample(snap, sample)
         return _export_html(snap, config_service, request, entry.name,
                             entry.has_output)

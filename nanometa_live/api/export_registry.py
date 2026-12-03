@@ -4,7 +4,8 @@
 export wrote. The job manager drops a job's record 10 minutes after it ends,
 so the download is looked up here instead: one record per export, at most
 ``EXPORTS_MAX``, the oldest dropped first. A server restart forgets every
-export; the report stays in its folder, which the job's outcome names.
+export: a finished report stays in its folder, and the outcome of an export
+that was running at the restart is unknown (``UNKNOWN_EXPORT``).
 
 Each record holds the job that writes the export, the folder the operator
 chose and, once the job has written it, the export's own subfolder
@@ -17,9 +18,9 @@ job's outcome, readable by any page, names neither (ruling 7).
 A run boundary does not clear the registry: the download lives as long as
 the process (decision 10, ruling 6). Only the perf harness's cold reset does.
 
-Standard library only: ``clear_all_loader_caches`` resets the registry, and
-the Dash app, which calls it, must start where fastapi and pydantic are
-absent. ``api/exports.py`` re-exports the names.
+Standard library only: the perf harness's reset imports it, and the Dash
+app must start where fastapi and pydantic are absent. ``clear_all_loader_caches``
+does not reset it (ruling 6). ``api/exports.py`` re-exports the names.
 """
 
 from __future__ import annotations

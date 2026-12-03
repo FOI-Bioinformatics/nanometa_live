@@ -1,4 +1,5 @@
 {
   "folder": "/results/demo/reports",
-  "results_dir": "/results/demo"
+  "results_dir": "/results/demo",
+  "running": null
 }

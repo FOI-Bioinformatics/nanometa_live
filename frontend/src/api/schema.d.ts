@@ -355,7 +355,8 @@ export interface paths {
         };
         /**
          * Export Defaults
-         * @description The export dialog's default folder: ``<results>/reports``.
+         * @description The export dialog's default folder (``<results>/reports``) and
+         *     the export that is running, if any, for a page to follow.
          */
         get: operations["export_defaults_api_v1_exports_defaults_get"];
         put?: never;
@@ -1977,6 +1978,7 @@ export interface components {
             folder: string;
             /** Results Dir */
             results_dir: string;
+            running?: components["schemas"]["ExportRunning"] | null;
         };
         /**
          * ExportRefusal
@@ -1987,11 +1989,24 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "no_results" | "folder_relative" | "folder_not_folder" | "folder_not_writable" | "busy" | "not_understood" | "unexpected";
+            code: "no_results" | "folder_missing" | "folder_relative" | "folder_not_folder" | "folder_not_writable" | "folder_in_copied" | "busy" | "not_understood" | "unexpected";
             /** Detail */
             detail: string;
             /** Title */
             title: string;
+        };
+        /**
+         * ExportRunning
+         * @description The export whose job has not ended: a page that did not start it, or
+         *     lost it (a reload), follows it with these ids.
+         */
+        ExportRunning: {
+            /** Export Id */
+            export_id: string;
+            /** Folder */
+            folder: string;
+            /** Job Id */
+            job_id: string;
         };
         /**
          * ExportStarted

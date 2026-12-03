@@ -1703,6 +1703,16 @@
           "results_dir": {
             "title": "Results Dir",
             "type": "string"
+          },
+          "running": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportRunning"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1718,9 +1728,11 @@
           "code": {
             "enum": [
               "no_results",
+              "folder_missing",
               "folder_relative",
               "folder_not_folder",
               "folder_not_writable",
+              "folder_in_copied",
               "busy",
               "not_understood",
               "unexpected"
@@ -1743,6 +1755,30 @@
           "detail"
         ],
         "title": "ExportRefusal",
+        "type": "object"
+      },
+      "ExportRunning": {
+        "description": "The export whose job has not ended: a page that did not start it, or\nlost it (a reload), follows it with these ids.",
+        "properties": {
+          "export_id": {
+            "title": "Export Id",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "export_id",
+          "job_id",
+          "folder"
+        ],
+        "title": "ExportRunning",
         "type": "object"
       },
       "ExportStarted": {
@@ -8634,7 +8670,7 @@
     },
     "/api/v1/exports/defaults": {
       "get": {
-        "description": "The export dialog's default folder: ``<results>/reports``.",
+        "description": "The export dialog's default folder (``<results>/reports``) and\nthe export that is running, if any, for a page to follow.",
         "operationId": "export_defaults_api_v1_exports_defaults_get",
         "responses": {
           "200": {

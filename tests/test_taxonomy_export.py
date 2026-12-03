@@ -181,3 +181,28 @@ def test_one_export_request_is_within_200_ms(_isolated, monkeypatch, tmp_path):
         assert r.status_code == 200
     assert max(times) < 1.0, times
     assert sorted(times)[len(times) // 2] < 0.2, times
+
+
+def test_every_404_of_the_chart_file_carries_nosniff(_isolated, monkeypatch,
+                                                     tmp_path):
+    """S-M5 of plan 4c's final review: a refusal of the chart file is sent
+    with nosniff, as every answer of the export routes is."""
+    results, entries = _small(tmp_path)
+    _install(monkeypatch, _isolated, entries)
+    client, _hub = _build(results)
+    _get(client, "/taxonomy")
+    with patch(FINDER, return_value=""):
+        no_plotly = _export(client, "/taxonomy/export.html")
+    with patch(FINDER, return_value=FAKE_JS):
+        unknown = _export(client, "/samples/nope/taxonomy/export.html")
+    empty, _hub2 = _build(str(tmp_path / "nothing" / "results"))
+    with patch(FINDER, return_value=FAKE_JS):
+        not_ok = _export(empty, "/taxonomy/export.html")
+    with patch(FINDER, return_value=FAKE_JS), patch(
+            "nanometa_live.api.taxonomy.standalone_taxonomy_html",
+            side_effect=RuntimeError("x")):
+        failed = _export(client, "/taxonomy/export.html")
+    for answer in (no_plotly, unknown, not_ok, failed):
+        assert answer.status_code == 404
+        assert answer.headers["x-content-type-options"] == "nosniff"
+        assert answer.json()["detail"].endswith(".")

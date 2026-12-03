@@ -26,12 +26,14 @@ from nanometa_live.core.export.raw_copy import copy_raw_files
 from nanometa_live.core.export.report_folder import new_report_folder
 # Re-exported: callers import these from here (plan 4c, Task 2).
 from nanometa_live.core.export.report_inputs import (  # noqa: F401
+    NO_REPORT_READ,
     REQUEST_WITHOUT_WATCHLIST,
     SNAPSHOT_NOT_READ,
     ExportCancelled,
     WatchlistInput,
     not_screened_sentence,
     screen_failed_sentence,
+    unscreened,
 )
 from nanometa_live.core.export.watchlist_screen import (
     EntryRowResolver, resolve_mapping_collection, split_negative_controls)
@@ -100,7 +102,19 @@ class ReportGenerator:
         # as "no watchlist was handed in" (never a reason to load one).
         self._watchlist: Optional[WatchlistInput] = None
         self._progress_cb: Optional[Callable[[int, str], Any]] = None
-        self._watchlist_screen_error: Optional[str] = None
+        self.watchlist_screen_error: Optional[str] = None
+        # Set by the screen when watched entries were active and no Kraken2
+        # report was read (S-I1 of the final review of plan 4c).
+        self._no_report_read = False
+
+    @property
+    def unscreened(self) -> Tuple[Optional[str], Optional[str]]:
+        """``(cause, note)`` of the last ``generate`` that screened nothing
+        for a reason (``report_inputs.unscreened``), else ``(None, None)``.
+        Every caller states the note as the report does."""
+        load_error = self._watchlist.load_error if self._watchlist else None
+        return unscreened(load_error, self.watchlist_screen_error,
+                          self._no_report_read)
 
     def generate(
         self, output_dir: str, *,
@@ -292,9 +306,10 @@ class ReportGenerator:
             # Why nothing was screened, when the watchlist could not be read
             # or the screen itself failed (plan 4c, E1). The template states
             # it beside NOT SCREENED, summary.json carries it.
-            "watchlist_load_error": self._watchlist_load_error(),
-            "watchlist_screen_error": self._watchlist_screen_error,
-            "not_screened_note": self._not_screened_note(),
+            "watchlist_load_error": (self._watchlist.load_error
+                                     if self._watchlist else None),
+            "watchlist_screen_error": self.watchlist_screen_error,
+            "not_screened_note": self.unscreened[1],
             **self._assembly_data(),
             # Run health (round 3): every verdict surface says the same
             # thing -- see core/export/run_status.py.
@@ -318,20 +333,6 @@ class ReportGenerator:
             for r in export_report_links(self.results_dir)
             if r["relpath"].split("/", 1)[0] in copied_set
         ]
-
-    def _watchlist_load_error(self) -> Optional[str]:
-        watchlist = self._watchlist
-        if watchlist is None:
-            return None
-        return watchlist.load_error
-
-    def _not_screened_note(self) -> Optional[str]:
-        load_error = self._watchlist_load_error()
-        if load_error:
-            return not_screened_sentence(load_error)
-        if self._watchlist_screen_error:
-            return screen_failed_sentence(self._watchlist_screen_error)
-        return None
 
     def _assembly_data(self) -> Dict[str, Any]:
         """What assembly produced, and what it declined and why.
@@ -517,11 +518,12 @@ class ReportGenerator:
         screens, the one the Dashboard's verdict screens (plan 4c, decision
         8). A ``load_error`` returns no rows, and ``_collect_data`` states
         the reason. A failure of the screen itself is recorded in
-        ``_watchlist_screen_error`` and stated the same way, rather than
+        ``watchlist_screen_error`` and stated the same way, rather than
         leaving an unexplained NOT SCREENED.
         """
         results: List[Dict[str, Any]] = []
-        self._watchlist_screen_error = None
+        self.watchlist_screen_error = None
+        self._no_report_read = False
         watchlist = self._watchlist
         if watchlist is None or watchlist.load_error or not watchlist.entries:
             return results
@@ -529,6 +531,10 @@ class ReportGenerator:
             active_entries = watchlist.entries
 
             if kraken_df.empty:
+                # Entries were active and nothing was read: the template's
+                # NOT SCREENED says so through not_screened_note, not as
+                # "no watchlist was active".
+                self._no_report_read = True
                 return results
 
             # Denominator is total reads (classified + unclassified), matching
@@ -556,7 +562,7 @@ class ReportGenerator:
 
         except Exception as e:
             logger.exception("Could not screen watchlist: %s", e)
-            self._watchlist_screen_error = f"{type(e).__name__}: {e}"
+            self.watchlist_screen_error = f"{type(e).__name__}: {e}"
             return []
 
         return results

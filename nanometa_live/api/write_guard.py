@@ -96,6 +96,10 @@ NO_GUARD_SENTENCE = "The change was refused because no write guard is set."
 #: configuration names every data path and the pipeline source.
 READ_LOOPBACK_SENTENCE = ("The configuration can be read only on the machine "
                           "running Nanometa Live.")
+#: The refusal of the export reads (plan 4c): an export names the
+#: operator's folders and serves the report written there.
+EXPORT_READ_LOOPBACK_SENTENCE = ("Exports can be read only on the machine "
+                                 "running Nanometa Live.")
 
 #: The cause of each refusal, sent as ``code``.
 REFUSAL_CODES = {
@@ -106,6 +110,7 @@ REFUSAL_CODES = {
     LOOPBACK_SENTENCE: "loopback",
     NO_GUARD_SENTENCE: "guard",
     READ_LOOPBACK_SENTENCE: "loopback",
+    EXPORT_READ_LOOPBACK_SENTENCE: "loopback",
 }
 
 #: The causes a reload of the page can remove: it fetches the /v2 page,
@@ -211,19 +216,29 @@ async def write_refused_response(_request: Request,
                         headers=_NOSNIFF)
 
 
-def require_local_read(request: Request) -> None:
-    """FastAPI dependency of a read that only this machine may make (the
-    configuration routes, plan 4b ruling 3): 403 with a sentence."""
+def _require_local(request: Request, refusal: str) -> None:
     guard = getattr(request.app.state, "write_guard", None)
-    sentence = (guard.check_read(request) if guard is not None
-                else READ_LOOPBACK_SENTENCE)
-    if sentence is None:
+    refused = guard.check_read(request) if guard is not None else refusal
+    if refused is None:
         return
+    sentence = refusal
     if sentence not in _logged:
         _logged.add(sentence)
         logger.warning("Refused a %s to %s: %s", request.method,
                        request.url.path, sentence)
     raise WriteRefused(sentence)
+
+
+def require_local_read(request: Request) -> None:
+    """FastAPI dependency of a read that only this machine may make (the
+    configuration routes, plan 4b ruling 3): 403 with a sentence."""
+    _require_local(request, READ_LOOPBACK_SENTENCE)
+
+
+def require_local_export_read(request: Request) -> None:
+    """The same dependency for the export reads (plan 4c), refused with a
+    sentence that names exports, not the configuration."""
+    _require_local(request, EXPORT_READ_LOOPBACK_SENTENCE)
 
 
 def require_write(request: Request) -> None:

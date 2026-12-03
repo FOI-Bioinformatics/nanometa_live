@@ -12,21 +12,26 @@ the run-control routes do:
   full sentence, with the subfolder and the reason a report is not screened
   or could not be written, is ``GET /exports/{export_id}``.
 - 409 with a refusal decided before any job starts: no results folder or no
-  Kraken2 report in it (``no_results``), a relative path (``~`` is expanded;
-  a relative path would be read from the server's working directory), a
-  file where a folder is needed, a folder that is not writable, an export
-  already running (one at a time, decision 3), a body that cannot be used
-  (``not_understood``) and an exception while deciding (``unexpected``,
-  named by its type only and logged once). Never 422 or 500.
+  Kraken2 report in it (``no_results``), the destination refusals of
+  ``core/export/destination.check_destination`` (no folder named, a relative
+  path, a file where a folder is needed, a folder that is not writable, a
+  folder inside a result folder the export copies; Dash's export asks the
+  same function), an export already running (one at a time, decision 3), a
+  body that cannot be used (``not_understood``) and an exception while
+  deciding (``unexpected``, named by its type only and logged once). Never
+  422 or 500.
 
 The report screens the live watchlist manager's active entries, read inside
 the job (``WatchlistInput.from_manager``): the API and Dash share one
 process, and the hub's verdict screens the same manager (decision 8).
 
-The three reads take ``require_local_read``: the folder is the operator's,
-so its report is served to this machine only (decision 4), under the report
-files' sandbox and as an attachment. Exports are remembered for the
-process's life (``export_registry``, decision 10).
+The three reads take ``require_local_export_read``: the folder is the
+operator's, so its report is served to this machine only (decision 4), under
+the report files' sandbox and as an attachment. Exports are remembered for
+the process's life (``export_registry``, decision 10). ``GET
+/exports/defaults`` names the running export (``running``), so a page that
+lost the export it started (a reload, another tab) can follow it and cancel
+it (final review, F-I2).
 
 Nothing here runs in the hub's tick.
 """
@@ -51,14 +56,20 @@ from nanometa_live.api.export_registry import (  # noqa: F401 -- re-exported
 from nanometa_live.api.jobs import (
     CANCELLED_TEXT, JobCancelled, JobFailed, JobManager, type_failure_text)
 from nanometa_live.api.models.exports import (
-    ExportDefaults, ExportRefusal, ExportRequest, ExportStarted, ExportStatus)
+    ExportDefaults, ExportRefusal, ExportRequest, ExportRunning, ExportStarted,
+    ExportStatus)
 from nanometa_live.api.models.run_control import WriteRefusalView
 from nanometa_live.api.reports import report_file_response
-from nanometa_live.api.write_guard import require_local_read, require_write
+from nanometa_live.api.write_guard import (
+    require_local_export_read, require_write)
+from nanometa_live.core.export.destination import (  # noqa: F401 -- re-exported
+    FOLDER_ABOVE_NOT_WRITABLE, FOLDER_CANNOT_BE_MADE, FOLDER_IN_COPIED,
+    FOLDER_MISSING, FOLDER_NOT_FOLDER, FOLDER_NOT_WRITABLE, FOLDER_RELATIVE,
+    check_destination)
 from nanometa_live.core.export.raw_copy import ExportDestinationError
 from nanometa_live.core.export.report_generator import ReportGenerator
 from nanometa_live.core.export.report_inputs import (
-    ExportCancelled, WatchlistInput, not_screened_sentence,
+    NO_REPORT_READ, ExportCancelled, WatchlistInput, not_screened_sentence,
     screen_failed_sentence)
 from nanometa_live.core.utils import reports_loader
 from nanometa_live.core.utils.sample_detector import resolve_analysis_directory
@@ -69,6 +80,8 @@ KIND = "export"
 
 TITLES = {
     "no_results": "Nothing to export",
+    "folder_missing": "Folder not usable",
+    "folder_in_copied": "Folder not usable",
     "folder_relative": "Folder not usable",
     "folder_not_folder": "Folder not usable",
     "folder_not_writable": "Folder not usable",
@@ -79,22 +92,15 @@ TITLES = {
 
 NOT_UNDERSTOOD = ("The request was not understood: it must name a folder as "
                   "text, and may set include_raw to true or false.")
-#: Dash's sentence for an empty folder field.
-FOLDER_MISSING = "Please specify an output directory."
-FOLDER_RELATIVE = ("The folder must be named by its full path, for example "
-                   "/Volumes/USB/exports or ~/exports; \"{text}\" would be "
-                   "read from the server's working directory.")
-FOLDER_NOT_FOLDER = "{path} is not a folder."
-FOLDER_CANNOT_BE_MADE = "{path} cannot be made: {above} is not a folder."
-FOLDER_NOT_WRITABLE = "{path} is not writable."
-FOLDER_ABOVE_NOT_WRITABLE = "{path} cannot be made: {above} is not writable."
 NO_RESULTS_FOLDER = "No results folder is open, so there is nothing to export."
 RESULTS_MISSING = ("The results folder {path} does not exist, so there is "
                    "nothing to export.")
 NO_KRAKEN_REPORT = ("The results folder {path} holds no Kraken2 report yet, so "
                     "there is nothing to export.")
-BUSY = ("An export to {folder} is already running. Wait for it to end, or "
-        "cancel it.")
+#: The running export's progress and Cancel are in the Dashboard's Export
+#: Results dialog, which finds it through ``GET /exports/defaults``.
+BUSY = ("An export to {folder} is already running. Its progress and Cancel "
+        "are in the Export Results dialog of the Dashboard.")
 
 WRITTEN = "The report was written to {folder}."
 #: The job's outcomes (any page reads them): no folder, the type only.
@@ -102,6 +108,7 @@ WRITTEN_SHORT = "The report was written."
 NOT_SCREENED_SHORT = ("It is not screened: the watchlist could not be loaded "
                       "({type}).")
 SCREEN_FAILED_SHORT = "It is not screened: the watchlist screen failed ({type})."
+NO_REPORT_SHORT = "It is not screened: no Kraken2 report could be read."
 FAILED_SHORT = "The report could not be written ({type}). Nothing was kept."
 #: ``GET /exports/{id}`` while the job has not ended.
 EXPORT_QUEUED = "The export is waiting to start."
@@ -120,9 +127,13 @@ _DESTINATION_REASONS = {
     errno.EPERM: "permission was denied",
 }
 
-UNKNOWN_EXPORT = ("This export is not known to the server. A restart of the "
-                  "server forgets every export, and at most 20 are kept; the "
-                  "report stays in the folder the export named.")
+#: Also what the dialog states when the export it followed disappears with
+#: a restart (F-M3): nothing about a folder the server cannot know.
+UNKNOWN_EXPORT = ("This export is not known to the server, so its outcome is "
+                  "unknown: a restart of the server forgets every export, and "
+                  "at most 20 are kept. An export that was running at a "
+                  "restart may have left a partial nanometa_report_ subfolder "
+                  "in the folder it was writing to.")
 REPORT_NOT_WRITTEN = "The report of this export has not been written."
 REPORT_GONE = ("The report of this export could not be opened; it may have "
                "been moved or deleted.")
@@ -165,39 +176,9 @@ def read_export_body(raw: bytes) -> Tuple[Optional[Tuple[str, bool]], str]:
     if not isinstance(include_raw, bool):
         return None, NOT_UNDERSTOOD
     text = body["folder"].strip()
-    if not text:
-        return None, FOLDER_MISSING
     if "\x00" in text:
         return None, NOT_UNDERSTOOD
     return (text, include_raw), ""
-
-
-def check_destination(text: str) -> Tuple[str, Optional[Tuple[str, str]]]:
-    """``(folder, None)`` when an export can write into ``text``, else
-    ``(folder, (code, sentence))``.
-
-    ``~`` is expanded; a relative path is refused. A folder that does not
-    exist is accepted when the nearest folder above it that exists is a
-    writable folder (the job creates the rest).
-    """
-    folder = os.path.normpath(os.path.expanduser(text))
-    if not os.path.isabs(folder):
-        return folder, ("folder_relative", FOLDER_RELATIVE.format(text=text))
-    probe = folder
-    while not os.path.exists(probe):
-        above = os.path.dirname(probe)
-        if above == probe:
-            break
-        probe = above
-    if not os.path.isdir(probe):
-        sentence = (FOLDER_NOT_FOLDER.format(path=folder) if probe == folder
-                    else FOLDER_CANNOT_BE_MADE.format(path=folder, above=probe))
-        return folder, ("folder_not_folder", sentence)
-    if not os.access(probe, os.W_OK | os.X_OK):
-        sentence = (FOLDER_NOT_WRITABLE.format(path=folder) if probe == folder
-                    else FOLDER_ABOVE_NOT_WRITABLE.format(path=folder, above=probe))
-        return folder, ("folder_not_writable", sentence)
-    return folder, None
 
 
 def results_problem(results_dir: Optional[str]) -> Optional[str]:
@@ -234,19 +215,25 @@ def error_type(text: str) -> str:
 
 
 def written_outcome_short(watchlist: WatchlistInput,
-                          screen_error: Optional[str]) -> str:
-    """The job's outcome of a written report: no folder, the type only."""
+                          screen_error: Optional[str], *,
+                          no_report: bool = False) -> str:
+    """The job's outcome of a written report: no folder, the type only.
+    ``no_report``: watched entries were active and no Kraken2 report was
+    read (S-I1)."""
     if watchlist.load_error:
         return " ".join((WRITTEN_SHORT, NOT_SCREENED_SHORT.format(
             type=error_type(watchlist.load_error))))
     if screen_error:
         return " ".join((WRITTEN_SHORT, SCREEN_FAILED_SHORT.format(
             type=error_type(screen_error))))
+    if no_report:
+        return " ".join((WRITTEN_SHORT, NO_REPORT_SHORT))
     return WRITTEN_SHORT
 
 
 def written_outcome(report_folder: Path, watchlist: WatchlistInput,
-                    screen_error: Optional[str]) -> str:
+                    screen_error: Optional[str], *,
+                    no_report: bool = False) -> str:
     """Where the report was written, and why it is not screened, if so
     (``GET /exports/{id}``, this machine only)."""
     parts = [WRITTEN.format(folder=report_folder),
@@ -255,6 +242,8 @@ def written_outcome(report_folder: Path, watchlist: WatchlistInput,
         parts.append(not_screened_sentence(watchlist.load_error))
     elif screen_error:
         parts.append(screen_failed_sentence(screen_error))
+    elif no_report:
+        parts.append(NO_REPORT_READ)
     return " ".join(parts)
 
 
@@ -306,9 +295,12 @@ def export_job(results_dir: str, config: Dict[str, Any], folder: str,
         export_id = holder.get("export_id")
         if export_id:
             registry.attach(export_id, written.parent)
-        screen_error = getattr(generator, "_watchlist_screen_error", None)
-        end("done", written_outcome(written.parent, watchlist, screen_error))
-        return written_outcome_short(watchlist, screen_error)
+        screen_error = generator.watchlist_screen_error
+        no_report = generator.unscreened[0] == "no_report"
+        end("done", written_outcome(written.parent, watchlist, screen_error,
+                                    no_report=no_report))
+        return written_outcome_short(watchlist, screen_error,
+                                     no_report=no_report)
     return run
 
 
@@ -326,15 +318,17 @@ class ExportJobs:
         self.jobs = jobs
         self.registry = registry or get_export_registry()
         self._lock = threading.Lock()
-        #: (job id, folder) of the last export started.
-        self._current: Optional[Tuple[str, str]] = None
+        #: The last export started, as ``GET /exports/defaults`` names it.
+        self._current: Optional[ExportRunning] = None
 
-    def _running_folder(self) -> Optional[str]:
-        if self._current is None:
+    def running(self) -> Optional[ExportRunning]:
+        """The export whose job has not ended, or None."""
+        current = self._current
+        if current is None:
             return None
-        view = self.jobs.get(self._current[0])
+        view = self.jobs.get(current.job_id)
         if view is not None and view.state in ("queued", "running"):
-            return self._current[1]
+            return current
         return None
 
     def start(self, raw: bytes) -> Tuple[int, Any]:
@@ -353,14 +347,14 @@ class ExportJobs:
         problem = results_problem(snap.results_dir)
         if problem:
             return 409, _refusal("no_results", problem)
-        folder, refused = check_destination(text)
+        folder, refused = check_destination(text, snap.results_dir)
         if refused:
             return 409, _refusal(*refused)
         config = dict(self.config_service.effective_config(snap.status) or {})
         with self._lock:
-            running = self._running_folder()
+            running = self.running()
             if running is not None:
-                return 409, _refusal("busy", BUSY.format(folder=running))
+                return 409, _refusal("busy", BUSY.format(folder=running.folder))
             holder: Dict[str, str] = {}
             registered = threading.Event()
             try:
@@ -370,7 +364,8 @@ class ExportJobs:
                 holder["export_id"] = self.registry.add(Path(folder), job.id)
             finally:
                 registered.set()
-            self._current = (job.id, folder)
+            self._current = ExportRunning(export_id=holder["export_id"],
+                                          job_id=job.id, folder=folder)
         return 202, ExportStarted(export_id=holder["export_id"], job=job,
                                   folder=folder)
 
@@ -378,7 +373,7 @@ class ExportJobs:
         results = self.hub.snapshot().results_dir or ""
         return ExportDefaults(
             folder=os.path.join(results, "reports") if results else "",
-            results_dir=results)
+            results_dir=results, running=self.running())
 
     def status(self, export_id: str) -> ExportStatus:
         """The export as this machine reads it; 404 for an id not held."""
@@ -446,7 +441,7 @@ def add_export_job_routes(router: APIRouter, hub, config_service,
     """POST /exports (write guard), GET /exports/defaults and
     GET /exports/{export_id}/report.html (this machine only)."""
     exports = ExportJobs(hub, config_service, jobs)
-    local = [Depends(require_local_read)]
+    local = [Depends(require_local_export_read)]
 
     @router.post(
         "/exports", status_code=202, response_model=ExportStarted,
@@ -465,7 +460,8 @@ def add_export_job_routes(router: APIRouter, hub, config_service,
     @router.get("/exports/defaults", response_model=ExportDefaults,
                 dependencies=local, responses=_GUARD_403)
     def export_defaults() -> AsciiJSONResponse:
-        """The export dialog's default folder: ``<results>/reports``."""
+        """The export dialog's default folder (``<results>/reports``) and
+        the export that is running, if any, for a page to follow."""
         return _json(200, exports.defaults())
 
     @router.get("/exports/{export_id}", response_model=ExportStatus,

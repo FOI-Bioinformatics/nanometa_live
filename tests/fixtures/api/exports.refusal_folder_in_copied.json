@@ -1,0 +1,5 @@
+{
+  "code": "folder_in_copied",
+  "detail": "/results/demo/kraken2/out lies inside /results/demo/kraken2, a result folder the export copies; choose a folder outside it.",
+  "title": "Folder not usable"
+}

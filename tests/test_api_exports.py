@@ -236,7 +236,7 @@ def test_an_export_writes_the_report_and_offers_its_download(make_rig, tmp_path)
     defaults = rig.client.get(f"{EXPORTS}/defaults")
     assert defaults.status_code == 200
     assert defaults.json() == {"folder": str(results / "reports"),
-                               "results_dir": str(results)}
+                               "results_dir": str(results), "running": None}
 
     out = tmp_path / "out"
     answer = rig.export(out)
@@ -361,7 +361,7 @@ def test_a_results_folder_without_reports_is_refused(make_rig, tmp_path):
     nothing = make_rig(None)
     _refusal(nothing.export(tmp_path / "out"), "no_results")
     assert nothing.client.get(f"{EXPORTS}/defaults").json() == {
-        "folder": "", "results_dir": ""}
+        "folder": "", "results_dir": "", "running": None}
     assert rig.jobs.list() == () and never.jobs.list() == ()
 
 
@@ -574,7 +574,8 @@ def test_the_download_is_refused_from_another_machine_and_the_post_is_guarded(
     assert len(rig.jobs.list()) == 1
     assert not (tmp_path / "other").exists()
 
-    from nanometa_live.api.write_guard import require_local_read, require_write
+    from nanometa_live.api.write_guard import (
+        require_local_export_read, require_write)
     routes = {(r.path, tuple(sorted(r.methods))): r
               for r in api_routes(rig.app)
               if r.path.startswith("/api/v1/exports")}
@@ -582,10 +583,11 @@ def test_the_download_is_refused_from_another_machine_and_the_post_is_guarded(
     def deps(path, method):
         return {d.call for d in routes[(path, (method,))].dependant.dependencies}
     assert require_write in deps("/api/v1/exports", "POST")
-    assert require_local_read in deps(
+    assert require_local_export_read in deps(
         "/api/v1/exports/{export_id}/report.html", "GET")
-    assert require_local_read in deps("/api/v1/exports/defaults", "GET")
-    assert require_local_read in deps("/api/v1/exports/{export_id}", "GET")
+    assert require_local_export_read in deps("/api/v1/exports/defaults", "GET")
+    assert require_local_export_read in deps("/api/v1/exports/{export_id}",
+                                             "GET")
 
 
 def test_an_unknown_export_is_404_with_a_sentence(make_rig, tmp_path):
@@ -642,7 +644,7 @@ def test_a_deleted_report_is_404_with_a_sentence(make_rig, tmp_path):
 @pytest.mark.parametrize("raw", [
     b"not json", b"[]", b"null", b"", b'{"folder": 3}',
     b'{"include_raw": true}', b'{"folder": "/tmp/x", "include_raw": "yes"}',
-    b'{"folder": "  "}', b'{"folder": "/tmp/a\\u0000b"}'])
+    b'{"folder": "/tmp/a\\u0000b"}'])
 def test_a_malformed_body_is_a_refusal_never_422(make_rig, tmp_path, raw):
     rig = make_rig(_tree(tmp_path / "results"))
     _refusal(rig.post(EXPORTS, raw=raw), "not_understood")
@@ -759,3 +761,156 @@ def test_the_export_job_fixtures_name_no_folder_and_no_message():
         (fixtures / "exports.status_done_not_screened.json").read_text())
     assert "/results/demo/reports/" in status["sentence"]
     assert "Errno 5" in status["sentence"]
+
+
+# --------------------------------------------------------------------------- #
+# Final fix wave of plan 4c
+# --------------------------------------------------------------------------- #
+
+def test_a_report_that_cannot_be_read_is_stated_not_as_no_watchlist(make_rig,
+                                                                    tmp_path):
+    """S-I1: results_problem accepts a Kraken2 report it does not read. With
+    active watched entries and no report read, the report and the export's
+    sentences say that no Kraken2 report could be read, never that no
+    watchlist was active."""
+    from nanometa_live.core.export.report_inputs import NO_REPORT_READ
+    results = tmp_path / "results"
+    (results / "kraken2").mkdir(parents=True)
+    (results / "kraken2" / "barcode01.kraken2.report.txt").write_text(
+        "this is not a Kraken2 report\nnor is this line\n")
+    _settle(results)
+    _watch_tularensis()
+    rig = make_rig(results)
+    answer = rig.export(tmp_path / "out")
+    assert answer.status_code == 202, answer.text
+    job = rig.job(answer.json()["job"]["id"])
+    assert job.state == "done", job.outcome_text
+    assert job.outcome_text == ("The report was written. It is not screened: "
+                                "no Kraken2 report could be read.")
+    (written,) = list((tmp_path / "out").glob("nanometa_report_*/report.html"))
+    html = written.read_text()
+    assert NO_REPORT_READ in html
+    assert "no watchlist was active" not in html
+    assert NO_REPORT_READ in _status(rig, answer.json()["export_id"]).json()[
+        "sentence"]
+
+
+def test_an_empty_folder_is_refused_as_a_missing_folder(make_rig, tmp_path):
+    """S-M6: an empty folder names no folder; it is not a request that was
+    not understood."""
+    from nanometa_live.core.export.destination import FOLDER_MISSING
+    rig = make_rig(_tree(tmp_path / "results"))
+    for raw in (b'{"folder": ""}', b'{"folder": "  "}'):
+        body = _refusal(rig.post(EXPORTS, raw=raw), "folder_missing")
+        assert body["detail"] == FOLDER_MISSING
+        assert body["title"] == "Folder not usable"
+    assert rig.jobs.list() == ()
+
+
+def test_a_folder_inside_a_copied_result_folder_is_refused(make_rig, tmp_path):
+    """S-M2: an export into <results>/kraken2/out would copy kraken2/ into
+    its own subtree; it is refused before any job starts."""
+    results = _tree(tmp_path / "results", subdirs=("pipeline_info",))
+    rig = make_rig(results)
+    for folder in (results / "kraken2" / "out", results / "kraken2",
+                   results / "pipeline_info" / "a" / "b"):
+        body = _refusal(rig.export(folder, include_raw=True),
+                        "folder_in_copied")
+        assert str(folder) in body["detail"]
+    assert rig.jobs.list() == ()
+    assert not (results / "kraken2" / "out").exists()
+    # The default destination, <results>/reports, is not a copied folder.
+    answer = rig.export(results / "reports", include_raw=True)
+    assert answer.status_code == 202, answer.text
+    assert rig.job(answer.json()["job"]["id"]).state == "done"
+
+
+def test_the_defaults_name_the_running_export(make_rig, tmp_path):
+    """F-I2: a page that lost the export it started (a reload, another tab)
+    finds the running export, its id and its job, in the defaults."""
+    from nanometa_live.core.export.report_generator import ReportGenerator
+    rig = make_rig(_tree(tmp_path / "results"))
+    assert rig.client.get(f"{EXPORTS}/defaults").json()["running"] is None
+    hold, inside = threading.Event(), threading.Event()
+    real = ReportGenerator.generate
+
+    def held(self, *args, **kwargs):
+        inside.set()
+        hold.wait(10)
+        return real(self, *args, **kwargs)
+
+    try:
+        with patch.object(ReportGenerator, "generate", held):
+            answer = rig.export(tmp_path / "out")
+            assert inside.wait(10)
+            running = rig.client.get(f"{EXPORTS}/defaults").json()["running"]
+            assert running == {"export_id": answer.json()["export_id"],
+                               "job_id": answer.json()["job"]["id"],
+                               "folder": str(tmp_path / "out")}
+            busy = _refusal(rig.export(tmp_path / "other"), "busy")
+            assert "cancel it" not in busy["detail"]
+            assert "Export Results" in busy["detail"]
+            hold.set()
+            assert rig.job(answer.json()["job"]["id"]).state == "done"
+    finally:
+        hold.set()
+    assert rig.client.get(f"{EXPORTS}/defaults").json()["running"] is None
+
+
+def test_the_export_reads_refuse_with_their_own_sentence(make_rig, tmp_path):
+    """The download's 403 names the export, not the configuration."""
+    from nanometa_live.api.write_guard import (
+        EXPORT_READ_LOOPBACK_SENTENCE, READ_LOOPBACK_SENTENCE)
+    rig = make_rig(_tree(tmp_path / "results"))
+    answer = rig.export(tmp_path / "out")
+    export_id = answer.json()["export_id"]
+    assert rig.job(answer.json()["job"]["id"]).state == "done"
+    lan = TestClient(rig.app, base_url=LOCAL, client=LAN_PEER)
+    for path in (f"{EXPORTS}/{export_id}/report.html", f"{EXPORTS}/defaults",
+                 f"{EXPORTS}/{export_id}"):
+        refused = lan.get(path)
+        assert refused.status_code == 403, path
+        assert refused.json() == {"detail": EXPORT_READ_LOOPBACK_SENTENCE,
+                                  "code": "loopback", "reload": False}
+    assert "configuration" not in EXPORT_READ_LOOPBACK_SENTENCE
+    assert lan.get("/api/v1/config").json()["detail"] == READ_LOOPBACK_SENTENCE
+
+
+def test_an_unknown_export_says_its_outcome_is_unknown(make_rig, tmp_path):
+    """F-M3: an export the server no longer holds (a restart) is not said to
+    have left its report in a folder; its outcome is unknown."""
+    from nanometa_live.api.exports import UNKNOWN_EXPORT
+    assert "unknown" in UNKNOWN_EXPORT and "restart" in UNKNOWN_EXPORT
+    assert "the report stays" not in UNKNOWN_EXPORT
+    assert "partial" in UNKNOWN_EXPORT
+
+
+def test_a_destination_that_fills_during_one_file_copy_ends_failed(make_rig,
+                                                                   tmp_path):
+    """The per-file path of the raw copy (raw_copy._throttled_copy): a file
+    copy that meets a full disk inside copytree ends the export failed,
+    with nothing kept, not as a partial omission (Task 3 deferred minor)."""
+    import shutil as _shutil
+    results = _tree(tmp_path / "results", subdirs=("pipeline_info",))
+    rig = make_rig(results)
+    real_copy2 = _shutil.copy2
+    calls = []
+
+    def full(src, dst, *args, **kwargs):
+        if "/raw/" in str(dst):
+            calls.append(dst)
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(dst))
+        return real_copy2(src, dst, *args, **kwargs)
+
+    out = tmp_path / "usb stick"
+    with patch("nanometa_live.core.export.raw_copy.shutil.copy2", full):
+        answer = rig.export(out, include_raw=True)
+        assert answer.status_code == 202, answer.text
+        job = rig.job(answer.json()["job"]["id"])
+    assert calls, "the per-file copy was not reached"
+    assert job.state == "failed", job.outcome_text
+    assert job.outcome_text == \
+        "The report could not be written (OSError). Nothing was kept."
+    assert list(out.glob("nanometa_report_*")) == []
+    status = _status(rig, answer.json()["export_id"]).json()
+    assert "the disk is full" in status["sentence"]

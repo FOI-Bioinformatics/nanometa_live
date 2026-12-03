@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 from nanometa_live.core.watchlist.watchlist_manager import WatchlistEntry
 
@@ -66,11 +66,34 @@ def not_screened_sentence(load_error: str) -> str:
             "this report is not screened.")
 
 
+#: The note of a report with active watched entries and no Kraken2 report
+#: read: none on disk, or none that could be read (final review of plan 4c,
+#: S-I1). Never "no watchlist was active", which would be false.
+NO_REPORT_READ = ("No Kraken2 report could be read, so no organisms were "
+                  "checked; this report is not screened.")
+
+
 def screen_failed_sentence(screen_error: str) -> str:
     """The sentence stated when the watchlist was read but the screen
     itself failed."""
     return (f"The watchlist screen failed ({screen_error}); "
             "this report is not screened.")
+
+
+def unscreened(load_error: Optional[str], screen_error: Optional[str],
+               no_report_read: bool) -> Tuple[Optional[str], Optional[str]]:
+    """``(cause, note)`` of a report that screened nothing for a reason:
+    ``"load"`` (the watchlist could not be loaded), ``"screen"`` (the screen
+    failed) or ``"no_report"`` (watched entries were active and no Kraken2
+    report was read), with the sentence the report states beside NOT
+    SCREENED; ``(None, None)`` otherwise."""
+    if load_error:
+        return "load", not_screened_sentence(load_error)
+    if screen_error:
+        return "screen", screen_failed_sentence(screen_error)
+    if no_report_read:
+        return "no_report", NO_REPORT_READ
+    return None, None
 
 
 class ExportCancelled(Exception):

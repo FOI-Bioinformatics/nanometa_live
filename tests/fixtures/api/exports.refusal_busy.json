@@ -1,5 +1,5 @@
 {
   "code": "busy",
-  "detail": "An export to /results/demo/reports is already running. Wait for it to end, or cancel it.",
+  "detail": "An export to /results/demo/reports is already running. Its progress and Cancel are in the Export Results dialog of the Dashboard.",
   "title": "Export already running"
 }

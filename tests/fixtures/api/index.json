@@ -46,7 +46,10 @@
   "exports": [
     "defaults",
     "defaults_no_results",
+    "defaults_running",
     "refusal_busy",
+    "refusal_folder_in_copied",
+    "refusal_folder_missing",
     "refusal_folder_not_folder",
     "refusal_folder_not_writable",
     "refusal_folder_relative",
@@ -56,6 +59,7 @@
     "started",
     "status_cancelled",
     "status_done",
+    "status_done_no_report_read",
     "status_done_not_screened",
     "status_failed_disk_full",
     "status_running"

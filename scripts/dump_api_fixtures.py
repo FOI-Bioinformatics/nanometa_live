@@ -2828,6 +2828,8 @@ def _export_status_fixtures() -> Dict[str, dict]:
                  ex.written_outcome(sub, screened, None)),
         "done_not_screened": ("done", EXPORT_SUBFOLDER,
                               ex.written_outcome(sub, not_screened, None)),
+        "done_no_report_read": ("done", EXPORT_SUBFOLDER, ex.written_outcome(
+            sub, screened, None, no_report=True)),
         "failed_disk_full": ("failed", None, ex.destination_failure(
             EXPORT_FOLDER, OSError(28, "No space left on device"))),
         "cancelled": ("cancelled", None, CANCELLED_TEXT),
@@ -2842,13 +2844,17 @@ def export_fixtures() -> Dict[str, dict]:
     """``POST /exports`` answers and ``GET /exports/defaults``."""
     from nanometa_live.api import exports as ex
     from nanometa_live.api.jobs import type_failure_text
-    from nanometa_live.api.models import ExportDefaults, ExportStarted
+    from nanometa_live.api.models import (
+        ExportDefaults, ExportRunning, ExportStarted)
     started = ExportStarted(
         export_id="Zm9yLWZpeHR1cmVzLW9ubHk", folder=EXPORT_FOLDER,
         job=_job("export", "queued", cancellable=True))
     refusals = {
         "no_results": ex.NO_KRAKEN_REPORT.format(path=RESULTS_DIR),
+        "folder_missing": ex.FOLDER_MISSING,
         "folder_relative": ex.FOLDER_RELATIVE.format(text="exports"),
+        "folder_in_copied": ex.FOLDER_IN_COPIED.format(
+            path=RESULTS_DIR + "/kraken2/out", source=RESULTS_DIR + "/kraken2"),
         "folder_not_folder": ex.FOLDER_NOT_FOLDER.format(
             path="/Volumes/USB/notes.txt"),
         "folder_not_writable": ex.FOLDER_NOT_WRITABLE.format(
@@ -2863,7 +2869,13 @@ def export_fixtures() -> Dict[str, dict]:
                folder=EXPORT_FOLDER, results_dir=RESULTS_DIR).model_dump(
                    mode="json"),
            "exports.defaults_no_results": ExportDefaults(
-               folder="", results_dir="").model_dump(mode="json")}
+               folder="", results_dir="").model_dump(mode="json"),
+           "exports.defaults_running": ExportDefaults(
+               folder=EXPORT_FOLDER, results_dir=RESULTS_DIR,
+               running=ExportRunning(
+                   export_id="Zm9yLWZpeHR1cmVzLW9ubHk",
+                   job_id=JOB_ID,
+                   folder=EXPORT_FOLDER)).model_dump(mode="json")}
     for code, detail in refusals.items():
         out[f"exports.refusal_{code}"] = ex._refusal(code, detail).model_dump(
             mode="json")
