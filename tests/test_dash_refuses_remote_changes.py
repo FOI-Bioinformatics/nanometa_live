@@ -471,6 +471,11 @@ PREPARATION_GATES = [
     ("genome-build-blast-btn", "blast-build-request"),
     ("test-genome-download-btn", "test-genome-download-request"),
     ("wizard-run-all-btn", "wizard-run-all-request"),
+    # M1 of the round-3 review: the native pickers put a dialog on this
+    # machine's screen and send the chosen path to the page.
+    ("bundle-export-browse-btn", "bundle-export-browse-request"),
+    ("import-bundle-browse-btn", "import-bundle-browse-request"),
+    ("import-kraken-db-browse-btn", "import-kraken-db-browse-request"),
 ]
 
 
@@ -623,6 +628,250 @@ def test_a_wizard_step_that_changes_something_is_refused_and_a_check_is_not():
 
 
 # --------------------------------------------------------------------------- #
+# Round 3 (independent review): the refusal is enforced where Dash starts a
+# background job, not only by the gates a rendered page goes through
+# --------------------------------------------------------------------------- #
+
+def _manager(tmp_path):
+    """The app's background manager class over a throwaway cache; it
+    registers every background function of the process."""
+    import diskcache
+    from nanometa_live.app.utils.background_manager import ReapingDiskcacheManager
+    return ReapingDiskcacheManager(diskcache.Cache(str(tmp_path / "cache")))
+
+
+def _post(app, key, peer, request_value=7):
+    """A crafted /_dash-update-component POST for the callback ``key``: its
+    first Input carries ``request_value`` and every State is None, as a
+    page could send it from the browser's developer tools."""
+    spec = app.callback_map[key]
+    if key.startswith(".."):
+        outputs = []
+        for part in key[2:-2].split("..."):
+            ident, prop = part.rsplit(".", 1)
+            outputs.append({"id": ident, "property": prop})
+    else:
+        ident, prop = key.rsplit(".", 1)
+        outputs = {"id": ident, "property": prop}
+    first = spec["inputs"][0]
+    body = {
+        "output": key, "outputs": outputs,
+        "inputs": [dict(i, value=request_value if i is first else None)
+                   for i in spec["inputs"]],
+        "state": [dict(st, value=None) for st in spec["state"]],
+        "changedPropIds": [f'{first["id"]}.{first["property"]}'],
+    }
+    return app.server.test_client().post(
+        "/_dash-update-component", json=body, environ_base={"REMOTE_ADDR": peer})
+
+
+def _key_from(app, store):
+    return next(k for k, spec in app.callback_map.items()
+                if [i["id"] for i in spec["inputs"]] == [store]
+                and spec.get("background"))
+
+
+@pytest.mark.parametrize("register,store", [
+    ("prep", "kraken-download-request"),
+    ("prep", "import-bundle-request"),
+    ("watchlist", "watchlist-import-request"),
+])
+def test_a_crafted_post_to_a_changing_worker_from_another_machine_starts_no_job(
+        register, store, tmp_path):
+    """C1: a POST straight to the worker, the request Store's value supplied
+    by the page itself, starts no job for a peer on another machine; the
+    same POST from this machine does."""
+    from dash import DiskcacheManager
+    from nanometa_live.app.tabs.watchlist_tab import register_watchlist_callbacks
+
+    from dash import html
+    app = (_prep_app() if register == "prep"
+           else make_callback_app(register_watchlist_callbacks))
+    app.layout = html.Div()
+    app._background_manager = _manager(tmp_path)
+    key = _key_from(app, store)
+    with patch.object(DiskcacheManager, "call_job_fn", return_value=12345) as started:
+        lan = _post(app, key, LAN_PEER, {"path": "/x.yaml", "overwrite": True})
+        assert lan.status_code in (204, 403), lan.data
+        assert not started.called
+        local = _post(app, key, LOOPBACK, {"path": "/x.yaml", "overwrite": True})
+        assert local.status_code == 200 and started.called
+
+
+def _all_callbacks_app():
+    """An app with every tab's callbacks, so every background job is
+    registered with the manager."""
+    from nanometa_live.app.callbacks.readiness import register_readiness
+    from nanometa_live.app.callbacks.startup import register_startup
+    from nanometa_live.app.tabs.config_tab import register_config_callbacks
+    from nanometa_live.app.tabs.dashboard_tab import register_dashboard_callbacks
+    from nanometa_live.app.tabs.main_tab import register_main_callbacks
+    from nanometa_live.app.tabs.preparation_tab import register_preparation_callbacks
+    from nanometa_live.app.tabs.qc_tab import register_qc_callbacks
+    from nanometa_live.app.tabs.watchlist_tab import register_watchlist_callbacks
+
+    backend = MagicMock()
+
+    def register(app):
+        register_preparation_callbacks(app)
+        register_watchlist_callbacks(app)
+        register_main_callbacks(app)
+        register_dashboard_callbacks(app)
+        register_qc_callbacks(app)
+        register_config_callbacks(app, backend)
+        register_startup(app, backend)
+        register_readiness(app, backend)
+    return make_callback_app(register)
+
+
+def test_every_changing_background_job_is_refused_at_its_start(tmp_path):
+    """C1: every job the manager holds is refused at ``call_job_fn`` for a
+    peer on another machine unless it is a read-only job; a read-only job
+    and any job from this machine start."""
+    from dash import DiskcacheManager
+    from nanometa_live.app.utils.remote_gate import READ_ONLY_BACKGROUND_JOBS
+
+    _all_callbacks_app()
+    manager = _manager(tmp_path)
+    names = {getattr(job, "__nanometa_job__", None): job
+             for job in manager.func_registry.values()}
+    assert None not in names
+    from nanometa_live.app.utils.remote_gate import changing_job_names
+    assert set(READ_ONLY_BACKGROUND_JOBS) <= set(names)
+    with patch.object(DiskcacheManager, "call_job_fn", return_value=1) as started:
+        for name, job in names.items():
+            started.reset_mock()
+            with _request_from(LAN_PEER):
+                if name in READ_ONLY_BACKGROUND_JOBS:
+                    manager.call_job_fn("k", job, [], {})
+                    assert started.called, name
+                else:
+                    with pytest.raises(PreventUpdate):
+                        manager.call_job_fn("k", job, [], {})
+                    assert not started.called, name
+            with _request_from(LOOPBACK):
+                manager.call_job_fn("k", job, [], {})
+            assert started.called, name
+    assert "nanometa_live.app.tabs.preparation_tab.download_kraken_database" in \
+        changing_job_names(names)
+
+
+def test_the_read_only_jobs_are_read_only_and_no_picker_is_among_them():
+    """M1 and C1: the allow-list holds only jobs that change nothing, each
+    with its reason; the native pickers are not on it."""
+    from nanometa_live.app.utils.remote_gate import READ_ONLY_BACKGROUND_JOBS
+
+    assert all(reason for reason in READ_ONLY_BACKGROUND_JOBS.values())
+    assert not any("browse" in name for name in READ_ONLY_BACKGROUND_JOBS)
+
+
+def test_adopting_a_checked_readiness_refuses_a_page_from_another_machine():
+    """I1: a remote page's readiness state never reaches the shared
+    readiness service (it can open the Start gate)."""
+    from nanometa_live.app.callbacks import readiness as rd
+    from nanometa_live.app.callbacks.readiness import register_readiness
+
+    app = make_callback_app(lambda a: register_readiness(a, MagicMock()))
+    adopt = get_callback_fn(app, "readiness-adopted.data", input_contains="readiness-state")
+    service = MagicMock()
+    service.adopt.return_value = True
+    state = {"computed_at": "t", "checks": []}
+    with patch.object(rd, "get_readiness_service", return_value=service):
+        with _request_from(LAN_PEER), pytest.raises(PreventUpdate):
+            adopt(state, {"fingerprint": "f"})
+        assert not service.adopt.called
+        with _request_from(LOOPBACK):
+            assert adopt(state, {"fingerprint": "f"}) == "t"
+        assert service.adopt.called
+
+
+def test_opening_a_storage_location_refuses_another_machine_and_any_unlisted_path(
+        tmp_path, hold):
+    """I2: Open refuses a page from another computer, and opens only the
+    storage folders the table lists, computed on the server."""
+    from nanometa_live.app.callbacks import navigation as nav
+    from nanometa_live.app.callbacks.navigation import register_navigation
+
+    data_dir = tmp_path / "data"
+    (data_dir / "configs").mkdir(parents=True)
+    backend = MagicMock()
+    backend.data_dir = str(data_dir)
+    hold(_config(tmp_path, data_dir=str(data_dir)))
+    app = make_callback_app(lambda a: register_navigation(a, backend))
+    open_fn = get_callback_fn(app, "toast-message.data", input_contains="storage-open-btn")
+    listed = str(data_dir / "configs")
+    with patch("nanometa_live.app.utils.file_manager_open.open_in_file_manager",
+               return_value=None) as opener:
+        with _ctx(nav.dash, {"type": "storage-open-btn", "path": listed}), \
+                _request_from(LAN_PEER):
+            _assert_refused("open", open_fn([1]))
+        assert not opener.called
+        for path in ("/Applications/Safari.app", str(tmp_path)):
+            with _ctx(nav.dash, {"type": "storage-open-btn", "path": path}), \
+                    _request_from(LOOPBACK):
+                toast = open_fn([1])
+            assert toast["type"] in ("warning", "error") and not opener.called, path
+        with _ctx(nav.dash, {"type": "storage-open-btn", "path": listed}), \
+                _request_from(LOOPBACK):
+            assert open_fn([1])["title"] == "Opened in file manager"
+        opener.assert_called_once_with(listed)
+
+
+def test_a_directory_in_the_staging_folder_does_not_break_cancel(tmp_path):
+    """M4: a path naming a directory inside .pending/ is not removed and
+    the callback answers normally (it raised IsADirectoryError, a 500)."""
+    app = _watchlist_app()
+    cancel = get_callback_fn(app, "watchlist-upload-pending.data",
+                             input_contains="watchlist-upload-cancel-btn")
+    user_dir = tmp_path / "user_watchlists"
+    sub = user_dir / ".pending" / "sub"
+    sub.mkdir(parents=True)
+    loader = MagicMock()
+    loader.user_watchlist_dir = str(user_dir)
+    with patch("nanometa_live.core.watchlist.watchlist_loader.get_watchlist_loader",
+               return_value=loader), _request_from(LOOPBACK):
+        _alert, pending = cancel(1, {"path": str(sub)})
+    assert pending is None and sub.is_dir()
+
+
+def test_a_remote_tab_does_not_take_the_operators_start_stop_outcome():
+    """M5: the once-per-process outcome of a start or stop is left for a
+    page on this machine."""
+    from nanometa_live.app.callbacks.start_stop import register_start_stop
+
+    backend = MagicMock()
+    backend.consume_transition_result.return_value = {
+        "kind": "stop", "success": True, "message": "Stopped"}
+    app = make_callback_app(lambda a: register_start_stop(a, backend))
+    surface = get_callback_fn(app, "notification-trigger.data",
+                              input_contains="backend-status")
+    with _request_from(LAN_PEER), pytest.raises(PreventUpdate):
+        surface({"running": False}, {})
+    assert not backend.consume_transition_result.called
+    with _request_from(LOOPBACK):
+        assert surface({"running": False}, {})[0]["title"] == "Analysis Stopped"
+
+
+def test_the_taxid_mappings_follow_the_services_database(tmp_path, hold):
+    """M2: the process-wide mapping collection is loaded for the database
+    the configuration service holds, not the one a tab's copy names."""
+    from nanometa_live.app.callbacks import startup
+    from nanometa_live.app.callbacks.startup import register_startup
+
+    held_db = _kraken_db(tmp_path / "held_db")
+    other_db = _kraken_db(tmp_path / "other_db")
+    hold(_config(tmp_path, kraken_db=held_db))
+    app = make_callback_app(lambda a: register_startup(a, MagicMock()))
+    init = get_callback_fn(app, "taxmap-collection.data", input_contains="update-interval")
+    asked = []
+    with patch("nanometa_live.core.taxonomy.taxid_mapping.get_mapping_cache_path",
+               side_effect=lambda db: asked.append(db) or (tmp_path / "none.json")), \
+            patch.object(startup, "_taxid_mapping_db_path", None):
+        init(1, {"kraken_db": other_db})
+    assert asked == [held_db]
+
+
+# --------------------------------------------------------------------------- #
 # The fence
 # --------------------------------------------------------------------------- #
 
@@ -635,6 +884,7 @@ WRITE_CALLS = re.compile(
     r"|\.(?:" + "|".join(MUTATORS) + r")\("
     r"|\.(?:delete_genome|delete_all_genomes)\(|\b(?:save_override|clear_override)\("
     r"|\b_save_last_session\(|\b_write_pending_upload\(|\b_discard_pending_upload\("
+    r"|\.adopt\(|\bopen_in_file_manager\(|\.consume_transition_result\("
     r"|\bentry\.(?:common_name|threat_level|bsl_level|alert_threshold|enabled|notes|"
     r"organism_type|annotation)\s*=(?!=)")
 
@@ -647,28 +897,20 @@ UNREFUSED_CHANGES = {
         "setting the operator owns is touched",
 }
 
-#: Background callbacks that change nothing, with the reason. Every other
-#: background callback must start only from Stores whose every writer
-#: refuses a page from another computer.
-READ_ONLY_JOBS = {
-    ("tabs/watchlist_tab.py", "lookup_species"):
-        "looks a name up at NCBI/GTDB and fills the add form",
-    ("tabs/main_tab.py", "update_main_results"): "renders the Organisms page",
-    ("tabs/config_tab.py", "populate_pipeline_branch_options"):
-        "lists the pipeline repository's branches",
-    ("tabs/preparation_tab.py", "browse_export_directory"):
-        "opens the folder picker and fills a field",
-    ("tabs/preparation_tab.py", "browse_import_bundle"):
-        "opens the file picker and fills a field",
-    ("tabs/preparation_tab.py", "browse_import_kraken_db"):
-        "opens the folder picker and fills a field",
-    ("tabs/preparation_tab.py", "verify_bundle_worker"):
-        "the non-mutating dry run of an import",
-    ("tabs/qc_tab.py", "update_qc_stats"): "renders the QC lines",
-    ("callbacks/startup.py", "check_internet_on_startup"): "probes connectivity",
-    ("callbacks/readiness.py", "update_readiness_state"):
-        "computes the readiness checklist",
-}
+def _read_only_jobs():
+    """The read-only background jobs, as (file under app/, function), from
+    the one list the background manager enforces
+    (``remote_gate.READ_ONLY_BACKGROUND_JOBS``)."""
+    from nanometa_live.app.utils.remote_gate import READ_ONLY_BACKGROUND_JOBS
+    out = {}
+    for name, reason in READ_ONLY_BACKGROUND_JOBS.items():
+        module, function = name.rsplit(".", 1)
+        rel = module.split("nanometa_live.app.", 1)[1].replace(".", "/") + ".py"
+        out[(rel, function)] = reason
+    return out
+
+
+READ_ONLY_JOBS = _read_only_jobs()
 
 #: Keyword arguments of ``app.callback`` that name dependencies (``cancel``,
 #: ``running`` and ``progress`` do not ask for a job).
@@ -755,7 +997,10 @@ def test_every_changing_dash_callback_refuses_a_page_from_another_machine():
     not. (b) Every background callback is either listed in
     ``READ_ONLY_JOBS`` or starts only from Stores whose every writer is a
     main-process callback (or ``register_request_gate``) that calls
-    ``remote_refusal``."""
+    ``remote_refusal``. (c) is pinned at run time by
+    ``test_every_changing_background_job_is_refused_at_its_start``: the
+    background manager refuses at a job's start every job not in
+    ``READ_ONLY_JOBS``, which is the list (b) exempts."""
     callbacks = _callbacks()
     missing = sorted((f, n) for f, n, text, bg, _i, _o in callbacks
                      if not bg and WRITE_CALLS.search(text)

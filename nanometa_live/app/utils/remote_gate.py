@@ -16,6 +16,14 @@ the job ends, whatever the job answers), and it ignores a click that arrives
 from a disabled button or while ``busy`` says a job of the kind is running.
 dash-renderer applies only the newest answer of a callback, so two clicks
 inside one round trip write the Store once.
+
+The gates are what a rendered page goes through. A page can also post to a
+worker callback directly, with the request Store's value in the request
+body, so the refusal is enforced again where Dash starts the job:
+``ReapingDiskcacheManager.call_job_fn`` (``app/utils/background_manager.py``)
+calls ``refuse_remote_job`` in the main process, inside the request, and no
+job starts for a page from another computer unless it is one of
+``READ_ONLY_BACKGROUND_JOBS`` (round-3 review, C1).
 """
 
 from typing import Any, Callable, Optional, Sequence, Tuple
@@ -26,6 +34,53 @@ from dash.exceptions import PreventUpdate
 from nanometa_live.app.utils.config_follow import remote_refusal
 
 Refusal = Tuple[str, str, str]
+
+#: The background jobs a page from another computer may start, because
+#: they change nothing on this machine: each renders, looks up or checks.
+#: Keyed by the callback function's module and name. Every other job is
+#: refused at its start for such a page.
+READ_ONLY_BACKGROUND_JOBS = {
+    "nanometa_live.app.tabs.watchlist_tab.lookup_species":
+        "looks a name up at NCBI and GTDB and fills the add form",
+    "nanometa_live.app.tabs.main_tab.update_main_results":
+        "renders the Organisms page from the loaded reports",
+    "nanometa_live.app.tabs.config_tab.populate_pipeline_branch_options":
+        "lists the pipeline repository's branches",
+    "nanometa_live.app.tabs.preparation_tab.verify_bundle_worker":
+        "the non-mutating dry run of an import (BundleManager.verify_bundle)",
+    "nanometa_live.app.tabs.qc_tab.update_qc_stats":
+        "renders the QC lines from the loaded statistics",
+    "nanometa_live.app.callbacks.startup.check_internet_on_startup":
+        "probes connectivity and reports it",
+    "nanometa_live.app.callbacks.readiness.update_readiness_state":
+        "computes the readiness checklist for the tab; only "
+        "adopt_checked_readiness hands it to the shared service, and that "
+        "refuses a page from another computer",
+}
+
+
+def job_name(fn) -> str:
+    """The name a background job is known by: its module and function."""
+    return f"{getattr(fn, '__module__', '')}.{getattr(fn, '__name__', '')}"
+
+
+def changing_job_names(names) -> set:
+    """The job names among ``names`` that are not read-only."""
+    return {name for name in names if name not in READ_ONLY_BACKGROUND_JOBS}
+
+
+def refuse_remote_job(name: Optional[str]) -> None:
+    """Raise ``PreventUpdate`` when the request starting job ``name`` comes
+    from a page on another computer and the job is not read-only. A job
+    whose name is unknown is refused too."""
+    if name in READ_ONLY_BACKGROUND_JOBS:
+        return
+    if remote_refusal():
+        import logging
+        logging.getLogger(__name__).warning(
+            "Refused to start background job %s for a page from another "
+            "computer", name)
+        raise PreventUpdate
 
 
 def register_request_gate(app, *, button: Any, request: Any,

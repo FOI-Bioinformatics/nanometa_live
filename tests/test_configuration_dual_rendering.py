@@ -1396,8 +1396,8 @@ def test_cfg04_a_fresh_visualization_page_is_not_modified(tmp_path):
 
 
 def test_cfg04_apply_with_the_field_empty_writes_no_path(tmp_path, hold):
-    """An Apply with the storage field empty keeps the key as the service
-    held it: absent stays absent, so the default applies where it is used."""
+    """An Apply with the storage field empty writes no path: the key is
+    empty, so the default applies where it is used."""
     from nanometa_live.viewmodels.configuration_fields import FIELDS
 
     held_config = {k: v for k, v in _config(tmp_path).items() if k != "genome_cache_dir"}
@@ -1407,4 +1407,21 @@ def test_cfg04_apply_with_the_field_empty_writes_no_path(tmp_path, hold):
     assert form[keyword] == ""
     out = _apply(_config_app())({"version": service.version}, **form)
     assert out[2]["color"] == "success", out[2]
-    assert "genome_cache_dir" not in service.config()
+    assert not service.config().get("genome_cache_dir")
+
+
+def test_cfg04_clearing_a_stored_genome_storage_returns_it_to_the_default(tmp_path, hold):
+    """Round-3 review M3: empty means the default, so an Apply with the field
+    cleared stores no folder (the old keep rule made a configured folder
+    come back)."""
+    from nanometa_live.viewmodels.configuration_fields import FIELDS
+
+    config = _config(tmp_path, genome_cache_dir=str(tmp_path / "old_genomes"))
+    service = hold(config)
+    form = _form_of(config)
+    keyword = next(s.form_keyword for s in FIELDS if s.key == "genome_cache_dir")
+    assert form[keyword] == str(tmp_path / "old_genomes")
+    form[keyword] = ""
+    out = _apply(_config_app())({"version": service.version}, **form)
+    assert out[2]["color"] == "success", out[2]
+    assert not service.config().get("genome_cache_dir")

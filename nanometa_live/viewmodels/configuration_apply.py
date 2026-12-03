@@ -151,8 +151,9 @@ def _read_path(spec: FieldSpec, value: Any) -> Tuple[Any, Optional[str]]:
         value = ""
     if not isinstance(value, str) or "\x00" in value:
         return _KEEP, f"{spec.label} must be a folder path."
-    if spec.key == "genome_cache_dir" and not value.strip():
-        return _KEEP, None  # Dash kept the storage folder it had
+    # An empty Reference Genome Storage is the default (the data directory),
+    # as its placeholder says (CFG-04, the owner's answer of 2026-12-03):
+    # it is stored empty, so a cleared folder does not come back.
     return normalise_path(value), None
 
 

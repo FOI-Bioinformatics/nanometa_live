@@ -1016,7 +1016,9 @@ def _create_import_genomes_card() -> dbc.Card:
                 "genome-import-archive-request", "genome-import-mapped-request",
                 "taxmap-rescan-request", "genome-download-all-request",
                 "genome-download-single-request", "blast-build-request",
-                "test-genome-download-request", "wizard-run-all-request")],
+                "test-genome-download-request", "wizard-run-all-request",
+                "bundle-export-browse-request", "import-bundle-browse-request",
+                "import-kraken-db-browse-request")],
             # Import result area
             html.Div(id="genome-import-result", className="mt-3"),
 

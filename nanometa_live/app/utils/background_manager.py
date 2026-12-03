@@ -49,7 +49,34 @@ def _kill_descendants(pid: int) -> None:
 
 
 class ReapingDiskcacheManager(DiskcacheManager):
-    """A ``DiskcacheManager`` whose ended jobs give their pipes back."""
+    """A ``DiskcacheManager`` whose ended jobs give their pipes back, and
+    which starts no changing job for a page from another computer."""
+
+    def make_job_fn(self, fn, progress, key=None):
+        """Dash's job function, tagged with the callback's name so that
+        ``call_job_fn`` can tell a read-only job from a changing one."""
+        from nanometa_live.app.utils.remote_gate import job_name
+
+        job_fn = super().make_job_fn(fn, progress, key)
+        try:
+            job_fn.__nanometa_job__ = job_name(fn)
+        except AttributeError:  # pragma: no cover - a bound or built-in callable
+            pass
+        return job_fn
+
+    def call_job_fn(self, key, job_fn, args, context):
+        """Start a job, unless the request comes from a page on another
+        computer and the job changes something (C14; round-3 review, C1).
+
+        This runs in the main process inside the request that asks for the
+        job, whichever way the request was made: through the page's gate
+        and request Store, or posted straight to the worker callback with
+        the Store's value in the body. ``PreventUpdate`` makes Dash answer
+        204, and no process is started."""
+        from nanometa_live.app.utils.remote_gate import refuse_remote_job
+
+        refuse_remote_job(getattr(job_fn, "__nanometa_job__", None))
+        return super().call_job_fn(key, job_fn, args, context)
 
     def terminate_job(self, job):
         """End a running job this process started; ignore anything else.

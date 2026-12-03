@@ -389,17 +389,23 @@ class TestStorageLocations:
         assert len(result) == 2  # [header alert, table]
 
     def test_open_storage_location_success(self, app_backend):
-        app, _ = app_backend
+        # Only a folder Storage Locations lists is opened (round-3 review,
+        # I2): the backend's data directory gives the listed paths.
+        app, backend = app_backend
+        backend.data_dir = "/some"
         fn = _fn(app, "toast-message.data", input_contains="storage-open-btn")
-        with _ctx({"type": "storage-open-btn", "path": "/some/dir"}), \
+        with _ctx({"type": "storage-open-btn", "path": "/some/configs"}), \
              patch("nanometa_live.app.utils.file_manager_open.open_in_file_manager", return_value=None):
             toast = fn([1])
         assert toast["title"] == "Opened in file manager"
 
     def test_open_storage_location_error(self, app_backend):
-        app, _ = app_backend
+        # Only a folder Storage Locations lists is opened (round-3 review,
+        # I2): the backend's data directory gives the listed paths.
+        app, backend = app_backend
+        backend.data_dir = "/some"
         fn = _fn(app, "toast-message.data", input_contains="storage-open-btn")
-        with _ctx({"type": "storage-open-btn", "path": "/some/dir"}), \
+        with _ctx({"type": "storage-open-btn", "path": "/some/configs"}), \
              patch("nanometa_live.app.utils.file_manager_open.open_in_file_manager", return_value="boom"):
             toast = fn([1])
         assert toast["title"] == "Could not open location"

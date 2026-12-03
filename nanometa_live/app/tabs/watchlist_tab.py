@@ -1812,10 +1812,13 @@ def register_watchlist_callbacks(app: Dash) -> None:
             target = Path(path_str).resolve()
         except (OSError, RuntimeError, TypeError, ValueError):
             return
-        if target.parent != pending_dir:
+        if target.parent != pending_dir or (target.exists() and not target.is_file()):
             logger.warning("Not removing %s: it is not a staged upload", path_str)
             return
-        target.unlink(missing_ok=True)
+        try:
+            target.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("Could not remove staged upload %s: %s", path_str, exc)
 
     def _replace_offer_alert(message: str) -> dbc.Alert:
         """The confirm-or-cancel offer shown on a replaceable collision."""

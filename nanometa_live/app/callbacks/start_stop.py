@@ -324,6 +324,11 @@ def register_start_stop(app, backend_manager):
         configuration service's effective configuration (the run's folders
         from the launched configuration) into this tab's copy.
         """
+        # The outcome is announced once per process: a page on another
+        # computer must not take it from the operator's tab (round-3
+        # review, M5).
+        if remote_refusal():
+            raise PreventUpdate
         result = backend_manager.consume_transition_result()
         if not result:
             raise PreventUpdate

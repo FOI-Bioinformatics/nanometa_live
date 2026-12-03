@@ -27,6 +27,39 @@ from nanometa_live.app.utils.config_follow import (
     config_service, held_for_tab, remote_refusal, result_words, toast_message)
 
 
+def storage_zones(data_dir, config):
+    """(name, absolute path, hint) of the Storage Locations table: the
+    genome and BLAST rows follow ``genome_cache_dir`` (empty: the data
+    directory), the others are rooted at ``data_dir``."""
+    genome_root = os.path.expanduser((config or {}).get("genome_cache_dir") or data_dir)
+    data_root = os.path.expanduser(data_dir)
+    return [
+        ("Configurations", os.path.join(data_root, "configs"),
+         "Saved YAML configs incl. last-session.yaml"),
+        ("Genomes (FASTA)", os.path.join(genome_root, "genomes"),
+         "Downloaded reference genomes for watchlist species"),
+        ("BLAST databases", os.path.join(genome_root, "blast"),
+         "Per-taxid BLAST indices built from downloaded genomes"),
+        ("Taxid mappings", os.path.join(data_root, "mappings"),
+         "Cached Kraken2 taxid -> species mappings"),
+        ("Watchlists", os.path.join(data_root, "watchlists"),
+         "Operator-uploaded custom watchlist YAMLs"),
+        ("Application cache", os.path.join(data_root, "cache"),
+         "Background-callback (Dash) cache; safe to delete"),
+        ("Logs", os.path.join(data_root, "logs"),
+         "App and Nextflow trace logs"),
+        ("Custom DB registry",
+         os.path.join(data_root, "kraken2_databases.local.yaml"),
+         "Operator-managed Kraken2 DB list (merges with bundled)"),
+    ]
+
+
+#: The toast of an Open asked for a path the Storage Locations table does
+#: not list (round-3 review, I2).
+NOT_A_STORAGE_LOCATION = ("Only the storage folders listed in Storage "
+                          "Locations can be opened.")
+
+
 def register_navigation(app, backend_manager):
     @app.callback(
         [
@@ -304,6 +337,18 @@ def register_navigation(app, backend_manager):
     # hidden dot-directory. The Open button shells out to the OS
     # file manager via app/utils/file_manager_open.py.
 
+    def _listed_storage_paths():
+        """The paths the Storage Locations table lists, from the server's
+        data directory and the configuration service's configuration."""
+        data_dir = getattr(backend_manager, "data_dir", None)
+        if not isinstance(data_dir, str) or not data_dir:
+            return set()
+        try:
+            config = config_service().config()
+        except RuntimeError:
+            config = {}
+        return {path for _name, path, _hint in storage_zones(data_dir, config)}
+
     @app.callback(
         Output("storage-locations-table", "children"),
         Input("app-data-dir", "data"),
@@ -328,29 +373,8 @@ def register_navigation(app, backend_manager):
         if not data_dir:
             return html.Div("Data directory not configured.", className="text-muted")
 
-        genome_root_raw = (config or {}).get("genome_cache_dir") or data_dir
-        genome_root = os.path.expanduser(genome_root_raw)
         data_root = os.path.expanduser(data_dir)
-
-        zones = [
-            ("Configurations", os.path.join(data_root, "configs"),
-             "Saved YAML configs incl. last-session.yaml"),
-            ("Genomes (FASTA)", os.path.join(genome_root, "genomes"),
-             "Downloaded reference genomes for watchlist species"),
-            ("BLAST databases", os.path.join(genome_root, "blast"),
-             "Per-taxid BLAST indices built from downloaded genomes"),
-            ("Taxid mappings", os.path.join(data_root, "mappings"),
-             "Cached Kraken2 taxid -> species mappings"),
-            ("Watchlists", os.path.join(data_root, "watchlists"),
-             "Operator-uploaded custom watchlist YAMLs"),
-            ("Application cache", os.path.join(data_root, "cache"),
-             "Background-callback (Dash) cache; safe to delete"),
-            ("Logs", os.path.join(data_root, "logs"),
-             "App and Nextflow trace logs"),
-            ("Custom DB registry",
-             os.path.join(data_root, "kraken2_databases.local.yaml"),
-             "Operator-managed Kraken2 DB list (merges with bundled)"),
-        ]
+        zones = storage_zones(data_dir, config)
 
         rows = []
         for name, path, hint in zones:
@@ -470,7 +494,17 @@ def register_navigation(app, backend_manager):
         # the file manager opening at app startup.
         if not n_clicks_list or not any(n_clicks_list):
             raise PreventUpdate
+        # Opening a window on this machine's screen is not for a page on
+        # another computer, and the path comes from the page, so only a
+        # folder the table lists, computed here from the server's data
+        # directory and configuration, is opened (round-3 review, I2).
+        refused = remote_refusal()
+        if refused:
+            return toast_message(*refused)
         path = triggered.get("path")
+        if path not in _listed_storage_paths():
+            logging.warning("Storage Locations: refused to open unlisted %r", path)
+            return toast_message("Not opened", NOT_A_STORAGE_LOCATION, "warning")
         logging.info("Storage Locations: opening %s", path)
         from nanometa_live.app.utils.file_manager_open import open_in_file_manager
         err = open_in_file_manager(path)

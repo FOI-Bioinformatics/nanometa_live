@@ -306,6 +306,13 @@ def register_readiness(app, backend_manager):
         callbacks on Output plus Inputs: one sharing another's Output and
         Input set would silently replace it.
         """
+        # The service's result is shared and opens the Start gate: a state
+        # from a page on another computer (which could post any state) is
+        # never adopted; that page keeps its own checklist (round-3 review,
+        # I1).
+        from nanometa_live.app.utils.config_follow import remote_refusal
+        if remote_refusal():
+            raise PreventUpdate
         fingerprint = (probe_stamp.get("fingerprint")
                        if isinstance(probe_stamp, dict) else None)
         if not isinstance(fingerprint, str) or not fingerprint:

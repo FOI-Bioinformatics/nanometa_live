@@ -770,9 +770,18 @@ def register_preparation_callbacks(app):
 
     # --- Export Bundle ---
 
+    # The native picker puts a dialog on this machine's screen and sends the
+    # chosen path to the page: refused for a page from another computer
+    # (round-3 review, M1).
+    register_request_gate(
+        app, button="bundle-export-browse-btn", request="bundle-export-browse-request",
+        refusal_outputs=[Output("toast-message", "data", allow_duplicate=True)],
+        refuse_with=lambda refused: (toast_message(*refused),),
+    )
+
     @app.callback(
         Output("bundle-export-directory", "value"),
-        Input("bundle-export-browse-btn", "n_clicks"),
+        Input("bundle-export-browse-request", "data"),
         State("bundle-export-directory", "value"),
         # The OS dialog blocks until dismissed (up to 120 s); a background
         # worker keeps request threads free and running= stops double
@@ -791,9 +800,18 @@ def register_preparation_callbacks(app):
             raise PreventUpdate
         return path
 
+    # The native picker puts a dialog on this machine's screen and sends the
+    # chosen path to the page: refused for a page from another computer
+    # (round-3 review, M1).
+    register_request_gate(
+        app, button="import-bundle-browse-btn", request="import-bundle-browse-request",
+        refusal_outputs=[Output("toast-message", "data", allow_duplicate=True)],
+        refuse_with=lambda refused: (toast_message(*refused),),
+    )
+
     @app.callback(
         Output("import-bundle-path", "value"),
-        Input("import-bundle-browse-btn", "n_clicks"),
+        Input("import-bundle-browse-request", "data"),
         State("import-bundle-path", "value"),
         background=True,
         manager=background_callback_manager,
@@ -810,9 +828,18 @@ def register_preparation_callbacks(app):
             raise PreventUpdate
         return path
 
+    # The native picker puts a dialog on this machine's screen and sends the
+    # chosen path to the page: refused for a page from another computer
+    # (round-3 review, M1).
+    register_request_gate(
+        app, button="import-kraken-db-browse-btn", request="import-kraken-db-browse-request",
+        refusal_outputs=[Output("toast-message", "data", allow_duplicate=True)],
+        refuse_with=lambda refused: (toast_message(*refused),),
+    )
+
     @app.callback(
         Output("import-kraken-db-path", "value"),
-        Input("import-kraken-db-browse-btn", "n_clicks"),
+        Input("import-kraken-db-browse-request", "data"),
         State("import-kraken-db-path", "value"),
         background=True,
         manager=background_callback_manager,

@@ -322,6 +322,13 @@ def register_startup(app, backend_manager):
         """
         global _taxid_mapping_db_path
 
+        # The collection is process-wide, so it follows the configuration
+        # service's database, not the one a tab's copy (which the page
+        # supplies) names (round-3 review, M2); the tab's copy only when no
+        # service is registered.
+        service = get_config_service()
+        if service is not None:
+            config = service.config()
         if not config:
             return no_update, no_update, no_update
 
