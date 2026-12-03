@@ -49,7 +49,13 @@ PREVIOUS_SUFFIX = ".previous"
 UNREADABLE_SUFFIX = ".unreadable-"
 STAMP_FORMAT = "%Y-%m-%d_%H-%M-%S"
 
-Stamp = Tuple[int, int, int]
+#: (mtime_ns, size, inode, ctime_ns) of a copy. The change time is included
+#: because on a filesystem with a coarse modification clock two writes of
+#: equal size within one tick, the second reusing the inode the first freed,
+#: give one (mtime, size, inode); the change time also moves on a rename,
+#: chmod or chown. A coarse change time can still repeat; readers that need
+#: certainty re-read a copy whose stamp is younger than the clock's grain.
+Stamp = Tuple[int, int, int, int]
 
 
 class StateFileError(Exception):
@@ -207,7 +213,8 @@ class StateRead:
 
     ``source`` names the copy used (``file``, ``previous``) or ``none`` when no
     readable copy exists; ``recovered_from`` is where an unreadable state file
-    was moved, else None; ``stamp`` is (mtime_ns, size, inode) of the copy read.
+    was moved, else None; ``stamp`` is (mtime_ns, size, inode, ctime_ns) of
+    the copy read.
     """
 
     state: Optional[WatchlistState]
@@ -216,13 +223,18 @@ class StateRead:
     stamp: Optional[Stamp]
 
 
+def _stamp_of(st: os.stat_result) -> Stamp:
+    return (st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns)
+
+
 def file_stamp(path: Path) -> Optional[Stamp]:
-    """(mtime_ns, size, inode) of ``path``, or None when it cannot be stat'ed."""
+    """(mtime_ns, size, inode, ctime_ns) of ``path``, or None when it cannot
+    be stat'ed."""
     try:
         st = os.stat(path)
     except OSError:
         return None
-    return (st.st_mtime_ns, st.st_size, st.st_ino)
+    return _stamp_of(st)
 
 
 def previous_path(path: Path) -> Path:
@@ -275,7 +287,7 @@ def _read_copy(path: Path) -> _Copy:
     except OSError as exc:
         logger.warning("Watchlist state %s could not be opened: %s", path, exc)
         raise StateReadError(exc) from exc
-    stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+    stamp = _stamp_of(st)
     try:
         state = WatchlistState.from_yaml(yaml.safe_load(raw.decode("utf-8")))
     except (yaml.YAMLError, UnicodeDecodeError, StateFileError) as exc:
@@ -397,7 +409,11 @@ def change_state(
 
     ``change`` receives the state read (None when no readable copy exists) and
     returns the new state; it runs with the lock held. When it raises, nothing
-    is written and the lock is released. The new state is written to a
+    is written and the lock is released. ``change`` must be pure: it must not
+    call ``read_state`` or ``change_state`` (the lock is an ``flock`` on a
+    new descriptor each time, so a nested call from the callback waits on the
+    lock its caller holds, for ever), and it should not mutate the state it
+    receives in a way the caller relies on afterwards (copy it first). The new state is written to a
     temporary file in the same folder and fsync'ed; the bytes of the file it
     replaces are staged the same way; the temporary file then replaces the
     state file and, after that, the staged bytes replace ``.previous``. The

@@ -397,3 +397,32 @@ def test_without_the_lock_a_read_recovers_nothing(tmp_path, monkeypatch):
     with pytest.raises(StateWriteError):
         change_state(path, _add_list("third"), NOW)
     assert path.read_text() == "not: [valid"
+
+
+def test_the_stamp_moves_when_only_the_change_time_moves(tmp_path):
+    # A coarse modification clock with a reused inode and an equal size
+    # gives two writes one (mtime, size, inode); the change time is part of
+    # the stamp so a reader comparing stamps sees the second write. A chmod
+    # moves only the change time, which isolates that component.
+    import os
+    import time
+
+    path = tmp_path / "watchlist_state.yaml"
+    change_state(path, _add_list("first"), NOW)
+    before = file_stamp(path)
+    st = os.stat(path)
+    time.sleep(0.01)
+    os.chmod(path, 0o600)
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    after = file_stamp(path)
+    assert before[:3] == after[:3]
+    assert before != after
+    assert read_state(path, NOW).stamp == after
+
+
+def test_a_change_callback_is_documented_as_pure():
+    # A change callback runs with the project's flock held; flock is per
+    # open file description, so a nested read_state/change_state from the
+    # callback would wait on its own lock for ever.
+    doc = " ".join(change_state.__doc__.split())
+    assert "must not call" in doc and "read_state" in doc
