@@ -212,7 +212,8 @@ def _type(exc: BaseException) -> str:
 
 
 def state_from_manager(manager: WatchlistManager,
-                       order: Sequence[str] = ()) -> WatchlistState:
+                       order: Sequence[str] = (),
+                       available: Optional[Set[str]] = None) -> WatchlistState:
     """The state that reproduces what a manager loaded from a configuration.
 
     Used to seed a project's first state file from the configuration's
@@ -220,20 +221,39 @@ def state_from_manager(manager: WatchlistManager,
     boot used before the state file existed), and the result is recorded.
     The enabled lists keep the order of ``order`` (the block's ``builtin``
     list), because load order decides how two lists' entries merge.
+
+    ``available`` is the set of list ids discovery finds in the project's
+    watchlist folders (None: every list the manager enabled counts as one).
+    A list loaded from a file outside those folders (a ``custom_files``
+    path) cannot be loaded again by its id, so its entries are recorded as
+    custom species and its id is not recorded as a switched-on list: the
+    organisms stay screened after a restart, and no file is copied.
     """
     with manager._lock:
-        held = manager._enabled_watchlists
-        enabled_lists = [wl for wl in dict.fromkeys(str(w) for w in order) if wl in held]
-        enabled_lists += sorted(wl for wl in held if wl not in enabled_lists)
+        held = set(manager._enabled_watchlists)
+        lists = held if available is None else held & set(available)
+        dropped = held - lists
+        if available is not None:
+            # A list id that discovery cannot find and that holds no entry
+            # (a file that could not be read) is kept, so boot states it as
+            # missing rather than dropping it without a word.
+            holding = set()
+            for entry in manager._entries.values():
+                holding |= set(entry.watchlist_ids) | {entry.watchlist_id}
+            lists |= {wl for wl in dropped if wl not in holding}
+        enabled_lists = [wl for wl in dict.fromkeys(str(w) for w in order) if wl in lists]
+        enabled_lists += sorted(wl for wl in lists if wl not in enabled_lists)
         custom: List[dict] = []
         overrides: List[dict] = []
         disabled: List[EntryRef] = []
         for entry in manager._entries.values():
             ref = entry_ref(entry)
-            from_list = bool(entry.watchlist_ids & manager._enabled_watchlists) or (
-                entry.watchlist_id in manager._enabled_watchlists)
+            from_list = bool(entry.watchlist_ids & lists) or (
+                entry.watchlist_id in lists)
             if entry.source != WatchlistSource.BUILTIN and not from_list:
                 data = entry.to_dict()
+                data.pop("watchlist_id", None)
+                data.pop("watchlist_ids", None)
                 data["enabled"] = True
                 if not ref.taxid:
                     data["taxid"] = 0
@@ -869,7 +889,13 @@ class WatchlistService:
             logger.exception("Watchlist: the configuration's block could not be loaded")
             return _empty_state()
         order = block.get("builtin") if isinstance(block, Mapping) else None
-        return state_from_manager(manager, order or ())
+        manager._apply_watchlist_search_path()
+        try:
+            available = {meta.id for meta in self._loader().discover_watchlists()}
+        except Exception:
+            logger.exception("Watchlist discovery failed while seeding")
+            available = None
+        return state_from_manager(manager, order or (), available)
 
     @staticmethod
     def _loader():

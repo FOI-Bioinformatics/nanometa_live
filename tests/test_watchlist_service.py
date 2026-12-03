@@ -911,3 +911,51 @@ def test_a_record_of_a_removed_organism_is_not_applied_to_one_sharing_its_taxid(
     state = again.state()
     assert old_id in {r.id for r in state.disabled}
     assert len(state.overrides) == 1
+
+
+# ---------------------------------------------------------------------------
+# Seeding from a configuration's custom_files (plan 4d Task 4, fix round 1)
+# ---------------------------------------------------------------------------
+
+
+def test_a_seeded_list_outside_the_watchlist_folders_keeps_its_entries(project, tmp_path):
+    """A configuration block's ``custom_files`` may name a file outside every
+    watchlist folder (the browser rigs do). Seeding records its entries as
+    custom species, so they are screened at the first boot and after a
+    restart, which no longer reads the block; no list id is recorded that
+    discovery cannot find, and no file is copied."""
+    outside = _write_list(tmp_path / "elsewhere", "watchlist", GAMMA)
+    config = _config(project, {"custom_files": [str(outside)]})
+    service = WatchlistService(manager=WatchlistManager())
+    note = service.boot(config)
+    assert note.missing_lists == []
+    assert note.sentence is None, note.sentence
+    assert PESTIS in _active_ids(service)
+    state = read_state(_state_path(project), svc.datetime.now()).state
+    assert state.enabled_lists == []
+    assert [d["name"] for d in state.custom] == ["Examplea fictiva"]
+    assert not any("watchlist_id" in d or "watchlist_ids" in d for d in state.custom)
+    assert not (project / "watchlists" / "watchlist.yaml").exists()
+
+    # A restart: the block is no longer read, the state file holds the entry.
+    _get_watchlist_loader().invalidate_cache()
+    again = WatchlistService(manager=WatchlistManager())
+    again.boot(_config(project))
+    assert PESTIS in _active_ids(again)
+    # It is a custom species: it can be switched off and removed.
+    assert again.set_entries_enabled([PESTIS], False).ok
+    assert PESTIS not in _active_ids(again)
+    assert again.remove_custom(PESTIS).ok
+    assert PESTIS not in {i for i in again.manager.entry_ids()}
+
+
+def test_a_seeded_list_inside_the_watchlist_folders_stays_a_list(project):
+    """A ``custom_files`` entry that discovery finds is recorded as the
+    switched-on list, as before."""
+    config = _config(project, {"custom_files": [str(project / "watchlists" / "alpha.yaml")]})
+    service = WatchlistService(manager=WatchlistManager())
+    service.boot(config)
+    state = read_state(_state_path(project), svc.datetime.now()).state
+    assert state.enabled_lists == ["alpha"]
+    assert state.custom == []
+    assert TULARENSIS in _active_ids(service)
