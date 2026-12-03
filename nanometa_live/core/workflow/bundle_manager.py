@@ -719,6 +719,11 @@ bioconda/conda-forge and fail.
   the singularity images automatically via ``NXF_SINGULARITY_CACHEDIR``
   (recorded as ``nxf_singularity_cachedir`` in config.yaml); no manual
   step is required.
+- The imported configuration names the import folder as its project, so
+  the watchlist (``watchlist_state.yaml``) and the operator's own
+  watchlist files are restored under ``<import folder>/.nanometa/``.
+  Launch with ``--config <import folder>/config.yaml`` to screen with
+  them; an application already running adopts the watchlist at import.
 - Tool versions used during preparation are recorded in manifest.json.
 - Build-time tools such as ``conda-pack`` and ``datasets`` are not
   required at runtime; if a version warning lists them as missing
@@ -1904,11 +1909,24 @@ class BundleManager:
             if config_src.exists():
                 shutil.copy2(config_src, home / "config.yaml")
 
-            # Restore the watchlist state file if the bundle carries one.
-            # Older bundles predate it, so absence is silently tolerated.
+            # The imported configuration names this home as its project
+            # (rebase below), so the operator's own watchlist files and the
+            # watchlist state file go where that configuration resolves
+            # them. Without a configuration in the bundle there is no
+            # project: the data home's folders. Older bundles carry no state
+            # file, so its absence is silently tolerated.
+            from nanometa_live.core.utils.paths import NanometaPaths
+
+            field_paths = NanometaPaths.from_config({
+                "data_dir": str(home),
+                "project_dir": str(home) if config_src.exists() else "",
+            })
+            self._restore_operator_watchlists(
+                tmp / "watchlists", field_paths.watchlists, result)
             state_src = tmp / _WATCHLIST_STATE_FILENAME
             if state_src.exists():
-                self._restore_watchlist_state(state_src, home, result)
+                self._restore_watchlist_state(
+                    state_src, field_paths.watchlist_state, result)
 
             # Import taxonomy snapshot
             taxonomy_snapshot = tmp / "cache" / "taxonomy_snapshot.json"
@@ -2113,12 +2131,14 @@ class BundleManager:
                     # directory, which always exists on this machine.
                     if cfg.get("results_dir_override"):
                         cfg["results_dir_override"] = ""
-                    # The project folder is the build machine's too. Without
-                    # it the project-scoped state (the watchlist state file,
-                    # mappings, operator watchlists) resolves to this home,
-                    # where the import restored it; a launch with --project
-                    # or the default project folder sets it again.
-                    cfg.pop("project_dir", None)
+                    # The project folder is the build machine's too: the
+                    # import folder becomes the project (plan 4d, Ruling H).
+                    # The watchlist state file and the operator's own
+                    # watchlist files were restored under it, and a launch
+                    # with --config <home>/config.yaml boots on it
+                    # (resolve_project_dir honours a configuration's existing
+                    # project folder when no --project is given).
+                    cfg["project_dir"] = str(home)
                     if kraken_db_path:
                         cfg["kraken_db"] = kraken_db_path
                     # No DB path supplied: config still carries the export-time
@@ -3228,19 +3248,70 @@ class BundleManager:
             return
         (staging / _WATCHLIST_STATE_FILENAME).write_bytes(data)
 
-    def _restore_watchlist_state(
-        self, src: Path, home: Path, result: Dict[str, Any]
+    def _restore_operator_watchlists(
+        self, src_dir: Path, dest_dir: Path, result: Dict[str, Any]
     ) -> None:
-        """Write the bundle's watchlist state as the state file of ``home``.
+        """Copy the bundle's operator watchlist files into ``dest_dir``, the
+        operator watchlist folder of the imported configuration's project.
 
-        ``home`` is the project the rebased configuration resolves to (the
-        build machine's project folder is dropped from it). The file is
-        written as every watchlist change writes it (under its lock,
-        atomically, the replaced file kept as ``.previous``), and its path is
-        returned in ``result["watchlist_state_path"]``: a running app adopts
-        it into its own watchlist (``WatchlistService.adopt_state_file``).
+        The bundle's ``watchlists/`` also holds the built-in lists the export
+        adds; a file named as a built-in list of this installation is left
+        out (an operator file of that name would shadow the built-in). A
+        file of the same name already there is replaced when it differs, and
+        the import says so. The names copied and the folder are returned in
+        ``result["operator_watchlists"]`` and
+        ``result["operator_watchlists_dir"]``.
         """
-        from nanometa_live.core.utils.paths import NanometaPaths
+        if not src_dir.is_dir():
+            return
+        builtin_dir = _resolve_builtin_watchlist_dir()
+        builtin = ({f.stem for f in builtin_dir.iterdir()
+                    if f.suffix in (".yaml", ".yml")}
+                   if builtin_dir is not None and builtin_dir.is_dir() else set())
+        files = sorted(f for f in src_dir.iterdir()
+                       if f.is_file() and f.suffix in (".yaml", ".yml")
+                       and not f.name.startswith(".") and f.stem not in builtin)
+        if not files:
+            return
+        copied: List[str] = []
+        replaced: List[str] = []
+        try:
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            for src in files:
+                dst = dest_dir / src.name
+                if dst.exists():
+                    if _file_md5(src) == _file_md5(dst):
+                        copied.append(src.name)
+                        continue
+                    replaced.append(src.name)
+                shutil.copy2(src, dst)
+                copied.append(src.name)
+        except OSError as exc:
+            result["warnings"].append(
+                f"The bundle's watchlist files could not be copied to {dest_dir} "
+                f"({type(exc).__name__}); lists they hold are not screened.")
+        if replaced:
+            result["warnings"].append(
+                f"The watchlist file{'s' if len(replaced) > 1 else ''} "
+                f"{', '.join(replaced)} in {dest_dir} "
+                f"{'were' if len(replaced) > 1 else 'was'} replaced by the "
+                "bundle's.")
+        if copied:
+            result["operator_watchlists"] = copied
+            result["operator_watchlists_dir"] = str(dest_dir)
+
+    def _restore_watchlist_state(
+        self, src: Path, dest: Path, result: Dict[str, Any]
+    ) -> None:
+        """Write the bundle's watchlist state as the state file ``dest``.
+
+        ``dest`` is the state file of the project the rebased configuration
+        names (the import folder). The file is written as every watchlist
+        change writes it (under its lock, atomically, the replaced file kept
+        as ``.previous``), and its path is returned in
+        ``result["watchlist_state_path"]``: a running app adopts it into its
+        own watchlist (``WatchlistService.adopt_state_file``).
+        """
         import yaml
 
         from nanometa_live.core.watchlist.state_file import (
@@ -3258,7 +3329,6 @@ class BundleManager:
                 "The watchlist state in the bundle could not be read "
                 f"({type(exc).__name__}); the watchlist was not restored.")
             return
-        dest = NanometaPaths.from_data_dir(home).watchlist_state
         try:
             change_state(dest, lambda _held: imported, datetime.now())
         except StateWriteError as exc:

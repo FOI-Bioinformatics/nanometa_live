@@ -273,7 +273,9 @@ def resolve_project_dir(
     config: dict | None = None,
     config_path: str | os.PathLike[str] | None = None,
 ) -> str:
-    """Resolve the project root: flag > environment > ``~/nanometa-projects/<name>``.
+    """Resolve the project root: flag > environment > the configuration
+    file's ``project_dir`` (when it names an existing folder) >
+    ``~/nanometa-projects/<name>``.
 
     The default used to be :func:`os.getcwd`, which meant launching from a
     clone wrote the run's results, taxid mappings, toggle state and operator
@@ -285,7 +287,7 @@ def resolve_project_dir(
     The name comes from what the operator already stated: the analysis name,
     else the config file's stem, else ``default``.
     """
-    raw = explicit or get_project_dir_from_env()
+    raw = explicit or get_project_dir_from_env() or _existing_project_in(config_path)
     if raw:
         return os.path.abspath(os.path.expanduser(str(raw)))
 
@@ -296,6 +298,33 @@ def resolve_project_dir(
         os.path.join(os.path.expanduser(DEFAULT_PROJECTS_ROOT),
                      project_name_slug(name))
     )
+
+
+def _existing_project_in(config_path: str | os.PathLike[str] | None) -> str | None:
+    """The ``project_dir`` a configuration file names, when that folder
+    exists on this machine; else None.
+
+    A deployment bundle's imported configuration names its home as its
+    project, where the import restored the watchlist state (plan 4d, Ruling
+    H), so a launch with ``--config <home>/config.yaml`` reads it. A folder
+    that does not exist here (a configuration copied from another machine)
+    is not created. A file that cannot be read gives None; the
+    configuration load that follows reports it.
+    """
+    if not config_path:
+        return None
+    try:
+        import yaml
+
+        with open(config_path, encoding="utf-8") as handle:
+            data = yaml.safe_load(handle)
+    except Exception:  # noqa: BLE001 -- any unreadable file reads as "names none"
+        return None
+    named = data.get("project_dir") if isinstance(data, dict) else None
+    if not isinstance(named, str) or not named.strip():
+        return None
+    folder = os.path.expanduser(named.strip())
+    return folder if os.path.isdir(folder) else None
 
 
 def get_project_dir_from_env() -> str | None:

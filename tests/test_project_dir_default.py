@@ -110,3 +110,47 @@ class TestNameSanitising:
         assert Path(got).parent == HOME_DEFAULT, (
             "a crafted analysis name escaped the projects directory"
         )
+
+
+class TestTheConfigurationFileNamesItsProject:
+    """A configuration file that names an existing project folder is booted
+    on it when neither ``--project`` nor the environment names one (Ruling
+    H of plan 4d: an imported bundle's configuration names its home, where
+    the import restored the watchlist state). A folder that does not exist
+    on this machine (a configuration copied from another one) is not
+    created: the default applies."""
+
+    def _config(self, tmp_path, project):
+        import yaml
+        path = tmp_path / "config.yaml"
+        path.write_text(yaml.safe_dump({"project_dir": str(project),
+                                        "analysis_name": "Field"}))
+        return path
+
+    def test_an_existing_folder_named_by_the_file_is_the_project(self, tmp_path):
+        project = tmp_path / "home"
+        project.mkdir()
+        got = resolve_project_dir(None, config_path=self._config(tmp_path, project))
+        assert got == str(project.resolve())
+
+    def test_a_folder_that_does_not_exist_here_is_not_used(self, tmp_path):
+        missing = tmp_path / "build-machine-project"
+        got = resolve_project_dir(None, config_path=self._config(tmp_path, missing))
+        assert got == str(HOME_DEFAULT / "config")
+        assert not missing.exists()
+
+    def test_the_flag_and_the_environment_outrank_the_file(self, tmp_path, monkeypatch):
+        project = tmp_path / "home"
+        project.mkdir()
+        flag = tmp_path / "flag"
+        config = self._config(tmp_path, project)
+        assert resolve_project_dir(str(flag), config_path=config) == str(flag.resolve())
+        monkeypatch.setenv("NANOMETA_PROJECT_DIR", str(tmp_path / "env"))
+        assert resolve_project_dir(None, config_path=config) == str(
+            (tmp_path / "env").resolve())
+
+    def test_an_unreadable_file_falls_back_to_the_default(self, tmp_path):
+        bad = tmp_path / "broken.yaml"
+        bad.write_text("project_dir: [unclosed\n")
+        assert resolve_project_dir(None, config_path=bad) == str(
+            HOME_DEFAULT / "broken")

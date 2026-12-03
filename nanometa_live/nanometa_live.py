@@ -158,9 +158,12 @@ def main():
     # too so project-scoped singletons (e.g. the taxid mapper, constructed
     # before a config is loaded) resolve to the same place as config-aware
     # callers via NanometaPaths.
-    # Defaults to ~/nanometa-projects/<name> rather than the working
-    # directory, so a launch from a source checkout does not write results and
-    # .nanometa into it (see resolve_project_dir).
+    # Precedence: --project > environment > the --config file's project_dir
+    # when that folder exists here (an imported bundle's configuration names
+    # its import folder, where the watchlist was restored) >
+    # ~/nanometa-projects/<name>, never the working directory, so a launch
+    # from a source checkout does not write results and .nanometa into it
+    # (see resolve_project_dir).
     project_dir = resolve_project_dir(
         args.project, config_path=getattr(args, "config", None)
     )

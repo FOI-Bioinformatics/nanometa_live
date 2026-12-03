@@ -344,21 +344,28 @@ def _adopt_bundle_watchlist(result):
     """Make the imported bundle's watchlist the LIVE one.
 
     Main-process only. ``import_bundle`` restores the bundle's watchlist
-    state file at the imported home (``result["watchlist_state_path"]``);
-    the running session's watchlist service adopts it as one change
-    (``adopt_state_file``): it is written to the session's own state file
-    (its project), so a restart on that project keeps it, and loaded into
-    the manager the verdict, readiness and Start read (2026-08-27 audit,
-    GUI finding 5: without this the running app kept the pre-import
-    watchlist until a restart). Returns the service's outcome, or None
-    when the bundle carries no watchlist state (an older bundle: the live
-    watchlist is left as it is). Without a service nothing is changed and
-    the outcome says so.
+    state file in the imported configuration's project (the import folder,
+    ``result["watchlist_state_path"]``); the running session's watchlist
+    service adopts it as one change (``adopt_state_file``): it is written to
+    the session's own state file (its project), so a restart on that project
+    keeps it, and loaded into the manager the verdict, readiness and Start
+    read (2026-08-27 audit, GUI finding 5: without this the running app kept
+    the pre-import watchlist until a restart).
+
+    The bundle's own watchlist files are restored in the import folder's
+    project only. When the session's operator watchlist folder is another
+    one, they are not copied into it; the sentence says where they are and
+    that a launch with ``--config <import folder>/config.yaml`` screens them
+    (Ruling H of plan 4d).
+
+    Returns ``(sentence, color)`` for the import's result, or None when the
+    bundle carries no watchlist state (an older bundle: the live watchlist is
+    left as it is).
     """
+    from nanometa_live.core.utils.paths import get_watchlists_dir_from_env
     from nanometa_live.core.watchlist.service import (
         NO_SERVICE_SENTENCE,
-        NOT_SAVED,
-        WatchlistOutcome,
+        OK,
         get_watchlist_service,
     )
 
@@ -367,9 +374,31 @@ def _adopt_bundle_watchlist(result):
         return None
     service = get_watchlist_service()
     if service is None:
-        return WatchlistOutcome(ok=False, code=NOT_SAVED,
-                                sentence=NO_SERVICE_SENTENCE, version="")
-    return service.adopt_state_file(Path(path))
+        return NO_SERVICE_SENTENCE, "warning"
+    outcome = service.adopt_state_file(Path(path))
+    sentence = outcome.sentence
+    color = "info" if outcome.ok and outcome.code == OK else "warning"
+    names = result.get("operator_watchlists") or []
+    folder = result.get("operator_watchlists_dir")
+    if outcome.ok and names and folder:
+        try:
+            same = (Path(folder).resolve()
+                    == Path(get_watchlists_dir_from_env()).resolve())
+        except OSError:
+            same = False
+        if not same:
+            plural = len(names) > 1
+            config_path = result.get("config_path")
+            launch = (f"--config {config_path}" if config_path
+                      else f"--project {Path(folder).parent.parent}")
+            sentence = (
+                f"{sentence} The bundle's own watchlist file"
+                f"{'s' if plural else ''} {', '.join(names)} "
+                f"{'are' if plural else 'is'} in {folder}, not in this "
+                f"session's project; {'they are' if plural else 'it is'} "
+                f"screened after launching with {launch}.")
+            color = "warning"
+    return sentence, color
 
 
 def _refresh_live_profile(kraken_db: str, db_hash: str, mappings_dir: Path):
@@ -1223,10 +1252,9 @@ def register_preparation_callbacks(app):
             return rendered, no_update, no_update
         watchlist = _adopt_bundle_watchlist(result)
         if watchlist is not None:
+            sentence, color = watchlist
             rendered = html.Div([rendered, dbc.Alert(
-                watchlist.sentence, className="mt-2",
-                color="info" if watchlist.ok and watchlist.code == "ok"
-                else "warning")])
+                sentence, className="mt-2", color=color)])
         from nanometa_live.app.utils.config_follow import config_service, held_for_tab
         service = config_service()
         source = os.path.basename(str(result.get("config_path") or "")) or None
