@@ -7777,6 +7777,766 @@
         "title": "WatchedRowView",
         "type": "object"
       },
+      "WatchlistEntryView": {
+        "description": "One entry (``viewmodels.watchlist.EntryView``).\n\n``common_name`` to ``enabled`` are the values the edit dialog opens\nwith. ``on_watchlist`` is false for an entry of a list that is switched\noff. ``custom``: a custom species; ``removable``: Remove is offered.\n``has_genome``/``has_blast_db`` are null when they were not read.",
+        "properties": {
+          "alert_threshold": {
+            "title": "Alert Threshold",
+            "type": "integer"
+          },
+          "annotation": {
+            "title": "Annotation",
+            "type": "string"
+          },
+          "blast_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blast Label"
+          },
+          "bsl_label": {
+            "title": "Bsl Label",
+            "type": "string"
+          },
+          "bsl_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bsl Level"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "common_name": {
+            "title": "Common Name",
+            "type": "string"
+          },
+          "custom": {
+            "title": "Custom",
+            "type": "boolean"
+          },
+          "db_taxid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Db Taxid"
+          },
+          "editable_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Editable Fields",
+            "type": "array"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "genome_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Genome Label"
+          },
+          "has_blast_db": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Blast Db"
+          },
+          "has_genome": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Genome"
+          },
+          "list_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "List Ids",
+            "type": "array"
+          },
+          "mapping_db_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mapping Db Name"
+          },
+          "mapping_db_taxid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mapping Db Taxid"
+          },
+          "mapping_label": {
+            "title": "Mapping Label",
+            "type": "string"
+          },
+          "mapping_state": {
+            "enum": [
+              "exact",
+              "fuzzy",
+              "manual",
+              "partial",
+              "unmapped",
+              "unknown",
+              "operator_set",
+              "declared_absent"
+            ],
+            "title": "Mapping State",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "on_watchlist": {
+            "title": "On Watchlist",
+            "type": "boolean"
+          },
+          "organism_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organism Type"
+          },
+          "removable": {
+            "title": "Removable",
+            "type": "boolean"
+          },
+          "taxid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taxid"
+          },
+          "threat_label": {
+            "title": "Threat Label",
+            "type": "string"
+          },
+          "threat_level": {
+            "enum": [
+              "critical",
+              "high",
+              "moderate",
+              "low"
+            ],
+            "title": "Threat Level",
+            "type": "string"
+          },
+          "threat_meaning": {
+            "title": "Threat Meaning",
+            "type": "string"
+          },
+          "validated": {
+            "title": "Validated",
+            "type": "boolean"
+          },
+          "validation_label": {
+            "title": "Validation Label",
+            "type": "string"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WatchlistVerificationView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "entry_id",
+          "name",
+          "common_name",
+          "taxid",
+          "db_taxid",
+          "threat_level",
+          "threat_label",
+          "threat_meaning",
+          "bsl_level",
+          "bsl_label",
+          "alert_threshold",
+          "category",
+          "organism_type",
+          "annotation",
+          "notes",
+          "enabled",
+          "on_watchlist",
+          "custom",
+          "removable",
+          "list_ids",
+          "validated",
+          "validation_label",
+          "verification",
+          "mapping_state",
+          "mapping_label",
+          "mapping_db_name",
+          "mapping_db_taxid",
+          "has_genome",
+          "has_blast_db",
+          "genome_label",
+          "blast_label",
+          "editable_fields"
+        ],
+        "title": "WatchlistEntryView",
+        "type": "object"
+      },
+      "WatchlistInvalidFileView": {
+        "description": "A watchlist file that failed validation, and its first problem.",
+        "properties": {
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "problem": {
+            "title": "Problem",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_name",
+          "problem"
+        ],
+        "title": "WatchlistInvalidFileView",
+        "type": "object"
+      },
+      "WatchlistListEntriesResponse": {
+        "description": "``GET /watchlist/lists/{list_id}/entries``: the entries of one\nwatchlist file in the file's order; ``message`` (and no entries) when\nthey could not be read.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/WatchlistEntryView"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "list_id": {
+            "title": "List Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "list_id",
+          "name",
+          "version",
+          "entries",
+          "message"
+        ],
+        "title": "WatchlistListEntriesResponse",
+        "type": "object"
+      },
+      "WatchlistListView": {
+        "description": "One watchlist file. ``deletable`` only for an operator's import;\n``invalid_sentence`` when the file failed validation.",
+        "properties": {
+          "deletable": {
+            "title": "Deletable",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "entry_count": {
+            "title": "Entry Count",
+            "type": "integer"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "invalid_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalid Sentence"
+          },
+          "kind": {
+            "enum": [
+              "builtin",
+              "custom"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "list_id": {
+            "title": "List Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "builtin",
+              "user",
+              "project"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_label": {
+            "title": "Source Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "list_id",
+          "name",
+          "description",
+          "kind",
+          "source",
+          "source_label",
+          "enabled",
+          "entry_count",
+          "deletable",
+          "file_name",
+          "invalid_sentence"
+        ],
+        "title": "WatchlistListView",
+        "type": "object"
+      },
+      "WatchlistQueryView": {
+        "description": "The query the page was computed for, after normalisation.",
+        "properties": {
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "q": {
+            "title": "Q",
+            "type": "string"
+          },
+          "show": {
+            "enum": [
+              "all",
+              "on",
+              "off"
+            ],
+            "title": "Show",
+            "type": "string"
+          }
+        },
+        "required": [
+          "q",
+          "page",
+          "show"
+        ],
+        "title": "WatchlistQueryView",
+        "type": "object"
+      },
+      "WatchlistResponse": {
+        "description": "``GET /watchlist``: the Watchlist page.\n\n``state`` ``error`` with ``message`` (naming an exception's type only)\nwhen the watchlist cannot be read. ``entries`` is one page of the\nentries matching ``query`` (``page`` of ``pages``, ``page_size`` per\npage, ``total_matches`` in all); ``empty_sentence`` when none match.\n``version`` is the watchlist service's. ``startup_note``: what boot\nfound, until the operator dismisses it; ``shared_note``: another\ninstance on the project changed the watchlist; ``index_missing_sentence``:\nthe taxonomy index has not been built; ``genome_note``: the genome\ncolumn could not be read; ``validation_note``: validation targets are\ntaken at Start.",
+        "properties": {
+          "empty_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty Sentence"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/WatchlistEntryView"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "genome_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Genome Note"
+          },
+          "index_missing_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Missing Sentence"
+          },
+          "invalid_files": {
+            "items": {
+              "$ref": "#/components/schemas/WatchlistInvalidFileView"
+            },
+            "title": "Invalid Files",
+            "type": "array"
+          },
+          "invalid_files_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalid Files Sentence"
+          },
+          "lists": {
+            "items": {
+              "$ref": "#/components/schemas/WatchlistListView"
+            },
+            "title": "Lists",
+            "type": "array"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "offline": {
+            "title": "Offline",
+            "type": "boolean"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "query": {
+            "$ref": "#/components/schemas/WatchlistQueryView"
+          },
+          "shared_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared Note"
+          },
+          "startup_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startup Note"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/WatchlistStatsView"
+          },
+          "total_matches": {
+            "title": "Total Matches",
+            "type": "integer"
+          },
+          "validation_note": {
+            "title": "Validation Note",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "message",
+          "stats",
+          "lists",
+          "invalid_files",
+          "invalid_files_sentence",
+          "entries",
+          "query",
+          "page",
+          "pages",
+          "page_size",
+          "total_matches",
+          "empty_sentence",
+          "version",
+          "startup_note",
+          "shared_note",
+          "index_missing_sentence",
+          "genome_note",
+          "validation_note",
+          "offline"
+        ],
+        "title": "WatchlistResponse",
+        "type": "object"
+      },
+      "WatchlistStatsView": {
+        "description": "The stats bar: every entry, the switched-on ones, the switched-on\nones whose name was looked up, and the switched-on ones per threat\nlevel.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "critical": {
+            "title": "Critical",
+            "type": "integer"
+          },
+          "high": {
+            "title": "High",
+            "type": "integer"
+          },
+          "low": {
+            "title": "Low",
+            "type": "integer"
+          },
+          "moderate": {
+            "title": "Moderate",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "validated": {
+            "title": "Validated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "active",
+          "validated",
+          "critical",
+          "high",
+          "moderate",
+          "low"
+        ],
+        "title": "WatchlistStatsView",
+        "type": "object"
+      },
+      "WatchlistVerificationView": {
+        "description": "What a name lookup recorded on an entry.",
+        "properties": {
+          "common_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Common Name"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "gtdb_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gtdb Link"
+          },
+          "gtdb_taxonomy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gtdb Taxonomy"
+          },
+          "lineage": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lineage",
+            "type": "array"
+          },
+          "ncbi_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ncbi Link"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "scientific_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scientific Name"
+          }
+        },
+        "required": [
+          "date",
+          "scientific_name",
+          "common_name",
+          "rank",
+          "lineage",
+          "gtdb_taxonomy",
+          "ncbi_link",
+          "gtdb_link"
+        ],
+        "title": "WatchlistVerificationView",
+        "type": "object"
+      },
       "WriteRefusalView": {
         "description": "The write guard's 403 (``api/write_guard.py``): the sentence, the\ncheck that refused (``code``) and whether reloading the page can help\n(``reload``: a restart, or a page without the token).",
         "properties": {
@@ -11624,6 +12384,146 @@
           }
         },
         "summary": "Watched Report"
+      }
+    },
+    "/api/v1/watchlist": {
+      "get": {
+        "description": "The Watchlist page: ``q`` searches name, common name, taxid and\ncategory; ``page`` is the page of 25 entries (a text that is not a\nwhole number from 1 is 1, one past the end the last); ``show`` is\n``all``, ``on`` or ``off`` (anything else ``all``).",
+        "operationId": "watchlist_api_v1_watchlist_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
+            }
+          },
+          {
+            "in": "query",
+            "name": "show",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Show"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Watchlist"
+      }
+    },
+    "/api/v1/watchlist/download.yaml": {
+      "get": {
+        "description": "The switched-on entries as a v2.0 watchlist file named\n``watchlist-<YYYY-MM-DD_HH-MM-SS>.yaml``; an edited entry is\nwritten with its edited values.",
+        "operationId": "watchlist_download_api_v1_watchlist_download_yaml_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-yaml": {}
+            },
+            "description": "The active entries as a v2.0 watchlist file"
+          },
+          "409": {
+            "description": "The watchlist could not be read; `detail` is the sentence"
+          }
+        },
+        "summary": "Watchlist Download"
+      }
+    },
+    "/api/v1/watchlist/lists/{list_id}/entries": {
+      "get": {
+        "description": "The entries of one watchlist file in the file's order. An entry\nof a list that is switched off has ``on_watchlist`` false.",
+        "operationId": "watchlist_list_entries_api_v1_watchlist_lists__list_id__entries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "title": "List Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistListEntriesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No watchlist of this id; `detail` is the sentence"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Watchlist List Entries"
       }
     }
   }

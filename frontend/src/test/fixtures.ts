@@ -35,6 +35,9 @@ type Bodies = {
   // The answers of GET /config and of its writes (200 view, 409 refusal or stale).
   configuration: Schemas['ConfigurationResponse']
   config_presets: Schemas['ConfigPresetsResponse']
+  // GET /watchlist and GET /watchlist/lists/{list_id}/entries.
+  watchlist: Schemas['WatchlistResponse']
+  watchlist_entries: Schemas['WatchlistListEntriesResponse']
 }
 type Index = Record<keyof Bodies, string[]>
 export type BodyOf<G extends keyof Bodies> = Bodies[G]

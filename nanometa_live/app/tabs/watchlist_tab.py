@@ -2182,24 +2182,13 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if not n_clicks:
             raise PreventUpdate
 
-        import yaml as _yaml
-        from nanometa_live.core.watchlist.watchlist_loader import (
-            build_watchlist_yaml,
-        )
+        # One definition with the API's GET /watchlist/download.yaml.
+        from nanometa_live.viewmodels import watchlist as watchlist_view
 
-        manager = get_watchlist_manager()
-        entries = [e.to_dict() for e in manager.get_active_entries().values()]
-        doc = build_watchlist_yaml(
-            entries,
-            name="Nanometa Live watchlist export",
-            description=(
-                f"{len(entries)} active organisms, exported "
-                f"{datetime.now().strftime('%Y-%m-%d %H:%M')}."
-            ),
-        )
-        text = _yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        return dict(content=text, filename=f"watchlist-{stamp}.yaml")
+        now = watchlist_view._now()
+        text = watchlist_view.active_watchlist_yaml(get_watchlist_manager(), now)
+        return dict(content=text,
+                    filename=watchlist_view.download_filename(now))
 
     # -----------------------------------------------------------------
     # Delete custom watchlist

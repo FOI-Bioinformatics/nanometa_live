@@ -115,13 +115,19 @@ class WatchlistLoader:
         stem present in both resolves to the project copy. Passing no
         ``additional_dirs`` clears any previously set ones.
         """
-        self._project_dir = Path(project_dir) if project_dir else None
-        self._additional_project_dirs = [
-            Path(d) for d in (additional_dirs or []) if d
-        ]
+        project = Path(project_dir) if project_dir else None
+        additional = [Path(d) for d in (additional_dirs or []) if d]
+        if project == self._project_dir and additional == self._additional_project_dirs:
+            # The manager restates its folders before every read; clearing
+            # here made every read re-parse every watchlist file. The corpus
+            # fingerprint refreshes the caches when a file changes.
+            return
+        self._project_dir = project
+        self._additional_project_dirs = additional
         # Clear cache when project changes
         self._cached_watchlists.clear()
         self._loaded_pathogens.clear()
+        self._cache_fingerprint = None
 
     def get_search_paths(self) -> List[Tuple[Path, str]]:
         """
@@ -200,6 +206,9 @@ class WatchlistLoader:
                 and fingerprint == self._cache_fingerprint):
             return list(self._cached_watchlists.values())
 
+        # The corpus changed: a cached pathogen list may be of a file that
+        # was edited, replaced or removed since.
+        self._loaded_pathogens.clear()
         discovered = {}  # id -> WatchlistMetadata (later sources override)
         search_paths = self.get_search_paths()
 
@@ -282,13 +291,12 @@ class WatchlistLoader:
         Returns:
             List of WatchlistPathogenEntry objects
         """
-        # Check cache
+        # Discovery keeps the caches current: it serves from its cache when
+        # the corpus fingerprint is unchanged and drops the cached pathogen
+        # lists when it is not.
+        self.discover_watchlists()
         if watchlist_id in self._loaded_pathogens:
             return self._loaded_pathogens[watchlist_id]
-
-        # Find the watchlist file
-        if watchlist_id not in self._cached_watchlists:
-            self.discover_watchlists()
 
         if watchlist_id not in self._cached_watchlists:
             logger.warning(f"Watchlist not found: {watchlist_id}")

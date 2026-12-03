@@ -36,6 +36,8 @@ from nanometa_live.api.models import (  # noqa: E402
     ValidationReadsResponse, ValidationResponse, VerdictResponse)
 from nanometa_live.api.models.configuration import (  # noqa: E402
     ConfigPresetsResponse, ConfigurationResponse)
+from nanometa_live.api.models.watchlist import (  # noqa: E402
+    WatchlistListEntriesResponse, WatchlistResponse)
 from nanometa_live.viewmodels.pathogen_report_opening import (  # noqa: E402
     OPENED_FROM)
 from nanometa_live.viewmodels.alerts import Tier  # noqa: E402
@@ -57,7 +59,9 @@ MODELS = {"verdict": VerdictResponse, "alerts": AlertsResponse,
           "validation_coverage_detail": ValidationCoverageDetailResponse,
           "validation_consensus": ValidationConsensusResponse,
           "configuration": ConfigurationResponse,
-          "config_presets": ConfigPresetsResponse}
+          "config_presets": ConfigPresetsResponse,
+          "watchlist": WatchlistResponse,
+          "watchlist_entries": WatchlistListEntriesResponse}
 
 VERDICT_NAMES = {
     "standby", "screening", "all_clear", "all_clear_stopped_run",
@@ -161,6 +165,10 @@ _PRESETS_GROUP = "config_presets"
 #: The export answers (``POST /exports``, ``GET /exports/defaults``): decided
 #: from the request and the folders, not served from a hub snapshot.
 _EXPORTS_GROUP = "exports"
+#: The Watchlist page and one list (``GET /watchlist``,
+#: ``GET /watchlist/lists/{id}/entries``): read from the watchlist service,
+#: not from a hub snapshot, so no epoch.
+_WATCHLIST_GROUPS = ("watchlist", "watchlist_entries")
 
 
 def test_bodies_carry_the_fixed_epoch_and_results_dir():
@@ -168,7 +176,7 @@ def test_bodies_carry_the_fixed_epoch_and_results_dir():
     assert {name.split(".")[0] for name in bodies} == set(GROUPS)
     for name, body in bodies.items():
         if name.split(".")[0] in (_RULE_GROUP, _JOB_GROUP, _PRESETS_GROUP,
-                                  _EXPORTS_GROUP):
+                                  _EXPORTS_GROUP, *_WATCHLIST_GROUPS):
             assert "epoch" not in body, name
             continue
         assert body["epoch"] == EPOCH, name
@@ -653,3 +661,23 @@ def test_every_report_state_and_opening_has_a_fixture():
             assert report["entry_key"] is None and report["taxid"], body
     failed = reports["error_from_watched"]["report"]
     assert (failed["state"], failed["shown_taxid"]) == ("error", None)
+
+
+def test_watchlist_fixtures_hold_every_state_and_note():
+    bodies = _on_disk("watchlist")
+    assert {b["state"] for b in bodies.values()} == {"ok", "error"}
+    assert bodies["watchlist.default"]["pages"] == 2
+    assert bodies["watchlist.second_page"]["page"] == 2
+    assert bodies["watchlist.no_match"]["empty_sentence"] == \
+        "No watchlist entry matches this search."
+    assert bodies["watchlist.empty"]["empty_sentence"] == \
+        "No pathogens in watchlist."
+    notes = bodies["watchlist.notes"]
+    for key in ("startup_note", "shared_note", "index_missing_sentence",
+                "genome_note", "invalid_files_sentence"):
+        assert notes[key], key
+    states = {e["mapping_state"] for b in bodies.values() for e in b["entries"]}
+    assert {"exact", "fuzzy", "unmapped", "unknown", "operator_set"} <= states
+    entries = _on_disk("watchlist_entries")
+    assert {e["on_watchlist"] for b in entries.values()
+            for e in b["entries"]} == {True, False}

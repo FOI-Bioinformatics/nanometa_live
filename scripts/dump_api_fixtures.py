@@ -55,7 +55,7 @@ GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "taxonomy", "validation", "validation_reads", "validation_coverage",
           "validation_coverage_detail", "validation_consensus",
           "run_control", "jobs", "rules", "configuration", "config_presets",
-          "exports")
+          "exports", "watchlist", "watchlist_entries")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -2882,6 +2882,216 @@ def export_fixtures() -> Dict[str, dict]:
     return out
 
 
+# --------------------------------------------------------------------------- #
+# Watchlist (plan 4d, Task 7)
+# --------------------------------------------------------------------------- #
+
+def _wl_list(name: str, pathogens: List[Dict[str, Any]],
+             description: str = "") -> Dict[str, Any]:
+    return {"version": "2.0", "metadata": {"name": name,
+                                           "description": description},
+            "pathogens": pathogens}
+
+
+def _wl_pathogen(name: str, taxid: int, threat: str, **extra: Any
+                 ) -> Dict[str, Any]:
+    return {"name": name, "taxid_ncbi": taxid, "threat_level": threat,
+            **extra}
+
+
+#: Two shipped-style lists (a stand-in for the package's built-in folder,
+#: so the fixtures do not follow edits of the shipped lists), a project
+#: list and an operator's import of 28 entries (two pages).
+_WL_BUILTIN = {
+    "clinical_pathogens": _wl_list("Clinical Pathogens", [
+        _wl_pathogen("Francisella tularensis", 263, "critical", bsl_level=3,
+                     common_name="Tularemia", organism_type="bacteria",
+                     category="bioagent"),
+        _wl_pathogen("Bacillus anthracis", 1392, "critical", bsl_level=3,
+                     db_taxid=4005020, common_name="Anthrax",
+                     organism_type="bacteria", category="bioagent",
+                     annotation="spore former",
+                     notes="GTDB files this as Bacillus_A anthracis."),
+        _wl_pathogen("Escherichia coli", 562, "moderate", bsl_level=2,
+                     category="enteric"),
+    ], "Common clinical pathogens"),
+    "foodborne": _wl_list("Foodborne", [
+        _wl_pathogen("Listeria monocytogenes", 1639, "high", bsl_level=2,
+                     category="foodborne"),
+    ], "Foodborne pathogens"),
+}
+_WL_PROJECT = {"field_agents": _wl_list("Field agents", [
+    _wl_pathogen("Yersinia pestis", 632, "critical", bsl_level=3)])}
+_WL_IMPORTED = _wl_list("Imported survey", [
+    _wl_pathogen(f"Surveyus organismus{i:02d}", 95000 + i,
+                 ("high", "moderate", "low")[i % 3], category="survey")
+    for i in range(28)], "An operator's import")
+#: The service version every watchlist fixture states.
+WL_BOOT_ID = "f1x7u4e0"
+
+
+@contextlib.contextmanager
+def _watchlist_project(root: Path, *, broken: bool = False):
+    """A project with the lists above, an installed watchlist service and
+    the process's singletons restored afterwards."""
+    import yaml as _yaml
+    from nanometa_live.core.taxonomy import taxid_mapping
+    from nanometa_live.core.watchlist import service as wsvc
+    from nanometa_live.core.watchlist import watchlist_loader as wloader
+    from nanometa_live.core.watchlist import watchlist_manager as wmanager
+
+    folder = Path(tempfile.mkdtemp(prefix="wl-", dir=root))
+    project, data = folder / "project", folder / "data"
+    builtin = folder / "approot" / "core" / "config" / "data" / "watchlists"
+    user = project / ".nanometa" / "watchlists"
+    for path in (project / "watchlists", builtin, user, data):
+        path.mkdir(parents=True)
+    for list_id, doc in _WL_BUILTIN.items():
+        (builtin / f"{list_id}.yaml").write_text(_yaml.safe_dump(doc))
+    for list_id, doc in _WL_PROJECT.items():
+        (project / "watchlists" / f"{list_id}.yaml").write_text(
+            _yaml.safe_dump(doc))
+    (user / "imported_survey.yaml").write_text(_yaml.safe_dump(_WL_IMPORTED))
+    if broken:
+        (user / "broken.yaml").write_text(_yaml.safe_dump(_wl_list(
+            "Broken", [{"name": "X", "taxid_ncbi": "not a number",
+                        "threat_level": "apocalyptic"}])))
+
+    saved_env = {k: os.environ.get(k)
+                 for k in ("NANOMETA_DATA_DIR", "NANOMETA_PROJECT_DIR")}
+    saved = (wloader._watchlist_loader, wmanager._watchlist_loader,
+             wmanager._watchlist_manager, wsvc._service,
+             taxid_mapping._mapping_collection)
+    os.environ["NANOMETA_DATA_DIR"] = str(data)
+    os.environ["NANOMETA_PROJECT_DIR"] = str(project)
+    # The manager module keeps its own reference to the loader.
+    wloader._watchlist_loader = wmanager._watchlist_loader = \
+        wloader.WatchlistLoader(app_root=folder / "approot", user_dir=user)
+    wmanager._watchlist_manager = None
+    taxid_mapping._mapping_collection = None
+    try:
+        service = wsvc.WatchlistService()
+        service._boot_id = WL_BOOT_ID
+        service.boot({"project_dir": str(project), "data_dir": str(data),
+                      "watchlist": {"enabled": True, "builtin": [
+                          "clinical_pathogens", "imported_survey"]}})
+        wsvc._service = service
+        yield service
+    finally:
+        (wloader._watchlist_loader, wmanager._watchlist_loader,
+         wmanager._watchlist_manager, wsvc._service,
+         taxid_mapping._mapping_collection) = saved
+        for key, value in saved_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+class _Genomes:
+    """Which taxids have a genome and a BLAST database on disk."""
+
+    def has_genome(self, taxid):
+        return taxid in (263, 1392)
+
+    def has_blast_db(self, taxid):
+        return taxid == 263
+
+
+class _UnreadableGenomes:
+    def has_genome(self, taxid):
+        raise OSError("genome folder unmounted")
+
+    has_blast_db = has_genome
+
+
+def _wl_mappings():
+    from nanometa_live.core.taxonomy.taxid_mapping import (
+        MappingConfidence, TaxidMapping, TaxidMappingCollection)
+    collection = TaxidMappingCollection(database_path="/db/kraken2")
+    for taxid, db_taxid, name, confidence, method in (
+            (263, 4000263, "Francisella tularensis", "exact", "exact_name"),
+            (562, None, "", "unmapped", ""),
+            (95001, 4095001, "Surveyus organismus01", "fuzzy", "normalised")):
+        collection.mappings[taxid] = TaxidMapping(
+            ncbi_taxid=taxid, canonical_name=name or "Escherichia coli",
+            db_taxid=db_taxid, db_name=name or None,
+            confidence=MappingConfidence(confidence), match_score=1.0,
+            match_method=method)
+    return collection
+
+
+def _wl_shape(service) -> None:
+    """One entry off, a custom species, a verification result."""
+    from nanometa_live.core.watchlist.state_file import stable_entry_id
+    assert service.set_entries_enabled(
+        [stable_entry_id(562, None, "Escherichia coli")], False).ok
+    assert service.add_custom({"name": "Examplea fictiva", "taxid": 999991,
+                               "threat_level": "high", "alert_threshold": 7,
+                               "common_name": "fiction",
+                               "organism_type": "virus"}).ok
+    assert service.apply_verification([{
+        "entry_id": stable_entry_id(263, None, "Francisella tularensis"),
+        "validated": True, "validation_date": "2026-12-03T10:00:00",
+        "ncbi_link": "https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/"
+                     "wwwtax.cgi?id=263",
+        "api_sciname": "Francisella tularensis", "api_rank": "species",
+        "lineage": ["Bacteria", "Pseudomonadota", "Gammaproteobacteria"]}]).ok
+
+
+def watchlist_fixtures(root: Path) -> Dict[str, dict]:
+    """``GET /watchlist`` and ``GET /watchlist/lists/{list_id}/entries``."""
+    from nanometa_live.api.models.watchlist import (
+        WatchlistEntryView, WatchlistListEntriesResponse, WatchlistResponse)
+    from nanometa_live.core.taxonomy import taxid_mapping
+    from nanometa_live.core.watchlist.service import StartupNote
+    from nanometa_live.viewmodels import watchlist as vw
+
+    def page(service, **kwargs):
+        kwargs.setdefault("genome_manager", _Genomes())
+        return WatchlistResponse.from_view(
+            vw.gather_watchlist(service, **kwargs)).model_dump(mode="json")
+
+    def entries(service, list_id):
+        return WatchlistListEntriesResponse(
+            list_id=list_id, name=vw.list_name(service, list_id),
+            version=service.version,
+            entries=[WatchlistEntryView.from_view(e)
+                     for e in vw.list_entries(service, list_id)],
+            message=None).model_dump(mode="json")
+
+    out: Dict[str, dict] = {}
+    with _watchlist_project(root) as service:
+        taxid_mapping._mapping_collection = _wl_mappings()
+        _wl_shape(service)
+        out["watchlist.default"] = page(service)
+        out["watchlist.second_page"] = page(service, page="2")
+        out["watchlist.switched_off"] = page(service, show="off")
+        out["watchlist.no_match"] = page(service, q="no such organism")
+        out["watchlist_entries.list_on"] = entries(service, "clinical_pathogens")
+        out["watchlist_entries.list_off"] = entries(service, "foodborne")
+    with _watchlist_project(root, broken=True) as service:
+        service.startup_note = StartupNote(
+            source="previous", recovered_from=None, sentence=(
+                "The watchlist state file could not be read; it was moved to "
+                "watchlist_state.yaml.unreadable-2026-12-03_10-00-00 and its "
+                "previous copy is used."))
+        service.shared_with_another_instance = True
+        out["watchlist.notes"] = page(service, offline=True,
+                                      genome_manager=_UnreadableGenomes())
+        assert service.set_list_enabled("clinical_pathogens", False).ok
+        assert service.set_list_enabled("imported_survey", False).ok
+        service.startup_note = None
+        service.shared_with_another_instance = False
+        out["watchlist.empty"] = page(service)
+    out["watchlist.error"] = WatchlistResponse.from_view(
+        vw.error_watchlist_view(vw.NO_SERVICE_SENTENCE)).model_dump(mode="json")
+    out["watchlist_entries.error"] = WatchlistListEntriesResponse(
+        list_id="clinical_pathogens", name="", version="", entries=[],
+        message=vw.READ_FAILED.format(kind="OSError")).model_dump(mode="json")
+    return out
+
+
 def build_fixtures() -> Dict[str, dict]:
     """Fixture name (``<group>.<name>``) to response body."""
     _ensure_path()
@@ -2909,6 +3119,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(export_fixtures())
         fixtures.update(configuration_fixtures())
         fixtures.update(config_presets_fixtures())
+        fixtures.update(watchlist_fixtures(root))
         fixtures.update(rule_fixtures())
     return fixtures
 

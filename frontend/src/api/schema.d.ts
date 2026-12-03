@@ -1359,6 +1359,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/watchlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watchlist
+         * @description The Watchlist page: ``q`` searches name, common name, taxid and
+         *     category; ``page`` is the page of 25 entries (a text that is not a
+         *     whole number from 1 is 1, one past the end the last); ``show`` is
+         *     ``all``, ``on`` or ``off`` (anything else ``all``).
+         */
+        get: operations["watchlist_api_v1_watchlist_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlist/download.yaml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watchlist Download
+         * @description The switched-on entries as a v2.0 watchlist file named
+         *     ``watchlist-<YYYY-MM-DD_HH-MM-SS>.yaml``; an edited entry is
+         *     written with its edited values.
+         */
+        get: operations["watchlist_download_api_v1_watchlist_download_yaml_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlist/lists/{list_id}/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watchlist List Entries
+         * @description The entries of one watchlist file in the file's order. An entry
+         *     of a list that is switched off has ``on_watchlist`` false.
+         */
+        get: operations["watchlist_list_entries_api_v1_watchlist_lists__list_id__entries_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4301,6 +4367,266 @@ export interface components {
             validation: components["schemas"]["ValidationBadgeView"][];
         };
         /**
+         * WatchlistEntryView
+         * @description One entry (``viewmodels.watchlist.EntryView``).
+         *
+         *     ``common_name`` to ``enabled`` are the values the edit dialog opens
+         *     with. ``on_watchlist`` is false for an entry of a list that is switched
+         *     off. ``custom``: a custom species; ``removable``: Remove is offered.
+         *     ``has_genome``/``has_blast_db`` are null when they were not read.
+         */
+        WatchlistEntryView: {
+            /** Alert Threshold */
+            alert_threshold: number;
+            /** Annotation */
+            annotation: string;
+            /** Blast Label */
+            blast_label: string | null;
+            /** Bsl Label */
+            bsl_label: string;
+            /** Bsl Level */
+            bsl_level: number | null;
+            /** Category */
+            category: string | null;
+            /** Common Name */
+            common_name: string;
+            /** Custom */
+            custom: boolean;
+            /** Db Taxid */
+            db_taxid: number | null;
+            /** Editable Fields */
+            editable_fields: string[];
+            /** Enabled */
+            enabled: boolean;
+            /** Entry Id */
+            entry_id: string;
+            /** Genome Label */
+            genome_label: string | null;
+            /** Has Blast Db */
+            has_blast_db: boolean | null;
+            /** Has Genome */
+            has_genome: boolean | null;
+            /** List Ids */
+            list_ids: string[];
+            /** Mapping Db Name */
+            mapping_db_name: string | null;
+            /** Mapping Db Taxid */
+            mapping_db_taxid: number | null;
+            /** Mapping Label */
+            mapping_label: string;
+            /**
+             * Mapping State
+             * @enum {string}
+             */
+            mapping_state: "exact" | "fuzzy" | "manual" | "partial" | "unmapped" | "unknown" | "operator_set" | "declared_absent";
+            /** Name */
+            name: string;
+            /** Notes */
+            notes: string;
+            /** On Watchlist */
+            on_watchlist: boolean;
+            /** Organism Type */
+            organism_type: string | null;
+            /** Removable */
+            removable: boolean;
+            /** Taxid */
+            taxid: number | null;
+            /** Threat Label */
+            threat_label: string;
+            /**
+             * Threat Level
+             * @enum {string}
+             */
+            threat_level: "critical" | "high" | "moderate" | "low";
+            /** Threat Meaning */
+            threat_meaning: string;
+            /** Validated */
+            validated: boolean;
+            /** Validation Label */
+            validation_label: string;
+            verification: components["schemas"]["WatchlistVerificationView"] | null;
+        };
+        /**
+         * WatchlistInvalidFileView
+         * @description A watchlist file that failed validation, and its first problem.
+         */
+        WatchlistInvalidFileView: {
+            /** File Name */
+            file_name: string;
+            /** Problem */
+            problem: string;
+        };
+        /**
+         * WatchlistListEntriesResponse
+         * @description ``GET /watchlist/lists/{list_id}/entries``: the entries of one
+         *     watchlist file in the file's order; ``message`` (and no entries) when
+         *     they could not be read.
+         */
+        WatchlistListEntriesResponse: {
+            /** Entries */
+            entries: components["schemas"]["WatchlistEntryView"][];
+            /** List Id */
+            list_id: string;
+            /** Message */
+            message: string | null;
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+        };
+        /**
+         * WatchlistListView
+         * @description One watchlist file. ``deletable`` only for an operator's import;
+         *     ``invalid_sentence`` when the file failed validation.
+         */
+        WatchlistListView: {
+            /** Deletable */
+            deletable: boolean;
+            /** Description */
+            description: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Entry Count */
+            entry_count: number;
+            /** File Name */
+            file_name: string;
+            /** Invalid Sentence */
+            invalid_sentence: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "builtin" | "custom";
+            /** List Id */
+            list_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "builtin" | "user" | "project";
+            /** Source Label */
+            source_label: string;
+        };
+        /**
+         * WatchlistQueryView
+         * @description The query the page was computed for, after normalisation.
+         */
+        WatchlistQueryView: {
+            /** Page */
+            page: number;
+            /** Q */
+            q: string;
+            /**
+             * Show
+             * @enum {string}
+             */
+            show: "all" | "on" | "off";
+        };
+        /**
+         * WatchlistResponse
+         * @description ``GET /watchlist``: the Watchlist page.
+         *
+         *     ``state`` ``error`` with ``message`` (naming an exception's type only)
+         *     when the watchlist cannot be read. ``entries`` is one page of the
+         *     entries matching ``query`` (``page`` of ``pages``, ``page_size`` per
+         *     page, ``total_matches`` in all); ``empty_sentence`` when none match.
+         *     ``version`` is the watchlist service's. ``startup_note``: what boot
+         *     found, until the operator dismisses it; ``shared_note``: another
+         *     instance on the project changed the watchlist; ``index_missing_sentence``:
+         *     the taxonomy index has not been built; ``genome_note``: the genome
+         *     column could not be read; ``validation_note``: validation targets are
+         *     taken at Start.
+         */
+        WatchlistResponse: {
+            /** Empty Sentence */
+            empty_sentence: string | null;
+            /** Entries */
+            entries: components["schemas"]["WatchlistEntryView"][];
+            /** Genome Note */
+            genome_note: string | null;
+            /** Index Missing Sentence */
+            index_missing_sentence: string | null;
+            /** Invalid Files */
+            invalid_files: components["schemas"]["WatchlistInvalidFileView"][];
+            /** Invalid Files Sentence */
+            invalid_files_sentence: string | null;
+            /** Lists */
+            lists: components["schemas"]["WatchlistListView"][];
+            /** Message */
+            message: string | null;
+            /** Offline */
+            offline: boolean;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Pages */
+            pages: number;
+            query: components["schemas"]["WatchlistQueryView"];
+            /** Shared Note */
+            shared_note: string | null;
+            /** Startup Note */
+            startup_note: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "error";
+            stats: components["schemas"]["WatchlistStatsView"];
+            /** Total Matches */
+            total_matches: number;
+            /** Validation Note */
+            validation_note: string;
+            /** Version */
+            version: string;
+        };
+        /**
+         * WatchlistStatsView
+         * @description The stats bar: every entry, the switched-on ones, the switched-on
+         *     ones whose name was looked up, and the switched-on ones per threat
+         *     level.
+         */
+        WatchlistStatsView: {
+            /** Active */
+            active: number;
+            /** Critical */
+            critical: number;
+            /** High */
+            high: number;
+            /** Low */
+            low: number;
+            /** Moderate */
+            moderate: number;
+            /** Total */
+            total: number;
+            /** Validated */
+            validated: number;
+        };
+        /**
+         * WatchlistVerificationView
+         * @description What a name lookup recorded on an entry.
+         */
+        WatchlistVerificationView: {
+            /** Common Name */
+            common_name: string | null;
+            /** Date */
+            date: string | null;
+            /** Gtdb Link */
+            gtdb_link: string | null;
+            /** Gtdb Taxonomy */
+            gtdb_taxonomy: string | null;
+            /** Lineage */
+            lineage: string[];
+            /** Ncbi Link */
+            ncbi_link: string | null;
+            /** Rank */
+            rank: string | null;
+            /** Scientific Name */
+            scientific_name: string | null;
+        };
+        /**
          * WriteRefusalView
          * @description The write guard's 403 (``api/write_guard.py``): the sentence, the
          *     check that refused (``code``) and whether reloading the page can help
@@ -6677,6 +7003,104 @@ export interface operations {
                 };
             };
             /** @description No such sample in the current results, or the opening control shows nothing with this number */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watchlist_api_v1_watchlist_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                page?: string | null;
+                show?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watchlist_download_api_v1_watchlist_download_yaml_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The active entries as a v2.0 watchlist file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-yaml": unknown;
+                };
+            };
+            /** @description The watchlist could not be read; `detail` is the sentence */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    watchlist_list_entries_api_v1_watchlist_lists__list_id__entries_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                list_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistListEntriesResponse"];
+                };
+            };
+            /** @description No watchlist of this id; `detail` is the sentence */
             404: {
                 headers: {
                     [name: string]: unknown;

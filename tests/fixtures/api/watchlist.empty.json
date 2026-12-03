@@ -1,0 +1,105 @@
+{
+  "empty_sentence": "No pathogens in watchlist.",
+  "entries": [],
+  "genome_note": null,
+  "index_missing_sentence": "Taxonomy index is empty or stale. The 'In Database' column cannot be checked against the Kraken2 database until the taxonomy index has been built: Scan Database, in the 'Verify Watchlist Against Database' card of the Watchlist tab in the Dash interface, (re)builds it. Enabled organisms are still screened by name in the meantime.",
+  "invalid_files": [
+    {
+      "file_name": "broken.yaml",
+      "problem": "Pathogen 1: invalid threat_level 'apocalyptic'"
+    }
+  ],
+  "invalid_files_sentence": "1 watchlist file failed validation and may be skipped or load incompletely.",
+  "lists": [
+    {
+      "deletable": false,
+      "description": "Common clinical pathogens",
+      "enabled": false,
+      "entry_count": 3,
+      "file_name": "clinical_pathogens.yaml",
+      "invalid_sentence": null,
+      "kind": "builtin",
+      "list_id": "clinical_pathogens",
+      "name": "Clinical Pathogens",
+      "source": "builtin",
+      "source_label": "Builtin"
+    },
+    {
+      "deletable": false,
+      "description": "Foodborne pathogens",
+      "enabled": false,
+      "entry_count": 1,
+      "file_name": "foodborne.yaml",
+      "invalid_sentence": null,
+      "kind": "builtin",
+      "list_id": "foodborne",
+      "name": "Foodborne",
+      "source": "builtin",
+      "source_label": "Builtin"
+    },
+    {
+      "deletable": true,
+      "description": "",
+      "enabled": false,
+      "entry_count": 1,
+      "file_name": "broken.yaml",
+      "invalid_sentence": "This file failed validation and may load incompletely: Pathogen 1: invalid threat_level 'apocalyptic'",
+      "kind": "custom",
+      "list_id": "broken",
+      "name": "Broken",
+      "source": "user",
+      "source_label": "User"
+    },
+    {
+      "deletable": true,
+      "description": "An operator's import",
+      "enabled": false,
+      "entry_count": 28,
+      "file_name": "imported_survey.yaml",
+      "invalid_sentence": null,
+      "kind": "custom",
+      "list_id": "imported_survey",
+      "name": "Imported survey",
+      "source": "user",
+      "source_label": "User"
+    },
+    {
+      "deletable": false,
+      "description": "",
+      "enabled": false,
+      "entry_count": 1,
+      "file_name": "field_agents.yaml",
+      "invalid_sentence": null,
+      "kind": "custom",
+      "list_id": "field_agents",
+      "name": "Field agents",
+      "source": "project",
+      "source_label": "Project"
+    }
+  ],
+  "message": null,
+  "offline": false,
+  "page": 1,
+  "page_size": 25,
+  "pages": 1,
+  "query": {
+    "page": 1,
+    "q": "",
+    "show": "all"
+  },
+  "shared_note": null,
+  "startup_note": null,
+  "state": "ok",
+  "stats": {
+    "active": 0,
+    "critical": 0,
+    "high": 0,
+    "low": 0,
+    "moderate": 0,
+    "total": 0,
+    "validated": 0
+  },
+  "total_matches": 0,
+  "validation_note": "Watchlist changes apply to screening at once. The organisms checked by confirmatory validation are taken from the watchlist when a run starts, so a change applies to them from the next Start.",
+  "version": "f1x7u4e0-2"
+}

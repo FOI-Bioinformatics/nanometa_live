@@ -28,6 +28,7 @@ from nanometa_live.api.run_control import RunControl, add_run_control_routes
 from nanometa_live.api.taxonomy import add_taxonomy_routes
 from nanometa_live.api.validation import add_validation_routes
 from nanometa_live.api.validation_coverage import add_validation_coverage_routes
+from nanometa_live.api.watchlist import add_watchlist_routes
 from nanometa_live.api.models import (
     AlertPanelView,
     AlertSamplesResponse,
@@ -405,7 +406,8 @@ def create_api(backend_manager, config_service: ConfigService, hub: StateHub,
             add_organism_routes, add_export_routes, add_dashboard_routes,
             add_report_routes, add_reports_routes, add_qc_routes,
             add_taxonomy_routes, add_validation_routes,
-            add_validation_coverage_routes, add_configuration_routes):
+            add_validation_coverage_routes, add_configuration_routes,
+            add_watchlist_routes):
         add_page_routes(router, hub, config_service)
 
     @router.get("/events", response_class=EventSourceResponse)

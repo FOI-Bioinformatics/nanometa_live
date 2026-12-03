@@ -1,0 +1,34 @@
+{
+  "empty_sentence": null,
+  "entries": [],
+  "genome_note": null,
+  "index_missing_sentence": null,
+  "invalid_files": [],
+  "invalid_files_sentence": null,
+  "lists": [],
+  "message": "The watchlist service is not running in this process; the watchlist cannot be shown.",
+  "offline": false,
+  "page": 1,
+  "page_size": 25,
+  "pages": 1,
+  "query": {
+    "page": 1,
+    "q": "",
+    "show": "all"
+  },
+  "shared_note": null,
+  "startup_note": null,
+  "state": "error",
+  "stats": {
+    "active": 0,
+    "critical": 0,
+    "high": 0,
+    "low": 0,
+    "moderate": 0,
+    "total": 0,
+    "validated": 0
+  },
+  "total_matches": 0,
+  "validation_note": "Watchlist changes apply to screening at once. The organisms checked by confirmatory validation are taken from the watchlist when a run starts, so a change applies to them from the next Start.",
+  "version": ""
+}

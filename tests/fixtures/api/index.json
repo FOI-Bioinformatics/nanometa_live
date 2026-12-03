@@ -296,5 +296,19 @@
     "results_unreadable",
     "screening",
     "standby"
+  ],
+  "watchlist": [
+    "default",
+    "empty",
+    "error",
+    "no_match",
+    "notes",
+    "second_page",
+    "switched_off"
+  ],
+  "watchlist_entries": [
+    "error",
+    "list_off",
+    "list_on"
   ]
 }
