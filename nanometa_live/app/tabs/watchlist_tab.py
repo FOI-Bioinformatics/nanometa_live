@@ -72,6 +72,16 @@ def _not_changed(sentence: str) -> Dict[str, str]:
     return toast_message(NOT_CHANGED_TITLE, sentence, "warning")
 
 
+def _take_on_other_instances_changes() -> None:
+    """Reload the watchlist when another instance on the project changed
+    its state file (D2b; one ``stat`` when nothing changed). Called by the
+    tab's table and stats renders in the app process; a process without
+    the service (a background worker) has nothing to reload."""
+    service = get_watchlist_service()
+    if service is not None:
+        service.refresh_if_changed()
+
+
 def register_watchlist_callbacks(app: Dash) -> None:
     """
     Register all watchlist tab callbacks.
@@ -121,6 +131,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         manager = get_watchlist_manager()
 
         ensure_manager_loaded(config)
+        _take_on_other_instances_changes()
 
         stats = manager.get_statistics()
         # Count validated against the ENABLED set so un-ticking a watchlist
@@ -284,6 +295,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         manager = get_watchlist_manager()
 
         ensure_manager_loaded(config)
+        _take_on_other_instances_changes()
 
         watchlists = manager.get_available_watchlists()
 
@@ -561,6 +573,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         manager = get_watchlist_manager()
 
         ensure_manager_loaded(config)
+        _take_on_other_instances_changes()
 
         entries = manager.get_entries_with_toggle_state()
 
@@ -1634,29 +1647,16 @@ def register_watchlist_callbacks(app: Dash) -> None:
             "annotation": (annotation or "").strip(),
         }
 
-        # Add API data if available
-        if lookup_result:
-            ncbi = lookup_result.get("ncbi")
-            gtdb = lookup_result.get("gtdb")
-
-            if ncbi:
-                entry_data["ncbi_link"] = ncbi.get("ncbi_link")
-                entry_data["api_sciname"] = ncbi.get("sciname")
-                entry_data["api_commonname"] = ncbi.get("commonname")
-                entry_data["api_rank"] = ncbi.get("rank")
-                entry_data["lineage"] = ncbi.get("lineage")
-                entry_data["validated"] = True
-                if not entry_data["taxid"] and ncbi.get("taxid"):
-                    entry_data["taxid"] = ncbi["taxid"]
-
-            if gtdb:
-                entry_data["gtdb_link"] = gtdb.get("gtdb_link")
-                entry_data["gtdb_taxonomy"] = gtdb.get("gtdb_taxonomy")
-                entry_data["validated"] = True
-
-            if entry_data.get("validated"):
-                from datetime import datetime, timezone
-                entry_data["validation_date"] = datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z"
+        # Add the lookup's fields when there is a result; the API's Add
+        # custom species records the same ones (``lookup_fields``).
+        from nanometa_live.viewmodels.watchlist import (
+            LookupNotUnderstood, lookup_fields)
+        try:
+            entry_data.update(lookup_fields(
+                lookup_result or None, has_taxid=bool(entry_data["taxid"])))
+        except LookupNotUnderstood:
+            logger.warning("Add custom species: the lookup result was not "
+                           "understood and is not recorded")
 
         # The service checks the numbers and duplicates
         # (``custom_species_problem``) and saves the species to the state

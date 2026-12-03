@@ -55,7 +55,8 @@ GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "taxonomy", "validation", "validation_reads", "validation_coverage",
           "validation_coverage_detail", "validation_consensus",
           "run_control", "jobs", "rules", "configuration", "config_presets",
-          "exports", "watchlist", "watchlist_entries")
+          "exports", "watchlist", "watchlist_entries", "watchlist_changed",
+          "watchlist_refusal")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -3092,6 +3093,55 @@ def watchlist_fixtures(root: Path) -> Dict[str, dict]:
     return out
 
 
+def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
+    """The answers of the watchlist write routes, made by the routes' own
+    handlers over a real service: ``watchlist_changed.*`` (200) and one
+    ``watchlist_refusal.*`` (409) per refusal code."""
+    from nanometa_live.api import watchlist as aw
+    from nanometa_live.core.taxonomy import taxid_mapping
+    from nanometa_live.core.watchlist import service as wsvc
+    from nanometa_live.core.watchlist.state_file import stable_entry_id
+
+    tularensis = stable_entry_id(263, None, "Francisella tularensis")
+    fictiva = stable_entry_id(999991, None, "Examplea fictiva")
+
+    def body(answer, code):
+        status, model = answer
+        assert status == code, (status, model)
+        return model.model_dump(mode="json")
+
+    out: Dict[str, dict] = {}
+    with _watchlist_project(root) as service:
+        taxid_mapping._mapping_collection = _wl_mappings()
+        _wl_shape(service)
+        out["watchlist_changed.list_on"] = body(
+            aw._set_list("foodborne", {"enabled": True}), 200)
+        out["watchlist_changed.entries_off"] = body(
+            aw._set_entries({"entry_ids": [tularensis], "enabled": False}), 200)
+        opened = wsvc.entry_values(
+            service.manager.get_all_entries()[service.key_of(tularensis)])
+        out["watchlist_changed.edit_saved"] = body(
+            aw._edit(tularensis, {"fields": {"alert_threshold": 25},
+                                  "opened": opened}), 200)
+        out["watchlist_changed.custom_removed"] = body(
+            aw._remove_custom(fictiva), 200)
+        out["watchlist_changed.note_dismissed"] = body(aw._dismiss(), 200)
+        refusals = {
+            "invalid": aw._set_list("foodborne", None),
+            "unknown_entry": aw._remove_custom("0" * 20),
+            "unknown_list": aw._set_list("no_such_list", {"enabled": True}),
+            "not_custom": aw._remove_custom(tularensis),
+            "builtin_list": aw._delete_list("clinical_pathogens"),
+            "changed_since_opened": aw._edit(tularensis, {
+                "fields": {"alert_threshold": 30}, "opened": opened}),
+            "not_saved": aw._refusal(wsvc.NOT_SAVED,
+                                     aw.NOT_SAVED.format(kind="OSError")),
+        }
+        for code, answer in refusals.items():
+            out[f"watchlist_refusal.{code}"] = body(answer, 409)
+    return out
+
+
 def build_fixtures() -> Dict[str, dict]:
     """Fixture name (``<group>.<name>``) to response body."""
     _ensure_path()
@@ -3120,6 +3170,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(configuration_fixtures())
         fixtures.update(config_presets_fixtures())
         fixtures.update(watchlist_fixtures(root))
+        fixtures.update(watchlist_change_fixtures(root))
         fixtures.update(rule_fixtures())
     return fixtures
 

@@ -1382,6 +1382,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/watchlist/custom": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Watchlist Custom Add
+         * @description Add a custom species to the watchlist.
+         */
+        post: operations["watchlist_custom_add_api_v1_watchlist_custom_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlist/custom/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Watchlist Custom Remove
+         * @description Remove a custom species; an entry of a watchlist file is refused
+         *     (``not_custom``: it can be switched off).
+         */
+        delete: operations["watchlist_custom_remove_api_v1_watchlist_custom__entry_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/watchlist/download.yaml": {
         parameters: {
             query?: never;
@@ -1404,6 +1445,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/watchlist/entries/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Watchlist Entries Set
+         * @description Switch the named entries, or every entry, on or off in one
+         *     write.
+         */
+        put: operations["watchlist_entries_set_api_v1_watchlist_entries_enabled_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlist/entries/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Watchlist Entry Edit
+         * @description Save an edit of one entry. Refused (``changed_since_opened``,
+         *     with ``current``) when the entry's values are no longer those the
+         *     dialog opened with.
+         */
+        put: operations["watchlist_entry_edit_api_v1_watchlist_entries__entry_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlist/lists/{list_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Watchlist List Set
+         * @description Switch the watchlist file ``list_id`` on or off. Switching off
+         *     also takes a list that is on and whose file is gone.
+         */
+        put: operations["watchlist_list_set_api_v1_watchlist_lists__list_id__put"];
+        post?: never;
+        /**
+         * Watchlist List Delete
+         * @description Switch a custom watchlist file off and delete it; a shipped list
+         *     is refused (``builtin_list``).
+         */
+        delete: operations["watchlist_list_delete_api_v1_watchlist_lists__list_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/watchlist/lists/{list_id}/entries": {
         parameters: {
             query?: never;
@@ -1419,6 +1529,27 @@ export interface paths {
         get: operations["watchlist_list_entries_api_v1_watchlist_lists__list_id__entries_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchlist/startup-note/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Watchlist Startup Note Dismiss
+         * @description Dismiss what boot found; ``GET /watchlist`` carries the note
+         *     until then.
+         */
+        post: operations["watchlist_startup_note_dismiss_api_v1_watchlist_startup_note_dismiss_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4367,6 +4498,18 @@ export interface components {
             validation: components["schemas"]["ValidationBadgeView"][];
         };
         /**
+         * WatchlistChanged
+         * @description 200 from a watchlist write route: the change was made and saved.
+         *     ``version`` is the watchlist service's after it; ``sentence`` says what
+         *     changed.
+         */
+        WatchlistChanged: {
+            /** Sentence */
+            sentence: string;
+            /** Version */
+            version: string;
+        };
+        /**
          * WatchlistEntryView
          * @description One entry (``viewmodels.watchlist.EntryView``).
          *
@@ -4523,6 +4666,25 @@ export interface components {
              * @enum {string}
              */
             show: "all" | "on" | "off";
+        };
+        /**
+         * WatchlistRefusal
+         * @description 409 from a watchlist write route: nothing was changed. ``detail``
+         *     says why (an exception is named by its type only); ``current`` is the
+         *     entry as the watchlist holds it now, for ``changed_since_opened``
+         *     only.
+         */
+        WatchlistRefusal: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "invalid" | "unknown_entry" | "unknown_list" | "not_custom" | "builtin_list" | "changed_since_opened" | "not_saved";
+            current?: components["schemas"]["WatchlistEntryView"] | null;
+            /** Detail */
+            detail: string;
+            /** Title */
+            title: string;
         };
         /**
          * WatchlistResponse
@@ -7053,6 +7215,109 @@ export interface operations {
             };
         };
     };
+    watchlist_custom_add_api_v1_watchlist_custom_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A custom species */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    alert_threshold: number;
+                    annotation?: string | null;
+                    db_taxid?: number | null;
+                    /** @description A name lookup's result: {ncbi, gtdb} */
+                    lookup?: Record<string, never> | null;
+                    name: string;
+                    organism_type?: string | null;
+                    taxid?: number | null;
+                    /** @enum {string} */
+                    threat_level: "critical" | "high" | "moderate" | "low";
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Refused; nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistRefusal"];
+                };
+            };
+        };
+    };
+    watchlist_custom_remove_api_v1_watchlist_custom__entry_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Refused; nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     watchlist_download_api_v1_watchlist_download_yaml_get: {
         parameters: {
             query?: never;
@@ -7077,6 +7342,224 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    watchlist_entries_set_api_v1_watchlist_entries_enabled_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description {entry_ids, enabled} or {all: true, enabled} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Every entry, in place of entry_ids
+                     * @enum {boolean}
+                     */
+                    all?: true;
+                    /** @description The wanted state (never a flip) */
+                    enabled: boolean;
+                    /** @description The entries' stable ids */
+                    entry_ids?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Refused; nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistRefusal"];
+                };
+            };
+        };
+    };
+    watchlist_entry_edit_api_v1_watchlist_entries__entry_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description {fields, opened} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description The edited fields and their new values (editable_fields) */
+                    fields: Record<string, never>;
+                    /** @description The values the dialog opened with */
+                    opened: Record<string, never>;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Refused; nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watchlist_list_set_api_v1_watchlist_lists__list_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                list_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description {enabled} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description The wanted state (never a flip) */
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Refused; nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watchlist_list_delete_api_v1_watchlist_lists__list_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                list_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Refused; nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -7114,6 +7597,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watchlist_startup_note_dismiss_api_v1_watchlist_startup_note_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Refused; nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistRefusal"];
                 };
             };
         };

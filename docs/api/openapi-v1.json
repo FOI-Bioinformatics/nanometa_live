@@ -7777,6 +7777,25 @@
         "title": "WatchedRowView",
         "type": "object"
       },
+      "WatchlistChanged": {
+        "description": "200 from a watchlist write route: the change was made and saved.\n``version`` is the watchlist service's after it; ``sentence`` says what\nchanged.",
+        "properties": {
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "sentence"
+        ],
+        "title": "WatchlistChanged",
+        "type": "object"
+      },
       "WatchlistEntryView": {
         "description": "One entry (``viewmodels.watchlist.EntryView``).\n\n``common_name`` to ``enabled`` are the values the edit dialog opens\nwith. ``on_watchlist`` is false for an entry of a list that is switched\noff. ``custom``: a custom species; ``removable``: Remove is offered.\n``has_genome``/``has_blast_db`` are null when they were not read.",
         "properties": {
@@ -8221,6 +8240,49 @@
           "show"
         ],
         "title": "WatchlistQueryView",
+        "type": "object"
+      },
+      "WatchlistRefusal": {
+        "description": "409 from a watchlist write route: nothing was changed. ``detail``\nsays why (an exception is named by its type only); ``current`` is the\nentry as the watchlist holds it now, for ``changed_since_opened``\nonly.",
+        "properties": {
+          "code": {
+            "enum": [
+              "invalid",
+              "unknown_entry",
+              "unknown_list",
+              "not_custom",
+              "builtin_list",
+              "changed_since_opened",
+              "not_saved"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WatchlistEntryView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "title",
+          "detail"
+        ],
+        "title": "WatchlistRefusal",
         "type": "object"
       },
       "WatchlistResponse": {
@@ -12465,6 +12527,169 @@
         "summary": "Watchlist"
       }
     },
+    "/api/v1/watchlist/custom": {
+      "post": {
+        "description": "Add a custom species to the watchlist.",
+        "operationId": "watchlist_custom_add_api_v1_watchlist_custom_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "alert_threshold": {
+                    "type": "integer"
+                  },
+                  "annotation": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "db_taxid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "lookup": {
+                    "description": "A name lookup's result: {ncbi, gtdb}",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "organism_type": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "taxid": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "threat_level": {
+                    "enum": [
+                      "critical",
+                      "high",
+                      "moderate",
+                      "low"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "threat_level",
+                  "alert_threshold"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "A custom species",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistRefusal"
+                }
+              }
+            },
+            "description": "Refused; nothing was changed"
+          }
+        },
+        "summary": "Watchlist Custom Add"
+      }
+    },
+    "/api/v1/watchlist/custom/{entry_id}": {
+      "delete": {
+        "description": "Remove a custom species; an entry of a watchlist file is refused\n(``not_custom``: it can be switched off).",
+        "operationId": "watchlist_custom_remove_api_v1_watchlist_custom__entry_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistRefusal"
+                }
+              }
+            },
+            "description": "Refused; nothing was changed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Watchlist Custom Remove"
+      }
+    },
     "/api/v1/watchlist/download.yaml": {
       "get": {
         "description": "The switched-on entries as a v2.0 watchlist file named\n``watchlist-<YYYY-MM-DD_HH-MM-SS>.yaml``; an edited entry is\nwritten with its edited values.",
@@ -12481,6 +12706,302 @@
           }
         },
         "summary": "Watchlist Download"
+      }
+    },
+    "/api/v1/watchlist/entries/enabled": {
+      "put": {
+        "description": "Switch the named entries, or every entry, on or off in one\nwrite.",
+        "operationId": "watchlist_entries_set_api_v1_watchlist_entries_enabled_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "all": {
+                    "description": "Every entry, in place of entry_ids",
+                    "enum": [
+                      true
+                    ],
+                    "type": "boolean"
+                  },
+                  "enabled": {
+                    "description": "The wanted state (never a flip)",
+                    "type": "boolean"
+                  },
+                  "entry_ids": {
+                    "description": "The entries' stable ids",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "enabled"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "{entry_ids, enabled} or {all: true, enabled}",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistRefusal"
+                }
+              }
+            },
+            "description": "Refused; nothing was changed"
+          }
+        },
+        "summary": "Watchlist Entries Set"
+      }
+    },
+    "/api/v1/watchlist/entries/{entry_id}": {
+      "put": {
+        "description": "Save an edit of one entry. Refused (``changed_since_opened``,\nwith ``current``) when the entry's values are no longer those the\ndialog opened with.",
+        "operationId": "watchlist_entry_edit_api_v1_watchlist_entries__entry_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "fields": {
+                    "description": "The edited fields and their new values (editable_fields)",
+                    "type": "object"
+                  },
+                  "opened": {
+                    "description": "The values the dialog opened with",
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "fields",
+                  "opened"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "{fields, opened}",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistRefusal"
+                }
+              }
+            },
+            "description": "Refused; nothing was changed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Watchlist Entry Edit"
+      }
+    },
+    "/api/v1/watchlist/lists/{list_id}": {
+      "delete": {
+        "description": "Switch a custom watchlist file off and delete it; a shipped list\nis refused (``builtin_list``).",
+        "operationId": "watchlist_list_delete_api_v1_watchlist_lists__list_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "title": "List Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistRefusal"
+                }
+              }
+            },
+            "description": "Refused; nothing was changed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Watchlist List Delete"
+      },
+      "put": {
+        "description": "Switch the watchlist file ``list_id`` on or off. Switching off\nalso takes a list that is on and whose file is gone.",
+        "operationId": "watchlist_list_set_api_v1_watchlist_lists__list_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "title": "List Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "enabled": {
+                    "description": "The wanted state (never a flip)",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "enabled"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "{enabled}",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistRefusal"
+                }
+              }
+            },
+            "description": "Refused; nothing was changed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Watchlist List Set"
       }
     },
     "/api/v1/watchlist/lists/{list_id}/entries": {
@@ -12524,6 +13045,45 @@
           }
         },
         "summary": "Watchlist List Entries"
+      }
+    },
+    "/api/v1/watchlist/startup-note/dismiss": {
+      "post": {
+        "description": "Dismiss what boot found; ``GET /watchlist`` carries the note\nuntil then.",
+        "operationId": "watchlist_startup_note_dismiss_api_v1_watchlist_startup_note_dismiss_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistRefusal"
+                }
+              }
+            },
+            "description": "Refused; nothing was changed"
+          }
+        },
+        "summary": "Watchlist Startup Note Dismiss"
       }
     }
   }

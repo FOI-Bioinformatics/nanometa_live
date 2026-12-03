@@ -1,4 +1,4 @@
-"""The watchlist read routes (plan 4d, Task 7; design decision 10).
+"""The watchlist routes (plan 4d, Tasks 7 and 8; design decision 10).
 
 - ``GET /watchlist?q=&page=&show=``: the Watchlist page (stats, the lists,
   one page of entries, the notes);
@@ -15,17 +15,46 @@ when nothing changed). The queries are texts normalised by the view, so a
 malformed one is never 422; a failure is the view's error state (or, for
 the file, 409 with the sentence), never 500. Everything is computed in the
 request thread; nothing is added to the hub's tick.
+
+Writes (Task 8), each one operation of the watchlist service behind the
+write guard (``require_write``; a page from another computer changes
+nothing, C14):
+
+- ``PUT /watchlist/lists/{list_id}`` ``{enabled}``: a list on or off;
+- ``PUT /watchlist/entries/enabled`` ``{entry_ids, enabled}`` or
+  ``{all: true, enabled}``: entries on or off, one write (ruling B);
+- ``PUT /watchlist/entries/{entry_id}`` ``{fields, opened}``: an edit,
+  refused when the entry changed since the dialog opened with ``opened``;
+- ``POST /watchlist/custom``: add a custom species (with a lookup's
+  result, recorded as Dash records it);
+- ``DELETE /watchlist/custom/{entry_id}``: remove a custom species;
+- ``DELETE /watchlist/lists/{list_id}``: delete a custom watchlist file;
+- ``POST /watchlist/startup-note/dismiss``: dismiss what boot found
+  (ruling G).
+
+Answers: 200 ``WatchlistChanged {version, sentence}``; 409
+``WatchlistRefusal {code, title, detail, current}`` for a refusal, a body
+that cannot be read (``invalid``) included, so never 422; 403 from the
+guard. An exception is ``not_saved`` naming its type only, never 500. A
+toggle carries the wanted state, never a flip. The body is read in the
+event loop and the service called in the thread pool.
 """
 
 import logging
-from typing import Optional
+from typing import Any, Callable, Dict, Optional, Tuple
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse, Response
 
 from nanometa_live.api.config_service import ConfigService
+from nanometa_live.api.configuration import AsciiJSONResponse, read_body
+from nanometa_live.api.models.run_control import WriteRefusalView
 from nanometa_live.api.models.watchlist import (
-    WatchlistEntryView, WatchlistListEntriesResponse, WatchlistResponse)
+    WatchlistChanged, WatchlistEntryView, WatchlistListEntriesResponse,
+    WatchlistRefusal, WatchlistResponse)
+from nanometa_live.api.write_guard import require_write
+from nanometa_live.core.watchlist import service as ws
 from nanometa_live.core.watchlist.service import get_watchlist_service
 from nanometa_live.viewmodels import watchlist as vw
 
@@ -59,7 +88,8 @@ def _failed(exc: BaseException) -> str:
 
 def add_watchlist_routes(router: APIRouter, hub,
                          config_service: ConfigService) -> None:
-    """Register the watchlist read routes on ``router``."""
+    """Register the watchlist read and write routes on ``router``."""
+    add_watchlist_write_routes(router)
 
     @router.get("/watchlist", response_model=WatchlistResponse)
     def watchlist(q: Optional[str] = None, page: Optional[str] = None,
@@ -138,3 +168,296 @@ def add_watchlist_routes(router: APIRouter, hub,
                                 f'attachment; filename="{vw.download_filename(now)}"'),
                             "X-Content-Type-Options": "nosniff",
                             "Cache-Control": "no-store"})
+
+
+# --------------------------------------------------------------------------- #
+# The write routes (Task 8)
+# --------------------------------------------------------------------------- #
+
+BODY_NOT_UNDERSTOOD = ("The request could not be read: its body must be a "
+                       "JSON object.")
+ENABLED_NOT_UNDERSTOOD = ('The request could not be read: "enabled" must be '
+                          "true or false.")
+ENTRIES_NOT_UNDERSTOOD = (
+    'The request could not be read: it must name the entries either by '
+    '"entry_ids", a list of entry ids, or by "all": true, and not both.')
+EDIT_NOT_UNDERSTOOD = ('The request could not be read: "fields" and "opened" '
+                       "must be objects of field values.")
+FIELD_NOT_UNDERSTOOD = 'The request could not be read: "{field}" must be {rule}.'
+NOT_SAVED = "The change was not saved ({kind}); the watchlist is unchanged."
+DISMISSED_SENTENCE = "The note was dismissed."
+
+#: The fields of ``POST /watchlist/custom``: (rule sentence, required, test).
+_TEXT = "a text"
+_NUMBER = "a whole number"
+_NUMBER_OR_EMPTY = "a whole number or empty"
+_TEXT_OR_EMPTY = "a text or empty"
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, str)) and not isinstance(value, bool)
+
+
+_CUSTOM_FIELDS = (
+    ("name", _TEXT, True, lambda v: isinstance(v, str)),
+    ("threat_level", _TEXT, True, lambda v: isinstance(v, str)),
+    ("alert_threshold", _NUMBER, True, _is_number),
+    ("taxid", _NUMBER_OR_EMPTY, False, lambda v: v is None or _is_number(v)),
+    ("db_taxid", _NUMBER_OR_EMPTY, False, lambda v: v is None or _is_number(v)),
+    ("organism_type", _TEXT_OR_EMPTY, False, lambda v: v is None or isinstance(v, str)),
+    ("annotation", _TEXT_OR_EMPTY, False, lambda v: v is None or isinstance(v, str)),
+)
+
+
+class _NotUnderstood(Exception):
+    """A request body the route cannot read; answered ``invalid``."""
+
+    def __init__(self, sentence: str):
+        super().__init__(sentence)
+        self.sentence = sentence
+
+
+Answer = Tuple[int, Any]
+
+
+def _refusal(code: str, detail: str, current=None) -> Answer:
+    return 409, WatchlistRefusal(code=code, title=ws.NOT_CHANGED_TITLE,
+                                 detail=detail, current=current)
+
+
+def _body(body: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if body is None:
+        raise _NotUnderstood(BODY_NOT_UNDERSTOOD)
+    return body
+
+
+def _enabled(body: Dict[str, Any]) -> bool:
+    flag = body.get("enabled")
+    if not isinstance(flag, bool):
+        raise _NotUnderstood(ENABLED_NOT_UNDERSTOOD)
+    return flag
+
+
+def _current(service, entry_id: str) -> Optional[WatchlistEntryView]:
+    """The entry as the watchlist holds it now; None when it cannot be
+    built (logged)."""
+    try:
+        view = vw.entry_view(service, entry_id)
+        return WatchlistEntryView.from_view(view) if view is not None else None
+    except Exception as exc:
+        vw.log_failure_once("A refused watchlist edit's entry could not be built",
+                            exc)
+        return None
+
+
+def _answer(operation: Callable[[Any], Any], entry_id: Optional[str] = None
+            ) -> Answer:
+    """Run ``operation(service)`` and answer its outcome."""
+    service = get_watchlist_service()
+    if service is None:
+        return _refusal(ws.NOT_SAVED, ws.NO_SERVICE_SENTENCE)
+    try:
+        outcome = operation(service)
+    except _NotUnderstood as bad:
+        return _refusal(ws.INVALID, bad.sentence)
+    except Exception as exc:
+        vw.log_failure_once("A watchlist write route failed", exc)
+        return _refusal(ws.NOT_SAVED, NOT_SAVED.format(kind=type(exc).__name__))
+    if outcome.ok:
+        return 200, WatchlistChanged(version=outcome.version,
+                                     sentence=outcome.sentence)
+    current = None
+    if outcome.code == ws.CHANGED_SINCE_OPENED and entry_id is not None:
+        current = _current(service, entry_id)
+    return _refusal(outcome.code, outcome.sentence, current)
+
+
+def _set_list(list_id: str, body) -> Answer:
+    return _answer(lambda s: s.set_list_enabled(list_id, _enabled(_body(body))))
+
+
+def _set_entries(body) -> Answer:
+    def operation(service):
+        held = _body(body)
+        on = _enabled(held)
+        has_ids, has_all = "entry_ids" in held, "all" in held
+        if has_all and not has_ids:
+            if held["all"] is not True:
+                raise _NotUnderstood(ENTRIES_NOT_UNDERSTOOD)
+            return service.set_all_enabled(on)
+        ids = held.get("entry_ids")
+        if has_all or not isinstance(ids, list) or not ids or not all(
+                isinstance(i, str) for i in ids):
+            raise _NotUnderstood(ENTRIES_NOT_UNDERSTOOD)
+        return service.set_entries_enabled(ids, on)
+    return _answer(operation)
+
+
+def _edit(entry_id: str, body) -> Answer:
+    def operation(service):
+        held = _body(body)
+        fields, opened = held.get("fields"), held.get("opened")
+        if not isinstance(fields, dict) or not isinstance(opened, dict):
+            raise _NotUnderstood(EDIT_NOT_UNDERSTOOD)
+        return service.update_entry(entry_id, fields, opened)
+    return _answer(operation, entry_id)
+
+
+def _add_custom(body) -> Answer:
+    def operation(service):
+        held = _body(body)
+        data: Dict[str, Any] = {}
+        for name, rule, required, accepted in _CUSTOM_FIELDS:
+            if name not in held and not required:
+                continue
+            value = held.get(name)
+            if not accepted(value) or (required and value is None):
+                raise _NotUnderstood(FIELD_NOT_UNDERSTOOD.format(field=name,
+                                                                 rule=rule))
+            data[name] = value
+        data["name"] = data["name"].strip()
+        if data.get("annotation") is not None:
+            data["annotation"] = data["annotation"].strip()
+        for key in ("taxid", "db_taxid"):
+            data[key] = data.get(key) or None
+        try:
+            data.update(vw.lookup_fields(held.get("lookup"),
+                                         has_taxid=bool(data["taxid"])))
+        except vw.LookupNotUnderstood as bad:
+            raise _NotUnderstood(bad.sentence)
+        return service.add_custom(data)
+    return _answer(operation)
+
+
+def _remove_custom(entry_id: str) -> Answer:
+    return _answer(lambda s: s.remove_custom(entry_id))
+
+
+def _delete_list(list_id: str) -> Answer:
+    return _answer(lambda s: s.delete_list(list_id))
+
+
+def _dismiss() -> Answer:
+    def operation(service):
+        service.dismiss_startup_note()
+        return ws.WatchlistOutcome(ok=True, code=ws.OK,
+                                   sentence=DISMISSED_SENTENCE,
+                                   version=service.version)
+    return _answer(operation)
+
+
+def _json(answer: Answer) -> JSONResponse:
+    code, model = answer
+    return AsciiJSONResponse(model.model_dump(mode="json"), status_code=code)
+
+
+async def _with_body(request: Request, handler, *args) -> JSONResponse:
+    """Read the body in the event loop, then run ``handler(*args, body)``
+    in the thread pool."""
+    body = read_body(await request.body())
+    return _json(await run_in_threadpool(handler, *args, body))
+
+
+_ANSWERS = {409: {"model": WatchlistRefusal,
+                  "description": "Refused; nothing was changed"},
+            403: {"model": WriteRefusalView,
+                  "description": "Refused by the write guard"}}
+
+_ENABLED = {"enabled": {"type": "boolean",
+                        "description": "The wanted state (never a flip)"}}
+
+
+def _body_doc(properties: Dict[str, Any], description: str,
+              required=()) -> Dict[str, Any]:
+    """The documented request body; the route reads the body itself, so a
+    body this schema would refuse is answered ``invalid``, never 422."""
+    schema: Dict[str, Any] = {"type": "object", "properties": properties}
+    if required:
+        schema["required"] = list(required)
+    return {"requestBody": {"required": False, "description": description,
+                            "content": {"application/json": {"schema": schema}}}}
+
+
+def add_watchlist_write_routes(router: APIRouter) -> None:
+    """The seven watchlist write routes, each behind the write guard."""
+    write = [Depends(require_write)]
+
+    @router.put("/watchlist/lists/{list_id}", response_model=WatchlistChanged,
+                dependencies=write, responses=_ANSWERS,
+                openapi_extra=_body_doc(_ENABLED, "{enabled}", ["enabled"]))
+    async def watchlist_list_set(list_id: str, request: Request) -> JSONResponse:
+        """Switch the watchlist file ``list_id`` on or off. Switching off
+        also takes a list that is on and whose file is gone."""
+        return await _with_body(request, _set_list, list_id)
+
+    @router.delete("/watchlist/lists/{list_id}", response_model=WatchlistChanged,
+                   dependencies=write, responses=_ANSWERS)
+    def watchlist_list_delete(list_id: str) -> JSONResponse:
+        """Switch a custom watchlist file off and delete it; a shipped list
+        is refused (``builtin_list``)."""
+        return _json(_delete_list(list_id))
+
+    # Registered before ``/watchlist/entries/{entry_id}``, which would
+    # otherwise take the path.
+    @router.put("/watchlist/entries/enabled", response_model=WatchlistChanged,
+                dependencies=write, responses=_ANSWERS,
+                openapi_extra=_body_doc({
+                    "entry_ids": {"type": "array", "items": {"type": "string"},
+                                  "description": "The entries' stable ids"},
+                    "all": {"type": "boolean", "enum": [True],
+                            "description": "Every entry, in place of entry_ids"},
+                    **_ENABLED},
+                    "{entry_ids, enabled} or {all: true, enabled}", ["enabled"]))
+    async def watchlist_entries_set(request: Request) -> JSONResponse:
+        """Switch the named entries, or every entry, on or off in one
+        write."""
+        return await _with_body(request, _set_entries)
+
+    @router.put("/watchlist/entries/{entry_id}", response_model=WatchlistChanged,
+                dependencies=write, responses=_ANSWERS,
+                openapi_extra=_body_doc({
+                    "fields": {"type": "object",
+                               "description": "The edited fields and their new "
+                                              "values (editable_fields)"},
+                    "opened": {"type": "object",
+                               "description": "The values the dialog opened with"}},
+                    "{fields, opened}", ["fields", "opened"]))
+    async def watchlist_entry_edit(entry_id: str, request: Request) -> JSONResponse:
+        """Save an edit of one entry. Refused (``changed_since_opened``,
+        with ``current``) when the entry's values are no longer those the
+        dialog opened with."""
+        return await _with_body(request, _edit, entry_id)
+
+    @router.post("/watchlist/custom", response_model=WatchlistChanged,
+                 dependencies=write, responses=_ANSWERS,
+                 openapi_extra=_body_doc({
+                     "name": {"type": "string"},
+                     "taxid": {"type": ["integer", "null"]},
+                     "db_taxid": {"type": ["integer", "null"]},
+                     "threat_level": {"type": "string",
+                                      "enum": ["critical", "high", "moderate", "low"]},
+                     "alert_threshold": {"type": "integer"},
+                     "organism_type": {"type": ["string", "null"]},
+                     "annotation": {"type": ["string", "null"]},
+                     "lookup": {"type": ["object", "null"],
+                                "description": "A name lookup's result: "
+                                               "{ncbi, gtdb}"}},
+                     "A custom species",
+                     ["name", "threat_level", "alert_threshold"]))
+    async def watchlist_custom_add(request: Request) -> JSONResponse:
+        """Add a custom species to the watchlist."""
+        return await _with_body(request, _add_custom)
+
+    @router.delete("/watchlist/custom/{entry_id}", response_model=WatchlistChanged,
+                   dependencies=write, responses=_ANSWERS)
+    def watchlist_custom_remove(entry_id: str) -> JSONResponse:
+        """Remove a custom species; an entry of a watchlist file is refused
+        (``not_custom``: it can be switched off)."""
+        return _json(_remove_custom(entry_id))
+
+    @router.post("/watchlist/startup-note/dismiss", response_model=WatchlistChanged,
+                 dependencies=write, responses=_ANSWERS)
+    def watchlist_startup_note_dismiss() -> JSONResponse:
+        """Dismiss what boot found; ``GET /watchlist`` carries the note
+        until then."""
+        return _json(_dismiss())

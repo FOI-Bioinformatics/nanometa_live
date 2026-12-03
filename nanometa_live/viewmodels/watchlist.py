@@ -792,3 +792,95 @@ def active_watchlist_yaml(manager, now: Optional[datetime] = None) -> str:
 def watchlist_yaml(service, now: Optional[datetime] = None) -> str:
     """Dash's Download as YAML for ``service``'s watchlist."""
     return active_watchlist_yaml(service.manager, now)
+
+
+# --------------------------------------------------------------------------- #
+# One entry (the write routes' current values)
+# --------------------------------------------------------------------------- #
+
+def entry_view(service, entry_id: str, *, mapping=None) -> Optional[EntryView]:
+    """The entry whose stable id is ``entry_id`` as the table shows it, or
+    None when the watchlist holds no such entry. A refused edit
+    (``changed_since_opened``) answers with it, so the dialog can show the
+    current values; the genome status is not read."""
+    key = service.key_of(entry_id)
+    if key is None:
+        return None
+    entry = service.manager.get_all_entries().get(key)
+    if entry is None:
+        return None
+    custom_keys, removable_keys = _service_flags(service)
+    return _entry_view(entry, entry_id=entry_ref(entry).id,
+                       collection=_mapping_collection(mapping),
+                       custom=key in custom_keys, removable=key in removable_keys)
+
+
+# --------------------------------------------------------------------------- #
+# Add custom species: the lookup's fields
+# --------------------------------------------------------------------------- #
+
+LOOKUP_NOT_UNDERSTOOD = (
+    'The request could not be read: "lookup" must hold the result of a name '
+    "lookup.")
+
+_NCBI_TEXT = (("ncbi_link", "ncbi_link"), ("api_sciname", "sciname"),
+              ("api_commonname", "commonname"), ("api_rank", "rank"))
+_GTDB_TEXT = (("gtdb_link", "gtdb_link"), ("gtdb_taxonomy", "gtdb_taxonomy"))
+
+
+class LookupNotUnderstood(ValueError):
+    """A lookup result that is not shaped as the lookup returns it."""
+
+    def __init__(self) -> None:
+        super().__init__(LOOKUP_NOT_UNDERSTOOD)
+        self.sentence = LOOKUP_NOT_UNDERSTOOD
+
+
+def _text_or_none(value: Any) -> Optional[str]:
+    if value is None or isinstance(value, str):
+        return value
+    raise LookupNotUnderstood()
+
+
+def lookup_fields(lookup: Any, *, has_taxid: bool,
+                  now: Optional[datetime] = None) -> dict:
+    """The verification fields Add custom species records from a name
+    lookup's result (``{"ncbi": {...} | None, "gtdb": {...} | None}``, as
+    Dash's lookup stores it): links, names, rank and lineage, ``validated``
+    and the date, and the NCBI taxid when the form gave none. Dash and the
+    API add a species with the same fields. Raises ``LookupNotUnderstood``
+    for a result of any other shape."""
+    if lookup is None:
+        return {}
+    if not isinstance(lookup, dict):
+        raise LookupNotUnderstood()
+    ncbi, gtdb = lookup.get("ncbi"), lookup.get("gtdb")
+    if not isinstance(ncbi, (dict, type(None))) or not isinstance(
+            gtdb, (dict, type(None))):
+        raise LookupNotUnderstood()
+    fields: dict = {}
+    if ncbi:
+        for target, source in _NCBI_TEXT:
+            fields[target] = _text_or_none(ncbi.get(source))
+        lineage = ncbi.get("lineage")
+        if lineage is not None and not (
+                isinstance(lineage, list)
+                and all(isinstance(t, str) for t in lineage)):
+            raise LookupNotUnderstood()
+        fields["lineage"] = lineage
+        taxid = ncbi.get("taxid")
+        if taxid is not None and (isinstance(taxid, bool)
+                                  or not isinstance(taxid, (int, str))):
+            raise LookupNotUnderstood()
+        if not has_taxid and taxid:
+            fields["taxid"] = taxid
+        fields["validated"] = True
+    if gtdb:
+        for target, source in _GTDB_TEXT:
+            fields[target] = _text_or_none(gtdb.get(source))
+        fields["validated"] = True
+    if fields.get("validated"):
+        from datetime import timezone
+        stamp = now or datetime.now(timezone.utc)
+        fields["validation_date"] = stamp.replace(tzinfo=None).isoformat() + "Z"
+    return fields

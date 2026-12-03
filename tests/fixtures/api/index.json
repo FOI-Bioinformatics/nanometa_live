@@ -306,9 +306,25 @@
     "second_page",
     "switched_off"
   ],
+  "watchlist_changed": [
+    "custom_removed",
+    "edit_saved",
+    "entries_off",
+    "list_on",
+    "note_dismissed"
+  ],
   "watchlist_entries": [
     "error",
     "list_off",
     "list_on"
+  ],
+  "watchlist_refusal": [
+    "builtin_list",
+    "changed_since_opened",
+    "invalid",
+    "not_custom",
+    "not_saved",
+    "unknown_entry",
+    "unknown_list"
   ]
 }

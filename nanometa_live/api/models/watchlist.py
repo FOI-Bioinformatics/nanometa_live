@@ -1,5 +1,6 @@
-"""Watchlist responses (plan 4d, Task 7): ``GET /watchlist`` and
-``GET /watchlist/lists/{list_id}/entries``.
+"""Watchlist responses (plan 4d, Tasks 7 and 8): ``GET /watchlist``,
+``GET /watchlist/lists/{list_id}/entries`` and the answers of the write
+routes (``WatchlistChanged``, ``WatchlistRefusal``).
 
 Every count, word and state is decided in ``viewmodels/watchlist.py``;
 these models carry it. An entry is named by its stable ``entry_id``, which
@@ -174,3 +175,29 @@ class WatchlistListEntriesResponse(BaseModel):
     version: str
     entries: List[WatchlistEntryView]
     message: Optional[str]
+
+
+#: Why a watchlist change was refused (``core/watchlist/service.py``'s
+#: outcome codes; ``invalid`` also for a request body that cannot be read).
+WatchlistRefusalCode = Literal[
+    "invalid", "unknown_entry", "unknown_list", "not_custom", "builtin_list",
+    "changed_since_opened", "not_saved"]
+
+
+class WatchlistChanged(BaseModel):
+    """200 from a watchlist write route: the change was made and saved.
+    ``version`` is the watchlist service's after it; ``sentence`` says what
+    changed."""
+    version: str
+    sentence: str
+
+
+class WatchlistRefusal(BaseModel):
+    """409 from a watchlist write route: nothing was changed. ``detail``
+    says why (an exception is named by its type only); ``current`` is the
+    entry as the watchlist holds it now, for ``changed_since_opened``
+    only."""
+    code: WatchlistRefusalCode
+    title: str
+    detail: str
+    current: Optional[WatchlistEntryView] = None

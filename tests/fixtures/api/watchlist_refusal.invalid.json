@@ -1,0 +1,6 @@
+{
+  "code": "invalid",
+  "current": null,
+  "detail": "The request could not be read: its body must be a JSON object.",
+  "title": "Watchlist not changed"
+}

@@ -37,7 +37,8 @@ from nanometa_live.api.models import (  # noqa: E402
 from nanometa_live.api.models.configuration import (  # noqa: E402
     ConfigPresetsResponse, ConfigurationResponse)
 from nanometa_live.api.models.watchlist import (  # noqa: E402
-    WatchlistListEntriesResponse, WatchlistResponse)
+    WatchlistChanged, WatchlistListEntriesResponse, WatchlistRefusal,
+    WatchlistRefusalCode, WatchlistResponse)
 from nanometa_live.viewmodels.pathogen_report_opening import (  # noqa: E402
     OPENED_FROM)
 from nanometa_live.viewmodels.alerts import Tier  # noqa: E402
@@ -61,7 +62,9 @@ MODELS = {"verdict": VerdictResponse, "alerts": AlertsResponse,
           "configuration": ConfigurationResponse,
           "config_presets": ConfigPresetsResponse,
           "watchlist": WatchlistResponse,
-          "watchlist_entries": WatchlistListEntriesResponse}
+          "watchlist_entries": WatchlistListEntriesResponse,
+          "watchlist_changed": WatchlistChanged,
+          "watchlist_refusal": WatchlistRefusal}
 
 VERDICT_NAMES = {
     "standby", "screening", "all_clear", "all_clear_stopped_run",
@@ -129,6 +132,14 @@ def test_every_tier_and_every_tone_appears():
     assert tones == set(get_args(Tone))
 
 
+def test_every_watchlist_refusal_code_has_a_fixture():
+    bodies = _on_disk("watchlist_refusal")
+    assert {b["code"] for b in bodies.values()} == set(
+        get_args(WatchlistRefusalCode))
+    with_current = [b for b in bodies.values() if b["current"] is not None]
+    assert [b["code"] for b in with_current] == ["changed_since_opened"]
+
+
 def test_fixtures_validate_against_their_response_models():
     for group, model in MODELS.items():
         bodies = _on_disk(group)
@@ -165,10 +176,12 @@ _PRESETS_GROUP = "config_presets"
 #: The export answers (``POST /exports``, ``GET /exports/defaults``): decided
 #: from the request and the folders, not served from a hub snapshot.
 _EXPORTS_GROUP = "exports"
-#: The Watchlist page and one list (``GET /watchlist``,
-#: ``GET /watchlist/lists/{id}/entries``): read from the watchlist service,
-#: not from a hub snapshot, so no epoch.
-_WATCHLIST_GROUPS = ("watchlist", "watchlist_entries")
+#: The Watchlist page, one list (``GET /watchlist``,
+#: ``GET /watchlist/lists/{id}/entries``) and the write routes' answers: read
+#: from or made by the watchlist service, not from a hub snapshot, so no
+#: epoch.
+_WATCHLIST_GROUPS = ("watchlist", "watchlist_entries", "watchlist_changed",
+                     "watchlist_refusal")
 
 
 def test_bodies_carry_the_fixed_epoch_and_results_dir():

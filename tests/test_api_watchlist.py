@@ -1,4 +1,4 @@
-"""The watchlist read routes (plan 4d, Task 7; design decision 10).
+"""The watchlist routes (plan 4d, Tasks 7 and 8; design decision 10).
 
 ``GET /api/v1/watchlist`` (the page: stats, lists, one page of entries,
 notes), ``GET /api/v1/watchlist/lists/{list_id}/entries`` (one list) and
@@ -6,6 +6,10 @@ notes), ``GET /api/v1/watchlist/lists/{list_id}/entries`` (one list) and
 Readable from another computer, as the data pages; each refreshes the
 service from its state file first (D2b); never 422 or 500; nothing added
 to a hub tick; every route within 200 ms at the Bioshield list's size.
+
+The write routes (Task 8; design decisions 3 to 6): each is one operation
+of the watchlist service behind the write guard, 200 ``{version,
+sentence}`` or 409 ``{code, title, detail, current}``, never 422 or 500.
 
 The watchlist service is real and its project is the test's folder.
 """
@@ -46,6 +50,8 @@ API = "/api/v1"
 ROUTES = ("/watchlist", "/watchlist/lists/alpha/entries",
           "/watchlist/download.yaml")
 ANTHRACIS = stable_entry_id(1392, None, "Bacillus anthracis")
+TULARENSIS = stable_entry_id(263, None, "Francisella tularensis")
+INDEX = '<!doctype html><html><body><div id="root"></div></body></html>'
 
 
 def bioshield_list(n: int = 129) -> dict:
@@ -109,14 +115,19 @@ class Rig:
         from nanometa_live.core.config.config_loader import default_config
 
         self.project = project
+        dist = root / "dist"
+        dist.mkdir(exist_ok=True)
+        (dist / "index.html").write_text(INDEX)
         config = default_config()
         config.update({"project_dir": str(project), "data_dir": str(data)})
         self.backend = Backend()
         self.config_service = ConfigService(config, backend=self.backend)
         self.hub = StateHub(self.backend, self.config_service)
-        self.app = create_api(self.backend, self.config_service, self.hub)
+        self.app = create_api(self.backend, self.config_service, self.hub,
+                              frontend_dist=dist)
         self.client = TestClient(self.app, base_url=LOCAL, client=PEER)
         self.lan = TestClient(self.app, base_url=LOCAL, client=LAN_PEER)
+        assert self.client.get("/v2/").status_code == 200   # the write cookie
 
     @property
     def service(self) -> WatchlistService:
@@ -124,6 +135,17 @@ class Rig:
 
     def get(self, route, client=None, **params):
         return (client or self.client).get(API + route, params=params or None)
+
+    def write(self, method, route, body=None, *, raw=None, client=None):
+        kwargs = {"headers": {"Origin": LOCAL}}
+        if raw is not None:
+            kwargs["content"] = raw
+        elif body is not None:
+            kwargs["json"] = body
+        return (client or self.client).request(method, API + route, **kwargs)
+
+    def state_text(self) -> str:
+        return (self.project / ".nanometa" / "watchlist_state.yaml").read_text()
 
 
 @pytest.fixture
@@ -405,3 +427,471 @@ def test_a_watchlist_files_problem_names_the_file_never_its_path(rig):
     assert problems["bad.yaml"].startswith("Invalid YAML syntax: ")
     assert re.search(r"line \d+, column \d+", problems["bad.yaml"])
     assert "/" not in problems["bad.yaml"]
+
+
+# --------------------------------------------------------------------------- #
+# The write routes (Task 8)
+# --------------------------------------------------------------------------- #
+
+#: (method, route template) of every watchlist write route.
+WRITE_ROUTES = {
+    ("PUT", "/watchlist/lists/{list_id}"),
+    ("DELETE", "/watchlist/lists/{list_id}"),
+    ("PUT", "/watchlist/entries/enabled"),
+    ("PUT", "/watchlist/entries/{entry_id}"),
+    ("POST", "/watchlist/custom"),
+    ("DELETE", "/watchlist/custom/{entry_id}"),
+    ("POST", "/watchlist/startup-note/dismiss"),
+}
+FICTIVA = stable_entry_id(999991, None, "Examplea fictiva")
+NOT_CHANGED = "Watchlist not changed"
+
+
+def _concrete(route: str) -> str:
+    return (route.replace("{list_id}", "beta")
+            .replace("{entry_id}", TULARENSIS))
+
+
+def _bodies(rig):
+    """A body each write route would take."""
+    from nanometa_live.core.watchlist.service import entry_values
+    service = rig.service
+    entry = service.manager.get_all_entries()[service.key_of(TULARENSIS)]
+    return {
+        ("PUT", "/watchlist/lists/{list_id}"): {"enabled": True},
+        ("PUT", "/watchlist/entries/enabled"): {"entry_ids": [TULARENSIS],
+                                                "enabled": False},
+        ("PUT", "/watchlist/entries/{entry_id}"): {
+            "fields": {"alert_threshold": 77}, "opened": entry_values(entry)},
+        ("POST", "/watchlist/custom"): {
+            "name": "Examplea fictiva", "taxid": 999991,
+            "threat_level": "high", "alert_threshold": 5},
+    }
+
+
+def _changed(response, rig):
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert set(body) == {"version", "sentence"}
+    assert body["version"] == rig.service.version
+    return body
+
+
+def _refusal(response, code):
+    assert response.status_code == 409, response.text
+    body = response.json()
+    assert set(body) == {"code", "title", "detail", "current"}
+    assert body["code"] == code, body
+    assert body["title"] == NOT_CHANGED
+    assert body["detail"].endswith(".")
+    return body
+
+
+def _entry_of(rig, entry_id):
+    service = rig.service
+    key = service.key_of(entry_id)
+    return None if key is None else service.manager.get_all_entries()[key]
+
+
+def test_a_list_is_switched_on_and_off(rig):
+    before = rig.service.version
+    body = _changed(rig.write("PUT", "/watchlist/lists/beta", {"enabled": True}), rig)
+    assert body["sentence"] == "beta is on."
+    assert body["version"] != before
+    assert _entry_of(rig, ANTHRACIS) is not None
+    assert "beta" in yaml.safe_load(rig.state_text())["enabled_lists"]
+    _changed(rig.write("PUT", "/watchlist/lists/beta", {"enabled": False}), rig)
+    assert _entry_of(rig, ANTHRACIS) is None
+    # Applying a state twice is that state, never a flip.
+    _changed(rig.write("PUT", "/watchlist/lists/beta", {"enabled": False}), rig)
+    assert _entry_of(rig, ANTHRACIS) is None
+
+
+def test_a_list_no_folder_holds_is_refused(rig):
+    version = rig.service.version
+    for on in (True, False):
+        body = _refusal(rig.write("PUT", "/watchlist/lists/nope", {"enabled": on}),
+                        "unknown_list")
+        assert body["detail"] == "No watchlist named nope was found."
+    assert rig.service.version == version
+
+
+def test_entries_are_switched_by_id_or_all_at_once(rig):
+    body = _changed(rig.write("PUT", "/watchlist/entries/enabled",
+                              {"entry_ids": [TULARENSIS], "enabled": False}), rig)
+    assert body["sentence"] == "Francisella tularensis is off."
+    assert _entry_of(rig, TULARENSIS).enabled is False
+    _changed(rig.write("PUT", "/watchlist/entries/enabled",
+                       {"all": True, "enabled": False}), rig)
+    assert not any(e.enabled for e in rig.service.manager.get_all_entries().values())
+    _changed(rig.write("PUT", "/watchlist/entries/enabled",
+                       {"all": True, "enabled": True}), rig)
+    assert all(e.enabled for e in rig.service.manager.get_all_entries().values())
+    _refusal(rig.write("PUT", "/watchlist/entries/enabled",
+                       {"entry_ids": ["0" * 20], "enabled": True}), "unknown_entry")
+
+
+def test_an_edit_is_saved(rig):
+    from nanometa_live.core.watchlist.service import entry_values
+    opened = entry_values(_entry_of(rig, TULARENSIS))
+    body = _changed(rig.write("PUT", f"/watchlist/entries/{TULARENSIS}", {
+        "fields": {"alert_threshold": 77, "common_name": "tularaemia"},
+        "opened": opened}), rig)
+    assert body["sentence"] == "Francisella tularensis was saved."
+    entry = _entry_of(rig, TULARENSIS)
+    assert (entry.alert_threshold, entry.common_name) == (77, "tularaemia")
+    assert "77" in rig.state_text()
+    refused = _refusal(rig.write("PUT", f"/watchlist/entries/{TULARENSIS}", {
+        "fields": {"threat_level": "severe"}, "opened": opened}), "invalid")
+    assert "Threat level" in refused["detail"]
+    _refusal(rig.write("PUT", f"/watchlist/entries/{'0' * 20}", {
+        "fields": {"alert_threshold": 3}, "opened": {}}), "unknown_entry")
+
+
+def test_an_edit_against_changed_values_is_refused_with_the_current_values(rig):
+    """Review Focus 4: the dialog opened with the old values, another page
+    saved new ones; the edit is refused, nothing changes, and the answer
+    carries the entry as it is now."""
+    from nanometa_live.core.watchlist.service import CHANGED_SENTENCE, entry_values
+    opened = entry_values(_entry_of(rig, TULARENSIS))
+    assert rig.service.update_entry(TULARENSIS, {"alert_threshold": 40}, opened).ok
+    version, state = rig.service.version, rig.state_text()
+    body = _refusal(rig.write("PUT", f"/watchlist/entries/{TULARENSIS}", {
+        "fields": {"alert_threshold": 77}, "opened": opened}),
+        "changed_since_opened")
+    assert body["detail"] == CHANGED_SENTENCE
+    current = body["current"]
+    assert current["entry_id"] == TULARENSIS
+    assert current["alert_threshold"] == 40
+    assert current["name"] == "Francisella tularensis"
+    assert rig.service.version == version and rig.state_text() == state
+    assert _entry_of(rig, TULARENSIS).alert_threshold == 40
+    # Only this refusal carries the entry.
+    other = _refusal(rig.write("PUT", "/watchlist/lists/nope", {"enabled": True}),
+                     "unknown_list")
+    assert other["current"] is None
+
+
+def test_a_custom_species_is_added_and_removed(rig):
+    lookup = {"ncbi": {"taxid": 999991, "sciname": "Examplea fictiva",
+                       "commonname": "fiction", "rank": "species",
+                       "lineage": ["Bacteria", "Examplea"],
+                       "ncbi_link": "https://www.ncbi.nlm.nih.gov/x"},
+              "gtdb": None}
+    body = _changed(rig.write("POST", "/watchlist/custom", {
+        "name": " Examplea fictiva ", "taxid": 999991, "threat_level": "high",
+        "alert_threshold": 5, "organism_type": "bacteria",
+        "annotation": "zoonotic", "lookup": lookup}), rig)
+    assert body["sentence"] == "Added: Examplea fictiva"
+    entry = _entry_of(rig, FICTIVA)
+    assert (entry.threat_level.value, entry.alert_threshold) == ("high", 5)
+    assert entry.annotation == "zoonotic" and entry.validated
+    assert entry.api_sciname == "Examplea fictiva"
+    assert entry.lineage == ["Bacteria", "Examplea"]
+    page = rig.get("/watchlist", q="fictiva").json()["entries"][0]
+    assert page["custom"] and page["removable"]
+    again = _refusal(rig.write("POST", "/watchlist/custom", {
+        "name": "Examplea fictiva", "taxid": 999991, "threat_level": "high",
+        "alert_threshold": 5}), "invalid")
+    assert "already" in again["detail"]
+
+    body = _changed(rig.write("DELETE", f"/watchlist/custom/{FICTIVA}"), rig)
+    assert body["sentence"] == "Removed: Examplea fictiva"
+    assert _entry_of(rig, FICTIVA) is None
+    _refusal(rig.write("DELETE", f"/watchlist/custom/{FICTIVA}"), "unknown_entry")
+    _refusal(rig.write("DELETE", f"/watchlist/custom/{TULARENSIS}"), "not_custom")
+
+
+def test_dash_and_the_api_record_the_same_lookup_fields(rig):
+    """Add custom species with a lookup's result: Dash's callback and
+    ``POST /watchlist/custom`` send the service the same fields
+    (``lookup_fields``), the taxid taken from the lookup when the form gave
+    none."""
+    from nanometa_live.app.tabs import watchlist_tab as wt
+    from tests.dash_test_utils import get_callback_fn, make_callback_app
+    lookup = {"ncbi": {"taxid": 999991, "sciname": "Examplea fictiva",
+                       "commonname": None, "rank": "species",
+                       "lineage": ["Bacteria"], "ncbi_link": "https://x/1"},
+              "gtdb": {"species": "s__Examplea fictiva",
+                       "gtdb_taxonomy": "d__Bacteria;s__Examplea fictiva",
+                       "gtdb_link": "https://gtdb/x"}}
+    service = rig.service
+    sent = []
+    real = service.add_custom
+
+    def recording(data):
+        sent.append({k: v for k, v in data.items() if k != "validation_date"})
+        return real(data)
+
+    with patch.object(service, "add_custom", side_effect=recording):
+        app = make_callback_app(wt.register_watchlist_callbacks)
+        add = get_callback_fn(app, "watchlist-add-feedback.children",
+                              input_contains="watchlist-add-btn")
+        add(1, "Examplea fictiva", None, None, "high", 5, None, "", lookup)
+        _changed(rig.write("DELETE", f"/watchlist/custom/{FICTIVA}"), rig)
+        _changed(rig.write("POST", "/watchlist/custom", {
+            "name": "Examplea fictiva", "taxid": None, "threat_level": "high",
+            "alert_threshold": 5, "organism_type": None, "annotation": "",
+            "lookup": lookup}), rig)
+    assert len(sent) == 2 and sent[0] == sent[1]
+    assert sent[0]["taxid"] == 999991 and sent[0]["validated"] is True
+    assert sent[0]["gtdb_taxonomy"] == "d__Bacteria;s__Examplea fictiva"
+
+
+def test_a_custom_list_is_deleted_and_a_shipped_one_is_not(rig):
+    user = rig.project / ".nanometa" / "watchlists"
+    path = _write_list(user, "mine", BETA)
+    _get_watchlist_loader().invalidate_cache()
+    _changed(rig.write("PUT", "/watchlist/lists/mine", {"enabled": True}), rig)
+    body = _changed(rig.write("DELETE", "/watchlist/lists/mine"), rig)
+    assert body["sentence"] == "Removed: Beta list"
+    assert not path.exists()
+    assert "mine" not in yaml.safe_load(rig.state_text())["enabled_lists"]
+    _refusal(rig.write("DELETE", "/watchlist/lists/alpha"), "builtin_list")
+    _refusal(rig.write("DELETE", "/watchlist/lists/mine"), "unknown_list")
+    assert (rig.project / "watchlists" / "alpha.yaml").exists()
+
+
+def test_the_startup_note_is_dismissed(rig):
+    from nanometa_live.core.watchlist.service import StartupNote
+    rig.service.startup_note = StartupNote(
+        source="previous", recovered_from=None,
+        sentence="The watchlist state file could not be read.")
+    assert rig.get("/watchlist").json()["startup_note"]
+    body = _changed(rig.write("POST", "/watchlist/startup-note/dismiss"), rig)
+    assert body["sentence"] == "The note was dismissed."
+    assert rig.get("/watchlist").json()["startup_note"] is None
+
+
+def _write_routes(app):
+    from fastapi.routing import APIRoute
+    found = {}
+    for route in app.routes:
+        inner = getattr(route, "original_router", None)
+        for r in (inner.routes if inner is not None else [route]):
+            if isinstance(r, APIRoute) and r.path.startswith(API + "/watchlist"):
+                for method in r.methods - {"GET", "HEAD"}:
+                    found[(method, r.path[len(API):])] = r
+    return found
+
+
+def test_every_watchlist_write_route_takes_the_guard(rig):
+    from nanometa_live.api.write_guard import require_write
+    routes = _write_routes(rig.app)
+    assert set(routes) == WRITE_ROUTES
+    for key, route in routes.items():
+        assert any(d.call is require_write
+                   for d in route.dependant.dependencies), key
+    bare = TestClient(rig.app, base_url=LOCAL, client=PEER)   # no cookie
+    version, state = rig.service.version, rig.state_text()
+    bodies = _bodies(rig)
+    for method, route in WRITE_ROUTES:
+        r = rig.write(method, _concrete(route), bodies.get((method, route)),
+                      client=bare)
+        assert r.status_code == 403, (method, route)
+        assert set(r.json()) == {"detail", "code", "reload"}
+    assert rig.service.version == version and rig.state_text() == state
+
+
+def test_a_lan_peer_changes_nothing(rig):
+    """Another computer, even holding this page's cookie, changes nothing
+    (C14)."""
+    from nanometa_live.api.write_guard import cookie_name
+    rig.lan.cookies.set(cookie_name(PORT), rig.client.cookies[cookie_name(PORT)])
+    version, state = rig.service.version, rig.state_text()
+    bodies = _bodies(rig)
+    for method, route in WRITE_ROUTES:
+        r = rig.write(method, _concrete(route), bodies.get((method, route)),
+                      client=rig.lan)
+        assert r.status_code == 403, (method, route, r.text)
+    assert rig.service.version == version and rig.state_text() == state
+    assert _entry_of(rig, FICTIVA) is None
+
+
+def test_a_malformed_body_is_a_refusal_never_422(rig):
+    version, state = rig.service.version, rig.state_text()
+    raws = (b"not json", b"[1, 2]", b'"text"', b"", b"null", b"{",
+            "\xff".encode("latin-1"))
+    reading = {r for r in WRITE_ROUTES
+               if r[0] != "DELETE" and r[1] != "/watchlist/startup-note/dismiss"}
+    for method, route in reading:
+        for raw in raws:
+            r = rig.write(method, _concrete(route), raw=raw)
+            assert r.status_code == 409, (method, route, raw, r.text)
+            assert r.json()["code"] == "invalid"
+    odd = [
+        ("PUT", "/watchlist/lists/beta", {"enabled": "yes"}),
+        ("PUT", "/watchlist/lists/beta", {}),
+        ("PUT", "/watchlist/entries/enabled", {"entry_ids": TULARENSIS,
+                                               "enabled": True}),
+        ("PUT", "/watchlist/entries/enabled", {"entry_ids": [5], "enabled": True}),
+        ("PUT", "/watchlist/entries/enabled", {"entry_ids": [], "enabled": True}),
+        ("PUT", "/watchlist/entries/enabled", {"entry_ids": [TULARENSIS]}),
+        ("PUT", "/watchlist/entries/enabled", {"enabled": True}),
+        ("PUT", "/watchlist/entries/enabled", {"all": False, "enabled": True}),
+        ("PUT", "/watchlist/entries/enabled", {"all": True, "enabled": 1}),
+        ("PUT", "/watchlist/entries/enabled", {"all": True, "enabled": True,
+                                               "entry_ids": [TULARENSIS]}),
+        ("PUT", f"/watchlist/entries/{TULARENSIS}", {"fields": [1], "opened": {}}),
+        ("PUT", f"/watchlist/entries/{TULARENSIS}", {"fields": {"x": 1}}),
+        ("PUT", f"/watchlist/entries/{TULARENSIS}",
+         {"fields": {"alert_threshold": 3}, "opened": "x"}),
+        ("POST", "/watchlist/custom", {"taxid": 5, "threat_level": "high",
+                                       "alert_threshold": 5}),
+        ("POST", "/watchlist/custom", {"name": 5, "threat_level": "high",
+                                       "alert_threshold": 5}),
+        ("POST", "/watchlist/custom", {"name": "X y", "alert_threshold": 5}),
+        ("POST", "/watchlist/custom", {"name": "X y", "threat_level": "high"}),
+        ("POST", "/watchlist/custom", {"name": "X y", "threat_level": "high",
+                                       "alert_threshold": True}),
+        ("POST", "/watchlist/custom", {"name": "X y", "threat_level": "high",
+                                       "alert_threshold": 5, "taxid": {"a": 1}}),
+        ("POST", "/watchlist/custom", {"name": "X y", "threat_level": "high",
+                                       "alert_threshold": 5, "lookup": "x"}),
+        ("POST", "/watchlist/custom", {"name": "X y", "threat_level": "high",
+                                       "alert_threshold": 5,
+                                       "lookup": {"ncbi": {"lineage": "Bacteria"}}}),
+        ("POST", "/watchlist/custom", {"name": "X y", "threat_level": "high",
+                                       "alert_threshold": 5, "annotation": 3}),
+    ]
+    for method, route, body in odd:
+        r = rig.write(method, route, body)
+        assert r.status_code == 409, (method, route, body, r.text)
+        assert r.json()["code"] == "invalid", (body, r.json())
+    assert rig.service.version == version and rig.state_text() == state
+
+
+def test_an_unsaved_change_answers_with_its_type_only(rig, monkeypatch):
+    from nanometa_live.core.watchlist import service as svc
+    from nanometa_live.core.watchlist.state_file import StateWriteError
+    secret = str(rig.project / ".nanometa" / "watchlist_state.yaml")
+
+    def refuse(*_args, **_kwargs):
+        raise StateWriteError(OSError(28, "No space left on device", secret))
+
+    monkeypatch.setattr(svc, "change_state", refuse)
+    version = rig.service.version
+    body = _refusal(rig.write("PUT", "/watchlist/lists/beta", {"enabled": True}),
+                    "not_saved")
+    assert re.fullmatch(r"The change was not saved \(\w+\); the watchlist is "
+                        r"unchanged\.", body["detail"])
+    assert str(rig.project) not in json_text(body)
+    assert rig.service.version == version and _entry_of(rig, ANTHRACIS) is None
+    # An exception the service did not turn into an outcome is one too.
+    monkeypatch.setattr(type(rig.service), "set_list_enabled",
+                        lambda *_a, **_k: (_ for _ in ()).throw(
+                            RuntimeError(f"cannot write {secret}")))
+    body = _refusal(rig.write("PUT", "/watchlist/lists/beta", {"enabled": True}),
+                    "not_saved")
+    assert body["detail"] == ("The change was not saved (RuntimeError); the "
+                              "watchlist is unchanged.")
+
+
+def json_text(body) -> str:
+    import json
+    return json.dumps(body)
+
+
+def test_no_service_is_a_refusal(rig):
+    reset_watchlist_service()
+    body = _refusal(rig.write("PUT", "/watchlist/lists/beta", {"enabled": True}),
+                    "not_saved")
+    assert body["detail"] == ("The watchlist service is not running in this "
+                              "process; nothing was changed.")
+    r = rig.write("POST", "/watchlist/startup-note/dismiss")
+    assert r.status_code == 409
+
+
+def _dash_table(rig, search=""):
+    """Dash's Watchlist table and stats, rendered as on the next tab render."""
+    from nanometa_live.app.tabs import watchlist_tab as wt
+    from tests.dash_test_utils import get_callback_fn, make_callback_app
+    from tests.test_watchlist_dash_service import _call, _component_text
+    app = make_callback_app(wt.register_watchlist_callbacks)
+    table = get_callback_fn(app, "watchlist-pathogens-table.children",
+                            input_contains="watchlist-search-input")
+    stats = get_callback_fn(app, "watchlist-stat-total.children")
+    rows, count = _call(wt, table, "watchlist-tab-state",
+                        {}, 0, search, None, {}, 1, {})[:2]
+    total, active = _call(wt, stats, "watchlist-tab-state", {}, "watchlist", {})[:2]
+    return " ".join(_component_text(r) for r in rows), count, (total, active)
+
+
+def test_a_change_from_v2_is_seen_by_dash(rig):
+    text, _count, stats = _dash_table(rig, "anthracis")
+    assert "Bacillus anthracis" not in text and stats == ("133", "133")
+    _changed(rig.write("PUT", "/watchlist/lists/beta", {"enabled": True}), rig)
+    text, count, stats = _dash_table(rig, "anthracis")
+    assert "Bacillus anthracis" in text and count == "1"
+    assert stats == ("134", "134")
+    _changed(rig.write("PUT", "/watchlist/entries/enabled",
+                       {"all": True, "enabled": False}), rig)
+    assert _dash_table(rig)[2] == ("134", "0")
+
+
+def test_dash_takes_on_a_change_by_another_instance(rig):
+    """D2b: the Watchlist tab's renders read the state file's stamp, so a
+    change another instance on the project wrote is shown."""
+    other = WatchlistService(manager=WatchlistManager())
+    other.boot({"project_dir": str(rig.project),
+                "data_dir": str(rig.project.parent / "data")})
+    assert other.set_list_enabled("beta", True).ok
+    service = rig.service
+    with patch.object(service, "refresh_if_changed",
+                      wraps=service.refresh_if_changed) as refresh:
+        text, count, stats = _dash_table(rig, "anthracis")
+    assert "Bacillus anthracis" in text and count == "1"
+    assert stats == ("134", "134")
+    assert refresh.call_count == 2   # the table and the stats
+
+
+def test_write_routes_answer_within_200_ms(rig, capsys):
+    """Medians of five at 133 entries; each call is a real change written
+    to the state file."""
+    import os
+    from nanometa_live.core.watchlist.service import entry_values
+    flip = {"on": False}
+
+    def toggle_list():
+        flip["on"] = not flip["on"]
+        return rig.write("PUT", "/watchlist/lists/beta", {"enabled": flip["on"]})
+
+    def toggle_all():
+        flip["on"] = not flip["on"]
+        return rig.write("PUT", "/watchlist/entries/enabled",
+                         {"all": True, "enabled": flip["on"]})
+
+    threshold = {"n": 10}
+
+    def edit():
+        threshold["n"] += 1
+        opened = entry_values(_entry_of(rig, TULARENSIS))
+        return rig.write("PUT", f"/watchlist/entries/{TULARENSIS}", {
+            "fields": {"alert_threshold": threshold["n"]}, "opened": opened})
+
+    def add_and_remove():
+        r = rig.write("POST", "/watchlist/custom", {
+            "name": "Examplea fictiva", "taxid": 999991,
+            "threat_level": "high", "alert_threshold": 5})
+        assert r.status_code == 200, r.text
+        return rig.write("DELETE", f"/watchlist/custom/{FICTIVA}")
+
+    timings = {"PUT /watchlist/lists/{id}": toggle_list,
+               "PUT /watchlist/entries/enabled (all)": toggle_all,
+               "PUT /watchlist/entries/{id}": edit,
+               "POST + DELETE /watchlist/custom": add_and_remove}
+    medians = {}
+    for name, call in timings.items():
+        assert call().status_code == 200, name   # warm
+        samples = []
+        for _ in range(5):
+            start = time.perf_counter()
+            assert call().status_code == 200, name
+            samples.append((time.perf_counter() - start) * 1000)
+        medians[name] = round(statistics.median(samples), 1)
+    with capsys.disabled():
+        print(f"\nwatchlist write medians (ms) at load "
+              f"{os.getloadavg()[0]:.1f}: {medians}")
+    # Two requests in the last one.
+    assert max(v for k, v in medians.items() if not k.startswith("POST")) < 200
+    assert medians["POST + DELETE /watchlist/custom"] < 400, medians

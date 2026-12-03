@@ -537,7 +537,11 @@ class WatchlistService:
     @_never_raises
     def set_list_enabled(self, list_id: str, on: bool) -> WatchlistOutcome:
         list_id = str(list_id or "")
-        if on and list_id not in self._available_list_ids():
+        # Switching off also takes a list that is on and whose file is gone;
+        # any other id is refused rather than answered "x is off.".
+        known = list_id in self._available_list_ids() or (
+            not on and list_id in self._state.enabled_lists)
+        if not known:
             return self._outcome(False, UNKNOWN_LIST,
                                  f"No watchlist named {list_id} was found.")
 

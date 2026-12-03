@@ -1022,3 +1022,21 @@ def test_removing_a_custom_species_a_list_holds_keeps_the_entrys_records(project
         is False                                    # the list holds it
     assert service.set_list_enabled("gamma", False).ok
     assert service.key_of(PESTIS) is None
+
+
+def test_switching_off_a_list_no_folder_holds_and_none_is_on_is_refused(project):
+    """A list id that is neither a watchlist file of the project nor among
+    the switched-on lists is refused, so a request naming any text is not
+    answered "x is off." (plan 4d, Task 8). A switched-on list whose file is
+    gone can still be switched off."""
+    service, _ = _service(project, {"enabled": True, "builtin": ["alpha"]})
+    version = service.version
+    outcome = service.set_list_enabled("../../etc", False)
+    assert (outcome.ok, outcome.code) == (False, "unknown_list")
+    assert outcome.sentence == "No watchlist named ../../etc was found."
+    assert service.version == version
+    assert service.set_list_enabled("beta", True).ok
+    (project / "watchlists" / "beta.yaml").unlink()
+    _get_watchlist_loader().invalidate_cache()
+    assert service.set_list_enabled("beta", False).ok
+    assert "beta" not in service.state().enabled_lists

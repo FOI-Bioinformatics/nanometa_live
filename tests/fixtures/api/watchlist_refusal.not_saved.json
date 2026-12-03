@@ -1,0 +1,6 @@
+{
+  "code": "not_saved",
+  "current": null,
+  "detail": "The change was not saved (OSError); the watchlist is unchanged.",
+  "title": "Watchlist not changed"
+}
