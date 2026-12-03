@@ -507,6 +507,9 @@ def OrganismCard(
                     " Watch" if not is_watched else " Watching"
                 ],
                     id=star_id,
+                    # The state a click asks for, never a flip of the held
+                    # one (plan 4d, decision 3).
+                    value="off" if is_watched else "on",
                     color="warning" if is_watched else "secondary",
                     outline=not is_watched,
                     size="sm"

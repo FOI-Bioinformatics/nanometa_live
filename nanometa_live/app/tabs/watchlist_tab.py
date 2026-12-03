@@ -49,10 +49,6 @@ logger = logging.getLogger(__name__)
 # so pattern-matching callbacks work regardless of which page is shown.
 WATCHLIST_TABLE_PAGE_SIZE = 25
 
-#: The toast title of the service's startup note (the state file was
-#: unreadable, recovered, or names lists or organisms that are missing).
-STARTUP_NOTE_TITLE = "Watchlist state file"
-
 # The quick-start buttons and the built-in list each switches.
 QUICK_START_LISTS = (
     ("quick-start-clinical", "clinical_pathogens"),
@@ -598,10 +594,12 @@ def register_watchlist_callbacks(app: Dash) -> None:
         page_entries = entries[page_start:page_start + WATCHLIST_TABLE_PAGE_SIZE]
 
         # A custom species can be removed (plan 4d, D6); an entry of a
-        # watchlist file can only be switched off.
+        # watchlist file can only be switched off, and so can a custom
+        # species that a switched-on list also holds (removing its record
+        # would leave it on the watchlist).
         service = get_watchlist_service()
-        custom_keys = service.custom_keys() if service is not None else set()
-        page_entries = [dict(e, custom=e.get("manager_key") in custom_keys)
+        removable = service.removable_keys() if service is not None else set()
+        page_entries = [dict(e, custom=e.get("manager_key") in removable)
                         for e in page_entries]
 
         # Build mapping dict from taxmap-collection store data
@@ -775,30 +773,48 @@ def register_watchlist_callbacks(app: Dash) -> None:
         )
 
     @app.callback(
-        Output("toast-message", "data", allow_duplicate=True),
+        [
+            Output("watchlist-startup-note", "is_open"),
+            Output("watchlist-startup-note-text", "children"),
+        ],
         Input("watchlist-tab-state", "data"),
-        prevent_initial_call="initial_duplicate",
+        prevent_initial_call=False,
     )
-    def surface_watchlist_startup_note(_tab_state):
-        """One toast per process with what the watchlist service found at
-        boot: a state file that could not be opened (changes are not saved
-        until it can be read), one moved aside and its previous copy used,
-        switched-on lists that cannot be found, or saved records that name
-        no organism of any list. Silently using another state must be said
-        on screen, not only in the log.
-
-        The note is dismissed once shown. A page from another computer
-        leaves it for the operator's page, as it leaves the start and stop
-        outcome toast (C14).
-        """
+    def show_watchlist_startup_note(_tab_state):
+        """What the watchlist service found at boot, on every render of the
+        tab until the operator dismisses it (ruling G): a state file that
+        could not be opened (changes are not saved until it can be read),
+        one moved aside and its previous copy used, switched-on lists that
+        cannot be found, or saved records that name no organism of any
+        list. A render never consumes the note, so every tab, and the
+        page at ``/v2``, can state it."""
         service = get_watchlist_service()
         note = service.startup_note if service is not None else None
         if note is None or not note.sentence:
+            return False, ""
+        return True, note.sentence
+
+    @app.callback(
+        [
+            Output("watchlist-startup-note", "is_open", allow_duplicate=True),
+            Output("watchlist-startup-note-feedback", "children"),
+        ],
+        Input("watchlist-startup-note-dismiss", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def dismiss_watchlist_startup_note(n_clicks):
+        """The operator's Dismiss: the note is removed for the process. A
+        page from another computer cannot dismiss it (C14); the refusal is
+        stated inside the note."""
+        if not n_clicks:
             raise PreventUpdate
-        if remote_refusal():
-            raise PreventUpdate
-        service.dismiss_startup_note()
-        return toast_message(STARTUP_NOTE_TITLE, note.sentence, "warning")
+        refused = remote_refusal()
+        if refused:
+            return no_update, refusal_alert(refused)
+        service = get_watchlist_service()
+        if service is not None:
+            service.dismiss_startup_note()
+        return False, None
 
     @app.callback(
         [
@@ -1699,7 +1715,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if entry is None or service is None:
             raise PreventUpdate
         entry_id = service.entry_id_of(key)
-        if entry_id is None:
+        if entry_id is None or key not in service.removable_keys():
             raise PreventUpdate
         return (True, {"entry_id": entry_id, "name": entry.name}, entry.name,
                 no_update, no_update, no_update)

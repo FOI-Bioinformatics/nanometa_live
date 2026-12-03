@@ -982,3 +982,43 @@ def test_an_edit_of_an_entry_a_list_also_holds_takes_effect(project):
     assert _entry(service, PESTIS).notes == "edited"
     again, _note = _service(project)
     assert _entry(again, PESTIS).alert_threshold == 37
+
+
+def test_removing_a_custom_species_a_list_holds_keeps_the_entrys_records(project):
+    """A custom species that a switched-on list also holds stays on the
+    watchlist after its custom record is removed: the operator's switch-off
+    and edits of the entry are kept, and the sentence says so (review of
+    plan 4d Task 5). Dash offers no Remove for it
+    (``removable_keys``)."""
+    from nanometa_live.core.watchlist.service import entry_values
+    _write_list(project / "watchlists", "gamma", GAMMA)
+    _get_watchlist_loader().invalidate_cache()
+    service, _note = _service(project)
+    assert service.add_custom({"name": "Examplea fictiva", "taxid": 999_991,
+                               "alert_threshold": 50}).ok
+    key = service.key_of(PESTIS)
+    assert key in service.removable_keys()
+    assert service.set_list_enabled("gamma", True).ok
+    key = service.key_of(PESTIS)
+    assert key in service.custom_keys()
+    assert key not in service.removable_keys()
+    opened = entry_values(_entry(service, PESTIS))
+    assert service.update_entry(PESTIS, {"alert_threshold": 41}, opened).ok
+    assert service.set_entries_enabled([PESTIS], False).ok
+
+    outcome = service.remove_custom(PESTIS)
+    assert outcome.ok
+    assert "gamma" in outcome.sentence and "kept" in outcome.sentence
+    entry = _entry(service, PESTIS)
+    assert entry.enabled is False
+    assert entry.alert_threshold == 41
+    state = service.state()
+    assert state.custom == []
+    assert [r.id for r in state.disabled] == [PESTIS]
+    assert state.overrides and state.overrides[0]["fields"]["alert_threshold"] == 41
+
+    # With no list holding it, Remove removes the entry and its records.
+    assert service.add_custom({"name": "Examplea fictiva", "taxid": 999_991}).ok \
+        is False                                    # the list holds it
+    assert service.set_list_enabled("gamma", False).ok
+    assert service.key_of(PESTIS) is None

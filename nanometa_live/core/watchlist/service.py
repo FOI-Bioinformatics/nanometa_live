@@ -345,6 +345,15 @@ class WatchlistService:
         return {key for key in self.manager.keys_for_refs(refs).values()
                 if key is not None}
 
+    def removable_keys(self) -> Set[int]:
+        """The custom species whose removal removes them: those no
+        switched-on list also holds. A species a list holds stays on the
+        watchlist through the list, so Dash offers no Remove for it."""
+        entries = self.manager.get_all_entries()
+        enabled = set(self._state.enabled_lists)
+        return {key for key in self.custom_keys()
+                if key in entries and not (_entry_lists(entries[key]) & enabled)}
+
     # ------------------------------------------------------------------
     # Boot and reload
     # ------------------------------------------------------------------
@@ -569,7 +578,7 @@ class WatchlistService:
             ref = entry_ref(entry)
             targets = [(ref, key)]
             current = entry_values(entry)
-            entry_lists = set(entry.watchlist_ids or ()) | {entry.watchlist_id}
+            entry_lists = _entry_lists(entry)
             for name, value in (opened or {}).items():
                 if name in current and (_norm_value(name, value)
                                         != _norm_value(name, current[name])):
@@ -668,6 +677,8 @@ class WatchlistService:
             targets = [(ref, key)]
             if not _custom_indexes(self._state, self._matcher(self._state, targets)):
                 return self._outcome(False, NOT_CUSTOM, NOT_CUSTOM_SENTENCE)
+            entry_lists = _entry_lists(entry)
+            holding = sorted(entry_lists & set(self._state.enabled_lists))
 
             def change(held: Optional[WatchlistState]) -> WatchlistState:
                 state = _copy(held if held is not None else self._state)
@@ -677,13 +688,23 @@ class WatchlistService:
                     raise _Refused(NOT_CUSTOM, NOT_CUSTOM_SENTENCE)
                 state.custom = [d for i, d in enumerate(state.custom)
                                 if i not in customs]
+                if entry_lists & set(state.enabled_lists):
+                    # A switched-on list still holds the entry: it stays on
+                    # the watchlist, and the operator's switch-off, edits and
+                    # verification of it are kept.
+                    return state
                 for name in ("overrides", "verification"):
                     setattr(state, name, [r for r in getattr(state, name)
                                           if not matches(ref_of_record(r))])
                 state.disabled = [r for r in state.disabled if not matches(r)]
                 return state
 
-            outcome, moved = self._run_locked(change, f"Removed: {ref.name}")
+            sentence = f"Removed: {ref.name}"
+            if holding:
+                sentence = (f"Removed the custom record of {ref.name}; it stays "
+                            f"on the watchlist through {', '.join(holding)}, "
+                            "and its settings are kept.")
+            outcome, moved = self._run_locked(change, sentence)
         return self._finish(outcome, moved)
 
     @_never_raises
@@ -966,6 +987,12 @@ class WatchlistService:
 # ----------------------------------------------------------------------
 # Pure helpers
 # ----------------------------------------------------------------------
+
+
+def _entry_lists(entry: WatchlistEntry) -> Set[str]:
+    """The ids of the watchlist files an entry was loaded from."""
+    return {str(w) for w in (set(entry.watchlist_ids or ()) | {entry.watchlist_id})
+            if w}
 
 
 def entry_values(entry: WatchlistEntry) -> Dict[str, Any]:

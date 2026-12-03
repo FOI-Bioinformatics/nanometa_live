@@ -509,6 +509,31 @@ def test_remove_custom_species_in_dash(project, wl_app):
     assert answer[0] is False
 
 
+def test_remove_is_not_offered_for_a_species_a_switched_on_list_holds(
+        project, wl_app):
+    """Removing the custom record of a species a switched-on list also holds
+    would not remove the species, so the table offers no Remove for it."""
+    from tests.test_watchlist_service import GAMMA
+    wt = _wt()
+    _write_list(project / "watchlists", "gamma", GAMMA)
+    _get_watchlist_loader().invalidate_cache()
+    service = get_watchlist_service()
+    assert service.add_custom({"name": "Examplea fictiva", "taxid": 999991}).ok
+    assert service.set_list_enabled("gamma", True).ok
+    table = get_callback_fn(wl_app, "watchlist-pathogens-table.children",
+                            input_contains="watchlist-search-input")
+    rows = _call(wt, table, "watchlist-tab-state", {}, 0, "", None, {}, 1, {})[0]
+    removable = [i for row in rows for i in _ids(row)
+                 if isinstance(i, dict) and i.get("type") == "watchlist-row-remove"]
+    assert removable == []
+    # A Remove click for it (a page drawn before the list was switched on)
+    # does not open the dialog.
+    key = _key(stable_entry_id(999991, None, "Examplea fictiva"))
+    trigger = {"type": "watchlist-row-remove", "index": key}
+    with pytest.raises(PreventUpdate):
+        _call(wt, _remove_fn(wl_app), trigger, [1], None, None, None, 0)
+
+
 def test_a_refused_removal_states_the_sentence(wl_app):
     wt = _wt()
     service = _refused_service()
@@ -559,29 +584,44 @@ def test_the_three_inert_controls_are_gone():
 # The unreadable-state notice
 # --------------------------------------------------------------------------- #
 
-def test_the_unreadable_state_notice_is_a_toast(wl_app):
+def test_the_startup_note_waits_for_the_operator(wl_app):
+    """Ruling G: the note is shown on every render of the tab, never
+    consumed by one; only the operator's Dismiss removes it, and a page
+    from another computer cannot."""
     from nanometa_live.core.watchlist.service import StartupNote
+    from nanometa_live.app.utils.same_origin import LOOPBACK_SENTENCE
     from tests.test_configuration_dual_rendering import LAN_PEER, _request_from
     wt = _wt()
-    fn = get_callback_fn(wl_app, "toast-message.data",
-                         input_contains="watchlist-tab-state")
+    render = get_callback_fn(wl_app, "watchlist-startup-note-text.children",
+                             input_contains="watchlist-tab-state")
+    dismiss = get_callback_fn(wl_app, "watchlist-startup-note-feedback.children",
+                              input_contains="watchlist-startup-note-dismiss")
+    sentence = "The watchlist state file could not be opened (PermissionError)."
     service = MagicMock()
-    service.startup_note = StartupNote(
-        source="unreadable", recovered_from=None,
-        sentence="The watchlist state file could not be opened (PermissionError).")
+    service.startup_note = StartupNote(source="unreadable", recovered_from=None,
+                                       sentence=sentence)
     service.dismiss_startup_note.side_effect = lambda: setattr(
         service, "startup_note", None)
     with patch.object(wt, "get_watchlist_service", return_value=service):
-        # A page from another computer leaves the notice for the operator.
-        with _request_from(LAN_PEER), pytest.raises(PreventUpdate):
-            fn({})
-        assert service.startup_note is not None
-        toast = fn({})
-        assert toast["message"] == ("The watchlist state file could not be "
-                                    "opened (PermissionError).")
-        assert toast["type"] == "warning"
-        with pytest.raises(PreventUpdate):           # shown once per process
-            fn({})
+        for _ in range(3):                   # renders never consume it
+            is_open, text = render({})
+            assert is_open is True and text == sentence
+        service.dismiss_startup_note.assert_not_called()
+        # A page from another computer cannot dismiss it.
+        with _request_from(LAN_PEER):
+            is_open, feedback = dismiss(1)
+        assert is_open is not False
+        assert LOOPBACK_SENTENCE in " ".join(_texts([feedback]))
+        service.dismiss_startup_note.assert_not_called()
+        # The operator's Dismiss removes it, for every later render.
+        is_open, _feedback = dismiss(1)
+        assert is_open is False
+        service.dismiss_startup_note.assert_called_once()
+        assert render({})[0] is False
+    # The note is a component of the tab, not a toast.
+    with pytest.raises(AssertionError):
+        get_callback_fn(wl_app, "toast-message.data",
+                        input_contains="watchlist-tab-state")
 
 
 def test_the_manager_keeps_no_toggle_restore_warning():
@@ -593,6 +633,13 @@ def test_the_manager_keeps_no_toggle_restore_warning():
 # The Organisms stars
 # --------------------------------------------------------------------------- #
 
+def _star(main_tab, fn, trigger, wanted, clicks=1):
+    """A star click as Dash delivers it: the star's id and the state it
+    asks for (its ``value``)."""
+    return _call(main_tab, fn, trigger, [clicks], [trigger], [wanted], {}, {},
+                 None, value=clicks)
+
+
 def test_toggle_watch_species_goes_through_the_service(project, main_app):
     from nanometa_live.app.tabs import main_tab
     fn = get_callback_fn(main_app, "main-watchlist-store.data",
@@ -603,8 +650,7 @@ def test_toggle_watch_species_goes_through_the_service(project, main_app):
     with patch.object(main_tab, "_entry_key_of_row", return_value=key), \
             patch.object(service, "set_entries_enabled",
                          wraps=service.set_entries_enabled) as op:
-        store, _toast, state = _call(main_tab, fn, trigger, [1], [trigger], {}, {},
-                                     None)
+        store, _toast, state = _star(main_tab, fn, trigger, "off")
     op.assert_called_once_with([TULARENSIS], False)
     assert not _entry(TULARENSIS).enabled
     assert all(e["name"] != "Francisella tularensis" for e in store)
@@ -617,8 +663,7 @@ def test_toggle_watch_species_goes_through_the_service(project, main_app):
                          "loaded_database_taxids_are_ncbi", return_value=True), \
             patch.object(main_tab, "load_kraken_data", side_effect=OSError), \
             patch.object(service, "add_custom", wraps=service.add_custom) as add:
-        store, _toast, _state = _call(main_tab, fn, trigger, [1], [trigger], {}, {},
-                                      None)
+        store, _toast, _state = _star(main_tab, fn, trigger, "on")
     assert add.call_args.args[0]["taxid"] == 999991
     assert any(e["taxid"] == 999991 for e in store)
 
@@ -626,9 +671,70 @@ def test_toggle_watch_species_goes_through_the_service(project, main_app):
     trigger = {"type": "toggle-watch", "taxid": 263}
     with patch.object(main_tab, "_entry_key_of_row", return_value=key), \
             patch.object(service, "set_entries_enabled", return_value=REFUSED):
-        store, toast, state = _call(main_tab, fn, trigger, [1], [trigger], {}, {},
-                                    None)
+        store, toast, state = _star(main_tab, fn, trigger, "on")
     assert toast["message"] == REFUSED.sentence
+
+
+def test_two_clicks_on_a_star_ask_for_the_same_state(project, main_app):
+    """Two clicks answered before the cards are drawn again both carry the
+    state the star showed: an entry switched off stays off, and an
+    unwatched row's star adds the species once and leaves it on."""
+    from nanometa_live.app.tabs import main_tab
+    fn = get_callback_fn(main_app, "main-watchlist-store.data",
+                         input_contains="toggle-watch")
+    key = _key(TULARENSIS)
+    trigger = {"type": "toggle-watch", "taxid": 263}
+    with patch.object(main_tab, "_entry_key_of_row", return_value=key):
+        for clicks in (1, 2):
+            _star(main_tab, fn, trigger, "off", clicks)
+    assert not _entry(TULARENSIS).enabled
+
+    custom = stable_entry_id(999991, None, "Species (taxid: 999991)")
+    trigger = {"type": "toggle-watch", "taxid": 999991}
+    with patch.object(main_tab.database_profile,
+                      "loaded_database_taxids_are_ncbi", return_value=True), \
+            patch.object(main_tab, "load_kraken_data", side_effect=OSError):
+        _star(main_tab, fn, trigger, "on", 1)
+        with patch.object(main_tab, "_entry_key_of_row",
+                          return_value=_key(custom)):
+            _star(main_tab, fn, trigger, "on", 2)
+    assert _entry(custom).enabled
+    assert len(get_watchlist_service().state().custom) == 1
+
+    # Watched cards: two clicks on "Watching" leave the entry off.
+    entry_fn = get_callback_fn(main_app, "main-watchlist-store.data",
+                               input_contains="toggle-watch-entry")
+    trigger = {"type": "toggle-watch-entry", "key": _key(E_COLI)}
+    for clicks in (1, 2):
+        _star(main_tab, entry_fn, trigger, "off", clicks)
+    assert not _entry(E_COLI).enabled
+
+
+def test_a_star_added_to_the_page_changes_nothing(project, main_app):
+    """Dash fires the star's ALL input when cards are added, with their
+    current clicks: only a real click of the triggered star acts."""
+    from nanometa_live.app.tabs import main_tab
+    fn = get_callback_fn(main_app, "main-watchlist-store.data",
+                         input_contains="toggle-watch")
+    trigger = {"type": "toggle-watch", "taxid": 999991}
+    service = get_watchlist_service()
+    with patch.object(service, "add_custom") as add:
+        answer = _call(main_tab, fn, trigger, [None, 3], [trigger, trigger],
+                       ["on", "off"], {}, {}, None, value=None)
+    add.assert_not_called()
+    from dash import no_update
+    assert all(item is no_update for item in answer)
+
+
+def test_the_star_carries_the_state_it_asks_for():
+    from nanometa_live.app.components.organism_components import OrganismCard
+    for watched, wanted in ((True, "off"), (False, "on")):
+        card = OrganismCard("Testus organismus", 1.0, 10, taxid=5,
+                            is_watched=watched)
+        stars = [c for c in _walk(card)
+                 if isinstance(getattr(c, "id", None), dict)
+                 and str(c.id.get("type", "")).startswith("toggle-watch")]
+        assert [s.value for s in stars] == [wanted]
 
 
 def test_toggle_watched_entry_goes_through_the_service(project, main_app):
@@ -640,14 +746,12 @@ def test_toggle_watched_entry_goes_through_the_service(project, main_app):
     trigger = {"type": "toggle-watch-entry", "key": key}
     with patch.object(service, "set_entries_enabled",
                       wraps=service.set_entries_enabled) as op:
-        _store, _toast, state = _call(main_tab, fn, trigger, [1], [trigger], {}, {},
-                                      None)
+        _store, _toast, state = _star(main_tab, fn, trigger, "off")
     op.assert_called_once_with([E_COLI], False)
     assert not _entry(E_COLI).enabled
     assert state["last_update"]
     with patch.object(service, "set_entries_enabled", return_value=REFUSED):
-        _store, toast, _state = _call(main_tab, fn, trigger, [2], [trigger], {}, {},
-                                      None)
+        _store, toast, _state = _star(main_tab, fn, trigger, "on", 2)
     assert toast["message"] == REFUSED.sentence
 
 

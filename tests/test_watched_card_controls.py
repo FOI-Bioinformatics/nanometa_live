@@ -60,14 +60,17 @@ def _dict_ids(components):
 
 
 def _star_of(col):
-    [star] = [i for i in _dict_ids([col])
-              if str(i.get("type", "")).startswith("toggle-watch")]
+    """The star button of a card (its id and the state it asks for)."""
+    [star] = [node for node in _walk(col)
+              if isinstance(getattr(node, "id", None), dict)
+              and str(node.id.get("type", "")).startswith("toggle-watch")]
     return star
 
 
-def _click(star, config):
+def _click(button, config):
     """Call the main tab's callback whose pattern Input is the star's type,
-    with the click as Dash delivers it."""
+    with the click as Dash delivers it (the star's id and its value)."""
+    star = button.id
     from nanometa_live.app.tabs import main_tab
     from nanometa_live.core.watchlist import service as service_module
     from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
@@ -84,7 +87,7 @@ def _click(star, config):
     assert len(fns) == 1, (star, len(fns))
     click = MagicMock(triggered_id=star, triggered=[{"value": 1}])
     with patch.object(main_tab, "ctx", click):
-        return fns[0]([1], [star], [], config, "barcode01")
+        return fns[0]([1], [star], [button.value], [], config, "barcode01")
 
 
 def _mapping_collection(profile_name):

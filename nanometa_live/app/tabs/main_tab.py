@@ -130,6 +130,15 @@ def _entry_key_of_row(manager, row_taxid):
     return None
 
 
+def _wanted_state(button_ids, values, triggered_id):
+    """The state the clicked star asks for (its ``value``, "on" or "off"),
+    or None when the star carries none."""
+    for ident, value in zip(button_ids or [], values or []):
+        if ident == triggered_id and value in ("on", "off"):
+            return value == "on"
+    return None
+
+
 def _not_changed(sentence):
     """A ``toast-message`` toast for a watchlist change the service refused."""
     return toast_message(NOT_CHANGED_TITLE, sentence, "warning")
@@ -535,24 +544,36 @@ def register_main_callbacks(app: Dash):
         Input({"type": "toggle-watch", "taxid": dash.ALL}, "n_clicks"),
         [
             State({"type": "toggle-watch", "taxid": dash.ALL}, "id"),
+            State({"type": "toggle-watch", "taxid": dash.ALL}, "value"),
             State("main-watchlist-store", "data"),
             State("app-config", "data"),
             State("selected-sample", "data"),
         ],
         prevent_initial_call=True,
     )
-    def toggle_watch_species(n_clicks_list, button_ids, watchlist, config, selected_sample):
-        """Toggle a species in/out of the watchlist using WatchlistManager."""
+    def toggle_watch_species(n_clicks_list, button_ids, values, watchlist,
+                             config, selected_sample):
+        """Watch or stop watching the species of a report row.
+
+        The star carries the state it asks for (``value``, the opposite of
+        the one it shows), so two clicks answered before the cards are
+        drawn again ask for the same state: a row is added once and stays
+        watched, an entry switched off stays off (plan 4d, decision 3).
+        """
         if not any(n_clicks_list) or not ctx.triggered:
             return no_update, no_update, no_update
 
         # Get the triggered button's taxid
         triggered_id = ctx.triggered_id
-        if not isinstance(triggered_id, dict):
+        # A card added later fires the ALL input with the other stars'
+        # current clicks: act only on a real click of the triggered star.
+        clicked = ctx.triggered[0].get("value")
+        if not isinstance(triggered_id, dict) or not clicked:
             return no_update, no_update, no_update
 
         taxid = triggered_id.get("taxid")
-        if taxid is None:
+        wanted = _wanted_state(button_ids, values, triggered_id)
+        if taxid is None or wanted is None:
             return no_update, no_update, no_update
 
         refused = remote_refusal()
@@ -572,18 +593,20 @@ def register_main_callbacks(app: Dash):
         entry_key = _entry_key_of_row(manager, taxid)
 
         if entry_key is not None:
-            # Switch the entry to the state opposite to the one it holds,
-            # stated to the service (a disabled entry is switched on).
+            # The entry this row is: switched to the state the star asks
+            # for (a disabled entry's row shows "Watch" and asks for on).
             entry = manager._entries[entry_key]
-            new_state = not entry.enabled
             entry_id = service.entry_id_of(entry_key)
             if entry_id is None:
                 return no_update, no_update, no_update
-            outcome = service.set_entries_enabled([entry_id], new_state)
+            outcome = service.set_entries_enabled([entry_id], wanted)
             if not outcome.ok:
                 return no_update, _not_changed(outcome.sentence), no_update
             logging.info(f"Watchlist entry {entry.name} (key: {entry_key}) "
-                         f"set to enabled={new_state}")
+                         f"set to enabled={wanted}")
+        elif not wanted:
+            # A row no entry is cannot be switched off.
+            return no_update, no_update, no_update
         else:
             # Add new custom entry to watchlist
             main_dir = resolve_outdir_for_fingerprint(config)
@@ -633,15 +656,17 @@ def register_main_callbacks(app: Dash):
         Input({"type": "toggle-watch-entry", "key": dash.ALL}, "n_clicks"),
         [
             State({"type": "toggle-watch-entry", "key": dash.ALL}, "id"),
+            State({"type": "toggle-watch-entry", "key": dash.ALL}, "value"),
             State("main-watchlist-store", "data"),
             State("app-config", "data"),
             State("selected-sample", "data"),
         ],
         prevent_initial_call=True,
     )
-    def toggle_watched_entry(n_clicks_list, button_ids, watchlist, config,
-                             selected_sample):
-        """Enable or disable the watched entry whose star was clicked."""
+    def toggle_watched_entry(n_clicks_list, button_ids, values, watchlist,
+                             config, selected_sample):
+        """Switch the watched entry whose star was clicked to the state the
+        star asks for (its ``value``), never a flip of the held state."""
         triggered_id = ctx.triggered_id
         # A card added later (the not-detected list opens) fires the ALL
         # input with the other stars' current clicks: act only on a real
@@ -662,7 +687,9 @@ def register_main_callbacks(app: Dash):
         entry_id = service.entry_id_of(key) if entry is not None else None
         if entry_id is None:
             return no_update, no_update, no_update
-        new_state = not entry.enabled
+        new_state = _wanted_state(button_ids, values, triggered_id)
+        if new_state is None:
+            return no_update, no_update, no_update
         outcome = service.set_entries_enabled([entry_id], new_state)
         if not outcome.ok:
             return no_update, _not_changed(outcome.sentence), no_update

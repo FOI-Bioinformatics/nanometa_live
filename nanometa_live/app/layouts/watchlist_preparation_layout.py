@@ -24,6 +24,7 @@ from nanometa_live.app.layouts.watchlist_layout import (
     _create_collapsible_add_species,
     _create_entry_edit_modal,
     _create_remove_custom_modal,
+    _create_startup_note,
     _create_api_details_modal,
     _create_validation_progress_modal,
 )
@@ -39,6 +40,7 @@ from nanometa_live.app.layouts.preparation_layout import (
 def _watchlist_block():
     """Organism-selection section (stats, presets, table, files, add-custom)."""
     return [
+        _create_startup_note(),
         _create_stats_bar(),
         html.Div([
             html.P([

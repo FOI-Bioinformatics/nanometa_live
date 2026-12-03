@@ -256,7 +256,7 @@ def test_export_results_refuses_a_page_from_another_machine(tmp_path):
 SERVICE_OPERATIONS = ("set_list_enabled", "set_entries_enabled", "set_all_enabled",
                       "update_entry", "add_custom", "remove_custom", "delete_list",
                       "adopt_imported_list", "apply_verification",
-                      "adopt_state_file")
+                      "adopt_state_file", "dismiss_startup_note")
 MUTATORS = SERVICE_OPERATIONS + (
     "toggle_entry", "add_custom_entry", "enable_watchlist", "disable_watchlist",
     "apply_validation_results", "reload_custom_yaml_file", "import_watchlist")
@@ -332,10 +332,12 @@ def _watchlist_actions(tmp_path):
          {"type": "watchlist-file-delete", "index": "mine"}, ([1],),
          lambda m, r: m.disable_watchlist.called and r["target"].file_path.unlink.called),
         ("organism star", main_tab, "main-watchlist-store.data", "toggle-watch",
-         {"type": "toggle-watch", "taxid": 1392}, ([1], [], {}, {}, None),
+         {"type": "toggle-watch", "taxid": 1392},
+         ([1], [{"type": "toggle-watch", "taxid": 1392}], ["off"], {}, {}, None),
          lambda m, r: r["service"].set_entries_enabled.called),
         ("watched star", main_tab, "main-watchlist-store.data", "toggle-watch-entry",
-         {"type": "toggle-watch-entry", "key": 1392}, ([1], [], {}, {}, None),
+         {"type": "toggle-watch-entry", "key": 1392},
+         ([1], [{"type": "toggle-watch-entry", "key": 1392}], ["off"], {}, {}, None),
          lambda m, r: r["service"].set_entries_enabled.called),
     ]
 

@@ -939,6 +939,23 @@ def _create_entry_edit_modal() -> dbc.Modal:
     ], id="watchlist-edit-modal", size="lg")
 
 
+def _create_startup_note() -> dbc.Alert:
+    """What the watchlist service found at boot (an unreadable or recovered
+    state file, missing lists, records naming no organism), shown until the
+    operator dismisses it (ruling G of plan 4d)."""
+    return dbc.Alert([
+        html.Div([
+            html.I(className="bi bi-exclamation-triangle-fill me-2"),
+            html.Strong("Watchlist state file: "),
+            html.Span(id="watchlist-startup-note-text"),
+        ]),
+        html.Div(id="watchlist-startup-note-feedback"),
+        dbc.Button("Dismiss", id="watchlist-startup-note-dismiss", size="sm",
+                   color="warning", outline=True, className="mt-2", n_clicks=0),
+    ], id="watchlist-startup-note", color="warning", is_open=False,
+        className="mb-3")
+
+
 def _create_remove_custom_modal() -> dbc.Modal:
     """Confirmation dialog for removing a custom species (plan 4d, D6)."""
     return dbc.Modal([
