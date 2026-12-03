@@ -4095,14 +4095,27 @@ The API changes only by addition within v1.
   and Deployment tabs (preparation run, bundle export, mapping
   regeneration, genome imports, downloads, deletes and BLAST builds, the
   database scan, the profile override, the wizard's changing steps and Run
-  All). `request_from_another_machine()` answers False outside a Flask
-  request, so a check inside a `background=True` worker refuses nothing:
+  All), the native file and folder pickers, Storage Locations' Open (which
+  also opens only a folder the table lists, recomputed on the server), the
+  adoption of a checked readiness state into the shared service, and the
+  once-per-process start/stop outcome toast (a remote tab leaves it for the
+  operator's). `request_from_another_machine()` answers False outside a
+  Flask request, so a check inside a `background=True` worker refuses
+  nothing. Two layers therefore hold: (1) the enforcement is at the job's
+  start, in the main process inside the request:
+  `ReapingDiskcacheManager.call_job_fn` (`app/utils/background_manager.py`)
+  calls `remote_gate.refuse_remote_job`, which raises `PreventUpdate` (Dash
+  answers 204, no process starts) for a page from another computer unless
+  the job is in `remote_gate.READ_ONLY_BACKGROUND_JOBS` (seven render, look
+  up or check jobs, each with its reason). This holds for a POST crafted
+  straight to a worker callback with the request Store's value in the
+  body, which the round-3 review reproduced. (2) The user-facing layer:
   each changing job starts from a request Store that a main-process gate
   writes only for a page on this machine
   (`app/utils/remote_gate.register_request_gate`; the wizard step's MATCH
   gate `request_wizard_step`, the watchlist's `request_validation` and
-  `handle_upload`), and every main-process finalize that applies a side
-  effect refuses too. The gate disables the button with the request and
+  `handle_upload`), which states the refusal, and every main-process
+  finalize that applies a side effect refuses too. The gate disables the button with the request and
   ignores a click from a disabled button (or, for the per-row genome
   download, while its note says one runs), so a second click does not ask
   for a second job; the job's `running=` enables the button again (it is
@@ -4113,10 +4126,16 @@ The API changes only by addition within v1.
   (a source scan: a main-process callback that calls a configuration, run,
   watchlist, genome-cache or profile change calls `remote_refusal` unless
   `UNREFUSED_CHANGES` says why, and every background callback is either in
-  `READ_ONLY_JOBS` with its reason or starts only from Stores whose every
-  writer refuses). Cancel-replace of an upload is the one unrefused change:
-  it removes only a file staged under `.pending/` (`_discard_pending_upload`
-  refuses any other path).
+  `READ_ONLY_BACKGROUND_JOBS` with its reason or starts only from Stores
+  whose every writer refuses) and, at run time,
+  `::test_every_changing_background_job_is_refused_at_its_start` and
+  `::test_a_crafted_post_to_a_changing_worker_from_another_machine_starts_no_job`.
+  The source scan's list of changing calls is closed, so it fences the
+  calls it names, not every possible change. Cancel-replace of an upload is
+  the one unrefused change: it removes only a file staged under `.pending/`
+  (`_discard_pending_upload` refuses any other path and any directory).
+  The process-wide taxid mapping collection loads the configuration
+  service's database, not the one a tab's copy names.
 - **The configuration is read only on this machine.** `GET /config`,
   `/config/presets`, `/config/path-check` and `/config/folders` take
   `require_local_read` (a loopback peer and a loopback `Host`, so a DNS
@@ -4582,10 +4601,13 @@ Known limits of Phase 4b (2026-12-03, configuration; note
   Reset or Load while a start is in flight is replaced by `adopt_launch`
   without one (4a R8).
 - Dash's POST routes take only the same-origin check; since 2026-12-03
-  C14 refuses every changing Dash action for a page from another computer.
-  Such a page can still open the Preparation tab's native file and folder
-  pickers on this machine's screen (they change nothing) and run the
-  read-only actions.
+  C14 refuses the changing Dash actions for a page from another computer:
+  background jobs at their start (all but the seven read-only jobs) and
+  main-process callbacks in the callback. Such a page can still run the
+  read-only actions (bundle verify, readiness checks, the wizard's check
+  steps, species lookup, branch listing). A main-process callback that
+  changes something and is not named in the fence's list of changing
+  calls is not checked by the fence.
 - React has no Open Results, no Storage Locations and no results folder in
   the header (CFG-29, CFG-31, CFG-32); its folder dialog lists this
   machine's folders only (loopback read). The branch list is the

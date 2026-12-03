@@ -163,7 +163,12 @@ answered by the project owner on 2026-12-03:
    not ask for a second job; the job's running clause enables it again.
    Cancelling an upload's replacement is not refused: it removes only a
    file the upload staged, and the removal is now confined to the staging
-   folder.
+   folder. An independent review of the branch (round 3) found that a page
+   could still post straight to a worker callback; the refusal is now also
+   enforced where Dash starts a job (`ReapingDiskcacheManager.call_job_fn`),
+   with seven read-only jobs allowed, and it now also covers the native
+   pickers, Storage Locations' Open (only listed folders), the adoption of
+   a checked readiness state and the start/stop outcome toast.
 3. The four answers of 2026-12-01 carried from plan 4a. **Confirmed**, with
    the Phase 4 order (4c Export, 4d Watchlist, 4e Preparation and
    Deployment, 4f on-demand validation with Acknowledge and Dismiss).
@@ -456,11 +461,14 @@ From the ledger's `minor (deferred)` lines (11), none fixed in this plan:
 - **Dash's POST from a network page.** Dash's POST routes take only 4a's
   same-origin check. Since the owner's answer of 2026-12-03 ("a page from
   another computer can look but not change anything") every Dash action
-  that changes something refuses such a page (C14). A page from the network
-  can still open the native file and folder pickers of the Preparation tab
-  on this machine's screen (they fill a field and change nothing) and
-  start the read-only actions (bundle verify, readiness checks, the
-  wizard's check steps, species lookup).
+  that changes something refuses such a page (C14): a background job at
+  its start, in the background manager (so a POST crafted straight to a
+  worker callback starts nothing), unless it is one of the seven read-only
+  jobs; a main-process callback in the callback. A page from the network
+  can still start the read-only actions (bundle verify, readiness checks,
+  the wizard's check steps, species lookup, branch listing). The fence's
+  source scan names a closed list of changing calls; a change outside it
+  is not checked by the scan.
 - **No Open Results in React.** The brief listed "no folder browser in
   React"; Task 7 built the folder dialog (ruling 6), so the limit as it
   stands is: React has no Open Results, no Storage Locations and no results
