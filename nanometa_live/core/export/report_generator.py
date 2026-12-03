@@ -26,6 +26,7 @@ from nanometa_live.core.export.raw_copy import copy_raw_files
 from nanometa_live.core.export.report_folder import new_report_folder
 # Re-exported: callers import these from here (plan 4c, Task 2).
 from nanometa_live.core.export.report_inputs import (  # noqa: F401
+    REQUEST_WITHOUT_WATCHLIST,
     SNAPSHOT_NOT_READ,
     ExportCancelled,
     WatchlistInput,

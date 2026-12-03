@@ -1241,31 +1241,69 @@ class TestCancellingAnExport:
         assert report.exists()
 
 
-class TestDashExportScreensTheSnapshot:
-    def test_dash_export_screens_the_snapshot_store(self, tmp_path):
-        from tests.dash_test_utils import get_callback_fn, make_callback_app
+class TestDashExportScreensTheLiveManager:
+    """The export screens the watchlist the verdict screens at the moment of
+    the click: the main-process gate puts the live manager's snapshot into
+    the request, and the worker screens that. The tab's own
+    ``watchlist-entries-snapshot`` Store is refreshed only by this tab's
+    watchlist edits, so an entry changed in another tab or through the
+    configuration service left it on the old list (Task 2 review, I1)."""
+
+    _GATE_REFUSAL = "nanometa_live.app.utils.remote_gate.remote_refusal"
+
+    def _app(self):
+        from tests.dash_test_utils import make_callback_app
         from nanometa_live.app.tabs.dashboard_tab import (
             register_dashboard_callbacks,
         )
-        app = make_callback_app(register_dashboard_callbacks)
+        return make_callback_app(register_dashboard_callbacks)
+
+    def _gate_and_worker(self, app):
+        from tests.dash_test_utils import get_callback_fn
+        gate = get_callback_fn(app, "export-request.data",
+                               input_contains="export-generate-btn")
+        worker = get_callback_fn(app, "export-status-message",
+                                 input_contains="export-request")
+        return gate, worker
+
+    def _live_manager(self, rows=None, error=None):
+        mgr = MagicMock()
+        mgr._loaded = True
+        if error is not None:
+            mgr.get_entries_with_toggle_state.side_effect = error
+        else:
+            mgr.get_entries_with_toggle_state.return_value = rows
+        return mgr
+
+    def test_dash_export_screens_the_live_manager_not_the_tab_store(
+            self, tmp_path):
+        app = self._app()
         spec = next(
             s for k, s in app.callback_map.items()
             if "export-status-message" in k
             and any(i["id"] == "export-request" for i in s["inputs"]))
-        assert {"id": "watchlist-entries-snapshot", "property": "data"} in [
-            {"id": s["id"], "property": s["property"]} for s in spec["state"]]
+        assert "watchlist-entries-snapshot" not in [
+            st["id"] for st in spec["state"]], (
+            "the worker must not screen the tab's Store, which can hold an "
+            "older list than the live manager")
 
-        fn = get_callback_fn(app, "export-status-message",
-                             input_contains="export-request")
+        gate, worker = self._gate_and_worker(app)
+        live = [{**WatchlistEntry(
+            taxid=1392, name="Bacillus anthracis",
+            threat_level=ThreatLevel.CRITICAL, alert_threshold=1,
+            enabled=True).to_dict(), "manager_key": 1392}]
+        with patch(self._GATE_REFUSAL, return_value=None), \
+                patch(_MGR_PATH, return_value=self._live_manager(live)):
+            out = gate(1)
+        request = out[2]
+        assert out[3] is True
+
         results = _settled_tree(tmp_path / "results")
-        snapshot = [{"name": "Bacillus anthracis", "taxid": 1392,
-                     "enabled": True, "manager_key": 1392,
-                     "threat_level": "critical", "alert_threshold": 1}]
         with patch(_MGR_PATH, side_effect=AssertionError(
                 "the worker read the process's watchlist manager")):
-            status, toast = fn(
-                lambda _payload: None, 1, str(tmp_path / "out"), False,
-                {"results_dir_override": str(results)}, snapshot)
+            status, toast = worker(
+                lambda _payload: None, request, str(tmp_path / "out"), False,
+                {"results_dir_override": str(results)})
         text = str(status)
         assert "nanometa_report_" in text and "report.html" in text
         assert toast["color"] == "success"
@@ -1273,18 +1311,30 @@ class TestDashExportScreensTheSnapshot:
         assert len(reports) == 1
         assert "ACTION REQUIRED" in reports[0].read_text()
 
-    def test_dash_export_states_an_unread_snapshot(self, tmp_path):
-        from tests.dash_test_utils import get_callback_fn, make_callback_app
-        from nanometa_live.app.tabs.dashboard_tab import (
-            register_dashboard_callbacks,
-        )
-        app = make_callback_app(register_dashboard_callbacks)
-        fn = get_callback_fn(app, "export-status-message",
-                             input_contains="export-request")
+    def test_a_snapshot_failure_in_the_gate_reaches_the_report_as_not_screened(
+            self, tmp_path):
+        app = self._app()
+        gate, worker = self._gate_and_worker(app)
+        with patch(self._GATE_REFUSAL, return_value=None), patch(
+                _MGR_PATH,
+                return_value=self._live_manager(error=OSError("disk gone"))):
+            request = gate(1)[2]
+        assert request is not None and request.get("entries") is None
+
         results = _settled_tree(tmp_path / "results")
-        status, toast = fn(
-            lambda _payload: None, 1, str(tmp_path / "out"), False,
-            {"results_dir_override": str(results)}, None)
-        assert "this report is not screened" in str(status)
-        assert "this report is not screened" in toast["message"]
-        assert toast["color"] == "warning"
+        status, toast = worker(
+            lambda _payload: None, request, str(tmp_path / "out"), False,
+            {"results_dir_override": str(results)})
+        sentence = ("The watchlist could not be loaded (OSError: disk gone); "
+                    "this report is not screened.")
+        assert sentence in str(status)
+        assert sentence in toast["message"] and toast["color"] == "warning"
+        (report,) = list((tmp_path / "out").glob("nanometa_report_*/report.html"))
+        html = report.read_text()
+        assert "NOT SCREENED" in html and sentence in html
+
+    def test_a_request_without_a_watchlist_is_a_load_error(self):
+        from nanometa_live.core.export.report_generator import WatchlistInput
+        for request in (None, 1, {}, {"clicks": 1}):
+            wl = WatchlistInput.from_request(request)
+            assert wl.entries is None and wl.load_error, request

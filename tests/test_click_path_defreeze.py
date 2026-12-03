@@ -113,9 +113,10 @@ class TestBackgroundExport:
         progress_calls = []
         status, toast = fn(
             lambda payload: progress_calls.append(payload),
-            1, str(tmp_path / "out"), False,
-            {"results_dir_override": str(main)},
-            [])  # watchlist-entries-snapshot: read, nothing active
+            # The gate's request: the click and the live watchlist (read,
+            # nothing active).
+            {"clicks": 1, "entries": []}, str(tmp_path / "out"), False,
+            {"results_dir_override": str(main)})
         assert "report.html" in str(status)
         assert toast["color"] == "success"
         assert len(progress_calls) >= 3, "staged progress must be visible"

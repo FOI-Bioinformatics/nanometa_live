@@ -1025,6 +1025,22 @@ def register_dashboard_callbacks(app: Dash):
     # request (C14 as extended on 2026-12-03; app/utils/remote_gate.py). A
     # refusal is stated as the worker states a failure: in the dialog and
     # as a notification.
+    #
+    # The request carries the live manager's watchlist, read here in the
+    # main process at the click, so the report screens what the verdict
+    # screens at that moment. The tab's watchlist-entries-snapshot Store is
+    # refreshed only by this tab's watchlist edits and could hold an older
+    # list (plan 4c Task 2 review, I1). A failed read travels as a
+    # load_error, never as an empty list. The slim rows (about 0.3 kB per
+    # entry) are written once per click.
+    def _export_request(n_clicks):
+        from nanometa_live.api.config_service import get_config_service
+        from nanometa_live.core.export.report_inputs import (
+            live_watchlist_request)
+        service = get_config_service()
+        config = service.config() if service is not None else None
+        return {"clicks": n_clicks, **live_watchlist_request(config)}
+
     register_request_gate(
         app, button="export-generate-btn", request="export-request",
         refusal_outputs=[
@@ -1033,6 +1049,7 @@ def register_dashboard_callbacks(app: Dash):
         refuse_with=lambda refused: (
             html.Div(f"{refused[0]}: {refused[1]}", className="text-warning mt-2"),
             notification(*refused)),
+        accept=_export_request,
     )
 
     @app.callback(
@@ -1044,11 +1061,10 @@ def register_dashboard_callbacks(app: Dash):
         State("export-output-dir", "value"),
         State("export-include-raw", "value"),
         State("app-config", "data"),
-        # The watchlist the report screens: the main process's entries, as
-        # the Dashboard's verdict screens them (plan 4c, decision 8). The
-        # worker's WatchlistManager singleton is empty, so the Store is the
-        # sanctioned way across (CLAUDE.md, "Background callback isolation").
-        State("watchlist-entries-snapshot", "data"),
+        # The watchlist the report screens comes in the request, from the
+        # live manager at the click (the gate above): the worker's
+        # WatchlistManager singleton is empty (CLAUDE.md, "Background
+        # callback isolation"), and the tab's snapshot Store can be older.
         # Minutes of raw-file copying (up to the 5 GiB cap) plus chart and
         # report builds ran synchronously on the request thread until
         # round 2.
@@ -1069,9 +1085,9 @@ def register_dashboard_callbacks(app: Dash):
         cancel=[Input("export-cancel-btn", "n_clicks")],
         prevent_initial_call=True,
     )
-    def generate_export(set_progress, n_clicks, output_dir, include_raw,
-                        config, watchlist_snapshot):
-        if not n_clicks or not config:
+    def generate_export(set_progress, request, output_dir, include_raw,
+                        config):
+        if not request or not config:
             raise PreventUpdate
 
         if not output_dir or not output_dir.strip():
@@ -1094,7 +1110,7 @@ def register_dashboard_callbacks(app: Dash):
             from nanometa_live.core.export.report_generator import (
                 ReportGenerator, WatchlistInput, not_screened_sentence)
 
-            watchlist = WatchlistInput.from_snapshot(watchlist_snapshot)
+            watchlist = WatchlistInput.from_request(request)
             generator = ReportGenerator(main_dir, config)
             # Each export writes a new subfolder of the chosen folder, so an
             # earlier export is never overwritten (plan 4c, E3).

@@ -2561,9 +2561,12 @@ runs as a `background=True` worker with staged `set_progress` (since round 2,
 `WatchlistManager` singleton is empty). Since plan 4c the generator loads no
 watchlist: `generate(output_dir, *, watchlist: WatchlistInput, ...)` screens
 what its caller hands it (`report_inputs.py`): the Dash worker
-`WatchlistInput.from_snapshot` of `State("watchlist-entries-snapshot")`
-(which carries `alert_threshold` and `action_required` for it), the run-end
-report and the CLI `WatchlistInput.from_manager(get_watchlist_manager(),
+`WatchlistInput.from_request` of its `export-request`, into which the
+main-process gate writes `live_watchlist_request` (the live manager's
+`watchlist_entries_snapshot`, which carries `alert_threshold` and
+`action_required`, or a `load_error`, never an empty list) at the click; the
+tab's `watchlist-entries-snapshot` Store is not used, because only this
+tab's watchlist edits refresh it. The run-end report and the CLI `WatchlistInput.from_manager(get_watchlist_manager(),
 config)`. A failed load (`load_error`, the exception's type and message) or a
 failed screen reads NOT SCREENED with `not_screened_sentence` beside it and
 in `summary.json`; Dash's message says so in amber, the run-end report logs

@@ -237,7 +237,11 @@ def test_export_results_refuses_a_page_from_another_machine(tmp_path):
         assert out[2] is no_update and out[3] is no_update
         with _request_from(LOOPBACK):
             out = gate(1)
-        assert out == (no_update, no_update, 1, True)
+        # The request carries the click and the live manager's watchlist
+        # (plan 4c Task 2 review, I1).
+        assert out[:2] == (no_update, no_update) and out[3] is True
+        assert out[2]["clicks"] == 1
+        assert "entries" in out[2] or out[2].get("load_error")
     assert not generator.called
     assert list(tmp_path.iterdir()) == []
 
@@ -536,7 +540,10 @@ def test_a_second_click_while_the_request_is_answered_asks_for_no_second_job(
     _background_job_from(app, store)
     with _request_from(LOOPBACK):
         first = gate(1, False)
-        assert first[-2:] == (1, True)
+        request = first[-2]
+        # The export request carries the click with the live watchlist.
+        clicks = request["clicks"] if isinstance(request, dict) else request
+        assert (clicks, first[-1]) == (1, True)
         with pytest.raises(PreventUpdate):
             gate(2, True)
     # The worker's running clause is what enables the button again.

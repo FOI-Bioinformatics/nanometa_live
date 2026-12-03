@@ -51,8 +51,9 @@ SINGLETON_ACCESSORS = {"get_watchlist_manager"}
 #: manager from it itself. Both cross the boundary; what fails is calling the
 #: singleton accessor with neither, which yields an empty manager. The report
 #: export (``generate_export``) used the second pattern inside the report
-#: generator until plan 4c; it now takes the Store, and the generator loads
-#: no watchlist of its own (a failed load is stated in the report).
+#: generator until plan 4c; its main-process gate now writes the live
+#: manager's snapshot into the request Store the worker takes, and the
+#: generator loads no watchlist of its own (a failed load is stated).
 WATCHLIST_SNAPSHOT_STORE = "watchlist-entries-snapshot"
 APP_CONFIG_STORE = "app-config"
 WATCHLIST_STATE_SOURCES = (WATCHLIST_SNAPSHOT_STORE, APP_CONFIG_STORE)
