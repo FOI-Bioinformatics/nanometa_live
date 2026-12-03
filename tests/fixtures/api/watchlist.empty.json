@@ -1,4 +1,5 @@
 {
+  "disable_all_sentence": "No organism on the watchlist is switched on; Disable All changes nothing.",
   "empty_sentence": "No pathogens in watchlist.",
   "entries": [],
   "genome_note": null,

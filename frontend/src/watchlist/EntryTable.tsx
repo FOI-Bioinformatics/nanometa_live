@@ -1,6 +1,6 @@
 import { Button } from '@mantine/core'
 import { IconPencil, IconSearch, IconShieldExclamation, IconToggleLeft, IconToggleRight, IconTrash } from '@tabler/icons-react'
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useId, useState, type FormEvent, type ReactNode, type Ref } from 'react'
 
 import type { WatchlistEntryView, WatchlistResponse } from '../api/client'
 import { PAGER_WORDS } from '../components/pagerWords'
@@ -13,14 +13,21 @@ export interface EntryTableProps {
   search: string
   /** True while a write is answered: every control that changes something waits. */
   waiting: boolean
+  /** True while another page or search is asked for and this one is still shown. */
+  updating?: boolean
   onSearch: (q: string) => void
   onPage: (page: number) => void
-  /** Enable All or Disable All: every entry, the wanted state. */
-  onAll: (enabled: boolean) => void
+  /** Enable All: every entry, switched on. */
+  onEnableAll: () => void
+  /** Disable All was pressed (the page asks first); `trigger` takes the focus back. */
+  onDisableAll: (trigger: HTMLElement) => void
   /** One entry's switch: the wanted state. */
   onSet: (entry: WatchlistEntryView, enabled: boolean) => void
-  onEdit: (entry: WatchlistEntryView) => void
-  onRemove: (entry: WatchlistEntryView) => void
+  /** The control that opened a dialog is `trigger`; it takes the focus back when the dialog closes. */
+  onEdit: (entry: WatchlistEntryView, trigger: HTMLElement) => void
+  onRemove: (entry: WatchlistEntryView, trigger: HTMLElement) => void
+  /** The table's heading, which takes the focus when the control that opened a dialog is gone. */
+  headingRef?: Ref<HTMLHeadingElement>
 }
 
 const TYPE_LABELS: ReadonlyMap<string, string> = new Map(ORGANISM_TYPE_OPTIONS)
@@ -67,7 +74,7 @@ function Row({ entry, waiting, onSet, onEdit, onRemove }: {
       <td>
         <div className="nm-wl-actions">
           <Button size="xs" variant="default" aria-label={WORDS.editTitle(entry.name)} title={WORDS.editTitle(entry.name)}
-            leftSection={<IconPencil size={14} aria-hidden="true" />} onClick={() => onEdit(entry)}>
+            leftSection={<IconPencil size={14} aria-hidden="true" />} onClick={(e) => onEdit(entry, e.currentTarget)}>
             {WORDS.edit}
           </Button>
           <input
@@ -81,7 +88,7 @@ function Row({ entry, waiting, onSet, onEdit, onRemove }: {
           />
           {entry.removable && (
             <Button size="xs" variant="default" aria-label={WORDS.removeTitle(entry.name)} title={WORDS.removeTitle(entry.name)}
-              disabled={waiting} onClick={() => onRemove(entry)}>
+              disabled={waiting} onClick={(e) => onRemove(entry, e.currentTarget)}>
               <IconTrash size={14} aria-hidden="true" />
             </Button>
           )}
@@ -97,7 +104,9 @@ function Row({ entry, waiting, onSet, onEdit, onRemove }: {
  * Disable All, one server page of entries (only the rows of that page are
  * drawn) and the page controls. Every word about an entry is the server's.
  */
-export function EntryTable({ view, search, waiting, onSearch, onPage, onAll, onSet, onEdit, onRemove }: EntryTableProps) {
+export function EntryTable({
+  view, search, waiting, updating = false, onSearch, onPage, onEnableAll, onDisableAll, onSet, onEdit, onRemove, headingRef,
+}: EntryTableProps) {
   const heading = useId()
   const [text, setText] = useState(search)
   // The URL's search is the one submitted; a change elsewhere (Back) shows it.
@@ -111,11 +120,11 @@ export function EntryTable({ view, search, waiting, onSearch, onPage, onAll, onS
     if (text.trim() !== search.trim()) onSearch(text)
   }
   return (
-    <section className="nm-wl-card" aria-labelledby={heading}>
+    <section className="nm-wl-card" aria-labelledby={heading} aria-busy={updating || undefined}>
       <div className="nm-wl-table-head">
         <div className="nm-wl-card-title">
           <IconShieldExclamation size={16} aria-hidden="true" />
-          <h2 id={heading} className="nm-wl-heading">{WORDS.tableTitle}</h2>
+          <h2 id={heading} ref={headingRef} tabIndex={-1} className="nm-wl-heading">{WORDS.tableTitle}</h2>
           <span className="nm-wl-count">{view.total_matches}</span>
         </div>
         <form role="search" className="nm-wl-search" onSubmit={submit}>
@@ -131,12 +140,12 @@ export function EntryTable({ view, search, waiting, onSearch, onPage, onAll, onS
         </form>
         <div className="nm-wl-bulk">
           <span className="nm-wl-muted">{WORDS.bulk}</span>
-          <Button size="xs" variant="default" title={WORDS.enableAllTitle} disabled={waiting}
-            leftSection={<IconToggleRight size={14} aria-hidden="true" />} onClick={() => onAll(true)}>
+          <Button size="xs" variant="default" title={OWN_WORDS.enableAllTitle} disabled={waiting}
+            leftSection={<IconToggleRight size={14} aria-hidden="true" />} onClick={onEnableAll}>
             {WORDS.enableAll}
           </Button>
-          <Button size="xs" variant="default" title={WORDS.disableAllTitle} disabled={waiting}
-            leftSection={<IconToggleLeft size={14} aria-hidden="true" />} onClick={() => onAll(false)}>
+          <Button size="xs" variant="default" title={OWN_WORDS.disableAllTitle} disabled={waiting}
+            leftSection={<IconToggleLeft size={14} aria-hidden="true" />} onClick={(e) => onDisableAll(e.currentTarget)}>
             {WORDS.disableAll}
           </Button>
         </div>

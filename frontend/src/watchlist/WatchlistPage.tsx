@@ -3,7 +3,7 @@ import './watchlist.css'
 import { Button } from '@mantine/core'
 import { IconAlertTriangle, IconInfoCircle } from '@tabler/icons-react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import {
   api, watchlistQuery, type WatchlistEntryView, type WatchlistResponse, type WatchlistSearchText,
@@ -12,6 +12,7 @@ import { useWatchlist } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { StaleMark, StateFrame, type Stale } from '../components/StateFrame'
 import { configLevelStyle } from '../theme/tone'
+import { DisableAllDialog } from './DisableAllDialog'
 import { EditDialog } from './EditDialog'
 import { EntryTable } from './EntryTable'
 import { NoticeRegions } from './notices'
@@ -65,20 +66,47 @@ function Stats({ view }: { view: WatchlistResponse }) {
   )
 }
 
+type Write = ReturnType<typeof useWatchlistWrite>
+
+/** Which dialog is open: the edit dialog or the Remove confirmation of one entry, or Disable All's confirmation. */
+type Dialog =
+  | { kind: 'edit'; entry: WatchlistEntryView }
+  | { kind: 'remove'; entry: WatchlistEntryView }
+  | { kind: 'disable-all' }
+
 /**
  * The Watchlist page of one answer: the startup note, the shared-instances
  * note, the stats, the quick-start lists, the validation note and the
- * Monitored Pathogens table, in Dash's order, with the edit and Remove
- * dialogs. The page decides only which dialog is open and which write is in
- * flight; every count, word and outcome is the server's.
+ * Monitored Pathogens table, in Dash's order, with the edit, Remove and
+ * Disable All dialogs. The page decides only which dialog is open; every
+ * count, word and outcome is the server's. The writes (`write`) belong to
+ * the page above this body, so an answer that arrives while another page of
+ * the table is asked for is still stated.
  */
-export function WatchlistBody({ view, stale }: { view: WatchlistResponse; stale: Stale }) {
+export function WatchlistBody({ view, stale, write, updating = false }: {
+  view: WatchlistResponse; stale: Stale; write: Write; updating?: boolean
+}) {
   const [search, setSearch] = useWatchlistSearch()
-  const write = useWatchlistWrite()
-  const [editing, setEditing] = useState<WatchlistEntryView | null>(null)
-  const [removing, setRemoving] = useState<WatchlistEntryView | null>(null)
+  const [dialog, setDialog] = useState<Dialog | null>(null)
   const waiting = write.pending !== null
   const startup = configLevelStyle('warning')
+
+  // A Mantine Modal mounted open and unmounted on close returns no focus, so
+  // the control that opened a dialog takes it back here; when that control is
+  // gone (a removed row) the table's heading takes it.
+  const returnTo = useRef<HTMLElement | null>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const open = (next: Dialog, trigger: HTMLElement) => {
+    returnTo.current = trigger
+    setDialog(next)
+  }
+  useEffect(() => {
+    if (dialog !== null || returnTo.current === null) return
+    const target = returnTo.current
+    returnTo.current = null
+    if (target.isConnected && !(target as HTMLButtonElement).disabled) target.focus()
+    else heading.current?.focus()
+  }, [dialog])
 
   return (
     <>
@@ -114,34 +142,47 @@ export function WatchlistBody({ view, stale }: { view: WatchlistResponse; stale:
         view={view}
         search={search.q ?? ''}
         waiting={waiting}
+        updating={updating}
+        headingRef={heading}
         onSearch={(q) => setSearch({ q: q.trim() === '' ? undefined : q, page: undefined })}
         onPage={(n) => setSearch({ page: n <= 1 ? undefined : String(n) })}
-        onAll={(enabled) => void write.send('all', () => api.watchlistAllEnabled(enabled))}
+        onEnableAll={() => void write.send('all', () => api.watchlistAllEnabled(true))}
+        onDisableAll={(trigger) => open({ kind: 'disable-all' }, trigger)}
         onSet={(entry, enabled) => void write.send(`entry:${entry.entry_id}`,
           () => api.watchlistEntriesEnabled([entry.entry_id], enabled))}
-        onEdit={setEditing}
-        onRemove={setRemoving}
+        onEdit={(entry, trigger) => open({ kind: 'edit', entry }, trigger)}
+        onRemove={(entry, trigger) => open({ kind: 'remove', entry }, trigger)}
       />
-      {editing !== null && (
+      {dialog?.kind === 'edit' && (
         <EditDialog
-          key={editing.entry_id}
-          entry={editing}
-          onClose={() => setEditing(null)}
+          key={dialog.entry.entry_id}
+          entry={dialog.entry}
+          onClose={() => setDialog(null)}
           onSaved={(sentence) => {
-            setEditing(null)
+            setDialog(null)
             write.announce({ kind: 'changed', sentence })
           }}
         />
       )}
-      {removing !== null && (
+      {dialog?.kind === 'remove' && (
         <RemoveDialog
-          entry={removing}
+          entry={dialog.entry}
           waiting={waiting}
-          onClose={() => setRemoving(null)}
+          onClose={() => setDialog(null)}
           onConfirm={() => {
-            const entry = removing
+            const { entry } = dialog
             void write.send(`remove:${entry.entry_id}`, () => api.watchlistCustomRemove(entry.entry_id))
-              .then(() => setRemoving(null))
+              .then(() => setDialog(null))
+          }}
+        />
+      )}
+      {dialog?.kind === 'disable-all' && (
+        <DisableAllDialog
+          sentence={view.disable_all_sentence}
+          waiting={waiting}
+          onClose={() => setDialog(null)}
+          onConfirm={() => {
+            void write.send('all', () => api.watchlistAllEnabled(false)).then(() => setDialog(null))
           }}
         />
       )}
@@ -152,22 +193,28 @@ export function WatchlistBody({ view, stale }: { view: WatchlistResponse; stale:
 /**
  * The Watchlist page, from GET /watchlist: its search and page are the URL's
  * `q` and `page`, sent as they are; the server normalises them and answers
- * with one page of entries. `config.changed` (published when the watchlist's
+ * with one page of entries. While another page or search is asked for, the
+ * page shown stays drawn. `config.changed` (published when the watchlist's
  * version moves) refetches it, as does every change made here.
  */
 export function WatchlistPage() {
   const [search] = useWatchlistSearch()
   const query = useWatchlist(watchlistQuery(search))
+  const write = useWatchlistWrite()
   return (
     <div className="nm-wl">
       <h1 className="nm-wl-title">{WORDS.page}</h1>
       {/* The body places its own "Not current" mark: a frame that wrapped it
-          while stale would mount it anew and lose an open dialog and a write
-          in flight. */}
+          while stale would mount it anew and lose an open dialog. */}
       <QueryFrame query={query} errorText={OWN_WORDS.watchlistError} marksStale>
         {(d, stale) => (d.state === 'error'
-          ? <StateFrame state="error" errorText={d.message ?? OWN_WORDS.watchlistError}>{null}</StateFrame>
-          : <WatchlistBody view={d} stale={stale} />)}
+          ? (
+            <>
+              <StateFrame state="error" errorText={d.message ?? OWN_WORDS.watchlistError}>{null}</StateFrame>
+              <NoticeRegions notice={write.notice} label={OWN_WORDS.notices} onDismiss={write.dismiss} />
+            </>
+          )
+          : <WatchlistBody view={d} stale={stale} write={write} updating={query.isPlaceholderData} />)}
       </QueryFrame>
     </div>
   )

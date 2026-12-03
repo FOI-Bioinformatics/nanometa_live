@@ -8560,8 +8560,12 @@
         "type": "object"
       },
       "WatchlistResponse": {
-        "description": "``GET /watchlist``: the Watchlist page.\n\n``state`` ``error`` with ``message`` (naming an exception's type only)\nwhen the watchlist cannot be read. ``entries`` is one page of the\nentries matching ``query`` (``page`` of ``pages``, ``page_size`` per\npage, ``total_matches`` in all); ``empty_sentence`` when none match.\n``version`` is the watchlist service's. ``startup_note``: what boot\nfound, until the operator dismisses it; ``shared_note``: another\ninstance on the project changed the watchlist; ``index_missing_sentence``:\nthe taxonomy index has not been built; ``genome_note``: the genome\ncolumn could not be read; ``validation_note``: validation targets are\ntaken at Start.",
+        "description": "``GET /watchlist``: the Watchlist page.\n\n``state`` ``error`` with ``message`` (naming an exception's type only)\nwhen the watchlist cannot be read. ``entries`` is one page of the\nentries matching ``query`` (``page`` of ``pages``, ``page_size`` per\npage, ``total_matches`` in all); ``empty_sentence`` when none match.\n``version`` is the watchlist service's. ``startup_note``: what boot\nfound, until the operator dismisses it; ``shared_note``: another\ninstance on the project changed the watchlist; ``index_missing_sentence``:\nthe taxonomy index has not been built; ``genome_note``: the genome\ncolumn could not be read; ``disable_all_sentence``: Disable All's\nconfirmation; ``validation_note``: validation targets are\ntaken at Start.",
         "properties": {
+          "disable_all_sentence": {
+            "title": "Disable All Sentence",
+            "type": "string"
+          },
           "empty_sentence": {
             "anyOf": [
               {
@@ -8723,7 +8727,8 @@
           "index_missing_sentence",
           "genome_note",
           "validation_note",
-          "offline"
+          "offline",
+          "disable_all_sentence"
         ],
         "title": "WatchlistResponse",
         "type": "object"

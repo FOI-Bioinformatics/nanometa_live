@@ -1,4 +1,5 @@
 {
+  "disable_all_sentence": "Disable All switches off all 31 organisms on the watchlist that are switched on, whatever the search shows. They are no longer screened until they are switched on again.",
   "empty_sentence": "No watchlist entry matches this search.",
   "entries": [],
   "genome_note": null,

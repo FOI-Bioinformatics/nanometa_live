@@ -4900,10 +4900,13 @@ export interface components {
          *     found, until the operator dismisses it; ``shared_note``: another
          *     instance on the project changed the watchlist; ``index_missing_sentence``:
          *     the taxonomy index has not been built; ``genome_note``: the genome
-         *     column could not be read; ``validation_note``: validation targets are
+         *     column could not be read; ``disable_all_sentence``: Disable All's
+         *     confirmation; ``validation_note``: validation targets are
          *     taken at Start.
          */
         WatchlistResponse: {
+            /** Disable All Sentence */
+            disable_all_sentence: string;
             /** Empty Sentence */
             empty_sentence: string | null;
             /** Entries */

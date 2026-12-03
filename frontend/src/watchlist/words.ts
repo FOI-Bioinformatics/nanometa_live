@@ -51,11 +51,7 @@ export const WORDS = {
   // dash: nanometa_live/app/layouts/watchlist_layout.py
   enableAll: 'Enable All',
   // dash: nanometa_live/app/layouts/watchlist_layout.py
-  enableAllTitle: 'Enable all listed organisms (may take a moment with large lists)',
-  // dash: nanometa_live/app/layouts/watchlist_layout.py
   disableAll: 'Disable All',
-  // dash: nanometa_live/app/layouts/watchlist_layout.py
-  disableAllTitle: 'Disable all listed organisms',
   // dash: nanometa_live/app/layouts/watchlist_layout.py
   organism: 'Organism',
   // dash: nanometa_live/app/layouts/watchlist_layout.py
@@ -170,6 +166,10 @@ export const WORDS = {
 export const OWN_WORDS = {
   // GET /watchlist failed and nothing was received; Dash reads the watchlist in process.
   watchlistError: 'The watchlist could not be read.',
+  // Enable All acts on every entry (ruling B), so Dash's title ("Enable all listed organisms") would say less than it does (ruling K).
+  enableAllTitle: 'Switch on every organism on the watchlist, whatever the search shows',
+  // As above; Dash's Disable All also asks nothing, this one asks first (ruling K).
+  disableAllTitle: 'Switch off every organism on the watchlist, whatever the search shows; asks first',
   // Accessible name of the stats bar; Dash's row of counts has none.
   stats: 'Watchlist counts',
   // Accessible name of the startup note; Dash's alert has none.

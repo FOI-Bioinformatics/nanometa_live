@@ -217,8 +217,13 @@ More: `docs/developer-guide.md`, section "Frontend (React, preview)".
   Its search and page are the URL's `q` and `page`, sent as text; the
   server normalises them. Every change sends the wanted state, never a flip
   (a list's or an entry's switch, Enable All and Disable All, which act on
-  every entry), and the page is read again after every answer;
-  `config.changed` marks it stale. The edit dialog sends the values it
+  every entry; Disable All first states, in Python's words, how many
+  switched-on organisms stop being screened), and the page is read again
+  after every answer; `config.changed` marks it stale. While another page
+  or search is asked for, the page shown stays drawn (placeholder data), so
+  the focus and a write's notice are kept; each dialog returns the focus to
+  the control that opened it, or to the table's heading when that control
+  is gone. The edit dialog sends the values it
   opened with; a refusal because the entry changed since then refills the
   dialog with the current values and keeps it open. Its write controls stay
   out of the catalogue, as the Configuration page's do: the catalogue is

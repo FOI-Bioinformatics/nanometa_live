@@ -158,18 +158,39 @@ describe('WatchlistPage', () => {
   })
 
   it('Enable All and Disable All send every entry with the wanted state', async () => {
+    const body = view('default')
     const changed = fixture('watchlist_changed', 'entries_off')
-    const { fetch } = await show(view('default'), { 'PUT /watchlist/entries/enabled': json(changed) })
+    const { fetch } = await show(body, { 'PUT /watchlist/entries/enabled': json(changed) })
     const enable = within(main()).getByRole('button', { name: WORDS.enableAll })
-    expect(enable).toHaveAttribute('title', WORDS.enableAllTitle)
+    // Ruling K: the titles say the buttons act on every organism, not the listed rows.
+    expect(enable).toHaveAttribute('title', OWN_WORDS.enableAllTitle)
+    expect(within(main()).getByRole('button', { name: WORDS.disableAll })).toHaveAttribute('title', OWN_WORDS.disableAllTitle)
+    // Enable All asks nothing.
     fireEvent.click(enable)
     await waitFor(() => expect(requests(fetch, 'PUT /watchlist/entries/enabled')).toHaveLength(1))
+    expect(screen.queryByRole('dialog')).toBeNull()
     fireEvent.click(within(main()).getByRole('button', { name: WORDS.disableAll }))
+    const dialog = await screen.findByRole('dialog', { name: WORDS.disableAll })
+    fireEvent.click(within(dialog).getByRole('button', { name: WORDS.disableAll }))
     await waitFor(() => expect(requests(fetch, 'PUT /watchlist/entries/enabled')).toHaveLength(2))
     // Controller ruling B: every entry, as Dash's buttons act, whatever the search shows.
     expect(requests(fetch, 'PUT /watchlist/entries/enabled').map((r) => r.body))
       .toEqual([{ all: true, enabled: true }, { all: true, enabled: false }])
     await waitFor(() => expect(within(polite()).getByText(changed.sentence)).toBeInTheDocument())
+  })
+
+  it('Disable All asks first, stating how many switched-on organisms stop being screened (ruling K)', async () => {
+    // Under a search: the sentence counts every switched-on organism, which the server states.
+    const body = view('default')
+    body.disable_all_sentence = 'SENTINEL 31 organisms stop being screened'
+    const { fetch } = await show(body, {}, '/watchlist?q=no%20such%20organism')
+    fireEvent.click(within(main()).getByRole('button', { name: WORDS.disableAll }))
+    const dialog = await screen.findByRole('dialog', { name: WORDS.disableAll })
+    expect(within(dialog).getByText('SENTINEL 31 organisms stop being screened')).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: WORDS.cancel }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: WORDS.disableAll })).toBeNull())
+    expect(requests(fetch, 'PUT /watchlist/entries/enabled')).toHaveLength(0)
+    expect(document.activeElement).toBe(within(main()).getByRole('button', { name: WORDS.disableAll }))
   })
 
   it("an entry's switch sends its id and the wanted state", async () => {
@@ -346,6 +367,87 @@ describe('WatchlistPage', () => {
     fireEvent.click(within(rowOf(body.entries[0])).getByRole('button', { name: WORDS.editTitle(body.entries[0].name) }))
     const dialog = await screen.findByRole('dialog', { name: WORDS.editTitleModal })
     expect(await axeViolations(dialog)).toEqual([])
+  })
+
+  it('the edit dialog returns the focus to its Edit button after Cancel and after Save', async () => {
+    const body = view('default')
+    const entry = body.entries[1]
+    await show(body, { [`PUT /watchlist/entries/${entry.entry_id}`]: json(fixture('watchlist_changed', 'edit_saved')) })
+    const edit = () => within(rowOf(entry)).getByRole('button', { name: WORDS.editTitle(entry.name) })
+    edit().focus()
+    fireEvent.click(edit())
+    let dialog = await screen.findByRole('dialog', { name: WORDS.editTitleModal })
+    fireEvent.click(within(dialog).getByRole('button', { name: WORDS.cancel }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: WORDS.editTitleModal })).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(edit()))
+
+    fireEvent.click(edit())
+    dialog = await screen.findByRole('dialog', { name: WORDS.editTitleModal })
+    fireEvent.click(within(dialog).getByRole('button', { name: WORDS.save }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: WORDS.editTitleModal })).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(edit()))
+  })
+
+  it('the Remove dialog returns the focus to Remove after Cancel, and to the table heading after a removal', async () => {
+    const body = view('default')
+    const custom = body.entries.find((e) => e.removable) as WatchlistEntryView
+    const after = { ...view('default'), entries: body.entries.filter((e) => e.entry_id !== custom.entry_id) }
+    let current = body
+    await show(body, {
+      'GET /watchlist': () => Response.json(current),
+      [`DELETE /watchlist/custom/${custom.entry_id}`]: () => {
+        current = after
+        return Response.json(fixture('watchlist_changed', 'custom_removed'))
+      },
+    })
+    const remove = () => within(rowOf(custom)).getByRole('button', { name: WORDS.removeTitle(custom.name) })
+    fireEvent.click(remove())
+    let dialog = await screen.findByRole('dialog', { name: WORDS.removeModalTitle })
+    fireEvent.click(within(dialog).getByRole('button', { name: WORDS.cancel }))
+    await waitFor(() => expect(document.activeElement).toBe(remove()))
+
+    fireEvent.click(remove())
+    dialog = await screen.findByRole('dialog', { name: WORDS.removeModalTitle })
+    fireEvent.click(within(dialog).getByRole('button', { name: WORDS.remove }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: WORDS.removeModalTitle })).toBeNull())
+    // The row is gone: the focus goes to the table's heading.
+    await waitFor(() => expect(document.activeElement).toBe(within(main()).getByRole('heading', { level: 2, name: WORDS.tableTitle })))
+  })
+
+  it('the page stays drawn across a page or search change: the focus stays, and a notice survives', async () => {
+    const first = view('default')
+    const second = { ...view('second_page'), pages: 3, query: { ...view('second_page').query } }
+    const changed = fixture('watchlist_changed', 'entries_off')
+    const pageTwo = held(() => Response.json(second))
+    const { fetch } = await show(first, {
+      'GET /watchlist': (url, init) => (url.searchParams.get('page') === '2' ? pageTwo.handler(url, init) : Response.json(first)),
+      'PUT /watchlist/entries/enabled': json(changed),
+    })
+    fireEvent.click(within(main()).getByRole('button', { name: WORDS.enableAll }))
+    await waitFor(() => expect(within(polite()).getByText(changed.sentence)).toBeInTheDocument())
+
+    const next = within(main()).getByRole('button', { name: PAGER_WORDS.nextPage })
+    next.focus()
+    fireEvent.click(next)
+    // While the next page is asked for, the page shown stays drawn, with its notice.
+    await waitFor(() => expect(reads(fetch).at(-1)?.url.searchParams.get('page')).toBe('2'))
+    expect(within(main()).getByRole('group', { name: OWN_WORDS.stats })).toBeInTheDocument()
+    expect(within(polite()).getByText(changed.sentence)).toBeInTheDocument()
+    await act(async () => {
+      pageTwo.release()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    await waitFor(() => expect(within(main()).getByText(PAGER_WORDS.pageOf(2, 3))).toBeInTheDocument())
+    expect(document.activeElement).toBe(next)
+    expect(within(polite()).getByText(changed.sentence)).toBeInTheDocument()
+
+    const search = within(main()).getByRole('searchbox', { name: OWN_WORDS.search })
+    search.focus()
+    fireEvent.change(search, { target: { value: 'anthracis' } })
+    fireEvent.submit(search.closest('form') as HTMLFormElement)
+    await waitFor(() => expect(reads(fetch).at(-1)?.url.searchParams.get('q')).toBe('anthracis'))
+    await waitFor(() => expect(within(main()).getByText(PAGER_WORDS.pageOf(1, 2))).toBeInTheDocument())
+    expect(document.activeElement).toBe(search)
   })
 
   it('a watchlist that cannot be read states why', async () => {

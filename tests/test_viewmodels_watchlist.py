@@ -508,3 +508,31 @@ def open_stream(text, name):
     stream = io.StringIO(text)
     stream.name = name
     return stream
+
+
+# --------------------------------------------------------------------------- #
+# Disable All's confirmation (controller ruling K of Task 10)
+# --------------------------------------------------------------------------- #
+
+def test_the_disable_all_sentence_counts_the_switched_on_organisms():
+    from nanometa_live.viewmodels.watchlist import disable_all_sentence
+    assert disable_all_sentence(0) == (
+        "No organism on the watchlist is switched on; Disable All changes nothing.")
+    assert disable_all_sentence(1) == (
+        "Disable All switches off the 1 organism on the watchlist that is "
+        "switched on, whatever the search shows. It is no longer screened "
+        "until it is switched on again.")
+    assert disable_all_sentence(31) == (
+        "Disable All switches off all 31 organisms on the watchlist that are "
+        "switched on, whatever the search shows. They are no longer screened "
+        "until they are switched on again.")
+
+
+def test_the_view_carries_the_disable_all_sentence_of_its_stats(project):
+    from nanometa_live.viewmodels.watchlist import (
+        disable_all_sentence, error_watchlist_view)
+    view = _gather(q="no such organism")
+    assert view.stats.active > 0
+    # The count is every switched-on entry, not the rows the search shows.
+    assert view.disable_all_sentence == disable_all_sentence(view.stats.active)
+    assert error_watchlist_view("x").disable_all_sentence == disable_all_sentence(0)

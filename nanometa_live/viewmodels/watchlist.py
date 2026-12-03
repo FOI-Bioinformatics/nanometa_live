@@ -112,6 +112,29 @@ SHARED_NOTE = (
     "Another Nanometa Live instance on this project has changed this "
     "watchlist. Each instance takes the other's changes when it next reads or "
     "changes the watchlist.")
+#: Disable All's confirmation (ruling K of plan 4d, Task 10): Disable All
+#: acts on every entry, so the page states how many switched-on organisms
+#: stop being screened, whatever its search shows.
+DISABLE_ALL_NONE = ("No organism on the watchlist is switched on; Disable All "
+                    "changes nothing.")
+DISABLE_ALL_ONE = ("Disable All switches off the 1 organism on the watchlist "
+                   "that is switched on, whatever the search shows. It is no "
+                   "longer screened until it is switched on again.")
+DISABLE_ALL_MANY = ("Disable All switches off all {n} organisms on the "
+                    "watchlist that are switched on, whatever the search "
+                    "shows. They are no longer screened until they are "
+                    "switched on again.")
+
+
+def disable_all_sentence(active: int) -> str:
+    """Disable All's confirmation for ``active`` switched-on entries."""
+    if active <= 0:
+        return DISABLE_ALL_NONE
+    if active == 1:
+        return DISABLE_ALL_ONE
+    return DISABLE_ALL_MANY.format(n=active)
+
+
 #: The taxonomy index has not been built (Dash's banner, for a page that
 #: is not on Dash's Watchlist tab).
 INDEX_MISSING_SENTENCE = (
@@ -259,6 +282,9 @@ class WatchlistPageView:
     genome_note: Optional[str]
     validation_note: str
     offline: bool
+    #: Disable All's confirmation: how many switched-on organisms it stops
+    #: screening (``stats.active``, every entry, not the search's rows).
+    disable_all_sentence: str
 
 
 class UnknownWatchlistList(LookupError):
@@ -570,7 +596,8 @@ def error_watchlist_view(message: str, *, version: str = "",
         page=1, pages=1, page_size=PAGE_SIZE, total_matches=0,
         empty_sentence=None, version=version, startup_note=None,
         shared_note=None, index_missing_sentence=None, genome_note=None,
-        validation_note=VALIDATION_NOTE, offline=bool(offline))
+        validation_note=VALIDATION_NOTE, offline=bool(offline),
+        disable_all_sentence=disable_all_sentence(0))
 
 
 _LOGGED_MAX = 64
@@ -699,6 +726,7 @@ def _gather(service, text: str, wanted_page: int, chosen: str, mapping,
         genome_note=genome_note,
         validation_note=VALIDATION_NOTE,
         offline=bool(offline),
+        disable_all_sentence=disable_all_sentence(stats.active),
     )
 
 

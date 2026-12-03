@@ -140,7 +140,8 @@ class WatchlistResponse(BaseModel):
     found, until the operator dismisses it; ``shared_note``: another
     instance on the project changed the watchlist; ``index_missing_sentence``:
     the taxonomy index has not been built; ``genome_note``: the genome
-    column could not be read; ``validation_note``: validation targets are
+    column could not be read; ``disable_all_sentence``: Disable All's
+    confirmation; ``validation_note``: validation targets are
     taken at Start.
     """
     state: WatchlistState
@@ -163,6 +164,7 @@ class WatchlistResponse(BaseModel):
     genome_note: Optional[str]
     validation_note: str
     offline: bool
+    disable_all_sentence: str
 
     @classmethod
     def from_view(cls, view: wv.WatchlistPageView) -> "WatchlistResponse":

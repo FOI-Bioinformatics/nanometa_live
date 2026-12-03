@@ -11,7 +11,7 @@ import { skipToken, useQuery, useQueryClient, type Query } from '@tanstack/react
 import {
   api, ApiError, type ReportRoute, type TaxonomyResponse, type ValidationConsensusResponse, type ValidationCoverageDetailResponse,
   type ValidationCoverageResponse, type ValidationReadsResponse,
-  type ValidationResponse,
+  type ValidationResponse, type WatchlistResponse,
 } from './client'
 import { keys } from './keys'
 
@@ -110,7 +110,15 @@ export function useConfiguration() {
  * it stale, and a change made from the page refetches it.
  */
 export function useWatchlist(query: string) {
-  return useQuery({ ...shared, queryKey: keys.watchlist(query), queryFn: () => api.watchlist(query) })
+  return useQuery({
+    ...shared,
+    queryKey: keys.watchlist(query),
+    queryFn: () => api.watchlist(query),
+    // Every key is a page or a search of the one watchlist: while another is
+    // asked for, the page shown stays drawn (isPlaceholderData), so the
+    // controls keep the focus and a notice is not lost; it mislabels nothing.
+    placeholderData: (previous: WatchlistResponse | undefined) => previous,
+  })
 }
 
 /**
