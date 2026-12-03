@@ -289,6 +289,13 @@ def _register_technical_statistics(app: Dash):
 # =========================================================================
 
 def _register_modals_and_exports(app: Dash):
+    _register_help_modal(app)
+    _register_export_modal(app)
+    _register_plot_export(app)
+    _register_csv_export(app)
+
+
+def _register_help_modal(app: Dash):
     @app.callback(
         Output("qc-help-modal", "is_open"),
         Input("qc-help-button", "n_clicks"),
@@ -302,6 +309,8 @@ def _register_modals_and_exports(app: Dash):
             return not is_open
         return is_open
 
+
+def _register_export_modal(app: Dash):
     @app.callback(
         Output("qc-export-modal", "is_open"),
         [
@@ -318,6 +327,8 @@ def _register_modals_and_exports(app: Dash):
             return not is_open
         return is_open
 
+
+def _register_plot_export(app: Dash):
     # The plot export writes files on this machine: it starts from a request
     # Store that this main-process gate writes only for a page on this
     # machine (C14 as extended on 2026-12-03; app/utils/remote_gate.py).
@@ -358,6 +369,8 @@ def _register_modals_and_exports(app: Dash):
         return _write_plot_images(set_progress, export_dir, export_filename,
                                   config, figures)
 
+
+def _register_csv_export(app: Dash):
     @app.callback(
         Output("download-qc-report", "data"),
         Input("export-qc-report", "n_clicks"),
