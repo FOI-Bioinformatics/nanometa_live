@@ -94,9 +94,12 @@ describe('Export Plots', () => {
     })
     expect(saved[0].svg.querySelector('svg polyline, svg [data-lone-point]')).not.toBeNull()
     expect(saved[2].svg.querySelectorAll('svg rect[data-bar]')).toHaveLength(body.charts.bars.filter((b) => b.reads !== null).length)
-    // The page says which files were saved.
+    // The page says which files it handed to the browser; it does not claim
+    // they were saved (a multiple-download prompt can block some; F-M2).
     const status = screen.getByRole('status')
     await waitFor(() => expect(status).toHaveTextContent(OWN_WORDS.plotsSaved))
+    expect(OWN_WORDS.plotsSaved).toBe('Handed to the browser to download:')
+    expect(status.textContent).not.toMatch(/saved/i)
     for (const s of saved) expect(status).toHaveTextContent(s.name)
   })
 

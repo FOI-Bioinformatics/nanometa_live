@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
@@ -12,6 +13,7 @@ import { fixture } from '../test/fixtures'
 import { renderWithData, type Answers } from '../test/render'
 import { FakeEventSource, installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { DashboardExport } from './ExportDialog'
+import { ExportFollowProvider } from './ExportFollowProvider'
 import { OWN_WORDS, WORDS } from './words'
 
 const defaults = (name = 'defaults') => fixture('exports', name) as ExportDefaults
@@ -314,5 +316,183 @@ describe('DashboardExport', () => {
     await show({ '/exports/defaults': json({ detail: 'SENTINEL this machine only' }, 403) })
     const dialog = await openDialog()
     expect(await within(dialog).findByText('SENTINEL this machine only')).toBeInTheDocument()
+  })
+})
+
+/** A page that can leave the Dashboard and come back: the follow is held above it, as in the shell. */
+function Navigable() {
+  const [here, setHere] = useState(true)
+  return (
+    <ExportFollowProvider>
+      <button type="button" onClick={() => setHere((h) => !h)}>SENTINEL navigate</button>
+      {here && <DashboardExport />}
+    </ExportFollowProvider>
+  )
+}
+
+const closeButton = (dialog: HTMLElement) => within(dialog).getByRole('button', { name: WORDS.exportClose })
+
+describe('DashboardExport, final fix wave of plan 4c', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    installStreamFakes()
+  })
+  afterEach(() => {
+    uninstallStreamFakes()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('a running export offers Close beside Cancel; Close leaves it running and reopening shows it again', async () => {
+    const answer = started()
+    await show({
+      '/exports': json(answer, 202),
+      [`/jobs/${answer.job.id}`]: json(job('export_running')),
+    })
+    let dialog = await openDialog()
+    await waitFor(() => expect(folderBox(dialog)).toHaveValue(defaults().folder))
+    await userEvent.click(generate(dialog))
+    await within(dialog).findByText(job('export_running').progress_text as string)
+    expect(within(dialog).getByRole('button', { name: WORDS.exportCancel })).toBeEnabled()
+    await userEvent.click(closeButton(dialog))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // Closing is not cancelling.
+    expect(calls(`/jobs/${answer.job.id}/cancel`)).toHaveLength(0)
+
+    dialog = await openDialog()
+    expect(await within(dialog).findByText(job('export_running').progress_text as string)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: WORDS.exportCancel })).toBeEnabled()
+    expect(generate(dialog)).toBeDisabled()
+  })
+
+  it('an export that ends while the dialog is closed states its outcome when it is opened again', async () => {
+    const answer = started()
+    let current: JobView = job('export_running')
+    await show({
+      '/exports': json(answer, 202),
+      [`/jobs/${answer.job.id}`]: () => Response.json(current),
+      [`/exports/${answer.export_id}`]: json(exportStatus('status_failed_disk_full')),
+    })
+    let dialog = await openDialog()
+    await waitFor(() => expect(folderBox(dialog)).toHaveValue(defaults().folder))
+    await userEvent.click(generate(dialog))
+    await within(dialog).findByText(job('export_running').progress_text as string)
+    await userEvent.click(closeButton(dialog))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    current = job('export_failed_disk_full')
+    await emit('job.done')
+    dialog = await openDialog()
+    const sentence = exportStatus('status_failed_disk_full').sentence
+    expect(await within(within(dialog).getByRole('alert')).findByText(sentence)).toBeInTheDocument()
+
+    // Once stated, closing and opening again lets it go.
+    await userEvent.click(closeButton(dialog))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    dialog = await openDialog()
+    await waitFor(() => expect(folderBox(dialog)).toHaveValue(defaults().folder))
+    expect(within(dialog).queryByText(sentence)).toBeNull()
+    expect(within(dialog).getByRole('button', { name: WORDS.exportCancel })).toBeInTheDocument()
+  })
+
+  it('a navigation away and back keeps the running export, with its progress and Cancel', async () => {
+    const answer = started()
+    await renderWithData(<Navigable />, {
+      answers: {
+        '/exports/defaults': json(defaults()),
+        '/exports': json(answer, 202),
+        [`/jobs/${answer.job.id}`]: json(job('export_running')),
+      },
+    })
+    let dialog = await openDialog()
+    await waitFor(() => expect(folderBox(dialog)).toHaveValue(defaults().folder))
+    await userEvent.click(generate(dialog))
+    await within(dialog).findByText(job('export_running').progress_text as string)
+    await userEvent.click(closeButton(dialog))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await userEvent.click(screen.getByRole('button', { name: 'SENTINEL navigate' }))
+    expect(screen.queryByRole('button', { name: WORDS.exportResults })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'SENTINEL navigate' }))
+
+    dialog = await openDialog()
+    expect(await within(dialog).findByText(job('export_running').progress_text as string)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: WORDS.exportCancel })).toBeEnabled()
+  })
+
+  it('a reload finds the running export in the defaults and follows it, Cancel included', async () => {
+    const running = fixture('exports', 'defaults_running') as ExportDefaults
+    const id = running.running?.job_id as string
+    await show({
+      '/exports/defaults': json(running),
+      [`/jobs/${id}`]: json({ ...job('export_running'), progress_text: 'SENTINEL found (30%)' }),
+      [`/jobs/${id}/cancel`]: json(job('export_running'), 202),
+    })
+    const dialog = await openDialog()
+    expect(await within(dialog).findByText('SENTINEL found (30%)')).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: WORDS.exportCancel }))
+    await waitFor(() => expect(calls(`/jobs/${id}/cancel`)).toHaveLength(1))
+  })
+
+  it('a busy refusal makes the dialog follow the running export', async () => {
+    const running = fixture('exports', 'defaults_running') as ExportDefaults
+    const id = running.running?.job_id as string
+    let current: ExportDefaults = defaults()
+    await show({
+      '/exports/defaults': () => Response.json(current),
+      '/exports': json(refusal('refusal_busy'), 409),
+      [`/jobs/${id}`]: json({ ...job('export_running'), progress_text: 'SENTINEL other tab (40%)' }),
+    })
+    const dialog = await openDialog()
+    await waitFor(() => expect(folderBox(dialog)).toHaveValue(defaults().folder))
+    // Another tab started an export meanwhile.
+    current = running
+    await userEvent.click(generate(dialog))
+    expect(await within(dialog).findByText(refusal('refusal_busy').detail)).toBeInTheDocument()
+    expect(refusal('refusal_busy').detail).not.toMatch(/cancel it/)
+    expect(await within(dialog).findByText('SENTINEL other tab (40%)')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: WORDS.exportCancel })).toBeEnabled()
+  })
+
+  it('an export lost to a server restart states that its outcome is unknown', async () => {
+    const answer = started()
+    let jobAnswer: () => Response = json(job('export_running'))
+    const unknown = 'SENTINEL outcome unknown after a restart.'
+    await show({
+      '/exports': json(answer, 202),
+      [`/jobs/${answer.job.id}`]: () => jobAnswer(),
+      [`/exports/${answer.export_id}`]: json({ detail: unknown }, 404),
+    })
+    const dialog = await openDialog()
+    await waitFor(() => expect(folderBox(dialog)).toHaveValue(defaults().folder))
+    await userEvent.click(generate(dialog))
+    await within(dialog).findByText(job('export_running').progress_text as string)
+    // The server restarted: the job is no longer known.
+    jobAnswer = json({ detail: 'SENTINEL unknown job' }, 404)
+    await emit('job.done')
+    expect(await within(within(dialog).getByRole('alert')).findByText(unknown)).toBeInTheDocument()
+    expect(within(dialog).queryByRole('link', { name: OWN_WORDS.downloadReport })).toBeNull()
+    expect(generate(dialog)).toBeEnabled()
+  })
+
+  it('job.done that arrives before the 202 is handled still ends in the outcome', async () => {
+    const answer = started()
+    let release: (r: Response) => void = () => undefined
+    await show({
+      '/exports': () => new Promise<Response>((resolve) => { release = resolve }),
+      [`/jobs/${answer.job.id}`]: json(job('export_done')),
+      [`/exports/${answer.export_id}`]: json(exportStatus('status_done')),
+    })
+    const dialog = await openDialog()
+    await waitFor(() => expect(generate(dialog)).toBeEnabled())
+    await userEvent.click(generate(dialog))
+    await waitFor(() => expect(calls('/exports')).toHaveLength(1))
+    // The export ended before its 202 reached the page.
+    await emit('job.done')
+    await act(async () => {
+      release(Response.json(answer, { status: 202 }))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(await within(dialog).findByText(exportStatus('status_done').sentence)).toBeInTheDocument()
+    expect(within(dialog).getByRole('link', { name: OWN_WORDS.downloadReport })).toBeInTheDocument()
   })
 })

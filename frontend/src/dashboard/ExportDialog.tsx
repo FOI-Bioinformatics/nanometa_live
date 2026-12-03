@@ -11,6 +11,8 @@ import { isGone, keys, useExportDefaults, useExportStatus, useJob } from '../api
 import { FolderDialog } from '../components/FolderDialog'
 import { page } from '../run/context'
 import { JOB_STYLES, runLevelStyle } from '../theme/tone'
+import { useExportFollowContext } from './exportContext'
+import { ExportFollowProvider } from './ExportFollowProvider'
 import { OWN_WORDS, WORDS } from './words'
 
 type Style = { bg: string; border: string; fg: string; Icon: (typeof JOB_STYLES)['done']['Icon'] }
@@ -26,9 +28,6 @@ type Notice =
   | { kind: 'cancelRefused'; detail: string }
   | { kind: 'denied'; sentence: string | null; reload: boolean }
   | { kind: 'failed' }
-
-/** The export this dialog started and follows: its id and its job's. */
-type Followed = { exportId: string; jobId: string }
 
 /** Which request is in flight: Generate and Cancel wait until it is answered. */
 type Pending = 'generate' | 'cancel' | null
@@ -82,13 +81,18 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof ApiError && error.detail !== null ? error.detail : fallback
 }
 
-/** The export's end, as this machine reads it (GET /exports/{id}); the download when a report.html is on disk. */
+/**
+ * The export's end, as this machine reads it (GET /exports/{id}); the
+ * download when a report.html is on disk. An export the server does not
+ * know (404, after a restart) is stated with the server's sentence: its
+ * outcome is unknown (F-M3).
+ */
 function outcomeBox(exportId: string, status: UseQueryResult<ExportStatus>): ReactNode {
   const data = status.data
   if (data === undefined) {
-    return status.isError
-      ? <Box style={runLevelStyle('info')} text={errorText(status.error, OWN_WORDS.exportStatusUnreadable)} />
-      : null
+    if (!status.isError) return null
+    const style = isGone(status.error) ? runLevelStyle('warning') : runLevelStyle('info')
+    return <Box style={style} text={errorText(status.error, OWN_WORDS.exportStatusUnreadable)} />
   }
   return (
     <Box style={jobStateStyle(data.state)} text={data.sentence}>
@@ -121,14 +125,24 @@ function outcomeBox(exportId: string, status: UseQueryResult<ExportStatus>): Rea
  * is the server's.
  */
 export function DashboardExport() {
+  // The shell holds the follow for every page; outside it (a page rendered
+  // alone) the dialog holds its own.
+  return useExportFollowContext() === null
+    ? <ExportFollowProvider><ExportControl /></ExportFollowProvider>
+    : <ExportControl />
+}
+
+function ExportControl() {
   const client = useQueryClient()
+  const exportFollow = useExportFollowContext()
+  if (exportFollow === null) throw new Error('ExportControl needs an ExportFollowProvider')
+  const { followed, follow, markShown, dismiss, dismissed } = exportFollow
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState<string | null>(null)
   const [includeRaw, setIncludeRaw] = useState(true)
   const [browsing, setBrowsing] = useState(false)
   const [pending, setPending] = useState<Pending>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
-  const [followed, setFollowed] = useState<Followed | null>(null)
 
   // The folder browser is unmounted when it closes, so Mantine returns no
   // focus from it: the focus is put back on Browse, inside this dialog.
@@ -148,12 +162,29 @@ export function DashboardExport() {
   const folder = typed ?? defaults.data?.folder ?? ''
   const awaitingDefault = typed === null && defaults.data === undefined && defaults.isFetching
 
+  // The dialog has stated the export's end once its sentence (or the
+  // server's refusal to give one) is on screen; only then may it be let go.
+  const outcomeOnScreen = open && ended && (status.data !== undefined || status.isError)
+  useEffect(() => {
+    if (outcomeOnScreen && followed !== null && !followed.shown) markShown(followed.exportId)
+  }, [outcomeOnScreen, followed, markShown])
+
+  // The export the server says is running (GET /exports/defaults, read when
+  // the dialog opens): an export this page lost (a reload) or did not start
+  // (another tab). It is followed unless this page let it go, and only from
+  // an answer read since the dialog opened, never from a cached one.
+  const serverRunning = open && !defaults.isFetching ? defaults.data?.running ?? null : null
+  useEffect(() => {
+    if (serverRunning === null || running) return
+    if (followed?.exportId === serverRunning.export_id || dismissed(serverRunning.export_id)) return
+    follow(serverRunning.export_id, serverRunning.job_id)
+  }, [serverRunning, running, followed, follow, dismissed])
+
   const openDialog = () => {
-    // An export still running is shown again; an ended one is not.
-    if (!running) {
-      setFollowed(null)
-      setNotice(null)
-    }
+    // A running export is shown again, and an ended one whose end the
+    // dialog has not stated yet; one whose end was stated is let go.
+    if (followed !== null && ended && followed.shown) dismiss()
+    if (!running) setNotice(null)
     setOpen(true)
   }
   const close = () => {
@@ -161,6 +192,9 @@ export function DashboardExport() {
     setBrowsing(false)
     setOpen(false)
   }
+  // A busy refusal or a request without an answer may leave an export
+  // running that this page does not follow: the defaults name it.
+  const lookForRunningExport = () => void client.invalidateQueries({ queryKey: keys.exportDefaults })
 
   const generate = async () => {
     setPending('generate')
@@ -169,8 +203,9 @@ export function DashboardExport() {
       const { status: code, body } = await api.exportStart(folder, includeRaw)
       if (code === 409) {
         const refusal = body as ExportRefusal
-        setFollowed(null)
+        if (followed !== null) dismiss()
         setNotice({ kind: 'refusal', title: refusal.title, detail: refusal.detail })
+        if (refusal.code === 'busy') lookForRunningExport()
         return
       }
       const answer = body as ExportStarted
@@ -178,11 +213,14 @@ export function DashboardExport() {
       // Its events may have come before this answer was handled; they found
       // no query to mark, so the record is read once more.
       void client.invalidateQueries({ queryKey: keys.job(answer.job.id) })
-      setFollowed({ exportId: answer.export_id, jobId: answer.job.id })
+      if (followed !== null) dismiss()
+      follow(answer.export_id, answer.job.id)
     } catch (error) {
-      setNotice(error instanceof ApiError && error.status === 403
+      const denied = error instanceof ApiError && error.status === 403
+      setNotice(denied
         ? { kind: 'denied', sentence: error.detail, reload: error.reload }
         : { kind: 'failed' })
+      if (!denied) lookForRunningExport()
     } finally {
       setPending(null)
     }
@@ -223,8 +261,9 @@ export function DashboardExport() {
       }
     } else {
       const outcome = outcomeBox(followed.exportId, status)
-      if (status.data?.state === 'failed') assertive.push(<div key="outcome">{outcome}</div>)
-      else polite = outcome
+      if (status.data?.state === 'failed' || (status.data === undefined && isGone(status.error))) {
+        assertive.push(<div key="outcome">{outcome}</div>)
+      } else polite = outcome
     }
   }
 
@@ -285,7 +324,11 @@ export function DashboardExport() {
         </div>
         <div className="nm-export-actions">
           {running ? (
-            <Button variant="default" disabled={pending !== null} onClick={() => void cancel()}>{WORDS.exportCancel}</Button>
+            <>
+              {/* Close leaves the export running; the dialog shows it again when opened. */}
+              <Button variant="default" disabled={pending !== null} onClick={close}>{WORDS.exportClose}</Button>
+              <Button variant="default" disabled={pending !== null} onClick={() => void cancel()}>{WORDS.exportCancel}</Button>
+            </>
           ) : (
             <Button variant="default" disabled={pending !== null} onClick={close}>
               {followed === null ? WORDS.exportCancel : WORDS.exportClose}

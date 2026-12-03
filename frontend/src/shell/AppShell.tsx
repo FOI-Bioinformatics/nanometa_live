@@ -1,6 +1,7 @@
 import { Outlet } from '@tanstack/react-router'
 
 import './shell.css'
+import { ExportFollowProvider } from '../dashboard/ExportFollowProvider'
 import { ReportHost } from '../report/ReportHost'
 import { NoticeRegion } from '../run/NoticeRegion'
 import { OfflineProvider } from '../run/OfflineProvider'
@@ -28,13 +29,16 @@ import { VerdictStrip } from './VerdictStrip'
  * banner does not scroll; the navigation and the page below it do, each on
  * its own. The Pathogen Report dialog is held
  * here for every page (ReportHost), so the URL that names it opens it on any
- * page and after a reload.
+ * page and after a reload. The export the Dashboard's Export Results
+ * dialog follows is held here too (ExportFollowProvider), so leaving the
+ * Dashboard does not lose it.
  */
 export function AppShell() {
   return (
     <ReportHost>
       <RunControlProvider>
         <OfflineProvider>
+        <ExportFollowProvider>
         <div className="nm-shell">
           <header className="nm-banner">
             <div className="nm-topbar">
@@ -62,6 +66,7 @@ export function AppShell() {
             </main>
           </div>
         </div>
+        </ExportFollowProvider>
         </OfflineProvider>
       </RunControlProvider>
     </ReportHost>

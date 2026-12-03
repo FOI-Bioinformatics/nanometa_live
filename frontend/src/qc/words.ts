@@ -254,9 +254,12 @@ export const OWN_WORDS = {
   tableError: 'The sample table could not be loaded.',
   // The error of the processing charts' request; Dash makes no such request.
   chartsError: 'The processing charts could not be loaded.',
-  // Export Plots saves the files as browser downloads, named as Dash names
-  // them; Dash wrote them into a folder on the server and named the folder.
-  plotsSaved: 'Saved as browser downloads:',
+  // Export Plots hands the files to the browser to download, named as Dash
+  // names them; whether the browser keeps all four (a multiple-download
+  // prompt can block some) is not known to the page, so the line says what
+  // the page did (final review of plan 4c, F-M2). Dash wrote them into a
+  // folder on the server and named the folder.
+  plotsSaved: 'Handed to the browser to download:',
   // Shown while the images are made; Dash showed a toast from its worker.
   plotsSaving: 'Making the plot images...',
 }

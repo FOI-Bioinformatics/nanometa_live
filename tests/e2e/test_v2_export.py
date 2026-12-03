@@ -57,7 +57,12 @@ SELECT = "Select"
 EXPORT_PLOTS = "Export Plots"
 EXPORT_PLOTS_TITLE = "Export QC Plots"
 EXPORT_BUTTON = "Export"
-PLOTS_SAVED = "Saved as browser downloads:"
+PLOTS_SAVED = "Handed to the browser to download:"
+#: The least share of an exported QC image drawn darker than luma 100: the
+#: title, axis labels and ticks of the light scheme. Measured on 2026-12-03
+#: (see the phase note's final fix wave); a pale dark-scheme rendering
+#: draws none.
+DARK_SHARE_MIN = 0.002
 # Taxonomy's Export link (frontend/src/taxonomy/words.ts).
 TAXONOMY_EXPORT = "Export"
 
@@ -355,6 +360,52 @@ def test_cancel_during_the_raw_copy_leaves_nothing(export_server, page, external
     assert external_requests == []
 
 
+def test_a_reload_finds_the_running_export_and_cancels_it(export_server, page,
+                                                          monkeypatch,
+                                                          external_requests):
+    """F-I2 of plan 4c's final review: after a reload, the dialog follows
+    the running export the server names (GET /exports/defaults ``running``):
+    its progress, Close and Cancel. The export is held in the server's own
+    process until the cancel is asked, so the test does not race a copy."""
+    import threading
+
+    from nanometa_live.api import exports as exports_module
+    from nanometa_live.api.jobs import CANCELLED_TEXT
+    server = export_server(populated=True)
+    real = exports_module.ReportGenerator.generate
+    asked, release = threading.Event(), threading.Event()
+
+    def held(self, *args, **kwargs):
+        kwargs["progress_cb"](5, "SENTINEL held export")
+        asked.set()
+        release.wait(60)
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(exports_module.ReportGenerator, "generate", held)
+    try:
+        target = server.root / "out"
+        _open_export(page, server)
+        started = _generate(page, target, include_raw=False)
+        assert asked.wait(30)
+        _expect()(_polite(page)).to_contain_text("SENTINEL held export (5%)")
+        page.reload()
+        page.get_by_role("button", name=EXPORT_RESULTS).click()
+        dialog = _dialog(page)
+        _expect()(dialog).to_be_visible()
+        _expect()(_polite(page)).to_contain_text("SENTINEL held export (5%)",
+                                                 timeout=30_000)
+        _expect()(dialog.get_by_role("button", name="Close")).to_be_enabled()
+        with page.expect_response(lambda r: r.url.endswith(
+                f"/api/v1/jobs/{started['job']['id']}/cancel")) as cancel:
+            dialog.get_by_role("button", name=CANCEL).click()
+        assert cancel.value.status == 202, cancel.value.text()
+    finally:
+        release.set()
+    _expect()(_polite(page)).to_contain_text(CANCELLED_TEXT, timeout=30_000)
+    assert list(target.glob("nanometa_report_*")) == []
+    assert external_requests == []
+
+
 # --------------------------------------------------------------------------- #
 # Offline: the report and the Taxonomy file load nothing from elsewhere
 # --------------------------------------------------------------------------- #
@@ -491,13 +542,19 @@ def _png_pixels(data: bytes):
 def _png_summary(data: bytes) -> Dict[str, float]:
     width, height, bpp, rows = _png_pixels(data)
     white = (255, 255, 255)
-    painted = 0
+    painted = dark = 0
     for row in rows:
         for x in range(0, width * bpp, bpp):
-            if tuple(row[x:x + 3]) != white:
+            r, g, b = row[x:x + 3]
+            if (r, g, b) != white:
                 painted += 1
-    return {"width": width, "height": height,
-            "corner": tuple(rows[0][:3]), "painted": painted / (width * height)}
+            # Rec. 601 luma: the light scheme draws its text and axes in a
+            # dark token; a leak of the dark scheme draws them pale.
+            if 0.299 * r + 0.587 * g + 0.114 * b < 100:
+                dark += 1
+    return {"width": width, "height": height, "corner": tuple(rows[0][:3]),
+            "painted": painted / (width * height),
+            "dark": dark / (width * height)}
 
 
 def test_qc_plots_and_the_taxonomy_file_download(export_server, browser):
@@ -548,6 +605,9 @@ def test_qc_plots_and_the_taxonomy_file_download(export_server, browser):
         assert s["width"] == QC_PNG_WIDTH and s["height"] > 200, (name, s)
         assert s["corner"] == (255, 255, 255), (name, s)       # white, not dark
         assert 0.005 < s["painted"] < 0.9, (name, s)           # a chart was drawn
+        # Text in the light scheme's dark token, not pale dark-scheme text
+        # (final review of plan 4c, F-M1).
+        assert s["dark"] > DARK_SHARE_MIN, (name, s)
 
     assert re.fullmatch(r"taxonomy_sankey_all_samples_\d{8}_\d{6}\.html", taxonomy_name), \
         taxonomy_name
@@ -572,7 +632,7 @@ def test_a_lan_peer_cannot_export_or_download(export_server, page, context,
     from fastapi.testclient import TestClient
 
     from nanometa_live.api.write_guard import (
-        LOOPBACK_SENTENCE, READ_LOOPBACK_SENTENCE, cookie_name)
+        EXPORT_READ_LOOPBACK_SENTENCE, LOOPBACK_SENTENCE, cookie_name)
     server = export_server(populated=True)
     _open_export(page, server)
     started = _generate(page, server.root / "out", include_raw=False)
@@ -596,7 +656,7 @@ def test_a_lan_peer_cannot_export_or_download(export_server, page, context,
         refused = lan.get(path, headers={"Cookie": f"{cookie_name(port)}={token}"})
         assert refused.status_code == 403, (path, refused.text)
         assert refused.json()["code"] == "loopback", path
-        assert refused.json()["detail"] == READ_LOOPBACK_SENTENCE, path
+        assert refused.json()["detail"] == EXPORT_READ_LOOPBACK_SENTENCE, path
         assert refused.headers["x-content-type-options"] == "nosniff", path
         assert b"<html" not in refused.content.lower(), path
     # Nothing was written and no job started.
