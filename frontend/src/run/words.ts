@@ -39,6 +39,15 @@ export const WORDS = {
   cancelledTitle: 'Run cancelled',
   // dash: nanometa_live/app/callbacks/start_stop.py
   cancelledMessage: 'Update the Nanometa Live Results Folder (output) in the Configuration tab and try again.',
+  /** The offline switch in the header (offline-mode-toggle) and its badge. */
+  // dash: nanometa_live/app/components/header.py
+  offlineLabel: 'Offline',
+  // dash: nanometa_live/app/components/header.py
+  offlineTitle: 'Toggle offline (no network) mode',
+  // dash: nanometa_live/app/components/header.py
+  offlineHelp: 'Offline mode makes no network calls (no NCBI/GTDB taxonomy or genome downloads, no GitHub pipeline probe). Use it on air-gapped or field machines. The change takes effect immediately and is saved.',
+  // dash: nanometa_live/app/components/header.py
+  offlineBadge: 'OFFLINE',
 }
 
 // Words that the current (Dash) interface does not write; each carries its
@@ -62,4 +71,10 @@ export const OWN_WORDS = {
   dismiss: 'Close notice',
   // Accessible name of the notice region; Dash's toasts have none.
   notices: 'Run control notices',
+  // Accessible name of the offline switch's notice region; Dash's toasts have none.
+  offlineNotices: 'Offline mode notices',
+  // No answer, or an answer that is neither a view nor a refusal; Dash switches in process.
+  offlineFailed: 'The request could not be completed. The switch shows the mode the server holds.',
+  // The run status is not current, so the switch cannot show the mode the server holds; Dash's switch follows its own tab.
+  offlineStale: 'The run status is not current, so the offline switch waits until the server can be reached.',
 }

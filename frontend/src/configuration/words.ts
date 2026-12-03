@@ -51,6 +51,56 @@ export const WORDS = {
   databaseTitle: 'Database Settings',
   // dash: nanometa_live/app/components/config_form.py
   databaseNote: 'Taxonomy mapping is handled automatically. Database downloads are available in the Watchlist & Preparation tab.',
+  /** The page's actions beside Apply, with Dash's tooltips. */
+  // dash: nanometa_live/app/layouts/config_layout.py
+  load: 'Load',
+  // dash: nanometa_live/app/layouts/config_layout.py
+  loadButtonTitle: 'Load a previously saved configuration',
+  // dash: nanometa_live/app/layouts/config_layout.py
+  save: 'Save for Later',
+  // dash: nanometa_live/app/layouts/config_layout.py
+  saveButtonTitle: 'Save these settings as a named preset you can load later',
+  // dash: nanometa_live/app/layouts/config_layout.py
+  reset: 'Reset',
+  // dash: nanometa_live/app/layouts/config_layout.py
+  resetTitle: 'Reset all settings to default values',
+  /** The Reset confirmation (reset-config-modal). */
+  // dash: nanometa_live/app/layouts/config_layout.py
+  resetQuestion: 'Reset All Settings?',
+  // dash: nanometa_live/app/layouts/config_layout.py
+  resetWarning: 'This will discard all your current settings and restore factory defaults. Any unsaved changes will be lost.',
+  // dash: nanometa_live/app/layouts/config_layout.py
+  resetPresets: 'Saved presets will not be affected.',
+  // dash: nanometa_live/app/layouts/config_layout.py
+  resetCancel: 'Cancel',
+  // dash: nanometa_live/app/layouts/config_layout.py
+  resetConfirm: 'Reset to Defaults',
+  /** The Load dialog (load-config-modal) and its list of saved configurations. */
+  // dash: nanometa_live/app/layouts/config_layout.py
+  loadTitle: 'Load Configuration',
+  // dash: nanometa_live/app/layouts/config_layout.py
+  loadWaiting: 'Loading available configurations...',
+  // dash: nanometa_live/app/tabs/config_tab.py
+  loadNone: 'No saved configurations found.',
+  // dash: nanometa_live/app/tabs/config_tab_helpers.py
+  created: (date: string) => `Created: ${date}`,
+  // dash: nanometa_live/app/tabs/config_tab_helpers.py
+  loadOne: 'Load',
+  // dash: nanometa_live/app/tabs/config_tab_helpers.py
+  deleteOne: 'Delete this preset',
+  // dash: nanometa_live/app/layouts/config_layout.py
+  loadClose: 'Close',
+  /** The Save dialog (save-config-modal). */
+  // dash: nanometa_live/app/layouts/config_layout.py
+  saveTitle: 'Save Configuration',
+  // dash: nanometa_live/app/layouts/config_layout.py
+  saveName: 'Configuration Name',
+  // dash: nanometa_live/app/layouts/config_layout.py
+  savePlaceholder: 'Enter a name for this configuration',
+  // dash: nanometa_live/app/layouts/config_layout.py
+  saveConfirm: 'Save',
+  // dash: nanometa_live/app/layouts/config_layout.py
+  saveCancel: 'Cancel',
 }
 
 // Words that the current (Dash) interface does not write; each carries its
@@ -74,4 +124,14 @@ export const OWN_WORDS = {
   folderError: 'The folders could not be listed.',
   // Marks a listed folder that is a symbolic link; Dash's tree does not list links apart.
   folderLink: 'symbolic link',
+  // Accessible name of the list of saved configurations; Dash's list group has none.
+  presetList: 'Saved configurations',
+  // GET /config/presets failed and nothing was received; Dash lists in process.
+  presetsError: 'The saved configurations could not be listed.',
+  // Accessible name of a dialog's notice region; Dash's toasts have none.
+  dialogNotices: 'Notices of this dialog',
+  // The mode the configuration holds, and where it is switched (ruling 8): Dash shows the mode in its header only.
+  offlineOn: 'Offline mode is on: no network calls are made. It is switched with Offline in the header.',
+  // As offlineOn, for the mode off.
+  offlineOff: 'Offline mode is off. It is switched with Offline in the header.',
 }

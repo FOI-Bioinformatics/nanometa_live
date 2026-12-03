@@ -42,6 +42,7 @@ export type ConfigRefusalView = Schemas['ConfigRefusalView']
 export type ConfigPathCheckResponse = Schemas['ConfigPathCheckResponse']
 export type ConfigFoldersResponse = Schemas['ConfigFoldersResponse']
 export type ConfigPresetsResponse = Schemas['ConfigPresetsResponse']
+export type ConfigPresetView = Schemas['ConfigPresetView']
 /** A value Apply sends for one field: a text, a switch's state, or a multiple choice's texts. */
 export type ConfigValue = string | boolean | string[]
 /** A collision decision; a first press sends none. */

@@ -342,3 +342,58 @@
   padding: 0;
   border: 0;
 }
+
+/* Load, Save for Later and Reset beside Apply; they wrap at narrow widths. */
+.nm-config-more-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nm-config-dialog-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.nm-config-dialog-text {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+/* The saved configurations: label and date, then Load and Delete. */
+.nm-config-preset-list {
+  max-height: 400px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.nm-config-preset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.nm-config-preset + .nm-config-preset {
+  border-top: 1px solid var(--nm-border);
+}
+
+.nm-config-preset-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nm-config-preset-actions {
+  display: flex;
+  gap: 8px;
+}

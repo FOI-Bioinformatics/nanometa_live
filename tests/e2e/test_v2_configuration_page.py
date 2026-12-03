@@ -4,7 +4,9 @@ The page loads in both colour schemes with nothing serious for axe, makes
 no request outside the server's origin, and stays within its DOM budget
 with the advanced groups closed; the folder dialog passes axe while open;
 and an Apply goes through the write guard's cookie to the configuration
-service, whose refusal is shown beside the field it names. The page is
+service, whose refusal is shown beside the field it names. Save, Load,
+Reset and the header's offline switch go through the guard as well, and
+each of their dialogs passes axe while open (Task 8). The page is
 opened at a loopback name: the configuration is read only from this
 machine, and the read guard checks the Host.
 """
@@ -127,3 +129,87 @@ def test_a_refused_apply_names_the_field_beside_it(live_server, page, external_r
     assert server.get_json("/api/v1/config")["view"]["version"] == view["version"]
     expect(apply).to_be_enabled()
     assert external_requests == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_reset_presets_and_the_offline_switch_in_both_schemes(live_server, browser, run_axe, scheme,
+                                                              dataset_with_detection, monkeypatch):
+    """Save, Load, Reset and the header's offline switch go through the write
+    guard to the configuration service, and each dialog passes axe while
+    open (plan 4b Task 8). Offline mode's initialisation of the network
+    clients is replaced, so the switch changes nothing outside the service."""
+    import nanometa_live.app.app as app_module
+
+    switched: list = []
+    monkeypatch.setattr(app_module, "_init_offline_mode",
+                        lambda offline, cache_dir=None: switched.append(offline))
+    server = live_server(dataset_with_detection)
+    folder = str(server.get_json("/api/v1/config")["view"]["derived_results_folder"])
+    context = new_context(browser, scheme)
+    outside: list = []
+    violations = {}
+    try:
+        page = context.new_page()
+        page.on("request", lambda r: None if r.url.startswith(server.origin)
+                or r.url.startswith(("data:", "blob:")) else outside.append(r.url))
+        page.goto(server + "/v2/configuration")
+        expect = _expect()
+        notices = page.get_by_role("status", name=NOTICES)
+
+        # Save for Later: Python's name and notice.
+        page.get_by_role("button", name="Save for Later").click()
+        save = page.get_by_role("dialog", name="Save Configuration")
+        save.get_by_label("Configuration Name", exact=True).fill("browser kit")
+        _opened(page)
+        violations["save"] = run_axe(page)
+        with page.expect_response(lambda r: r.url.endswith("/api/v1/config/presets")
+                                  and r.request.method == "POST") as answer:
+            save.get_by_role("button", name="Save", exact=True).click()
+        assert answer.value.status == 200, answer.value.text()
+        expect(notices).to_contain_text("Successfully saved configuration as: browser kit")
+        expect(save).to_have_count(0)
+
+        # Load lists it by name and date, never by path.
+        page.get_by_role("button", name="Load", exact=True).click()
+        load = page.get_by_role("dialog", name="Load Configuration")
+        listing = load.get_by_role("list", name="Saved configurations")
+        expect(listing).to_contain_text("browser kit")
+        expect(listing).to_contain_text("Created: ")
+        assert "/" not in listing.inner_text().replace("Created: ", "")
+        assert folder not in load.inner_text()
+        _opened(page)
+        violations["load"] = run_axe(page)
+        load.get_by_role("button", name="Close", exact=True).click()
+        expect(load).to_have_count(0)
+
+        # Reset asks first, then resets through the service.
+        page.get_by_role("button", name="Reset", exact=True).click()
+        reset = page.get_by_role("dialog", name="Reset All Settings?")
+        expect(reset).to_contain_text("Saved presets will not be affected.")
+        _opened(page)
+        violations["reset"] = run_axe(page)
+        with page.expect_response(lambda r: r.url.endswith("/api/v1/config/reset")) as answer:
+            reset.get_by_role("button", name="Reset to Defaults").click()
+        assert answer.value.status == 200, answer.value.text()
+        expect(notices).to_contain_text("Configuration Reset")
+        expect(reset).to_have_count(0)
+
+        # The header's offline switch: the mode is the run status's, the notice Python's.
+        switch = page.get_by_role("switch", name="Offline")
+        expect(switch).not_to_be_checked()
+        switch.click()
+        expect(page.get_by_role("status", name="Offline mode notices")).to_contain_text(
+            "Network calls are now disabled; using local caches only.")
+        expect(switch).to_be_checked()
+        expect(page.get_by_text("OFFLINE", exact=True)).to_be_visible()
+        assert server.get_json("/api/v1/run/status")["offline"] is True
+        violations["offline"] = run_axe(page)
+        switch.click()
+        expect(switch).not_to_be_checked()
+        assert server.get_json("/api/v1/run/status")["offline"] is False
+    finally:
+        context.close()
+    assert switched == [True, False]
+    for name, found in violations.items():
+        assert _serious(found) == [], name
+    assert outside == []

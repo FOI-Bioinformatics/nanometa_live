@@ -3,6 +3,7 @@ import { Outlet } from '@tanstack/react-router'
 import './shell.css'
 import { ReportHost } from '../report/ReportHost'
 import { NoticeRegion } from '../run/NoticeRegion'
+import { OfflineSwitch } from '../run/OfflineSwitch'
 import { RunControl } from '../run/RunControl'
 import { RunControlProvider } from '../run/RunControlProvider'
 import { ConnectionNotice } from './ConnectionNotice'
@@ -17,8 +18,8 @@ import { VerdictStrip } from './VerdictStrip'
 
 /**
  * The frame every page sits in. The banner holds, from the top: the bar of
- * run state, the run control (Start or Stop), throughput and controls (one
- * row), the connection notice when the page is
+ * run state, the run control (Start or Stop), the offline switch, throughput
+ * and controls (one row), the connection notice when the page is
  * not receiving events (directly above the strip it qualifies), the verdict
  * strip, the run details, which wrap freely on their own line, and the run
  * control's notices (RunControlProvider holds its dialogs). The banner does not scroll; the navigation and
@@ -36,6 +37,7 @@ export function AppShell() {
               <span className="nm-title">Nanometa Live</span>
               <RunStateBadge />
               <RunControl />
+              <OfflineSwitch />
               <ShellThroughput />
               <span className="nm-spacer" />
               <ReadinessBadge />

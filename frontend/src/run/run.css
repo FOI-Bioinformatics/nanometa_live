@@ -119,3 +119,95 @@
 .nm-run-options li + li {
   margin-top: 8px;
 }
+
+/* The offline switch in the top bar: a native checkbox (role switch) drawn
+   as a track, the OFFLINE badge while it is on, and its notice, which hangs
+   below the bar so that the bar keeps its height. */
+.nm-offline {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.nm-offline-control,
+.nm-offline-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.nm-offline-label {
+  cursor: pointer;
+}
+
+.nm-offline-switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  border: 1px solid var(--nm-border);
+  border-radius: 9px;
+  background: var(--nm-surface);
+  cursor: pointer;
+}
+
+.nm-offline-switch::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--nm-text-muted);
+  transition: transform 120ms ease;
+}
+
+.nm-offline-switch:checked {
+  border-color: var(--mantine-primary-color-filled);
+  background: var(--mantine-primary-color-filled);
+}
+
+.nm-offline-switch:checked::before {
+  transform: translateX(14px);
+  background: var(--mantine-primary-color-contrast);
+}
+
+.nm-offline-switch:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 1px;
+}
+
+.nm-offline-switch:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.nm-offline-tip {
+  display: inline-flex;
+  color: var(--nm-text-muted);
+  cursor: help;
+}
+
+.nm-offline-badge {
+  padding: 0 6px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nm-offline-notices {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 300;
+  width: min(360px, calc(100vw - 32px));
+}
+
+.nm-offline-notices:not(:has(> div:not(:empty))) {
+  pointer-events: none;
+}

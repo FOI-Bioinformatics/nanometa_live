@@ -1,19 +1,17 @@
 import './configuration.css'
 
-import { ActionIcon, Button } from '@mantine/core'
+import { Button } from '@mantine/core'
 import { useQueryClient } from '@tanstack/react-query'
-import { IconCheck, IconX } from '@tabler/icons-react'
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { IconArrowBackUp, IconCheck, IconDeviceFloppy, IconFolderOpen } from '@tabler/icons-react'
+import { useCallback, useMemo, useState } from 'react'
 
 import {
-  api, ApiError, type ConfigFieldView, type ConfigNoticeView, type ConfigRefusalView,
-  type ConfigurationResponse, type ConfigurationViewModel, type ConfigValue,
+  api, ApiError, type ConfigFieldView, type ConfigurationResponse, type ConfigurationViewModel,
+  type ConfigValue, type WriteAnswer,
 } from '../api/client'
 import { keys, useConfiguration } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { StaleMark, StateFrame, type Stale } from '../components/StateFrame'
-import { page } from '../run/context'
-import { OWN_WORDS as RUN_WORDS } from '../run/words'
 import { configLevelStyle } from '../theme/tone'
 import { useDraft } from './draft'
 import { Field } from './Field'
@@ -22,63 +20,11 @@ import { FolderDialog } from './FolderDialog'
 import {
   draftValue, editDraft, fieldsByKey, fieldState, formMode, isShown, numberRefusals, requestValues,
 } from './form'
+import { NoticeRegions } from './notices'
+import { failureOf, outcomeOf, type PageNotice } from './outcome'
+import { LoadDialog, SaveDialog } from './PresetDialogs'
+import { ResetDialog } from './ResetDialog'
 import { OWN_WORDS, WORDS } from './words'
-
-/**
- * The answer of the last request this page sent: an accepted change's notice
- * (polite), and a refusal, the numbers refused before anything was sent, a
- * stale answer, a 403 or a request without an answer (assertive). Every
- * sentence is the server's, except the page's own words for a request that
- * got no answer and the fixed heading of the numbers refused.
- */
-type PageNotice =
-  | { kind: 'notice'; notice: ConfigNoticeView }
-  | { kind: 'refusal'; refusal: Pick<ConfigRefusalView, 'title' | 'message' | 'level'>; lines?: string[] }
-  | { kind: 'stale'; message: string }
-  | { kind: 'denied'; sentence: string | null; reload: boolean }
-  | { kind: 'failed' }
-
-function NoticeBox({ level, title, text, lines, onDismiss, children }: {
-  level: string; title?: string; text: string | null; lines?: string[]; onDismiss: () => void; children?: ReactNode
-}) {
-  const style = configLevelStyle(level)
-  return (
-    <div className="nm-config-notice" style={{ background: style.bg, borderColor: style.border, color: style.fg }}>
-      <style.Icon size={16} aria-hidden="true" className="nm-config-sentence-icon" />
-      <div className="nm-config-notice-body">
-        {title !== undefined && <strong>{title}</strong>}
-        {text !== null && <span className="nm-config-message">{text}</span>}
-        {lines !== undefined && lines.length > 0 && <ul className="nm-config-notice-lines">{lines.map((l) => <li key={l}>{l}</li>)}</ul>}
-        {children}
-      </div>
-      <ActionIcon variant="subtle" size="sm" aria-label={OWN_WORDS.dismiss} onClick={onDismiss}>
-        <IconX size={14} aria-hidden="true" />
-      </ActionIcon>
-    </div>
-  )
-}
-
-function noticeBox(notice: PageNotice, dismiss: () => void): ReactNode {
-  switch (notice.kind) {
-    case 'notice':
-      return <NoticeBox level={notice.notice.level} title={notice.notice.title} text={notice.notice.message} onDismiss={dismiss} />
-    case 'refusal':
-      return (
-        <NoticeBox level={notice.refusal.level} title={notice.refusal.title} text={notice.refusal.message}
-          lines={notice.lines} onDismiss={dismiss} />
-      )
-    case 'stale':
-      return <NoticeBox level="warning" text={notice.message} onDismiss={dismiss} />
-    case 'denied':
-      return (
-        <NoticeBox level="danger" text={notice.sentence ?? RUN_WORDS.deniedFallback} onDismiss={dismiss}>
-          {notice.reload && <Button size="xs" variant="default" onClick={() => page.reload()}>{RUN_WORDS.reload}</Button>}
-        </NoticeBox>
-      )
-    case 'failed':
-      return <NoticeBox level="danger" text={OWN_WORDS.requestFailed} onDismiss={dismiss} />
-  }
-}
 
 /** The titles of the groups holding any of `keys`. */
 function groupsHolding(view: ConfigurationViewModel, fieldKeys: string[]): string[] {
@@ -98,6 +44,7 @@ function ConfigurationForm({ view, stale }: { view: ConfigurationViewModel; stal
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const [browsing, setBrowsing] = useState<ConfigFieldView | null>(null)
+  const [dialog, setDialog] = useState<'reset' | 'load' | 'save' | null>(null)
 
   const fields = useMemo(() => fieldsByKey(view), [view])
   const mode = formMode(fields, draft)
@@ -117,10 +64,36 @@ function ConfigurationForm({ view, stale }: { view: ConfigurationViewModel; stal
     })
   }, [draft, view, setDraft])
 
-  /** Hold `answer`'s view as the current one (an accepted change, or the view a stale answer carries). */
-  const adopt = useCallback((answer: ConfigurationResponse, current: ConfigurationViewModel) => {
-    client.setQueryData<ConfigurationResponse>(keys.config, { epoch: answer.epoch, view: current, notice: null, refusal: null, stale: null })
-  }, [client])
+  /**
+   * Send a write that answers with a configuration view, and take its
+   * answer: an accepted change's or a stale answer's view becomes the
+   * current one and the draft goes; a refusal's sentences go beside their
+   * fields. The form waits until the answer.
+   */
+  const send = useCallback(async (write: () => Promise<WriteAnswer<ConfigurationResponse>>) => {
+    setPending(true)
+    setNotice(null)
+    try {
+      const answer = await write()
+      const outcome = outcomeOf(answer)
+      if (outcome.view !== null) {
+        client.setQueryData<ConfigurationResponse>(keys.config,
+          { epoch: answer.body.epoch, view: outcome.view, notice: null, refusal: null, stale: null })
+        setDraft(null)
+        setErrors({})
+      } else {
+        setErrors(outcome.fields)
+        open(groupsHolding(view, Object.keys(outcome.fields)))
+      }
+      setNotice(outcome.notice)
+    } catch (error) {
+      setNotice(failureOf(error))
+      // A saved configuration no longer listed: the next opening lists what is there.
+      if (error instanceof ApiError && error.status === 404) void client.invalidateQueries({ queryKey: keys.configPresets })
+    } finally {
+      setPending(false)
+    }
+  }, [client, view, open, setDraft])
 
   const apply = useCallback(async () => {
     const values = requestValues(view, draft)
@@ -131,38 +104,21 @@ function ConfigurationForm({ view, stale }: { view: ConfigurationViewModel; stal
       setNotice({ kind: 'refusal', refusal: { title: WORDS.invalidTitle, message: WORDS.invalidMessage, level: 'danger' }, lines: Object.values(refused) })
       return
     }
-    setPending(true)
-    setNotice(null)
-    try {
-      const { status, body } = await api.configApply(draft?.base ?? view.version, values)
-      if (status !== 409 && body.view) {
-        adopt(body, body.view)
-        setDraft(null)
-        setErrors({})
-        setNotice(body.notice ? { kind: 'notice', notice: body.notice } : null)
-      } else if (body.stale) {
-        adopt(body, body.stale.view)
-        setDraft(null)
-        setErrors({})
-        setNotice({ kind: 'stale', message: body.stale.message })
-      } else if (body.refusal) {
-        setErrors(body.refusal.fields)
-        open(groupsHolding(view, Object.keys(body.refusal.fields)))
-        setNotice({ kind: 'refusal', refusal: body.refusal })
-      } else {
-        throw new Error('an answer without a view, a refusal or a stale view')
-      }
-    } catch (error) {
-      setNotice(error instanceof ApiError && error.status === 403
-        ? { kind: 'denied', sentence: error.detail, reload: error.reload }
-        : { kind: 'failed' })
-    } finally {
-      setPending(false)
-    }
-  }, [view, draft, open, adopt, setDraft])
+    await send(() => api.configApply(draft?.base ?? view.version, values))
+  }, [view, draft, open, send])
 
-  const polite = notice?.kind === 'notice' ? noticeBox(notice, () => setNotice(null)) : null
-  const assertive = notice !== null && notice.kind !== 'notice' ? noticeBox(notice, () => setNotice(null)) : null
+  // Reset and Load replace the whole configuration the page shows: they are
+  // sent against its version, and the dialog closes with the answer.
+  const reset = useCallback(async () => {
+    await send(() => api.configReset(view.version))
+    setDialog(null)
+  }, [view, send])
+
+  const load = useCallback(async (name: string) => {
+    await send(() => api.configPresetLoad(name, view.version))
+    setDialog(null)
+  }, [view, send])
+
   const pinnedStyle = configLevelStyle('info')
   const staleStyle = configLevelStyle('warning')
 
@@ -190,6 +146,7 @@ function ConfigurationForm({ view, stale }: { view: ConfigurationViewModel; stal
       <p className="nm-config-results">
         <span>{OWN_WORDS.resultsFolder}</span> <code>{view.derived_results_folder}</code>
       </p>
+      <p className="nm-config-help">{view.offline ? OWN_WORDS.offlineOn : OWN_WORDS.offlineOff}</p>
 
       {/* While Apply is answered the fields wait: its answer replaces the
           draft, so an edit made meanwhile would be lost. */}
@@ -249,13 +206,42 @@ function ConfigurationForm({ view, stale }: { view: ConfigurationViewModel; stal
           leftSection={<IconCheck size={16} aria-hidden="true" />} onClick={() => void apply()}>
           {WORDS.apply}
         </Button>
+        <div className="nm-config-more-actions">
+          <Button variant="default" title={WORDS.loadButtonTitle} disabled={pending}
+            leftSection={<IconFolderOpen size={16} aria-hidden="true" />} onClick={() => setDialog('load')}>
+            {WORDS.load}
+          </Button>
+          <Button variant="default" title={WORDS.saveButtonTitle} disabled={pending}
+            leftSection={<IconDeviceFloppy size={16} aria-hidden="true" />} onClick={() => setDialog('save')}>
+            {WORDS.save}
+          </Button>
+          <Button variant="default" title={WORDS.resetTitle} disabled={pending}
+            leftSection={<IconArrowBackUp size={16} aria-hidden="true" />} onClick={() => setDialog('reset')}>
+            {WORDS.reset}
+          </Button>
+        </div>
         <p className="nm-config-help">{WORDS.footnote}</p>
       </div>
-      <div className="nm-config-notices">
-        <div role="status" aria-live="polite" aria-label={OWN_WORDS.notices}>{polite}</div>
-        <div role="alert" aria-live="assertive" aria-label={OWN_WORDS.notices}>{assertive}</div>
-      </div>
+      <NoticeRegions notice={notice} label={OWN_WORDS.notices} onDismiss={() => setNotice(null)} />
 
+      <ResetDialog opened={dialog === 'reset'} waiting={pending} onConfirm={() => void reset()}
+        onClose={() => setDialog(null)} />
+      {dialog === 'load' && (
+        <LoadDialog waiting={pending} onLoad={(name) => void load(name)} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'save' && (
+        <SaveDialog
+          initialName={(() => {
+            const name = fields.get('analysis_name')?.value_text
+            return typeof name === 'string' ? name : ''
+          })()}
+          onClose={() => setDialog(null)}
+          onSaved={(saved) => {
+            setNotice(saved)
+            setDialog(null)
+          }}
+        />
+      )}
       {browsing !== null && (
         <FolderDialog
           field={browsing.key}

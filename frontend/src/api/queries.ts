@@ -69,9 +69,14 @@ export function useConfiguration() {
   })
 }
 
-/** The saved configurations (GET /config/presets), requested only while `enabled`. */
+/**
+ * The saved configurations (GET /config/presets), requested only while
+ * `enabled` (the Load dialog is open). A Save or a Delete in another tab
+ * moves no configuration version, so no event says the list changed: it is
+ * asked again each time the dialog opens, as Dash's is.
+ */
 export function useConfigPresets(enabled = true) {
-  return useQuery({ ...shared, queryKey: keys.configPresets, queryFn: api.configPresets, enabled })
+  return useQuery({ ...shared, ...askedEachTime, queryKey: keys.configPresets, queryFn: api.configPresets, enabled })
 }
 
 /**
