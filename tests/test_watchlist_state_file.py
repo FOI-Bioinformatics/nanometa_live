@@ -333,3 +333,67 @@ def test_the_module_imports_no_pydantic_and_no_api():
     assert not any(n.startswith("pydantic") for n in names)
     assert not any(n.startswith("nanometa_live.api") for n in names)
     assert not any("watchlist_manager" in n for n in names)
+
+
+def _emfile(*_args, **_kwargs):
+    raise OSError(errno.EMFILE, "Too many open files")
+
+
+def test_a_file_that_cannot_be_opened_is_never_moved_aside_and_no_change_is_lost(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "watchlist_state.yaml"
+    change_state(path, _add_list("a"), NOW)
+    change_state(path, _add_list("b"), NOW)
+    before = path.read_bytes()
+    names_before = sorted(p.name for p in tmp_path.iterdir())
+
+    monkeypatch.setattr(sf, "open", _emfile, raising=False)
+    with pytest.raises(sf.StateReadError) as raised:
+        read_state(path, NOW)
+    assert raised.value.error.errno == errno.EMFILE
+    with pytest.raises(StateWriteError) as write_raised:
+        change_state(path, _add_list("c"), NOW)
+    assert write_raised.value.error.errno == errno.EMFILE
+    assert path.read_bytes() == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == names_before
+
+    monkeypatch.undo()
+    got = read_state(path, NOW)
+    assert got.source == "file"
+    assert got.state.enabled_lists == ["a", "b"]
+
+
+def test_a_previous_copy_that_cannot_be_opened_is_a_read_error(tmp_path, monkeypatch):
+    path = tmp_path / "watchlist_state.yaml"
+    Path(str(path) + ".previous").write_text("schema: 1\nenabled_lists: [kept]\n")
+    real_open = open
+
+    def refuse_previous(file, *args, **kwargs):
+        if str(file).endswith(".previous"):
+            _emfile()
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(sf, "open", refuse_previous, raising=False)
+    with pytest.raises(sf.StateReadError):
+        read_state(path, NOW)
+
+
+def test_without_the_lock_a_read_recovers_nothing(tmp_path, monkeypatch):
+    path = tmp_path / "watchlist_state.yaml"
+    change_state(path, _add_list("first"), NOW)
+    change_state(path, _add_list("second"), NOW)
+    path.write_text("not: [valid")
+    names_before = sorted(p.name for p in tmp_path.iterdir())
+
+    monkeypatch.setattr(sf.os, "open", _emfile)
+    got = read_state(path, NOW)
+    assert got.source == "previous"
+    assert got.state.enabled_lists == ["first"]
+    assert got.recovered_from is None
+    assert path.read_text() == "not: [valid"
+    assert sorted(p.name for p in tmp_path.iterdir()) == names_before
+
+    with pytest.raises(StateWriteError):
+        change_state(path, _add_list("third"), NOW)
+    assert path.read_text() == "not: [valid"

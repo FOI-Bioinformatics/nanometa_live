@@ -15,6 +15,13 @@ Several processes may serve one project, so every change follows one rule:
 A change that cannot be written is not made: the state file and the previous
 copy are left as they were and ``StateWriteError`` is raised.
 
+A copy is moved aside only when its content is invalid (bytes were read but
+are not UTF-8 YAML of this schema). A copy that cannot be opened or read
+(EMFILE, ENFILE, EIO, EACCES, ...) is never moved: ``read_state`` raises
+``StateReadError`` so the caller keeps the state it holds, and
+``change_state`` raises ``StateWriteError`` with nothing written. Without the
+lock nothing is moved either.
+
 This module stores plain dicts and imports neither the watchlist manager, nor
 pydantic, nor any ``nanometa_live.api`` module, because the Dash app imports it.
 """
@@ -47,6 +54,18 @@ Stamp = Tuple[int, int, int]
 
 class StateFileError(Exception):
     """The state file holds data that is not a watchlist state of this schema."""
+
+
+class StateReadError(Exception):
+    """A copy of the state file exists but could not be opened or read.
+
+    ``error`` is the ``OSError``. Nothing was moved or changed; the caller
+    keeps the state it holds and may try again.
+    """
+
+    def __init__(self, error: OSError):
+        super().__init__(f"{type(error).__name__}: {error}")
+        self.error = error
 
 
 class StateWriteError(Exception):
@@ -241,7 +260,12 @@ class _Copy:
 
 
 def _read_copy(path: Path) -> _Copy:
-    """Read and parse one copy. ``state`` is None when absent or unreadable."""
+    """Read and parse one copy.
+
+    ``state`` is None when the copy is absent or its content is invalid. An
+    open or read failure other than "not found" raises ``StateReadError``:
+    it says nothing about the content, so the copy must not be recovered.
+    """
     try:
         with open(path, "rb") as handle:
             st = os.fstat(handle.fileno())
@@ -250,7 +274,7 @@ def _read_copy(path: Path) -> _Copy:
         return _Copy(None, None, None, False)
     except OSError as exc:
         logger.warning("Watchlist state %s could not be opened: %s", path, exc)
-        return _Copy(None, None, None, True)
+        raise StateReadError(exc) from exc
     stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
     try:
         state = WatchlistState.from_yaml(yaml.safe_load(raw.decode("utf-8")))
@@ -281,16 +305,20 @@ def _move_aside(path: Path, now: datetime) -> Optional[Path]:
     return target
 
 
-def _read_unlocked(path: Path, now: datetime) -> Tuple[StateRead, Optional[bytes]]:
-    """Read with recovery; the caller holds the lock.
+def _read_unlocked(
+    path: Path, now: datetime, recover: bool = True
+) -> Tuple[StateRead, Optional[bytes]]:
+    """Read, moving an invalid state file aside when ``recover`` is set.
 
-    Returns the outcome and, when ``source == "file"``, the bytes read (which
-    become the previous copy on the next write).
+    ``recover`` is set only by callers that hold the lock. Returns the outcome
+    and, when ``source == "file"``, the bytes read (which become the previous
+    copy on the next write). Raises ``StateReadError`` when a copy cannot be
+    opened or read.
     """
     current = _read_copy(path)
     if current.state is not None:
         return StateRead(current.state, "file", None, current.stamp), current.raw
-    recovered = _move_aside(path, now) if current.exists else None
+    recovered = _move_aside(path, now) if (current.exists and recover) else None
     previous = _read_copy(previous_path(path))
     if previous.state is not None:
         return StateRead(previous.state, "previous", recovered, previous.stamp), None
@@ -303,8 +331,12 @@ def read_state(path: Path, now: datetime) -> StateRead:
     An unreadable file is moved aside (``.unreadable-<YYYY-MM-DD_HH-MM-SS>``)
     and the previous copy is read instead; with neither readable (or present)
     the outcome is ``source="none"``. The read takes the lock, so a recovery
-    never races a change; when the folder is missing or the lock file cannot be
-    opened, the file is read without it.
+    never races a change. When the folder is missing nothing is read; when the
+    lock cannot be taken the copies are read without it and nothing is moved
+    (``recovered_from`` is None, an invalid state file stays in place).
+
+    Raises ``StateReadError`` when a copy exists but cannot be opened or read;
+    nothing is moved then, and the caller should keep the state it holds.
     """
     path = Path(path)
     if not path.parent.is_dir():
@@ -313,8 +345,10 @@ def read_state(path: Path, now: datetime) -> StateRead:
         lock = _locked(path)
         lock.__enter__()
     except OSError as exc:
-        logger.warning("Watchlist state lock unavailable (%s); reading without it", exc)
-        return _read_unlocked(path, now)[0]
+        logger.warning(
+            "Watchlist state lock unavailable (%s); reading without recovery", exc
+        )
+        return _read_unlocked(path, now, recover=False)[0]
     try:
         return _read_unlocked(path, now)[0]
     finally:
@@ -370,6 +404,9 @@ def change_state(
     previous copy is refreshed only from a state file that was readable, so a
     recovery never copies an unreadable file over a good previous copy.
 
+    A copy that cannot be opened or read (``StateReadError``) is a
+    ``StateWriteError`` carrying its ``OSError``: nothing is moved or written.
+
     On an ``OSError`` up to and including the replacement of the state file,
     the temporary files are removed, the state file and ``.previous`` are left
     as they were, and ``StateWriteError`` is raised. A failure to refresh
@@ -385,7 +422,10 @@ def change_state(
     except OSError as exc:
         raise StateWriteError(exc) from exc
     try:
-        read, current_raw = _read_unlocked(path, now)
+        try:
+            read, current_raw = _read_unlocked(path, now)
+        except StateReadError as exc:
+            raise StateWriteError(exc.error) from exc
         new_state = change(read.state)
         if not isinstance(new_state, WatchlistState):
             raise TypeError("change must return a WatchlistState")
