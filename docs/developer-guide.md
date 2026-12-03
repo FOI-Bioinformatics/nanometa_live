@@ -296,7 +296,7 @@ npm run typecheck    # tsc -b, strict
 npm run lint         # oxlint
 npm test             # vitest (jsdom)
 npm run build        # writes ../nanometa_live/web/dist
-npm run size         # gzip budgets: initial JS 250 kB, CSS 60 kB; QC 20 kB, Taxonomy 425 kB
+npm run size         # gzip budgets: initial JS 250 kB, CSS 60 kB; QC 20 kB, Taxonomy 425 kB, Validation 20 kB, Configuration 25 kB, Watchlist 20 kB
 npm run gen:api      # regenerate src/api/schema.d.ts from docs/api/openapi-v1.json
 npm run check:api    # fail when schema.d.ts differs from the committed schema
 ```

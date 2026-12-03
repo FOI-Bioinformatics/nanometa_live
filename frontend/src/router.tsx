@@ -12,7 +12,7 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router'
 
-import { TAXONOMY_PARAMS, type TaxonomySettingsText } from './api/client'
+import { TAXONOMY_PARAMS, type TaxonomySettingsText, type WatchlistSearchText } from './api/client'
 import { DashboardPage } from './dashboard/DashboardPage'
 import { AppShell } from './shell/AppShell'
 
@@ -115,6 +115,16 @@ export function validateValidationSearch(search: Record<string, unknown>): Valid
   }
 }
 
+/**
+ * The Watchlist page's search (`q`) and page (`page`) as the literal text of
+ * the URL, the first value of a repeated parameter; the server normalises
+ * them and states what it applied.
+ */
+export function validateWatchlistSearch(search: Record<string, unknown>): WatchlistSearchText {
+  // Every key is returned, as in validateRootSearch.
+  return { q: firstText(search.q), page: firstText(search.page) }
+}
+
 const rootRoute = createRootRoute({
   validateSearch: validateRootSearch,
   component: AppShell,
@@ -188,8 +198,17 @@ const configurationRoute = createRoute({
   component: lazyRouteComponent(() => import('./configuration/ConfigurationPage'), 'ConfigurationPage'),
 })
 
+// The Watchlist page is its own chunk. Its search and page are search
+// parameters of this route, kept as the URL's literal text.
+const watchlistRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/watchlist',
+  validateSearch: validateWatchlistSearch,
+  component: lazyRouteComponent(() => import('./watchlist/WatchlistPage'), 'WatchlistPage'),
+})
+
 const routeTree = rootRoute.addChildren([dashboardRoute, organismsRoute, taxonomyRoute, qcRoute, validationRoute,
-  reportsRoute, configurationRoute, catalogueRoute])
+  reportsRoute, configurationRoute, watchlistRoute, catalogueRoute])
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, basepath: '/v2', history, ...rootSearchOptions })

@@ -48,6 +48,18 @@ export type ExportStarted = Schemas['ExportStarted']
 export type ExportRefusal = Schemas['ExportRefusal']
 export type ExportStatus = Schemas['ExportStatus']
 export type JobCancelRefusal = Schemas['JobCancelRefusal']
+export type WatchlistResponse = Schemas['WatchlistResponse']
+export type WatchlistEntryView = Schemas['WatchlistEntryView']
+export type WatchlistListView = Schemas['WatchlistListView']
+export type WatchlistChanged = Schemas['WatchlistChanged']
+export type WatchlistRefusal = Schemas['WatchlistRefusal']
+/** The answer of a watchlist write: 200 with the change, or 409 with the refusal. */
+export type WatchlistWriteAnswer = WriteAnswer<WatchlistChanged | WatchlistRefusal>
+/**
+ * The values the edit dialog sends for an entry (and the values it opened
+ * with): the fields of `editable_fields`, as the watchlist service takes them.
+ */
+export type WatchlistEntryValues = Record<string, string | number | boolean | null>
 /** A value Apply sends for one field: a text, a switch's state, or a multiple choice's texts. */
 export type ConfigValue = string | boolean | string[]
 /** A collision decision; a first press sends none. */
@@ -121,6 +133,17 @@ export function validationQuery(settings: ValidationSettingsText): string {
   }
   const text = params.toString()
   return text ? `?${text}` : ''
+}
+
+/** The Watchlist page's settings as the URL holds them: the search and the page, as text. */
+export type WatchlistSearchText = { q?: string; page?: string }
+
+/**
+ * The query string of the Watchlist page's settings, '' when none is set, in
+ * a fixed order. The server normalises them and states what it applied.
+ */
+export function watchlistQuery(search: WatchlistSearchText): string {
+  return queryOf({ q: search.q, page: search.page })
 }
 
 /** The server answered, with a status outside 200-299. */
@@ -307,6 +330,25 @@ export const api = {
   jobCancel: (id: string) => post<JobView | JobCancelRefusal>(`/jobs/${encodeURIComponent(id)}/cancel`),
   /** One job of this process (a start, a stop); 404 once it is no longer kept. */
   job: (id: string) => get<JobView>(`/jobs/${encodeURIComponent(id)}`),
+  /** The Watchlist page: stats, lists and one page of entries for the query of watchlistQuery. */
+  watchlist: (query: string) => get<WatchlistResponse>(`/watchlist${query}`),
+  /** Switch one watchlist file (a list) on or off: the wanted state, never a flip. */
+  watchlistList: (listId: string, enabled: boolean) =>
+    put<WatchlistChanged | WatchlistRefusal>(`/watchlist/lists/${encodeURIComponent(listId)}`, { enabled }),
+  /** Switch every entry on or off (Enable All, Disable All). */
+  watchlistAllEnabled: (enabled: boolean) =>
+    put<WatchlistChanged | WatchlistRefusal>('/watchlist/entries/enabled', { all: true, enabled }),
+  /** Switch these entries, by their stable ids, on or off. */
+  watchlistEntriesEnabled: (entryIds: string[], enabled: boolean) =>
+    put<WatchlistChanged | WatchlistRefusal>('/watchlist/entries/enabled', { entry_ids: entryIds, enabled }),
+  /** Save an entry's edited fields, with the values the dialog opened with (refused when they changed since). */
+  watchlistEntryEdit: (entryId: string, fields: WatchlistEntryValues, opened: WatchlistEntryValues) =>
+    put<WatchlistChanged | WatchlistRefusal>(`/watchlist/entries/${encodeURIComponent(entryId)}`, { fields, opened }),
+  /** Remove a custom species. */
+  watchlistCustomRemove: (entryId: string) =>
+    del<WatchlistChanged | WatchlistRefusal>(`/watchlist/custom/${encodeURIComponent(entryId)}`),
+  /** Dismiss the note of what the watchlist service found at startup. */
+  watchlistStartupNoteDismiss: () => post<WatchlistChanged | WatchlistRefusal>('/watchlist/startup-note/dismiss'),
   runStatus: () => get<RunStatusResponse>('/run/status'),
   verdict: () => get<VerdictResponse>('/verdict'),
   samples: () => get<SamplesResponse>('/samples'),

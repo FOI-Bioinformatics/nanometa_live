@@ -6,7 +6,7 @@ import { renderWithData } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { Navigation } from './Navigation'
 
-const LATER = { 'Set-up': ['Watchlist', 'Preparation', 'Deployment'] }
+const LATER = { 'Set-up': ['Preparation', 'Deployment'] }
 
 describe('Navigation', () => {
   beforeEach(() => installStreamFakes())
@@ -68,6 +68,16 @@ describe('Navigation', () => {
     expect(link.getAttribute('href')).toBe('/v2/configuration?sample=barcode02')
     expect(within(section).queryByRole('button', { name: /^Configuration/ })).toBeNull()
     expect(section.querySelector('.nm-nav-item')).toBe(link)
+  })
+
+  it('Watchlist is the link after Configuration under Set-up, and keeps the selected sample', async () => {
+    await renderWithData(<Navigation />, { url: '/?sample=barcode02' })
+    const section = within(screen.getByRole('navigation')).getByRole('group', { name: 'Set-up' })
+    const link = within(section).getByRole('link', { name: 'Watchlist' })
+    expect(link.getAttribute('href')).toBe('/v2/watchlist?sample=barcode02')
+    expect(within(section).queryByRole('button', { name: /^Watchlist/ })).toBeNull()
+    const names = [...section.querySelectorAll('.nm-nav-item')].map((el) => el.firstChild?.textContent ?? el.textContent)
+    expect(names).toEqual(['Configuration', 'Watchlist', 'Preparation', 'Deployment'])
   })
 
   it('shows the other pages as disabled controls with the hint visible', async () => {

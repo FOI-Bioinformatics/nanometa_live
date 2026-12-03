@@ -104,6 +104,16 @@ export function useConfiguration() {
 }
 
 /**
+ * The Watchlist page (GET /watchlist) for the query of watchlistQuery. The
+ * route answers 200 with a view whose `state` says when the watchlist could
+ * not be read. `config.changed` (which carries the watchlist's version) marks
+ * it stale, and a change made from the page refetches it.
+ */
+export function useWatchlist(query: string) {
+  return useQuery({ ...shared, queryKey: keys.watchlist(query), queryFn: () => api.watchlist(query) })
+}
+
+/**
  * The saved configurations (GET /config/presets), requested only while
  * `enabled` (the Load dialog is open). A Save or a Delete in another tab
  * moves no configuration version, so no event says the list changed: it is

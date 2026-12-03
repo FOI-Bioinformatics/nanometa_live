@@ -49,10 +49,11 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   // Every query whose answer depends on the configuration or the watchlist.
   // The run status is among them for its controls: whether Start is
   // available depends on the configuration about to be launched.
-  // The Configuration form and the saved configurations among them.
+  // The Configuration form and the saved configurations among them, and the
+  // Watchlist page: the event is published when the watchlist's version moves.
   'config.changed': [keys.runStatus, keys.verdict, keys.alerts, keys.samples, keys.readiness, keys.organismsAll,
     keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll,
-    keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll, keys.configAll],
+    keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll, keys.configAll, keys.watchlistAll],
   // The Taxonomy chart follows the results, the configuration (the watchlist
   // marks watched taxa, the minimum-reads default) and the sample list (the
   // default minimum of All Samples scales with it); not the run status. The

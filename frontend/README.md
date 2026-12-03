@@ -30,9 +30,14 @@ and "Move existing & start fresh", and a notice region below the header),
 the Configuration page at `/v2/configuration` (`src/configuration/`, plan
 4b: every field with Python's words and feedback, the folder dialog,
 Apply, Reset, Load, Save for Later and Delete) and the offline switch in
-the shell header (`src/run/OfflineSwitch.tsx`), plus a component catalogue
-at `/v2/catalogue`. Export, watchlist, preparation and deployment are still
-Dash only (plans 4c to 4f), so the Dash interface at `/` remains the one to
+the shell header (`src/run/OfflineSwitch.tsx`), the Watchlist page at
+`/v2/watchlist` (`src/watchlist/`, plan 4d: the stats, the quick-start lists,
+the Monitored Pathogens table with its search, pages, switches, Enable All
+and Disable All, the edit dialog, Remove for a custom species, and the
+startup and shared-instances notes; the list files, import, download, Add
+custom species and Verify Taxonomy IDs are Task 11 of that plan), plus a
+component catalogue at `/v2/catalogue`. Preparation and deployment are still
+Dash only (plans 4e and 4f), so the Dash interface at `/` remains the one to
 operate from for those.
 
 ## Commands
@@ -46,7 +51,7 @@ npm run typecheck  # tsc -b, strict
 npm run lint       # oxlint
 npm test           # vitest
 npm run build      # writes ../nanometa_live/web/dist
-npm run size       # gzip budgets: initial JS 250 kB, CSS 60 kB; QC 20 kB, Taxonomy 425 kB, Validation 20 kB, Configuration 25 kB
+npm run size       # gzip budgets: initial JS 250 kB, CSS 60 kB; QC 20 kB, Taxonomy 425 kB, Validation 20 kB, Configuration 25 kB, Watchlist 20 kB
 npm run gen:api    # regenerate src/api/schema.d.ts from ../docs/api/openapi-v1.json
 npm run check:api  # fail when schema.d.ts differs from the committed schema
 ```
@@ -207,6 +212,17 @@ More: `docs/developer-guide.md`, section "Frontend (React, preview)".
   stale answer replaces the form with the current values. The fields are
   disabled while a write is answered. Advanced groups render no field while
   closed. A path check and a folder listing are asked each time.
+- The Watchlist page renders the view `GET /watchlist` sends (stats, lists,
+  one server page of 25 entries, every word about an entry and every note).
+  Its search and page are the URL's `q` and `page`, sent as text; the
+  server normalises them. Every change sends the wanted state, never a flip
+  (a list's or an entry's switch, Enable All and Disable All, which act on
+  every entry), and the page is read again after every answer;
+  `config.changed` marks it stale. The edit dialog sends the values it
+  opened with; a refusal because the entry changed since then refills the
+  dialog with the current values and keeps it open. Its write controls stay
+  out of the catalogue, as the Configuration page's do: the catalogue is
+  served by the real server and holds the write cookie.
 - The offline switch in the header reads `/run/status` `offline` and writes
   `PUT /config/offline`; its notices sit in the page flow below the
   run-control notices, never over the verdict strip.

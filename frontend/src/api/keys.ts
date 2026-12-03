@@ -93,6 +93,10 @@ export const keys = {
   configPathCheck: (field: string, text: string) => ['config-path-check', field, text] as readonly unknown[],
   configFolders: (path: string | undefined, field: string | undefined) =>
     ['config-folders', path ?? null, field ?? null] as readonly unknown[],
+  // The Watchlist page: one prefix for every page of it. A key holds the
+  // query of the URL's search and page, so each combination is its own answer.
+  watchlistAll: ['watchlist'],
+  watchlist: (query: string) => ['watchlist', 'page', query] as readonly unknown[],
   validationCoverageDetailAll: ['validation-coverage-detail'],
   validationCoverageDetail: (sample: string, taxid: number, query: string) =>
     ['validation-coverage-detail', sample, taxid, query] as readonly unknown[],

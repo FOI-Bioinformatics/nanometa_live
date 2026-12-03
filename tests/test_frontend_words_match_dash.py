@@ -3,7 +3,7 @@
 Each page's `frontend/src/<page>/words.ts` (``WORDS_FILES``: the Organisms
 page, the Dashboard, the shell, the Pathogen Report dialog, the Reports
 page, the Quality Control page, the Taxonomy page, the Validation page, the
-run control and the Configuration page; and the folder browser's
+run control, the Configuration page and the Watchlist page; and the folder browser's
 `frontend/src/components/folderWords.ts`, which two pages open) holds its
 fixed vocabulary. Every
 entry is preceded by a line `// dash: <path under the repository root>` naming
@@ -37,12 +37,13 @@ TAXONOMY_WORDS = ROOT / "frontend" / "src" / "taxonomy" / "words.ts"
 VALIDATION_WORDS = ROOT / "frontend" / "src" / "validation" / "words.ts"
 RUN_WORDS = ROOT / "frontend" / "src" / "run" / "words.ts"
 CONFIGURATION_WORDS = ROOT / "frontend" / "src" / "configuration" / "words.ts"
+WATCHLIST_WORDS = ROOT / "frontend" / "src" / "watchlist" / "words.ts"
 #: The folder browser's words: a shared component (the Configuration page and
 #: the Dashboard's Export Results open it), held to Dash as a page's are.
 FOLDER_WORDS = ROOT / "frontend" / "src" / "components" / "folderWords.ts"
 WORDS_FILES = (WORDS, DASHBOARD_WORDS, SHELL_WORDS, REPORT_WORDS, REPORTS_WORDS,
                QC_WORDS, TAXONOMY_WORDS, VALIDATION_WORDS, RUN_WORDS,
-               CONFIGURATION_WORDS, FOLDER_WORDS)
+               CONFIGURATION_WORDS, WATCHLIST_WORDS, FOLDER_WORDS)
 
 _DASH = re.compile(r"^\s*//\s*dash:\s*(\S+)\s*$")
 _STRING = re.compile(r"^  (\w+): '((?:[^'\\]|\\.)*)',$")
@@ -164,6 +165,7 @@ def test_words_file_exists_and_has_entries():
     assert len(parse_entries(VALIDATION_WORDS.read_text(encoding="utf-8"))) >= 15
     assert len(parse_entries(RUN_WORDS.read_text(encoding="utf-8"))) >= 14
     assert len(parse_entries(CONFIGURATION_WORDS.read_text(encoding="utf-8"))) >= 15
+    assert len(parse_entries(WATCHLIST_WORDS.read_text(encoding="utf-8"))) >= 15
 
 
 @pytest.mark.parametrize("path", WORDS_FILES, ids=lambda p: p.parent.name)
@@ -415,6 +417,13 @@ DASH_CONFIGURATION_FILES = (
     "nanometa_live/viewmodels/configuration_fields.py",
 )
 
+DASH_WATCHLIST_FILES = (
+    "nanometa_live/app/layouts/watchlist_layout.py",
+    "nanometa_live/app/layouts/watchlist_preparation_layout.py",
+    "nanometa_live/app/tabs/watchlist_tab.py",
+    "nanometa_live/viewmodels/watchlist.py",
+)
+
 #: Each words file and the Dash files its OWN_WORDS must not repeat.
 OWN_FILES = {WORDS: DASH_ORGANISM_FILES, DASHBOARD_WORDS: DASH_DASHBOARD_FILES,
              SHELL_WORDS: DASH_SHELL_FILES, REPORT_WORDS: DASH_REPORT_FILES,
@@ -423,6 +432,7 @@ OWN_FILES = {WORDS: DASH_ORGANISM_FILES, DASHBOARD_WORDS: DASH_DASHBOARD_FILES,
              VALIDATION_WORDS: DASH_VALIDATION_FILES,
              RUN_WORDS: DASH_RUN_FILES,
              CONFIGURATION_WORDS: DASH_CONFIGURATION_FILES,
+             WATCHLIST_WORDS: DASH_WATCHLIST_FILES,
              FOLDER_WORDS: DASH_CONFIGURATION_FILES + DASH_DASHBOARD_FILES}
 
 
