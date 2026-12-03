@@ -89,8 +89,13 @@ class TestReadinessNamesTheMissingList:
         assert result.severity == Severity.CRITICAL
         assert "bioshield_agents" in result.message
         assert result.details and "Searched" in result.details
+        # Ruling E: the row describes the live watchlist, not the
+        # configuration, which holds no watchlist since plan 4d.
+        assert result.message == (
+            "Switched-on watchlist(s) were not found: bioshield_agents")
 
     def test_resolved_lists_pass(self, isolated_loader):
         _live("clinical_pathogens")
         result = ReadinessChecker()._check_watchlist_names_resolve({})
         assert result.passed is True
+        assert result.message == "Every switched-on watchlist was found"
