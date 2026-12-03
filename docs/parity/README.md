@@ -38,3 +38,5 @@ for Python, and `path > "test title"` for the frontend (the title must appear in
 `test(` or `it(` call in that file, exactly as the whole first argument, not skipped or
 commented out; a Python test is a `test_` function, in the named class when one is given, not
 marked skip or xfail). Several tests are separated by `;`.
+
+The Export checklist (`export.md`, plan 4c) covers the export and download controls of several Dash tabs, so its `dash_tab` front matter names them all.
