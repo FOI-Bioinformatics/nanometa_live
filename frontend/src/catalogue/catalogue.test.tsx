@@ -379,6 +379,20 @@ describe('catalogue states', () => {
     view.unmount()
   })
 
+  it('offers no PNG export of the QC charts: an example is never saved as an unmarked run file', async () => {
+    // Export Plots saves the drawn charts as PNG files named like a run's;
+    // the catalogue's charts are example data, so neither entry draws it.
+    for (const id of ['qc-charts/seqkit', 'qc-charts/kraken2_only', 'qc-page/all_samples']) {
+      const view = await renderEntry(id)
+      // The charts entries are drawn open; the page draws the section's title row, where the button sat.
+      if (id.startsWith('qc-charts')) await waitFor(() => expect(view.container.querySelectorAll('[data-qc-chart]')).toHaveLength(4))
+      else expect(within(view.container).getByRole('button', { name: 'Detailed Processing Charts (Advanced)' })).toBeInTheDocument()
+      expect(within(view.container).queryByRole('button', { name: 'Export Plots' }), id).toBeNull()
+      expect(within(view.container).queryByText('Export Plots'), id).toBeNull()
+      view.unmount()
+    }
+  })
+
   it('draws the QC charts and the technical statistics open, from the fixture held', async () => {
     let view = await renderEntry('qc-charts/seqkit')
     expect(view.container.querySelectorAll('[data-qc-chart]')).toHaveLength(4)

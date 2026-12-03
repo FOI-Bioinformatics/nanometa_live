@@ -134,9 +134,9 @@ export function UnknownSample({ detail }: { detail: string | null }) {
  * query once it has data, so a failed or loading view is stated once. The help card is static and is
  * drawn in every state. The page's sections without its visually hidden
  * h1 (the catalogue draws them under its own h1); `exportHref` as QcExport's
- * `hrefOf`.
+ * `hrefOf`, `exportPlots` as QcCharts'.
  */
-export function QcPageBody({ exportHref }: { exportHref?: (sample: string | null) => string }) {
+export function QcPageBody({ exportHref, exportPlots = true }: { exportHref?: (sample: string | null) => string; exportPlots?: boolean }) {
   const [sample] = useSelectedSample()
   const query = useQc(sample ?? undefined)
   const serverNow = useServerNow()
@@ -155,7 +155,7 @@ export function QcPageBody({ exportHref }: { exportHref?: (sample: string | null
         </>
       )}
       <div data-qc-part="table"><QcSampleBreakdown /></div>
-      <div data-qc-part="charts"><QcCharts /></div>
+      <div data-qc-part="charts"><QcCharts exportPlots={exportPlots} /></div>
       {/* Drawn only once the view has data: its loading and failed states are the first frame's, said once. */}
       {query.data === undefined ? null : (
         <div data-qc-part="technical">

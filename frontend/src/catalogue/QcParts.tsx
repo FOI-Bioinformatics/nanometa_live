@@ -20,7 +20,8 @@ export const BLANK = () => 'about:blank'
 
 /** The page's sections in the page's frame. */
 export function QcPagePart() {
-  return <div className="nm-qc-page"><QcPageBody exportHref={BLANK} /></div>
+  // Example data is never saved as PNG files named like a run's (no Export Plots).
+  return <div className="nm-qc-page"><QcPageBody exportHref={BLANK} exportPlots={false} /></div>
 }
 
 /** One part of the page, in the states of the page's own query. */

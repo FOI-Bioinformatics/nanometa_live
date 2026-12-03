@@ -166,9 +166,10 @@ function ChartsBody({ request, onDone }: { request: ExportRequest | null; onDone
  * the browser from the charts as drawn (plan 4c, D7), named as Dash names
  * them. The charts are drawn only while the section is open, so the export
  * opens it first. Closing the section before the charts arrive drops the
- * request.
+ * request. `exportPlots` false leaves Export Plots out: the catalogue's
+ * charts are example data, and a PNG of them would carry no example mark.
  */
-export function QcCharts() {
+export function QcCharts({ exportPlots = true }: { exportPlots?: boolean } = {}) {
   const [open, setOpen] = useState(false)
   const [request, setRequest] = useState<ExportRequest | null>(null)
   const [outcome, setOutcome] = useState<ExportOutcome | null>(null)
@@ -202,9 +203,9 @@ export function QcCharts() {
             <span>{WORDS.chartsTitle}</span>
           </button>
         </h2>
-        <div className="nm-qc-plots-export"><ExportPlots busy={request !== null} onExport={onExport} /></div>
+        {exportPlots ? <div className="nm-qc-plots-export"><ExportPlots busy={request !== null} onExport={onExport} /></div> : null}
       </div>
-      <p role="status" className="nm-qc-plots-status">{outcomeText(outcome, request !== null)}</p>
+      {exportPlots ? <p role="status" className="nm-qc-plots-status">{outcomeText(outcome, request !== null)}</p> : null}
       {open ? (
         <div id={panelId} role="region" aria-labelledby={buttonId} className="nm-qc-disclosure-body">
           <ChartsBody request={request} onDone={onDone} />

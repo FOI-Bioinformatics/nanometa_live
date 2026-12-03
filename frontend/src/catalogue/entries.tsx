@@ -776,7 +776,8 @@ const qcSampleBreakdown: DataComponent<'qc_samples'> = {
 const qcCharts: DataComponent<'qc_charts'> = {
   id: 'qc-charts', title: 'Processing charts', fixtures: 'qc_charts', queryKey: keys.qcCharts, width: 'content',
   staleFixture: 'seqkit', emptyFixture: 'empty', only: index.qc_charts.filter((n) => n !== 'empty'),
-  view: () => qcContent(<OpenOnMount><QcCharts /></OpenOnMount>),
+  // Without Export Plots: a PNG of example data would carry no example mark.
+  view: () => qcContent(<OpenOnMount><QcCharts exportPlots={false} /></OpenOnMount>),
 }
 
 const qcHelpComponent = { id: 'qc-help', title: 'QC help', width: 'content' as const }
