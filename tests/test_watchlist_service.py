@@ -959,3 +959,26 @@ def test_a_seeded_list_inside_the_watchlist_folders_stays_a_list(project):
     assert state.enabled_lists == ["alpha"]
     assert state.custom == []
     assert TULARENSIS in _active_ids(service)
+
+
+def test_an_edit_of_an_entry_a_list_also_holds_takes_effect(project):
+    """A custom species that a switched-on list also holds is merged from
+    both at load, and the merge keeps the list's values: the edit is
+    recorded as an override as well, so it takes effect and survives a
+    restart (found by a browser check of Dash's edit dialog, plan 4d
+    Task 5)."""
+    from nanometa_live.core.watchlist.service import entry_values
+    _write_list(project / "watchlists", "gamma", GAMMA)
+    _get_watchlist_loader().invalidate_cache()
+    service, _note = _service(project)
+    assert service.add_custom({"name": "Examplea fictiva", "taxid": 999_991,
+                               "alert_threshold": 50}).ok
+    assert service.set_list_enabled("gamma", True).ok
+    opened = entry_values(_entry(service, PESTIS))
+    outcome = service.update_entry(PESTIS, {"alert_threshold": 37,
+                                            "notes": "edited"}, opened)
+    assert outcome.ok, outcome.sentence
+    assert _entry(service, PESTIS).alert_threshold == 37
+    assert _entry(service, PESTIS).notes == "edited"
+    again, _note = _service(project)
+    assert _entry(again, PESTIS).alert_threshold == 37

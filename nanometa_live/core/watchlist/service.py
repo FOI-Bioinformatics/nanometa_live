@@ -556,6 +556,7 @@ class WatchlistService:
             ref = entry_ref(entry)
             targets = [(ref, key)]
             current = entry_values(entry)
+            entry_lists = set(entry.watchlist_ids or ()) | {entry.watchlist_id}
             for name, value in (opened or {}).items():
                 if name in current and (_norm_value(name, value)
                                         != _norm_value(name, current[name])):
@@ -571,7 +572,12 @@ class WatchlistService:
                 customs = _custom_indexes(state, matches)
                 if customs:
                     state.custom[customs[0]].update(edited)
-                elif edited:
+                # An entry a switched-on list also holds is merged from the
+                # list and the custom record at load, and the merge keeps
+                # the list's values: the edit is recorded as an override
+                # too, which is applied after the merge.
+                held_by_list = bool(entry_lists & set(state.enabled_lists))
+                if edited and (not customs or held_by_list):
                     # Every override that resolves to this entry is its
                     # record: merge them into one under the current id.
                     fields: Dict[str, Any] = {}
