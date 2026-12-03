@@ -2599,7 +2599,9 @@ read-only React preview at `/v2` (`0013-frontend-is-built-at-release.md`).
 Phase 4a (2026-12-02) added the first write routes, Start and Stop, behind
 a per-launch token (`0014-writes-need-a-launch-token.md`). Phase 4b
 (2026-12-03) made the configuration service the one configuration of the
-process and added the Configuration page at `/v2/configuration`.
+process and added the Configuration page at `/v2/configuration`. Phase 4c
+(2026-12-03) added the report export, the QC plot files and the Taxonomy
+file (`0014` write guard and the jobs of 4a are reused).
 Reference: `docs/api-reference.md` ("HTTP API (v1)"), schema
 `docs/api/openapi-v1.json`; frontend: `docs/developer-guide.md`.
 
@@ -2614,11 +2616,14 @@ plan 3d: `taxonomy.py`; plan 3e: `validation.py`, `validation_texts.py`,
 `validation_consensus.py`, `validation_export.py`; plan 4a: `run_control.py`;
 plan 4b: `configuration_fields.py`, `configuration.py`,
 `configuration_apply.py`, `configuration_groups.py`,
-`configuration_folders.py`),
+`configuration_folders.py`; plan 4c adds none: the export's inputs and
+folder rule are in `core/export/report_inputs.py`, `raw_copy.py` and
+`report_folder.py`),
 `nanometa_live/api/` (`config_service.py`, `hub.py`, `events.py`, `app.py`,
 `models/` (one module per page since plan 3b), `organisms.py`, `dashboard.py`,
 `reports.py`, `qc.py`, `taxonomy.py`, `validation.py`, `validation_coverage.py`,
 `write_guard.py`, `jobs.py`, `run_control.py`, `configuration.py`,
+`exports.py`, `export_registry.py` (plan 4c),
 `frontend.py`, `server.py`, `server_choice.py`),
 `nanometa_live/web/` (stdlib only: Dash imports it), `frontend/` and
 `nanometa_live/app/assets/sse_client.js`. Dash renders the plan 3b views
@@ -2651,10 +2656,13 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
 `/samples/{sample}/validation/consensus`,
 `/samples/{sample}/validation/{taxid}/consensus.fasta`, `/jobs`,
 `/jobs/{job_id}`, `/events`, `/config`, `/config/presets`,
-`/config/path-check`, `/config/folders`; and `POST /run/start`,
-`POST /run/stop`, `PUT /config`, `POST /config/reset`, `POST /config/presets`,
-`POST /config/presets/{name}/load`, `DELETE /config/presets/{name}`,
-`PUT /config/offline`.
+`/config/path-check`, `/config/folders`, `/exports/defaults`,
+`/exports/{export_id}`, `/exports/{export_id}/report.html`,
+`/taxonomy/export.html`, `/samples/{sample}/taxonomy/export.html`; and
+`POST /run/start`, `POST /run/stop`, `PUT /config`, `POST /config/reset`,
+`POST /config/presets`, `POST /config/presets/{name}/load`,
+`DELETE /config/presets/{name}`, `PUT /config/offline`, `POST /exports`,
+`POST /jobs/{job_id}/cancel`.
 Phase 2 added the three routes, the fields `RunStatusResponse.header`,
 `VerdictView.tone`, `attribution_label` and `attribution_failed_note`, and
 the event `readiness.changed`. Phase 3a (2026-11-28, the Organisms page) added
@@ -2717,6 +2725,14 @@ note `docs/audit/react-configuration-phase4b-2026-12-02.md`) added the ten
 configuration routes and their models (`api/models/configuration.py`), the
 field `RunStatusResponse.offline`, and `version` in the data of
 `config.changed` (`{epoch, version}`); no event type.
+Phase 4c (2026-12-03, Export; note
+`docs/audit/react-export-phase4c-2026-12-03.md`) added `POST /exports`,
+`GET /exports/defaults`, `GET /exports/{export_id}`,
+`GET /exports/{export_id}/report.html`, `POST /jobs/{job_id}/cancel`,
+`GET /taxonomy/export.html` and `GET /samples/{sample}/taxonomy/export.html`,
+their models (`api/models/exports.py`, `JobCancelRefusal`), the job state
+`cancelled` and the field `JobView.cancellable`; no event type. The
+QC plots are not a route: the page makes them in the browser.
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -4191,6 +4207,110 @@ The API changes only by addition within v1.
   Two Applies from one version (Dash and `/v2`) take exactly one, whole
   (`::test_concurrent_applies_from_dash_and_v2`).
 
+- **An export is a cancellable job, and the registry that holds it outlives
+  runs** (plan 4c, `api/exports.py`, `api/export_registry.py`).
+  `POST /exports` checks the body, the results folder and the destination
+  (`folder_relative`, `folder_not_folder`, `folder_not_writable`, or `~`
+  expanded; the nearest existing ancestor must be a writable folder), allows
+  one export at a time (`busy`, check and submit under one lock) and starts a
+  job of kind `export` with `cancellable=True`. `JobManager.cancel` marks a
+  queued or running job; the next `report()` raises `JobCancelled`, which
+  `_run` catches before the `JobFailed` and `BaseException` clauses, so a
+  cancel ends `cancelled` and is not logged. The export maps it to
+  `ExportCancelled`; the generator removes its subfolder and re-raises (any
+  other failure removes it too). A full or read-only destination
+  (ENOSPC, EROFS, EDQUOT) raises `ExportDestinationError`, so the job ends
+  failed and nothing is kept, where the raw copy once collected it as a
+  partial omission. The registry keeps at most 20 exports for the life of
+  the process (ruling 6, D10): the run-boundary reset paths do not clear it,
+  because the download must outlive the job's record (10 minutes) and a run
+  boundary; the cache inventory lists it as an exemption with that reason,
+  and only `reset_export_registry()` (tests) empties it. Pinned in
+  `tests/test_api_exports.py::test_the_registry_keeps_20_outlives_a_run_and_is_reset_for_tests`,
+  `tests/test_jobs.py::test_a_cancel_request_ends_a_cooperative_job_as_cancelled`,
+  `::test_a_queued_job_cancelled_never_runs`,
+  `tests/test_api_exports.py::test_a_cancelled_export_ends_cancelled_and_leaves_nothing`,
+  `::test_a_full_or_read_only_destination_ends_failed_and_leaves_nothing`,
+  `tests/e2e/test_v2_export.py::test_cancel_during_the_raw_copy_leaves_nothing`.
+- **A job outcome carries no path; the loopback route carries the detail**
+  (ruling 7, S-M5). `GET /jobs` is readable from another machine, so an
+  export's outcome is one of `WRITTEN_SHORT`, `NOT_SCREENED_SHORT`,
+  `SCREEN_FAILED_SHORT`, `FAILED_SHORT` with the exception's type only, and
+  never the subfolder or a path-bearing message. `GET /exports/{id}`
+  (`require_local_read`) returns `{state, folder, report_available,
+  sentence}` with the folder and the reason, and the React dialog states its
+  final sentence from it. The download is the same loopback-only read: it
+  opens `report.html` through `open_file_beneath` beneath the recorded
+  subfolder, with the report files' sandbox policy, `nosniff` and an
+  attachment header, and answers 404 with a sentence for an unknown export
+  (including after a restart), a report not yet written and a report gone
+  (`tests/test_api_exports.py::test_the_export_job_fixtures_name_no_folder_and_no_message`,
+  `::test_the_download_is_refused_from_another_machine_and_the_post_is_guarded`,
+  `::test_an_unknown_export_is_404_with_a_sentence`,
+  `::test_a_deleted_report_is_404_with_a_sentence`,
+  `tests/e2e/test_v2_export.py::test_a_lan_peer_cannot_export_or_download`).
+- **The report screens the Dashboard's watchlist, and a failed load is
+  stated** (E1, D5, D8, D9, Task 2 ruling 4).
+  `generate(output_dir, *, watchlist: WatchlistInput, ...)` never loads a
+  watchlist and never swallows a failed load: with a `load_error` (or a
+  failed screen, `watchlist_screen_error`) the report reads NOT SCREENED with
+  `not_screened_sentence` or `screen_failed_sentence` beside it, also under
+  PIPELINE ERROR, and in `summary.json` and `metadata.json`. The `/v2` job
+  and the run-end report take `WatchlistInput.from_manager(get_watchlist_manager(),
+  config)`, the manager the verdict screens; Dash's export takes the live
+  manager's entries as they are at the click, written by the main-process
+  gate into `export-request` (`live_watchlist_request`), not the tab's
+  `watchlist-entries-snapshot` Store, which follows only that tab's edits
+  and made the report disagree with the banner (Task 2 review, I1). The
+  `/v2` outcome and Dash's message (amber, "Export complete, not screened")
+  say the report was written without a screen and why; the run-end report
+  logs it; `nanometa-report` writes the report and exits 1. No caller skips
+  the report (`tests/test_report_generator.py::TestTheWatchlistIsHandedIn`,
+  `::TestWatchlistInput`,
+  `tests/test_api_exports.py::test_the_report_screens_the_managers_entries_like_the_verdict`,
+  `::test_a_watchlist_that_fails_to_load_is_stated_in_the_outcome`,
+  `::test_dash_and_the_api_write_the_same_summary`,
+  `tests/test_report_cli.py::TestAFailedWatchlistLoadIsStated`,
+  `tests/test_click_path_defreeze.py::TestBackgroundExport::test_worker_returns_success_into_the_modal_and_a_toast`).
+- **Each export writes a new subfolder; the run-end report does not** (D1,
+  E3, rulings 2 and 5). `new_report_folder` makes
+  `nanometa_report_<YYYY-MM-DD_HH-MM-SS>` (`_2`, `_3`, ... by atomic
+  `os.mkdir`, so two exports in one second take different names), for Dash's
+  export and the `/v2` job alike. The run-end report
+  (`new_subfolder=False`) keeps `<results>/report/`, which the Reports page
+  globs, and `nanometa-report` writes into the `--output` folder the
+  operator names (a CLI operator names the folder explicitly; the anti-goal
+  concerns GUI exports) (`tests/test_report_folder.py`,
+  `tests/test_report_generator.py::TestEachExportWritesANewSubfolder`).
+- **One destination rule for the Dash chart exports** (E2,
+  `export_dir_refusal`, `app/utils/export_dir.py`). The QC plot export and
+  the Taxonomy export refuse a page from another computer (C14: the gate
+  factory) and write only inside the results folder; with no results folder
+  they refuse, because an empty base let a supplied folder be written
+  anywhere (Task 4 ruling 8). The remote-refusal fence knows `write_html`
+  and `write_image` (`tests/test_export_dir.py`,
+  `tests/test_dash_refuses_remote_changes.py::test_the_taxonomy_export_refuses_a_page_from_another_machine`,
+  `::test_the_taxonomy_export_writes_only_inside_the_results_folder`).
+- **The chart exports of `/v2` are made by the browser and by a read-only
+  route.** The four QC PNGs are made from the drawn SVG
+  (`frontend/src/charts/savePng.ts`, `qc/plotFiles.ts`): computed
+  styles taken in the light scheme, a white background whatever the page's
+  scheme, 2x density, named `<base>_{cumul_reads,cumul_bp,batch_reads,batch_bp}_<stamp>.png`
+  as Dash names them; nothing is written on the server and no dependency was
+  added. `prepareSvgForExport` is unit-tested in jsdom (no canvas there; the
+  canvas draw is checked in Chromium, where the images are decoded and
+  found 1400 px wide, white at the corner and painted) (ruling 1). The
+  catalogue offers no PNG export, because it would save example data under a
+  run's file name. The Taxonomy file is `GET /taxonomy/export.html`: the
+  view's figure decorated as for Dash (`decorate_figure`), plotly.js inlined
+  from the local bundle (404 with a sentence when there is none, never a
+  CDN), `taxonomy_<view>_<sample>_<stamp>.html`, read-only and unguarded as
+  `/taxonomy` is (`tests/test_taxonomy_export.py`,
+  `frontend/src/charts/savePng.test.tsx`,
+  `frontend/src/qc/ExportPlots.test.tsx`,
+  `tests/e2e/test_v2_export.py::test_qc_plots_and_the_taxonomy_file_download`,
+  `::test_an_offline_export_references_no_cdn`).
+
 Known limits of Phase 1:
 
 - (Closed by plan 4b.) The API reported the last configuration a browser
@@ -4222,7 +4342,7 @@ the flag-less command (`tests/test_ci_workflows.py`).
 Known limits of Phase 2 (2026-11-27):
 
 - React covers the shell and the Dashboard's verdict banner, alert panel and
-  sample list; the rest is Dash only; acknowledge, dismiss, Export: Phase 4.
+  sample list; the rest is Dash only; acknowledge and dismiss: Phase 4f.
 - The header dot keeps red and green reserved (running blue, error or stop
   amber), unlike Dash. No "preliminary N of M" selector mark (`/samples` has
   no batch-progress field), no Dash fallback "Triggered by: ... (N of M samples)".
@@ -4304,8 +4424,8 @@ Report and the Reports page):
   among the hub's watched folders, so a live statistic written mid-run
   waits for the next of those events (a question for the project owner:
   watching them changes the fingerprint walk for every page).
-- Acknowledge, Dismiss, Refresh and Export Results are not on the React
-  pages (Phase 4). The report dialog's Go to Validation control (DASH-31)
+- Acknowledge, Dismiss and Refresh are not on the React pages (Phase 4f;
+  Export Results was added in plan 4c). The report dialog's Go to Validation control (DASH-31)
   is not either, although React has a Validation page since plan 3e.
 - A MultiQC report rewritten by hand after a run ends reaches React only
   on the next `hello`, `config.changed`, a `results.changed` of the watched
@@ -4343,7 +4463,7 @@ Known limits of Phase 3c (2026-11-29, the Quality Control page):
   parse, at most 125 `os.stat`); the 5 ms wall-clock budget is only
   `scripts/perf/qc_request_time.py --check`, run serially.
 - No column filter on the Sample Breakdown; no zoom, pan or image download
-  on the charts; Export Plots is Phase 4.
+  on the charts; Export Plots was added in plan 4c.
 - The QC chunk's budget (20 kB gzip JavaScript) was not enforced when
   plan 3c ended (9.15 kB from Vite's build output); `npm run size` enforces
   it since plan 3d.
@@ -4437,7 +4557,7 @@ Known limits of Phase 3d (2026-11-30, the Taxonomy page):
 - Dash and the API can hold the same figure under two memo keys (the
   sample count's source; a named preset against `custom` with the same
   levels).
-- The Export button and dialog are Phase 4; plotly's download button stays.
+- The Export link (plan 4c) saves the standalone chart file; plotly's download button stays.
 - During a request for new settings the selects and radios show the
   previous answer's applied values (C6: what the shown chart was drawn
   with), for about 0.2 to 2.5 s, so a select appears to return to its
@@ -4664,6 +4784,71 @@ Known limits of Phase 4b (2026-12-03, configuration; note
 - Nothing was measured with Nextflow, in a live run, on a field laptop, on
   Linux, or in Firefox or Safari.
 
+Known limits of Phase 4c (2026-12-03, Export; note
+`docs/audit/react-export-phase4c-2026-12-03.md`):
+
+- Dash's Cancel kills its export worker, which leaves the partly written
+  subfolder (D12); only the `/v2` Cancel removes it. A cancel that arrives
+  at the last progress report deletes a finished report without saying so,
+  and one accepted after it ends the job `done` with no trace of the
+  request.
+- The download is gone after a restart (the registry is in process; the
+  report stays on disk and the dialog's sentence names it), and a downloaded
+  `report.html` keeps links to the pipeline reports and raw files that are
+  relative to its folder and work only from the report in that folder (D11).
+  The download refusal for another computer reads the configuration's
+  sentence ("The configuration can be read only on the machine running
+  Nanometa Live."); it is about the configuration, not a report.
+- The four QC PNGs arrive as four downloads. Desktop Chrome's
+  "download multiple files" prompt for the second to fourth file was not
+  verified (Playwright's headless Chromium received all four with no
+  grant). The Taxonomy file and the PNGs were checked in Chromium only.
+- The LAN-peer test sets the client address of the ASGI app, as
+  `tests/test_write_guard.py` does; no connection from another machine was
+  made. The cancel test writes 60,000 small files (about 120 MB, 6 s) and
+  asserts that the click came before 75% of them were copied, which could
+  fail on a very fast disk.
+- The Export Results dialog has no visible Close while an export runs
+  (Escape and a click outside leave the export running); Generate is
+  enabled again after a lost answer and the server refuses it as `busy`;
+  `JobView.cancellable` does not gate the Cancel button; a folder typed
+  into the dialog outlives it and hides a fresh default; the "Saved as
+  browser downloads" line of the QC page stays after the charts change; the
+  default folder `<results>/reports` often does not exist, so Browse opens
+  on "directory missing".
+- The folder browser stacked on the export dialog returns the focus to
+  Browse (fixed in the export dialog). The Configuration page's folder
+  dialog still returns it to `<body>` when it closes (`FolderDialog` is
+  unmounted, so Mantine's return-focus does not run); a fix in
+  `FolderDialog` would cover both.
+- A report written during a run is allowed and states the interim snapshot
+  (as Dash). The report of an empty frame with a loaded watchlist reads "no
+  watchlist was active" (pre-existing), a missing watchlist id named by the
+  configuration is silent in the report (pre-existing; `unresolved_watchlist_ids`
+  is read by the readiness check and the startup toast), and the warnings of
+  a run are not itemised in the report.
+- Dash's export says "Export complete" and the run-end report and the CLI
+  stay silent when the screen itself failed (the report states it); the
+  `get_config_service()` read in Dash's export gate sits outside
+  `live_watchlist_request`'s `try`, so a raise there makes the click do
+  nothing visible.
+- `nanometa-report` writes into the folder `--output` names, without a
+  subfolder (ruling 5); a second run into the same folder overwrites.
+- A source-side `EACCES` in the raw copy is reported as a destination fault
+  by the export job's `OSError` clause; a base folder an export created
+  stays when the export then fails; the per-file ENOSPC path of the raw copy
+  and the time-throttled cancel check have no test; `export_job` reads the
+  generator's private `_watchlist_screen_error`; `report_inputs.from_snapshot`
+  repeats the keying rule of `main_tab_helpers._entries_from_snapshot`;
+  `tests/test_jobs.py` imports `api_routes` from another test module and
+  `tests/e2e/test_v2_export.py` imports private helpers from sibling test
+  modules.
+- Pre-existing and not changed: Dash's taxonomy failure toast interpolates
+  `str(e)`; `find_local_plotly_js` would pick a webpack chunk of dash's
+  `async-plotlyjs.js` first if present.
+- Nothing was measured with Nextflow, in a live run, on a field laptop, on
+  Linux, or in Firefox or Safari.
+
 ## Testing
 
 **CI runs on `dev`, and did not until 2026-07-29.** The nanometanf nf-test
@@ -4706,7 +4891,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-8493 tests passed on 2026-12-03 (255 skipped by default, 5 strict xfails
+8606 tests passed on 2026-12-03 (269 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.

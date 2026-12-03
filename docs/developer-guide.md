@@ -509,6 +509,16 @@ state. A write route has four parts, each with a fence.
    for one tick, and a tick waiting on a lock the job holds would never end
    (`tests/test_jobs.py::test_report_waits_for_a_slow_tick_and_then_completes`).
 
+**Cancel.** A job whose work can stop cleanly is submitted with
+`submit(kind, fn, cancellable=True)`; `POST /jobs/{id}/cancel` (guarded)
+marks it, and its next `report()` raises `JobCancelled`, which the manager
+ends as `cancelled` (not logged, not `failed`). The work translates it where
+it has its own stop (the export maps it to `ExportCancelled` and removes the
+subfolder it made). Work that never calls `report()` cannot be cancelled
+while it runs. An export's outcome carries no path (the jobs route is
+readable by any page); the full sentence is read from a loopback-only route
+(`GET /exports/{id}`), as in `api/exports.py`.
+
 On the React side, a write goes through `api/client.ts` `post` (with
 `credentials: 'same-origin'`), which reads a 403's sentence; the component
 disables the button that sent the request until the answer, shows the job's
@@ -517,6 +527,33 @@ for it. Which control is available and why not comes from the API (for run
 control, `/run/status` `controls`); the browser decides only which dialog is
 open and which job it follows. Outcomes are announced in a notice region
 (`aria-live` polite, assertive for a refusal or a failure).
+
+### Exports
+
+Plan 4c added the report export, the QC plots and the Taxonomy file to
+`/v2`. The report is built by one function for both interfaces:
+`ReportGenerator.generate(output_dir, *, watchlist: WatchlistInput, ...)`
+(`core/export/report_generator.py`) loads no watchlist itself. Its caller
+hands in `WatchlistInput.from_manager(...)` (the `/v2` job, the run-end
+report, the `nanometa-report` command) or the live entries embedded in
+Dash's `export-request` Store at the click (`live_watchlist_request`); a
+failed load is a `load_error` that the report states (NOT SCREENED with the
+reason). Each export writes a new subfolder (`report_folder.new_report_folder`);
+the run-end report and the command pass `new_subfolder=False`. A destination
+check shared by Dash's chart exports is `export_dir_refusal`
+(`app/utils/export_dir.py`): inside the results folder, and none when no
+results folder is open.
+
+The React side: `frontend/src/dashboard/ExportDialog.tsx` (Export Results,
+the folder dialog from `components/FolderDialog.tsx`), `qc/plotFiles.ts` and
+`charts/savePng.ts` (PNG files made from the drawn SVG: computed styles in
+the light scheme on white, 2x density; `prepareSvgForExport` is unit-tested,
+the canvas draw is checked in Chromium), and the Taxonomy page's Export link
+to `/taxonomy/export.html`. To add an export: a read-only GET route for a
+file made from a view, or a guarded POST that starts a cancellable job with
+its outcome free of paths; list any write in the Dash remote-refusal fence
+(`tests/test_dash_refuses_remote_changes.py`); add parity rows to
+`docs/parity/export.md`.
 
 ### Adding a configuration field
 

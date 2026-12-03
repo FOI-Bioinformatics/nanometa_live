@@ -378,6 +378,13 @@ The API is served only by the default server. With `--debug` or
 | `GET /api/v1/samples/{sample}/validation/{taxid}/reads/export` | Every read's best hit as TSV (`text/tab-separated-values`), `<sample>_taxid<taxid>_per_read.tsv`; HTTP 404 as above | (downloaded on request) |
 | `POST /api/v1/run/start` | `{epoch, outdir, job, collision, refusal}`: 202 with `job` when a launch began, 409 with `collision` or `refusal`, 403 from the write guard (section "Run control") | (a write) |
 | `POST /api/v1/run/stop` | `{epoch, job, refusal}`: 202 with `job`, 409 with `refusal`, 403 from the write guard | (a write) |
+| `POST /api/v1/exports` | `{export_id, job, folder}`: 202 when an export job started, 409 with `{code, title, detail}`, 403 from the write guard; body `{folder, include_raw}` (section "Export") | (a write) |
+| `GET /api/v1/exports/defaults` | `{folder, results_dir}`: what the export dialog opens with; loopback only | (asked each time the dialog opens) |
+| `GET /api/v1/exports/{export_id}` | `{export_id, state, folder, report_available, sentence}`: one export as this machine reads it; loopback only; HTTP 404 with a sentence for an unknown export | `job.progress`, `job.done` |
+| `GET /api/v1/exports/{export_id}/report.html` | The export's `report.html` as an attachment; loopback only; HTTP 404 with a sentence | (downloaded on request) |
+| `GET /api/v1/taxonomy/export.html` | The Taxonomy figure of the query as one standalone HTML file, `taxonomy_<view>_all_samples_<stamp>.html`; HTTP 404 with a sentence when no figure is drawn or no local plotly.js exists | (downloaded on request) |
+| `GET /api/v1/samples/{sample}/taxonomy/export.html` | The same for one sample, `taxonomy_<view>_<sample>_<stamp>.html`; HTTP 404 as above | (downloaded on request) |
+| `POST /api/v1/jobs/{job_id}/cancel` | The `JobView` (202) of a cancellable job asked to stop; 409 `{code, detail}` (`not_cancellable`, `ended`); 404; 403 from the write guard | `job.progress`, `job.done` |
 | `GET /api/v1/jobs` | `{jobs}`: the jobs this process keeps, newest first, at most 50 (section "Jobs") | `job.progress`, `job.done` |
 | `GET /api/v1/jobs/{job_id}` | One `JobView`; HTTP 404 with a sentence when the server does not keep that job | `job.progress`, `job.done` |
 | `GET /api/v1/config` | `{epoch, view}`: the configuration view; loopback only (section "Configuration") | `config.changed`, `run.status`, `samples.changed` |
@@ -1440,8 +1447,10 @@ within 200 ms (measured in the suite, `tests/test_api_configuration.py::test_the
 ### Jobs
 
 A job follows the long part of a write. `JobView` is `{id, kind, state,
-progress_text, outcome_text, started_at, ended_at}`: `kind` is `start` or
-`stop`; `state` is `queued`, `running`, `done` or `failed`;
+progress_text, outcome_text, started_at, ended_at, cancellable}`: `kind` is
+`start`, `stop` or `export`; `state` is `queued`, `running`, `done`,
+`failed` or `cancelled` (plan 4c); `cancellable` is true for a job that
+`POST /jobs/{job_id}/cancel` can ask to stop (only an export is);
 `progress_text` is set while it runs ("Starting the pipeline...",
 "Stopping the pipeline; this can take up to 30 seconds."); `outcome_text`
 is the outcome sentence once it ended; `started_at` (submission) and
@@ -1470,6 +1479,67 @@ outcome is kept for 10 minutes after it ends, at most 50 jobs are kept, and
 a restart of the server forgets every job.". A client treats `job.progress`
 and `job.done` as signals to refetch the job; the record holds the outcome
 before `job.done` is published.
+
+Cancel is cooperative. `POST /jobs/{job_id}/cancel` (write guard) marks a
+queued or running cancellable job; a queued job ends `cancelled` at once and
+never runs, a running job ends `cancelled` at its next progress report, with
+the outcome "Cancelled; nothing was kept.". The answer is 202 with the job,
+409 `not_cancellable` for a kind that cannot be cancelled, 409 `ended` for a
+job already over, and 404 for an unknown job. A cancel that arrives after
+the job's last progress report is not seen and the job ends `done`.
+
+### Export
+
+`POST /exports` starts the export of the open results folder as a job of kind
+`export`; `folder` is the destination by its full path (`~` is expanded) and
+each export writes a new subfolder `nanometa_report_<YYYY-MM-DD_HH-MM-SS>`
+(`_2`, `_3`, ... when the name is taken) holding `report.html`,
+`summary.json`, `metadata.json` and, with `include_raw` (default true),
+`raw/`. Any folder on this computer that exists or can be created and is
+writable is accepted; the route checks it before the job starts. A refusal
+is 409 with `code`, `title` and `detail`: `no_results` (no results folder
+open, folder missing, or no Kraken2 report yet), `folder_relative`,
+`folder_not_folder`, `folder_not_writable`, `busy` (one export runs at a
+time; the sentence names its folder), `not_understood` and `unexpected` (the
+exception's type only). The route never answers 422 or 500, answers within
+200 ms and adds nothing to a hub tick.
+
+The report screens the watchlist the Dashboard's verdict screens (the
+process's live watchlist manager, read inside the job). A watchlist that
+cannot be loaded, or a screen that fails, gives a report that reads NOT
+SCREENED with the reason beside it; the job still ends `done` and its
+outcome says the report is not screened.
+
+The job's outcome (`GET /jobs/{id}`, readable by any page) names no folder
+and carries only an exception's type ("The report was written.", "It is not
+screened: the watchlist could not be loaded (OSError).", "The report could
+not be written (OSError). Nothing was kept."). `GET /exports/{export_id}`
+(this machine only) returns the full sentence with the folder and the
+reason, the subfolder as `folder` once written, and `report_available`.
+`GET /exports/defaults` returns `<results>/reports` as `folder`, or an empty
+text when no results folder is open.
+
+An export is kept in a registry of at most 20, oldest dropped, for the life
+of the process. The registry is not cleared at a run boundary, so the
+download outlives the job's record (10 minutes); after a restart the export
+is unknown (404 with a sentence) and the report stays on disk.
+`GET /exports/{export_id}/report.html` serves the folder's file unchanged
+through the confined walk (a regular file inside the subfolder, reached
+without a link), with the report files' sandbox policy, `nosniff` and an
+attachment header; links in a downloaded copy to the pipeline reports and
+raw files are relative to the folder and work only from the report in it.
+
+Cancel (`POST /jobs/{job_id}/cancel`) stops the export at the next stage or
+after the file being copied (checked at most every 0.5 s of copying),
+removes the subfolder and ends the job `cancelled`. A full or read-only
+destination ends the job `failed` and removes the subfolder.
+
+`GET /taxonomy/export.html` and `/samples/{sample}/taxonomy/export.html`
+take the page's query (normalised as `/taxonomy`) and return the drawn
+figure as one HTML file with title, caption and legend, plotly.js inlined
+from the local bundle and no CDN reference. They are read-only and take no
+write guard. The QC plots are not an API route: the page makes the four PNG
+files in the browser from the drawn charts.
 
 ### Event stream
 
