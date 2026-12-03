@@ -1037,8 +1037,17 @@ def register_dashboard_callbacks(app: Dash):
         from nanometa_live.api.config_service import get_config_service
         from nanometa_live.core.export.report_inputs import (
             live_watchlist_request)
-        service = get_config_service()
-        config = service.config() if service is not None else None
+        # A raise here reaches the worker as a load error, stated in the
+        # report and the toast; outside the try it made the click do
+        # nothing visible (Task 2 minor, fixed in the final fix wave).
+        try:
+            service = get_config_service()
+            config = service.config() if service is not None else None
+        except Exception as exc:  # noqa: BLE001 -- stated, never hidden
+            logger.warning("The configuration could not be read for the "
+                           "export: %s", exc, exc_info=True)
+            return {"clicks": n_clicks,
+                    "load_error": f"{type(exc).__name__}: {exc}"}
         return {"clicks": n_clicks, **live_watchlist_request(config)}
 
     register_request_gate(
@@ -1090,12 +1099,6 @@ def register_dashboard_callbacks(app: Dash):
         if not request or not config:
             raise PreventUpdate
 
-        if not output_dir or not output_dir.strip():
-            return html.Div(
-                "Please specify an output directory.",
-                className="text-danger"
-            ), no_update
-
         main_dir = resolve_outdir_for_fingerprint(config)
         if not main_dir:
             return html.Div(
@@ -1103,25 +1106,36 @@ def register_dashboard_callbacks(app: Dash):
                 className="text-danger"
             ), no_update
 
+        # The destination rule of POST /exports: ~ expanded, a relative
+        # folder refused, a folder inside a result folder the export
+        # copies refused (final review of plan 4c, S-M2 and S-M4).
+        from nanometa_live.core.export.destination import check_destination
+        folder, refused = check_destination(output_dir, main_dir)
+        if refused:
+            return html.Div(refused[1], className="text-danger"), no_update
+
         def _progress(percent, label):
             set_progress(({"display": "block"}, percent, label))
 
         try:
             from nanometa_live.core.export.report_generator import (
-                ReportGenerator, WatchlistInput, not_screened_sentence)
+                ReportGenerator, WatchlistInput)
 
             watchlist = WatchlistInput.from_request(request)
             generator = ReportGenerator(main_dir, config)
             # Each export writes a new subfolder of the chosen folder, so an
             # earlier export is never overwritten (plan 4c, E3).
             report_path = generator.generate(
-                output_dir.strip(),
+                folder,
                 watchlist=watchlist,
                 include_raw=include_raw,
                 progress_cb=_progress,
             )
-            if watchlist.load_error:
-                note = not_screened_sentence(watchlist.load_error)
+            # Whatever the report states beside NOT SCREENED (a watchlist
+            # not loaded, a screen that failed, no Kraken2 report read) is
+            # stated here too, never "Export complete".
+            note = generator.unscreened[1]
+            if note:
                 return html.Div([
                     html.I(className="bi bi-exclamation-triangle-fill "
                                      "text-warning me-2"),

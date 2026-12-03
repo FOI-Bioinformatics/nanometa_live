@@ -350,8 +350,14 @@ def register_classification_callbacks(app: Dash):
             if not filename.endswith(".html"):
                 filename += ".html"
 
-            # Save the figure
+            # Save the figure. The rule applies to the final path too: the
+            # file name could otherwise leave the results folder ("../x",
+            # an absolute path; final review of plan 4c, S-I2).
             output_path = os.path.join(reports_dir, filename)
+            problem = export_dir_refusal(main_dir, output_path)
+            if problem:
+                return {"title": "Export Failed", "message": problem,
+                        "color": "danger"}
 
             import plotly.io as pio
             pio.write_html(figure, file=output_path, auto_open=False)

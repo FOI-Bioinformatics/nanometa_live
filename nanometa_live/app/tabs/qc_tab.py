@@ -415,17 +415,24 @@ def _write_plot_images(set_progress, export_dir, export_filename, config,
                 "color": "danger",
             }
 
-        os.makedirs(export_path, exist_ok=True)
         base_filename = export_filename or "qc_plots"
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         figure_names = ["cumul_reads", "cumul_bp", "batch_reads", "batch_bp"]
+        # Every file's own path is checked too, before any is written: the
+        # file name could otherwise leave the results folder (S-I2).
+        paths = [os.path.join(export_path, f"{base_filename}_{name}_"
+                              f"{timestamp}.png") for name in figure_names]
+        for path in paths:
+            problem = export_dir_refusal(main_dir, path)
+            if problem:
+                return {"title": "Export Failed", "message": problem,
+                        "color": "danger"}
+        os.makedirs(export_path, exist_ok=True)
         export_files = []
 
         import plotly.io as pio
-        for i, fig in enumerate(figures):
+        for fig, filepath in zip(figures, paths):
             if fig:
-                filename = f"{base_filename}_{figure_names[i]}_{timestamp}.png"
-                filepath = os.path.join(export_path, filename)
                 pio.write_image(fig, filepath)
                 export_files.append(filepath)
 

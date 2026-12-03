@@ -1338,3 +1338,165 @@ class TestDashExportScreensTheLiveManager:
         for request in (None, 1, {}, {"clicks": 1}):
             wl = WatchlistInput.from_request(request)
             assert wl.entries is None and wl.load_error, request
+
+
+def _unreadable_tree(base):
+    """A results tree whose only Kraken2 report holds no report row, past
+    the loaders' stability window."""
+    import os
+    import time as _time
+    (base / "kraken2").mkdir(parents=True, exist_ok=True)
+    (base / "kraken2" / "barcode01.kraken2.report.txt").write_text(
+        "this is not a Kraken2 report\nnor is this line\n")
+    back = _time.time() - 60
+    for root, _d, files in os.walk(base):
+        for f in files:
+            os.utime(os.path.join(root, f), (back, back))
+    return base
+
+
+class TestNoReportReadIsNotNoWatchlist:
+    """S-I1 of plan 4c's final review: with active watched entries and no
+    Kraken2 report read, NOT SCREENED states that no report could be read,
+    for every caller (Dash, /v2, the CLI, the run-end report), never that
+    no watchlist was active."""
+
+    def test_the_report_states_that_no_report_could_be_read(self, tmp_path):
+        from nanometa_live.core.export.report_inputs import NO_REPORT_READ
+        results = _unreadable_tree(tmp_path / "results")
+        gen = ReportGenerator(str(results), {"analysis_name": "t"})
+        report = gen.generate(
+            str(tmp_path / "export"), include_raw=False,
+            watchlist=WatchlistInput(_anthracis_entries(), None))
+        html = report.read_text()
+        assert "NOT SCREENED" in html and NO_REPORT_READ in html
+        assert "no watchlist was active" not in html
+        assert gen.unscreened == ("no_report", NO_REPORT_READ)
+
+    def test_no_active_entry_still_reads_no_watchlist(self, tmp_path):
+        results = _unreadable_tree(tmp_path / "results")
+        gen = ReportGenerator(str(results), {"analysis_name": "t"})
+        report = gen.generate(str(tmp_path / "export"), include_raw=False,
+                              watchlist=WatchlistInput({}, None))
+        assert "no watchlist was active" in report.read_text()
+        assert gen.unscreened == (None, None)
+
+    def test_the_cli_and_the_run_end_report_state_it_too(self, tmp_path):
+        """Both call generate() with new_subfolder=False; the note is the
+        generator's, so the same sentence reaches their report."""
+        from nanometa_live.core.export.report_inputs import NO_REPORT_READ
+        results = _unreadable_tree(tmp_path / "results")
+        gen = ReportGenerator(str(results), {"analysis_name": "t"})
+        report = gen.generate(
+            str(results / "report"), include_raw=False, new_subfolder=False,
+            watchlist=WatchlistInput(_anthracis_entries(), None))
+        assert NO_REPORT_READ in report.read_text()
+
+
+class TestDashExportStatesWhatTheReportStates:
+    """Dash's export toast states the report's NOT SCREENED reason, whatever
+    it is (Task 2 minor M2 and S-I1), and refuses the destinations
+    ``POST /exports`` refuses (S-M2, S-M4)."""
+
+    _GATE_REFUSAL = TestDashExportScreensTheLiveManager._GATE_REFUSAL
+    _app = TestDashExportScreensTheLiveManager._app
+    _gate_and_worker = TestDashExportScreensTheLiveManager._gate_and_worker
+    _live_manager = TestDashExportScreensTheLiveManager._live_manager
+
+    def _request(self, app, rows):
+        gate, _worker = self._gate_and_worker(app)
+        with patch(self._GATE_REFUSAL, return_value=None), \
+                patch(_MGR_PATH, return_value=self._live_manager(rows)):
+            return gate(1)[2]
+
+    def _anthracis_rows(self):
+        return [{**WatchlistEntry(
+            taxid=1392, name="Bacillus anthracis",
+            threat_level=ThreatLevel.CRITICAL, alert_threshold=1,
+            enabled=True).to_dict(), "manager_key": 1392}]
+
+    def test_a_failed_screen_is_not_export_complete(self, tmp_path):
+        app = self._app()
+        _gate, worker = self._gate_and_worker(app)
+        request = self._request(app, self._anthracis_rows())
+        results = _settled_tree(tmp_path / "results")
+        with patch("nanometa_live.core.export.report_generator."
+                   "EntryRowResolver", side_effect=RuntimeError("index")):
+            status, toast = worker(
+                lambda _payload: None, request, str(tmp_path / "out"), False,
+                {"results_dir_override": str(results)})
+        sentence = ("The watchlist screen failed (RuntimeError: index); "
+                    "this report is not screened.")
+        assert toast["color"] == "warning", toast
+        assert toast["title"] == "Export complete, not screened"
+        assert sentence in toast["message"] and sentence in str(status)
+
+    def test_no_report_read_is_not_export_complete(self, tmp_path):
+        from nanometa_live.core.export.report_inputs import NO_REPORT_READ
+        app = self._app()
+        _gate, worker = self._gate_and_worker(app)
+        request = self._request(app, self._anthracis_rows())
+        results = _unreadable_tree(tmp_path / "results")
+        status, toast = worker(
+            lambda _payload: None, request, str(tmp_path / "out"), False,
+            {"results_dir_override": str(results)})
+        assert toast["color"] == "warning", toast
+        assert NO_REPORT_READ in toast["message"]
+        assert NO_REPORT_READ in str(status)
+
+    def test_a_configuration_service_that_raises_reaches_the_worker(self,
+                                                                    tmp_path):
+        """Deferred from Task 2: get_config_service()/config() sat outside
+        the try, so a raise there made the click do nothing visible."""
+        app = self._app()
+        gate, worker = self._gate_and_worker(app)
+        with patch(self._GATE_REFUSAL, return_value=None), patch(
+                "nanometa_live.api.config_service.get_config_service",
+                side_effect=RuntimeError("service gone")):
+            request = gate(1)[2]
+        assert request is not None
+        assert request.get("load_error") == "RuntimeError: service gone"
+        results = _settled_tree(tmp_path / "results")
+        status, toast = worker(
+            lambda _payload: None, request, str(tmp_path / "out"), False,
+            {"results_dir_override": str(results)})
+        assert toast["color"] == "warning"
+        assert "RuntimeError: service gone" in toast["message"]
+
+    def test_a_tilde_folder_is_expanded_and_a_relative_one_refused(
+            self, tmp_path, monkeypatch):
+        """S-M4: as POST /exports, ~ is expanded and a relative folder is
+        refused (it would be read from the server's working directory)."""
+        from nanometa_live.core.export.destination import FOLDER_RELATIVE
+        app = self._app()
+        _gate, worker = self._gate_and_worker(app)
+        request = self._request(app, [])
+        results = _settled_tree(tmp_path / "results")
+        config = {"results_dir_override": str(results)}
+        home = tmp_path / "home"
+        home.mkdir()
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.chdir(tmp_path)
+        status, toast = worker(lambda _p: None, request, "~/exports", False,
+                               config)
+        assert toast["color"] == "success", status
+        assert list((home / "exports").glob("nanometa_report_*/report.html"))
+        assert not (tmp_path / "~").exists()
+
+        status, toast = worker(lambda _p: None, request, "exports/today",
+                               False, config)
+        assert status.children == FOLDER_RELATIVE.format(text="exports/today")
+        assert not (tmp_path / "exports").exists()
+
+    def test_a_folder_inside_a_copied_result_folder_is_refused(self,
+                                                               tmp_path):
+        """S-M2: Dash refuses <results>/kraken2/out as POST /exports does."""
+        app = self._app()
+        _gate, worker = self._gate_and_worker(app)
+        request = self._request(app, [])
+        results = _settled_tree(tmp_path / "results")
+        target = results / "kraken2" / "out"
+        status, _toast = worker(lambda _p: None, request, str(target), True,
+                                {"results_dir_override": str(results)})
+        assert "a result folder the export copies" in str(status)
+        assert not target.exists()
