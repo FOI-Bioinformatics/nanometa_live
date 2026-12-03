@@ -2,7 +2,7 @@
 
 A React interface served at `/v2` beside the Dash app, by the same server.
 It reads the HTTP API under `/api/v1` and holds no authoritative state. As
-of 2026-12-02 it covers the application shell (with the
+of 2026-12-03 it covers the application shell (with the
 throughput tile), the Dashboard apart from its export and refresh
 controls (verdict banner, waiting banner, alert panel, freshness badge,
 figures with the run time, sample table, general alerts, sample list, help
@@ -27,9 +27,13 @@ the CSV export, and the Consensus sub-tab, with its statistics and the
 FASTA download), and run control in the shell header (`src/run/`, plan 4a:
 Start and Stop, the Stop confirmation, the collision dialog with Continue
 and "Move existing & start fresh", and a notice region below the header),
-plus a component catalogue at `/v2/catalogue`. Configuration, export,
-watchlist, preparation and deployment are still Dash only (plans 4b to
-4f), so the Dash interface at `/` remains the one to operate from.
+the Configuration page at `/v2/configuration` (`src/configuration/`, plan
+4b: every field with Python's words and feedback, the folder dialog,
+Apply, Reset, Load, Save for Later and Delete) and the offline switch in
+the shell header (`src/run/OfflineSwitch.tsx`), plus a component catalogue
+at `/v2/catalogue`. Export, watchlist, preparation and deployment are still
+Dash only (plans 4c to 4f), so the Dash interface at `/` remains the one to
+operate from for those.
 
 ## Commands
 
@@ -42,7 +46,7 @@ npm run typecheck  # tsc -b, strict
 npm run lint       # oxlint
 npm test           # vitest
 npm run build      # writes ../nanometa_live/web/dist
-npm run size       # gzip budgets: initial JS 250 kB, CSS 60 kB; QC 20 kB, Taxonomy 425 kB, Validation 20 kB
+npm run size       # gzip budgets: initial JS 250 kB, CSS 60 kB; QC 20 kB, Taxonomy 425 kB, Validation 20 kB, Configuration 25 kB
 npm run gen:api    # regenerate src/api/schema.d.ts from ../docs/api/openapi-v1.json
 npm run check:api  # fail when schema.d.ts differs from the committed schema
 ```
@@ -52,7 +56,7 @@ For `npm run dev`, run the Python app on port 8050 with the default server
 
 Under `npm run dev` the page comes from Vite (port 5173), not from the
 Python server, so the write guard refuses every write (Start, Stop and the
-collision decisions) with 403: the request names port 5173 in `Host` and
+collision decisions, and the configuration's writes) with 403: the request names port 5173 in `Host` and
 `Origin` (code `host`), and the page holds no write cookie, which only the
 Python server's `/v2` page sets. Reads work as usual. To exercise writes,
 build (`npm run build`) and open the built page the Python server serves at
@@ -190,3 +194,19 @@ More: `docs/developer-guide.md`, section "Frontend (React, preview)".
   403 and a failed job assertively. A job's notice takes its colour from
   `job.state`. A run that ends by itself, or by a Stop from another tab, is
   shown by the header's run state, not by a notice.
+- The Configuration page renders the view `GET /config` sends: labels,
+  help, bounds, options, which fields show for the current values, which
+  are enabled in each processing mode, every feedback and refusal sentence,
+  the notices and the derived results folder. The browser holds the draft
+  (edited values, in session storage, so a tab switch or a reload keeps
+  it), checks each number with the shared grammar before Apply
+  (`src/configuration/numbers.ts`, held to every case of
+  `tests/fixtures/api/rules.config_numbers.json`), and sends only the edited
+  keys with the version the draft was based on. A newer version announced
+  by `config.changed` marks the draft as based on an older configuration; a
+  stale answer replaces the form with the current values. The fields are
+  disabled while a write is answered. Advanced groups render no field while
+  closed. A path check and a folder listing are asked each time.
+- The offline switch in the header reads `/run/status` `offline` and writes
+  `PUT /config/offline`; its notices sit in the page flow below the
+  run-control notices, never over the verdict strip.

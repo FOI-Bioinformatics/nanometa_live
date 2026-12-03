@@ -322,7 +322,9 @@ Aggregate per-contig coverage into a single record for multi-contig references.
 
 The server exposes a typed HTTP API under `/api/v1`. Its `GET` routes
 report state. Since plan 4a (2026-12-02) two write routes start and stop a
-run (`POST /run/start`, `POST /run/stop`, section "Run control"); every
+run (`POST /run/start`, `POST /run/stop`, section "Run control"), and since
+plan 4b (2026-12-03) the configuration is read and changed through the
+configuration routes (section "Configuration"); every
 write route takes the write guard (section "The write guard"), and the long
 part of a write runs as a job (section "Jobs"). Within v1 the API changes
 only by addition: routes, fields and event types are added, never removed
@@ -378,6 +380,16 @@ The API is served only by the default server. With `--debug` or
 | `POST /api/v1/run/stop` | `{epoch, job, refusal}`: 202 with `job`, 409 with `refusal`, 403 from the write guard | (a write) |
 | `GET /api/v1/jobs` | `{jobs}`: the jobs this process keeps, newest first, at most 50 (section "Jobs") | `job.progress`, `job.done` |
 | `GET /api/v1/jobs/{job_id}` | One `JobView`; HTTP 404 with a sentence when the server does not keep that job | `job.progress`, `job.done` |
+| `GET /api/v1/config` | `{epoch, view}`: the configuration view; loopback only (section "Configuration") | `config.changed`, `run.status`, `samples.changed` |
+| `PUT /api/v1/config` | `{epoch, view, notice}` on 200; 409 with `refusal` or `stale`; 403 from the write guard | (a write) |
+| `POST /api/v1/config/reset` | As `PUT /config`; body `{version}` | (a write) |
+| `GET /api/v1/config/presets` | `{presets, error}`: saved configurations by name and date; loopback only | (asked on each opening) |
+| `POST /api/v1/config/presets` | Save the applied configuration as `{name}`; 200 with `notice`, 409 with `refusal` | (a write) |
+| `POST /api/v1/config/presets/{name}/load` | Load a listed preset; body `{version}`; 404 with a sentence when the name is not listed | (a write) |
+| `DELETE /api/v1/config/presets/{name}` | Delete a listed preset; 404 as above; "last-session" is refused | (a write) |
+| `PUT /api/v1/config/offline` | `{offline: bool}`: the offline switch; 200 with `notice` (null when the mode is already held) | (a write) |
+| `GET /api/v1/config/path-check` | `{field, feedback}` for `?field=&text=`; loopback only | (asked each time) |
+| `GET /api/v1/config/folders` | `{path, parent, folders, more, error}` for `?path=` or `?field=`; loopback only | (asked each time) |
 | `GET /api/v1/events` | Server-sent events (below) | |
 
 Every route is also refetched on `hello` and `resync`. `epoch` counts the
@@ -418,6 +430,9 @@ configuration that would be launched (its fingerprint, over the
 configuration and the enabled watchlist, equals that configuration's).
 A failure to decide makes both unavailable with the reason "The controls
 could not be determined: <exception type>.".
+
+`offline` (plan 4b) is the configuration's offline mode, which the header's
+switch shows and `PUT /config/offline` changes; false when it cannot be read.
 
 `run` also carries `started_at` and `ended_at`, the live run's start and,
 once it no longer runs, its end (seconds since the epoch on the server's
@@ -724,12 +739,12 @@ of the file the listing found (null when that `stat` failed). It moves
 when the file is rewritten in place or replaced by another file. A failure to build the page is `error` with `view` null.
 
 Both routes read the results folder of the hub snapshot (`hub.snapshot()`),
-which is the session's folder as of the hub's last tick, and each response
+which is the configuration's folder as of the hub's last tick, and each response
 is built from one snapshot: its `results_dir` and `epoch` and the files it
 lists or serves describe that one folder. They do not read
-`ActiveSession.results_dir` at request time, so for at most one hub tick
-after the session moves to another folder (the hub is woken on a session
-change) a response still describes the previous folder, and says so in
+`ConfigService.results_dir` at request time, so for at most one hub tick
+after the configuration moves to another folder (the hub is woken on a
+configuration change) a response still describes the previous folder, and says so in
 `results_dir`. The React page keys its embedded MultiQC frame on
 `results_dir` and the MultiQC entry's `content_stamp`, not on `epoch`: the
 epoch moves on every change of the watched results folders, which do not
@@ -1250,8 +1265,8 @@ interface must pass the original `Host` and `Origin` headers unchanged.
 
 ### Run control
 
-`POST /api/v1/run/start` launches the session's configuration (the one the
-other routes describe); the request carries none. Its JSON body is
+`POST /api/v1/run/start` launches the configuration service's configuration
+(the one the other routes describe, and the one Dash's Start launches); the request carries none. Its JSON body is
 optional: `{"decision": null | "archive" | "continue", "outdir": null |
 string, "key": null | string}`. A missing or empty body, or `null`, is a
 first press. Every request re-decides from the server's state through
@@ -1315,7 +1330,7 @@ client sends nothing.
 
 A refusal for readiness (`not_ready`, `readiness_other_config`) also
 submits the configuration to the readiness service, so a second press
-after the check passes. After a launch the session holds the launched
+after the check passes. After a launch the service holds the launched
 configuration with its folder, so the pages follow the run after it ends.
 
 `POST /api/v1/run/stop` takes no body. It answers 202 with `{epoch, job,
@@ -1325,6 +1340,89 @@ when nothing is running (`not_running`) or a start or stop is in progress
 
 The colour of a refusal and of a collision section is its `level`; a client
 maps no colour from a code.
+
+### Configuration
+
+Plan 4b (2026-12-03; decision records 0012 and 0014). The process holds one
+configuration, in `api/config_service.ConfigService`: a dict, a version
+`"<boot id>-<n>"` (the boot id is random per process, so a version never
+repeats across a restart) and the name of its source (the boot file, a
+loaded preset, or "Default Configuration"). Dash's Configuration tab, the
+hub, the readiness service, every route and both Starts read it.
+
+**Reads are loopback only.** `GET /config`, `/config/presets`,
+`/config/path-check` and `/config/folders` take
+`write_guard.require_local_read`: the peer must be loopback and `Host` a
+loopback name with the server's port (so a page on a rebound DNS name is
+refused). Otherwise 403 `{detail, code: "loopback", reload: false}` with
+"The configuration can be read only on the machine running Nanometa
+Live.". The configuration names every data path and the pipeline source.
+
+**Writes take the write guard** (section "The write guard"). Apply, Reset
+and Load carry the `version` the page edited. A version that is not the
+current one (absent, a number, an older text) answers 409 `{stale: {view,
+message}}` with the current view and "The configuration was changed
+elsewhere since this page loaded it. Review the current values and apply
+again.", and changes nothing.
+
+`PUT /config` takes `{version, values: {key: text | bool | [text]}}`,
+with only the keys the page edits (the registry's keys; the pipeline source
+as `pipeline_source_type`, `pipeline_branch`, `pipeline_local_path`).
+`viewmodels.configuration_apply.parse_config_values` reads each value by
+its field's grammar (integer, integer or empty, decimal in a range, choice,
+path, list, switch); a number's grammar is stated in
+`tests/fixtures/api/rules.config_numbers.json`. A refusal answers 409
+`{refusal: {title, message, level, fields: {key: sentence}}}`, every
+refused field at once, each sentence naming the field by its label, and
+changes nothing. An accepted Apply answers 200 `{view, notice}`, the notice
+being Dash's toast as data ("Changes Applied", or "Changes Applied (run in
+progress)"). A folder is checked on disk only when the Apply edits it or a
+key it is checked against; the input folder and the database must always
+be named. During a run the run's folders (`results_output_directory`,
+`results_dir_override`, `nanopore_output_directory`) are kept from the
+launched configuration, and the notice states which settings wait for the
+next Start.
+
+`POST /config/reset {version}` restores the defaults, keeping the
+session's identity keys (`data_dir`, `project_dir`, `offline_mode` and the
+others), the folder Open Results shows, and the run's folders during a run.
+`GET /config/presets` lists `{name, label, saved_at, deletable}`, newest
+first, by file name and modification time (no file is opened);
+"last-session" reads "Last Session (auto-saved)" and is not deletable.
+`POST /config/presets {name}` saves the applied configuration under a
+sanitised name (`[A-Za-z0-9 _.-]`, at most 80 characters; "last-session"
+and dot-only names refused) and changes neither the configuration nor the
+version. Load and Delete find the name in the listing first: an unknown
+name is 404 `{detail}` before the body is read. Load keeps the identity
+keys and does not change the offline mode. `PUT /config/offline
+{offline}` initialises offline mode once in the process and persists it,
+as Dash's switch does.
+
+`GET /config/path-check?field=&text=` answers the feedback a path earns in
+that field: `{field, feedback: {level, sentence} | null}` (`level` ok,
+info, warning or danger; null for an unknown field or an empty text).
+`GET /config/folders?path=` (or `?field=` to start at the field's value,
+else the home directory) lists the directories inside one directory:
+hidden ones left out, sorted, at most 500, `more` stating the rest and
+names that are not valid text, `error` with Dash's sentences ("Directory
+does not exist.", "Permission denied. Cannot access this directory.").
+A listed link to a directory carries `link: true` and is named as chosen.
+
+The view (`ConfigurationViewModel`) is `{version, groups, derived_results_folder,
+run_pinned, pinned_note, offline, source_name}`; each group `{title,
+advanced, note, tooltip, fields}`; each field carries its label, help,
+tooltip, kind, `value_text` (the stored value as the page sends it back),
+options, bounds (`minimum_exclusive` included), `enabled`, `note` and
+`note_level`, `note_follows`, `shown` and `shown_when`, `by_mode` (each
+processing mode's enabled state, help and held value), `refusal` (the
+sentence a refused number reads) and `browse`. Every word comes from
+Python (`viewmodels/configuration.py`, `configuration_fields.py`,
+`configuration_groups.py`).
+
+No configuration route answers 422 or 500: a body that is not a JSON object
+is a refusal, an exception a refusal naming its type only (logged once per
+message), and every answer is ASCII-escaped JSON. Every route answers
+within 200 ms (measured in the suite, `tests/test_api_configuration.py::test_the_routes_answer_within_200_ms`).
 
 ### Jobs
 
@@ -1370,7 +1468,7 @@ change events, and a `heartbeat` when nothing else was sent for 15 s:
 | `hello` | `{epoch, api: "v1"}` | Connected; refetch what is shown |
 | `run.status` | `{status, run}` | The backend status or run state changed, or the throughput tile's state or rate text; the header and the tile are in `/run/status` |
 | `results.changed` | `{epoch, results_dir}` | The results tree or the results directory changed |
-| `config.changed` | `{epoch}` | The configuration or the active watchlist changed; refetch every route that depends on them (`/verdict`, `/alerts`, `/samples`, `/run/readiness`, the organisms, Dashboard, notices, report and Reports routes). Also sent on the hub's first tick, as the other change events are |
+| `config.changed` | `{epoch, version}` | The configuration (its service `version` since plan 4b) or the active watchlist changed; refetch every route that depends on them (`/verdict`, `/alerts`, `/samples`, `/run/readiness`, the organisms, Dashboard, notices, report and Reports routes). Also sent on the hub's first tick, as the other change events are |
 | `samples.changed` | `{epoch, samples}` | The sample list changed; also sent on every switch of results directory |
 | `verdict.changed` | `{epoch, verdict}` | The verdict or the alert panel changed |
 | `readiness.changed` | `{}` | The readiness result changed (apart from `computed_at`), or it now describes another configuration; refetch `/run/readiness` and `/run/status` (its `controls`) |
@@ -1448,7 +1546,8 @@ Data stores available in callbacks:
 
 | Store ID | Type | Description |
 |----------|------|-------------|
-| `app-config` | dict | Current configuration |
+| `app-config` | dict | This tab's copy of the configuration service's configuration (written only from service answers) |
+| `config-version` | dict | `{version, running, digest}` of that copy; `follow_config_service` compares it with the service |
 | `backend-status` | dict | Pipeline status |
 | `selected-sample` | str | Current sample selection |
 | `available-samples` | list | Detected sample names |

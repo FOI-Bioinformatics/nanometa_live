@@ -241,6 +241,12 @@ Offline mode is enabled automatically. Open the **Watchlist & Preparation**
 tab, run the **Readiness** checklist until everything is green, then click
 **Start Analysis**.
 
+The imported configuration is the running application's until it stops.
+Nanometa Live starts from its defaults, or from the file named with
+`--config`, never from the last session, so after a restart start it with
+the file the import wrote: `nanometa-live --config <install directory>/config.yaml`.
+The import's message names that file.
+
 ---
 
 ## Tips for effective use

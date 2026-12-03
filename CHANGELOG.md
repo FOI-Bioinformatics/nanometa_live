@@ -9,10 +9,44 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Fixes from the feedback on the October 2026 Barcelona exercise (run on
 v0.18.0), the typed HTTP API, and a preview of a new interface at `/v2`
 (its shell, Dashboard, Organisms, Reports, Quality Control, Taxonomy and
-Validation pages, and run control: Start, Stop and Continue).
+Validation pages, run control: Start, Stop and Continue, and the
+Configuration page).
 
 ### Fixed
 
+- **One configuration for the whole application (plan 4b).** Two Dash tabs,
+  or a Dash tab and the API, held separate copies of the configuration and
+  the last one sent won: a Start could launch settings another tab had
+  applied, and the readiness check could describe a third. The server now
+  holds one configuration with a version; Apply, Reset and Load from a page
+  based on an older version are refused with "The configuration was
+  changed elsewhere since this page loaded it. Review the current values
+  and apply again.", and every open tab follows a change made elsewhere.
+  Dash's Start and the readiness check use that configuration.
+- **Configuration corrections (plan 4b), in Dash as in `/v2`.** Every
+  number field is bounded and parsed on the server, with a sentence that
+  names it by its label (hit groups above 10, read lengths above 50,000 and
+  out-of-range assembly values were accepted; a non-numeric port raised).
+  A configured 0 for "Minimum depth to assemble" and "Re-assemble every
+  (files)" reaches the pipeline (it was replaced by 30 and 10). Load keeps
+  this machine's data and project folders and offline mode. Save for Later
+  sanitises the name, refuses "last-session", and no longer renames the
+  live configuration's run. Reset keeps the derived results folder (the
+  Dashboard left the current folder). Open Results during a run is refused
+  (the message said the dashboard moved while every page stayed on the
+  run). A mid-run Apply keeps all of the run's folders and says which
+  settings wait for the next Start. The offline branch list offers master
+  and dev (it offered "main"). A repository-URL pipeline source in a
+  configuration file is kept and named as such. The "Minimum reads to offer
+  validation", Update Interval and Dashboard Port texts state the default
+  and behaviour the code has.
+- **Dash's controls refuse a page opened from another machine** (Start,
+  Stop, Apply, Reset, Load, Save, Delete, the offline switch and Open
+  Results), with "Changes can be made only on the machine running Nanometa
+  Live."
+- **A bundle import states how to keep its configuration**: after a
+  restart, Nanometa Live uses the imported configuration only when started
+  with `--config <home>/config.yaml`.
 - **Run control (plan 4a), in Dash as in `/v2`.** Continue is no longer
   offered over a different input (input folder, sample handling,
   processing mode or Kraken2 database), which mixed two datasets in one
@@ -275,6 +309,16 @@ Validation pages, and run control: Start, Stop and Continue).
 
 ### Added
 
+- **A Configuration page in the `/v2` preview** (`/v2/configuration`, plan
+  4b): every field with Dash's words and Python's feedback for each path, a
+  folder dialog, Apply, Reset, Load, Save for Later and Delete, and the
+  offline switch in the shell header. HTTP API additions: `GET /config`,
+  `PUT /config`, `POST /config/reset`, `GET /config/presets`, `POST
+  /config/presets`, `POST /config/presets/{name}/load`, `DELETE
+  /config/presets/{name}`, `PUT /config/offline`, `GET /config/path-check`,
+  `GET /config/folders` (the reads only on the machine running Nanometa
+  Live), the field `offline` of `GET /run/status`, and `version` in the
+  data of `config.changed`.
 - **Run control in the `/v2` preview** (plan 4a): Start and Stop in the
   shell header, the Stop confirmation, the dialog for a results folder that
   already holds results (Continue, "Move existing & start fresh", Cancel),

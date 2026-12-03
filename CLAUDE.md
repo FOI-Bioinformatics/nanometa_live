@@ -154,7 +154,9 @@ Full walkthrough: [`docs/developer-guide.md`](docs/developer-guide.md).
 
 | Store ID | Purpose |
 |----------|---------|
-| `app-config` | Current configuration dict |
+| `app-config` | This tab's copy of the configuration service's configuration |
+| `config-version` | `{version, running, digest}` of the copy; the follow compares it with the service |
+| `config-announced` | Written by `sse_client.js` on `config.changed`; makes the follow read the service |
 | `backend-status` | Pipeline status (running, stage, processes) |
 | `selected-sample` | Currently selected sample name |
 | `available-samples` | List of detected samples |
@@ -201,15 +203,15 @@ on raw interval ticks; an interval tick that finds nothing new is a
 microsecond-cost short-circuit through the render memo
 (`interval_tick_is_redundant`), and the one remaining time debounce
 (`interval_tick_debounced`, the alert panel) discards interval ticks
-only. Session-state
-writes to `~/.nanometa/configs/last-session.yaml` have five writers:
-Apply Settings and Reset (`config_tab.py`, through
-`config_tab_helpers.autosave_session_config`), watchlist edits
-(`watchlist_tab._save_last_session`), the offline-mode toggle
-(`interval_offline.py`) and the Kraken2 download worker's finalize
-(`preparation_tab.py`); pipeline Start, Stop, and finish do NOT
-auto-persist. Boot is fresh by design (the Resume/Discard banner
-makes session restore an explicit choice, see commit `8bb4290`).
+only. `<configs>/last-session.yaml` is written by the configuration
+service (`api/config_service.py`: Apply, Reset, the offline switch and
+`use_database`, which the Kraken2 download's main-process finalize calls)
+and by watchlist edits (`watchlist_tab._save_last_session`, the watchlist
+block only; plan 4d); pipeline Start, Stop and finish do not persist, nor
+do Load, Open Results or a bundle import (which writes `<home>/config.yaml`).
+Boot starts from the defaults or the `--config` file, never from
+`last-session.yaml`, so an imported configuration is used after a restart
+only with `--config <home>/config.yaml` (the import's message says so).
 The Start callback writes an optimistic
 `{running: True, starting: True}` to the `backend-status` store on
 click so the verdict banner flips within ~30 ms instead of waiting
@@ -639,22 +641,23 @@ tab save validation, `parameter_mapping.validate_nextflow_params`
 delegate. Adding a new required file (e.g. `accmap.k2d`) is a
 single-edit change.
 
-### Config form: save / load / dirty-state symmetry
+### Config form: one field registry
 
-The Configuration tab has three field lists that must stay in lock-step,
-or the form silently mis-reports: `apply_config_changes` (States that build
-the saved config), `initialize_form_from_config` (Outputs that repopulate the
-form), and `detect_form_changes` (Inputs that drive the "Modified" badge).
-When you add a form field, wire it into all three. The dirty check delegates
-to the pure `config_form_dirty(snapshot, form=...)` helper in
-`config_tab_helpers.py`, fed the full saved field set keyed exactly as
-`build_config_from_form` writes it (with `pipeline_source` reconstructed from
-the three source widgets via `_pipeline_source_from_form`); a field missing
-there means edits to it never flag the form modified, so the operator can
-forget to Apply and launch with stale config. Form-loader `.get(key, default)`
-fallbacks must match `create_default_config` — a divergent default (e.g.
-`validation_method`, `sample_handling`) only surfaces when a key is absent, a
-latent trap since `load_config` merges defaults on read.
+Every Configuration field is defined once, in
+`viewmodels/configuration_fields.py` (`FIELDS`, `FieldSpec`: key, Dash's
+words, kind, bounds, choices, group; plan 4b). Dash's form
+(`app/components/config_form.py`), its widget list
+(`app/tabs/config_field_registry.py`, `CONFIG_FORM_FIELDS`), the form loader
+(`form_values`), the dirty check (`config_form_dirty`), the Apply's values
+(`config_tab_helpers.form_config_values`), the one parser
+(`viewmodels/configuration_apply.parse_config_values`) and the React page all
+read it; `tests/test_config_field_registry.py` fences Apply's States, the
+dirty check's Inputs and the loader's Outputs against it. A number is read by
+its kind's grammar (`number_accepted`), which the browser reproduces from
+`tests/fixtures/api/rules.config_numbers.json`. To add a field: a `FieldSpec`,
+a key `create_default_config` writes, and, for a number, a regenerated case
+file (`scripts/dump_api_fixtures.py`); `docs/developer-guide.md` has the
+steps. Form-loader fallbacks come from `default_config()`.
 
 **A control must do something.** The 2026-08 pass found three that did not,
 and treated them on their merits rather than uniformly:
@@ -680,19 +683,14 @@ Before adding a form field, decide what reads it. Before removing one, check
 whether the functionality exists elsewhere (as with the per-entry
 `alert_threshold`) or whether wiring it would be destructive.
 
-**Form-draft autosave.** Switching tabs re-fires `refresh-form-trigger`
-(`trigger_initial_form_load` on `tabs.active_tab` change), so
-`initialize_form_from_config` re-runs and would discard unsaved edits. To keep
-edits across a tab switch, `detect_form_changes` also writes the in-progress
-`form` dict to the session Store `config-form-draft` (the dict it already
-builds for the dirty check — same `build_config_from_form` keys), and
-`initialize_form_from_config` overlays that draft on top of the saved config
-(`config = {**config, **draft}`). The draft is the *fourth* writer of the form
-state and must stay key-compatible with the other three lists above. It is
-cleared (`None`) on Load and Reset so those authoritative actions win; Apply
-needs no clear because the draft already equals the applied config. Edits are
-still only persisted to `last-session.yaml` on Apply — the draft is a
-session-scoped convenience, not a saved config.
+**Form-draft autosave.** Switching tabs re-fires `refresh-form-trigger`, so
+`initialize_form_from_config` re-runs. `detect_form_changes` writes the
+in-progress form to the session Store `config-form-draft`, dated with the
+service version the tab held at the first edit (`config_follow.dated_draft`),
+and the loader overlays it. Apply sends that version (`form_version`); a draft
+based on an older version is marked stale (`mark_stale_draft`) and its Apply
+is refused. A draft refused as stale is discarded for every reader through
+`config-draft-refused` (`live_draft`). Edits are persisted only by Apply.
 
 ## Watchlist System
 
@@ -2162,14 +2160,14 @@ with nanorunner and found the end of a run to be the least truthful moment:
   `<!-- DECISION BANNER -->` comment because `test_report_read_depth_gate`
   slices the template from that comment to the banner's first matching
   `endif`.
-- **The real-time timeout is a wall-clock timer, and the text says so.**
-  nanometanf schedules one timer at `realtime_timeout_minutes` plus the
-  grace period from the start of monitoring; files that land afterwards are
-  never classified and the run is reported complete. The form text
-  describes exactly that, the auto-stop chip counts to timeout plus grace,
-  and `_unprocessed_input_note` states the inbox-minus-processed gap for a
-  finished real-time run (header and report). The GUI backstop remains a
-  genuine inactivity timer on task progress and is a separate mechanism.
+- **The real-time timeout is an inactivity timer.** nanometanf
+  (`subworkflows/local/realtime_monitoring/main.nf`, checked 2026-12-02)
+  stops once no new file has arrived for `realtime_timeout_minutes` plus the
+  grace period; every file resets it. The form's help says so, the auto-stop
+  chip anchors on the newest input file (`_compute_auto_stop_deadline`), and
+  `_unprocessed_input_note` states the inbox-minus-processed gap for a
+  finished real-time run (header and report). The GUI backstop is a separate
+  inactivity timer on task progress.
 - **Failed-and-ignored tasks are named.** `processes_failed` reaches the
   header ("N tasks failed (skipped)") and the verdict subtitle; the reads of
   an isolated failure are absent from every count and nanometanf's own
@@ -2180,19 +2178,9 @@ with nanorunner and found the end of a run to be the least truthful moment:
   Store never carried `results_output_directory` launched into a fresh
   `~/.nanometa/data/analysis_<ts>` while the modal promised the described
   folder. It now resolves via `resolve_run_outdir` and pins the directory
-  the modal showed. `app.layout` is static, so a new tab hydrates app-config
-  from the boot-time config, not the session's; `hydrate_app_config_from_live_run`
-  reconciles it, but ONLY while the run is active (a launch in flight
-  counts: the callback also fires on the tab's `run-state` change and asks
-  `transition_in_progress()`, so a tab that did not press Start adopts the
-  run's folder at the Start and not on the first polling tick after the
-  launch, when it showed "STANDBY" under an ACTIVE badge for nine seconds). Once the run ends
-  `backend_manager.config` still holds the launched config, so a per-tick
-  overlay kept reverting a post-run Apply that moved the results folder for
-  the next run (the new folder reads as a divergent tab). Hydration now stands
-  aside when `status.running` is false; a fresh tab opened after the run is
-  adopted by `reseed_config_after_refresh` instead. Pinned in
-  `tests/test_startup_callbacks.py::TestPostRunReconfigurationSurvives`.
+  the modal showed. Since plan 4b every launch path plans from the
+  configuration service's configuration (C10), and a tab's `app-config`
+  follows the service (`follow_config_service`, see "API and state hub").
 - **Continue into a populated outdir shows the continued run.**
   `get_available_samples` unions the manifest with disk discovery (the
   manifest is written once, at session end, and describes the previous
@@ -2257,11 +2245,16 @@ with nanorunner and found the end of a run to be the least truthful moment:
 - **"Files processed" is this run's.** `NextflowManager._launched_at` is
   stamped at launch and `_parse_realtime_stats` ignores older snapshots;
   `realtime_batch_stats` is in `RESULT_SUBDIRS` so Archive moves it (H36).
-- **Apply Settings pins a running run's folders.** `pin_running_run_paths`
-  (`config_tab_helpers.py`) restores `results_output_directory` and
-  `nanopore_output_directory` from the live config while
-  `backend-status.running`; the toast says pipeline settings apply to the
-  next Start (H11).
+- **A mid-run Apply keeps the run's folders.** While a run is active or
+  starting, `ConfigService._pin_run_folders` sets every
+  `RUNNING_RUN_PATH_KEYS` value (`results_output_directory`,
+  `results_dir_override`, `nanopore_output_directory`, an empty override
+  included) from the launched configuration (`backend.config`) for Apply,
+  Reset, Load, a downloaded database and an import; other settings apply at
+  the next Start, and the notice says so (`FOLDERS_NOT_APPLIED`; a changed run
+  name adds `NEXT_RUN_FOLDER`). Pinning only the computed folder let a
+  mid-run change move the next run, where no collision dialog appears (H11,
+  RT4; `tests/test_config_service.py::test_a_mid_run_apply_pins_the_launched_folders`).
 - **Continue in real time is the pipeline's job, not Nextflow's cache.**
   nanometanf (dev, 2026-09-02) keeps `pipeline_info/processed_inputs.tsv`
   (one line per batch that reached a per-batch report), skips ledgered files
@@ -2390,11 +2383,6 @@ open, and produced three fixes:
   to cumulative reports built at another, with nothing recording which rows
   came from which. A run that recorded no settings returns None and the modal
   stays silent.
-- **A mid-run Apply pins `results_dir_override` too.** Pinning only the
-  computed directory let a mid-run folder change silently move the NEXT run,
-  where -- the folder being empty -- no collision modal appears and Continue
-  is not offered.
-
 - **The input layout is checked against the declared mode on every poll.**
   The Apply-time guard can only fire when the watched folder already holds
   files, and in real time it is legitimately empty at Apply, so by_barcode
@@ -2592,7 +2580,9 @@ Phase 1 of the React migration (`docs/decisions/0011-react-frontend-on-a-typed-a
 app; Phase 2 (2026-11-27) added the alert and readiness endpoints and a
 read-only React preview at `/v2` (`0013-frontend-is-built-at-release.md`).
 Phase 4a (2026-12-02) added the first write routes, Start and Stop, behind
-a per-launch token (`0014-writes-need-a-launch-token.md`).
+a per-launch token (`0014-writes-need-a-launch-token.md`). Phase 4b
+(2026-12-03) made the configuration service the one configuration of the
+process and added the Configuration page at `/v2/configuration`.
 Reference: `docs/api-reference.md` ("HTTP API (v1)"), schema
 `docs/api/openapi-v1.json`; frontend: `docs/developer-guide.md`.
 
@@ -2604,10 +2594,14 @@ plan 3c: `qc_inputs.py`, `qc_cards.py`, `qc.py`, `qc_table.py`, `qc_charts.py`;
 plan 3d: `taxonomy.py`; plan 3e: `validation.py`, `validation_texts.py`,
 `validation_reads.py`; plan 3f: `validation_coverage.py`,
 `validation_coverage_detail.py`, `validation_coverage_statements.py`,
-`validation_consensus.py`, `validation_export.py`),
-`nanometa_live/api/` (`session.py`, `hub.py`, `events.py`, `app.py`,
+`validation_consensus.py`, `validation_export.py`; plan 4a: `run_control.py`;
+plan 4b: `configuration_fields.py`, `configuration.py`,
+`configuration_apply.py`, `configuration_groups.py`,
+`configuration_folders.py`),
+`nanometa_live/api/` (`config_service.py`, `hub.py`, `events.py`, `app.py`,
 `models/` (one module per page since plan 3b), `organisms.py`, `dashboard.py`,
 `reports.py`, `qc.py`, `taxonomy.py`, `validation.py`, `validation_coverage.py`,
+`write_guard.py`, `jobs.py`, `run_control.py`, `configuration.py`,
 `frontend.py`, `server.py`, `server_choice.py`),
 `nanometa_live/web/` (stdlib only: Dash imports it), `frontend/` and
 `nanometa_live/app/assets/sse_client.js`. Dash renders the plan 3b views
@@ -2639,13 +2633,18 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
 `/samples/{sample}/validation/{taxid}/coverage`, `/validation/consensus`,
 `/samples/{sample}/validation/consensus`,
 `/samples/{sample}/validation/{taxid}/consensus.fasta`, `/jobs`,
-`/jobs/{job_id}`, `/events`; and `POST /run/start`, `POST /run/stop`.
+`/jobs/{job_id}`, `/events`, `/config`, `/config/presets`,
+`/config/path-check`, `/config/folders`; and `POST /run/start`,
+`POST /run/stop`, `PUT /config`, `POST /config/reset`, `POST /config/presets`,
+`POST /config/presets/{name}/load`, `DELETE /config/presets/{name}`,
+`PUT /config/offline`.
 Phase 2 added the three routes, the fields `RunStatusResponse.header`,
 `VerdictView.tone`, `attribution_label` and `attribution_failed_note`, and
 the event `readiness.changed`. Phase 3a (2026-11-28, the Organisms page) added
 the four organisms routes, `SampleView.last_data_at`,
 `SamplesResponse.server_time` and `config.changed` (data
-`{epoch}`): published when the session's configuration version or the
+`{epoch}`, `{epoch, version}` since plan 4b): published when the
+configuration service's version or the
 active watchlist's signature moved, from the values the tick already reads
 for the verdict's key, after `results.changed` and before `samples.changed`
 and `verdict.changed`; a failed signature read is not a change. The Dash
@@ -2696,6 +2695,11 @@ models (`api/models/run_control.py`, `api/models/jobs.py`), the field
 (data `{job_id}`). `readiness.changed` is now also published when the
 readiness service's result moves to another configuration's fingerprint
 with equal content.
+Phase 4b (2026-12-03, the configuration service and the Configuration page;
+note `docs/audit/react-configuration-phase4b-2026-12-02.md`) added the ten
+configuration routes and their models (`api/models/configuration.py`), the
+field `RunStatusResponse.offline`, and `version` in the data of
+`config.changed` (`{epoch, version}`); no event type.
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -2766,7 +2770,7 @@ The API changes only by addition within v1.
   the recipe in `docs/audit/react-shell-dashboard-phase2-2026-11-27.md`
   ("Reverting the floor"). It also ticks at once when woken: `StateHub.wake()` is called when a
   backend start or stop begins and ends (`BackendManager.on_transition`) and
-  when the session's configuration version moves (`ActiveSession.on_change`)
+  when the configuration service's version moves (`ConfigService.on_change`)
   or the readiness result changes (`ReadinessService.on_change`), all set by
   `api/server.py`; the backend does not import the hub. Never
   call `wake()` from a signal handler (`threading.Event.set` takes a lock).
@@ -3928,8 +3932,8 @@ The API changes only by addition within v1.
   `::test_the_quiet_tick_is_unchanged`,
   `tests/test_sse_dash_bridge.py::test_job_events_are_forwarded_but_are_not_a_refresh`).
 - **The run-control routes answer within the request**
-  (`api/run_control.py`): one `hub.snapshot()`, the session's effective
-  configuration (the request carries none), `plan_start`, then
+  (`api/run_control.py`): one `hub.snapshot()`, the configuration service's
+  effective configuration (the request carries none), `plan_start`, then
   `start_async` and a job that follows `transition_outcome`. 202 with a
   job, 409 with a collision or a refusal, 403 from the guard; never 500 or
   422 (an unreadable body is `not_understood`, an exception while deciding
@@ -3938,8 +3942,8 @@ The API changes only by addition within v1.
   `EXCEPTION_TEXT_PREFIXES`; Task 6 review: paths and a YAML file's lines
   reached `GET /jobs/{id}`, which a network page can read); the held-lock
   refusal ends before its `\nLock info:` record (user, host name, PIDs;
-  `LOCK_RECORD`, final fix wave S-M5); Dash's toast keeps the full text. After an accepted launch the session holds the
-  launched configuration with its folder (R8, only when the backend took
+  `LOCK_RECORD`, final fix wave S-M5); Dash's toast keeps the full text. After an accepted launch the service holds the
+  launched configuration (`adopt_launch_if_taken`) with its folder (R8, only when the backend took
   it) (`tests/test_api_run_control.py::test_the_write_routes_answer_within_200_ms`,
   `::test_two_starts_at_once_launch_one_run`,
   `::test_a_decision_for_a_folder_that_changed_is_described_again`,
@@ -4001,18 +4005,93 @@ The API changes only by addition within v1.
   `BackendManager` and `tests/e2e/fake_workflow.py` in place of Nextflow:
   `tests/e2e/test_v2_run_control.py`).
 
+- **One configuration, held by the service** (plan 4b, 2026-12-03;
+  `api/config_service.py`, `ConfigService`, registered with
+  `install_config_service` on both servers). It holds one dict, a version
+  `"<boot id>-<n>"` (random per process, so it never repeats across a
+  restart) and the source name. Apply, Reset and Load take the version the
+  page edited; any other value (None, a number, an older version) is stale:
+  the answer carries the current view and `STALE_MESSAGE`, and nothing
+  changes. Save and Delete address a preset by a sanitised name, never a
+  path, and change neither the configuration nor the version (C6); Load
+  keeps `SESSION_IDENTITY_KEYS` (C5). `set_offline`, `view_folder` (Open
+  Results, refused during a run, C13), `use_database` (the Kraken2
+  download's finalize) and `adopt_import` (a bundle import) take no version.
+  `on_change` (hub wake and readiness submit) runs once, outside the lock
+  (`tests/test_config_service.py::test_a_stale_version_is_refused_and_changes_nothing`,
+  `::test_a_write_without_the_version_it_was_based_on_is_stale`,
+  `::test_loading_a_preset_keeps_this_sessions_identity`,
+  `::test_c6_save_sanitises_and_never_touches_the_live_configuration`,
+  `::test_on_change_is_called_once_outside_the_lock`,
+  `::test_each_operation_persists_as_dash_did`,
+  `::test_c13_view_folder_is_refused_during_a_run`). An Apply checks a
+  folder on disk only when it edits that folder or a key it is checked
+  against (`check_unedited_folders=False`), so an unmounted database does
+  not refuse an unrelated edit; readiness reports it
+  (`::test_an_unmounted_database_does_not_refuse_an_unrelated_edit`).
+- **Dash writes only through the service, and follows it.** Every Dash
+  writer of `app-config` calls a service operation in the main process
+  (`tests/test_configuration_dual_rendering.py::test_no_dash_callback_writes_the_configuration_except_through_the_service`;
+  the watchlist tab's three writers change only the `watchlist` key, plan
+  4d). A tab's copy follows the service through `follow_config_service`
+  (`app/callbacks/startup.py`): the per-tab `config-version` Store holds
+  `{version, running, digest}` of the copy, `sse_client.js` writes the
+  `config-announced` Store on `config.changed` (no `sse-tick`), and the
+  polling tick compares the held value with the service. The follow does
+  nothing while the tab's own Apply is answered (the form's fieldset
+  `config-form-fields` is disabled then), and a draft refused as stale is
+  discarded for every reader (`config-draft-refused`, `live_draft`)
+  (`::test_a_dash_tab_follows_a_change_made_elsewhere`,
+  `::test_the_follow_waits_while_this_tabs_apply_is_answered`,
+  `::test_a_stale_apply_discards_its_draft_for_every_reader`,
+  `::test_the_profile_select_keeps_no_value_of_its_own`). Start plans from
+  the service (C10, `::test_dash_start_plans_from_the_service`) and the
+  readiness gate submits it (C12,
+  `::test_the_readiness_gate_submits_the_services_configuration`).
+- **Dash's controls refuse a page from another machine** (C14,
+  `config_follow.remote_refusal`, "Change refused" with `LOOPBACK_SENTENCE`):
+  Start, Stop, collision decisions, Apply, Reset, Load, Save, Delete, the
+  offline switch and Open Results
+  (`::test_dash_controls_refuse_a_page_from_another_machine`).
+- **The configuration is read only on this machine.** `GET /config`,
+  `/config/presets`, `/config/path-check` and `/config/folders` take
+  `require_local_read` (a loopback peer and a loopback `Host`, so a DNS
+  rebinding page is refused; `READ_LOOPBACK_SENTENCE`); every write route
+  takes `require_write`. No route answers 422 or 500: a body that cannot be
+  read is a refusal, an exception a refusal naming its type, and every
+  answer is ASCII-escaped JSON, so a file name that is not valid UTF-8
+  cannot break it. Every route answers within 200 ms and adds nothing to a
+  tick (`tests/test_api_configuration.py::test_the_configuration_is_not_readable_from_another_machine`,
+  `::test_every_write_route_takes_the_guard`,
+  `::test_a_malformed_body_is_a_refusal_never_422`,
+  `::test_odd_file_names_never_break_an_answer`,
+  `::test_the_routes_answer_within_200_ms`, `::test_routes_add_nothing_to_the_tick`).
+- **One parser and one number grammar.**
+  `viewmodels/configuration_apply.parse_config_values` reads every field by
+  its kind, states every refusal at once with the field's label (C8), keeps
+  a held choice the registry does not list, and never raises
+  (`tests/test_viewmodels_configuration_apply.py::test_parse_states_what_dashs_apply_states`,
+  `::test_nothing_raises_from_values_or_current`). The browser reproduces the
+  number grammar from `rules.config_numbers.json`
+  (`tests/test_viewmodels_configuration.py::test_every_number_grammar_case`;
+  `frontend/src/configuration/numbers.test.ts`). The view
+  (`gather_configuration`) memoises the input-folder scan on the folder's
+  and its subfolders' mtimes, wired into both reset paths
+  (`::test_the_input_folder_scan_is_memoised`).
+- **A mid-run Apply keeps the run's folders** (see round 5) and its notice
+  states which settings wait for the next Start
+  (`tests/e2e/test_v2_configuration.py::test_a_mid_run_apply_from_v2`).
+  Two Applies from one version (Dash and `/v2`) take exactly one, whole
+  (`::test_concurrent_applies_from_dash_and_v2`).
+
 Known limits of Phase 1:
 
-- `ActiveSession` holds the configuration the API reports on: the last
-  configuration a browser tab sent. While a run is active it applies the
-  rule of `hydrate_app_config_from_live_run` (`running_run_config`): a
-  stored configuration on the run's results directory keeps its own
-  settings, so a mid-run Apply of `negative_control_samples` reaches the
-  API as it reaches the banner, with `RUNNING_RUN_PATH_KEYS` taken from the
-  launched configuration; any other is replaced by the launched one. The
-  hub rebuilds the sample list on `(epoch, session.version)`. Two tabs with
-  different configurations overwrite each other (last writer wins) until
-  the config service of Phase 4.
+- (Closed by plan 4b.) The API reported the last configuration a browser
+  tab sent, and two tabs overwrote each other. The configuration service
+  (`api/config_service.py`) is now the one configuration; while a run is
+  active `effective_config` applies `running_run_config` (a stored
+  configuration on the run's results folder keeps its own settings, with
+  `RUNNING_RUN_PATH_KEYS` from the launched configuration).
 - The loader's freshness check keeps one shared fingerprint. When the hub and
   a Dash tab resolve different results directories (a run is active while a
   tab has other results open), each check advances the loader epoch and polls
@@ -4043,9 +4122,9 @@ Known limits of Phase 2 (2026-11-27):
 - `hello` refetches every query: a first load reads a route up to twice (5
   to 10 requests, macOS arm64, headless Chromium, 2026-11-27).
 - Readiness probes start with the server (`docker info`, `nextflow -version`
-  every 60 s with no browser open); two tabs on different configurations
-  overwrite each other's readiness input (last submitter wins), so a correct
-  Check Everything is refused when the other tab submitted last.
+  every 60 s with no browser open). Two tabs no longer overwrite each
+  other's readiness input: the gate submits the service's configuration
+  (plan 4b, C12); "Check Everything" still checks the tab's copy.
 - `POST`/`PUT`/`OPTIONS` on `/v2` reached the Dash mount without the CSP
   (closed by plan 4a, R9: 405 with the CSP).
 - A hub that stalls without dying keeps the stream's heartbeat going, and the
@@ -4067,9 +4146,8 @@ Known limits of Phase 3a (2026-11-28, the Organisms page):
 - The DOM budget (3,500 elements) is for the lists closed: 858 measured.
   An open not-detected card costs about 23 elements, so the open list passes
   3,500 at about 134 not-detected entries (computed from the browser test).
-- When two tabs overwrite each other's configuration (the Phase 1 limit),
-  the session version moves every tick and `config.changed` fires on every
-  tick; React refetches five query groups per tick.
+- (Closed by plan 4b.) Two tabs overwriting each other's configuration
+  moved the version and fired `config.changed` on every tick.
 - The read-support, threat-level and sequences-identified explanations are
   in title attributes only, as in Dash (Phase 2 limit M12).
 - Export is a plain link: a 409 answered after the page's last update (the
@@ -4376,8 +4454,8 @@ and Consensus sub-tabs):
 - A sample change drops the coverage, consensus and per-read result keys
   from the URL (F-3); going back in the browser to the previous sample
   therefore shows its default result, not the one chosen before.
-- An open coverage detail refetches on every `config.changed`, which the
-  Phase 1 two-tab overwrite fires on every tick; a query revisited from
+- An open coverage detail refetches on every `config.changed` (once per
+  configuration change since plan 4b); a query revisited from
   the cache shows its previous plots without a mark while it refetches (as
   on every page).
 - Nothing was measured in a live run with these sub-tabs open, at 96
@@ -4391,10 +4469,9 @@ Known limits of Phase 4a (2026-12-02, run control):
   Under a wildcard bind Dash accepts the machine's own names and any IP
   address; another name (a DNS alias, or a reverse proxy that rewrites
   `Host` or `Origin`) is refused, and only the server log says why.
-- Last writer wins until 4b: `POST /run/start` launches the session's
-  configuration, the last one a Dash tab sent, so a Start from `/v2`
-  launches what another tab last applied. The start response names the
-  folder it writes to.
+- (Closed by plan 4b, C10.) `POST /run/start` and Dash's Start both
+  launch the configuration service's configuration. The start response
+  names the folder it writes to.
 - A server restart needs a reload: an open `/v2` page's writes are refused
   with the restart sentence, and jobs of the earlier process are gone
   (`UNKNOWN_JOB`).
@@ -4411,10 +4488,8 @@ Known limits of Phase 4a (2026-12-02, run control):
   tab's copy): a press just after a start elsewhere can pass the plan, and
   `start()` then refuses "Backend is already running" as the job's outcome;
   the running configuration is not replaced.
-- Two tabs with different configurations make the readiness service's
-  fingerprint alternate, which publishes `readiness.changed` and refetches
-  `/run/readiness` and `/run/status` each time (not measured); Dash's fast
-  cadence is bounded at 120 s per configuration.
+- (Closed by plan 4b, C12.) Two tabs with different configurations made
+  the readiness service's fingerprint alternate.
 - Deferred from the task reviews: a trailing progress timer is not
   cancelled by an immediate publish (two `job.progress` within 250 ms are
   possible); a worker that dies outside a job's function leaves that job
@@ -4429,6 +4504,45 @@ Known limits of Phase 4a (2026-12-02, run control):
   (final review S-M6, left).
 - Nothing was measured in a live run with Nextflow, on a field laptop, on
   Linux, or in Firefox or Safari; the browser tests use a fake workflow.
+
+Known limits of Phase 4b (2026-12-03, configuration; note
+`docs/audit/react-configuration-phase4b-2026-12-02.md`):
+
+- Writes outside a version: watchlist edits write `last-session.yaml`
+  directly (the watchlist block, plan 4d); the Kraken2 download
+  (`use_database`), a bundle import (`adopt_import`), the offline switch and
+  Open Results are service operations without a version check. An Apply,
+  Reset or Load while a start is in flight is replaced by `adopt_launch`
+  without one (4a R8).
+- Dash's POST routes take only the same-origin check; C14 gates the
+  configuration and run controls, not on-demand validation, Export Results,
+  watchlist edits or the Kraken2 download.
+- React has no Open Results, no Storage Locations and no results folder in
+  the header (CFG-29, CFG-31, CFG-32); its folder dialog lists this
+  machine's folders only (loopback read). The branch list is the
+  registry's (CFG-62); Negative Controls shows no placeholder (CFG-44); the
+  auto-detect line describes the applied folder (CFG-42).
+- Readiness "Watchlist Files" reads the service's watchlist block, not a
+  tab's unapplied toggle; "Check Everything" checks the tab's copy.
+- In Dash: an edit made before a tab's first follow answer (one round trip
+  after the page loads) is refused once as stale; a change announced during
+  the tab's own pending Apply is followed on the next polling tick (up to
+  60 s idle); Reset and Load have no pending-state fieldset; a form-change
+  check answering after Apply's success can leave the stale note and
+  Modified until the next Apply is refused once; a fresh visualization-mode
+  page can show Modified (the `genome_cache_dir` fallback, reported in
+  Task 6, predates the plan).
+- Presets are file stems dated by mtime; an empty or invalid YAML file is
+  listed (Load of an empty file gives the defaults with "Successfully
+  loaded"; an invalid one is a refusal naming the exception's type). Load
+  gives no unsaved-changes warning, as Dash.
+- An imported configuration is used after a restart only with `--config
+  <home>/config.yaml` (boot never reads `last-session.yaml`); the import's
+  message says so.
+- A repository-URL pipeline source is kept and stated, and Start refuses it
+  (C3 as ruled).
+- Nothing was measured with Nextflow, in a live run, on a field laptop, on
+  Linux, or in Firefox or Safari.
 
 ## Testing
 
@@ -4472,7 +4586,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-8189 tests passed on 2026-12-02 (233 skipped by default, 5 strict xfails
+8480 tests passed on 2026-12-03 (254 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.

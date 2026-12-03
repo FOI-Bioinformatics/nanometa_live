@@ -503,7 +503,8 @@ state. A write route has four parts, each with a fence.
    included) and `job.done` through the hub's ordered publish path, and keeps
    a record for 10 minutes after it ends, at most 50. **Lock rule:** never
    call `report()` while holding a lock the hub tick reads (the backend's
-   status and transition locks, the session's, the readiness service's): a
+   status and transition locks, the configuration service's, the readiness
+   service's): a
    job event is published under the hub's tick lock, so `report()` may wait
    for one tick, and a tick waiting on a lock the job holds would never end
    (`tests/test_jobs.py::test_report_waits_for_a_slow_tick_and_then_completes`).
@@ -516,6 +517,44 @@ for it. Which control is available and why not comes from the API (for run
 control, `/run/status` `controls`); the browser decides only which dialog is
 open and which job it follows. Outcomes are announced in a notice region
 (`aria-live` polite, assertive for a refusal or a failure).
+
+### Adding a configuration field
+
+Plan 4b made the field registry the one list of Configuration fields
+(`nanometa_live/viewmodels/configuration_fields.py`). A field is added in
+four places, each with a fence.
+
+1. **The registry.** Add a `FieldSpec` to `FIELDS` at its place in the
+   form: `key` (the configuration key), `widget` (`<name>-input`), Dash's
+   `label`, `help` and `tooltip`, `kind` (`path`, `text`, `integer`,
+   `integer_or_empty`, `decimal`, `choice`, `multi`, `switch` or `source`),
+   `group`, bounds (`minimum`, `maximum`, `minimum_exclusive`, `step`) or
+   `choices`, and `default=_d(key)`. The default comes from
+   `config_loader.default_config()`, so `create_default_config` must write
+   the key (`tests/test_viewmodels_configuration.py::test_every_registry_default_is_the_configured_default`).
+   A field whose state changes with the processing mode is listed in
+   `MODE_STATES`; a group sentence belongs in `configuration_groups.py`.
+2. **Dash.** Draw the widget in `app/components/config_form.py` with the
+   helpers there (`_number_col`, `_switch_col`, `_select`, `_path_input`),
+   which read the registry's words and bounds. Apply's States, the dirty
+   check's Inputs and the loader's Outputs are derived from
+   `CONFIG_FORM_FIELDS`; `tests/test_config_field_registry.py` fails when one
+   of them differs.
+3. **A grammar and a case.** The parser
+   (`viewmodels/configuration_apply.parse_config_values`) reads the field by
+   its kind; a refusal names it by its label. For a number field, regenerate
+   `tests/fixtures/api/rules.config_numbers.json` with
+   `python scripts/dump_api_fixtures.py`: the browser's check
+   (`frontend/src/configuration/numbers.ts`) is held to every case of that
+   file (`numbers.test.ts`, "reproduces every case of
+   rules.config_numbers.json"), and `tests/test_api_fixtures.py` fails while
+   the committed file differs. A new kind needs its grammar on both sides
+   and cases in the file.
+4. **What reads it.** Decide what reads the key (CLAUDE.md, "A control must
+   do something"): the launch (`core/config/parameter_mapping.py`), a view,
+   or the dashboard. The React page needs no change for a field of an
+   existing kind: it renders the view's `ConfigFieldView`. Add a parity row
+   to `docs/parity/configuration.md` when the field is new to an interface.
 
 ### Charts
 
