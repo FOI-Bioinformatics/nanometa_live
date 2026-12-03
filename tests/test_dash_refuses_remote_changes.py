@@ -941,6 +941,7 @@ WRITE_CALLS = re.compile(
     r"|\.(?:delete_genome|delete_all_genomes)\(|\b(?:save_override|clear_override)\("
     r"|\b_save_last_session\(|\b_write_pending_upload\(|\b_discard_pending_upload\("
     r"|\.adopt\(|\bopen_in_file_manager\(|\.consume_transition_result\("
+    r"|\bpio\.write_html\(|\bpio\.write_image\(|\.write_html\(|\.write_image\("
     r"|\bentry\.(?:common_name|threat_level|bsl_level|alert_threshold|enabled|notes|"
     r"organism_type|annotation)\s*=(?!=)")
 
@@ -1093,3 +1094,38 @@ def test_every_changing_dash_callback_refuses_a_page_from_another_machine():
             "download_single_genome", "build_missing_blast_dbs",
             "test_genome_download", "run_wizard_step", "run_all_wizard_steps",
             "export_qc_plots"} <= gated
+
+
+# --------------------------------------------------------------------------- #
+# E2: Dash's Taxonomy export (plan 4c, Task 4)
+# --------------------------------------------------------------------------- #
+
+def _export_taxonomy(tmp_path, export_dir, *, peer):
+    from nanometa_live.app.tabs import classification_tab
+    from tests.dash_test_utils import get_callback_fn
+    app = make_callback_app(classification_tab.register_classification_callbacks)
+    fn = get_callback_fn(app, "notification-trigger.data",
+                         input_contains="confirm-classification-export")
+    results = tmp_path / "results"
+    results.mkdir(exist_ok=True)
+    config = {"results_output_directory": str(results)}
+    import plotly.graph_objects as go
+    with _request_from(peer):
+        return fn(1, "chart", export_dir, go.Figure().to_dict(), config), results
+
+
+def test_the_taxonomy_export_refuses_a_page_from_another_machine(tmp_path):
+    result, results = _export_taxonomy(tmp_path, "", peer=LAN_PEER)
+    assert result["color"] == "warning"
+    assert not (results / "reports").exists()
+
+
+def test_the_taxonomy_export_writes_only_inside_the_results_folder(tmp_path):
+    outside = tmp_path / "elsewhere"
+    result, _results = _export_taxonomy(tmp_path, str(outside), peer=LOOPBACK)
+    assert result["color"] == "danger"
+    assert "within the results" in result["message"]
+    assert not outside.exists()
+    result, results = _export_taxonomy(tmp_path, "", peer=LOOPBACK)
+    assert result["color"] == "success"
+    assert (results / "reports" / "chart.html").is_file()

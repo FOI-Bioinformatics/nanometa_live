@@ -940,6 +940,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/samples/{sample}/taxonomy/export.html": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sample Taxonomy Export
+         * @description The chart of ``GET /samples/{sample}/taxonomy``, as one HTML
+         *     file.
+         */
+        get: operations["sample_taxonomy_export_api_v1_samples__sample__taxonomy_export_html_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/samples/{sample}/validation": {
         parameters: {
             query?: never;
@@ -1155,6 +1176,27 @@ export interface paths {
          *     ``view``, not HTTP errors.
          */
         get: operations["taxonomy_api_v1_taxonomy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/taxonomy/export.html": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Taxonomy Export
+         * @description The chart of ``GET /taxonomy`` for the same query, as one HTML
+         *     file that opens offline.
+         */
+        get: operations["taxonomy_export_api_v1_taxonomy_export_html_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5856,6 +5898,61 @@ export interface operations {
             };
         };
     };
+    sample_taxonomy_export_api_v1_samples__sample__taxonomy_export_html_get: {
+        parameters: {
+            query?: {
+                /** @description sankey or sunburst */
+                view?: string | null;
+                /** @description A preset of levels, or custom to take levels */
+                preset?: string | null;
+                /** @description Under preset=custom: level codes, comma-separated or repeated */
+                levels?: string | null;
+                /** @description Domains to draw, comma-separated or repeated; none means all */
+                domains?: string | null;
+                /** @description Minimum reads per taxon, at least 1 */
+                min_reads?: string | null;
+                /** @description Taxa per level: 5, 10, 15, 20, 30, 50, or 0 for all */
+                max_taxa?: string | null;
+                /** @description lineage, viridis, tableau or dark */
+                color?: string | null;
+                /** @description auto, 600, 800, 1000, 1200, 1500 or 2000 */
+                height?: string | null;
+            };
+            header?: never;
+            path: {
+                sample: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The chart as a standalone HTML file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": unknown;
+                };
+            };
+            /** @description No chart to export, or no local plotly.js */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     sample_validation_api_v1_samples__sample__validation_get: {
         parameters: {
             query?: {
@@ -6286,6 +6383,59 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TaxonomyResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    taxonomy_export_api_v1_taxonomy_export_html_get: {
+        parameters: {
+            query?: {
+                /** @description sankey or sunburst */
+                view?: string | null;
+                /** @description A preset of levels, or custom to take levels */
+                preset?: string | null;
+                /** @description Under preset=custom: level codes, comma-separated or repeated */
+                levels?: string | null;
+                /** @description Domains to draw, comma-separated or repeated; none means all */
+                domains?: string | null;
+                /** @description Minimum reads per taxon, at least 1 */
+                min_reads?: string | null;
+                /** @description Taxa per level: 5, 10, 15, 20, 30, 50, or 0 for all */
+                max_taxa?: string | null;
+                /** @description lineage, viridis, tableau or dark */
+                color?: string | null;
+                /** @description auto, 600, 800, 1000, 1200, 1500 or 2000 */
+                height?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The chart as a standalone HTML file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": unknown;
+                };
+            };
+            /** @description No chart to export, or no local plotly.js */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

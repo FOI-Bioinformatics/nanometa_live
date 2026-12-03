@@ -21,6 +21,7 @@ from nanometa_live.app.utils.debounce import (
 )
 from nanometa_live.app.tabs.main_tab import _has_output
 from nanometa_live.app.tabs.taxonomy_render import render_taxonomy
+from nanometa_live.app.utils.config_follow import remote_refusal
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.viewmodels import taxonomy as taxonomy_vm
 from nanometa_live.viewmodels.taxonomy import gather_taxonomy
@@ -318,6 +319,10 @@ def register_classification_callbacks(app: Dash):
         """Export the classification plot as an HTML file."""
         if not n_clicks or not figure:
             return no_update
+        refused = remote_refusal()
+        if refused:
+            title, sentence, level = refused
+            return {"title": title, "message": sentence, "color": level}
 
         try:
             main_dir = resolve_outdir_for_fingerprint(config)
@@ -327,6 +332,19 @@ def register_classification_callbacks(app: Dash):
                 reports_dir = export_dir
             else:
                 reports_dir = os.path.join(main_dir, "reports")
+
+            # Written only inside the results folder (E2), as the QC export.
+            if main_dir:
+                resolved_export = os.path.realpath(reports_dir)
+                resolved_base = os.path.realpath(main_dir)
+                if (resolved_export != resolved_base and not
+                        resolved_export.startswith(resolved_base + os.sep)):
+                    return {
+                        "title": "Export Failed",
+                        "message": "Export directory must be within the "
+                                   "results directory.",
+                        "color": "danger",
+                    }
 
             os.makedirs(reports_dir, exist_ok=True)
 

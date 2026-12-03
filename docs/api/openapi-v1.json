@@ -9897,6 +9897,189 @@
         "summary": "Sample Taxonomy"
       }
     },
+    "/api/v1/samples/{sample}/taxonomy/export.html": {
+      "get": {
+        "description": "The chart of ``GET /samples/{sample}/taxonomy``, as one HTML\nfile.",
+        "operationId": "sample_taxonomy_export_api_v1_samples__sample__taxonomy_export_html_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sample",
+            "required": true,
+            "schema": {
+              "title": "Sample",
+              "type": "string"
+            }
+          },
+          {
+            "description": "sankey or sunburst",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "sankey or sunburst",
+              "title": "View"
+            }
+          },
+          {
+            "description": "A preset of levels, or custom to take levels",
+            "in": "query",
+            "name": "preset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A preset of levels, or custom to take levels",
+              "title": "Preset"
+            }
+          },
+          {
+            "description": "Under preset=custom: level codes, comma-separated or repeated",
+            "in": "query",
+            "name": "levels",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under preset=custom: level codes, comma-separated or repeated",
+              "title": "Levels"
+            }
+          },
+          {
+            "description": "Domains to draw, comma-separated or repeated; none means all",
+            "in": "query",
+            "name": "domains",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Domains to draw, comma-separated or repeated; none means all",
+              "title": "Domains"
+            }
+          },
+          {
+            "description": "Minimum reads per taxon, at least 1",
+            "in": "query",
+            "name": "min_reads",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Minimum reads per taxon, at least 1",
+              "title": "Min Reads"
+            }
+          },
+          {
+            "description": "Taxa per level: 5, 10, 15, 20, 30, 50, or 0 for all",
+            "in": "query",
+            "name": "max_taxa",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Taxa per level: 5, 10, 15, 20, 30, 50, or 0 for all",
+              "title": "Max Taxa"
+            }
+          },
+          {
+            "description": "lineage, viridis, tableau or dark",
+            "in": "query",
+            "name": "color",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "lineage, viridis, tableau or dark",
+              "title": "Color"
+            }
+          },
+          {
+            "description": "auto, 600, 800, 1000, 1200, 1500 or 2000",
+            "in": "query",
+            "name": "height",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "auto, 600, 800, 1000, 1200, 1500 or 2000",
+              "title": "Height"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {}
+            },
+            "description": "The chart as a standalone HTML file"
+          },
+          "404": {
+            "description": "No chart to export, or no local plotly.js"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sample Taxonomy Export"
+      }
+    },
     "/api/v1/samples/{sample}/validation": {
       "get": {
         "description": "The Validation page for one sample of the current results, with\nthe query of ``GET /validation``.",
@@ -10827,6 +11010,180 @@
           }
         },
         "summary": "Taxonomy"
+      }
+    },
+    "/api/v1/taxonomy/export.html": {
+      "get": {
+        "description": "The chart of ``GET /taxonomy`` for the same query, as one HTML\nfile that opens offline.",
+        "operationId": "taxonomy_export_api_v1_taxonomy_export_html_get",
+        "parameters": [
+          {
+            "description": "sankey or sunburst",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "sankey or sunburst",
+              "title": "View"
+            }
+          },
+          {
+            "description": "A preset of levels, or custom to take levels",
+            "in": "query",
+            "name": "preset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A preset of levels, or custom to take levels",
+              "title": "Preset"
+            }
+          },
+          {
+            "description": "Under preset=custom: level codes, comma-separated or repeated",
+            "in": "query",
+            "name": "levels",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Under preset=custom: level codes, comma-separated or repeated",
+              "title": "Levels"
+            }
+          },
+          {
+            "description": "Domains to draw, comma-separated or repeated; none means all",
+            "in": "query",
+            "name": "domains",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Domains to draw, comma-separated or repeated; none means all",
+              "title": "Domains"
+            }
+          },
+          {
+            "description": "Minimum reads per taxon, at least 1",
+            "in": "query",
+            "name": "min_reads",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Minimum reads per taxon, at least 1",
+              "title": "Min Reads"
+            }
+          },
+          {
+            "description": "Taxa per level: 5, 10, 15, 20, 30, 50, or 0 for all",
+            "in": "query",
+            "name": "max_taxa",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Taxa per level: 5, 10, 15, 20, 30, 50, or 0 for all",
+              "title": "Max Taxa"
+            }
+          },
+          {
+            "description": "lineage, viridis, tableau or dark",
+            "in": "query",
+            "name": "color",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "lineage, viridis, tableau or dark",
+              "title": "Color"
+            }
+          },
+          {
+            "description": "auto, 600, 800, 1000, 1200, 1500 or 2000",
+            "in": "query",
+            "name": "height",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "auto, 600, 800, 1000, 1200, 1500 or 2000",
+              "title": "Height"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {}
+            },
+            "description": "The chart as a standalone HTML file"
+          },
+          "404": {
+            "description": "No chart to export, or no local plotly.js"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Taxonomy Export"
       }
     },
     "/api/v1/validation": {

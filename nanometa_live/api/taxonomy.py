@@ -20,14 +20,18 @@ by ``gather_taxonomy`` and is not logged again here.
 
 import logging
 import threading
+from datetime import datetime
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.models import TaxonomyResponse
 from nanometa_live.api.organisms import _find_sample
 from nanometa_live.api.config_service import ConfigService
+from nanometa_live.core.export.report_charts import find_local_plotly_js
+from nanometa_live.viewmodels.taxonomy_export import (
+    NO_LOCAL_PLOTLY, standalone_taxonomy_html, taxonomy_export_name)
 from nanometa_live.viewmodels.taxonomy import (
     ALL_SAMPLES, ERROR_PREFIX, STATE_ERROR, TAXONOMY_PRESETS,
     TaxonomySettings, TaxonomyView, gather_taxonomy, min_reads_default,
@@ -86,10 +90,11 @@ def _error_view(sample: Optional[str], settings: TaxonomySettings,
         presets=TAXONOMY_PRESETS, min_reads_hint=hint)
 
 
-def _respond(snap, config_service: ConfigService, request: Request,
-             sample: Optional[str], has_output: bool) -> TaxonomyResponse:
-    """The response for ``sample`` (None: all samples) on the snapshot's
-    folder with the request's settings applied."""
+def _build(snap, config_service: ConfigService, request: Request,
+           sample: Optional[str], has_output: bool):
+    """(view, settings, hint) for ``sample`` (None: all samples) on the
+    snapshot's folder with the request's settings applied; a failure is
+    the error view."""
     n_samples = len(snap.samples)
     aggregate = sample is None
     # The defaults, for a failure before the request's settings are applied.
@@ -108,6 +113,15 @@ def _respond(snap, config_service: ConfigService, request: Request,
     except Exception as exc:  # a state the page can describe, not a 500
         _log_failure(exc)
         view = _error_view(sample, settings, hint, _message(exc))
+    return view, settings, hint
+
+
+def _respond(snap, config_service: ConfigService, request: Request,
+             sample: Optional[str], has_output: bool) -> TaxonomyResponse:
+    """The response for ``sample`` (None: all samples) on the snapshot's
+    folder with the request's settings applied."""
+    view, settings, hint = _build(snap, config_service, request, sample,
+                                  has_output)
     try:
         return TaxonomyResponse.from_view(snap.epoch, snap.results_dir, view)
     except Exception as exc:  # a view the model refuses, not a 500
@@ -115,6 +129,35 @@ def _respond(snap, config_service: ConfigService, request: Request,
         return TaxonomyResponse.from_view(
             snap.epoch, snap.results_dir,
             _error_view(sample, settings, hint, SERIALISE_FAILED))
+
+
+def _export_html(snap, config_service: ConfigService, request: Request,
+                 sample: Optional[str], has_output: bool) -> Response:
+    """The chart of the same view ``_respond`` answers, as an attachment.
+    A view that draws no chart, or no local plotly.js, is a 404 with a
+    sentence."""
+    view, _settings, _hint = _build(snap, config_service, request, sample,
+                                    has_output)
+    if view.state != "ok" or view.figure is None:
+        raise HTTPException(
+            404, view.message or view.empty_text
+            or "There is no chart to export.")
+    plotly_js = find_local_plotly_js(False)
+    if not plotly_js:
+        raise HTTPException(404, NO_LOCAL_PLOTLY)
+    try:
+        body = standalone_taxonomy_html(view, plotly_js=plotly_js)
+    except Exception as exc:  # not a 500
+        _log_failure(exc)
+        raise HTTPException(
+            404, "The chart file could not be made: see the log.")
+    name = taxonomy_export_name(view, sample, datetime.now())
+    return Response(content=body.encode("utf-8"),
+                    media_type="text/html; charset=utf-8", headers={
+                        "Content-Disposition":
+                            f'attachment; filename="{name}"',
+                        "X-Content-Type-Options": "nosniff",
+                        "Cache-Control": "no-store"})
 
 
 def _text(description: str):
@@ -167,3 +210,27 @@ def add_taxonomy_routes(router: APIRouter, hub: StateHub,
         snap = hub.snapshot()
         entry = _find_sample(snap, sample)
         return _respond(snap, config_service, request, entry.name, entry.has_output)
+
+    html_doc = {200: {"description": "The chart as a standalone HTML file",
+                      "content": {"text/html": {}}},
+                404: {"description": "No chart to export, or no local "
+                                     "plotly.js"}}
+
+    @router.get("/taxonomy/export.html", response_class=Response,
+                responses=html_doc, dependencies=documented)
+    def taxonomy_export(request: Request) -> Response:
+        """The chart of ``GET /taxonomy`` for the same query, as one HTML
+        file that opens offline."""
+        return _export_html(hub.snapshot(), config_service, request, None,
+                            True)
+
+    @router.get("/samples/{sample}/taxonomy/export.html",
+                response_class=Response, responses=html_doc,
+                dependencies=documented)
+    def sample_taxonomy_export(sample: str, request: Request) -> Response:
+        """The chart of ``GET /samples/{sample}/taxonomy``, as one HTML
+        file."""
+        snap = hub.snapshot()
+        entry = _find_sample(snap, sample)
+        return _export_html(snap, config_service, request, entry.name,
+                            entry.has_output)
