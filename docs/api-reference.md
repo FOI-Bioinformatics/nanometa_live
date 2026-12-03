@@ -379,7 +379,7 @@ The API is served only by the default server. With `--debug` or
 | `POST /api/v1/run/start` | `{epoch, outdir, job, collision, refusal}`: 202 with `job` when a launch began, 409 with `collision` or `refusal`, 403 from the write guard (section "Run control") | (a write) |
 | `POST /api/v1/run/stop` | `{epoch, job, refusal}`: 202 with `job`, 409 with `refusal`, 403 from the write guard | (a write) |
 | `POST /api/v1/exports` | `{export_id, job, folder}`: 202 when an export job started, 409 with `{code, title, detail}`, 403 from the write guard; body `{folder, include_raw}` (section "Export") | (a write) |
-| `GET /api/v1/exports/defaults` | `{folder, results_dir}`: what the export dialog opens with; loopback only | (asked each time the dialog opens) |
+| `GET /api/v1/exports/defaults` | `{folder, results_dir, running}`: what the export dialog opens with, and the running export (`{export_id, job_id, folder}` or null); loopback only | (asked each time the dialog opens) |
 | `GET /api/v1/exports/{export_id}` | `{export_id, state, folder, report_available, sentence}`: one export as this machine reads it; loopback only; HTTP 404 with a sentence for an unknown export | `job.progress`, `job.done` |
 | `GET /api/v1/exports/{export_id}/report.html` | The export's `report.html` as an attachment; loopback only; HTTP 404 with a sentence | (downloaded on request) |
 | `GET /api/v1/taxonomy/export.html` | The Taxonomy figure of the query as one standalone HTML file, `taxonomy_<view>_all_samples_<stamp>.html`; HTTP 404 with a sentence when no figure is drawn or no local plotly.js exists | (downloaded on request) |
@@ -1496,19 +1496,26 @@ each export writes a new subfolder `nanometa_report_<YYYY-MM-DD_HH-MM-SS>`
 (`_2`, `_3`, ... when the name is taken) holding `report.html`,
 `summary.json`, `metadata.json` and, with `include_raw` (default true),
 `raw/`. Any folder on this computer that exists or can be created and is
-writable is accepted; the route checks it before the job starts. A refusal
-is 409 with `code`, `title` and `detail`: `no_results` (no results folder
-open, folder missing, or no Kraken2 report yet), `folder_relative`,
-`folder_not_folder`, `folder_not_writable`, `busy` (one export runs at a
-time; the sentence names its folder), `not_understood` and `unexpected` (the
-exception's type only). The route never answers 422 or 500, answers within
+writable is accepted, except one inside a result folder the export copies
+into `raw/` (it would copy itself); the route checks it before the job
+starts, with the rule Dash's export also applies
+(`core/export/destination.check_destination`). A refusal is 409 with
+`code`, `title` and `detail`: `no_results` (no results folder open, folder
+missing, or no Kraken2 report yet), `folder_missing` (an empty folder),
+`folder_relative`, `folder_not_folder`, `folder_not_writable`,
+`folder_in_copied`, `busy` (one export runs at a time; the sentence names
+its folder and says its progress and Cancel are in the Dashboard's Export
+Results dialog), `not_understood` and `unexpected` (the exception's type
+only). The route never answers 422 or 500, answers within
 200 ms and adds nothing to a hub tick.
 
 The report screens the watchlist the Dashboard's verdict screens (the
 process's live watchlist manager, read inside the job). A watchlist that
-cannot be loaded, or a screen that fails, gives a report that reads NOT
-SCREENED with the reason beside it; the job still ends `done` and its
-outcome says the report is not screened.
+cannot be loaded, a screen that fails, or active watched entries with no
+Kraken2 report read (a report that exists but cannot be read is accepted
+by the check above) give a report that reads NOT SCREENED with the reason
+beside it; the job still ends `done` and its outcome says the report is not
+screened ("It is not screened: no Kraken2 report could be read.").
 
 The job's outcome (`GET /jobs/{id}`, readable by any page) names no folder
 and carries only an exception's type ("The report was written.", "It is not
@@ -1517,12 +1524,18 @@ not be written (OSError). Nothing was kept."). `GET /exports/{export_id}`
 (this machine only) returns the full sentence with the folder and the
 reason, the subfolder as `folder` once written, and `report_available`.
 `GET /exports/defaults` returns `<results>/reports` as `folder`, or an empty
-text when no results folder is open.
+text when no results folder is open, and as `running` the export whose job
+has not ended, so a page that did not start it, or lost it in a reload,
+can follow it and cancel it. The three export reads are refused to another
+computer with 403 and the sentence "Exports can be read only on the machine
+running Nanometa Live."
 
 An export is kept in a registry of at most 20, oldest dropped, for the life
 of the process. The registry is not cleared at a run boundary, so the
 download outlives the job's record (10 minutes); after a restart the export
-is unknown (404 with a sentence) and the report stays on disk.
+is unknown (404 with a sentence saying that its outcome is unknown and that
+an export running at the restart may have left a partial subfolder); a
+finished report stays on disk.
 `GET /exports/{export_id}/report.html` serves the folder's file unchanged
 through the confined walk (a regular file inside the subfolder, reached
 without a link), with the report files' sandbox policy, `nosniff` and an
@@ -1538,7 +1551,8 @@ destination ends the job `failed` and removes the subfolder.
 take the page's query (normalised as `/taxonomy`) and return the drawn
 figure as one HTML file with title, caption and legend, plotly.js inlined
 from the local bundle and no CDN reference. They are read-only and take no
-write guard. The QC plots are not an API route: the page makes the four PNG
+write guard; every 404 (no chart, no local plotly.js, an unknown sample)
+carries `nosniff`. The QC plots are not an API route: the page makes the four PNG
 files in the browser from the drawn charts.
 
 ### Event stream

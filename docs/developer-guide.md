@@ -538,14 +538,22 @@ hands in `WatchlistInput.from_manager(...)` (the `/v2` job, the run-end
 report, the `nanometa-report` command) or the live entries embedded in
 Dash's `export-request` Store at the click (`live_watchlist_request`); a
 failed load is a `load_error` that the report states (NOT SCREENED with the
-reason). Each export writes a new subfolder (`report_folder.new_report_folder`);
-the run-end report and the command pass `new_subfolder=False`. A destination
-check shared by Dash's chart exports is `export_dir_refusal`
-(`app/utils/export_dir.py`): inside the results folder, and none when no
-results folder is open.
+reason; with active entries and no Kraken2 report read, the note says so,
+and `ReportGenerator.unscreened` gives every caller the same note). Each
+export writes a new subfolder (`report_folder.new_report_folder`); the
+run-end report and the command pass `new_subfolder=False`. The destination
+of Export Results, for `POST /exports` and Dash alike, is checked by
+`core/export/destination.check_destination` (a folder named, by its full
+path, a folder or one that can be made, writable, and not inside a result
+folder the raw copy reads). A destination check shared by Dash's chart
+exports is `export_dir_refusal` (`app/utils/export_dir.py`): inside the
+results folder, and none when no results folder is open; it is applied to
+the folder and to each final file path.
 
 The React side: `frontend/src/dashboard/ExportDialog.tsx` (Export Results,
-the folder dialog from `components/FolderDialog.tsx`), `qc/plotFiles.ts` and
+the folder dialog from `components/FolderDialog.tsx`; the export it follows
+is held by `ExportFollowProvider` in the shell, and a running export the
+page lost is found in `GET /exports/defaults` `running`), `qc/plotFiles.ts` and
 `charts/savePng.ts` (PNG files made from the drawn SVG: computed styles in
 the light scheme on white, 2x density; `prepareSvgForExport` is unit-tested,
 the canvas draw is checked in Chromium), and the Taxonomy page's Export link

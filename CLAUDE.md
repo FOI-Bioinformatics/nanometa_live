@@ -2732,7 +2732,9 @@ Phase 4c (2026-12-03, Export; note
 `GET /taxonomy/export.html` and `GET /samples/{sample}/taxonomy/export.html`,
 their models (`api/models/exports.py`, `JobCancelRefusal`), the job state
 `cancelled` and the field `JobView.cancellable`; no event type. The
-QC plots are not a route: the page makes them in the browser.
+QC plots are not a route: the page makes them in the browser. Its final
+fix wave added `ExportDefaults.running` (`ExportRunning`) and the refusal
+codes `folder_missing` and `folder_in_copied`.
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -4210,10 +4212,25 @@ The API changes only by addition within v1.
 - **An export is a cancellable job, and the registry that holds it outlives
   runs** (plan 4c, `api/exports.py`, `api/export_registry.py`).
   `POST /exports` checks the body, the results folder and the destination
-  (`folder_relative`, `folder_not_folder`, `folder_not_writable`, or `~`
-  expanded; the nearest existing ancestor must be a writable folder), allows
-  one export at a time (`busy`, check and submit under one lock) and starts a
-  job of kind `export` with `cancellable=True`. `JobManager.cancel` marks a
+  through `core/export/destination.check_destination`, which Dash's export
+  asks too (`folder_missing`, `folder_relative`, `folder_not_folder`,
+  `folder_not_writable`, `folder_in_copied` for a folder inside a result
+  folder the raw copy reads, which copied itself into its own subtree until
+  the path was too long; `~` expanded; the nearest existing ancestor must
+  be a writable folder), allows one export at a time (`busy`, check and
+  submit under one lock; the sentence says the running export's progress
+  and Cancel are in the Dashboard's Export Results dialog) and starts a
+  job of kind `export` with `cancellable=True`. `GET /exports/defaults`
+  names the running export (`running: {export_id, job_id, folder}`), and
+  the dialog follows it after a reload, a busy refusal or a lost answer;
+  the followed export is held by the shell (`ExportFollowProvider`), so a
+  navigation keeps it, and an ended export's outcome stays until the dialog
+  has stated it and is opened again (final review of plan 4c, F-I1, F-I2;
+  `tests/test_api_exports.py::test_the_defaults_name_the_running_export`,
+  `::test_a_folder_inside_a_copied_result_folder_is_refused`,
+  `frontend/src/dashboard/ExportDialog.test.tsx`, "DashboardExport, final
+  fix wave of plan 4c",
+  `tests/e2e/test_v2_export.py::test_a_reload_finds_the_running_export_and_cancels_it`). `JobManager.cancel` marks a
   queued or running job; the next `report()` raises `JobCancelled`, which
   `_run` catches before the `JobFailed` and `BaseException` clauses, so a
   cancel ends `cancelled` and is not logged. The export maps it to
@@ -4237,9 +4254,13 @@ The API changes only by addition within v1.
   export's outcome is one of `WRITTEN_SHORT`, `NOT_SCREENED_SHORT`,
   `SCREEN_FAILED_SHORT`, `FAILED_SHORT` with the exception's type only, and
   never the subfolder or a path-bearing message. `GET /exports/{id}`
-  (`require_local_read`) returns `{state, folder, report_available,
-  sentence}` with the folder and the reason, and the React dialog states its
-  final sentence from it. The download is the same loopback-only read: it
+  (`require_local_export_read`, refused with
+  `EXPORT_READ_LOOPBACK_SENTENCE`, which names exports, not the
+  configuration) returns `{state, folder, report_available, sentence}` with
+  the folder and the reason, and the React dialog states its final sentence
+  from it. An export the server no longer holds (a restart) is
+  `UNKNOWN_EXPORT`, which says its outcome is unknown and that a partial
+  subfolder may remain, and names no folder (F-M3). The download is the same loopback-only read: it
   opens `report.html` through `open_file_beneath` beneath the recorded
   subfolder, with the report files' sandbox policy, `nosniff` and an
   attachment header, and answers 404 with a sentence for an unknown export
@@ -4255,7 +4276,12 @@ The API changes only by addition within v1.
   watchlist and never swallows a failed load: with a `load_error` (or a
   failed screen, `watchlist_screen_error`) the report reads NOT SCREENED with
   `not_screened_sentence` or `screen_failed_sentence` beside it, also under
-  PIPELINE ERROR, and in `summary.json` and `metadata.json`. The `/v2` job
+  PIPELINE ERROR, and in `summary.json` and `metadata.json`. With active
+  watched entries and no Kraken2 report read (none on disk, or none
+  readable: `POST /exports` accepts a report it does not read) the note is
+  `NO_REPORT_READ`, never "no watchlist was active" (S-I1).
+  `ReportGenerator.unscreened` is `(cause, note)` (`report_inputs.unscreened`),
+  and the `/v2` outcome and Dash's toast state the note whatever the cause. The `/v2` job
   and the run-end report take `WatchlistInput.from_manager(get_watchlist_manager(),
   config)`, the manager the verdict screens; Dash's export takes the live
   manager's entries as they are at the click, written by the main-process
@@ -4287,7 +4313,10 @@ The API changes only by addition within v1.
   the Taxonomy export refuse a page from another computer (C14: the gate
   factory) and write only inside the results folder; with no results folder
   they refuse, because an empty base let a supplied folder be written
-  anywhere (Task 4 ruling 8). The remote-refusal fence knows `write_html`
+  anywhere (Task 4 ruling 8). The rule is applied to each final file path as
+  well as the folder, because the file-name field (`../x`, `/tmp/x`) left
+  the folder (S-I2; `tests/test_export_dir.py::test_the_taxonomy_file_name_cannot_leave_the_results_folder`,
+  `::test_the_qc_file_name_cannot_leave_the_results_folder`). The remote-refusal fence knows `write_html`
   and `write_image` (`tests/test_export_dir.py`,
   `tests/test_dash_refuses_remote_changes.py::test_the_taxonomy_export_refuses_a_page_from_another_machine`,
   `::test_the_taxonomy_export_writes_only_inside_the_results_folder`).
@@ -4299,13 +4328,14 @@ The API changes only by addition within v1.
   as Dash names them; nothing is written on the server and no dependency was
   added. `prepareSvgForExport` is unit-tested in jsdom (no canvas there; the
   canvas draw is checked in Chromium, where the images are decoded and
-  found 1400 px wide, white at the corner and painted) (ruling 1). The
+  found 1400 px wide, white at the corner, painted and drawn with the light
+  scheme's dark text, F-M1) (ruling 1). The
   catalogue offers no PNG export, because it would save example data under a
   run's file name. The Taxonomy file is `GET /taxonomy/export.html`: the
   view's figure decorated as for Dash (`decorate_figure`), plotly.js inlined
   from the local bundle (404 with a sentence when there is none, never a
   CDN), `taxonomy_<view>_<sample>_<stamp>.html`, read-only and unguarded as
-  `/taxonomy` is (`tests/test_taxonomy_export.py`,
+  `/taxonomy` is, every 404 with `nosniff` (`tests/test_taxonomy_export.py`,
   `frontend/src/charts/savePng.test.tsx`,
   `frontend/src/qc/ExportPlots.test.tsx`,
   `tests/e2e/test_v2_export.py::test_qc_plots_and_the_taxonomy_file_download`,
@@ -4792,53 +4822,51 @@ Known limits of Phase 4c (2026-12-03, Export; note
   at the last progress report deletes a finished report without saying so,
   and one accepted after it ends the job `done` with no trace of the
   request.
-- The download is gone after a restart (the registry is in process; the
-  report stays on disk and the dialog's sentence names it), and a downloaded
+- The download is gone after a restart (the registry is in process; a
+  finished report stays on disk, and the dialog states that the outcome of
+  an export the server no longer knows is unknown), and a downloaded
   `report.html` keeps links to the pipeline reports and raw files that are
   relative to its folder and work only from the report in that folder (D11).
-  The download refusal for another computer reads the configuration's
-  sentence ("The configuration can be read only on the machine running
-  Nanometa Live."); it is about the configuration, not a report.
+  After a reload the dialog finds a running export, not one that ended
+  while the page was away; that export's report stays in its folder.
 - The four QC PNGs arrive as four downloads. Desktop Chrome's
   "download multiple files" prompt for the second to fourth file was not
   verified (Playwright's headless Chromium received all four with no
-  grant). The Taxonomy file and the PNGs were checked in Chromium only.
+  grant); the page says the files were handed to the browser, not that they
+  were saved (F-M2). The Taxonomy file and the PNGs were checked in
+  Chromium only. A Taxonomy 404 sentence (no local plotly.js) is not shown
+  through the plain link; the browser shows its own failed download (F-M4).
 - The LAN-peer test sets the client address of the ASGI app, as
   `tests/test_write_guard.py` does; no connection from another machine was
   made. The cancel test writes 60,000 small files (about 120 MB, 6 s) and
   asserts that the click came before 75% of them were copied, which could
   fail on a very fast disk.
-- The Export Results dialog has no visible Close while an export runs
-  (Escape and a click outside leave the export running); Generate is
-  enabled again after a lost answer and the server refuses it as `busy`;
-  `JobView.cancellable` does not gate the Cancel button; a folder typed
-  into the dialog outlives it and hides a fresh default; the "Saved as
-  browser downloads" line of the QC page stays after the charts change; the
-  default folder `<results>/reports` often does not exist, so Browse opens
-  on "directory missing".
+- `JobView.cancellable` does not gate the Cancel button; a folder typed
+  into the dialog outlives it and hides a fresh default; the "Handed to the
+  browser to download" line of the QC page stays after the charts change;
+  the default folder `<results>/reports` often does not exist, so Browse
+  opens on "directory missing". A raw-copy `ENOSPC` while `copytree` makes a
+  nested folder is collected as a partial omission, not a destination
+  failure; the export usually still fails at the `report.html` write (S-M3).
 - The folder browser stacked on the export dialog returns the focus to
   Browse (fixed in the export dialog). The Configuration page's folder
   dialog still returns it to `<body>` when it closes (`FolderDialog` is
   unmounted, so Mantine's return-focus does not run); a fix in
   `FolderDialog` would cover both.
 - A report written during a run is allowed and states the interim snapshot
-  (as Dash). The report of an empty frame with a loaded watchlist reads "no
-  watchlist was active" (pre-existing), a missing watchlist id named by the
-  configuration is silent in the report (pre-existing; `unresolved_watchlist_ids`
-  is read by the readiness check and the startup toast), and the warnings of
-  a run are not itemised in the report.
-- Dash's export says "Export complete" and the run-end report and the CLI
-  stay silent when the screen itself failed (the report states it); the
-  `get_config_service()` read in Dash's export gate sits outside
-  `live_watchlist_request`'s `try`, so a raise there makes the click do
-  nothing visible.
+  (as Dash). A missing watchlist id named by the configuration is silent in
+  the report (pre-existing; `unresolved_watchlist_ids` is read by the
+  readiness check and the startup toast), and the warnings of a run are not
+  itemised in the report.
+- The run-end report and the CLI do not repeat the report's NOT SCREENED
+  note outside it when the screen itself failed or no report was read (the
+  report states it).
 - `nanometa-report` writes into the folder `--output` names, without a
   subfolder (ruling 5); a second run into the same folder overwrites.
 - A source-side `EACCES` in the raw copy is reported as a destination fault
   by the export job's `OSError` clause; a base folder an export created
-  stays when the export then fails; the per-file ENOSPC path of the raw copy
-  and the time-throttled cancel check have no test; `export_job` reads the
-  generator's private `_watchlist_screen_error`; `report_inputs.from_snapshot`
+  stays when the export then fails; the time-throttled cancel check has no
+  test; `report_inputs.from_snapshot`
   repeats the keying rule of `main_tab_helpers._entries_from_snapshot`;
   `tests/test_jobs.py` imports `api_routes` from another test module and
   `tests/e2e/test_v2_export.py` imports private helpers from sibling test
@@ -4891,7 +4919,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-8606 tests passed on 2026-12-03 (269 skipped by default, 5 strict xfails
+8626 tests passed on 2026-12-03 (270 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.

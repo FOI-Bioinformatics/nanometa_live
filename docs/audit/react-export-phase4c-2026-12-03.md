@@ -153,6 +153,49 @@ the dark scheme, with 3.3%, 3.3%, 42.0% and 29.6% of pixels painted
 | `NANOMETA_E2E=1` `tests/e2e/test_v2_export.py`, `test_v2_run_control.py`, `test_v2_configuration.py` | 32 passed (300.2 s) |
 | `tests/test_parity_checklists.py` | 26 passed (also in the full run) |
 
+## Final fix wave (2026-12-03, after the two-seat whole-branch review)
+
+Findings: `.superpowers/sdd/2026-12-03-react-migration-phase4c-export/final-findings.md`.
+Commits: `5ae72fad` (server), `d17f9249` (Dash), `59ae7830` (frontend) and
+the documentation commit that adds this section.
+
+| Finding | Fix | Test | Commit |
+|---|---|---|---|
+| S-I1 report reads "no watchlist was active" with active entries and no Kraken2 report read | The screen records that no report was read; `report_inputs.unscreened` gives the note `NO_REPORT_READ` beside NOT SCREENED for every caller; the `/v2` outcome ("It is not screened: no Kraken2 report could be read.") and status sentence state it | `tests/test_api_exports.py::test_a_report_that_cannot_be_read_is_stated_not_as_no_watchlist`; `tests/test_report_generator.py::TestNoReportReadIsNotNoWatchlist` | `5ae72fad` |
+| S-I2 the Dash Taxonomy and QC file names left the results folder | `export_dir_refusal` is applied to each final file path, before anything is written | `tests/test_export_dir.py::test_the_taxonomy_file_name_cannot_leave_the_results_folder`, `::test_the_qc_file_name_cannot_leave_the_results_folder`, `::test_a_taxonomy_file_name_inside_the_results_folder_is_written` | `d17f9249` |
+| S-M1 registry docstring contradicted ruling 6 | Docstring corrected | (documentation) | `5ae72fad` |
+| S-M2 a destination inside a copied result folder copied itself | `core/export/destination.check_destination` refuses it (`folder_in_copied`) for `/v2` and Dash | `tests/test_api_exports.py::test_a_folder_inside_a_copied_result_folder_is_refused`; `tests/test_report_generator.py::TestDashExportStatesWhatTheReportStates::test_a_folder_inside_a_copied_result_folder_is_refused` | `5ae72fad`, `d17f9249` |
+| S-M4 Dash did not expand `~` or refuse a relative folder | Dash's worker calls the same `check_destination` | `::test_a_tilde_folder_is_expanded_and_a_relative_one_refused` | `d17f9249` |
+| S-M5 Taxonomy export 404s without nosniff | `_export_404` with `nosniff` and `no-store`, also for an unknown sample | `tests/test_taxonomy_export.py::test_every_404_of_the_chart_file_carries_nosniff` | `5ae72fad` |
+| S-M6 an empty folder was `not_understood` | `folder_missing`, title "Folder not usable", Dash's sentence | `tests/test_api_exports.py::test_an_empty_folder_is_refused_as_a_missing_folder` | `5ae72fad` |
+| Deferred: Dash "Export complete" when the screen failed | Dash's toast states `ReportGenerator.unscreened` whatever the cause (amber, "Export complete, not screened") | `::test_a_failed_screen_is_not_export_complete`, `::test_no_report_read_is_not_export_complete` | `d17f9249` |
+| Deferred: configuration read outside the try in Dash's export gate | Inside a `try`; a raise reaches the worker as a `load_error` | `::test_a_configuration_service_that_raises_reaches_the_worker` | `d17f9249` |
+| Deferred: the download's 403 read the configuration sentence | `require_local_export_read` with `EXPORT_READ_LOOPBACK_SENTENCE` | `tests/test_api_exports.py::test_the_export_reads_refuse_with_their_own_sentence`; `tests/e2e/test_v2_export.py::test_a_lan_peer_cannot_export_or_download` | `5ae72fad` |
+| Deferred: per-file ENOSPC path untested | Test added (fails when `_destination_failure` is made to return False) | `tests/test_api_exports.py::test_a_destination_that_fills_during_one_file_copy_ends_failed` | `5ae72fad` |
+| F-I1 an outcome that arrived while the dialog was closed was discarded | The followed export carries `shown`; an ended export is let go only after its end was stated and the dialog is opened again, or another export starts | `frontend/src/dashboard/ExportDialog.test.tsx` > "an export that ends while the dialog is closed states its outcome when it is opened again" | `59ae7830` |
+| F-I2 navigation or reload lost the running export; the busy sentence said "cancel it" | Server: `GET /exports/defaults` `running`; busy sentence names the dialog. Frontend: `ExportFollowProvider` in the shell; the dialog follows the server's running export on open, after a busy refusal and after a lost answer | `tests/test_api_exports.py::test_the_defaults_name_the_running_export`; ExportDialog.test.tsx > "a navigation away and back keeps the running export, with its progress and Cancel", "a reload finds the running export in the defaults and follows it, Cancel included", "a busy refusal makes the dialog follow the running export"; `tests/e2e/test_v2_export.py::test_a_reload_finds_the_running_export_and_cancels_it` | `5ae72fad`, `59ae7830` |
+| Deferred: no visible Close while running | Close beside Cancel; Close leaves the export running | ExportDialog.test.tsx > "a running export offers Close beside Cancel; Close leaves it running and reopening shows it again" | `59ae7830` |
+| F-M1 the PNG check counted any non-white pixel | The summary counts pixels darker than luma 100; each PNG must hold more than 0.2% (measured 1.6% for line charts, 28 to 40% for bar charts); the dark scheme's text and series tokens are all above luma 140, so a leak draws none | `tests/e2e/test_v2_export.py::test_qc_plots_and_the_taxonomy_file_download` | `59ae7830` |
+| F-M2 "Saved as browser downloads" overclaimed | "Handed to the browser to download:" | `frontend/src/qc/ExportPlots.test.tsx` | `59ae7830` |
+| F-M3 a restart read as an export that left its report in a folder | `UNKNOWN_EXPORT` says the outcome is unknown and that a partial subfolder may remain, naming no folder; the dialog states it as a caution in the assertive region | `tests/test_api_exports.py::test_an_unknown_export_says_its_outcome_is_unknown`; ExportDialog.test.tsx > "an export lost to a server restart states that its outcome is unknown" | `5ae72fad`, `59ae7830` |
+| F-M5 missing unit tests | Reopening while running, a job lost to a restart, job.done before the 202, navigation, reload | ExportDialog.test.tsx, "DashboardExport, final fix wave of plan 4c" | `59ae7830` |
+
+Kept as recorded (CLAUDE.md, "Known limits of Phase 4c"): S-M3 (an ENOSPC
+while `copytree` makes a nested folder is collected as a partial
+omission), F-M4 (the Taxonomy 404 sentence is not visible through a plain
+link) and the remaining deferred minors.
+
+Gates of the fix wave (2026-12-03):
+
+| Gate | Result |
+|---|---|
+| `conda run -n nf-core python -m pytest -q -p no:cacheprovider` | 8626 passed, 270 skipped, 5 xfailed (143.9 s) |
+| `npm --prefix frontend test -- --run --testTimeout=60000 --maxWorkers=2` | 94 files, 828 tests passed |
+| lint, typecheck, build, check:api | clean; schema matches `docs/api/openapi-v1.json` |
+| `npm --prefix frontend run size` | initial JavaScript 195.2 kB gzip (250), CSS 40.9 kB (60), QC 13.8 kB (20), Validation 15.7 kB (20), Configuration 7.5 kB (25), Taxonomy 406.3 kB (425) |
+| `scripts/check_code_size.py` | no new violations |
+| `NANOMETA_E2E=1` `tests/e2e/test_v2_export.py`, `test_v2_configuration.py` | 23 passed (260.0 s; includes the new reload test) |
+
 ## What was not measured
 
 - A desktop Chrome, Firefox or Safari download of the four PNGs (the
