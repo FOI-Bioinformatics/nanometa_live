@@ -738,14 +738,16 @@ def test_routes_add_nothing_to_the_tick(rig):
 def test_config_changed_carries_the_version(rig):
     first = [e for e in rig.hub.tick() if e.type == "config.changed"]
     assert first[0].data == {"epoch": rig.hub.snapshot().epoch,
-                             "version": rig.service.version}
+                             "version": rig.service.version,
+                             "watchlist_version": ""}
     _ok(rig.write("PUT", "/config", {
         "version": rig.service.version,
         "values": {"update_interval_seconds": "45"}}))
     events = [e for e in rig.hub.tick() if e.type == "config.changed"]
     assert len(events) == 1
     assert events[0].data == {"epoch": rig.hub.snapshot().epoch,
-                              "version": rig.service.version}
+                              "version": rig.service.version,
+                              "watchlist_version": ""}
     assert json.loads(json.dumps(events[0].data)) == events[0].data
 
 

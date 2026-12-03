@@ -101,8 +101,6 @@ def test_the_star_of_a_watched_card_toggles_its_entry(world, monkeypatch,
             "nanometa_live.core.taxonomy.taxid_mapping."
             "get_mapping_collection", lambda: collection)
     manager = wm.get_watchlist_manager()
-    monkeypatch.setattr(wm.WatchlistManager, "_save_toggle_state",
-                        lambda self: None)
     assert _verdict_found(results) == {"Bacillus anthracis": 600}
     view = _view(results)
     [card] = [w for w in view.watched if w.ncbi_taxid == 1392]
@@ -128,8 +126,6 @@ def test_the_star_of_an_unwatched_row_adds_an_entry(world, unwatched_tree,
         _organism_card_data, card_cols)
     from nanometa_live.core.watchlist import watchlist_manager as wm
     results = world("unwatched", profile)
-    monkeypatch.setattr(wm.WatchlistManager, "_save_toggle_state",
-                        lambda self: None)
     manager = wm.get_watchlist_manager()
     [row] = [r for r in _view(results).rows if r.taxid == 1234567]
     [col] = card_cols([_organism_card_data(row, False)])
@@ -191,8 +187,6 @@ def test_on_gtdb_a_rows_star_adds_the_row_not_a_colliding_entry(
         monkeypatch.setattr(
             "nanometa_live.core.taxonomy.taxid_mapping."
             "get_mapping_collection", lambda: collection)
-    monkeypatch.setattr(wm.WatchlistManager, "_save_toggle_state",
-                        lambda self: None)
     manager = wm.get_watchlist_manager()
     assert _verdict_found(results)["Bacillus anthracis"] == 600
     _click(_row_star(results, 1392), _config(results))
@@ -212,8 +206,6 @@ def test_on_ncbi_a_rows_star_re_enables_the_entry_it_is(world, monkeypatch):
     again, adding none."""
     from nanometa_live.core.watchlist import watchlist_manager as wm
     results = world("collision", "ncbi")
-    monkeypatch.setattr(wm.WatchlistManager, "_save_toggle_state",
-                        lambda self: None)
     manager = wm.get_watchlist_manager()
     manager.toggle_entry(1392, False)
     keys = set(manager._entries)

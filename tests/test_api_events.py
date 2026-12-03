@@ -75,7 +75,8 @@ def test_a_configuration_change_reaches_the_stream_as_config_changed(test_datase
 
     event, epoch, version = asyncio.run(scenario())
     assert event.type == "config.changed"
-    assert event.data == {"epoch": epoch, "version": version}
+    assert event.data == {"epoch": epoch, "version": version,
+                          "watchlist_version": ""}
 
 
 def test_heartbeat_reports_hub_age(test_datasets):

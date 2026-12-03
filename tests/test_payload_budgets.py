@@ -43,20 +43,19 @@ def _isolate(monkeypatch, tmp_path):
 
 @pytest.fixture
 def manager():
-    with patch.object(WatchlistManager, "_save_toggle_state", lambda self: None):
-        mgr = WatchlistManager()
-        mgr._entries.clear()
-        mgr._name_index.clear()
-        mgr.add_custom_entry(dict(FAT_ENTRY))
-        for i in range(128):
-            mgr.add_custom_entry({
-                "taxid": 91000 + i, "name": f"Fillerus organismus{i}",
-                "threat_level": "high", "enabled": True, "alert_threshold": 10,
-                "names_alt": [f"Fillerus_A organismus{i}"],
-                "notes": "filler notes " * 5,
-            })
-        mgr._loaded = True
-        yield mgr
+    mgr = WatchlistManager()
+    mgr._entries.clear()
+    mgr._name_index.clear()
+    mgr.add_custom_entry(dict(FAT_ENTRY))
+    for i in range(128):
+        mgr.add_custom_entry({
+            "taxid": 91000 + i, "name": f"Fillerus organismus{i}",
+            "threat_level": "high", "enabled": True, "alert_threshold": 10,
+            "names_alt": [f"Fillerus_A organismus{i}"],
+            "notes": "filler notes " * 5,
+        })
+    mgr._loaded = True
+    yield mgr
 
 
 class TestSlimExport:
@@ -85,13 +84,11 @@ class TestSlimExport:
         expected = manager.check_organisms(detected)
 
         reset_watchlist_manager()
-        with patch.object(WatchlistManager, "_save_toggle_state",
-                          lambda self: None):
-            fresh = WatchlistManager()
-            fresh._entries.clear()
-            fresh._name_index.clear()
-            fresh.load_config(slim_config)
-            got = fresh.check_organisms(detected)
+        fresh = WatchlistManager()
+        fresh._entries.clear()
+        fresh._name_index.clear()
+        fresh.load_config(slim_config)
+        got = fresh.check_organisms(detected)
         assert [(a["taxid"], a["reads"], a["threat_level"]) for a in got] == \
                [(a["taxid"], a["reads"], a["threat_level"]) for a in expected]
 

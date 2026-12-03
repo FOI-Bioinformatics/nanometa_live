@@ -414,9 +414,10 @@ def create_api(backend_manager, config_service: ConfigService, hub: StateHub,
 
         The change events are run.status, results.changed, config.changed,
         samples.changed, verdict.changed and readiness.changed. config.changed
-        is published when the configuration or the active watchlist changed,
+        is published when the configuration or the watchlist changed,
         which can change what a page shows without changing the verdict; its
-        data carries the configuration's ``version``.
+        data carries the configuration's ``version`` and the watchlist
+        service's ``watchlist_version``.
         job.progress and job.done are published when a job's progress text or
         outcome changed (data ``{"job_id": ...}``); a client refetches the
         job from ``GET /jobs/{job_id}``.

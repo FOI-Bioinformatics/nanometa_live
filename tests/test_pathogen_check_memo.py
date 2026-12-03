@@ -14,7 +14,6 @@ of synchronous CPU per tick recomputing identical answers. Two memos fix it:
   builtin+custom database instead of re-parsing pathogens.yaml per call.
 """
 
-from unittest.mock import patch
 
 import pytest
 
@@ -53,20 +52,19 @@ def _isolate(monkeypatch, tmp_path):
 
 @pytest.fixture
 def manager():
-    with patch.object(WatchlistManager, "_save_toggle_state", lambda self: None):
-        mgr = get_watchlist_manager()
-        mgr._entries.clear()
-        mgr._name_index.clear()
-        mgr.add_custom_entry({
-            "taxid": 88801, "name": "Testus criticus",
-            "threat_level": "critical", "enabled": True, "alert_threshold": 5,
-        })
-        mgr.add_custom_entry({
-            "taxid": 88802, "name": "Testus quietus",
-            "threat_level": "moderate", "enabled": True, "alert_threshold": 10,
-        })
-        mgr._loaded = True
-        yield mgr
+    mgr = get_watchlist_manager()
+    mgr._entries.clear()
+    mgr._name_index.clear()
+    mgr.add_custom_entry({
+        "taxid": 88801, "name": "Testus criticus",
+        "threat_level": "critical", "enabled": True, "alert_threshold": 5,
+    })
+    mgr.add_custom_entry({
+        "taxid": 88802, "name": "Testus quietus",
+        "threat_level": "moderate", "enabled": True, "alert_threshold": 10,
+    })
+    mgr._loaded = True
+    yield mgr
 
 
 def _both(rows=None):

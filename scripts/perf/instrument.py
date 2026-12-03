@@ -249,6 +249,9 @@ def reset_caches() -> None:
     from nanometa_live.api.export_registry import reset_export_registry
 
     reset_export_registry()
+    from nanometa_live.core.watchlist.service import reset_watchlist_service
+
+    reset_watchlist_service()
     with lu._parse_locks_lock:
         lu._parse_locks.clear()
 

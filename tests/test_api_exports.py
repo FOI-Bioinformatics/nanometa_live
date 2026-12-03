@@ -103,18 +103,16 @@ def _isolated(monkeypatch, tmp_path):
 def _watch_tularensis():
     """The live manager watches F. tularensis at critical level."""
     from nanometa_live.core.watchlist.watchlist_manager import (
-        WatchlistManager, get_watchlist_manager)
-    with patch.object(WatchlistManager, "_save_toggle_state",
-                      lambda self: None):
-        manager = get_watchlist_manager()
-        manager._entries.clear()
-        manager._name_index.clear()
-        manager.add_custom_entry({
-            "taxid": 263, "name": "Francisella tularensis",
-            "threat_level": "critical", "enabled": True,
-            "alert_threshold": 10,
-        })
-        manager._loaded = True
+        get_watchlist_manager)
+    manager = get_watchlist_manager()
+    manager._entries.clear()
+    manager._name_index.clear()
+    manager.add_custom_entry({
+        "taxid": 263, "name": "Francisella tularensis",
+        "threat_level": "critical", "enabled": True,
+        "alert_threshold": 10,
+    })
+    manager._loaded = True
     return manager
 
 

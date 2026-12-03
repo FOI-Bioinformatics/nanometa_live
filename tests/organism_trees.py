@@ -18,7 +18,6 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
-from unittest.mock import patch
 
 import pandas as pd
 
@@ -268,9 +267,8 @@ def build_watchlist_manager(entries: Sequence[Dict[str, Any]]):
     the test's monkeypatch restores the previous singleton afterwards.
     """
     from nanometa_live.core.watchlist.watchlist_manager import WatchlistManager
-    with patch.object(WatchlistManager, "_save_toggle_state", lambda self: None):
-        manager = WatchlistManager()
-        for entry in entries:
-            manager.add_custom_entry(dict(entry))
-        manager._loaded = True
+    manager = WatchlistManager()
+    for entry in entries:
+        manager.add_custom_entry(dict(entry))
+    manager._loaded = True
     return manager

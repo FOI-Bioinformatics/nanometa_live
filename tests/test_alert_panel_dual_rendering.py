@@ -315,7 +315,7 @@ def parity_tree(monkeypatch, tmp_path):
     from nanometa_live.core.utils.sample_detector import (
         invalidate_sample_cache)
     from nanometa_live.core.watchlist.watchlist_manager import (
-        WatchlistManager, get_watchlist_manager, reset_watchlist_manager)
+        get_watchlist_manager, reset_watchlist_manager)
 
     def clear():
         clear_all_loader_caches()
@@ -329,8 +329,6 @@ def parity_tree(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
         lambda: None)
-    monkeypatch.setattr(WatchlistManager, "_save_toggle_state",
-                        lambda self: None)
     clear()
     manager = get_watchlist_manager()
     manager._entries.clear()

@@ -3,7 +3,6 @@ example watchlists, alert emission, grouping, and table rendering.
 """
 
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
@@ -78,11 +77,10 @@ def test_example_watchlists_load_with_fields(filename, expected):
 
 @pytest.fixture
 def manager():
-    with patch.object(WatchlistManager, "_save_toggle_state", lambda self: None):
-        mgr = WatchlistManager()
-        mgr._entries.clear()
-        mgr._name_index.clear()
-        yield mgr
+    mgr = WatchlistManager()
+    mgr._entries.clear()
+    mgr._name_index.clear()
+    yield mgr
 
 
 def test_add_custom_entry_round_trips_fields(manager):

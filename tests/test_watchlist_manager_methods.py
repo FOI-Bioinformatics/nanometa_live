@@ -2,7 +2,6 @@
 config export, and taxonomy-mode selection.
 """
 
-from unittest.mock import patch
 
 import pytest
 
@@ -25,18 +24,17 @@ def _isolate(monkeypatch, tmp_path):
 
 @pytest.fixture
 def manager():
-    with patch.object(WatchlistManager, "_save_toggle_state", lambda self: None):
-        mgr = WatchlistManager()
-        mgr._entries.clear()
-        mgr._name_index.clear()
-        mgr.add_custom_entry({
-            "taxid": 700, "name": "Aaa criticus", "threat_level": "critical",
-            "enabled": True, "alert_threshold": 5, "bsl_level": 3,
-        })
-        mgr.add_custom_entry({
-            "taxid": 701, "name": "Zzz lowus", "threat_level": "low", "enabled": False,
-        })
-        yield mgr
+    mgr = WatchlistManager()
+    mgr._entries.clear()
+    mgr._name_index.clear()
+    mgr.add_custom_entry({
+        "taxid": 700, "name": "Aaa criticus", "threat_level": "critical",
+        "enabled": True, "alert_threshold": 5, "bsl_level": 3,
+    })
+    mgr.add_custom_entry({
+        "taxid": 701, "name": "Zzz lowus", "threat_level": "low", "enabled": False,
+    })
+    yield mgr
 
 
 def test_entries_with_toggle_state_shape_and_sort(manager):

@@ -7,7 +7,6 @@ still screened the old ones as well (117 -> 118 entries in the live test of
 restart. Reloading a list withdraws its previous contribution first.
 """
 
-from unittest.mock import patch
 
 import pytest
 import yaml
@@ -38,15 +37,14 @@ def _write(path, entries):
 
 def test_reload_withdraws_entries_the_new_file_dropped(tmp_path):
     f = tmp_path / "mylist.yaml"
-    with patch.object(WatchlistManager, "_save_toggle_state", lambda self: None):
-        m = WatchlistManager()
-        _write(f, [("Imaginary organismus", 9100001)])
-        m.reload_custom_yaml_file(str(f))
-        assert any(e.name == "Imaginary organismus" for e in m.get_active_entries().values())
+    m = WatchlistManager()
+    _write(f, [("Imaginary organismus", 9100001)])
+    m.reload_custom_yaml_file(str(f))
+    assert any(e.name == "Imaginary organismus" for e in m.get_active_entries().values())
 
-        _write(f, [("Imaginary organismus two", 9100002)])
-        m.reload_custom_yaml_file(str(f))
-        names = {e.name for e in m.get_active_entries().values()}
+    _write(f, [("Imaginary organismus two", 9100002)])
+    m.reload_custom_yaml_file(str(f))
+    names = {e.name for e in m.get_active_entries().values()}
     assert "Imaginary organismus two" in names
     assert "Imaginary organismus" not in names
 

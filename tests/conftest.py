@@ -547,7 +547,8 @@ def _reset_app_global_state():
     """Reset process-global mutable state between tests.
 
     The configuration service registered for the process
-    (``api/config_service.set_config_service``) and app/utils/debounce's
+    (``api/config_service.set_config_service``), the watchlist service
+    (``core/watchlist/service.reset_watchlist_service``) and app/utils/debounce's
     shared LRU dict persist across tests within an xdist worker; resetting
     them here makes order-dependent failures impossible, and a test that
     needs the service registers its own. Imports are lazy so this fixture
@@ -557,6 +558,11 @@ def _reset_app_global_state():
     try:
         from nanometa_live.api.config_service import set_config_service
         set_config_service(None)
+    except Exception:
+        pass
+    try:
+        from nanometa_live.core.watchlist.service import reset_watchlist_service
+        reset_watchlist_service()
     except Exception:
         pass
     try:

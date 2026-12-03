@@ -82,7 +82,6 @@ def client(_isolated):
 def client_with_detection(_isolated, tmp_path):
     """Two barcodes carrying F. tularensis, watched at critical level."""
     from nanometa_live.core.watchlist.watchlist_manager import (
-        WatchlistManager,
         get_watchlist_manager,
     )
     results = tmp_path / "results"
@@ -94,18 +93,16 @@ def client_with_detection(_isolated, tmp_path):
         path.write_text(_REPORT)
         os.utime(path, (back, back))
     os.utime(kraken, (back, back))
-    with patch.object(WatchlistManager, "_save_toggle_state",
-                      lambda self: None):
-        manager = get_watchlist_manager()
-        manager._entries.clear()
-        manager._name_index.clear()
-        manager.add_custom_entry({
-            "taxid": 263, "name": "Francisella tularensis",
-            "threat_level": "critical", "enabled": True,
-            "alert_threshold": 10,
-        })
-        manager._loaded = True
-        yield _client(results)
+    manager = get_watchlist_manager()
+    manager._entries.clear()
+    manager._name_index.clear()
+    manager.add_custom_entry({
+        "taxid": 263, "name": "Francisella tularensis",
+        "threat_level": "critical", "enabled": True,
+        "alert_threshold": 10,
+    })
+    manager._loaded = True
+    yield _client(results)
 
 
 # --------------------------------------------------------------------------- #

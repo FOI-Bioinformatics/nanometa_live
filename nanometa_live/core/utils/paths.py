@@ -126,6 +126,12 @@ class NanometaPaths:
         return self.project_state / "watchlist_toggle_state.yaml"
 
     @property
+    def watchlist_state(self) -> Path:
+        """The project's watchlist state file (plan 4d), written only by the
+        watchlist service (``core/watchlist/service.py``)."""
+        return self.project_state / "watchlist_state.yaml"
+
+    @property
     def last_session_yaml(self) -> Path:
         return self.configs / "last-session.yaml"
 

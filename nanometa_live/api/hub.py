@@ -32,6 +32,7 @@ from nanometa_live.api.models import SampleView, VerdictView
 from nanometa_live.api.subscription import Subscription
 from nanometa_live.app.tabs.verdict_states import results_unreadable_descriptor
 from nanometa_live.core.utils.loader_utils import check_data_freshness
+from nanometa_live.core.watchlist.service import get_watchlist_service
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.viewmodels.alerts import (
     EMPTY_ALERT_PANEL,
@@ -93,6 +94,10 @@ class _TickInputs:
     inputs_read: bool
     # The active watchlist's content signature; None when the read failed.
     watchlist_sig: Optional[str]
+    # The watchlist service's version ("" without a service): moved by every
+    # watchlist change, including those the signature does not cover (an
+    # edit of a switched-off entry, a verification result).
+    watchlist_version: str = ""
 
 
 @dataclass(frozen=True)
@@ -230,9 +235,10 @@ class StateHub:
         self._logged_panel_error: Optional[str] = None
         # The readiness service's result as the last tick read it.
         self._readiness: ReadinessSnapshot = not_checked_snapshot()
-        # (configuration version, watchlist signature) as config.changed last
-        # compared them (tick-only); None before the first tick.
-        self._config_key: Optional[Tuple[str, Optional[str]]] = None
+        # (configuration version, watchlist signature, watchlist version) as
+        # config.changed last compared them (tick-only); None before the
+        # first tick.
+        self._config_key: Optional[Tuple[str, Optional[str], str]] = None
 
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
@@ -307,8 +313,9 @@ class StateHub:
         return events
 
     def _read_inputs(self) -> _TickInputs:
-        """Step 1a: the backend status, the configuration version, the config and
-        the watchlist signature.
+        """Step 1a: the backend status, the configuration version, the config,
+        the watchlist signature and the watchlist service's version (an
+        attribute read; no file is read for it).
 
         A failed read keeps the previous status (or uses an empty
         configuration) and clears ``inputs_read``, so step 4 does not record
@@ -338,9 +345,12 @@ class StateHub:
         except Exception:
             logger.exception("State hub: reading the watchlist signature failed")
             watchlist_sig = None
+        service = get_watchlist_service()
+        watchlist_version = service.version if service is not None else ""
         return _TickInputs(status=status, sig=sig, version=version,
                            config=config, inputs_read=inputs_read,
-                           watchlist_sig=watchlist_sig)
+                           watchlist_sig=watchlist_sig,
+                           watchlist_version=watchlist_version)
 
     def _observe_run(self, inputs: _TickInputs,
                      pending: List[Tuple[str, dict]]):
@@ -424,27 +434,32 @@ class StateHub:
 
     def _observe_config(self, inputs: _TickInputs, results: _TickResults,
                         pending: List[Tuple[str, dict]]
-                        ) -> Tuple[str, Optional[str]]:
+                        ) -> Tuple[str, Optional[str], str]:
         """Step 2b: config.changed when the configuration or watchlist moved.
 
-        Compares the configuration version and the watchlist signature that step
-        1a read; it reads nothing itself. Published on the first tick, as
+        Compares the configuration version, the watchlist signature and the
+        watchlist service's version that step 1a read; it reads nothing
+        itself. The version covers what the signature (active entries only)
+        does not: an edit of a switched-off entry, a verification result, a
+        deleted list (plan 4d, decision 9). Published on the first tick, as
         the other change events are, and after results.changed, so that a
         tick publishes the change of an input before the views derived from
         it (samples.changed, verdict.changed). A failed signature read is
         not a change: the held signature stands, so a read that fails on
         some ticks does not publish the event on each of them. The data is
-        ``{epoch, version}``: the configuration's version (plan 4b); clients
-        read no payload.
+        ``{epoch, version, watchlist_version}``: the configuration's version
+        (plan 4b) and the watchlist service's (plan 4d); clients read no
+        payload.
         """
         held = self._config_key
         watchlist_sig = inputs.watchlist_sig
         if watchlist_sig is None and held is not None:
             watchlist_sig = held[1]
-        key = (inputs.version, watchlist_sig)
+        key = (inputs.version, watchlist_sig, inputs.watchlist_version)
         if key != held:
-            pending.append(("config.changed", {"epoch": results.epoch,
-                                               "version": inputs.version}))
+            pending.append(("config.changed", {
+                "epoch": results.epoch, "version": inputs.version,
+                "watchlist_version": inputs.watchlist_version}))
         return key
 
     def _observe_samples(self, inputs: _TickInputs, results: _TickResults,

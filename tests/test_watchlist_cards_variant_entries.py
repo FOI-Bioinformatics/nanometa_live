@@ -27,14 +27,13 @@ _VARIANTS = (
 
 
 def _manager():
-    with patch.object(WatchlistManager, "_save_toggle_state", lambda self: None):
-        m = WatchlistManager()
-        for name, db_taxid in _VARIANTS:
-            m.add_custom_entry({
-                "taxid": 562, "db_taxid": db_taxid, "name": name,
-                "threat_level": "high", "enabled": True, "alert_threshold": 10,
-            })
-        m._loaded = True
+    m = WatchlistManager()
+    for name, db_taxid in _VARIANTS:
+        m.add_custom_entry({
+            "taxid": 562, "db_taxid": db_taxid, "name": name,
+            "threat_level": "high", "enabled": True, "alert_threshold": 10,
+        })
+    m._loaded = True
     return m
 
 

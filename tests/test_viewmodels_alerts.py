@@ -260,7 +260,6 @@ def _isolated(monkeypatch, tmp_path):
 def results_tree_with_detection(_isolated, tmp_path):
     """Two barcodes carrying F. tularensis, watched at critical level."""
     from nanometa_live.core.watchlist.watchlist_manager import (
-        WatchlistManager,
         get_watchlist_manager,
     )
     results = tmp_path / "results"
@@ -271,18 +270,16 @@ def results_tree_with_detection(_isolated, tmp_path):
         path = kraken / f"{sample}.kraken2.report.txt"
         path.write_text(_REPORT)
         os.utime(path, (back, back))
-    with patch.object(WatchlistManager, "_save_toggle_state",
-                      lambda self: None):
-        manager = get_watchlist_manager()
-        manager._entries.clear()
-        manager._name_index.clear()
-        manager.add_custom_entry({
-            "taxid": 263, "name": "Francisella tularensis",
-            "threat_level": "critical", "enabled": True,
-            "alert_threshold": 10,
-        })
-        manager._loaded = True
-        yield {"main_dir": str(results)}
+    manager = get_watchlist_manager()
+    manager._entries.clear()
+    manager._name_index.clear()
+    manager.add_custom_entry({
+        "taxid": 263, "name": "Francisella tularensis",
+        "threat_level": "critical", "enabled": True,
+        "alert_threshold": 10,
+    })
+    manager._loaded = True
+    yield {"main_dir": str(results)}
 
 
 results_tree = results_tree_with_detection
@@ -493,16 +490,13 @@ def test_api_cards_show_the_sample_rows_of_the_dash_cards(tmp_path):
 def test_verdict_result_carries_the_hits_below_threshold(
         results_tree_with_detection):
     from nanometa_live.core.watchlist.watchlist_manager import (
-        WatchlistManager,
         get_watchlist_manager,
     )
-    with patch.object(WatchlistManager, "_save_toggle_state",
-                      lambda self: None):
-        get_watchlist_manager().add_custom_entry({
-            "taxid": 562, "name": "Escherichia coli",
-            "threat_level": "moderate", "enabled": True,
-            "alert_threshold": 100000,
-        })
+    get_watchlist_manager().add_custom_entry({
+        "taxid": 562, "name": "Escherichia coli",
+        "threat_level": "moderate", "enabled": True,
+        "alert_threshold": 100000,
+    })
     result = _gather_verdict(results_tree_with_detection)
     assert isinstance(result.subthreshold, tuple)
     assert [d["name"] for d in result.subthreshold] == ["Escherichia coli"]

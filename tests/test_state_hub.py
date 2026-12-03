@@ -627,7 +627,7 @@ def watched_tree(tmp_path, monkeypatch):
     from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
     from nanometa_live.core.utils.sample_detector import invalidate_sample_cache
     from nanometa_live.core.watchlist.watchlist_manager import (
-        WatchlistManager, get_watchlist_manager, reset_watchlist_manager)
+        get_watchlist_manager, reset_watchlist_manager)
 
     def clear():
         clear_all_loader_caches()
@@ -649,17 +649,15 @@ def watched_tree(tmp_path, monkeypatch):
     old = time.time() - 30
     for path in list(kraken.iterdir()) + [kraken]:
         os.utime(path, (old, old))
-    with patch.object(WatchlistManager, "_save_toggle_state",
-                      lambda self: None):
-        manager = get_watchlist_manager()
-        manager._entries.clear()
-        manager._name_index.clear()
-        manager.add_custom_entry({
-            "taxid": 263, "name": "Francisella tularensis",
-            "threat_level": "critical", "enabled": True,
-            "alert_threshold": 10})
-        manager._loaded = True
-        yield tmp_path / "results"
+    manager = get_watchlist_manager()
+    manager._entries.clear()
+    manager._name_index.clear()
+    manager.add_custom_entry({
+        "taxid": 263, "name": "Francisella tularensis",
+        "threat_level": "critical", "enabled": True,
+        "alert_threshold": 10})
+    manager._loaded = True
+    yield tmp_path / "results"
     clear()
 
 
@@ -964,7 +962,8 @@ class TestConfigChanged:
         events = [e for e in hub.tick() if e.type == "config.changed"]
         assert len(events) == 1
         assert events[0].data == {"epoch": hub.snapshot().epoch,
-                                  "version": session.version}
+                                  "version": session.version,
+                                  "watchlist_version": ""}
 
     def test_config_changed_when_the_watchlist_signature_moves(self, watched_tree):
         # Under BELOW ALERT THRESHOLD the verdict names what it found and
@@ -1035,6 +1034,39 @@ class TestConfigChanged:
                 published += _types(hub.tick())
         assert real is hub_mod.get_watchlist_manager
         assert "config.changed" not in published
+
+    def test_a_watchlist_change_that_leaves_the_signature_publishes_config_changed(
+            self, watched_tree, monkeypatch):
+        # The signature covers the active entries only: editing the notes of
+        # a switched-off entry leaves it, so the hub follows the watchlist
+        # service's version as well (decision 9).
+        from nanometa_live.core.watchlist import service as svc
+        from nanometa_live.core.watchlist.state_file import stable_entry_id
+        from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+        project = watched_tree.parent / "project"
+        project.mkdir()
+        monkeypatch.setenv("NANOMETA_PROJECT_DIR", str(project))
+        service = svc.install_watchlist_service({"project_dir": str(project)})
+        try:
+            assert service.add_custom({"name": "Bacillus anthracis", "taxid": 1392}).ok
+            assert service.add_custom({"name": "Francisella tularensis",
+                                       "taxid": 263}).ok
+            anthracis = stable_entry_id(1392, None, "Bacillus anthracis")
+            assert service.set_entries_enabled([anthracis], False).ok
+            hub, _, _ = _hub(watched_tree)
+            first = [e for e in hub.tick() if e.type == "config.changed"]
+            assert first[0].data["watchlist_version"] == service.version
+            signature = get_watchlist_manager().watchlist_signature()
+            entry = get_watchlist_manager().get_all_entries()[service.key_of(anthracis)]
+            assert service.update_entry(anthracis, {"notes": "edited"},
+                                        svc.entry_values(entry)).ok
+            assert get_watchlist_manager().watchlist_signature() == signature
+            events = [e for e in hub.tick() if e.type == "config.changed"]
+            assert len(events) == 1
+            assert events[0].data["watchlist_version"] == service.version
+            assert hub.tick() == []
+        finally:
+            svc.reset_watchlist_service()
 
     def test_a_quiet_tick_costs_what_it_did(self, watched_tree):
         # Before config.changed: one check_data_freshness call, no report

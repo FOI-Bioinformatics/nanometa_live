@@ -340,15 +340,13 @@ class TestImportParseCount:
         from nanometa_live.core.watchlist.watchlist_manager import (
             WatchlistManager,
         )
-        with patch.object(WatchlistManager, "_save_toggle_state",
-                          lambda self: None):
-            manager = WatchlistManager()
-            manager._entries.clear()
-            manager._name_index.clear()
-            with patch.object(wt, "get_watchlist_manager",
-                              return_value=manager):
-                state, _a, _fb, _p, _r = import_chain(
-                    _contents(VALID_YAML), "field.yaml")
+        manager = WatchlistManager()
+        manager._entries.clear()
+        manager._name_index.clear()
+        with patch.object(wt, "get_watchlist_manager",
+                          return_value=manager):
+            state, _a, _fb, _p, _r = import_chain(
+                _contents(VALID_YAML), "field.yaml")
 
         assert state is not None
         assert counts["n"] <= 2, (

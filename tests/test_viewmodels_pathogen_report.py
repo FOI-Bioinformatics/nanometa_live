@@ -155,15 +155,13 @@ def _clear():
 def tree(monkeypatch, tmp_path):
     from nanometa_live.core.utils import loader_utils
     from nanometa_live.core.watchlist.watchlist_manager import (
-        WatchlistManager, get_watchlist_manager)
+        get_watchlist_manager)
 
     monkeypatch.setenv("NANOMETA_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(loader_utils, "_freshness_epoch", 0)
     monkeypatch.setattr(
         "nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
         lambda: None)
-    monkeypatch.setattr(WatchlistManager, "_save_toggle_state",
-                        lambda self: None)
     # The loaded database's profile as the alert path reads it: an NCBI
     # database (the GTDB tests below set it to False).
     monkeypatch.setattr(

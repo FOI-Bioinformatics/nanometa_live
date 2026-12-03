@@ -24,7 +24,7 @@ import threading
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Set, Tuple
 
 if TYPE_CHECKING:
     from nanometa_live.core.taxonomy.taxid_mapping import TaxidMappingCollection
@@ -46,8 +46,80 @@ logger = logging.getLogger(__name__)
 # be deterministic across process restarts.
 from nanometa_live.core.taxonomy.pseudo_taxid import (  # noqa: E402
     PSEUDO_TAXID_BASE as _PSEUDO_TAXID_BASE,  # noqa: F401  re-export
+    is_real_ncbi_taxid as _is_real_ncbi_taxid,
     stable_pseudo_taxid as _stable_pseudo_taxid,
 )
+from nanometa_live.core.watchlist.state_file import (  # noqa: E402
+    EntryRef,
+    WatchlistState,
+)
+
+#: Entry fields an operator may edit (the edit dialog's fields less
+#: ``enabled``, which the state file records as a disabled reference).
+EDITABLE_FIELDS = (
+    "common_name", "threat_level", "bsl_level", "alert_threshold",
+    "notes", "organism_type", "annotation",
+)
+
+#: The fields a taxonomy verification sets on an entry.
+VERIFICATION_FIELDS = (
+    "validated", "validation_date", "ncbi_link", "gtdb_link",
+    "gtdb_taxonomy", "lineage", "api_sciname", "api_commonname", "api_rank",
+)
+
+_THREAT_BY_NAME = {
+    "critical": ThreatLevel.CRITICAL,
+    "high": ThreatLevel.HIGH,
+    "moderate": ThreatLevel.MODERATE,
+    "low": ThreatLevel.LOW,
+}
+_BSL_BY_NUMBER = {
+    1: BiosaftyLevel.BSL1, 2: BiosaftyLevel.BSL2,
+    3: BiosaftyLevel.BSL3, 4: BiosaftyLevel.BSL4,
+}
+
+
+def entry_ref(entry: "WatchlistEntry") -> EntryRef:
+    """What names ``entry`` in the state file: NCBI taxid, database taxid,
+    name. A pseudo key (a name-only entry) is not an NCBI taxid and is left
+    out, so the reference does not depend on how the key was minted."""
+    taxid = entry.taxid if _is_real_ncbi_taxid(entry.taxid) else None
+    return EntryRef(taxid=taxid, db_taxid=entry.db_taxid or None,
+                    name=entry.name or "")
+
+
+def ref_of_record(record: Dict[str, Any]) -> EntryRef:
+    """The reference held by a state-file record (override, verification)
+    or a custom entry dict."""
+    taxid = record.get("taxid")
+    try:
+        db_taxid = int(record.get("db_taxid") or 0) or None
+    except (TypeError, ValueError):
+        db_taxid = None
+    return EntryRef(
+        taxid=int(taxid) if _is_real_ncbi_taxid(taxid) else None,
+        db_taxid=db_taxid,
+        name=str(record.get("name") or ""),
+    )
+
+
+def _casefold(text: Optional[str]) -> str:
+    return (text or "").strip().casefold()
+
+
+def _ref_matches(ref: EntryRef, entry: "WatchlistEntry") -> bool:
+    """Whether ``entry`` is the organism ``ref`` names (used when the
+    reference's exact id is not among the entries, e.g. a merged entry whose
+    database taxid depended on load order)."""
+    wanted = _casefold(ref.name)
+    names = {_casefold(entry.name), *(_casefold(n) for n in entry.names_alt)}
+    if wanted not in names:
+        return False
+    if ref.db_taxid and entry.db_taxid and ref.db_taxid != entry.db_taxid:
+        return False
+    if ref.taxid and entry.taxid != ref.taxid:
+        return False
+    return True
 
 
 # Import taxonomy and loader (with lazy initialization to avoid circular imports)
@@ -418,6 +490,43 @@ class WatchlistEntry:
         )
 
 
+def _custom_source(data: Mapping[str, Any]) -> "WatchlistSource":
+    """The source recorded on a custom entry dict (user by default)."""
+    try:
+        source = WatchlistSource(str(data.get("source") or "user"))
+    except ValueError:
+        return WatchlistSource.USER
+    return WatchlistSource.USER if source == WatchlistSource.BUILTIN else source
+
+
+def _bsl_level(value: Any) -> Optional[BiosaftyLevel]:
+    """A biosafety level from 1-4, ``"3"``, ``"BSL-3"`` or an enum; None
+    when unset or unreadable."""
+    if isinstance(value, BiosaftyLevel):
+        return value
+    if value in (None, ""):
+        return None
+    text = str(value).strip().upper().replace("BSL-", "").replace("BSL", "")
+    try:
+        return _BSL_BY_NUMBER.get(int(text))
+    except ValueError:
+        return None
+
+
+def _apply_verification(entry: "WatchlistEntry", record: Mapping[str, Any]) -> None:
+    """Copy a verification record onto ``entry`` (as ``apply_validation_results``)."""
+    entry.validated = bool(record.get("validated", False))
+    entry.validation_date = record.get("validation_date")
+    entry.ncbi_link = record.get("ncbi_link")
+    entry.gtdb_link = record.get("gtdb_link")
+    entry.gtdb_taxonomy = record.get("gtdb_taxonomy")
+    entry.api_sciname = record.get("api_sciname")
+    entry.api_commonname = record.get("api_commonname")
+    entry.api_rank = record.get("api_rank")
+    if record.get("lineage") is not None:
+        entry.lineage = record.get("lineage")
+
+
 # Built-in category definitions
 BUILTIN_CATEGORIES = {
     # Federal Select Agent categories (cdc_bioterrorism.yaml)
@@ -542,8 +651,7 @@ class WatchlistManager:
         # Further watchlist dirs (the run's results dir), kept so every
         # loader hand-off restates them rather than resetting the search path.
         self._additional_watchlist_dirs: List[Path] = []
-        # data_dir/project_dir captured at load_config time so the toggle
-        # state file resolves to the project-local location via NanometaPaths.
+        # data_dir/project_dir captured at load_config / apply_state time.
         self._paths_config: Dict[str, Any] = {}
         self._loaded = False
         # (watchlist_signature, EntryMatchIndex) built lazily by
@@ -576,8 +684,7 @@ class WatchlistManager:
         self._name_index = {}
         self._enabled_watchlists = set()
 
-        # Capture the path-relevant keys so the project-local toggle-state
-        # file resolves via NanometaPaths (project_dir/.nanometa/...).
+        # The path-relevant keys of the configuration loaded.
         self._paths_config = {
             "data_dir": config.get("data_dir"),
             "project_dir": config.get("project_dir"),
@@ -632,9 +739,6 @@ class WatchlistManager:
                 if wl_id not in self._enabled_watchlists:
                     self._enable_watchlist_locked(wl_id)
             logger.info(f"Re-enabled {len(pre_enabled)} pre-existing watchlists: {pre_enabled}")
-
-        # Restore per-entry enabled/disabled state from previous session
-        self._restore_toggle_state()
 
         self._loaded = True
         logger.info(f"WatchlistManager loaded {len(self._entries)} entries")
@@ -959,8 +1063,13 @@ class WatchlistManager:
             entry.enabled = override["enabled"]
 
     def get_all_entries(self) -> Dict[int, WatchlistEntry]:
-        """Get all watchlist entries (including disabled)."""
-        return self._entries.copy()
+        """Get all watchlist entries (including disabled).
+
+        Copied under the lock, as ``get_active_entries``: ``apply_state`` and
+        ``load_config`` rebuild ``_entries`` under it, and a copy taken
+        meanwhile held a partial watchlist."""
+        with self._lock:
+            return self._entries.copy()
 
     def get_active_entries(self) -> Dict[int, WatchlistEntry]:
         """Get only enabled watchlist entries.
@@ -1015,6 +1124,148 @@ class WatchlistManager:
             if key in self._entries:
                 return key
         return None
+
+    # -------------------------------------------------------------------------
+    # Loading from the state file (plan 4d)
+    # -------------------------------------------------------------------------
+
+    def apply_state(
+        self,
+        state: WatchlistState,
+        *,
+        list_dirs_config: Mapping[str, Any],
+    ) -> List[EntryRef]:
+        """Rebuild the entries from a watchlist state.
+
+        The enabled lists are loaded in the state's order, then the custom
+        entries, then each override (which sets ``user_override``), each
+        verification record and each disabled reference is applied to the
+        entry it names. A reference is resolved by its stable id first and
+        then through :meth:`resolve_entry_key`, accepting the entry found
+        only when its name (or an alternative name) and taxids agree, so a
+        record is never applied to another organism. ``list_dirs_config``
+        carries the keys that place the project's watchlist folders
+        (``data_dir``, ``project_dir``, ``results_output_directory``,
+        ``main_dir``).
+
+        Returns the references that resolved to no entry, once each; they
+        stay in the state, which this method does not change.
+        """
+        config = dict(list_dirs_config or {})
+        with self._lock:
+            self._entries = {}
+            self._name_index = {}
+            self._enabled_watchlists = set()
+            self._enabled_categories = set()
+            self._paths_config = {
+                "data_dir": config.get("data_dir"),
+                "project_dir": config.get("project_dir"),
+            }
+            self._resolve_watchlist_dirs(config)
+            self._pathogen_db = get_pathogen_database()
+
+            for list_id in state.enabled_lists:
+                try:
+                    self._enable_watchlist_locked(list_id)
+                except Exception:
+                    logger.exception("Failed to load watchlist %s", list_id)
+            for data in state.custom:
+                try:
+                    self._add_entry_from_dict(dict(data), _custom_source(data))
+                except Exception:
+                    logger.exception("Skipping malformed custom entry %r",
+                                     data.get("name"))
+
+            index = self._ref_index_locked()
+            unresolved: List[EntryRef] = []
+
+            def resolve(ref: EntryRef) -> Optional[WatchlistEntry]:
+                key = self._key_for_ref_locked(ref, index)
+                if key is None:
+                    if ref not in unresolved:
+                        unresolved.append(ref)
+                    return None
+                return self._entries[key]
+
+            for override in state.overrides:
+                entry = resolve(ref_of_record(override))
+                if entry is not None:
+                    self._apply_fields_locked(entry, override.get("fields") or {},
+                                              record_override=True)
+            for record in state.verification:
+                entry = resolve(ref_of_record(record))
+                if entry is not None:
+                    _apply_verification(entry, record)
+            for ref in state.disabled:
+                entry = resolve(ref)
+                if entry is not None:
+                    entry.enabled = False
+            self._loaded = True
+            logger.info("WatchlistManager applied the watchlist state: %d "
+                        "entries, %d record(s) unresolved",
+                        len(self._entries), len(unresolved))
+            return unresolved
+
+    def _ref_index_locked(self) -> Dict[str, int]:
+        """Stable id -> storage key of every entry."""
+        return {entry_ref(entry).id: key for key, entry in self._entries.items()}
+
+    def _key_for_ref_locked(self, ref: EntryRef,
+                            index: Optional[Dict[str, int]] = None) -> Optional[int]:
+        if index is None:
+            index = self._ref_index_locked()
+        key = index.get(ref.id)
+        if key is not None:
+            return key
+        key = self.resolve_entry_key(taxid=ref.taxid, db_taxid=ref.db_taxid,
+                                     name=ref.name or None)
+        if key is None or key not in self._entries:
+            return None
+        return key if _ref_matches(ref, self._entries[key]) else None
+
+    def key_for_ref(self, ref: EntryRef) -> Optional[int]:
+        """The storage key of the entry ``ref`` names, or None."""
+        with self._lock:
+            return self._key_for_ref_locked(ref)
+
+    def entry_ids(self) -> Dict[str, int]:
+        """Stable id -> storage key of every entry (one pass)."""
+        with self._lock:
+            return self._ref_index_locked()
+
+    def entries_by_id(self) -> Dict[str, Tuple[int, WatchlistEntry]]:
+        """Stable id -> (storage key, entry) of every entry, one consistent
+        snapshot taken under the lock."""
+        with self._lock:
+            return {entry_ref(entry).id: (key, entry)
+                    for key, entry in self._entries.items()}
+
+    def _apply_fields_locked(self, entry: WatchlistEntry, fields: Mapping[str, Any],
+                             *, record_override: bool) -> None:
+        """Set edited fields on ``entry``; values were checked by the caller
+        (the service), so an unreadable value is skipped, not raised."""
+        if record_override and not entry.user_override:
+            entry.original_threshold = entry.alert_threshold
+            entry.original_threat_level = entry.threat_level
+            entry.user_override = True
+        for name, value in fields.items():
+            if name == "threat_level":
+                level = _THREAT_BY_NAME.get(str(value or "").lower())
+                if level is not None:
+                    entry.threat_level = level
+            elif name == "bsl_level":
+                entry.bsl_level = _bsl_level(value)
+            elif name == "alert_threshold":
+                try:
+                    entry.alert_threshold = int(value)
+                except (TypeError, ValueError):
+                    pass
+            elif name == "organism_type":
+                entry.organism_type = normalize_organism_type(value)
+            elif name == "common_name":
+                entry.common_name = (str(value).strip() or None) if value else None
+            elif name in ("notes", "annotation"):
+                setattr(entry, name, str(value or "").strip())
 
     def get_entry_by_name(self, name: str) -> Optional[WatchlistEntry]:
         """Get a specific entry by name (case-insensitive)."""
@@ -1368,23 +1619,24 @@ class WatchlistManager:
             return False
 
     def toggle_entry(self, taxid: int, enabled: bool) -> bool:
-        """Enable or disable an entry and persist state to disk."""
+        """Enable or disable an entry in memory.
+
+        The manager does not persist anything: the watchlist service
+        (``core/watchlist/service.py``) records every change in the
+        project's state file and loads the result through ``apply_state``.
+        """
         with self._lock:
             if taxid in self._entries:
                 self._entries[taxid].enabled = enabled
-                self._save_toggle_state()
                 return True
             return False
 
     def set_entries_enabled(self, taxids, enabled: bool) -> int:
-        """Toggle many entries under one lock with a SINGLE state save.
+        """Toggle many entries under one lock, in memory.
 
-        Enable All / Disable All used to call :meth:`toggle_entry` per
-        entry, and each call fsyncs the full toggle-state YAML -- 500
-        entries meant 500 locks + dumps + fsyncs on the click thread
-        (round-2 audit, 2026-08-22). Unknown taxids are skipped. Returns
-        the number of entries changed; nothing is written for an empty
-        batch.
+        Unknown taxids are skipped. Returns the number of entries changed.
+        The watchlist service records such a change in the state file with
+        one write (``WatchlistService.set_entries_enabled``).
         """
         changed = 0
         with self._lock:
@@ -1393,12 +1645,10 @@ class WatchlistManager:
                 if entry is not None:
                     entry.enabled = enabled
                     changed += 1
-            if changed:
-                self._save_toggle_state()
         return changed
 
     def toggle_category(self, category: str, enabled: bool) -> int:
-        """Enable or disable all entries in a category and persist state."""
+        """Enable or disable all entries in a category, in memory."""
         with self._lock:
             if category not in BUILTIN_CATEGORIES:
                 return 0
@@ -1419,124 +1669,19 @@ class WatchlistManager:
             else:
                 self._enabled_categories.discard(category)
 
-            if count > 0:
-                self._save_toggle_state()
-
             return count
 
     def get_enabled_categories(self) -> Set[str]:
         """Get the set of enabled builtin categories."""
         return self._enabled_categories.copy()
 
-    def _toggle_state_path(self) -> Path:
-        """Path to the toggle-state persistence file.
-
-        The toggle state (which entries are enabled/disabled) is the
-        operator's per-analysis *selection*, so it is project-local:
-        ``<project_dir>/.nanometa/watchlist_toggle_state.yaml`` via
-        NanometaPaths. When no project_dir was supplied at load_config
-        time, NanometaPaths falls back to the global data_dir (honouring
-        NANOMETA_DATA_DIR), preserving the pre-split location.
-        """
-        from nanometa_live.core.utils.paths import (
-            NanometaPaths, get_data_dir_from_env,
-        )
-        if self._paths_config:
-            return NanometaPaths.from_config(self._paths_config).watchlist_toggle_state
-        return Path(get_data_dir_from_env()) / "watchlist_toggle_state.yaml"
-
-    def _toggle_state_read_candidates(self) -> List[Path]:
-        """Paths to try when RESTORING toggle state, most specific first.
-
-        Writes always go to the project-scoped path, but reads fall back to
-        the data-dir one. That fallback is what makes a transferred bundle
-        work: ``import_bundle`` writes the operator's selection to
-        ``<data_dir>/watchlist_toggle_state.yaml`` because a bundle is
-        machine-portable and cannot know the field machine's project
-        directory. Without the fallback, a project dir -- which the GUI
-        always sets -- shadowed the imported file, and every entry the
-        operator had deliberately disabled came back enabled on the field
-        machine with no indication anything had been lost.
-
-        A project that has its own state still wins, so this seeds a fresh
-        project rather than overriding an existing selection.
-        """
-        from nanometa_live.core.utils.paths import get_data_dir_from_env
-
-        primary = self._toggle_state_path()
-        fallback = Path(get_data_dir_from_env()) / "watchlist_toggle_state.yaml"
-        candidates = [primary]
-        if fallback != primary:
-            candidates.append(fallback)
-        return candidates
-
-    def _save_toggle_state(self) -> None:
-        """Save disabled taxid set to disk for persistence across restarts.
-
-        Atomic write-then-rename so a concurrent reader never observes
-        a half-written file. The fcntl lock serialises concurrent
-        writers; we deliberately do not merge state, because a toggle
-        is an explicit per-instance operator action and the most
-        recent click should reflect on disk. Two operators working in
-        parallel against the same data_dir share the toggle state by
-        design (both load the same file at startup).
-        """
-        from nanometa_live.core.utils.atomic_write import (
-            atomic_write_text, file_lock,
-        )
-        try:
-            disabled = sorted(
-                taxid for taxid, entry in self._entries.items() if not entry.enabled
-            )
-            state_path = self._toggle_state_path()
-            state_path.parent.mkdir(parents=True, exist_ok=True)
-            with file_lock(state_path):
-                atomic_write_text(
-                    state_path,
-                    yaml.dump(
-                        {"disabled_taxids": disabled},
-                        default_flow_style=False,
-                    ),
-                )
-        except (FileNotFoundError, PermissionError, OSError, yaml.YAMLError) as e:
-            logger.debug(f"Could not save toggle state: {e}")
-
-    def _restore_toggle_state(self) -> None:
-        """Restore disabled taxid set from disk after loading entries."""
-        try:
-            state_path = next(
-                (p for p in self._toggle_state_read_candidates() if p.exists()),
-                None,
-            )
-            if state_path is None:
-                return
-            with open(state_path) as f:
-                data = yaml.safe_load(f) or {}
-            disabled = set(data.get("disabled_taxids", []))
-            if not disabled:
-                return
-            count = 0
-            for taxid in disabled:
-                if taxid in self._entries:
-                    self._entries[taxid].enabled = False
-                    count += 1
-            if count:
-                logger.info(f"Restored toggle state: {count} entries disabled from previous session")
-        except (FileNotFoundError, PermissionError, OSError, UnicodeDecodeError, yaml.YAMLError, AttributeError) as e:
-            # Fail-loud-ward but SAID (round 3): a corrupt state file means
-            # every entry the operator disabled comes back ENABLED. More
-            # screening, not less -- but silently reversing an operator
-            # decision on a biothreat panel needs a warning and a toast,
-            # not a debug line.
-            logger.warning(f"Could not restore toggle state: {e}")
-            self._toggle_restore_warning = (
-                "The saved enable/disable state could not be read "
-                f"({type(e).__name__}); all watchlist entries are enabled. "
-                "Re-apply any entries you had disabled."
-            )
-
     def consume_toggle_restore_warning(self) -> Optional[str]:
-        """One-shot fetch of the corrupt-toggle-state warning, if any."""
+        """One-shot fetch of the corrupt-toggle-state warning, if any.
+
+        Nothing sets it since the toggle file is no longer read (plan 4d);
+        the watchlist service's ``startup_note`` states an unreadable state
+        file instead, and Dash's toast moves to it with plan 4d Task 5.
+        """
         msg = getattr(self, "_toggle_restore_warning", None)
         self._toggle_restore_warning = None
         return msg

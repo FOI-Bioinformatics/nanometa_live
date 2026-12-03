@@ -25,6 +25,7 @@ from nanometa_live.api.jobs import JobManager
 from nanometa_live.api.server_choice import use_legacy_server  # noqa: F401  (re-export)
 from nanometa_live.api.config_service import install_config_service
 from nanometa_live.api.write_guard import DEFAULT_HOST, DEFAULT_PORT, WriteGuard
+from nanometa_live.core.watchlist.service import install_watchlist_service
 from nanometa_live.viewmodels.readiness import get_readiness_service
 
 logger = logging.getLogger(__name__)
@@ -58,11 +59,17 @@ def build_asgi_app(dash_app, backend_manager,
     thread are started by the lifespan on server startup, not here; the hub
     is stopped on shutdown, and the probe thread is a daemon. The job
     manager is made here and shut down by the lifespan before the hub.
+
+    Registers the watchlist service (``install_watchlist_service``) with the
+    raw boot configuration, ``watchlist`` block included: it loads the
+    project's watchlist state file (or seeds it from that block) into the
+    watchlist manager, and wakes the hub on every watchlist change.
     """
     config_service = install_config_service(config, backend=backend_manager,
                                             source_name=source_name)
     readiness = get_readiness_service()
     hub = StateHub(backend_manager, config_service, readiness=readiness)
+    install_watchlist_service(config or {}, on_change=hub.wake)
     # Long actions (start, stop) run as jobs; their events go through the
     # hub's ordered publish path.
     jobs = JobManager(hub)
