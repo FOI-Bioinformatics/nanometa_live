@@ -739,3 +739,175 @@ def test_operations_in_several_threads_never_see_a_half_built_watchlist(project)
         thread.join()
     assert [o.code for o in outcomes if not o.ok] == []
     assert service.state().disabled and len(service.state().disabled) == 4
+
+
+# ---------------------------------------------------------------------------
+# Fix round 1: a record held under another id of the same entry
+# ---------------------------------------------------------------------------
+
+# One organism in two lists: an NCBI list without a database taxid and a
+# grafted list with one. The merged entry keeps the database taxid of the
+# list loaded first, so its stable id depends on the order the lists load.
+NCBI_ONLY = {"version": "2.0", "metadata": {"name": "NCBI list"}, "pathogens": [
+    {"name": "Bacillus anthracis", "taxid_ncbi": 1392,
+     "threat_level": "critical", "alert_threshold": 5,
+     "notes": "Spore former.\n"}]}
+GRAFTED = {"version": "2.0", "metadata": {"name": "Grafted list"}, "pathogens": [
+    {"name": "Bacillus anthracis", "taxid_ncbi": 1392, "db_taxid": 4005020,
+     "threat_level": "critical", "alert_threshold": 5}]}
+
+
+@pytest.fixture
+def merged(project):
+    _write_list(project / "watchlists", "aaa_ncbi", NCBI_ONLY)
+    _write_list(project / "watchlists", "bbb_graft", GRAFTED)
+    _get_watchlist_loader().invalidate_cache()
+    service, _ = _service(project)
+    assert service.set_list_enabled("aaa_ncbi", True).ok
+    assert service.set_list_enabled("bbb_graft", True).ok
+    return service
+
+
+def _only(service):
+    (entry_id, (_key, entry)), = service.manager.entries_by_id().items()
+    return entry_id, entry
+
+
+def _reorder(service):
+    """Switch the first list off and on, so the grafted list loads first and
+    the merged entry's stable id moves."""
+    before, _ = _only(service)
+    assert service.set_list_enabled("aaa_ncbi", False).ok
+    assert service.set_list_enabled("aaa_ncbi", True).ok
+    after, _ = _only(service)
+    assert after != before
+    return after
+
+
+def test_an_entry_disabled_under_another_id_can_be_enabled_again(merged):
+    first, _ = _only(merged)
+    assert merged.set_entries_enabled([first], False).ok
+    current = _reorder(merged)
+    assert not _only(merged)[1].enabled
+    outcome = merged.set_entries_enabled([current], True)
+    assert outcome.ok
+    assert _only(merged)[1].enabled
+    assert merged.state().disabled == []
+    assert _only(_service(merged.path.parent.parent)[0])[1].enabled
+
+
+def test_enable_all_enables_an_entry_disabled_under_another_id(merged):
+    first, _ = _only(merged)
+    assert merged.set_entries_enabled([first], False).ok
+    _reorder(merged)
+    assert merged.set_all_enabled(True).ok
+    assert _only(merged)[1].enabled
+    assert merged.state().disabled == []
+
+
+def test_disabling_again_keeps_one_record_of_the_entry(merged):
+    first, _ = _only(merged)
+    assert merged.set_entries_enabled([first], False).ok
+    current = _reorder(merged)
+    assert merged.set_entries_enabled([current], False).ok
+    assert [r.id for r in merged.state().disabled] == [current]
+
+
+def test_an_edit_updates_the_record_held_under_another_id(merged):
+    first, entry = _only(merged)
+    assert merged.update_entry(first, {"alert_threshold": 3},
+                               svc.entry_values(entry)).ok
+    current = _reorder(merged)
+    _, entry = _only(merged)
+    assert entry.alert_threshold == 3
+    assert merged.update_entry(current, {"alert_threshold": 7},
+                               svc.entry_values(entry)).ok
+    overrides = merged.state().overrides
+    assert len(overrides) == 1
+    assert overrides[0]["fields"] == {"alert_threshold": 7}
+    assert _only(_service(merged.path.parent.parent)[0])[1].alert_threshold == 7
+
+
+def test_an_edit_check_sees_a_change_to_the_record_under_another_id(merged):
+    first, entry = _only(merged)
+    assert merged.update_entry(first, {"alert_threshold": 3},
+                               svc.entry_values(entry)).ok
+    current = _reorder(merged)
+    opened = svc.entry_values(_only(merged)[1])
+    merged.refresh_if_changed = lambda: False  # another write lands after the refresh
+    other, _ = _service(merged.path.parent.parent)
+    assert other.update_entry(current, {"alert_threshold": 9},
+                              svc.entry_values(_only(other)[1])).ok
+    outcome = merged.update_entry(current, {"notes": "mine"}, opened)
+    assert outcome.code == "changed_since_opened"
+
+
+def test_a_verification_replaces_the_record_held_under_another_id(merged):
+    first, _ = _only(merged)
+    assert merged.apply_verification([{"entry_id": first, "validated": True,
+                                       "validation_date": "2026-12-01"}]).ok
+    current = _reorder(merged)
+    assert _only(merged)[1].validated
+    assert merged.apply_verification([{"entry_id": current, "validated": False,
+                                       "validation_date": "2026-12-03"}]).ok
+    assert [r["validation_date"] for r in merged.state().verification] == ["2026-12-03"]
+    assert not _only(merged)[1].validated
+
+
+def test_an_entry_whose_notes_end_in_a_newline_can_be_edited(merged):
+    entry_id, entry = _only(merged)
+    assert entry.notes.endswith("\n")
+    outcome = merged.update_entry(entry_id, {"alert_threshold": 4},
+                                  svc.entry_values(entry))
+    assert outcome.ok, outcome.sentence
+    padded = merged.add_custom({"name": "Coxiella burnetii", "taxid": 777})
+    assert padded.ok
+
+
+def test_padded_values_do_not_read_as_a_change(project):
+    _write_list(project / "watchlists", "padded", {
+        "version": "2.0", "metadata": {"name": "Padded"}, "pathogens": [
+            {"name": "Coxiella burnetii", "taxid_ncbi": 777,
+             "common_name": " Q fever ", "annotation": "note \n",
+             "notes": "Line one.\nLine two.\n"}]})
+    _get_watchlist_loader().invalidate_cache()
+    service, _ = _service(project)
+    service.set_list_enabled("padded", True)
+    entry_id = stable_entry_id(777, None, "Coxiella burnetii")
+    entry = _entry(service, entry_id)
+    outcome = service.update_entry(entry_id, {"alert_threshold": 4},
+                                   svc.entry_values(entry))
+    assert outcome.ok, outcome.sentence
+
+
+def test_a_record_of_a_removed_organism_is_not_applied_to_one_sharing_its_taxid(project):
+    # A list held "Bacillus cereus biovar anthracis" at NCBI taxid 1392; it
+    # was switched off for screening, edited, and its file then removed.
+    # The list entry "Bacillus anthracis" carries the same taxid but is
+    # another organism by name: the records must not reach it.
+    _write_list(project / "watchlists", "old", {
+        "version": "2.0", "metadata": {"name": "Old"}, "pathogens": [
+            {"name": "Bacillus cereus biovar anthracis", "taxid_ncbi": 1392,
+             "threat_level": "high", "alert_threshold": 50}]})
+    _write_list(project / "watchlists", "aaa_ncbi", NCBI_ONLY)
+    _get_watchlist_loader().invalidate_cache()
+    service, _ = _service(project)
+    service.set_list_enabled("old", True)
+    old_id = stable_entry_id(1392, None, "Bacillus cereus biovar anthracis")
+    assert service.set_entries_enabled([old_id], False).ok
+    assert service.update_entry(old_id, {"alert_threshold": 999},
+                                svc.entry_values(_entry(service, old_id))).ok
+    service.set_list_enabled("old", False)
+    (project / "watchlists" / "old.yaml").unlink()
+    _get_watchlist_loader().invalidate_cache()
+    service.set_list_enabled("aaa_ncbi", True)
+
+    again, note = _service(project)
+    entry = _entry(again, stable_entry_id(1392, None, "Bacillus anthracis"))
+    assert entry.enabled
+    assert entry.alert_threshold == 5
+    assert not entry.user_override
+    assert old_id in {ref.id for ref in note.unresolved}
+    state = again.state()
+    assert old_id in {r.id for r in state.disabled}
+    assert len(state.overrides) == 1

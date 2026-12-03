@@ -483,23 +483,24 @@ class WatchlistService:
     @_never_raises
     def set_all_enabled(self, on: bool) -> WatchlistOutcome:
         """Enable All / Disable All: every entry, one write (ruling B)."""
-        refs = [entry_ref(entry) for _key, entry in self.manager.entries_by_id().values()]
+        targets = [(entry_ref(entry), key)
+                   for key, entry in self.manager.entries_by_id().values()]
         return self._set_refs_enabled(
-            refs, on, f"Every entry is {'on' if on else 'off'}.")
+            targets, on, f"Every entry is {'on' if on else 'off'}.")
 
     @_never_raises
     def set_entries_enabled(self, ids: Sequence[str], on: bool) -> WatchlistOutcome:
-        refs = []
+        targets = []
         held = self.manager.entries_by_id()
         for entry_id in ids or ():
             found = held.get(str(entry_id))
             if found is None:
                 return self._outcome(False, UNKNOWN_ENTRY, UNKNOWN_ENTRY_SENTENCE)
-            refs.append(entry_ref(found[1]))
+            targets.append((entry_ref(found[1]), found[0]))
         word = "on" if on else "off"
-        sentence = (f"{refs[0].name} is {word}." if len(refs) == 1
-                    else f"{len(refs)} entries are {word}.")
-        return self._set_refs_enabled(refs, on, sentence)
+        sentence = (f"{targets[0][0].name} is {word}." if len(targets) == 1
+                    else f"{len(targets)} entries are {word}.")
+        return self._set_refs_enabled(targets, on, sentence)
 
     @_never_raises
     def update_entry(self, entry_id: str, fields: Mapping[str, Any],
@@ -514,31 +515,42 @@ class WatchlistService:
             found = self.manager.entries_by_id().get(str(entry_id))
             if found is None:
                 return self._outcome(False, UNKNOWN_ENTRY, UNKNOWN_ENTRY_SENTENCE)
-            entry = found[1]
+            key, entry = found
             ref = entry_ref(entry)
+            targets = [(ref, key)]
             current = entry_values(entry)
             for name, value in (opened or {}).items():
-                if name in current and _norm_value(name, value) != current[name]:
+                if name in current and (_norm_value(name, value)
+                                        != _norm_value(name, current[name])):
                     return self._outcome(False, CHANGED_SINCE_OPENED, CHANGED_SENTENCE)
-            held_record = _record_of(self._state, ref)
+            held_record = _record_of(self._state, self._matcher(self._state, targets))
 
             def change(held: Optional[WatchlistState]) -> WatchlistState:
                 state = _copy(held if held is not None else self._state)
-                if _record_of(state, ref) != held_record:
+                matches = self._matcher(state, targets)
+                if _record_of(state, matches) != held_record:
                     raise _Refused(CHANGED_SINCE_OPENED, CHANGED_SENTENCE)
                 edited = {k: v for k, v in clean.items() if k != "enabled"}
-                custom = _custom_index(state, ref)
-                if custom is not None:
-                    state.custom[custom].update(edited)
+                customs = _custom_indexes(state, matches)
+                if customs:
+                    state.custom[customs[0]].update(edited)
                 elif edited:
+                    # Every override that resolves to this entry is its
+                    # record: merge them into one under the current id.
+                    fields: Dict[str, Any] = {}
+                    position = None
+                    kept = []
                     for item in state.overrides:
-                        if ref_of_record(item).id == ref.id:
-                            item["fields"] = {**(item.get("fields") or {}), **edited}
-                            break
-                    else:
-                        state.overrides.append({**ref.to_yaml(), "fields": edited})
+                        if matches(ref_of_record(item)):
+                            fields.update(item.get("fields") or {})
+                            position = len(kept) if position is None else position
+                        else:
+                            kept.append(item)
+                    record = {**ref.to_yaml(), "fields": {**fields, **edited}}
+                    kept.insert(len(kept) if position is None else position, record)
+                    state.overrides = kept
                 if "enabled" in clean:
-                    _set_enabled(state, [ref], bool(clean["enabled"]))
+                    _set_enabled(state, [ref], bool(clean["enabled"]), matches)
                 return state
 
             outcome, moved = self._run_locked(change, f"{entry.name} was saved.")
@@ -591,26 +603,32 @@ class WatchlistService:
 
     @_never_raises
     def remove_custom(self, entry_id: str) -> WatchlistOutcome:
-        found = self.manager.entries_by_id().get(str(entry_id))
-        if found is None:
-            return self._outcome(False, UNKNOWN_ENTRY, UNKNOWN_ENTRY_SENTENCE)
-        ref = entry_ref(found[1])
-        if _custom_index(self._state, ref) is None:
-            return self._outcome(False, NOT_CUSTOM, NOT_CUSTOM_SENTENCE)
+        with self._op_lock:
+            found = self.manager.entries_by_id().get(str(entry_id))
+            if found is None:
+                return self._outcome(False, UNKNOWN_ENTRY, UNKNOWN_ENTRY_SENTENCE)
+            key, entry = found
+            ref = entry_ref(entry)
+            targets = [(ref, key)]
+            if not _custom_indexes(self._state, self._matcher(self._state, targets)):
+                return self._outcome(False, NOT_CUSTOM, NOT_CUSTOM_SENTENCE)
 
-        def change(held: Optional[WatchlistState]) -> WatchlistState:
-            state = _copy(held if held is not None else self._state)
-            index = _custom_index(state, ref)
-            if index is None:
-                raise _Refused(NOT_CUSTOM, NOT_CUSTOM_SENTENCE)
-            del state.custom[index]
-            for name in ("overrides", "verification"):
-                setattr(state, name, [r for r in getattr(state, name)
-                                      if ref_of_record(r).id != ref.id])
-            state.disabled = [r for r in state.disabled if r.id != ref.id]
-            return state
+            def change(held: Optional[WatchlistState]) -> WatchlistState:
+                state = _copy(held if held is not None else self._state)
+                matches = self._matcher(state, targets)
+                customs = _custom_indexes(state, matches)
+                if not customs:
+                    raise _Refused(NOT_CUSTOM, NOT_CUSTOM_SENTENCE)
+                state.custom = [d for i, d in enumerate(state.custom)
+                                if i not in customs]
+                for name in ("overrides", "verification"):
+                    setattr(state, name, [r for r in getattr(state, name)
+                                          if not matches(ref_of_record(r))])
+                state.disabled = [r for r in state.disabled if not matches(r)]
+                return state
 
-        return self._run(change, f"Removed: {ref.name}")
+            outcome, moved = self._run_locked(change, f"Removed: {ref.name}")
+        return self._finish(outcome, moved)
 
     @_never_raises
     def delete_list(self, list_id: str) -> WatchlistOutcome:
@@ -667,13 +685,16 @@ class WatchlistService:
         held = self.manager.entries_by_id()
         by_key = {key: entry for key, entry in held.values()}
         records: Dict[str, dict] = {}
+        targets: Dict[str, Tuple[EntryRef, int]] = {}
         for payload in results or ():
             found = held.get(str(payload.get("entry_id") or ""))
-            entry = found[1] if found is not None else by_key.get(
-                self.manager.key_for_ref(ref_of_record(payload)))
+            key = found[0] if found is not None else self.manager.key_for_ref(
+                ref_of_record(payload))
+            entry = by_key.get(key) if key is not None else None
             if entry is None:
                 continue
             ref = entry_ref(entry)
+            targets[ref.id] = (ref, key)
             records[ref.id] = {**ref.to_yaml(),
                                **{k: payload.get(k) for k in VERIFICATION_FIELDS}}
             records[ref.id]["validated"] = bool(payload.get("validated", False))
@@ -682,7 +703,10 @@ class WatchlistService:
 
         def change(held: Optional[WatchlistState]) -> WatchlistState:
             state = _copy(held if held is not None else self._state)
-            kept = [r for r in state.verification if ref_of_record(r).id not in records]
+            # A verification record held under another id of the same entry
+            # is replaced too.
+            matches = self._matcher(state, list(targets.values()))
+            kept = [r for r in state.verification if not matches(ref_of_record(r))]
             state.verification = kept + list(records.values())
             return state
 
@@ -707,11 +731,31 @@ class WatchlistService:
         loader = self._loader()
         loader.invalidate_cache()
 
-    def _set_refs_enabled(self, refs: List[EntryRef], on: bool,
+    def _matcher(self, state: WatchlistState, targets: Sequence[Tuple[EntryRef, int]]
+                 ) -> Matcher:
+        """A test of whether a reference held in ``state`` is the record of
+        one of ``targets`` ((reference, storage key) pairs): its own id, or
+        any id the manager resolves to the same storage key (as
+        ``apply_state`` resolves it). Called inside a change, under the
+        operation lock, so the manager is the one built from the held
+        state; it reads no file."""
+        ids = {ref.id for ref, _key in targets}
+        keys = {key for _ref, key in targets}
+        resolved = self.manager.keys_for_refs(
+            [ref for ref in _state_refs(state) if ref.id not in ids])
+
+        def matches(ref: EntryRef) -> bool:
+            return ref.id in ids or resolved.get(ref.id) in keys
+
+        return matches
+
+    def _set_refs_enabled(self, targets: List[Tuple[EntryRef, int]], on: bool,
                           sentence: str) -> WatchlistOutcome:
+        refs = [ref for ref, _key in targets]
+
         def change(held: Optional[WatchlistState]) -> WatchlistState:
             state = _copy(held if held is not None else self._state)
-            _set_enabled(state, refs, on)
+            _set_enabled(state, refs, on, self._matcher(state, targets))
             return state
 
         return self._run(change, sentence)
@@ -936,6 +980,18 @@ def _checked_fields(fields: Mapping[str, Any]) -> Tuple[Dict[str, Any], Optional
     return clean, None
 
 
+#: Whether a record's reference belongs to the entries an operation targets.
+Matcher = Callable[[EntryRef], bool]
+
+
+def _state_refs(state: WatchlistState) -> List[EntryRef]:
+    """Every reference a state holds (disabled, custom, override, verification)."""
+    return [*state.disabled,
+            *(ref_of_record(r) for r in state.custom),
+            *(ref_of_record(r) for r in state.overrides),
+            *(ref_of_record(r) for r in state.verification)]
+
+
 def _custom_index(state: WatchlistState, ref: EntryRef) -> Optional[int]:
     for i, data in enumerate(state.custom):
         if ref_of_record(data).id == ref.id:
@@ -943,26 +999,35 @@ def _custom_index(state: WatchlistState, ref: EntryRef) -> Optional[int]:
     return None
 
 
-def _record_of(state: WatchlistState, ref: EntryRef) -> Tuple:
-    """Everything the state records about one entry (for the edit check)."""
-    index = _custom_index(state, ref)
-    custom = state.custom[index] if index is not None else None
-    override = next((r.get("fields") for r in state.overrides
-                     if ref_of_record(r).id == ref.id), None)
-    disabled = any(r.id == ref.id for r in state.disabled)
+def _custom_indexes(state: WatchlistState, matches: Matcher) -> List[int]:
+    return [i for i, data in enumerate(state.custom) if matches(ref_of_record(data))]
+
+
+def _record_of(state: WatchlistState, matches: Matcher) -> Tuple:
+    """Everything the state records about one entry, under any id that
+    resolves to it (for the edit check)."""
+    custom = [state.custom[i] for i in _custom_indexes(state, matches)]
+    overrides = [r.get("fields") for r in state.overrides
+                 if matches(ref_of_record(r))]
+    disabled = any(matches(r) for r in state.disabled)
     return (json.dumps(custom, sort_keys=True, default=str),
-            json.dumps(override, sort_keys=True, default=str), disabled)
+            json.dumps(overrides, sort_keys=True, default=str), disabled)
 
 
-def _set_enabled(state: WatchlistState, refs: Sequence[EntryRef], on: bool) -> None:
-    ids = {ref.id for ref in refs}
+def _set_enabled(state: WatchlistState, refs: Sequence[EntryRef], on: bool,
+                 matches: Matcher) -> None:
+    """Switch the targeted entries on or off. Every disabled reference that
+    resolves to a targeted entry is that entry's record, whatever id it was
+    written under (an entry's id moves with the load order of two lists
+    that merge into it); switching off keeps one reference per entry, under
+    its current id."""
+    state.disabled = [r for r in state.disabled if not matches(r)]
     if on:
-        state.disabled = [r for r in state.disabled if r.id not in ids]
         for data in state.custom:
-            if ref_of_record(data).id in ids:
+            if matches(ref_of_record(data)):
                 data["enabled"] = True
     else:
-        held = {r.id for r in state.disabled}
+        held = set()
         for ref in refs:
             if ref.id not in held:
                 state.disabled.append(ref)

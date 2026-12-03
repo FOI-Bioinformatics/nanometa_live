@@ -1233,6 +1233,13 @@ class WatchlistManager:
         with self._lock:
             return self._ref_index_locked()
 
+    def keys_for_refs(self, refs) -> Dict[str, Optional[int]]:
+        """Stable id -> storage key (or None) of each reference, resolved as
+        ``apply_state`` resolves it, with one index for all of them."""
+        with self._lock:
+            index = self._ref_index_locked()
+            return {ref.id: self._key_for_ref_locked(ref, index) for ref in refs}
+
     def entries_by_id(self) -> Dict[str, Tuple[int, WatchlistEntry]]:
         """Stable id -> (storage key, entry) of every entry, one consistent
         snapshot taken under the lock."""
