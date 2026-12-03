@@ -67,10 +67,12 @@ describe('Import YAML Watchlist', () => {
     expect(first.init.body).toBe(file)
     expect((first.init.headers as Record<string, string>)['Content-Type']).toBe('application/x-yaml')
 
-    // The offer: the server's title and a sentence that names no folder.
+    // The offer: the server's title and sentence (ruling L: decided in
+    // Python, naming the file as the server would write it, no folder).
     await waitFor(() => expect(within(assertive()).getByText(exists.title)).toBeInTheDocument())
-    expect(within(assertive()).getByText(OWN_WORDS.existsSentence('imported_survey.yaml'))).toBeInTheDocument()
-    expect(files.textContent).not.toContain('/home/operator')
+    expect(within(assertive()).getByText(exists.detail)).toBeInTheDocument()
+    expect(exists.detail).toContain("'imported_survey.yaml'")
+    expect(exists.detail).not.toContain('/')
     fireEvent.click(within(assertive()).getByRole('button', { name: WORDS.replaceExisting }))
 
     await waitFor(() => expect(imports(fetch)).toHaveLength(2))

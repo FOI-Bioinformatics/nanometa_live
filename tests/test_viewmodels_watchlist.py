@@ -536,3 +536,29 @@ def test_the_view_carries_the_disable_all_sentence_of_its_stats(project):
     # The count is every switched-on entry, not the rows the search shows.
     assert view.disable_all_sentence == disable_all_sentence(view.stats.active)
     assert error_watchlist_view("x").disable_all_sentence == disable_all_sentence(0)
+
+
+def test_a_verification_link_is_sent_only_when_its_scheme_is_https(project, no_mappings):
+    """Ruling M of Task 11: a verification's links can come from an imported
+    file, so only an https link is sent; any other value is null and the
+    page draws no link for it."""
+    from nanometa_live.viewmodels.watchlist import https_link
+    service = get_watchlist_service()
+    assert service.apply_verification([{
+        "entry_id": TULARENSIS, "validated": True,
+        "ncbi_link": "javascript:alert(1)",
+        "gtdb_link": "http://gtdb.ecogenomic.org/searches?s=x"}]).ok
+    shown = _by_id(_gather())[TULARENSIS].verification
+    assert shown is not None
+    assert (shown.ncbi_link, shown.gtdb_link) == (None, None)
+    assert service.apply_verification([{
+        "entry_id": TULARENSIS, "validated": True,
+        "ncbi_link": "https://www.ncbi.nlm.nih.gov/taxonomy/263",
+        "gtdb_link": "HTTPS://gtdb.ecogenomic.org/searches?s=x"}]).ok
+    shown = _by_id(_gather())[TULARENSIS].verification
+    assert shown.ncbi_link == "https://www.ncbi.nlm.nih.gov/taxonomy/263"
+    assert shown.gtdb_link == "HTTPS://gtdb.ecogenomic.org/searches?s=x"
+    for bad in (None, "", " https://x", "https:", "https:///path", "data:text/html,x",
+                "ftp://x", "//example.org", 42):
+        assert https_link(bad) is None, bad
+    assert https_link("https://example.org/a?b=c") == "https://example.org/a?b=c"

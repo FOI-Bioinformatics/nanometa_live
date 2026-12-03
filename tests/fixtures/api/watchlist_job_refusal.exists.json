@@ -1,5 +1,5 @@
 {
   "code": "exists",
-  "detail": "File already exists. A watchlist file named 'imported_survey.yaml' already exists in /home/operator/project/.nanometa/watchlists. Rename the file, or confirm the replacement.",
+  "detail": "A watchlist file named 'imported_survey.yaml' is already among your watchlists. Replace it, or rename the file and import it again.",
   "title": "File already exists"
 }

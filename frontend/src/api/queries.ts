@@ -56,6 +56,16 @@ export function useJob(id: string | null) {
 }
 
 /**
+ * The jobs of this process (GET /jobs), read afresh each time a page that
+ * looks for its own running jobs opens (`enabled`): the Watchlist page takes
+ * up a verification or an import that a reload or another tab started. Not
+ * retried: a page without the list follows only the jobs it starts.
+ */
+export function useJobs(enabled: boolean) {
+  return useQuery({ ...shared, ...askedEachTime, retry: false, queryKey: keys.jobs, queryFn: api.jobs, enabled })
+}
+
+/**
  * The folder the Export Results dialog opens with (GET /exports/defaults),
  * requested only while `enabled` (the dialog is open). The results folder can
  * change without an event this page follows, so it is asked again each time

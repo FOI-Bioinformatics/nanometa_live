@@ -358,6 +358,8 @@ export const api = {
   exportStatus: (id: string) => get<ExportStatus>(`/exports/${encodeURIComponent(id)}`),
   /** Ask a cancellable job (an export) to stop: 202 with the job, or 409 with why not. */
   jobCancel: (id: string) => post<JobView | JobCancelRefusal>(`/jobs/${encodeURIComponent(id)}/cancel`),
+  /** The jobs of this process, newest first (at most 50). */
+  jobs: () => get<JobsResponse>('/jobs'),
   /** One job of this process (a start, a stop); 404 once it is no longer kept. */
   job: (id: string) => get<JobView>(`/jobs/${encodeURIComponent(id)}`),
   /** The Watchlist page: stats, lists and one page of entries for the query of watchlistQuery. */

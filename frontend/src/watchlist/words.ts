@@ -397,8 +397,6 @@ export const OWN_WORDS = {
   addNotices: 'Add notices',
   // A job's record could not be read and the server gave no sentence; Dash follows its jobs in process.
   jobUnreadable: 'The state of this task could not be read.',
-  // The replace offer: the server's sentence names the folder, which this page does not show (brief of Task 11).
-  existsSentence: (name: string) => `A watchlist file named ${name} is already among your watchlists. Replace it, or rename the file and import it again.`,
   // Accessible name of a list's switch; Dash's checkbox has none.
   screenList: (name: string) => `Screen the organisms of ${name}`,
   // Accessible name of a list's delete control; Dash's trash button carries the title only.

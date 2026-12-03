@@ -116,8 +116,6 @@ INVALID_SUFFIX = ("'{name}' is not a usable watchlist file name: it must end "
                   "in .yaml or .yml.")
 TOO_LARGE = ("The file is larger than 5 MB (5,242,880 bytes), so it was not "
              "imported.")
-#: dash: app/tabs/watchlist_tab.py (_replace_offer_alert)
-EXISTS = "File already exists. {message}"
 #: dash: app/tabs/watchlist_tab.py (apply_background_validation_results)
 NO_DATABASES_VERIFY = ("Tick NCBI and/or GTDB in the Databases section before "
                        "verifying.")
@@ -477,7 +475,7 @@ class WatchlistJobs:
             if kind == "builtin":
                 raise _Refusal("builtin_collision", message)
             if not flag:
-                raise _Refusal("exists", EXISTS.format(message=message))
+                raise _Refusal("exists", vw.import_exists_sentence(dest, kind))
         # A replace of a file that is not there is an import.
         return dest, bool(flag and collision is not None)
 

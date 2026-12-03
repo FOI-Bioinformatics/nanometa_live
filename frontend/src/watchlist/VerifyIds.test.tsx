@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { JobView, WatchlistEntryView } from '../api/client'
@@ -141,6 +141,60 @@ describe('Verify Taxonomy IDs', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: WORDS.close }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(badge))
+  })
+
+  it('a running verification is found again after leaving the page and coming back', async () => {
+    let job: JobView = jobAs('watchlist_verify_running', 'ver5')
+    const { fetch, router } = await showWatchlist(view('default'), {
+      'POST /watchlist/verify': json(started('ver5'), 202),
+      'GET /jobs/ver5': () => Response.json(job),
+    })
+    fireEvent.click(verifyAll())
+    await waitFor(() => expect(within(polite()).getByText(job.progress_text as string)).toBeInTheDocument())
+    await act(async () => { await router.navigate({ to: '/reports' }) })
+    expect(screen.queryByRole('button', { name: WORDS.verifyAll })).toBeNull()
+    await act(async () => { await router.navigate({ to: '/watchlist' }) })
+    await within(main()).findByRole('table', { name: WORDS.tableTitle })
+    // The page holds the job above the route: progress and Cancel, and no second Verify.
+    await waitFor(() => expect(within(polite()).getByText(job.progress_text as string)).toBeInTheDocument())
+    expect(within(polite()).getByRole('button', { name: WORDS.cancel })).toBeInTheDocument()
+    expect(verifyAll()).toBeDisabled()
+    expect(requests(fetch, 'POST /watchlist/verify')).toHaveLength(1)
+    job = jobAs('watchlist_verify_done', 'ver5')
+    await emitEvent('job.done')
+    await waitFor(() => expect(within(polite()).getByText(job.outcome_text as string)).toBeInTheDocument())
+  })
+
+  it('a page opened while a verification or an import runs takes them up from GET /jobs', async () => {
+    let verify: JobView = { ...jobAs('watchlist_verify_running', 'ver6') }
+    const importing: JobView = { ...jobAs('watchlist_import_done', 'imp6'), state: 'running', ended_at: null, outcome_text: null }
+    const list = {
+      jobs: [
+        { ...jobAs('watchlist_verify_done', 'old-verify') },
+        verify,
+        importing,
+        { ...jobAs('watchlist_lookup_done', 'lk6'), state: 'running', ended_at: null },
+      ],
+    }
+    const { fetch } = await showWatchlist(view('default'), {
+      'GET /jobs': json(list),
+      'GET /jobs/ver6': () => Response.json(verify),
+      'GET /jobs/imp6': json(importing),
+    })
+    await waitFor(() => expect(within(polite()).getByText(verify.progress_text as string)).toBeInTheDocument())
+    expect(within(polite()).getByRole('button', { name: WORDS.cancel })).toBeInTheDocument()
+    expect(verifyAll()).toBeDisabled()
+    expect(requests(fetch, 'GET /jobs')).toHaveLength(1)
+    // The import is taken up too: no second import can be chosen while it runs.
+    fireEvent.click(within(main()).getByRole('button', { name: WORDS.filesTitle }))
+    const files = within(main()).getByRole('region', { name: WORDS.filesTitle })
+    expect(within(files).getByLabelText(WORDS.importYaml)).toBeDisabled()
+    const importNotices = screen.getByRole('status', { name: OWN_WORDS.importNotices })
+    expect(within(importNotices).getByText(importing.progress_text as string)).toBeInTheDocument()
+
+    verify = jobAs('watchlist_verify_done', 'ver6')
+    await emitEvent('job.done')
+    await waitFor(() => expect(within(polite()).getByText(verify.outcome_text as string)).toBeInTheDocument())
   })
 
   it('has no axe violations with a verification running', async () => {

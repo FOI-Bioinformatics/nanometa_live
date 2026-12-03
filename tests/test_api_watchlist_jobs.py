@@ -34,6 +34,7 @@ from nanometa_live.core.watchlist.service import (
     reset_watchlist_service,
 )
 from nanometa_live.core.watchlist.watchlist_manager import reset_watchlist_manager
+from nanometa_live.viewmodels import watchlist as vw
 from tests.test_api_watchlist import (  # noqa: F401 -- the fixture
     API, LAN_PEER, LOCAL, PEER, PORT, TULARENSIS, rig)
 
@@ -149,9 +150,20 @@ def test_a_replace_is_offered_and_taken(rig):
     target = _user_dir(rig) / "gamma.yaml"
     first, version = target.read_bytes(), rig.service.version
     body = _refused(_import(rig, "gamma.yaml", _yaml(GAMMA_2)), "exists")
-    assert body["detail"].startswith("File already exists. A watchlist file "
-                                     "named 'gamma.yaml' already exists")
+    # Ruling L of Task 11: a sentence decided in Python, naming the file as
+    # the server will write it, with no folder.
+    assert body["detail"] == vw.IMPORT_EXISTS.format(name="gamma.yaml")
+    assert "Replace" in body["detail"]
+    _no_path(body["detail"], rig)
     assert body["title"] == "File already exists"
+    # The name compared is the reduced one, and the sentence names it.
+    body = _refused(_import(rig, "sub/dir/gamma.yaml", _yaml(GAMMA_2)), "exists")
+    assert body["detail"] == vw.IMPORT_EXISTS.format(name="gamma.yaml")
+    # The same watchlist under the other extension is the same offer.
+    body = _refused(_import(rig, "gamma.yml", _yaml(GAMMA_2)), "exists")
+    assert body["detail"] == vw.IMPORT_EXISTS_OTHER.format(
+        name="gamma.yml", watchlist="gamma")
+    _no_path(body["detail"], rig)
     assert target.read_bytes() == first and rig.service.version == version
     assert _pending(rig) == []
     job = _started(_import(rig, "gamma.yaml", _yaml(GAMMA_2), replace="true"),

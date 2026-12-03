@@ -7,8 +7,8 @@ import type { WatchlistJob } from './jobs'
 import { JobRegions, NoticeBox } from './notices'
 import { OWN_WORDS, WORDS } from './words'
 
-/** A file whose name is already one of the operator's files: the server's title, and the file to send again. */
-interface ReplaceOffer { file: File; title: string }
+/** A file whose name is already one of the operator's files: the server's title and sentence, and the file to send again. */
+interface ReplaceOffer { file: File; title: string; detail: string }
 
 /**
  * Import YAML Watchlist: the chosen .yaml or .yml file is sent as the
@@ -17,10 +17,9 @@ interface ReplaceOffer { file: File; title: string }
  * entries without a taxonomy ID. A name that is already one of the
  * operator's files is answered with the replace offer (Dash's "Replace
  * existing" or Cancel); Replace sends the same file again with
- * `replace=true`. The server's sentence for that answer names the folder,
- * which this page does not show, so the offer is worded here. Every other
- * refusal (too large, a built-in list's name, an unusable name) is the
- * server's title and sentence.
+ * `replace=true`. The offer and every other refusal (too large, a built-in
+ * list's name, an unusable name) are the server's title and sentence; the
+ * offer's sentence names the file as the server would write it.
  */
 export function ImportList({ follow }: { follow: WatchlistJob }) {
   const [offer, setOffer] = useState<ReplaceOffer | null>(null)
@@ -30,9 +29,10 @@ export function ImportList({ follow }: { follow: WatchlistJob }) {
     setOffer(null)
     follow.clear()
     const answer = await follow.start(() => api.watchlistImport(file, file.name, replace))
-    if (answer?.status === 409 && (answer.body as WatchlistJobRefusal).code === 'exists') {
+    const refusal = answer?.status === 409 ? answer.body as WatchlistJobRefusal : null
+    if (refusal?.code === 'exists') {
       follow.dismiss()
-      setOffer({ file, title: (answer.body as WatchlistJobRefusal).title })
+      setOffer({ file, title: refusal.title, detail: refusal.detail })
     }
   }
 
@@ -44,7 +44,7 @@ export function ImportList({ follow }: { follow: WatchlistJob }) {
   }
 
   const offerBox = offer === null ? null : (
-    <NoticeBox level="warning" title={offer.title} text={OWN_WORDS.existsSentence(offer.file.name)} onDismiss={() => setOffer(null)}>
+    <NoticeBox level="warning" title={offer.title} text={offer.detail} onDismiss={() => setOffer(null)}>
       <div className="nm-wl-actions">
         <Button size="xs" disabled={busy} onClick={() => void send(offer.file, true)}>{WORDS.replaceExisting}</Button>
         <Button size="xs" variant="default" disabled={busy} onClick={() => setOffer(null)}>{WORDS.cancel}</Button>

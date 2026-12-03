@@ -27,6 +27,8 @@ export function watchlistShell(extra: Routes): Routes {
     'GET /alerts': json(fixture('alerts', 'empty')),
     'GET /run/readiness': json(fixture('readiness', 'ready')),
     'GET /health': json({ status: 'ok', version: 'test', api: 'v1' }),
+    // The page looks for its own running jobs when it opens: none by default.
+    'GET /jobs': json({ jobs: [] }),
     ...extra,
   }
 }

@@ -36,6 +36,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, List, Optional, Sequence, Tuple
+from urllib.parse import urlsplit
 
 from nanometa_live.core.config.threat_levels import threat_level_info
 from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
@@ -137,6 +138,30 @@ def disable_all_sentence(active: int) -> str:
 
 #: The taxonomy index has not been built (Dash's banner, for a page that
 #: is not on Dash's Watchlist tab).
+#: The import's replace offer (``POST /watchlist/imports`` answering
+#: ``exists``): the file as the server would write it, never its folder
+#: (ruling L of plan 4d, Task 11).
+IMPORT_EXISTS = ("A watchlist file named '{name}' is already among your "
+                 "watchlists. Replace it, or rename the file and import it "
+                 "again.")
+#: The same, when a file of the other extension holds that watchlist.
+IMPORT_EXISTS_OTHER = (
+    "Another file of your watchlists already holds the watchlist "
+    "'{watchlist}', and a watchlist is identified by its file name without "
+    "the extension, so importing '{name}' would hide it. Replace it, or "
+    "rename the file and import it again.")
+
+
+def import_exists_sentence(name: str, kind: str) -> str:
+    """The replace offer for an import named ``name`` (the reduced name)
+    whose collision is ``kind`` (``exists`` or ``stem``, as
+    ``classify_upload_collision`` says)."""
+    if kind == "stem":
+        from pathlib import Path
+        return IMPORT_EXISTS_OTHER.format(name=name, watchlist=Path(name).stem)
+    return IMPORT_EXISTS.format(name=name)
+
+
 INDEX_MISSING_SENTENCE = (
     "Taxonomy index is empty or stale. The 'In Database' column cannot be "
     "checked against the Kraken2 database until the taxonomy index has been "
@@ -502,6 +527,27 @@ def _mapping(entry: WatchlistEntry, collection) -> Tuple[str, Optional[str], Opt
     return state, db_name, int(db_taxid) if db_taxid else None
 
 
+def https_link(value: Any) -> Optional[str]:
+    """``value`` when it is an https URL with a host, else None.
+
+    A verification's links are shown as "NCBI Taxonomy" and "GTDB", and they
+    can come from an imported watchlist file as well as from a lookup, so a
+    link of any other scheme (``javascript:``, ``data:``, ``http:``) or a
+    text that is not a plain URL is not sent (ruling M of plan 4d, Task 11).
+    """
+    if not isinstance(value, str) or not value or value != value.strip():
+        return None
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return None
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return None
+    if parts.scheme.lower() != "https" or not parts.netloc:
+        return None
+    return value
+
+
 def _verification(entry: WatchlistEntry) -> Optional[VerificationView]:
     if not entry.validated:
         return None
@@ -509,8 +555,8 @@ def _verification(entry: WatchlistEntry) -> Optional[VerificationView]:
         date=entry.validation_date, scientific_name=entry.api_sciname,
         common_name=entry.api_commonname, rank=entry.api_rank,
         lineage=[str(t) for t in (entry.lineage or [])],
-        gtdb_taxonomy=entry.gtdb_taxonomy, ncbi_link=entry.ncbi_link,
-        gtdb_link=entry.gtdb_link)
+        gtdb_taxonomy=entry.gtdb_taxonomy, ncbi_link=https_link(entry.ncbi_link),
+        gtdb_link=https_link(entry.gtdb_link))
 
 
 def _entry_lists(entry: WatchlistEntry) -> List[str]:

@@ -6,7 +6,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 
 import {
-  api, watchlistQuery, type WatchlistDatabase, type WatchlistEntryView, type WatchlistListView, type WatchlistResponse, type WatchlistSearchText,
+  api, watchlistQuery, type WatchlistEntryView, type WatchlistListView, type WatchlistResponse, type WatchlistSearchText,
 } from '../api/client'
 import { useWatchlist } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
@@ -17,13 +17,15 @@ import { DisableAllDialog } from './DisableAllDialog'
 import { EditDialog } from './EditDialog'
 import { EntryTable } from './EntryTable'
 import { ImportList } from './ImportList'
-import { useWatchlistJob, type WatchlistJob } from './jobs'
+import { useAdoptRunningJobs } from './jobs'
 import { ListFiles, RemoveListDialog } from './ListFiles'
 import { NoticeRegions } from './notices'
 import { QuickStart } from './QuickStart'
 import { RemoveDialog } from './RemoveDialog'
+import { useWatchlistTasksContext, type WatchlistTasks } from './tasksContext'
 import { VerificationDialog, VerifyIds } from './VerifyIds'
 import { OWN_WORDS, WORDS } from './words'
+import { WatchlistTasksProvider } from './WatchlistTasksProvider'
 import { useWatchlistWrite } from './write'
 
 /** A parameter's first value when it is a non-empty text (as the router's validateWatchlistSearch). */
@@ -73,28 +75,6 @@ function Stats({ view }: { view: WatchlistResponse }) {
 
 type Write = ReturnType<typeof useWatchlistWrite>
 
-/**
- * The page's jobs (an import, a verification, a lookup) and the Databases
- * choice that Verify and Look up send (both ticked, as in Dash). They belong
- * to the page above the body, so a job's progress and outcome outlive a
- * change of the body.
- */
-export interface WatchlistTasks {
-  importJob: WatchlistJob
-  verifyJob: WatchlistJob
-  lookupJob: WatchlistJob
-  databases: WatchlistDatabase[]
-  setDatabases: (databases: WatchlistDatabase[]) => void
-}
-
-function useWatchlistTasks(): WatchlistTasks {
-  const importJob = useWatchlistJob()
-  const verifyJob = useWatchlistJob()
-  // A lookup changes nothing on the watchlist: its end reads nothing again.
-  const lookupJob = useWatchlistJob(false)
-  const [databases, setDatabases] = useState<WatchlistDatabase[]>(['ncbi', 'gtdb'])
-  return { importJob, verifyJob, lookupJob, databases, setDatabases }
-}
 
 /** Which dialog is open: the edit dialog or the Remove confirmation of one entry, or Disable All's confirmation. */
 type Dialog =
@@ -269,10 +249,20 @@ export function WatchlistBody({ view, stale, write, tasks, updating = false }: {
  * version moves) refetches it, as does every change made here.
  */
 export function WatchlistPage() {
+  // The shell holds the jobs for every page; outside it (a page rendered
+  // alone) the page holds its own.
+  return useWatchlistTasksContext() === null
+    ? <WatchlistTasksProvider><WatchlistPageBody /></WatchlistTasksProvider>
+    : <WatchlistPageBody />
+}
+
+function WatchlistPageBody() {
+  const tasks = useWatchlistTasksContext()
+  if (tasks === null) throw new Error('WatchlistPageBody needs a WatchlistTasksProvider')
   const [search] = useWatchlistSearch()
   const query = useWatchlist(watchlistQuery(search))
   const write = useWatchlistWrite()
-  const tasks = useWatchlistTasks()
+  useAdoptRunningJobs({ watchlist_verify: tasks.verifyJob, watchlist_import: tasks.importJob })
   return (
     <div className="nm-wl">
       <h1 className="nm-wl-title">{WORDS.page}</h1>
