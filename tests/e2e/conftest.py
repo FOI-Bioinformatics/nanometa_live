@@ -13,7 +13,11 @@ a server of a real ``BackendManager`` whose workflow manager is the
 ``FakeWorkflow`` of ``tests/e2e/fake_workflow.py`` (no Nextflow), with the
 real readiness gate over a fixed checklist and, on request, the full Dash
 app beside ``/v2``. ``live_server.with_backend`` builds it; the fixture
-ends a run still active before the servers stop.
+ends a run still active before the servers stop. The configuration tests
+(plan 4b Task 9) use ``configuration_server``, the same harness with the
+configuration of ``tests/e2e/configuration_rig.py`` (the results folder
+derived from the run name) and a workflow that records each launched
+configuration.
 
 The tests are marked ``e2e`` and skipped unless ``NANOMETA_E2E=1`` is set; with it set, a missing
 Playwright, build, Chromium or axe-core fails (``tests/e2e_gate.py``).
@@ -573,6 +577,49 @@ def run_control_server(live_server, tmp_path, monkeypatch):
         watchlist = write_watchlist(root / "watchlist.yaml", [WATCHED_ENTRY])
         config = run_control_config(root, watchlist)
         backend, workflow = fake_backend(config["data_dir"])
+        url = live_server.with_backend(backend, config, full_dash=full_dash)
+        url.workflow, url.config, url.root = workflow, config, root
+        rigs.append(url)
+        return url
+
+    try:
+        yield make
+    finally:
+        for url in rigs:
+            end_run(url.backend, url.workflow)
+
+
+@pytest.fixture
+def configuration_server(live_server, tmp_path, monkeypatch):
+    """``configuration_server(*, configured=True, full_dash=False, **values) -> LiveServer``.
+
+    4a's run-control server (a real ``BackendManager``, the real readiness
+    gate over ``ReadyChecker``) with the configuration of
+    ``tests/e2e/configuration_rig.py``: the results folder derived from the
+    run name, and with ``configured=False`` no input folder and no database.
+    ``values`` replace keys of that configuration. The workflow is a
+    ``RecordingWorkflow``, whose ``launched`` lists the configuration of
+    every Start. The returned URL carries ``.backend``, ``.workflow``,
+    ``.config`` and ``.root``. Teardown releases a held start and stops a
+    run still active, before the servers stop.
+    """
+    from nanometa_live.viewmodels import readiness
+
+    from .configuration_rig import configuration_config, recording_backend
+    from .fake_workflow import ReadyChecker, end_run
+
+    rigs: List[LiveServer] = []
+
+    def make(*, configured: bool = True, full_dash: bool = False,
+             **values: Any) -> LiveServer:
+        monkeypatch.setattr(readiness, "_service",
+                            readiness.ReadinessService(checker_factory=ReadyChecker))
+        root = tmp_path / f"configuration{len(rigs)}"
+        root.mkdir()
+        watchlist = write_watchlist(root / "watchlist.yaml", [WATCHED_ENTRY])
+        config = dict(configuration_config(root, watchlist, configured=configured),
+                      **values)
+        backend, workflow = recording_backend(config["data_dir"])
         url = live_server.with_backend(backend, config, full_dash=full_dash)
         url.workflow, url.config, url.root = workflow, config, root
         rigs.append(url)
