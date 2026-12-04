@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ConfigFoldersResponse, JobView, PrepUnrecognisedResponse } from '../api/client'
@@ -7,7 +7,7 @@ import { axeViolations } from '../test/axe'
 import { fixture } from '../test/fixtures'
 import { renderApp } from '../test/render'
 import { json, requests, serve, type Routes } from '../test/serve'
-import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
+import { FakeEventSource, installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { OWN_WORDS, WORDS } from './words'
 
 const job = (name: string, id: string): JobView => ({ ...(structuredClone(fixture('jobs', name)) as JobView), id })
@@ -40,6 +40,12 @@ function shell(extra: Routes): Routes {
 const main = () => screen.getByRole('main')
 const section = () => within(main()).getByRole('region', { name: WORDS.importTitle })
 const group = (name: string) => within(within(section()).getByRole('group', { name }))
+async function emit(type: string) {
+  await act(async () => {
+    FakeEventSource.instances[0].emit(type)
+    await vi.advanceTimersByTimeAsync(0)
+  })
+}
 const importPolite = () => within(section()).getByRole('status', { name: OWN_WORDS.importNotices })
 
 describe('Import genomes', () => {
@@ -130,5 +136,53 @@ describe('Import genomes', () => {
       .toEqual([{ files: [{ name: 'other.fa', taxid: 'E. coli' }] }]))
     await within(within(section()).getByRole('alert', { name: OWN_WORDS.importNotices }))
       .findByText(fixture('preparation_refusal', 'invalid').detail)
+  })
+
+  it('a taxid typed for a file is cleared after Import Mapped, after a new import and when the list changes', async () => {
+    const waiting = fixture('preparation_unrecognised', 'waiting')
+    let current: PrepUnrecognisedResponse = waiting
+    let jobs: JobView[] = []
+    let n = 0
+    const fetch = serve(shell({
+      'GET /jobs': () => Response.json({ jobs }),
+      'GET /config/folders': json(FOLDER),
+      'GET /preparation/genomes/unrecognised': () => Response.json(current),
+      'POST /preparation/genomes/import': () => { n += 1; return Response.json(started(`i${n}`), { status: 202 }) },
+      'POST /preparation/genomes/import-mapped': () => { n += 1; return Response.json(started(`i${n}`), { status: 202 }) },
+      'GET /jobs/i1': () => Response.json(job('genome_import_done', 'i1')),
+      'GET /jobs/i2': () => Response.json(job('genome_import_done', 'i2')),
+    }))
+    await renderApp({ url: '/preparation' })
+    let table = within(await within(main()).findByRole('table', { name: WORDS.unrecognised }))
+    const box = (name: string) => within(within(section()).getByRole('table', { name: WORDS.unrecognised }))
+      .getByRole('textbox', { name: OWN_WORDS.taxidFor(name) })
+    const mapped = () => within(section()).getByRole('button', { name: WORDS.importMapped })
+
+    // An accepted Import Mapped empties the boxes it sent.
+    fireEvent.change(table.getByRole('textbox', { name: OWN_WORDS.taxidFor('mystery.fna') }), { target: { value: '562' } })
+    fireEvent.click(mapped())
+    await waitFor(() => expect(requests(fetch, 'POST /preparation/genomes/import-mapped')).toHaveLength(1))
+    await waitFor(() => expect(box('mystery.fna')).toHaveValue(''))
+    await waitFor(() => expect(mapped()).toBeDisabled())
+
+    // A new import of files of the same names starts with empty boxes.
+    fireEvent.change(box('other.fa'), { target: { value: '263' } })
+    const folder = group(WORDS.directory)
+    fireEvent.change(folder.getByRole('textbox', { name: WORDS.directory }), { target: { value: '/data/genomes' } })
+    fireEvent.click(folder.getByRole('button', { name: WORDS.importFromDirectory }))
+    await waitFor(() => expect(requests(fetch, 'POST /preparation/genomes/import')).toHaveLength(1))
+    await within(importPolite()).findByText(job('genome_import_done', 'i2').outcome_text as string)
+    await waitFor(() => expect(box('other.fa')).toHaveValue(''))
+    expect(mapped()).toBeDisabled()
+
+    // A list that changed elsewhere (another tab's import), of the same length, keeps no taxid.
+    fireEvent.change(box('other.fa'), { target: { value: '263' } })
+    current = { ...waiting, files: [{ name: 'third.fna' }, { name: 'other.fa' }] }
+    jobs = [{ ...job('genome_import_done', 'x1') }]
+    await emit('job.done')
+    table = within(await within(section()).findByRole('table', { name: WORDS.unrecognised }))
+    await table.findByText('third.fna')
+    expect(box('other.fa')).toHaveValue('')
+    expect(mapped()).toBeDisabled()
   })
 })

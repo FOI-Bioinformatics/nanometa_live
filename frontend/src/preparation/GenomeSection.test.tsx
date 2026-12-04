@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { JobView, PreparationResponse } from '../api/client'
@@ -198,5 +198,40 @@ describe('Reference genomes', () => {
     })
     await within(downloadPolite()).findByText('SENTINEL fetching')
     expect(within(downloadPolite()).getByRole('button', { name: WORDS.cancel })).toBeInTheDocument()
+  })
+
+  it('a genome delete makes the Watchlist page read its Genome/BLAST column again', async () => {
+    // A delete is answered within the request: no job.done follows and the
+    // server announces nothing, so the delete itself marks the Watchlist stale.
+    const body = view('default')
+    body.genomes = view('running').genomes
+    const fetch = serve(shell({
+      'GET /preparation': json(body),
+      'GET /watchlist': json(fixture('watchlist', 'default')),
+      'DELETE /preparation/genomes/4005020': json(fixture('preparation_changed', 'deleted_one')),
+      'DELETE /preparation/genomes': json(fixture('preparation_changed', 'deleted_all')),
+    }))
+    const { router } = await renderApp({ url: '/watchlist' })
+    await waitFor(() => expect(requests(fetch, 'GET /watchlist')).toHaveLength(1))
+    const visitWatchlist = async (reads: number) => {
+      await act(async () => { await router.navigate({ to: '/watchlist' } as never) })
+      await waitFor(() => expect(requests(fetch, 'GET /watchlist')).toHaveLength(reads))
+    }
+
+    await act(async () => { await router.navigate({ to: '/preparation' } as never) })
+    await within(main()).findByRole('region', { name: WORDS.genomesTitle })
+    fireEvent.click(rowOf('Bacillus anthracis').getByRole('button', { name: OWN_WORDS.deleteOf('Bacillus anthracis') }))
+    let dialog = await screen.findByRole('dialog', { name: WORDS.deleteGenome })
+    fireEvent.click(within(dialog).getByRole('button', { name: OWN_WORDS.deleteConfirm }))
+    await within(genomePolite()).findByText(fixture('preparation_changed', 'deleted_one').sentence)
+    await visitWatchlist(2)
+
+    await act(async () => { await router.navigate({ to: '/preparation' } as never) })
+    await within(main()).findByRole('region', { name: WORDS.genomesTitle })
+    fireEvent.click(within(section()).getByRole('button', { name: WORDS.removeAll }))
+    dialog = await screen.findByRole('dialog', { name: WORDS.removeAllTitle })
+    fireEvent.click(within(dialog).getByRole('button', { name: WORDS.removeAll }))
+    await within(genomePolite()).findByText(fixture('preparation_changed', 'deleted_all').sentence)
+    await visitWatchlist(3)
   })
 })

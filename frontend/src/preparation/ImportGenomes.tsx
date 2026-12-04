@@ -56,18 +56,34 @@ function PathGroup({ label, placeholder, value, onChange, onBrowse, importLabel,
 }
 
 /**
+ * The taxids typed into the unrecognised files' boxes, and the file list
+ * they were typed for. Values typed for another list are not shown: a
+ * later import can hold a file of the same name (genome.fasta), and a taxid
+ * left in its box would attach that genome to the wrong organism.
+ */
+interface TypedTaxids { list: string; values: Record<string, string> }
+const NO_TAXIDS: TypedTaxids = { list: '', values: {} }
+
+/**
  * The files of the last import that the server could not name (GET
  * /preparation/genomes/unrecognised, this machine only), each with a box for
- * its taxid. Import Mapped sends the files given one; the box keeps what was
- * typed until the list changes.
+ * its taxid. Import Mapped sends the files given one. The boxes are emptied
+ * when Import Mapped is accepted, when another import starts and whenever
+ * the list the server holds changes (its source or any name).
  */
-function Unrecognised({ busy, onImport }: { busy: boolean; onImport: (files: PrepMappedFile[]) => void }) {
+function Unrecognised({ busy, typed, onType, onImport }: {
+  busy: boolean
+  typed: TypedTaxids
+  onType: (typed: TypedTaxids) => void
+  onImport: (files: PrepMappedFile[]) => void
+}) {
   const heading = useId()
   const query = usePrepUnrecognised()
-  const [taxids, setTaxids] = useState<Record<string, string>>({})
   const files = query.data?.files ?? []
   if (files.length === 0) return null
-  const given = files.filter((f) => (taxids[f.name] ?? '').trim() !== '')
+  const list = JSON.stringify([query.data?.source ?? null, files.map((f) => f.name)])
+  const values = typed.list === list ? typed.values : {}
+  const given = files.filter((f) => (values[f.name] ?? '').trim() !== '')
   return (
     <div className="nm-prep-unrecognised">
       <h3 id={heading} className="nm-prep-subheading">{WORDS.unrecognised}</h3>
@@ -82,11 +98,8 @@ function Unrecognised({ busy, onImport }: { busy: boolean; onImport: (files: Pre
               <td><code>{f.name}</code></td>
               <td>
                 <TextInput size="xs" aria-label={OWN_WORDS.taxidFor(f.name)} placeholder={WORDS.taxidPlaceholder}
-                  inputMode="numeric" value={taxids[f.name] ?? ''}
-                  onChange={(e) => {
-                    const text = e.currentTarget.value
-                    setTaxids((held) => ({ ...held, [f.name]: text }))
-                  }} />
+                  inputMode="numeric" value={values[f.name] ?? ''}
+                  onChange={(e) => onType({ list, values: { ...values, [f.name]: e.currentTarget.value } })} />
               </td>
             </tr>
           ))}
@@ -94,7 +107,7 @@ function Unrecognised({ busy, onImport }: { busy: boolean; onImport: (files: Pre
       </table>
       <div>
         <Button size="xs" leftSection={<IconCheck size={14} aria-hidden="true" />} disabled={busy || given.length === 0}
-          onClick={() => onImport(given.map((f) => ({ name: f.name, taxid: asTaxid(taxids[f.name]) })))}>
+          onClick={() => onImport(given.map((f) => ({ name: f.name, taxid: asTaxid(values[f.name]) })))}>
           {WORDS.importMapped}
         </Button>
       </div>
@@ -114,6 +127,7 @@ export function ImportGenomes({ importJob }: { importJob: PreparationJob }) {
   const [folder, setFolder] = useState('')
   const [archive, setArchive] = useState('')
   const [browsing, setBrowsing] = useState<FolderMode | null>(null)
+  const [typed, setTyped] = useState<TypedTaxids>(NO_TAXIDS)
   const busy = importJob.running || importJob.pending !== null
 
   // The folder browser is unmounted when it closes, so Mantine returns no
@@ -130,11 +144,13 @@ export function ImportGenomes({ importJob }: { importJob: PreparationJob }) {
     if (target.isConnected) target.focus()
   }, [browsing])
 
-  const start = (request: () => ReturnType<typeof api.preparationImport>) => {
+  // A started import (202) empties the taxid boxes; a refused one keeps them to be corrected.
+  const start = async (request: () => ReturnType<typeof api.preparationImport>) => {
     importJob.clear()
-    void importJob.start(request)
+    const answer = await importJob.start(request)
+    if (answer?.status === 202) setTyped(NO_TAXIDS)
   }
-  const importFrom = (kind: PrepImportKind, path: string) => start(() => api.preparationImport(kind, path.trim()))
+  const importFrom = (kind: PrepImportKind, path: string) => void start(() => api.preparationImport(kind, path.trim()))
 
   return (
     <section aria-labelledby={heading} className="nm-prep-section">
@@ -151,7 +167,8 @@ export function ImportGenomes({ importJob }: { importJob: PreparationJob }) {
           onImport={() => importFrom('archive', archive)} />
       </div>
       <JobRegions follow={importJob} label={OWN_WORDS.importNotices} />
-      <Unrecognised busy={busy} onImport={(files) => start(() => api.preparationImportMapped(files))} />
+      <Unrecognised busy={busy} typed={typed} onType={setTyped}
+        onImport={(files) => void start(() => api.preparationImportMapped(files))} />
       {browsing !== null && (
         <FolderDialog
           mode={browsing}

@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import {
   api, type PrepDeleteAllView, type PrepGenomeRowView, type PrepGenomesView, type PreparationResponse,
 } from '../api/client'
+import { keys } from '../api/queries'
 import { PAGER_WORDS } from '../components/pagerWords'
 import { JobRegions, NoticeBox, NoticeRegions } from './notices'
 import type { PreparationJob } from './tasksContext'
@@ -13,6 +14,13 @@ import type { PreparationWrite } from './write'
 
 /** Which list the section shows: the missing genomes or the present ones (the API's `show`). */
 export type GenomeList = PrepGenomesView['show']
+
+/**
+ * What a delete reads again: the page, and the Watchlist page, whose
+ * Genome/BLAST column follows the genomes (F14). A delete is answered within
+ * the request, so no job.done follows it and the server announces nothing.
+ */
+const AFTER_DELETE: readonly (readonly unknown[])[] = [keys.preparationAll, keys.watchlistAll]
 
 /** The dialog open: a single delete (its row), or Delete all with what it showed. */
 type Dialog = { kind: 'one'; row: PrepGenomeRowView } | { kind: 'all'; shown: PrepDeleteAllView }
@@ -163,7 +171,7 @@ export function GenomeSection({ view, write, downloadJob, onShow, onPage }: {
     const shown = dialog
     await write.send('delete', shown.kind === 'one'
       ? () => api.preparationDelete(shown.row.genome_taxid)
-      : () => api.preparationDeleteAll(shown.shown.count))
+      : () => api.preparationDeleteAll(shown.shown.count), AFTER_DELETE)
     setDialog(null)
   }
   const download = (row: PrepGenomeRowView) => {
