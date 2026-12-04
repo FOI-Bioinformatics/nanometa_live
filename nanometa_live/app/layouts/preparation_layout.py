@@ -212,11 +212,15 @@ def build_run_preparation_card():
             ], className="mb-0"),
         ]),
         dbc.CardBody([
-            # F13: the card names every stage it runs, by its name.
+            # F13: the card names every stage it runs, by its name. The list
+            # is replaced by each stage's last record from the records file
+            # (preparation_follow.render_last_records, Task 11b).
             html.P("Run all eight preparation stages in order:",
                    className="text-muted mb-1"),
-            html.Ol([html.Li(label) for label in STAGE_LABELS.values()],
-                    className="text-muted small mb-3"),
+            html.Div(
+                html.Ol([html.Li(label) for label in STAGE_LABELS.values()],
+                        className="text-muted small mb-3"),
+                id="prep-last-records"),
             # Prerequisite hint, shown only when the species database is not yet
             # present. Run Preparation's first stage (verify DB) is critical and
             # aborts the whole run without it, so surface the one prerequisite on

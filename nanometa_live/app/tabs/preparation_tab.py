@@ -27,6 +27,7 @@ from nanometa_live.app.utils.remote_gate import register_request_gate
 from nanometa_live.core.watchlist.service import ensure_manager_loaded
 from nanometa_live.core.watchlist.snapshot import watchlist_entries_snapshot
 from nanometa_live.core.workflow.preparation_records import PrepStage
+from nanometa_live.app.tabs.preparation_follow import register_preparation_follow
 from nanometa_live.core.workflow.preparation_state import PreparationBusy
 from nanometa_live.app.tabs import preparation_stage_runs as stage_runs
 from nanometa_live.app.tabs.preparation_stage_runs import (
@@ -876,6 +877,10 @@ def register_preparation_callbacks(app, backend_manager=None):
     # a Store that a main-process gate writes only for a page on this machine
     # (F11, C14): a Dash ``cancel=`` input is not otherwise refused.
     register_cancel_gates(app)
+
+    # The stage list from the records file, and the follow of a change made
+    # elsewhere (a /v2 job, another tab, nanometa-prepare; Task 11b).
+    register_preparation_follow(app)
 
     @app.callback(
         Output("prep-progress-area", "children"),

@@ -475,6 +475,12 @@ def create_app(
         # Written by a preparation worker when it ends; the main process then
         # follows what the worker wrote (after_preparation).
         dcc.Store(id='preparation-finished', data=None),
+        # The records and genome metadata stamps this tab last rendered
+        # (preparation_follow): the follow gate compares them on each tick.
+        dcc.Store(id='preparation-seen', data=None),
+        # Written by sse_client.js when a job ends; the preparation follow
+        # gate asks at once instead of at the next polling tick.
+        dcc.Store(id='job-announced', data=None),
 
         # Interval for updating data
         dcc.Interval(

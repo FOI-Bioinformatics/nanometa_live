@@ -45,6 +45,10 @@ REFUSAL_BOUND_S = 2.0
 #: A Dash background worker is a spawned process that imports the
 #: application before it reaches the lock.
 DASH_WORKER_S = 60
+#: An open Dash tab follows a /v2 job within one polling tick at the active
+#: cadence (``update_interval_seconds``, 10 s), with a margin for a loaded
+#: machine; job.done (job-announced) normally brings it at once.
+DASH_FOLLOW_BUDGET_S = 15
 
 LAN_PEER = ("192.168.1.9", 5555)
 
@@ -202,6 +206,19 @@ def _dash_row(page, name: str):
         has=page.locator("span.fw-bold", has_text=re.compile(f"^{re.escape(name)}$")))
 
 
+def _dash_stage_items(page):
+    """The eight stage items of Dash's Run Preparation card, in order."""
+    from nanometa_live.core.workflow.preparation_records import PrepStage
+    items = page.locator("#prep-last-records li[id*='prep-last-record']")
+    _expect()(items).to_have_count(len(PrepStage), timeout=DASH_WORKER_S * 1000)
+    return [items.nth(i) for i in range(len(PrepStage))]
+
+
+def _ended_at(job: dict) -> float:
+    from datetime import datetime
+    return datetime.fromisoformat(job["ended_at"]).timestamp()
+
+
 def _open_dash_advanced(page):
     page.locator("#advanced-stages-accordion .accordion-button").click()
     _expect()(page.locator("#taxmap-rescan-btn")).to_be_visible()
@@ -217,9 +234,12 @@ def test_run_all_from_v2_reaches_the_watchlist_and_dash(live_server, context, pr
     records file holds it; an open /v2 Watchlist page's In Database and
     Genome/BLAST columns follow when the job ends (job.done), with no
     genome fetched for the switched-off organism and its mapping made
-    (F5); and Dash, opened after the run, states the same: its index
-    banner is gone, its rows carry the same In Database label and the
-    genome and BLAST database, and its genome counts are /v2's."""
+    (F5); a Dash tab left open during the run states each stage's record
+    and the new genome counts without a reload, within one polling tick of
+    the job's end (Task 11b); and Dash, opened after the run, states the
+    same: its index banner is gone, its rows carry the same In Database
+    label and the genome and BLAST database, and its genome counts are
+    /v2's."""
     from nanometa_live.core.workflow.preparation_records import STAGE_LABELS, PrepStage
     from nanometa_live.viewmodels.watchlist_texts import (
         BLAST_LABELS, GENOME_LABELS, MAPPING_LABELS)
@@ -228,11 +248,15 @@ def test_run_all_from_v2_reaches_the_watchlist_and_dash(live_server, context, pr
     on = [o for o in rig.organisms if o.enabled]
     off = [o for o in rig.organisms if not o.enabled]
 
-    # Before: nothing prepared. Dash's banner says the index is missing.
+    # Before: nothing prepared. Dash's banner says the index is missing, and
+    # its Run Preparation card says no stage has run. This tab stays open.
+    from nanometa_live.viewmodels.preparation_texts import NOT_RUN
     dash = context.new_page()
     _open_dash(dash, server)
     _expect()(dash.get_by_text("Taxonomy index is empty or stale.")).to_be_visible()
-    dash.close()
+    for item in _dash_stage_items(dash):
+        _expect()(item).to_contain_text(NOT_RUN)
+    _expect()(dash.locator("#genome-stat-downloaded")).to_have_text("0")
     watchlist = context.new_page()
     _open_v2_watchlist(watchlist, server)
     for o in rig.organisms:
@@ -252,8 +276,35 @@ def test_run_all_from_v2_reaches_the_watchlist_and_dash(live_server, context, pr
     assert answer.value.status == 202, answer.value.text()
     job_id = answer.value.json()["job"]["id"]
     done = _job_ended(server, job_id, timeout_s=120)
+    observed = time.monotonic()
     assert done["state"] == "done", done
     _expect()(_region(page, RUN_NOTICES)).to_contain_text(done["outcome_text"])
+
+    # The Dash tab left open follows without a reload: each stage's record
+    # and the genome counts, within one polling tick of the job's end.
+    for stage, item in zip(PrepStage, _dash_stage_items(dash)):
+        _expect()(item).to_contain_text(rig.records()[stage.value].sentence,
+                                        timeout=DASH_FOLLOW_BUDGET_S * 1000)
+    _expect()(dash.locator("#genome-stat-downloaded")).to_have_text(
+        str(len(on)), timeout=DASH_FOLLOW_BUDGET_S * 1000)
+    _expect()(dash.locator("#genome-stat-missing")).to_have_text("0")
+    # The job's end is stated to the second; the second figure counts from
+    # when the test saw the job ended (a lower bound).
+    followed_s = time.time() - _ended_at(done)
+    print(f"\nTIMING /v2 Run All end to the open Dash tab: {followed_s:.2f} s "
+          f"(from ended_at, to the second), "
+          f"{time.monotonic() - observed:.2f} s from the job seen ended; "
+          f"load {_load()}")
+    assert followed_s < DASH_FOLLOW_BUDGET_S, followed_s
+    _expect()(dash.locator("#start-prep-btn")).to_contain_text("Start Preparation")
+    # Its index banner is gone and its rows carry the In Database labels:
+    # the follow gave the tab's mapping Stores the collection in use.
+    _expect()(dash.get_by_text("Taxonomy index is empty or stale.")).to_have_count(
+        0, timeout=DASH_FOLLOW_BUDGET_S * 1000)
+    for o in rig.organisms:
+        _expect()(_dash_row(dash, o.name).locator(".kraken2-match-badge")).to_have_text(
+            _entry(server, o.name)["mapping_label"])
+    dash.close()
 
     # Every stage's record, as the records file holds it, on the page.
     records = rig.records()

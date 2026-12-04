@@ -14,6 +14,12 @@
  * configuration service at once (follow_config_service). It leaves the
  * version the tab's copy holds alone and bumps no sse-tick.
  *
+ * job.done writes the tab's "job-announced" Store: a job that ended (a /v2
+ * preparation, genome download or import) may have changed the stage
+ * records or the genome cache, and the Dash callback that follows a
+ * preparation change made elsewhere (follow_preparation_elsewhere) asks at
+ * once instead of at the next polling tick. It bumps no sse-tick.
+ *
  * The polling interval stays as the fallback. This script has no retry or
  * polling of its own: when the app runs on the legacy server there is no
  * stream, and the request is answered with the Dash index page (HTTP 200,
@@ -45,14 +51,18 @@
     // marks the tab's config-announced Store (FOLLOW below), which makes
     // the tab read the configuration service.
     // job.progress and job.done are forwarded for the React pages that
-    // follow a job and cause no refresh: no Dash callback reads a job, and a
-    // job that starts or stops the run reaches Dash as run.status.
+    // follow a job and cause no refresh: a job that starts or stops the run
+    // reaches Dash as run.status. job.done marks the tab's job-announced
+    // Store (ANNOUNCE below), which makes the preparation follow gate
+    // compare two file stamps.
     var REFRESH = {
         'hello': true, 'run.status': true, 'results.changed': true,
         'samples.changed': true, 'verdict.changed': true, 'resync': true
     };
     // Event types that make the tab follow the configuration service.
     var FOLLOW = {'config.changed': true};
+    // Event types that make the tab ask whether a preparation changed.
+    var ANNOUNCE = {'job.done': true};
     var DEBOUNCE_MS = 250;
     var SET_ATTEMPTS = 10;
     var SET_RETRY_MS = 500;
@@ -98,6 +108,9 @@
         }
         if (FOLLOW[type]) {
             writeStore('config-announced', {announced: Date.now()}, 1);
+        }
+        if (ANNOUNCE[type]) {
+            writeStore('job-announced', {announced: Date.now()}, 1);
         }
     }
 

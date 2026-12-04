@@ -111,7 +111,6 @@ def _load_live_mappings_locked(kraken_db: str, prior_info: Optional[dict]):
     from nanometa_live.core.taxonomy.taxid_mapping import (
         TaxidMappingCollection,
         set_mapping_collection,
-        slim_mapping_store_payload,
     )
 
     key = _mappings_key(kraken_db)
@@ -143,11 +142,18 @@ def _load_live_mappings_locked(kraken_db: str, prior_info: Optional[dict]):
         "Loaded taxid mappings: %s entries, %s exact, %s fuzzy",
         collection.total_entries, collection.mapped_exact,
         collection.mapped_fuzzy)
+    return _store_payloads(collection, db_hash, prior_info)
+
+
+def _store_payloads(collection, db_hash: str, prior_info: Optional[dict]):
+    """The three Store payloads of ``collection``."""
+    from nanometa_live.core.taxonomy.db_info import build_db_info
+    from nanometa_live.core.taxonomy.taxid_mapping import (
+        slim_mapping_store_payload)
+
     # Shared builder keeps this writer's key set identical to the Scan
     # Database and override-editor writers (G7); the scan's statistics and
     # coverage are carried over for the same database (the G10 panel).
-    from nanometa_live.core.taxonomy.db_info import build_db_info
-
     prior = prior_info if (prior_info or {}).get("hash") == db_hash else {}
     db_info = build_db_info(collection.profile,
                             db_hash=collection.database_hash or db_hash,
@@ -156,6 +162,34 @@ def _load_live_mappings_locked(kraken_db: str, prior_info: Optional[dict]):
                             coverage=(prior or {}).get("coverage"))
     return (slim_mapping_store_payload(collection.to_dict()), db_info,
             collection.updated_at.isoformat())
+
+
+def live_store_payloads(kraken_db: str, prior_info: Optional[dict] = None):
+    """The three Store payloads of the collection in use, for a tab whose
+    Stores were not filled by the load that made it live.
+
+    ``load_live_mappings`` answers only the call that found the file
+    changed; the collection is process-wide, so when a ``/v2`` job, another
+    tab or a preparation follower loaded it, this tab's polling tick finds
+    nothing changed and its Stores keep the earlier mappings. Returns None
+    when the collection in use was not loaded for ``kraken_db`` (or could
+    not be read), ``NO_MAPPINGS`` when that database has no mapping file.
+    Reads no file.
+    """
+    from nanometa_live.core.taxonomy.taxid_mapping import (
+        get_mapping_collection)
+
+    with _load_lock:
+        key = _loaded_mappings_key
+        collection = get_mapping_collection()
+    if key is None or key[0] != kraken_db:
+        return None
+    if key[3] is None:
+        return NO_MAPPINGS
+    if not collection or (collection.database_hash and key[2]
+                          and collection.database_hash != key[2]):
+        return None
+    return _store_payloads(collection, key[2], prior_info)
 
 
 def after_preparation(config: Mapping[str, Any]) -> None:
