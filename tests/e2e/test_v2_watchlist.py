@@ -40,9 +40,13 @@ FOODBORNE = "foodborne"
 #: The budgets of the 129-entry list (design: large-watchlist invariants).
 DOM_BUDGET = 3_000
 PAYLOAD_BUDGET = 64 * 1024
-#: The hub ticks every 10 s when idle; a verdict that moves sooner was
-#: moved by the watchlist change's wake and its event, not by a tick.
-VERDICT_BOUND_S = 8.0
+#: The verdict on both pages after a switch in /v2. The hub ticks every
+#: 10 s when idle, so a bound of 3 s holds only through the change's wake
+#: and its event (measured 0.07 to 0.08 s at a load of 3 to 5; the rest is
+#: margin for a loaded machine), not through a tick.
+VERDICT_BOUND_S = 3.0
+#: Dash's polling interval while warming up and during a run (10 s).
+ACTIVE_POLL_S = 10.0
 
 # The page's fixed words (frontend/src/watchlist/words.ts, Dash's).
 TABLE_TITLE = "Monitored Pathogens"
@@ -162,6 +166,76 @@ def _open_dash_watchlist(page, server):
     _expect()(page.locator("#quick-start-foodborne")).to_be_visible()
 
 
+class DashCalls:
+    """Every Dash callback request of a page, as (outputs, changed inputs),
+    with the status of its answer once it arrives (200: outputs written;
+    204: PreventUpdate)."""
+
+    def __init__(self, page):
+        import json
+        self.calls = []
+        self._json = json
+        page.on("request", self._request)
+        page.on("response", self._response)
+
+    def _request(self, request):
+        if request.method != "POST" or not request.url.endswith("/_dash-update-component"):
+            return
+        try:
+            body = self._json.loads(request.post_data or "{}")
+        except ValueError:
+            return
+        self.calls.append({"request": request, "output": body.get("output", ""),
+                           "changed": body.get("changedPropIds") or [], "status": None,
+                           "body": None})
+
+    def _response(self, response):
+        for call in self.calls:
+            if call["request"] is response.request:
+                try:
+                    call["body"] = response.text() if response.status == 200 else ""
+                except Exception:          # a body gone from the browser's cache
+                    call["body"] = None
+                call["status"] = response.status
+
+    def mark(self) -> int:
+        return len(self.calls)
+
+    def since(self, mark: int, output: str):
+        return [c for c in self.calls[mark:] if output in c["output"]]
+
+    def settle(self, page, quiet_ms: int = 1_500, timeout_s: float = 30):
+        """Wait until every request has its answer and none came for ``quiet_ms``."""
+        deadline = time.monotonic() + timeout_s
+        last, quiet_since = len(self.calls), time.monotonic()
+        while time.monotonic() < deadline:
+            page.wait_for_timeout(100)
+            if len(self.calls) != last or any(c["status"] is None for c in self.calls):
+                last, quiet_since = len(self.calls), time.monotonic()
+            elif time.monotonic() - quiet_since >= quiet_ms / 1000:
+                return
+        raise AssertionError("Dash's callbacks did not settle")
+
+
+#: The outputs of Dash's watchlist follow (the notice armed by config.changed
+#: or a tick, then the check that renders), and of the tab's stats render.
+NOTICE_OUTPUT = "watchlist-follow-check.max_intervals"
+RENDER_OUTPUT = "watchlist-follow-check.disabled@"
+STATS_OUTPUT = "watchlist-stat-total.children"
+FOLLOWED = '"followed-'
+
+
+def _notices_by_event(calls, mark):
+    """The follow's notices since ``mark`` that config.changed fired."""
+    return [c for c in calls.since(mark, NOTICE_OUTPUT)
+            if "config-announced.data" in c["changed"]]
+
+
+def _followed_renders(calls, mark):
+    """The follow's checks since ``mark`` that rendered a change."""
+    return [c for c in calls.since(mark, RENDER_OUTPUT) if FOLLOWED in (c["body"] or "")]
+
+
 def _dash_quick_start_on(page):
     """Dash draws a switched-on list's button filled (``btn-warning`` for
     Food Safety), a switched-off one outlined."""
@@ -185,14 +259,22 @@ def _dash_toggle(page, name: str, *, wanted_on: bool):
 # --------------------------------------------------------------------------- #
 
 def test_a_change_in_v2_is_seen_in_dash_and_back(live_server, context, dataset_clear):
+    """A list switched on in /v2 is on in an open Dash tab, noticed through
+    config.changed and within one polling interval of the click; an entry
+    switched off in Dash is off in the open /v2 page without a reload. The
+    second direction is not timed against the polling interval: the /v2
+    page refetches on config.changed and, without a stream, every 10 s."""
     server = live_server(dataset_clear, full_dash=True)
     outside: list = []
     dash, v2 = context.new_page(), context.new_page()
     for p in (dash, v2):
         p.on("request", outside_requests(server.origin, outside))
-    _open_dash_watchlist(dash, server)
+    calls = DashCalls(dash)
+    _open_dash_watchlist(dash, server)                # opened first: it holds the stream
     _expect()(_dash_quick_start_on(dash)).to_have_count(0)
     _open(v2, server, q=ANTHRACIS)
+    calls.settle(dash)
+    mark = calls.mark()
     foodborne = _list(server, FOODBORNE)
     assert foodborne["enabled"] is False, foodborne
 
@@ -206,9 +288,13 @@ def test_a_change_in_v2_is_seen_in_dash_and_back(live_server, context, dataset_c
     _expect()(_polite(v2, NOTICES)).to_contain_text(answer.value.json()["sentence"])
     _expect()(button).to_have_attribute("aria-pressed", "true")
     assert _list(server, FOODBORNE)["enabled"] is True
-    # The open Dash tab follows (config.changed marks its config-announced).
+    # The open Dash tab follows: noticed through config.changed (it marks
+    # config-announced), within one polling interval of the click.
     _expect()(_dash_quick_start_on(dash)).to_have_count(1)
-    print(f"\n/v2 -> Dash quick start: {time.monotonic() - clicked:.2f} s (load {_load()})")
+    took = time.monotonic() - clicked
+    print(f"\n/v2 -> Dash quick start: {took:.2f} s (load {_load()})")
+    assert _notices_by_event(calls, mark), [c["changed"] for c in calls.since(mark, NOTICE_OUTPUT)]
+    assert took < ACTIVE_POLL_S, took
 
     # Dash switches the watched entry off; /v2 shows it off without a reload.
     _expect()(_switch(v2, ANTHRACIS)).to_be_checked()
@@ -231,20 +317,67 @@ def test_a_change_in_v2_is_seen_in_dash_and_back(live_server, context, dataset_c
 def test_an_open_dash_watchlist_tab_follows_a_change_from_v2(live_server, context,
                                                              dataset_clear):
     """The quick start, the stats and the table of an open Dash tab follow a
-    change made in /v2 (Task 12b; it did not until a reload). The wait
-    covers the event and two polling ticks at the active cadence."""
+    change made in /v2 (Task 12b; it did not until a reload), through the
+    event: the follow that writes the change is the one config.changed
+    fired, and it lands within one polling interval of the click."""
     server = live_server(dataset_clear, full_dash=True)
-    dash, v2 = context.new_page(), context.new_page()
+    dash = context.new_page()                  # opened first: it holds the stream
+    calls = DashCalls(dash)
     _open_dash_watchlist(dash, server)
+    v2 = context.new_page()
     _open(v2, server)
     name = _list(server, FOODBORNE)["name"]
+    calls.settle(dash)
+    mark = calls.mark()
+    clicked = time.monotonic()
     with _answer(v2, "PUT", f"/lists/{FOODBORNE}") as answer:
         _quick_start(v2, name).click()
     assert answer.value.status == 200, answer.value.text()
     _expect()(_dash_quick_start_on(dash)).to_have_count(1, timeout=20_000)
+    took = time.monotonic() - clicked
+    calls.settle(dash)
+    # The change was noticed through config.changed (the notice's changed
+    # input is config-announced, armed: 200), not by a polling tick, and
+    # rendered once by the check it armed.
+    notices = [(c["changed"], c["status"]) for c in calls.since(mark, NOTICE_OUTPUT)]
+    assert [c["status"] for c in _notices_by_event(calls, mark)][:1] == [200], notices
+    assert not [n for n in notices if "update-interval.n_intervals" in n[0] and n[1] == 200], notices
+    assert len(_followed_renders(calls, mark)) == 1, notices
+    print(f"\n/v2 -> an open Dash tab: {took:.2f} s, noticed through "
+          f"config-announced (load {_load()})")
+    assert took < ACTIVE_POLL_S, took
     total = str(_view(server)["stats"]["total"])
     _expect()(dash.locator("#watchlist-stat-total")).to_have_text(total)
     _expect()(dash.locator("#watchlist-pathogen-count")).to_have_text(total)
+
+
+def test_a_change_made_in_the_dash_tab_is_rendered_once(live_server, context,
+                                                        dataset_clear):
+    """A change made in the Dash tab moves the service's version, whose
+    config.changed usually reaches the page before the change's own answer.
+    The follow then must not render the change a second time: the stats
+    render runs once (fix round 1 of Task 12)."""
+    server = live_server(dataset_clear, full_dash=True)
+    dash = context.new_page()                  # the only page: it holds the stream
+    calls = DashCalls(dash)
+    _open_dash_watchlist(dash, server)
+    calls.settle(dash)
+    mark = calls.mark()
+    dash.locator("#quick-start-foodborne").click()
+    _expect()(_dash_quick_start_on(dash)).to_have_count(1)
+    # The event of this change reached the page and the follow answered it.
+    deadline = time.monotonic() + 30
+    while not any(c["status"] for c in _notices_by_event(calls, mark)):
+        assert time.monotonic() < deadline, "no notice fired by this change's event"
+        dash.wait_for_timeout(100)
+    calls.settle(dash)
+    stats = calls.since(mark, STATS_OUTPUT)
+    notices = [(c["changed"], c["status"]) for c in calls.since(mark, NOTICE_OUTPUT)]
+    renders = [(c["status"], c["body"]) for c in calls.since(mark, RENDER_OUTPUT)]
+    print(f"\nafter one quick-start click: {len(stats)} stats render(s); "
+          f"notices {notices}; checks {renders}")
+    assert len(stats) == 1, (len(stats), notices, renders)
+    assert _followed_renders(calls, mark) == [], renders
 
 
 # --------------------------------------------------------------------------- #

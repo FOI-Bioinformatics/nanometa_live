@@ -1191,96 +1191,152 @@ def test_only_the_service_calls_a_manager_mutator():
 
 
 # --------------------------------------------------------------------------- #
-# An open tab follows a change made elsewhere (Task 12b)
+# An open tab follows a change made elsewhere (Task 12b, fix round 1)
 # --------------------------------------------------------------------------- #
 # An open Dash Watchlist tab follows a watchlist change made elsewhere
-# (plan 4d Task 12b; design goal 4, decision 12).
+# (plan 4d Task 12b; design goal 4, decision 12), and renders a change made
+# in the tab itself once.
 #
-# A change made in /v2, in another Dash tab or by another instance on the
-# project moves the watchlist service's version without writing this tab's
-# Stores. ``follow_watchlist_service`` (Inputs ``config-announced``, which
-# ``sse_client.js`` marks on ``config.changed``, and the polling tick) bumps
-# ``watchlist-tab-state`` when the service has moved past the version this
-# tab last rendered (``watchlist-version-seen``, recorded by
-# ``record_watchlist_version`` on every ``watchlist-tab-state``), so every
-# render of the tab follows. The browser check is
-# ``tests/e2e/test_v2_watchlist.py::test_an_open_dash_watchlist_tab_follows_a_change_from_v2``.
+# ``follow_watchlist_service`` (Inputs ``config-announced``, which
+# ``sse_client.js`` marks on ``config.changed``, and the polling tick)
+# notices that the service's version is past both the one this tab recorded
+# (``watchlist-version-seen``) and the one its ``watchlist-tab-state``
+# carries (every writer puts the version its change produced there,
+# ``app/utils/watchlist_follow.tab_state``) and arms one check;
+# ``render_watchlist_followed`` bumps ``watchlist-tab-state`` at the check
+# if the version is still past. A change made in the tab sends its
+# ``config.changed`` before its own answer arrives (measured in Chromium);
+# by the check the answer has arrived. Browser checks:
+# ``tests/e2e/test_v2_watchlist.py::test_an_open_dash_watchlist_tab_follows_a_change_from_v2``
+# and ``::test_a_change_made_in_the_dash_tab_is_rendered_once``.
 
 TAB = PACKAGE / "app" / "tabs" / "watchlist_tab.py"
 
 
-def _follow(app):
-    return get_callback_fn(app, "watchlist-tab-state", input_contains="config-announced")
+def _notice(app):
+    return get_callback_fn(app, "watchlist-follow-check", input_contains="config-announced")
+
+
+def _render(app):
+    return get_callback_fn(app, "watchlist-tab-state",
+                           input_contains="watchlist-follow-check")
 
 
 def _record(app):
     return get_callback_fn(app, "watchlist-version-seen", input_contains="watchlist-tab-state")
 
 
+def _changed_here(tag):
+    """The ``watchlist-tab-state`` a change callback of the tab answers with."""
+    from nanometa_live.app.utils.watchlist_follow import tab_state
+    return tab_state(tag)
+
+
 def test_the_tab_records_the_version_its_renders_read(project, wl_app):
     assert _record(wl_app)({}) == get_watchlist_service().version
 
 
-def test_a_change_made_elsewhere_bumps_the_tab_state(project, wl_app):
+def test_a_change_made_elsewhere_is_noticed_and_rendered(project, wl_app):
     service = get_watchlist_service()
     seen = _record(wl_app)({})
-    assert service.set_list_enabled("beta", True).ok      # as /v2 does
-    state, recorded = _follow(wl_app)({"version": "x"}, None, seen)
-    assert recorded == service.version != seen
-    assert state == {"last_update": f"followed-{service.version}"}
+    held = _changed_here("page load")
+    assert service.set_list_enabled("beta", True).ok          # as /v2 does
+    assert _notice(wl_app)({"version": "x"}, None, seen, held, 0) == (False, 1)
+    state, recorded, disabled = _render(wl_app)(1, seen, held)
+    assert recorded == service.version != seen and disabled is True
+    assert state == {"last_update": f"followed-{service.version}",
+                     "version": service.version}
 
 
-def test_the_polling_tick_alone_follows_a_change(project, wl_app):
+def test_the_polling_tick_alone_notices_a_change(project, wl_app):
     """Without an event stream ``config-announced`` never moves; the tick
-    picks the change up."""
+    picks the change up and arms one more check than has fired."""
     service = get_watchlist_service()
     seen = _record(wl_app)({})
     assert service.set_list_enabled("beta", True).ok
-    state, recorded = _follow(wl_app)(None, 7, seen)
-    assert recorded == service.version and state["last_update"].startswith("followed-")
+    assert _notice(wl_app)(None, 7, seen, {}, 3) == (False, 4)
 
 
-def test_nothing_new_renders_nothing(project, wl_app):
+def test_nothing_new_is_neither_noticed_nor_rendered(project, wl_app):
+    from dash import no_update
     seen = _record(wl_app)({})
     with pytest.raises(PreventUpdate):
-        _follow(wl_app)(None, 3, seen)
+        _notice(wl_app)(None, 3, seen, {}, 0)
     with pytest.raises(PreventUpdate):
-        _follow(wl_app)({"version": "x"}, None, seen)
+        _notice(wl_app)({"version": "x"}, None, seen, {}, 0)
+    assert _render(wl_app)(1, seen, {}) == (no_update, no_update, True)
+    with pytest.raises(PreventUpdate):
+        _render(wl_app)(0, seen, {})                        # armed, not fired
 
 
-def test_a_change_this_tab_made_is_not_rendered_twice(project, wl_app):
-    """The tab's own change bumps ``watchlist-tab-state``, which records the
-    new version; the follow then finds nothing new."""
+def test_a_change_this_tab_made_is_rendered_once_when_its_event_comes_first(
+        project, wl_app):
+    """The usual order (measured in Chromium): the change's config.changed
+    reaches the page while its own answer is on the way, so the notice sees
+    neither the recorded nor the carried version and arms the check. The
+    answer then arrives carrying the version it produced, and the check
+    renders nothing."""
+    from dash import no_update
     service = get_watchlist_service()
+    seen = _record(wl_app)({})
+    before = _changed_here("page load")
+    assert service.set_list_enabled("beta", True).ok          # the click's change
+    assert _notice(wl_app)({"version": "x"}, None, seen, before, 0) == (False, 1)
+    answer = _changed_here("enable-beta")                     # the click's answer
+    assert answer["version"] == service.version
+    assert _render(wl_app)(1, seen, answer) == (no_update, no_update, True)
+
+
+def test_a_change_this_tab_made_is_rendered_once_when_its_answer_comes_first(
+        project, wl_app):
+    service = get_watchlist_service()
+    seen = _record(wl_app)({})
     assert service.set_list_enabled("beta", True).ok
-    seen = _record(wl_app)({"last_update": "enable-beta"})
+    answer = _changed_here("enable-beta")
     with pytest.raises(PreventUpdate):
-        _follow(wl_app)({"version": "x"}, 4, seen)
+        _notice(wl_app)({"version": "x"}, None, seen, answer, 0)
+    with pytest.raises(PreventUpdate):                         # and once recorded
+        _notice(wl_app)({"version": "x"}, None, _record(wl_app)(answer), {}, 0)
 
 
 def test_the_tick_takes_on_another_instances_change(project, wl_app):
     """D2b: another instance on the project writes the state file; the
-    tick's ``refresh_if_changed`` loads it and the tab follows."""
+    tick's ``refresh_if_changed`` loads it and the tab notices."""
     service = get_watchlist_service()
     seen = _record(wl_app)({})
     other = WatchlistService(manager=WatchlistManager())
     other.boot({"project_dir": str(project),
                 "data_dir": str(project.parent / "data")})
     assert other.set_list_enabled("beta", True).ok
-    state, recorded = _follow(wl_app)(None, 9, seen)
-    assert recorded == service.version != seen
+    assert _notice(wl_app)(None, 9, seen, {}, 0) == (False, 1)
+    assert service.version != seen
     assert "beta" in service.manager.enabled_watchlist_ids()
 
 
-def test_the_follow_is_a_synchronous_main_process_callback():
-    """It takes the per-tick Input, so it must not be a background callback
-    (a spawn per tick); and the version it compares lives in a per-tab
-    Store, never a module variable."""
+def test_the_follow_is_synchronous_and_keeps_no_module_state():
+    """Both callbacks run in the main process (the notice takes the per-tick
+    Input, so a background callback would spawn a process per tick), and
+    what the tab rendered lives in its Stores, never a module variable."""
     tree = ast.parse(TAB.read_text())
-    follow = next(n for n in ast.walk(tree)
-                  if isinstance(n, ast.FunctionDef) and n.name == "follow_watchlist_service")
-    decorator = ast.unparse(follow.decorator_list[0])
-    assert "update-interval" in decorator and "config-announced" in decorator
-    assert "background" not in decorator
-    assert "State('watchlist-version-seen'" in decorator
-    assert not [n for n in ast.walk(follow) if isinstance(n, (ast.Global, ast.Nonlocal))]
+    for name, needs in (("follow_watchlist_service", ("update-interval", "config-announced")),
+                        ("render_watchlist_followed", ("watchlist-follow-check",))):
+        fn = next(n for n in ast.walk(tree)
+                  if isinstance(n, ast.FunctionDef) and n.name == name)
+        decorator = ast.unparse(fn.decorator_list[0])
+        assert all(n in decorator for n in needs), name
+        assert "background" not in decorator, name
+        assert "State('watchlist-version-seen'" in decorator, name
+        assert "State('watchlist-tab-state'" in decorator, name
+        assert not [n for n in ast.walk(fn) if isinstance(n, (ast.Global, ast.Nonlocal))]
+
+
+def test_every_writer_of_the_tab_state_carries_the_version():
+    """A ``watchlist-tab-state`` value written without the version its change
+    produced would make the follow render that change a second time."""
+    literal = re.compile(r"""\{\s*["']last_update["']""")
+    offenders = [f"{path.relative_to(ROOT)}:{n}"
+                 for path in (PACKAGE / "app").rglob("*.py")
+                 if path.name != "watchlist_follow.py"
+                 for n, line in enumerate(path.read_text().splitlines(), 1)
+                 if literal.search(line)]
+    assert offenders == []

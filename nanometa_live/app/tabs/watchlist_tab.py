@@ -43,6 +43,7 @@ from nanometa_live.app.layouts.watchlist_layout import (
     create_missing_genome_item,
 )
 from nanometa_live.app.app import background_callback_manager
+from nanometa_live.app.utils.watchlist_follow import rendered_version, tab_state
 from nanometa_live.app.utils.config_follow import (
     refusal_alert, remote_refusal, toast_message)
 
@@ -126,37 +127,78 @@ def register_watchlist_callbacks(app: Dash) -> None:
         service = get_watchlist_service()
         return service.version if service is not None else None
 
+    def _moved_past(service, seen, tab_state_now) -> bool:
+        """Whether the service's version is neither the one this tab last
+        recorded nor the one its ``watchlist-tab-state`` carries."""
+        return service.version not in (seen, rendered_version(tab_state_now))
+
     @app.callback(
-        Output("watchlist-tab-state", "data", allow_duplicate=True),
-        Output("watchlist-version-seen", "data", allow_duplicate=True),
+        Output("watchlist-follow-check", "disabled"),
+        Output("watchlist-follow-check", "max_intervals"),
         Input("config-announced", "data"),
         Input("update-interval", "n_intervals"),
         State("watchlist-version-seen", "data"),
+        State("watchlist-tab-state", "data"),
+        State("watchlist-follow-check", "n_intervals"),
         prevent_initial_call=True,
     )
-    def follow_watchlist_service(_announced, _tick, seen):
-        """Bump ``watchlist-tab-state`` when the watchlist changed elsewhere.
+    def follow_watchlist_service(_announced, _tick, seen, tab_state_now, checks):
+        """Notice that the watchlist changed elsewhere; the check below
+        renders it.
 
         A change made in /v2, in another Dash tab or by another instance on
         the project moves the service's version without writing this tab's
         Stores, so an open Watchlist tab kept its quick start, files and
-        table until a reload. ``config.changed`` (whose data carries the
-        watchlist version) marks ``config-announced`` at once; without an
-        event stream the polling tick picks the change up, and the tick also
-        takes on another instance's write to the state file
-        (``refresh_if_changed``, one ``stat`` when nothing changed). Every
-        reader of ``watchlist-tab-state`` follows: the tab's renders, the
-        entries snapshot of the background workers and the verdict banner.
-        Main process, synchronous and cheap: an unchanged version is
-        ``PreventUpdate``."""
+        table until a reload (Task 12b). ``config.changed`` (whose data
+        carries the watchlist version) marks ``config-announced`` at once;
+        without an event stream the polling tick picks the change up, and
+        the tick also takes on another instance's write to the state file
+        (``refresh_if_changed``, one ``stat`` when nothing changed). Main
+        process, synchronous and cheap: an unchanged version is
+        ``PreventUpdate``.
+
+        A moved version is not rendered here but armed for one check
+        ``FOLLOW_SETTLE_MS`` later (the ``watchlist-follow-check`` interval,
+        one more interval than it has fired). A change made in this tab
+        sends its ``config.changed`` while the change's own answer is on its
+        way, and that answer renders the change and carries the version it
+        produced (``app/utils/watchlist_follow.tab_state``): measured in
+        Chromium, the event's request left 85 ms after the click and before
+        the answer arrived, so rendering at once rendered every same-tab
+        change twice (fix round 1 of Task 12). By the check, the answer has
+        arrived and there is nothing to render."""
         service = get_watchlist_service()
         if service is None:
             raise PreventUpdate
         service.refresh_if_changed()
-        version = service.version
-        if version == seen:
+        if not _moved_past(service, seen, tab_state_now):
             raise PreventUpdate
-        return {"last_update": f"followed-{version}"}, version
+        return False, (checks or 0) + 1
+
+    @app.callback(
+        Output("watchlist-tab-state", "data", allow_duplicate=True),
+        Output("watchlist-version-seen", "data", allow_duplicate=True),
+        Output("watchlist-follow-check", "disabled", allow_duplicate=True),
+        Input("watchlist-follow-check", "n_intervals"),
+        State("watchlist-version-seen", "data"),
+        State("watchlist-tab-state", "data"),
+        prevent_initial_call=True,
+    )
+    def render_watchlist_followed(checks, seen, tab_state_now):
+        """Bump ``watchlist-tab-state`` when the service is still past what
+        this tab renders, ``FOLLOW_SETTLE_MS`` after the follow noticed it.
+        Every reader of the Store follows: the tab's renders, the entries
+        snapshot of the background workers and the verdict banner. Measured
+        in Chromium: one stats render per same-tab click
+        (tests/e2e/test_v2_watchlist.py::test_a_change_made_in_the_dash_tab_is_rendered_once)
+        and a change from /v2 on an open tab within about a second."""
+        if not checks:
+            raise PreventUpdate
+        service = get_watchlist_service()
+        if service is None or not _moved_past(service, seen, tab_state_now):
+            return no_update, no_update, True
+        version = service.version
+        return tab_state(f"followed-{version}"), version, True
 
     # ---------------------------------------------------------------------
     # Stats Bar Update
@@ -266,7 +308,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
                 f"Disabled {title} ({removed} entries removed)"
             ], className="text-secondary")
         action = "enable" if wanted else "disable"
-        return ({"last_update": f"{action}-{wl_id}"},
+        return (tab_state(f"{action}-{wl_id}"),
                 (current_refresh or 0) + 1, feedback)
 
     # ---------------------------------------------------------------------
@@ -453,23 +495,23 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if refused:
             # The tab state moves so the list is drawn again with the switch
             # at the state the watchlist holds; nothing else changes.
-            return ({"last_update": f"refused-{changed_id}"}, no_update,
+            return (tab_state(f"refused-{changed_id}"), no_update,
                     toast_message(*refused))
         if not changed_id:
             raise PreventUpdate
         service = get_watchlist_service()
         if service is None:
-            return ({"last_update": f"not-changed-{changed_id}"}, no_update,
+            return (tab_state(f"not-changed-{changed_id}"), no_update,
                     _not_changed(NO_SERVICE_SENTENCE))
         outcome = service.set_list_enabled(changed_id, bool(changed_value))
         if not outcome.ok:
             # Drawn again at the held state, with the reason.
-            return ({"last_update": f"not-changed-{changed_id}"}, no_update,
+            return (tab_state(f"not-changed-{changed_id}"), no_update,
                     _not_changed(outcome.sentence))
 
         # Return updated state and increment refresh counter
         new_refresh = (current_refresh or 0) + 1
-        return {"last_update": str(ctx.triggered_id)}, new_refresh, no_update
+        return tab_state(str(ctx.triggered_id)), new_refresh, no_update
 
     # ---------------------------------------------------------------------
     # Watchlist Expand/Collapse
@@ -570,10 +612,10 @@ def register_watchlist_callbacks(app: Dash) -> None:
                 refused = remote_refusal()
                 if refused:
                     # Drawn again at the held state; nothing else changes.
-                    return ({"last_update": f"refused-{taxid}"},
+                    return (tab_state(f"refused-{taxid}"),
                             toast_message(*refused))
                 if service is None:
-                    return ({"last_update": f"not-changed-{taxid}"},
+                    return (tab_state(f"not-changed-{taxid}"),
                             _not_changed(NO_SERVICE_SENTENCE))
                 entry_id = service.entry_id_of(taxid)
                 if entry_id is None:
@@ -581,10 +623,10 @@ def register_watchlist_callbacks(app: Dash) -> None:
                 outcome = service.set_entries_enabled([entry_id], bool(value))
                 if not outcome.ok:
                     # Drawn again at the held state, with the reason.
-                    return ({"last_update": f"not-changed-{taxid}"},
+                    return (tab_state(f"not-changed-{taxid}"),
                             _not_changed(outcome.sentence))
 
-                return {"last_update": f"nested-toggle-{taxid}"}, no_update
+                return tab_state(f"nested-toggle-{taxid}"), no_update
 
         raise PreventUpdate
 
@@ -929,7 +971,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
 
         new_refresh = (current_refresh or 0) + 1
         action = "enable-all" if enable else "disable-all"
-        return {"last_update": action}, new_refresh, no_update
+        return tab_state(action), new_refresh, no_update
 
     # ---------------------------------------------------------------------
     # Individual Pathogen Actions
@@ -995,7 +1037,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
             return no_update, no_update, _not_changed(outcome.sentence)
 
         new_refresh = (current_refresh or 0) + 1
-        return {"last_update": f"toggle-{taxid}"}, new_refresh, no_update
+        return tab_state(f"toggle-{taxid}"), new_refresh, no_update
 
     # ---------------------------------------------------------------------
     # Edit Modal
@@ -1145,7 +1187,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
             outcome = service.update_entry(opened.get("entry_id"), fields,
                                            opened.get("values") or {})
             if outcome.ok:
-                return ({"last_update": f"edit-{opened.get('entry_id')}"},) \
+                return (tab_state(f"edit-{opened.get('entry_id')}"),) \
                     + default_return[1:]
             feedback = dbc.Alert(outcome.sentence, color="warning",
                                  className="mt-2 py-2")
@@ -1452,7 +1494,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
             "message": (f"Validated {validated} of {total} entries. "
                         f"{outcome.sentence} {detail}"),
         }
-        return ({"last_update": f"validate-{validated}-{outcome.version}"},
+        return (tab_state(f"validate-{validated}-{outcome.version}"),
                 new_refresh, toast)
 
     # ---------------------------------------------------------------------
@@ -1725,7 +1767,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
             return (no_update, dbc.Alert(outcome.sentence, color=color, duration=6000),
                     *([no_update] * 7))
         return (
-            {"last_update": f"add-{outcome.version}"},
+            tab_state(f"add-{outcome.version}"),
             dbc.Alert(outcome.sentence, color="success", duration=3000),
             "",  # Clear name
             "",  # Clear taxid
@@ -1787,7 +1829,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
             outcome = service.remove_custom(target.get("entry_id"))
             if not outcome.ok:
                 return closed[:5] + (_not_changed(outcome.sentence),)
-            return (False, None, "", {"last_update": f"remove-{outcome.version}"},
+            return (False, None, "", tab_state(f"remove-{outcome.version}"),
                     (current_refresh or 0) + 1,
                     toast_message("Watchlist", outcome.sentence, "success"))
         # A row's Remove: rows added by a new page re-fire this ALL input
@@ -2158,7 +2200,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
             ])
 
         filename = result.get("filename", "")
-        return {"last_update": f"upload-{filename}"}, _render_import_result(result)
+        return tab_state(f"upload-{filename}"), _render_import_result(result)
 
     @app.callback(
         [
@@ -2284,7 +2326,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         outcome = service.delete_list(watchlist_id)
         # A list switched off whose file could not be deleted is a change
         # (the version moved) that is refused: the views are drawn again.
-        state = ({"last_update": f"delete-{watchlist_id}"}
+        state = (tab_state(f"delete-{watchlist_id}")
                  if outcome.version != before else no_update)
         if not outcome.ok:
             return state, dbc.Alert(outcome.sentence, color="warning",

@@ -15,6 +15,8 @@ for the builders).
 from dash import html, dcc
 import dash_bootstrap_components as dbc
 
+from nanometa_live.app.utils.watchlist_follow import FOLLOW_SETTLE_MS
+
 from nanometa_live.app.components.modern_components import WorkflowStepper, ActionRow
 from nanometa_live.app.layouts.watchlist_layout import (
     _create_stats_bar,
@@ -124,6 +126,10 @@ def create_watchlist_preparation_layout() -> html.Div:
         # follow bumps watchlist-tab-state when the service has moved past
         # it (a change made in /v2, another tab or another instance).
         dcc.Store(id="watchlist-version-seen", data=None),
+        # Fires once, FOLLOW_SETTLE_MS after the follow noticed a change
+        # made elsewhere (the follow raises max_intervals by one).
+        dcc.Interval(id="watchlist-follow-check", interval=FOLLOW_SETTLE_MS,
+                     n_intervals=0, max_intervals=0, disabled=True),
         dcc.Store(id="api-lookup-result", data=None),
         build_genome_import_store(),
 

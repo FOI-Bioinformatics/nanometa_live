@@ -62,6 +62,7 @@ from nanometa_live.app.tabs.main_tab_helpers import (  # noqa: E402
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.config_follow import remote_refusal, toast_message
+from nanometa_live.app.utils.watchlist_follow import tab_state
 from nanometa_live.app.utils.remote_gate import register_request_gate
 from nanometa_live.viewmodels.configuration_fields import field_default
 from nanometa_live.app.utils.on_demand_results import on_demand_results
@@ -641,7 +642,7 @@ def register_main_callbacks(app: Dash):
             logging.info(f"Added custom watchlist entry: {species_name} (taxid: {taxid})")
 
         return (_watchlist_store_data(manager), no_update,
-                {"last_update": f"star-{taxid}"})
+                tab_state(f"star-{taxid}"))
 
     # The star of a WATCHED card: it names its entry by the manager's key
     # and toggles that entry; it never adds one. Keyed by the card's taxid
@@ -696,7 +697,7 @@ def register_main_callbacks(app: Dash):
         logging.info(f"Watchlist entry {entry.name} (key: {key}) "
                      f"set to enabled={new_state}")
         return (_watchlist_store_data(manager), no_update,
-                {"last_update": f"star-entry-{key}"})
+                tab_state(f"star-entry-{key}"))
 
     # Toggle collapse for "Not Detected" watchlist section. The cards are
     # rendered HERE, on open, from the species dicts the results callback
