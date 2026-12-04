@@ -10,8 +10,9 @@ own review; the ledger and the task reports are kept in the plan workspace
 the tracked files). "Ledger" is `progress.md` there; "Task N report" is
 `task-N-report.md`. Design: `docs/superpowers/specs/2026-12-04-react-migration-phase4e-preparation-design.md`.
 This note states what was built, measured and not measured; it does not
-declare a review passed, the whole-branch review of the plan has not been
-made yet, and the project owner has not reviewed it.
+declare a review passed. The whole-branch review was made after the first
+version of this note, and its fix wave is recorded below ("Final review fix
+wave"); the project owner has not reviewed it.
 
 ## Outcome
 
@@ -323,6 +324,73 @@ not timed).
 | `NANOMETA_E2E=1` `tests/e2e/test_v2_preparation.py`, `test_v2_watchlist.py`, `test_v2_configuration.py` | 34 passed, 1 failed (301.3 s under xdist, load 8.7 at the start, 8.5 at the end): the failure is the known flake `test_v2_configuration.py::test_a_v2_apply_reaches_a_dash_tab` ("the control did not show 'Applied on v2 4' within 26.0 s (shows 'Applied on v2 3')"); re-run alone with `-n 0` it passed (30.0 s, load 7.7 to 8.1) |
 | `tests/test_parity_checklists.py`, `tests/test_decision_records.py` | 56 passed; with `test_compatibility_matrix`, `test_frontend_contract`, `test_api_openapi_snapshot`, `test_api_run_control`, `test_frontend_words_match_dash` and `test_cache_inventory`: 176 passed |
 
+## Final review fix wave (2026-12-04)
+
+The whole-branch review (two seats, `final-review-a.md` and
+`final-review-b.md` in the plan workspace) found no critical defect and
+listed sixteen items to fix; each was fixed test first (the failing test
+shown before the change), in four commits after `7282a980`:
+
+- A-I1: a Dash tab's follow gate re-read the shared genome manager during
+  a `/v2` job's genome stage and dropped the genomes the batch had fetched
+  but not yet saved; the BLAST stage then built nothing for them and read
+  done. `reload_metadata` now keeps a genome held in memory that the file
+  does not list while its FASTA is on disk (the reviewer's probe now reads
+  `built 1`).
+- A-I2: Dash's one-row download fetched and cached under the entry taxid;
+  its row now carries the genome taxid and the worker fetches the entry as
+  the `/v2` download does (both taxids, `download_genomes_batch`).
+- A-I3: `inspect.txt` is streamed into a temporary file and renamed only
+  when kraken2-inspect succeeds (`kraken_utils` and `database_indexer`); a
+  failed or timed-out run leaves no `inspect.txt`.
+- B-I1: the state hub keyed its verdict and `config.changed` on neither the
+  taxid mappings nor the database profile, so a `/v2` page kept a verdict
+  computed with the earlier mappings after Generate taxid mappings, Run All
+  or an override. The hub now compares `database_profile.matching_inputs()`
+  (the collection's identity and size and the profile's two flags,
+  in-memory reads); a quiet tick still makes one `check_data_freshness`
+  call and parses nothing.
+- A-m1: a start is refused at once only when the lock's record names a
+  live process; a record left by a killed worker (a Dash Cancel) and a
+  reader's probe no longer refuse it.
+- A-m2: only the follow gate advances a tab's `preparation-seen` stamps,
+  and the one-row download announces its end.
+- A-m3: the command line writes its records through `record_writer` (a
+  write error is logged, not a traceback).
+- A-m4: the taxonomy snapshot is written atomically and its stage records
+  `warnings` when nothing was written.
+- A-m5: three Dash workers build the genome manager inside the lock.
+- A-m6: `after_preparation` re-reads only a held manager of the configured
+  folder and never builds one.
+- B-M1: the page's own jobs hold its other controls and the server's
+  running sentence about them is not shown.
+- B-M2: a view in its error state keeps a running job's progress and
+  Cancel.
+- B-M3: a `/v2` job's end and a delete resubmit readiness with the genome
+  set changed, so the checklist follows within one check.
+- B-M5: a typed archive name without a folder opens the folder browser at
+  the server's start folder, not at `/`.
+- B-M6: `job.done` reads `GET /jobs` with a request of its own.
+- A-m7 and this note: CLAUDE.md's follow-time figures read five runs, 4.2
+  to 5.6 s, and 4.59 s after the fix round; the known limits were updated
+  for each fix and now list the review's kept items (B-M4 focus, the
+  snapshot's missing `gtdb_taxonomy`, `build_prep_result` counting skipped
+  stages, the two override definitions, the Validating Entries dialog
+  hypothesis and the smaller ones).
+
+Gates after the fix wave (head `772e2672` plus this documentation):
+
+| Gate | Result |
+|---|---|
+| `conda run -n nf-core python -m pytest -q -p no:cacheprovider` | 9066 passed, 290 skipped, 5 xfailed (201.3 s; 21 tests more than before the wave) |
+| `npm --prefix frontend test -- --run --testTimeout=60000 --maxWorkers=2` | 103 files, 915 tests passed (145.8 s, load 25.5 at the start, 11.7 at the end) |
+| `npm --prefix frontend run lint`, `typecheck`, `build` | clean, clean, built |
+| `npm --prefix frontend run size` | initial JavaScript 197.7 kB gzip (250), CSS 41.0 kB (60), Preparation 8.0 kB (20); other routes unchanged |
+| `npm --prefix frontend run check:api` | `schema.d.ts` matches `docs/api/openapi-v1.json` (no response changed; the OpenAPI snapshot and the fixtures were not regenerated) |
+| `conda run -n nf-core python scripts/check_code_size.py` | no new violation, 152 baselined |
+| `tests/test_decision_records.py`, `tests/test_parity_checklists.py` | 56 passed |
+| `NANOMETA_E2E=1` `tests/e2e/test_v2_preparation.py` and `test_v2_watchlist.py` | 20 passed (110.5 s under xdist, load 7.9 to 9.3), no flake |
+
 ## Open questions for the project owner
 
 1. Should Dash's per-row genome delete also ask for a confirmation, as
@@ -349,9 +417,9 @@ not timed).
    Delete All become a job?
 8. The Fix link of the readiness row "Taxonomy Cache" points at its stage
    in `/v2` only (an addition to Dash's four). Should Dash have it too?
-9. A Dash Cancel during `kraken2-inspect` may leave a partial
-   `<db>/inspect.txt` (not tested). Should it be written through a
-   temporary name as the other outputs are?
+9. (Answered by the final fix wave: `inspect.txt` is now written through
+   a temporary name; a Dash Cancel during `kraken2-inspect` may leave the
+   temporary file, which nothing sweeps.)
 10. The pre-existing browser test
     `tests/e2e/test_v2_configuration.py::test_a_v2_apply_reaches_a_dash_tab`
     fails under parallel load in about 2 of 10 runs (plan 4d). Should it be

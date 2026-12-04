@@ -169,7 +169,7 @@ Full walkthrough: [`docs/developer-guide.md`](docs/developer-guide.md).
 | `sample-selector-signature` | The sample-selector signature this tab last rendered; the selector rebuilds its options only when it differs |
 | `analyze-error-toasted` | The analysis error text this tab last toasted; cleared when the run leaves the error state |
 | `job-announced` | Written by `sse_client.js` on `job.done` (no `sse-tick` bump); makes the preparation follow gate check at once instead of at the next polling tick (plan 4e, R15) |
-| `preparation-seen` | `{records, genomes, busy}`: the stamps of the records file and the genome metadata file this tab last followed, and the busy sentence it shows; `follow_preparation_elsewhere` compares the files with it, and the renderer advances the stamps only on a render brought by a follow |
+| `preparation-seen` | `{records, genomes, busy}`: the stamps of the records file and the genome metadata file this tab last followed, and the busy sentence it shows; `follow_preparation_elsewhere` compares the files with it and is the only writer of the stamps (a render keeps them) |
 | `preparation-finished` | Written by a Dash preparation worker when it ends (`announce_finished`); `follow_finished_preparation` then runs `after_preparation` in the main process and bumps `genome-download-complete` |
 | `prep-cancel-request`, `taxmap-rescan-cancel-request`, `genome-download-cancel-request`, `blast-build-cancel-request`, `wizard-cancel-request` | The `cancel=` inputs of the preparation workers; a main-process gate (`CANCEL_GATES`) writes them only for a page on this machine, so a Cancel from another computer reaches no worker (F11) |
 
@@ -1439,10 +1439,13 @@ or BLAST database that read as present.
   wizard's Run All holds it for its whole run, export step included, R7),
   and `nanometa-prepare deploy`. Read routes never take it.
   `current_holder` reads the record first and probes with `LOCK_SH` only
-  when one exists, so a reader does not make a start fail (after a crash
-  left a stale record it can, for microseconds: "Known limits of Phase
-  4e"); a start that meets an empty record while the flock is held retries
-  five times at 10 ms.
+  when one exists. A record outlives a holder that was killed (a Dash
+  Cancel ends its worker, a crash), so a reader's probe could make the
+  next start read that dead holder as running; a start is refused at once
+  only when the record names a live process (`os.kill(pid, 0)`), and
+  otherwise retries the flock six times at 10 ms (`TAKE_ATTEMPTS`; final
+  review of plan 4e, A-m1,
+  `::test_a_record_left_by_a_cancelled_holder_does_not_refuse_a_start`).
   Pinned in `tests/test_preparation_state.py` (including a spawn-process
   test) and `tests/e2e/test_v2_preparation.py::test_v2_and_dash_refuse_each_other_while_one_runs`.
 - **Outputs are complete or absent** (`core/utils/genome_files.py`). A
@@ -1451,7 +1454,12 @@ or BLAST database that read as present.
   renamed; a BLAST database is built in `<blast>/.build-<taxid>-<random>/`
   and its files renamed into place with the header (`.nhr`, or `.nal`) last,
   so `has_blast_db` reads false until the set is whole; the index and the
-  mappings files go through `atomic_write_json`. A cancel is checked between
+  mappings files go through `atomic_write_json`; `inspect.txt` (which every
+  later index build trusts) is streamed into a temporary file in the
+  database folder and renamed only when kraken2-inspect succeeds, and the
+  taxonomy snapshot is written with `atomic_write_text` and raises when the
+  write fails, so its stage records `warnings` (final review, A-I3, A-m4;
+  `tests/test_inspect_file_atomic.py`). A cancel is checked between
   stages, genomes, BLAST builds and imported files; genomes are fetched at
   most three at a time, the fetches in progress finish and no new one starts
   (D4, R1). Leftovers of a killed write (a `.partial` file, a `.build-*`
@@ -1490,13 +1498,28 @@ or BLAST database that read as present.
   to no switched-on organism (F6).
 - **The app's state follows a preparation.** `live_mappings.after_preparation(config)`
   (`core/taxonomy/live_mappings.py`, never raises) loads the mappings of
-  the configured database (`load_live_mappings`) and reloads the genome
-  manager's metadata. Every `/v2` job calls it at its end, in the app's
+  the configured database (`load_live_mappings`) and re-reads the genome
+  metadata of the held manager when it serves the configured folder (it
+  never builds one: a build scans and runs makeblastdb in the caller's
+  thread; A-m6). Every `/v2` job calls it at its end, in the app's
   process, so the mapping collection, the database profile and the genome
-  manager are the app's at once; Dash calls it from the main-process
-  callback `follow_finished_preparation` (`preparation-finished`, and the
-  wizard's step relay). Imported by Dash, so it imports no pydantic and no
-  `api/` module.
+  manager are the app's at once, and then resubmits readiness with the
+  genome set changed, as a delete does (B-M3); Dash calls it from the
+  main-process callback `follow_finished_preparation`
+  (`preparation-finished`, written by every Dash worker that prepares,
+  the one-row download included, A-m2; and the wizard's step relay).
+  `reload_metadata` keeps a genome held in memory that the file does not
+  list yet while its FASTA is on disk: a batch download saves the file
+  once, at its end, and a Dash follow in between dropped the genomes a
+  `/v2` job had fetched, whose BLAST databases were then never built
+  (A-I1, `tests/test_preparation_outputs_atomic.py::test_a_reload_during_a_batch_keeps_the_genomes_it_fetched`).
+  The state hub keys its verdict and `config.changed` on
+  `database_profile.matching_inputs()` (the mapping collection's signature
+  and the profile's two flags, in-memory reads), so a mapping generation,
+  Run All or profile override from either interface recomputes the verdict
+  and every `/v2` page refetches (B-I1,
+  `tests/test_state_hub.py::TestConfigChanged::test_a_mapping_or_profile_change_republishes_the_verdict`).
+  Imported by Dash, so it imports no pydantic and no `api/` module.
 - **An open Dash tab follows a change made elsewhere** (Task 11b, R14,
   R15; `app/tabs/preparation_follow.py`). `follow_preparation_elsewhere` is
   a main-process gate (Inputs `update-interval` and `job-announced`) that
@@ -1512,15 +1535,18 @@ or BLAST database that read as present.
   collection in use (`live_store_payloads`): the load that made it live
   answered another caller, so the tab's own polling load found nothing
   changed. `render_last_records` draws each stage's last record on the Run
-  Preparation card ("Not run" without one) and the busy sentence; it
-  advances the stamps only on a render brought by `genome-download-complete`,
-  never on a page load or a tab switch (a tab switch had swallowed a change
-  made elsewhere, `::test_a_tab_switch_does_not_swallow_a_change_made_elsewhere`).
+  Preparation card ("Not run" without one) and the busy sentence; it never
+  advances the stamps: only the gate writes them, after it followed (a tab
+  switch, and then a Dash worker's own bump of `genome-download-complete`,
+  had swallowed a change,
+  `::test_a_tab_switch_does_not_swallow_a_change_made_elsewhere`,
+  `::test_a_render_from_a_dash_action_does_not_advance_the_stamps`; the
+  cost is one extra follow after a Dash action).
   `sse_client.js` writes `job-announced` on `job.done` (no `sse-tick` bump),
   so a `/v2` job's end reaches the tab at once; the polling tick is the
-  fallback. Measured: 4.1 to 5.6 s from a `/v2` Run All's end to the open
-  Dash tab showing its records and genome counts (Task 11b, six runs, load
-  3.6 to 13.9).
+  fallback. Measured: 4.2 to 5.6 s from a `/v2` Run All's end to the open
+  Dash tab showing its records and genome counts (Task 11b, five runs),
+  4.59 s after the Task 11b fix round.
 
 ## Validation System
 
@@ -3231,7 +3257,10 @@ preparation routes (two reads, nine writes), their models
 parameter `mode=archive` and the field `files` of `/config/folders`
 (`ConfigFoldersResponse.files`, empty outside archive mode), an optional
 sentence on `JobCancelled` (a cancelled preparation states what it kept)
-and `JobManager.cancel_requested`; no event type.
+and `JobManager.cancel_requested`; no event type. Its final fix wave made
+`config.changed` (and the verdict's recomputation) follow a change of the
+taxid mappings or the database profile (`matching_inputs`, B-I1); the
+event's data is unchanged.
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -4958,7 +4987,8 @@ The API changes only by addition within v1.
   reporter that turns `report()`'s `JobCancelled` into the flag, so a
   cancel never reads as a failed stage, and the job ends `cancelled` with
   a sentence stating what it kept. Every job calls `after_preparation` at
-  its end. A job outcome names no path (record sentences, organism and file
+  its end and then resubmits readiness with the genome set changed, as the
+  deletes do (B-M3). A job outcome names no path (record sentences, organism and file
   names). Measured answers (Task 8, median of 5, load 16.5 to 17.1): 3.4 to
   6.5 ms, Delete All of 129 genomes 95 to 103 ms; Task 11's browser test
   measured a refused start at 0.04 to 0.09 s and Cancel to the job's end at
@@ -4976,10 +5006,15 @@ The API changes only by addition within v1.
   drawn with `prepLevelStyle` (done neutral: green is reserved for ALL
   CLEAR, R12; warnings and failed are cautions). The jobs live in
   `PreparationTasksProvider` in the shell, and a running preparation,
-  download or import is taken up from `GET /jobs` when the page opens. The
-  page is read again every 10 s while shown and on `config.changed`; on
-  `job.done` the shell resolves the job's kind from `GET /jobs`
-  (`api/jobEnds.ts`, `PAGE_CHANGING_KINDS`) and marks the Preparation and
+  download or import is taken up from `GET /jobs` when the page opens.
+  While one of the page's three jobs runs or is asked for, its Run, Run
+  All, Download, deletes and Imports wait, and the server's running
+  sentence about that job is not shown (B-M1); the three job regions are
+  drawn also when the view is in its error state or not yet read (B-M2).
+  The page is read again every 10 s while shown and on `config.changed`; on
+  `job.done` the shell resolves the job's kind from `GET /jobs`, with a
+  request of its own (a read already in flight may predate the job's end,
+  B-M6; `api/jobEnds.ts`, `PAGE_CHANGING_KINDS`) and marks the Preparation and
   Watchlist pages stale only for a kind that can change them, so a lookup
   or an export reads neither page again. A delete marks both stale itself
   (no job, no event). Route budget 20 kB gzip, enforced by `npm run size`.
@@ -5662,10 +5697,10 @@ Known limits of Phase 4e (2026-12-04, Preparation; note
   follow of a database switch made elsewhere (F14) reaches the first tab
   to tick and the tabs the gate follows, not every tab at once.
 - The same change is followed once per open Dash tab (one
-  `after_preparation` and one render each), and can be followed twice in
-  one tab (a page-load tick and a Dash action's announcement); the mapping
-  Stores are rewritten on every move of the records file. Harmless, not
-  free.
+  `after_preparation` and one render each), and twice in the tab whose Dash
+  action made it (the action's announcement, then the gate's next tick,
+  since only the gate advances the stamps); the mapping Stores are
+  rewritten on every move of the records file. Harmless, not free.
 - A genome deleted from another tab, Dash or another instance reaches no
   open `/v2` Watchlist page: a delete is answered within its request and no
   server event announces it; the page shows it after a reload, a watchlist
@@ -5681,8 +5716,9 @@ Known limits of Phase 4e (2026-12-04, Preparation; note
 - The Test Download of *E. coli* is in Dash only (D8).
 - Dash's Cancel ends its worker process: the stage it interrupted writes no
   record (its previous record stays), and a `kraken2-inspect` the worker
-  had started may outlive it and leave a partial `<db>/inspect.txt`, which
-  is not written through a temporary name (not tested).
+  had started may outlive it; it writes a temporary
+  `<db>/.inspect.txt.<random>.tmp` that is never renamed and never swept
+  (not tested with a real Cancel).
 - Dash's genome statistics card and downloaded list still call
   `get_genome_manager(cache_dir)` and `get_all_genomes()`, which build and
   scan a manager for a folder that has none (a name lookup at NCBI,
@@ -5703,10 +5739,16 @@ Known limits of Phase 4e (2026-12-04, Preparation; note
   with the earlier profile. `nanometa-prepare deploy --home <folder>` takes
   the lock under that folder while it writes its records under the
   configuration's project state.
-- `/v2`'s Run, Download and Delete controls stay enabled while another
-  holder runs (a view up to 10 s old could keep them disabled after the
-  run ended); the server refuses with the busy sentence. Each `job.done`
-  costs one `GET /jobs` while a Preparation or Watchlist query is held.
+- `/v2`'s Run, Download, Delete and Import controls wait for this page's
+  own jobs but stay enabled while another holder (Dash, the command line,
+  another tab) runs (a view up to 10 s old could keep them disabled after
+  the run ended); the server refuses with the busy sentence. Each
+  `job.done` costs one `GET /jobs` of its own while a Preparation or
+  Watchlist query is held. Focus is not moved when a job starts or ends:
+  Run, Run All, a row's Download and the Imports disable their own button
+  on click (and a fetched row leaves the missing list), so a keyboard or
+  screen-reader user is left on the page body (as on the Watchlist page;
+  final review B-M4).
 - Delete All of 129 genomes took 95 to 103 ms (load 16.5 to 17); a cache of
   several hundred genomes would pass the 200 ms budget. A delete groups the
   BLAST files by their last dot, so the volumes of a multi-volume BLAST
@@ -5718,13 +5760,40 @@ Known limits of Phase 4e (2026-12-04, Preparation; note
   stage that finished can end as cancelled; `after_preparation` is skipped
   when the engine raises; the records file is created with mode 0600, and
   `write_record` over an unreadable file drops its other records without a
-  sentence; after a crash leaves a stale holder record, a start refused
-  while a reader's probe is held (about 1.5% of takes, for microseconds)
-  names the dead holder; the readiness severity is shown as its enum
-  value, upper-cased; the coverage warnings use a name rule (one word is a
+  sentence; the readiness severity is shown as its enum value,
+  upper-cased; the coverage warnings use a name rule (one word is a
   genus) when the taxonomy index is not loaded in the process; Dash's
   "Validating Entries" dialog opened by itself once under a load of about
-  90 in Task 11's browser tests (cause not found).
+  90 in Task 11's browser tests (cause not found; a hypothesis for the
+  owner: `request_validation` accepts any positive triggered value, so a
+  re-rendered row whose `watchlist-row-validate` button kept an earlier
+  positive `n_clicks` would start a validation when the row is added
+  again, the "lazily added pattern-matching components" trap, not
+  confirmed). From the final review: the entries snapshot carries no
+  `gtdb_taxonomy` (or `taxid_ncbi`, which the entry's `taxid` already
+  holds), so the GTDB-lineage kingdom step of a fetch is never reached;
+  `build_prep_result` counts skipped stages as completed (each skipped
+  record is listed under the banner); the profile override has two
+  definitions (Dash's and `/v2`'s, sharing `refresh_live_profile`); a
+  genome another process deleted whose FASTA stayed on disk is kept by
+  `reload_metadata` (as `has_genome` already reads it present); the unknown
+  holder's sentence says "cancel it there"; `background_manager._job_names`
+  keeps a few bytes per uncollected job; `GenomeDownloadManager._removed`
+  survives a reload until the next save; the single-`set_props` fence does
+  not follow helpers; Dash's `get_all_genomes` renders can still build a
+  BLAST database for a genome a `/v2` BLAST stage builds at the same moment
+  (both rename a complete set made from one FASTA); a new mapping collection
+  loaded by any caller (a Dash tab's polling load included) publishes
+  `config.changed`, so every open `/v2` page reads again once; the hub's
+  mapping signature is the collection's identity and size, as the
+  verdict's memo keys it; stale comments at `app/app.py:466-470` and
+  `tests/test_sse_dash_bridge.py:157`; the Preparation page parses its
+  search twice and navigates with `as never`; test gaps (the `delete_one`
+  half of the no-manager test does not assert the shared manager
+  unchanged, the browser tests' dialog wait does not assert which dialog,
+  a no-op `inspect.txt` unlink in the mutual-refusal test, the genome-list
+  payload measured on an empty cache only, only `requests.Session.send`
+  blocked in-process).
 - Nothing was measured with Nextflow, in a live run, with a real NCBI or
   GTDB download, a real database larger than the test fakes, on a field
   laptop, on Linux, or in Firefox or Safari; the genome fetches,
@@ -5772,7 +5841,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-9045 tests passed on 2026-12-04 (290 skipped by default, 5 strict xfails
+9066 tests passed on 2026-12-04 (290 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.
