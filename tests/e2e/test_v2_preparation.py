@@ -21,6 +21,7 @@ the server's answers.
 import json
 import os
 import re
+import signal
 import time
 from pathlib import Path
 
@@ -635,8 +636,10 @@ def test_a_lan_peer_changes_nothing(live_server, context, prep, tmp_path):
         assert REMOTE_REFUSAL_TITLE in refused.text, refused.text
         assert LOOPBACK_SENTENCE in refused.text, refused.text
     refused = lan.post("/_dash-update-component", content=worker, headers=dash_headers)
-    assert refused.status_code in (204, 403), (refused.status_code, refused.text)
-    time.sleep(1.0)               # a worker that had started would take the lock
+    # Refused where the job would start (``refuse_remote_job`` raises
+    # PreventUpdate in ``call_job_fn``): no process is started. That the
+    # same request from this machine does start one is shown at the end.
+    assert refused.status_code == 204, (refused.status_code, refused.text)
     assert rig.holder() is None
     assert rig.records_text() == records
     assert rig.cache_state() == cache
@@ -663,6 +666,22 @@ def test_a_lan_peer_changes_nothing(live_server, context, prep, tmp_path):
         answer = local.post("/_dash-update-component", content=body, headers=dash_headers)
         assert answer.status_code == 200, answer.text
         assert REMOTE_REFUSAL_TITLE not in answer.text, answer.text
+
+    # The worker request the peer sent, replayed from this machine, starts
+    # Dash's Run Preparation: its worker takes the lock (held in the fake
+    # kraken2-inspect of the verify stage). It is then ended by its pid,
+    # as Dash's Cancel ends a worker.
+    (rig.db / "inspect.txt").unlink(missing_ok=True)
+    rig.tools.hold("kraken2-inspect")
+    answer = local.post("/_dash-update-component", content=worker, headers=dash_headers)
+    assert answer.status_code in (200, 202), (answer.status_code, answer.text)
+    held = wait_for(rig.holder, DASH_WORKER_S, "the replayed worker to take the lock")
+    assert held == ("dash", "Run Preparation"), held
+    pid = json.loads((rig.data / "preparation.lock").read_text())["pid"]
+    assert pid != os.getpid()
+    os.kill(pid, signal.SIGKILL)
+    wait_for(lambda: rig.holder() is None, 30, "the killed worker to release the lock")
+    rig.tools.release("kraken2-inspect")
     assert rig.network == []
 
 
