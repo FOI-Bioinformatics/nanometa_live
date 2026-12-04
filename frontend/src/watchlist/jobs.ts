@@ -1,18 +1,26 @@
 // The jobs the Watchlist page starts and follows (an import, a verification,
 // a lookup): the request that starts one, the job's record while it runs and
-// once it ended, and Cancel. Every sentence is the server's.
+// once it ended, and Cancel. Every sentence is the server's. The follow
+// itself (useFollowedJob) is not the Watchlist's alone: the Preparation page
+// follows its jobs with it too.
 
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
-  api, ApiError, type JobCancelRefusal, type JobView, type WatchlistJobAnswer, type WatchlistJobRefusal,
-  type WatchlistJobStarted,
+  api, ApiError, type JobCancelRefusal, type JobView, type WatchlistJobAnswer, type WriteAnswer,
 } from '../api/client'
 import { isGone, keys, useJob, useJobs } from '../api/queries'
 import { failureOf, type WatchlistNotice } from './outcome'
 
-export interface WatchlistJob {
+/**
+ * The answer of a route that starts a job: 202 with the job, or 409 with the
+ * refusal that says why none was started (its title and sentence).
+ */
+export type JobStartAnswer = WriteAnswer<{ job: JobView } | { title: string; detail: string }>
+
+/** One job a page follows, started by a request answered with `A`. */
+export interface FollowedJob<A extends JobStartAnswer = JobStartAnswer> {
   /** The job followed (null: none). */
   jobId: string | null
   job: UseQueryResult<JobView>
@@ -25,7 +33,7 @@ export interface WatchlistJob {
   /** The answer of the last request when it is not a job: a refusal, a 403, no answer. */
   notice: WatchlistNotice | null
   /** Send `request`; a 202 is followed. Returns the answer (null when none came). */
-  start: (request: () => Promise<WatchlistJobAnswer>) => Promise<WatchlistJobAnswer | null>
+  start: (request: () => Promise<A>) => Promise<A | null>
   /** Ask the server to stop the job followed. */
   cancel: () => Promise<void>
   /** Close the request's notice. */
@@ -36,13 +44,30 @@ export interface WatchlistJob {
   adopt: (job: JobView) => void
 }
 
+/** A job of the Watchlist page. */
+export type WatchlistJob = FollowedJob<WatchlistJobAnswer>
+
+/** What a job's follow shows, without its start (JobRegions). */
+export type JobFollowView = Omit<FollowedJob, 'start'>
+
+const WATCHLIST_REFRESH: readonly (readonly unknown[])[] = [keys.watchlistAll]
+const NO_REFRESH: readonly (readonly unknown[])[] = []
+
 /**
- * One job of the page. While a request is in flight, or the job runs, its
- * start button waits. When the job ends and `refreshOnEnd` is set, the page
- * is read again: the change moved the watchlist's version, and the event
- * that says so may come before or after the job's own.
+ * One job of the Watchlist page. When the job ends and `refreshOnEnd` is
+ * set, the page is read again: the change moved the watchlist's version, and
+ * the event that says so may come before or after the job's own.
  */
 export function useWatchlistJob(refreshOnEnd = true): WatchlistJob {
+  return useFollowedJob<WatchlistJobAnswer>(refreshOnEnd ? WATCHLIST_REFRESH : NO_REFRESH)
+}
+
+/**
+ * One job of a page. While a request is in flight, or the job runs, its
+ * start button waits. When the job ends, the queries under each prefix of
+ * `refresh` are read again (a constant: it is compared by identity).
+ */
+export function useFollowedJob<A extends JobStartAnswer>(refresh: readonly (readonly unknown[])[]): FollowedJob<A> {
   const client = useQueryClient()
   const [jobId, setJobId] = useState<string | null>(null)
   const [pending, setPending] = useState<'start' | 'cancel' | null>(null)
@@ -53,10 +78,10 @@ export function useWatchlistJob(refreshOnEnd = true): WatchlistJob {
 
   const refreshed = useRef<string | null>(null)
   useEffect(() => {
-    if (!ended || !refreshOnEnd || jobId === null || refreshed.current === jobId) return
+    if (!ended || refresh.length === 0 || jobId === null || refreshed.current === jobId) return
     refreshed.current = jobId
-    void client.invalidateQueries({ queryKey: keys.watchlistAll })
-  }, [ended, refreshOnEnd, jobId, client])
+    for (const queryKey of refresh) void client.invalidateQueries({ queryKey })
+  }, [ended, refresh, jobId, client])
 
   const follow = useCallback((job: JobView) => {
     client.setQueryData(keys.job(job.id), job)
@@ -66,17 +91,17 @@ export function useWatchlistJob(refreshOnEnd = true): WatchlistJob {
     setJobId(job.id)
   }, [client])
 
-  const start = useCallback(async (request: () => Promise<WatchlistJobAnswer>) => {
+  const start = useCallback(async (request: () => Promise<A>) => {
     setPending('start')
     setNotice(null)
     try {
       const answer = await request()
       if (answer.status === 409) {
-        const refusal = answer.body as WatchlistJobRefusal
+        const refusal = answer.body as { title: string; detail: string }
         setNotice({ kind: 'refusal', title: refusal.title, detail: refusal.detail })
         return answer
       }
-      follow((answer.body as WatchlistJobStarted).job)
+      follow((answer.body as { job: JobView }).job)
       return answer
     } catch (error) {
       setNotice(failureOf(error))
@@ -119,24 +144,21 @@ export function errorText(error: unknown, fallback: string): string {
   return error instanceof ApiError && error.detail !== null ? error.detail : fallback
 }
 
-/** The kinds of the jobs the page takes up when it opens, and which follow takes each. */
-const ADOPTED_KINDS = ['watchlist_verify', 'watchlist_import'] as const
-
 /**
- * When the Watchlist page opens, take up a verification or an import that
- * is queued or running on the server and that the page does not follow: one
- * started before a reload, or from another tab. Without it, Verify would be
- * offered and refused as busy, with no progress and no Cancel to point at.
- * GET /jobs is read once per opening of the page.
+ * When a page opens, take up a job of each kind in `follows` (by the job
+ * kind, the follow that takes it) that is queued or running on the server
+ * and that the page does not follow: one started before a reload, or from
+ * another tab. Without it, the Watchlist page's Verify would be offered and
+ * refused as busy, with no progress and no Cancel to point at. GET /jobs is
+ * read once per opening of the page.
  */
-export function useAdoptRunningJobs(follows: Record<(typeof ADOPTED_KINDS)[number], WatchlistJob>) {
+export function useAdoptRunningJobs(follows: Record<string, Pick<FollowedJob, 'running' | 'pending' | 'adopt'>>) {
   const jobs = useJobs(true)
   const adopted = useRef(false)
   useEffect(() => {
     if (adopted.current || jobs.data === undefined) return
     adopted.current = true
-    for (const kind of ADOPTED_KINDS) {
-      const follow = follows[kind]
+    for (const [kind, follow] of Object.entries(follows)) {
       if (follow.running || follow.pending !== null) continue
       const found = jobs.data.jobs.find((j) => j.kind === kind && (j.state === 'queued' || j.state === 'running'))
       if (found !== undefined) follow.adopt(found)

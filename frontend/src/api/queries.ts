@@ -11,7 +11,7 @@ import { skipToken, useQuery, useQueryClient, type Query } from '@tanstack/react
 import {
   api, ApiError, type ReportRoute, type TaxonomyResponse, type ValidationConsensusResponse, type ValidationCoverageDetailResponse,
   type ValidationCoverageResponse, type ValidationReadsResponse,
-  type ValidationResponse, type WatchlistResponse,
+  type ValidationResponse, type WatchlistResponse, type PreparationResponse,
 } from './client'
 import { keys } from './keys'
 
@@ -199,6 +199,27 @@ export function useConfigFolders(path: string | undefined, field: string | undef
     queryKey: keys.configFolders(path, field),
     queryFn: ({ signal }) => api.configFolders({ path, field: path === undefined ? field : undefined }, signal),
     enabled,
+  })
+}
+
+/** How often the Preparation page is read again while it is visible (D10). */
+export const PREPARATION_POLL_MS = 10_000
+
+/**
+ * The Preparation page (GET /preparation) for the query of its genome list.
+ * A change made in Dash or by the command line (a stage run, a scan, a
+ * genome fetched) announces no event, so the page is read again every
+ * PREPARATION_POLL_MS while it is visible (D10); a job's end and a change of
+ * the configuration or the watchlist mark it stale too (events.ts).
+ */
+export function usePreparation(query: string) {
+  return useQuery({
+    ...shared,
+    queryKey: keys.preparation(query),
+    queryFn: () => api.preparation(query),
+    refetchInterval: PREPARATION_POLL_MS,
+    refetchIntervalInBackground: false,
+    placeholderData: (previous: PreparationResponse | undefined) => previous,
   })
 }
 

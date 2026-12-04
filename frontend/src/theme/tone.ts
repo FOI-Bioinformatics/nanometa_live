@@ -617,3 +617,30 @@ export function configLevelStyle(level: string): Styled<Plain> {
   if (level === 'ok' || level === 'success') return styled('neutral', IconCircleCheck)
   return runLevelStyle(level)
 }
+
+type PrepLevel = components['schemas']['PrepStageRecordView']['level']
+
+// The level of a Preparation stage's last record (D2), as the Configuration
+// page's notices are drawn (configLevelStyle): done is plain with a check,
+// completed with warnings is a caution with the triangle and failed a
+// caution with the octagon (green and red are reserved); skipped and
+// cancelled are plain, told apart by their icon. A stage never run is plain
+// with the dashed circle. A warnings record is never drawn as done: another
+// tone, another icon and the label the API sends (status_label).
+const PREP_NOTICE_LEVELS: Partial<Record<PrepLevel, string>> = {
+  done: 'success',
+  warnings: 'warning',
+  failed: 'danger',
+}
+
+const PREP_PLAIN: Partial<Record<PrepLevel, Icon>> = {
+  skipped: IconCircleMinus,
+  cancelled: IconBan,
+}
+
+export function prepLevelStyle(level: PrepLevel | null): Styled<Plain> {
+  if (level === null) return styled('neutral', IconCircleDashed)
+  const notice = PREP_NOTICE_LEVELS[level]
+  if (notice !== undefined) return configLevelStyle(notice)
+  return styled('neutral', PREP_PLAIN[level] ?? IconCircleDashed)
+}

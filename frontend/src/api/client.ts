@@ -62,6 +62,18 @@ export type WatchlistLookupResponse = Schemas['WatchlistLookupResponse']
 export type WatchlistLookupRecord = Schemas['WatchlistLookupRecord']
 export type LookupResult = Schemas['LookupResult']
 export type WatchlistVerificationView = Schemas['WatchlistVerificationView']
+export type PreparationResponse = Schemas['PreparationResponse']
+export type PrepStageView = Schemas['PrepStageView']
+export type PrepDatabaseView = Schemas['PrepDatabaseView']
+export type PreparationRefusal = Schemas['PreparationRefusal']
+export type PrepJobStarted = Schemas['PrepJobStarted']
+export type PrepChanged = Schemas['PrepChanged']
+/** A stage of the Prepare sequence, or all of them (Run All). */
+export type PrepRunStage = PrepStageView['stage'] | 'all'
+/** The answer of a Preparation route that starts a job: 202 with the job, or 409 with why none was started. */
+export type PrepJobAnswer = WriteAnswer<PrepJobStarted | PreparationRefusal>
+/** The answer of a Preparation write: 200 (202 for Check Everything) with the change, or 409 with the refusal. */
+export type PrepWriteAnswer = WriteAnswer<PrepChanged | PreparationRefusal>
 /** The databases Verify and Look up ask. */
 export type WatchlistDatabase = 'ncbi' | 'gtdb'
 /** What Add custom species sends (POST /watchlist/custom); a number the form could not read is sent as typed. */
@@ -409,6 +421,23 @@ export const api = {
   /** Add a custom species. */
   watchlistCustomAdd: (species: WatchlistCustomSpecies) =>
     post<WatchlistChanged | WatchlistRefusal>('/watchlist/custom', species),
+  /** The Preparation page (`page` and `show` of its genome list, as the URL holds them). */
+  preparation: (query: string) => get<PreparationResponse>(`/preparation${query}`),
+  /**
+   * Run one stage of the Prepare sequence, or all of them; `skipExisting`
+   * (Run All) skips the index, the mappings and the taxonomy cache when present.
+   */
+  preparationRun: (stage: PrepRunStage, skipExisting?: boolean) =>
+    post<PrepJobStarted | PreparationRefusal>('/preparation/run',
+      skipExisting === undefined ? { stage } : { stage, skip_existing: skipExisting }),
+  /** Save the operator's override of the database's taxonomy profile. */
+  preparationOverride: (taxidsAreNcbi: boolean, nomenclature: string) =>
+    put<PrepChanged | PreparationRefusal>('/preparation/profile-override',
+      { taxids_are_ncbi: taxidsAreNcbi, nomenclature }),
+  /** Clear the override: the detected profile applies again. */
+  preparationOverrideClear: () => del<PrepChanged | PreparationRefusal>('/preparation/profile-override'),
+  /** Check Everything: submit the readiness check; its result is read from /run/readiness. */
+  preparationReadinessCheck: () => post<PrepChanged | PreparationRefusal>('/preparation/readiness-check'),
   runStatus: () => get<RunStatusResponse>('/run/status'),
   verdict: () => get<VerdictResponse>('/verdict'),
   samples: () => get<SamplesResponse>('/samples'),

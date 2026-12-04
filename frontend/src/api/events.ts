@@ -51,9 +51,12 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   // available depends on the configuration about to be launched.
   // The Configuration form and the saved configurations among them, and the
   // Watchlist page: the event is published when the watchlist's version moves.
+  // The Preparation page counts the genomes of the switched-on watchlist and
+  // states the configured database.
   'config.changed': [keys.runStatus, keys.verdict, keys.alerts, keys.samples, keys.readiness, keys.organismsAll,
     keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll,
-    keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll, keys.configAll, keys.watchlistAll],
+    keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll, keys.configAll, keys.watchlistAll,
+    keys.preparationAll],
   // The Taxonomy chart follows the results, the configuration (the watchlist
   // marks watched taxa, the minimum-reads default) and the sample list (the
   // default minimum of All Samples scales with it); not the run status. The
@@ -74,7 +77,10 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   // started or stopped the run, which the hub also announces as run.status
   // on its next tick; the run status is refetched at once with the outcome.
   'job.progress': [keys.jobsAll],
-  'job.done': [keys.jobsAll, keys.runStatus],
+  // A job that ended may have been a preparation (a stage record, the
+  // genomes, the mappings), so the Preparation page and the Watchlist page
+  // (its In Database and Genome/BLAST columns, F14) are read again.
+  'job.done': [keys.jobsAll, keys.runStatus, keys.preparationAll, keys.watchlistAll],
 }
 
 const KNOWN: ReadonlySet<unknown> = new Set(EVENT_TYPES)

@@ -41,6 +41,7 @@
 //     it; within 20, so the budget is kept.
 //   Configuration 25 (plan 4b global constraints): the route's own budget.
 //   Watchlist 20 (plan 4d, Task 10): the route's own budget.
+//   Preparation 20 (plan 4e, Task 9): the route's own budget.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -54,6 +55,7 @@ const ROUTES = [
   { name: 'Validation', budget: 20, modules: [{ path: 'src/validation/ValidationPage.tsx', required: true }] },
   { name: 'Configuration', budget: 25, modules: [{ path: 'src/configuration/ConfigurationPage.tsx', required: true }] },
   { name: 'Watchlist', budget: 20, modules: [{ path: 'src/watchlist/WatchlistPage.tsx', required: true }] },
+  { name: 'Preparation', budget: 20, modules: [{ path: 'src/preparation/PreparationPage.tsx', required: true }] },
   {
     name: 'Taxonomy',
     budget: 425,

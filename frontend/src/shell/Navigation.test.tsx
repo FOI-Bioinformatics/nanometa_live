@@ -6,7 +6,7 @@ import { renderWithData } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { Navigation } from './Navigation'
 
-const LATER = { 'Set-up': ['Preparation', 'Deployment'] }
+const LATER = { 'Set-up': ['Deployment'] }
 
 describe('Navigation', () => {
   beforeEach(() => installStreamFakes())

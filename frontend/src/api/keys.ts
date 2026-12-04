@@ -102,6 +102,10 @@ export const keys = {
   watchlistListEntries: (listId: string) => ['watchlist', 'list', listId] as readonly unknown[],
   // One lookup's result, under the jobs prefix so that its job's events mark it stale.
   watchlistLookup: (jobId: string) => ['jobs', 'watchlist-lookup', jobId] as const,
+  // The Preparation page: one prefix for every page of its genome list. A
+  // key holds the query of the URL's list choice and page.
+  preparationAll: ['preparation'],
+  preparation: (query: string) => ['preparation', 'page', query] as readonly unknown[],
   validationCoverageDetailAll: ['validation-coverage-detail'],
   validationCoverageDetail: (sample: string, taxid: number, query: string) =>
     ['validation-coverage-detail', sample, taxid, query] as readonly unknown[],

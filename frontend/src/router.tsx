@@ -207,8 +207,16 @@ const watchlistRoute = createRoute({
   component: lazyRouteComponent(() => import('./watchlist/WatchlistPage'), 'WatchlistPage'),
 })
 
+// The Preparation page is its own chunk. It reads no search parameter of its
+// own; the genome list's choice and page are added with its list (Task 10).
+const preparationRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/preparation',
+  component: lazyRouteComponent(() => import('./preparation/PreparationPage'), 'PreparationPage'),
+})
+
 const routeTree = rootRoute.addChildren([dashboardRoute, organismsRoute, taxonomyRoute, qcRoute, validationRoute,
-  reportsRoute, configurationRoute, watchlistRoute, catalogueRoute])
+  reportsRoute, configurationRoute, watchlistRoute, preparationRoute, catalogueRoute])
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, basepath: '/v2', history, ...rootSearchOptions })

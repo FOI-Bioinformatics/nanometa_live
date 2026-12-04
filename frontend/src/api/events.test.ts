@@ -305,6 +305,22 @@ describe('INVALIDATES', () => {
     }
   })
 
+  it('job.done and config.changed mark the Preparation page and the Watchlist page stale', () => {
+    // A preparation's end changes its stage records, genomes and mappings, and
+    // with them the Watchlist's In Database and Genome/BLAST columns (F14);
+    // the configuration names the database and the watchlist which genomes count.
+    for (const type of ['job.done', 'config.changed'] as const) {
+      expect(marks(type, keys.preparationAll), type).toBe(true)
+      expect(marks(type, keys.watchlistAll), type).toBe(true)
+    }
+    const prefix = JSON.stringify(keys.preparationAll).slice(0, -1)
+    expect(JSON.stringify(keys.preparation('?show=present')).startsWith(prefix + ',')).toBe(true)
+    // Progress changes no record, and the run status no preparation.
+    for (const type of ['job.progress', 'run.status', 'results.changed'] as const) {
+      expect(marks(type, keys.preparationAll), type).toBe(false)
+    }
+  })
+
   it('readiness.changed and config.changed mark the run status stale: its controls follow both', () => {
     // Whether Start is available depends on the readiness result for the
     // session's configuration (/run/status controls).
