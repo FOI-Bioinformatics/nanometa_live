@@ -1068,6 +1068,45 @@ class TestConfigChanged:
         finally:
             svc.reset_watchlist_service()
 
+    def test_a_mapping_or_profile_change_republishes_the_verdict(
+            self, watched_tree, monkeypatch):
+        """A Generate taxid mappings, a Run All or a profile override moves
+        neither a results file nor the configuration, yet the verdict reads
+        the mappings and the profile: the hub compares the mapping
+        collection's signature and the two profile flags (in-memory reads),
+        recomputes the verdict and publishes config.changed (final review of
+        plan 4e, B-I1). A quiet tick after it stays quiet."""
+        from nanometa_live.api import hub as hub_mod
+        from nanometa_live.core.taxonomy import taxid_mapping
+        from nanometa_live.core.taxonomy.database_profile import (
+            DatabaseProfile, Nomenclature)
+        held = {"collection": None}
+        monkeypatch.setattr(taxid_mapping, "get_mapping_collection",
+                            lambda: held["collection"])
+        hub, _, _ = _hub(watched_tree)
+        hub.tick()
+        assert hub.tick() == []
+
+        def recomputed():
+            with patch.object(hub_mod, "server_verdict",
+                              wraps=hub_mod.server_verdict) as verdict:
+                types = _types(hub.tick())
+            return verdict.call_count, types
+
+        # New mappings (a /v2 Generate taxid mappings made them live).
+        held["collection"] = taxid_mapping.TaxidMappingCollection(
+            database_path="/db", database_hash="h")
+        calls, types = recomputed()
+        assert calls == 1 and "config.changed" in types
+        assert recomputed() == (0, [])
+
+        # An override applied in place: same collection, other flags.
+        held["collection"].profile = DatabaseProfile(
+            taxids_are_ncbi=True, nomenclature=Nomenclature.NCBI)
+        calls, types = recomputed()
+        assert calls == 1 and "config.changed" in types
+        assert recomputed() == (0, [])
+
     def test_a_quiet_tick_costs_what_it_did(self, watched_tree):
         # Before config.changed: one check_data_freshness call, no report
         # parse and one watchlist_signature call (the verdict's key). The

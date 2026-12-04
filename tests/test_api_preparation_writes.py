@@ -101,9 +101,14 @@ class Readiness:
 
     def __init__(self):
         self.submits = []
+        # Submits that say the genome set changed (a job's end, a delete).
+        self.rechecks = []
 
     def submit(self, config, watchlist_entries=None, *, genome_changed=False,
                force=False):
+        if genome_changed:
+            self.rechecks.append(dict(config))
+            return
         self.submits.append((dict(config), watchlist_entries, force))
 
     def latest(self):
@@ -615,6 +620,35 @@ def test_the_job_calls_after_preparation(rig, fake, tmp_path):
                    "genome_import")
     assert _wait(rig, job["id"])["state"] == "done"
     assert fake.after.call_count == 2
+
+
+def test_readiness_is_rechecked_after_a_job_and_a_delete(rig, fake):
+    """A job's end and a delete resubmit the readiness service with the
+    genome set changed, after the process followed the job, so the
+    checklist's genome rows follow within a check rather than the 60 s
+    window (final review of plan 4e, B-M3)."""
+    order = []
+    fake.after.side_effect = lambda config: order.append("follow")
+    real = rig.readiness.submit
+
+    def submit(config, watchlist_entries=None, *, genome_changed=False,
+               force=False):
+        if genome_changed:
+            order.append("recheck")
+        real(config, watchlist_entries, genome_changed=genome_changed,
+             force=force)
+
+    rig.readiness.submit = submit
+    job = _started(rig.write("POST", "/preparation/run",
+                             {"stage": "generate_mappings"}), "preparation")
+    _wait(rig, job["id"])
+    assert order == ["follow", "recheck"]
+    assert rig.readiness.rechecks[0]["kraken_db"] == str(rig.db)
+    r = rig.write("DELETE", "/preparation/genomes/263")
+    assert r.status_code == 200, r.text
+    assert len(rig.readiness.rechecks) == 2
+    _refused(rig.write("DELETE", "/preparation/genomes/263"), "unknown_genome")
+    assert len(rig.readiness.rechecks) == 2
 
 
 def test_cancel_ends_the_job_cancelled_and_releases_the_lock(rig, fake):

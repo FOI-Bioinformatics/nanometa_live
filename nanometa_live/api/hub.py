@@ -31,6 +31,7 @@ from nanometa_live.api.jobs import JOB_EVENT_TYPES
 from nanometa_live.api.models import SampleView, VerdictView
 from nanometa_live.api.subscription import Subscription
 from nanometa_live.app.tabs.verdict_states import results_unreadable_descriptor
+from nanometa_live.core.taxonomy.database_profile import matching_inputs
 from nanometa_live.core.utils.loader_utils import check_data_freshness
 from nanometa_live.core.watchlist.service import get_watchlist_service
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
@@ -98,6 +99,7 @@ class _TickInputs:
     # watchlist change, including those the signature does not cover (an
     # edit of a switched-off entry, a verification result).
     watchlist_version: str = ""
+    derived: Optional[Tuple[Any, ...]] = None   # matching_inputs(); None: unread
 
 
 @dataclass(frozen=True)
@@ -235,10 +237,8 @@ class StateHub:
         self._logged_panel_error: Optional[str] = None
         # The readiness service's result as the last tick read it.
         self._readiness: ReadinessSnapshot = not_checked_snapshot()
-        # (configuration version, watchlist signature, watchlist version) as
-        # config.changed last compared them (tick-only); None before the
-        # first tick.
-        self._config_key: Optional[Tuple[str, Optional[str], str]] = None
+        # The key config.changed last compared (_observe_config); None first.
+        self._config_key: Optional[Tuple[Any, ...]] = None
 
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
@@ -350,7 +350,8 @@ class StateHub:
         return _TickInputs(status=status, sig=sig, version=version,
                            config=config, inputs_read=inputs_read,
                            watchlist_sig=watchlist_sig,
-                           watchlist_version=watchlist_version)
+                           watchlist_version=watchlist_version,
+                           derived=matching_inputs())
 
     def _observe_run(self, inputs: _TickInputs,
                      pending: List[Tuple[str, dict]]):
@@ -434,20 +435,20 @@ class StateHub:
 
     def _observe_config(self, inputs: _TickInputs, results: _TickResults,
                         pending: List[Tuple[str, dict]]
-                        ) -> Tuple[str, Optional[str], str]:
+                        ) -> Tuple[Any, ...]:
         """Step 2b: config.changed when the configuration or watchlist moved.
 
-        Compares the configuration version, the watchlist signature and the
-        watchlist service's version that step 1a read; it reads nothing
-        itself. The version covers what the signature (active entries only)
-        does not: an edit of a switched-off entry, a verification result, a
+        Compares the configuration version, the watchlist signature, the
+        watchlist service's version and the matching inputs (plan 4e, B-I1)
+        that step 1a read; it reads nothing itself. The version covers what
+        the signature (active entries only) does not: an edit of a switched-off entry, a verification result, a
         deleted list (plan 4d, decision 9). Published on the first tick, as
         the other change events are, and after results.changed, so that a
         tick publishes the change of an input before the views derived from
         it (samples.changed, verdict.changed). A failed signature read is
         not a change: the held signature stands, so a read that fails on
-        some ticks does not publish the event on each of them. The data is
-        ``{epoch, version, watchlist_version}``: the configuration's version
+        some ticks does not publish the event on each of them; the same for
+        the matching inputs. The data is ``{epoch, version, watchlist_version}``: the configuration's version
         (plan 4b) and the watchlist service's (plan 4d); clients read no
         payload.
         """
@@ -455,7 +456,8 @@ class StateHub:
         watchlist_sig = inputs.watchlist_sig
         if watchlist_sig is None and held is not None:
             watchlist_sig = held[1]
-        key = (inputs.version, watchlist_sig, inputs.watchlist_version)
+        derived = inputs.derived if held is None else (inputs.derived or held[3])
+        key = (inputs.version, watchlist_sig, inputs.watchlist_version, derived)
         if key != held:
             pending.append(("config.changed", {
                 "epoch": results.epoch, "version": inputs.version,
@@ -518,9 +520,9 @@ class StateHub:
         alerts = self._alerts
         total = self._verdict_total_reads
         # An unread signature keys as "" (no real signature is empty).
-        watchlist_sig = inputs.watchlist_sig or ""
         key = (results.results_dir, results.fingerprint, results.dir_exists,
-               results.dir_seen, inputs.sig, watchlist_sig, inputs.version)
+               results.dir_seen, inputs.sig, inputs.watchlist_sig or "",
+               inputs.version, inputs.derived)
         if key == verdict_key:
             return verdict, verdict_key, unreadable, alerts, total
         try:

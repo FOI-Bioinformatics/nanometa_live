@@ -425,12 +425,32 @@ class PreparationWrites:
         if held is not None:
             raise _Refusal("busy", busy_sentence(*held))
 
+    def _recheck(self, config: Mapping[str, Any]) -> None:
+        """Resubmit readiness with the genome set changed, so the checklist
+        follows a job or a delete within one check, not the probe window
+        (final review of plan 4e, B-M3). Never raises."""
+        try:
+            self.readiness.submit(dict(config), genome_changed=True)
+        except Exception as exc:  # noqa: BLE001 -- a check is not the job
+            logger.warning("Readiness was not resubmitted: %s",
+                           type(exc).__name__)
+
+    def _rechecked(self, config: Mapping[str, Any], run: Callable) -> Callable:
+        """``run`` followed by a readiness resubmit, whatever its outcome."""
+        def job(report: Callable[[str], None]) -> str:
+            try:
+                return run(report)
+            finally:
+                self._recheck(config)
+        return job
+
     def _submit(self, config: Mapping[str, Any], kind: str, what: str,
                 make: Callable[[_Cancel], Callable]) -> Answer:
         with self._lock:
             self._ensure_free(config)
             cancel = _Cancel(self.jobs)
-            job = self.jobs.submit(kind, make(cancel), cancellable=True)
+            job = self.jobs.submit(kind, self._rechecked(config, make(cancel)),
+                                   cancellable=True)
             cancel.job_id = job.id
             self._active = (job.id, what)
         return 202, PrepJobStarted(job=job)
@@ -567,6 +587,7 @@ class PreparationWrites:
             return words.DELETED_ONE.format(name=name, taxid=taxid)
 
         sentence = runs.locked(config, HOLDER, words.DELETE_WHAT, work, _busy)
+        self._recheck(config)
         return 200, PrepChanged(sentence=sentence)
 
     def delete_all(self, count_text: Optional[str]) -> Answer:
@@ -593,6 +614,7 @@ class PreparationWrites:
 
         sentence = runs.locked(config, HOLDER, words.DELETE_ALL_WHAT, work,
                                _busy)
+        self._recheck(config)
         return 200, PrepChanged(sentence=sentence)
 
     # --- the override and Check Everything ------------------------------- #

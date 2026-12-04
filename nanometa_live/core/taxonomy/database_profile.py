@@ -339,6 +339,23 @@ def mapping_collection_signature(mapping_collection) -> "tuple | None":
     return (id(mapping_collection), len(mapping_collection.mappings))
 
 
+def matching_inputs() -> "tuple | None":
+    """What watched-organism matching reads besides the results, the
+    configuration and the watchlist: the taxid mapping collection's signature
+    and the loaded profile's two flags. A mapping generation, a Run All or a
+    profile override moves them and no file the hub watches, so the hub
+    keys its verdict and ``config.changed`` on them (final review of plan
+    4e, B-I1). In-memory reads only; None (logged) when they fail."""
+    from nanometa_live.core.taxonomy import taxid_mapping
+    try:
+        return (mapping_collection_signature(
+                    taxid_mapping.get_mapping_collection()),
+                profile_flags(None))
+    except Exception:  # noqa: BLE001 -- the hub keeps the held value
+        logger.exception("Reading the taxid mappings' signature failed")
+        return None
+
+
 def profile_flags(flags) -> "tuple":
     """``(taxids_are_ncbi, generates_gtdb_variants)`` from ``flags`` (the
     mapping ``loaded_database_flags`` returns), or from this process's
