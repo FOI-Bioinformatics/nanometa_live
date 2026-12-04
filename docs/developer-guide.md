@@ -609,6 +609,70 @@ CLAUDE.md, "Watchlist System"). To change the watchlist from new code:
    resubmits readiness, and the hub publishes `config.changed` with
    `watchlist_version` when the version moves.
 
+### Preparation
+
+Plan 4e put every preparation through one set of stage entry points under
+one installation lock (CLAUDE.md, "Preparation"; the routes in
+`docs/api-reference.md`, "Preparation"). To add or change preparation work:
+
+1. **Run it as a stage**, through `MobileLabPreparer.run_stage` or
+   `run_all` (`core/workflow/mobile_lab_preparer.py`), never a private
+   `_run_*` method
+   (`tests/test_preparation_dash_records.py::test_no_module_calls_a_private_stage_method`).
+   A stage returns a `StageRecord` (`core/workflow/preparation_records.py`)
+   whose level and sentence are decided there; a record names no path. A
+   new outcome is a new function in `preparation_records.py`, not a
+   sentence built at the caller.
+2. **Take the lock**: in the API through `core/workflow/preparation_runs.py`
+   (`run_stages`, `run_all_stages` or `locked`, holder `v2`), in Dash
+   through `app/tabs/preparation_stage_runs.py` (holder `dash`, re-entrant
+   within a thread), on the command line with
+   `preparation_lock(data_dir, "cli", what)`. A busy lock is
+   `PreparationBusy`, whose `sentence` is stated at once; never wait for
+   it. Write each record with `write_record(<project state>, record)` as it
+   is produced, under the lock. Deletes take the lock and write no record;
+   reads never take it.
+3. **Write outputs complete or absent**: a genome or BLAST file goes through
+   `core/utils/genome_files.py` (`place_file`, `place_copy`,
+   `place_zip_member`, `blast_build_folder`, `install_blast_set`); a JSON
+   file through `atomic_write_json`. Ask `cancelled()` between items, never
+   inside one.
+4. **Read the genome cache without building a manager**: `viewmodels/preparation_genomes.genome_cache(cache_dir)`
+   for a read, `api/preparation_jobs.deleting_manager_for(config)` for a
+   delete. `GenomeDownloadManager(...)` with the default `scan=True` scans
+   the folder, may look names up at NCBI and runs makeblastdb; only a job
+   that fetches or builds may construct one (`genome_manager_for`).
+5. **Make the application follow** by calling
+   `live_mappings.after_preparation(config)` in the main process at the
+   end (a `/v2` job does it in its own process; a Dash worker announces
+   `preparation-finished`, and `follow_finished_preparation` calls it). An
+   open Dash tab follows a change written by another process through
+   `app/tabs/preparation_follow.py`, keyed on the stamps of the records
+   file and the genome metadata file; a new file the tab must follow is a
+   new stamp there, checked with one `os.stat` per quiet tick.
+6. **In the API**, a write takes `require_write`, answers within the
+   request (`PreparationWrites.answer`), and long work is a job of kind
+   `preparation`, `genome_download` or `genome_import` submitted with
+   `cancellable=True`; the job passes `_Cancel` as `cancelled` and its
+   reporter to the engine, so a cancel ends the work between items and
+   never reads as a failed stage. An outcome names no path. Add a new
+   write route to the lists of `tests/test_api_preparation_writes.py`
+   (guard, LAN peer, 200 ms) and its fixtures to
+   `scripts/dump_api_fixtures.py`.
+7. **In Dash**, a changing action refuses a page from another computer
+   (`remote_refusal`, C14), and its Cancel goes through a gate of
+   `CANCEL_GATES` (`preparation_tab.py`), whose Store is the worker's
+   `cancel=` input. A preparation worker makes at most one `set_props` call
+   on any path (`::test_no_preparation_worker_calls_set_props_twice`):
+   Dash keeps only the last one of a job.
+
+The React page is `frontend/src/preparation/`; its jobs live in
+`PreparationTasksProvider` in the shell, and `api/jobEnds.ts` decides which
+ended job kinds make the Preparation and Watchlist pages read again
+(`PAGE_CHANGING_KINDS`). A readiness row's Fix link is keyed on the check's
+name as `readiness_checker.py` writes it; `tests/test_preparation_fix_links.py`
+fails when a key is not such a name.
+
 ### Adding a configuration field
 
 Plan 4b made the field registry the one list of Configuration fields
@@ -757,7 +821,13 @@ species per report (`tests/e2e/test_v2_organisms.py`), the Dashboard
 remainder's DOM, payload, request and latency budgets, the Pathogen Report
 from both surfaces and in print (`tests/e2e/test_v2_dashboard_remainder.py`),
 and a probe report that tries external requests, the API and the page
-around it, opened in a tab and embedded (`tests/e2e/test_v2_reports.py`). They need the build, the
+around it, opened in a tab and embedded (`tests/e2e/test_v2_reports.py`), and
+the Preparation page with fake `datasets`, `makeblastdb` and
+`kraken2-inspect` executables on the path (`tests/e2e/preparation_rig.py`,
+`tests/e2e/test_v2_preparation.py`: a Run All reaching the Watchlist page
+and an open Dash tab, a Cancel during the genome stage, `/v2` and Dash
+refusing each other, Remove All with a changed cache, a LAN peer, the
+129-entry budgets and axe). They need the build, the
 `e2e` extra, Chromium and `frontend/node_modules/axe-core`:
 
 ```bash

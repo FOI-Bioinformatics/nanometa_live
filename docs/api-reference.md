@@ -326,7 +326,8 @@ run (`POST /run/start`, `POST /run/stop`, section "Run control"), and since
 plan 4b (2026-12-03) the configuration is read and changed through the
 configuration routes (section "Configuration"), and since plan 4d
 (2026-12-04) the watchlist is read and changed through the watchlist routes
-(section "Watchlist"); every
+(section "Watchlist"), and since plan 4e (2026-12-04) the machine is
+prepared through the preparation routes (section "Preparation"); every
 write route takes the write guard (section "The write guard"), and the long
 part of a write runs as a job (section "Jobs"). Within v1 the API changes
 only by addition: routes, fields and event types are added, never removed
@@ -413,6 +414,17 @@ The API is served only by the default server. With `--debug` or
 | `POST /api/v1/watchlist/verify` | `{scope, entry_ids?, databases}`: 202 `{job}` (kind `watchlist_verify`, cancellable), 409 as above | (a write) |
 | `POST /api/v1/watchlist/lookup` | `{name, databases}`: 202 `{job}` (kind `watchlist_lookup`), 409 as above | (a write) |
 | `GET /api/v1/watchlist/lookups/{job_id}` | `{job_id, name, state, sentence, candidates, lookup, offline}`: a lookup's result; this machine only; HTTP 404 with a sentence | `job.done` |
+| `GET /api/v1/preparation` | The Preparation page: the eight stages with their last records, the database, the genome counts and one page of 25 genomes, tools, offline mode, what runs (section "Preparation"); readable from another computer | `job.done`, `config.changed`; the browser interface also every 10 s while shown |
+| `POST /api/v1/preparation/run` | `{stage, skip_existing?}`: 202 `{job}` (kind `preparation`, cancellable), 409 `{code, title, detail}`, 403 from the write guard | (a write) |
+| `POST /api/v1/preparation/genomes/download` | `{genome_taxid}`: 202 `{job}` (kind `genome_download`, cancellable); 409 `offline` before any job | (a write) |
+| `DELETE /api/v1/preparation/genomes/{genome_taxid}` | 200 `{sentence}`; 409 `running` during an analysis | (a write) |
+| `DELETE /api/v1/preparation/genomes` | `?count=N`: 200 `{sentence}`; 409 `count_changed` with the new count | (a write) |
+| `POST /api/v1/preparation/genomes/import` | `{kind, path}`: 202 `{job}` (kind `genome_import`, cancellable) | (a write) |
+| `POST /api/v1/preparation/genomes/import-mapped` | `{files: [{name, taxid}]}`: 202 `{job}` (kind `genome_import`) | (a write) |
+| `GET /api/v1/preparation/genomes/unrecognised` | `{source, files}`: the files the last import could not name; this machine only | `job.done` |
+| `PUT /api/v1/preparation/profile-override` | `{taxids_are_ncbi, nomenclature}`: 200 `{sentence}` | (a write) |
+| `DELETE /api/v1/preparation/profile-override` | 200 `{sentence}` | (a write) |
+| `POST /api/v1/preparation/readiness-check` | 202 `{sentence}`; the readiness result follows through `readiness.changed` | (a write) |
 | `GET /api/v1/events` | Server-sent events (below) | |
 
 Every route is also refetched on `hello` and `resync`. `epoch` counts the
@@ -1464,11 +1476,12 @@ within 200 ms (measured in the suite, `tests/test_api_configuration.py::test_the
 
 A job follows the long part of a write. `JobView` is `{id, kind, state,
 progress_text, outcome_text, started_at, ended_at, cancellable}`: `kind` is
-`start`, `stop`, `export`, or (plan 4d) `watchlist_import`,
-`watchlist_verify` or `watchlist_lookup`; `state` is `queued`, `running`, `done`,
+`start`, `stop`, `export`, (plan 4d) `watchlist_import`,
+`watchlist_verify` or `watchlist_lookup`, or (plan 4e) `preparation`,
+`genome_download` or `genome_import`; `state` is `queued`, `running`, `done`,
 `failed` or `cancelled` (plan 4c); `cancellable` is true for a job that
-`POST /jobs/{job_id}/cancel` can ask to stop (an export and a watchlist
-verification are);
+`POST /jobs/{job_id}/cancel` can ask to stop (an export, a watchlist
+verification and the three preparation kinds are);
 `progress_text` is set while it runs ("Starting the pipeline...",
 "Stopping the pipeline; this can take up to 30 seconds."); `outcome_text`
 is the outcome sentence once it ended; `started_at` (submission) and
@@ -1641,6 +1654,91 @@ lookup use cached data only and say so.
 A change moves the watchlist service's `version` (`"<boot id>-<n>"`); the
 hub then publishes `config.changed` with `watchlist_version`, so open pages
 refetch within one event.
+
+### Preparation
+
+Plan 4e (2026-12-04). Every preparation, from these routes, Dash or
+`nanometa-prepare deploy`, runs the same eight stages
+(`MobileLabPreparer.run_stage`, `run_all`), takes the installation's
+preparation lock (`<data_dir>/preparation.lock`) and writes each stage's
+last record to `<project state>/preparation_results.json`. A second
+preparation is refused at once, naming who runs; it is never queued. The
+stages, by their `stage` values: `verify_db`, `build_index`,
+`generate_mappings`, `download_genomes`, `build_blast_dbs`,
+`cache_taxonomy`, `check_tools`, `readiness_check`.
+
+`GET /preparation?page=&show=` returns `{state, message, stages, database,
+genomes, tools, offline, running, delete_all, delete_refused}`. Each of the
+eight `stages` carries its `label`, its last `record` (`{level, sentence,
+details, counts, finished_at}`, `level` one of `done`, `warnings`,
+`failed`, `skipped`, `cancelled`) or null, `status_label` ("Not run"
+without a record) and `fact`, what is on disk for it ("N of M switched-on
+genomes present"). `database` names the configured database by its folder
+name only, states whether it is complete, its profile (detected or
+overridden), the mapping counts and their text, the last scan and the
+coverage warnings. `genomes` holds the counts for the switched-on
+watchlist (`wanted`, `present`, `missing`, `with_blast`, `size_text`) and
+one page of 25 of the missing or present list (`show` `missing`, the
+default, or `present`); each row names its organism and genome taxid, and
+a present row its source, kingdom, accession, BLAST database and size.
+`tools` names the three tools preparation runs here (`datasets`,
+`makeblastdb`, `kraken2-inspect`) and whether each was found, without a
+path. `running` names the preparation that holds the lock (`{holder, what,
+sentence}`), `delete_all` what Remove All would delete (`{count,
+outside_watchlist, sentence}`), `delete_refused` the sentence a delete is
+refused with now (an analysis running or starting, or an on-demand
+validation running), else null. Query text is normalised, never refused: a
+page past the end is the last page. A failure is `state: error` with a
+message naming the exception's type. The route takes no guard, is readable
+from another computer and names no path; nothing is added to a hub tick. A
+read never builds a genome manager: it reads the held one when it serves
+the folder, else the metadata file and the files on disk.
+
+Writes take the write guard and answer within the request: 202 `{job}`
+for long work, 200 `{sentence}` for a change made at once, or 409 `{code,
+title, detail}`, nothing changed. Codes: `busy` (another preparation runs;
+the detail names it), `offline` (a download in offline mode, refused before
+any job), `running` (a delete during an analysis or an on-demand
+validation), `count_changed` (Remove All's count differs; the detail states
+the new count), `invalid` (a body or field that cannot be read, a path
+that is not allowed), `unknown_genome` (no switched-on organism has that
+genome taxid), `not_saved` (an unexpected exception, its type only). No
+route answers 422 or 500.
+
+| Route | Body or query | Answer |
+|-------|---------------|--------|
+| `POST /preparation/run` | `{stage, skip_existing?}`, `stage` a stage value or `all`; `skip_existing` defaults to true for `all`, false for a stage | 202, job `preparation` |
+| `POST /preparation/genomes/download` | `{genome_taxid}` of a switched-on organism whose genome is missing | 202, job `genome_download` (fetch and BLAST database) |
+| `DELETE /preparation/genomes/{genome_taxid}` | | 200; the genome and every BLAST file of it |
+| `DELETE /preparation/genomes` | `?count=N`, the count the confirmation showed | 200; every genome in the cache, or 409 `count_changed` |
+| `POST /preparation/genomes/import` | `{kind, path}`, `kind` `folder` or `archive`; an absolute path to an existing folder, or to a regular file ending `.tar.gz`, `.tgz`, `.tar` or `.zip` | 202, job `genome_import` |
+| `POST /preparation/genomes/import-mapped` | `{files: [{name, taxid}]}`, names among the last import's waiting files | 202, job `genome_import` |
+| `GET /preparation/genomes/unrecognised` | | `{source, files: [{name}]}`: the files the last import could not name; this machine only; held in memory |
+| `PUT /preparation/profile-override` | `{taxids_are_ncbi, nomenclature}` | 200 |
+| `DELETE /preparation/profile-override` | | 200 |
+| `POST /preparation/readiness-check` | | 202; the readiness service checks the configuration service's configuration again |
+
+Remove All deletes every genome in the cache, also genomes that belong to
+no switched-on organism (its sentence names how many). Deletes act on the
+folder the view counts (`genome_cache_dir`, else the data folder) and take
+the lock. The folder browser's `GET /config/folders?mode=archive` adds the
+archive files of the folder listed (`files`), for the archive import.
+
+The three job kinds can be cancelled (section "Jobs"). A cancel is checked
+between stages, genomes, BLAST builds and imported files; genomes are
+fetched at most three at a time, and the fetches in progress finish while
+no new one starts. A cancelled job ends `cancelled` with an outcome that
+states what was kept ("Downloading reference genomes: Cancelled: 2
+reference genomes were fetched before the cancel; 3 not attempted."); a
+stage that started and was cancelled writes its `cancelled` record, a stage
+that never started writes none. Every genome FASTA, BLAST database, index
+and mapping file is written under a temporary name and renamed when
+complete. Only one preparation job runs at a time, and a job that finds
+the lock taken by Dash or the command line ends `failed` with the busy
+sentence. A job's outcome names no path. When a job ends, the
+application's mapping collection, database profile and genome list are
+reloaded in its own process, and `job.done` makes the Preparation and
+Watchlist pages read again. No event type was added.
 
 ### Event stream
 

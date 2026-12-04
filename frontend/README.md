@@ -36,10 +36,14 @@ the Monitored Pathogens table with its search, pages, switches, Enable All
 and Disable All, the edit dialog, Remove for a custom species, and the
 startup and shared-instances notes, the Watchlist Files section with
 import and Download as YAML, Add custom species with its lookup, and Verify
-Taxonomy IDs with the validated badge's details), plus a
-component catalogue at `/v2/catalogue`. Preparation and deployment are still
-Dash only (plans 4e and 4f), so the Dash interface at `/` remains the one to
-operate from for those.
+Taxonomy IDs with the validated badge's details), the Preparation page at
+`/v2/preparation` (`src/preparation/`, plan 4e: the readiness checklist with
+Check Everything and Fix links, the eight preparation stages with their
+last records, Run and Run All Steps, the database profile and its override,
+the reference genomes with Download, Delete, Remove All and paging, and
+Import Genomes with the folder browser's archive mode), plus a
+component catalogue at `/v2/catalogue`. Deployment is still Dash only (plan
+4f), so the Dash interface at `/` remains the one to operate from for it.
 
 ## Commands
 
@@ -242,6 +246,20 @@ More: `docs/developer-guide.md`, section "Frontend (React, preview)".
   none ticked the server says why nothing started. Its write controls stay
   out of the catalogue, as the Configuration page's do: the catalogue is
   served by the real server and holds the write cookie.
+- The Preparation page (`src/preparation/`) draws what `GET /preparation`
+  sends: each stage's label, level, sentence, details and on-disk fact, the
+  database texts, the genome counts and one page of 25 genomes (the list
+  choice and page are the URL parameters `genomes` and `genome_page`). A
+  stage level is drawn with `prepLevelStyle`: done neutral (green is
+  reserved), warnings and failed as cautions. A run, a genome download and
+  an import are jobs held in the shell (`PreparationTasksProvider`), taken
+  up from `GET /jobs` when the page opens; a delete, the override and Check
+  Everything are answered at once. Remove All sends the count its dialog
+  showed. The page is read again every 10 s while shown, on
+  `config.changed`, and when a job of a kind that can change it ends:
+  `src/api/jobEnds.ts` reads `GET /jobs` on `job.done` while a Preparation
+  or Watchlist query is held and marks both pages stale only for
+  `PAGE_CHANGING_KINDS`. Its write controls stay out of the catalogue.
 - The offline switch in the header reads `/run/status` `offline` and writes
   `PUT /config/offline`; its notices sit in the page flow below the
   run-control notices, never over the verdict strip.

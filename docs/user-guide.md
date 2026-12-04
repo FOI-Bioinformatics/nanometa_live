@@ -215,9 +215,44 @@ Analysis settings:
 ### Preparation (part of the Watchlist & Preparation tab)
 
 Pre-run setup, in the lower section of the Watchlist & Preparation tab:
-- Reference genome downloads for watchlist pathogens
-- BLAST database preparation
-- Genome management status
+- The readiness checklist (Check Everything, and a Fix link on a failed row)
+- Run Preparation, which runs the eight preparation stages in order: verify
+  the species database, build the taxonomy index, generate the taxid
+  mappings, download the reference genomes, build their BLAST databases,
+  cache the organism names, check the tools and check readiness
+- The database's taxonomy profile, its override and the coverage warnings
+- Reference genome downloads for the switched-on watched organisms, their
+  BLAST databases, deleting one genome or all of them, and importing genomes
+  from a folder or an archive
+
+The same preparation can be run from the newer interface at
+`http://localhost:8050/v2/preparation` (Set-up > Preparation), where each
+stage has its own Run beside Run All Steps. Both interfaces and
+`nanometa-prepare deploy` show the same last result for each stage, also
+after a restart: done, done with warnings (for example genomes that could
+not be fetched, named in the result), failed, skipped or cancelled, or "Not
+run" beside what is on disk. A stage that partly failed never reads as done.
+
+Only one preparation runs at a time on a computer. Starting a second one,
+from either interface or the command line, is refused at once with a
+sentence naming where the running one was started; wait for it to finish or
+cancel it there. In the newer interface Cancel stops a preparation between
+items (between stages, genomes, BLAST databases and imported files); genomes
+already being fetched finish, no new one starts, and the result states how
+many were fetched. A genome or BLAST database that was not finished is never
+counted as present.
+
+Genomes and BLAST databases are made for switched-on organisms only; the
+taxid mappings are made for every watchlist entry, so an organism switched
+on later already has its mapping. Genomes cannot be deleted while an
+analysis is running or starting, or while an on-demand validation runs.
+Remove All deletes every genome in the cache, also those of organisms that
+are not switched on, and its confirmation says how many those are; if the
+cache changed after the confirmation was shown, nothing is deleted and the
+new count is shown. In offline mode genomes cannot be downloaded: import
+them instead, or carry them in the deployment bundle. Only the computer
+running Nanometa Live can start, cancel, delete or import; a page opened
+from another computer can read the preparation.
 
 ### Reports tab
 

@@ -156,6 +156,45 @@ line, `nanometa-prepare deploy`, `check` and `export` use the same project
 as the application does for the same `--config`; `--project <folder>`
 names another one.
 
+### Preparing on the command line: `nanometa-prepare deploy`
+
+```bash
+nanometa-prepare deploy --config config.yaml --db /data/kraken2_db
+nanometa-prepare deploy --config config.yaml --output bundle.tar.gz   # then export a bundle
+```
+
+`deploy` runs the same eight preparation stages as the Preparation page
+and the Watchlist & Preparation tab (verify the database, build the
+taxonomy index, generate the taxid mappings, download the reference
+genomes, build their BLAST databases, cache the organism names, check the
+tools, check readiness). It skips the index, the mappings and the
+organism-name cache when they exist; `--no-skip` redoes them. Genomes are
+never fetched again when present. It prints each stage's result (done,
+warnings, failed, skipped or cancelled, with the names of genomes that
+could not be fetched) and writes it where the application reads it, so the
+Preparation page shows the same last results. It exits 1 when the database
+could not be verified or the index could not be built, and exports a bundle
+with `--output` only after a successful run.
+
+**One preparation at a time per computer.** Every preparation, from
+`deploy`, from either interface or from the Deploy Offline wizard, takes
+the installation's lock file `<data folder>/preparation.lock` (the data
+folder is `~/.nanometa` unless the configuration's `data_dir`, the
+`NANOMETA_DATA_DIR` environment variable or the application's `--data-dir`
+names another; `deploy --home <folder>` takes the lock in that folder). It
+is held by the installation, not by a
+project, because the genome cache, the BLAST databases and the
+organism-name cache are shared by every project. A second preparation is
+refused at once, never queued: `deploy` prints a sentence naming where the
+running one was started (for example "A preparation started from Dash is
+running (Scan Database). Wait for it to finish or cancel it there.") and
+exits 1, and the interfaces refuse a start while `deploy` runs, naming the
+command line. Wait for the running one to finish, or stop it where it was
+started (Ctrl-C for `deploy`). The lock is released when the process ends,
+also when it is killed. `--project <folder>` names the project whose
+mappings and stage results `deploy` writes; the lock stays the
+installation's.
+
 ### What does NOT transfer: install these on the field machine while it is online
 
 The bundle does not carry Nanometa Live itself, Nextflow, Java or conda.

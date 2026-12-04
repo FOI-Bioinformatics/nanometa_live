@@ -168,6 +168,10 @@ Full walkthrough: [`docs/developer-guide.md`](docs/developer-guide.md).
 | `watchlist-entries-snapshot` | Watchlist entries hydrated from main process for background workers |
 | `sample-selector-signature` | The sample-selector signature this tab last rendered; the selector rebuilds its options only when it differs |
 | `analyze-error-toasted` | The analysis error text this tab last toasted; cleared when the run leaves the error state |
+| `job-announced` | Written by `sse_client.js` on `job.done` (no `sse-tick` bump); makes the preparation follow gate check at once instead of at the next polling tick (plan 4e, R15) |
+| `preparation-seen` | `{records, genomes, busy}`: the stamps of the records file and the genome metadata file this tab last followed, and the busy sentence it shows; `follow_preparation_elsewhere` compares the files with it, and the renderer advances the stamps only on a render brought by a follow |
+| `preparation-finished` | Written by a Dash preparation worker when it ends (`announce_finished`); `follow_finished_preparation` then runs `after_preparation` in the main process and bumps `genome-download-complete` |
+| `prep-cancel-request`, `taxmap-rescan-cancel-request`, `genome-download-cancel-request`, `blast-build-cancel-request`, `wizard-cancel-request` | The `cancel=` inputs of the preparation workers; a main-process gate (`CANCEL_GATES`) writes them only for a page on this machine, so a Cancel from another computer reaches no worker (F11) |
 
 **Background callback isolation:** Dash `DiskcacheManager` runs background callbacks
 in a separate OS process, so Python singletons (e.g. `WatchlistManager`) are empty there.
@@ -1369,6 +1373,154 @@ database that cannot be loaded says so (`SCAN_NEEDS_DATABASE`,
 `tests/test_live_mappings_follow_the_file.py`. The per-tab limit of the
 three taxid-mapping Stores is unchanged (strict xfail in
 `tests/test_process_memos_per_tab.py`).
+
+## Preparation
+
+**One engine, stage records, one lock (plan 4e, 2026-12-04; do not
+regress).** Note: `docs/audit/react-preparation-phase4e-2026-12-04.md`;
+checklist `docs/parity/preparation.md`. Before plan 4e Dash's Run
+Preparation, its Advanced cards, the Deploy Offline wizard and
+`nanometa-prepare deploy` each drove the engine's private `_run_*` methods,
+in separate processes, with no lock; a stage that partly failed (genomes
+that could not be fetched) read green, genomes were fetched for switched-off
+organisms (F5) and counted under another taxid than the one they were
+fetched under (F4), and a cancelled worker could leave a half-written FASTA
+or BLAST database that read as present.
+
+- **Stages and records** (`core/workflow/preparation_records.py`,
+  `mobile_lab_preparer.py`). Eight stages, by their `PrepStage` values:
+  `verify_db`, `build_index`, `generate_mappings`, `download_genomes`,
+  `build_blast_dbs`, `cache_taxonomy`, `check_tools`, `readiness_check`
+  (labels `STAGE_LABELS`). `MobileLabPreparer.run_stage(stage, *,
+  skip_existing, cancelled)` and `run_all(*, skip_existing, cancelled,
+  on_record)` are the only entry points: Dash, the `/v2` jobs and the
+  command line call them, and `tests/test_preparation_dash_records.py::test_no_module_calls_a_private_stage_method`
+  is the fence. Each returns a `StageRecord {stage, level, sentence,
+  details, counts, finished_at}`, `level` one of `done`, `warnings`,
+  `failed`, `skipped`, `cancelled`; it never raises for its work
+  (`StageFailure` carries a path-free sentence; any other exception reads
+  "<label> failed: <Type> (see the log)."). No record text names a path
+  (a readiness reason with a path separator is reduced to the check's
+  name). Run alone, every stage but the genome and BLAST stages redoes its
+  work; Run All with `skip_existing` (default on) skips the index, the
+  mappings and the taxonomy snapshot when they exist. The genome stage
+  never fetches a present genome and reads `warnings` naming each genome
+  it could not fetch; the BLAST stage builds missing databases, retries
+  failed ones and never rebuilds a complete one (D1). A failed `verify_db`
+  or `build_index` stops Run All (`CRITICAL_STAGES`, `run_succeeded`).
+  Genomes and BLAST databases cover the switched-on watchlist only; taxid
+  mappings cover every entry, so an organism switched on later already has
+  its mapping (F5). An organism's genome is named by
+  `genome_taxid_for_entry` (database taxid first) for counting, fetching,
+  the one-row download and deleting (F4). Pinned in
+  `tests/test_preparation_stages.py`.
+- **The records file** `<project state>/preparation_results.json`
+  (`core/workflow/preparation_state.py`, `read_records`, `write_record`)
+  holds each stage's last record, whichever process ran it, and survives a
+  restart. It is written under the lock (temporary file in the same folder,
+  fsync, `os.replace`); a damaged record is skipped and logged once per
+  file version, never a `TypeError`. A stage that never started because a
+  cancel came first writes no record; one that started and was cancelled
+  writes its `cancelled` record (R3). Dash's Cancel ends its worker
+  process, so the stage it interrupted writes nothing.
+- **One preparation at a time per installation** (D3). Every preparation
+  takes an exclusive, non-blocking `fcntl.flock` on
+  `<data_dir>/preparation.lock` (`preparation_lock(data_dir, holder,
+  what)`): the installation's, not a project's, because the genome cache,
+  the BLAST databases and the taxonomy snapshot are shared by every
+  project. The lock file records the holder (`v2`, `dash`, `cli`) and what
+  runs; a second start is refused at once with `busy_sentence` naming them
+  (`PreparationBusy`), never queued. Holders: the `/v2` jobs
+  (`api/preparation_jobs.py`), every Dash worker that prepares (Run
+  Preparation, Scan Database, Download Missing, the one-row download,
+  Build Search Index, the imports, Regenerate mappings, the wizard's
+  steps, and the deletes, which write no record), through
+  `app/tabs/preparation_stage_runs.py` (re-entrant within a thread, so the
+  wizard's Run All holds it for its whole run, export step included, R7),
+  and `nanometa-prepare deploy`. Read routes never take it.
+  `current_holder` reads the record first and probes with `LOCK_SH` only
+  when one exists, so a reader does not make a start fail (after a crash
+  left a stale record it can, for microseconds: "Known limits of Phase
+  4e"); a start that meets an empty record while the flock is held retries
+  five times at 10 ms.
+  Pinned in `tests/test_preparation_state.py` (including a spawn-process
+  test) and `tests/e2e/test_v2_preparation.py::test_v2_and_dash_refuse_each_other_while_one_runs`.
+- **Outputs are complete or absent** (`core/utils/genome_files.py`). A
+  genome FASTA (download, zip member, import) is written as
+  `.<name>.<random>.partial` in the genomes folder, fsynced, validated and
+  renamed; a BLAST database is built in `<blast>/.build-<taxid>-<random>/`
+  and its files renamed into place with the header (`.nhr`, or `.nal`) last,
+  so `has_blast_db` reads false until the set is whole; the index and the
+  mappings files go through `atomic_write_json`. A cancel is checked between
+  stages, genomes, BLAST builds and imported files; genomes are fetched at
+  most three at a time, the fetches in progress finish and no new one starts
+  (D4, R1). Leftovers of a killed write (a `.partial` file, a `.build-*`
+  folder) match nothing a reader scans for, and `sweep_leftovers` removes
+  those older than one hour when a `GenomeDownloadManager` is built with
+  `scan=True` (a download and makeblastdb time out after 600 and 300 s, so
+  an hour never removes a write in progress). Pinned in
+  `tests/test_preparation_outputs_atomic.py`.
+- **A read or a delete never builds a genome manager.** Building a
+  `GenomeDownloadManager` with `scan=True` (the default, and what
+  `get_genome_manager` does for a folder it has no manager for) runs
+  `_scan_existing_genomes`, which can look a name up at NCBI and runs
+  makeblastdb for every genome without a BLAST database (352 files from one
+  `GET /preparation` in Task 7's test before the fix). The view reads the
+  cache through `viewmodels/preparation_genomes.genome_cache(cache_dir)`:
+  the held manager when it serves that folder, else a `CacheReader` that
+  reads `genome_metadata.json` and stats the files, creating, sweeping and
+  building nothing and never replacing the singleton. A delete uses
+  `api/preparation_jobs.deleting_manager_for`: the shared manager when it
+  serves exactly the counted folder (`genome_cache_dir` or the data folder),
+  else `GenomeDownloadManager(folder, scan=False)`, which loads the metadata
+  only. Delete All removes the files genome by genome and saves the
+  metadata once (`_forget`); `_save_metadata` used to merge a deleted
+  genome back from the file, so Delete All's count never fell (fixed for
+  Dash too). Pinned in
+  `tests/test_api_preparation.py::test_a_read_changes_nothing_in_the_genome_cache`,
+  `tests/test_api_preparation_writes.py::test_a_delete_builds_no_manager_and_runs_no_makeblastdb`,
+  `tests/test_preparation_outputs_atomic.py::test_delete_all_saves_the_metadata_once`.
+- **Deletes are refused during an analysis** (D13, `delete_refusal`): Delete
+  one and Delete all, in both interfaces, while a run is active or starting
+  or an on-demand validation runs (seen through the Dash background job of
+  that name in this process, `background_manager.on_demand_validation_running`;
+  plan 4g must make its own job kind count). Delete all carries the count
+  its confirmation showed and is refused with the new count when it
+  differs, nothing deleted; the confirmation names how many genomes belong
+  to no switched-on organism (F6).
+- **The app's state follows a preparation.** `live_mappings.after_preparation(config)`
+  (`core/taxonomy/live_mappings.py`, never raises) loads the mappings of
+  the configured database (`load_live_mappings`) and reloads the genome
+  manager's metadata. Every `/v2` job calls it at its end, in the app's
+  process, so the mapping collection, the database profile and the genome
+  manager are the app's at once; Dash calls it from the main-process
+  callback `follow_finished_preparation` (`preparation-finished`, and the
+  wizard's step relay). Imported by Dash, so it imports no pydantic and no
+  `api/` module.
+- **An open Dash tab follows a change made elsewhere** (Task 11b, R14,
+  R15; `app/tabs/preparation_follow.py`). `follow_preparation_elsewhere` is
+  a main-process gate (Inputs `update-interval` and `job-announced`) that
+  compares the stamps (mtime_ns, size, inode) of the records file and of
+  `<genome cache>/genome_metadata.json` with the tab's `preparation-seen`
+  Store. A quiet tick is two `os.stat` calls and `PreventUpdate`
+  (`tests/test_preparation_dash_follows.py::test_the_follow_gate_is_main_process_and_cheap`);
+  while the card states a running preparation it also reads the lock
+  record each tick, so the end is followed. When a stamp moved it runs
+  `after_preparation`, bumps `genome-download-complete` (the genome
+  statistics, the readiness gate and the stage list follow it) and, when
+  the records file moved, gives the tab's three mapping Stores the
+  collection in use (`live_store_payloads`): the load that made it live
+  answered another caller, so the tab's own polling load found nothing
+  changed. `render_last_records` draws each stage's last record on the Run
+  Preparation card ("Not run" without one) and the busy sentence; it
+  advances the stamps only on a render brought by `genome-download-complete`,
+  never on a page load or a tab switch (a tab switch had swallowed a change
+  made elsewhere, `::test_a_tab_switch_does_not_swallow_a_change_made_elsewhere`).
+  `sse_client.js` writes `job-announced` on `job.done` (no `sse-tick` bump),
+  so a `/v2` job's end reaches the tab at once; the polling tick is the
+  fallback. Measured: 4.1 to 5.6 s from a `/v2` Run All's end to the open
+  Dash tab showing its records and genome counts (Task 11b, six runs, load
+  3.6 to 13.9).
 
 ## Validation System
 
@@ -2902,7 +3054,10 @@ process and added the Configuration page at `/v2/configuration`. Phase 4c
 file (`0014` write guard and the jobs of 4a are reused). Phase 4d
 (2026-12-04) made the watchlist service the one owner of watchlist changes,
 kept the watchlist in a state file across restarts and added the Watchlist
-page at `/v2/watchlist` (see "Watchlist System").
+page at `/v2/watchlist` (see "Watchlist System"). Phase 4e (2026-12-04)
+put every preparation through one set of stage entry points under one
+installation lock, kept each stage's last record in a file and added the
+Preparation page at `/v2/preparation` (see "Preparation").
 Reference: `docs/api-reference.md` ("HTTP API (v1)"), schema
 `docs/api/openapi-v1.json`; frontend: `docs/developer-guide.md`.
 
@@ -2924,13 +3079,19 @@ and pieces in `watchlist_texts.py`, `watchlist_views.py` and
 `watchlist_entries.py`, and the service and state file in
 `core/watchlist/service.py` (operations in `service_operations.py`,
 outcomes in `service_outcomes.py`, state helpers in `service_state.py`,
-entry fields in `entry_fields.py`) and `state_file.py`),
+entry fields in `entry_fields.py`) and `state_file.py`; plan 4e:
+`preparation.py`, with its words, cache reads and view types in
+`preparation_texts.py`, `preparation_genomes.py` and `preparation_views.py`,
+and the engine's pieces in `core/workflow/preparation_records.py`,
+`preparation_state.py`, `preparation_runs.py`, `core/utils/genome_files.py`,
+`core/taxonomy/live_mappings.py` and `profile_override.py`),
 `nanometa_live/api/` (`config_service.py`, `hub.py`, `events.py`, `app.py`,
 `models/` (one module per page since plan 3b), `organisms.py`, `dashboard.py`,
 `reports.py`, `qc.py`, `taxonomy.py`, `validation.py`, `validation_coverage.py`,
 `write_guard.py`, `jobs.py`, `run_control.py`, `configuration.py`,
 `exports.py`, `export_registry.py` (plan 4c), `watchlist.py`,
-`watchlist_jobs.py` (plan 4d),
+`watchlist_jobs.py` (plan 4d), `preparation.py`, `preparation_jobs.py`,
+`preparation_words.py` (plan 4e),
 `frontend.py`, `server.py`, `server_choice.py`),
 `nanometa_live/web/` (stdlib only: Dash imports it), `frontend/` and
 `nanometa_live/app/assets/sse_client.js`. Dash renders the plan 3b views
@@ -2967,7 +3128,8 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
 `/exports/{export_id}`, `/exports/{export_id}/report.html`,
 `/taxonomy/export.html`, `/samples/{sample}/taxonomy/export.html`,
 `/watchlist`, `/watchlist/lists/{list_id}/entries`,
-`/watchlist/download.yaml`, `/watchlist/lookups/{job_id}`; and
+`/watchlist/download.yaml`, `/watchlist/lookups/{job_id}`,
+`/preparation`, `/preparation/genomes/unrecognised`; and
 `POST /run/start`, `POST /run/stop`, `PUT /config`, `POST /config/reset`,
 `POST /config/presets`, `POST /config/presets/{name}/load`,
 `DELETE /config/presets/{name}`, `PUT /config/offline`, `POST /exports`,
@@ -2975,7 +3137,12 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
 `DELETE /watchlist/lists/{list_id}`, `PUT /watchlist/entries/enabled`,
 `PUT /watchlist/entries/{entry_id}`, `POST /watchlist/custom`,
 `DELETE /watchlist/custom/{entry_id}`, `POST /watchlist/startup-note/dismiss`,
-`POST /watchlist/imports`, `POST /watchlist/verify`, `POST /watchlist/lookup`.
+`POST /watchlist/imports`, `POST /watchlist/verify`, `POST /watchlist/lookup`,
+`POST /preparation/run`, `POST /preparation/genomes/download`,
+`DELETE /preparation/genomes/{genome_taxid}`, `DELETE /preparation/genomes`,
+`POST /preparation/genomes/import`, `POST /preparation/genomes/import-mapped`,
+`PUT /preparation/profile-override`, `DELETE /preparation/profile-override`,
+`POST /preparation/readiness-check`.
 Phase 2 added the three routes, the fields `RunStatusResponse.header`,
 `VerdictView.tone`, `attribution_label` and `attribution_failed_note`, and
 the event `readiness.changed`. Phase 3a (2026-11-28, the Organisms page) added
@@ -3056,6 +3223,15 @@ watchlist routes (four reads, ten writes), their models
 `watchlist_verify` (cancellable) and `watchlist_lookup`, the guard
 `require_local_lookup_read` and `watchlist_version` in the data of
 `config.changed`; no event type.
+Phase 4e (2026-12-04, Preparation; note
+`docs/audit/react-preparation-phase4e-2026-12-04.md`) added the eleven
+preparation routes (two reads, nine writes), their models
+(`api/models/preparation.py`), the job kinds `preparation`,
+`genome_download` and `genome_import` (all cancellable), the query
+parameter `mode=archive` and the field `files` of `/config/folders`
+(`ConfigFoldersResponse.files`, empty outside archive mode), an optional
+sentence on `JobCancelled` (a cancelled preparation states what it kept)
+and `JobManager.cancel_requested`; no event type.
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -4739,6 +4915,76 @@ The API changes only by addition within v1.
   click would change the live watchlist. Route budget 20 kB gzip (13.1 kB
   on 2026-12-04). Pinned in `frontend/src/watchlist/*.test.tsx` and
   `tests/e2e/test_v2_watchlist.py`.
+- **The Preparation read route follows the data-page rules** (plan 4e;
+  `api/preparation.py`, `viewmodels/preparation.py`). `GET
+  /preparation?page=&show=` reads one `hub.snapshot()`, the configuration
+  service's effective configuration and, after `refresh_if_changed()`, the
+  live watchlist, and calls `gather_preparation`, which never raises (a
+  failure is `state: error` naming the exception's type, logged once). It
+  holds the eight stages with their last records and an on-disk fact each,
+  the database (folder name only, profile, mapping counts, coverage), the
+  genome counts and one page of 25 of the missing or present list, the
+  tools without their paths, offline mode, the preparation running
+  (`current_holder`), the Delete All sentence and the delete refusal. It
+  is readable from another computer and names no path
+  (`tests/test_api_preparation.py::test_the_view_names_no_path`); query
+  text is normalised, never refused (a page text over nine digits is past
+  the end and clamped to the last page); nothing is added to a hub tick
+  (`::test_the_route_adds_nothing_to_the_tick`). At 129 watched organisms:
+  3.6 ms and 6,130 bytes in the test rig (Task 7), budgets 200 ms and
+  64 kB (`::test_the_route_answers_within_200_ms_at_129_entries`,
+  `::test_the_payload_at_129_entries_is_within_64_kb`). `GET
+  /preparation/genomes/unrecognised` (the files the last import could not
+  name, held in the process, R11) and `/config/folders?mode=archive` are
+  loopback-only (`require_local_read`).
+- **The Preparation writes take the write guard and answer within the
+  request** (`api/preparation_jobs.py`, `PreparationWrites`). Each answers
+  202 `{job}`, 200 `{sentence}` or 409 `PreparationRefusal {code, title,
+  detail}` (`busy`, `offline`, `running`, `count_changed`, `invalid`,
+  `unknown_genome`, `not_saved` naming the exception's type), never 422 or
+  500. One preparation job at a time: the route refuses `busy` while this
+  process's last preparation job is queued or running or `current_holder`
+  names any holder, and the job itself takes the lock as `v2` (a Dash or
+  command-line start between the check and the take ends the job failed
+  with the busy sentence). A genome download is refused in offline mode
+  before any job (D7), and for an organism that is not switched on or a
+  genome already present. An import path must be absolute and name an
+  existing folder, or an existing regular file ending `.tar.gz`, `.tgz`,
+  `.tar` or `.zip` (R10); an archive is extracted into
+  `<data_dir>/.genome_import_staging/`, kept while files wait for a taxid.
+  Deletes act on the folder the view counts (R9) under the lock, without a
+  record. Cancel reaches the engine through `JobManager.cancel_requested`
+  (`_Cancel`, passed as `cancelled`); the engine's progress goes through a
+  reporter that turns `report()`'s `JobCancelled` into the flag, so a
+  cancel never reads as a failed stage, and the job ends `cancelled` with
+  a sentence stating what it kept. Every job calls `after_preparation` at
+  its end. A job outcome names no path (record sentences, organism and file
+  names). Measured answers (Task 8, median of 5, load 16.5 to 17.1): 3.4 to
+  6.5 ms, Delete All of 129 genomes 95 to 103 ms; Task 11's browser test
+  measured a refused start at 0.04 to 0.09 s and Cancel to the job's end at
+  0.23 s during the genome stage (pinned in
+  `tests/test_api_preparation_writes.py` and `tests/e2e/test_v2_preparation.py`).
+- **The Preparation page renders what Python sends**
+  (`frontend/src/preparation/`). Readiness checklist with Check Everything
+  and Fix links (a test fails when a linked name is not a check
+  `readiness_checker.py` writes, `tests/test_preparation_fix_links.py`), the
+  eight stages with their records, Run and Run All, the database section
+  with the override, the reference genomes (list choice and page are URL
+  parameters `genomes` and `genome_page`), Delete one (with a confirmation
+  Dash lacks) and Remove All (sends the count its dialog showed), and
+  Import Genomes with the folder browser's archive mode. A stage level is
+  drawn with `prepLevelStyle` (done neutral: green is reserved for ALL
+  CLEAR, R12; warnings and failed are cautions). The jobs live in
+  `PreparationTasksProvider` in the shell, and a running preparation,
+  download or import is taken up from `GET /jobs` when the page opens. The
+  page is read again every 10 s while shown and on `config.changed`; on
+  `job.done` the shell resolves the job's kind from `GET /jobs`
+  (`api/jobEnds.ts`, `PAGE_CHANGING_KINDS`) and marks the Preparation and
+  Watchlist pages stale only for a kind that can change them, so a lookup
+  or an export reads neither page again. A delete marks both stale itself
+  (no job, no event). Route budget 20 kB gzip, enforced by `npm run size`.
+  Pinned in `frontend/src/preparation/*.test.tsx`,
+  `frontend/src/api/jobEnds.test.ts` and `tests/e2e/test_v2_preparation.py`.
 
 Known limits of Phase 1:
 
@@ -5366,10 +5612,12 @@ Known limits of Phase 4d (2026-12-04, Watchlist; note
   is not wrapped in `StateWriteError` (the service still answers
   `not_saved`); the failed refresh of `.previous` after a saved change is
   logged and not tested.
-- The "In Database" and "Genome/BLAST" columns of the `/v2` Watchlist page
-  do not follow a Scan Database, a mapping regeneration or a genome
-  download until a reload or a watchlist change: no event announces those
-  (plan 4e). Download as YAML is a plain link, so a 409 answered after the
+- (Closed by plan 4e, F14.) The "In Database" and "Genome/BLAST" columns
+  of the `/v2` Watchlist page did not follow a Scan Database, a mapping
+  regeneration or a genome download until a reload or a watchlist change;
+  the page is now read again when a job of a kind that can change them
+  ends and after a `/v2` delete (a delete made elsewhere still does not
+  reach it: "Known limits of Phase 4e"). Download as YAML is a plain link, so a 409 answered after the
   page's last update is saved as the file (as the Organisms Export, 3a).
 - A custom list switched off whose file could not be deleted answers
   `file_not_removed` under its own title ("Watchlist file not removed"; the
@@ -5386,9 +5634,8 @@ Known limits of Phase 4d (2026-12-04, Watchlist; note
   replaces the typed values without listing them; a lookup record stays
   attached after the taxid is edited (Dash the same); the replace offer is
   dropped when Watchlist Files is closed.
-- Not on `/v2`: the Preparation actions (genome download and delete, BLAST
-  builds, Scan Database, the profile override; plan 4e) and the Organisms
-  page's Watch control (ORG-37). The pre-existing browser test
+- Not on `/v2`: the Organisms page's Watch control (ORG-37). (The
+  Preparation actions were added by plan 4e.) The pre-existing browser test
   `tests/e2e/test_v2_configuration.py::test_a_v2_apply_reaches_a_dash_tab`
   fails under parallel load in about 2 of 10 runs (3 of 10 before plan 4d;
   a missed `config.changed` falling back to the 60 s tick), not
@@ -5396,6 +5643,92 @@ Known limits of Phase 4d (2026-12-04, Watchlist; note
 - Nothing was measured with Nextflow, in a live run, on a field laptop, on
   Linux, or in Firefox or Safari; the toggle round trip was measured on
   generated data at 129 entries (the audit note).
+
+Known limits of Phase 4e (2026-12-04, Preparation; note
+`docs/audit/react-preparation-phase4e-2026-12-04.md`):
+
+- An open Dash tab states a preparation started elsewhere only once a
+  records or genome metadata file moves or the tab renders (R16): a long
+  single stage that writes neither until it ends (`build_index` alone on a
+  large database) is shown as running in Dash only at its end. A Dash
+  Start in that window is still refused at once by the lock, with the busy
+  sentence.
+- The tab's three taxid-mapping Stores follow a change made elsewhere only
+  when the records file moved: a profile override or a bundle import made
+  in another tab or process does not reach them through the follow gate.
+  They are still filled at start-up by the first tab whose tick loads them
+  only (the per-tab limit of `startup._taxid_mapping_db_path`, strict
+  xfail in `tests/test_process_memos_per_tab.py`), so the genome counts'
+  follow of a database switch made elsewhere (F14) reaches the first tab
+  to tick and the tabs the gate follows, not every tab at once.
+- The same change is followed once per open Dash tab (one
+  `after_preparation` and one render each), and can be followed twice in
+  one tab (a page-load tick and a Dash action's announcement); the mapping
+  Stores are rewritten on every move of the records file. Harmless, not
+  free.
+- A genome deleted from another tab, Dash or another instance reaches no
+  open `/v2` Watchlist page: a delete is answered within its request and no
+  server event announces it; the page shows it after a reload, a watchlist
+  change or a job's end. A `/v2` delete marks that tab's Watchlist page
+  stale itself.
+- The files an import could not name are held in the server's memory
+  (`GET /preparation/genomes/unrecognised`, R11): a restart forgets them,
+  and an archive's staging folder (`<data_dir>/.genome_import_staging/`)
+  then stays until the next archive import.
+- Dash's Deploy Offline wizard holds the lock for its whole Run All,
+  export step included (R7): a `/v2` preparation is refused while a wizard
+  export runs, with the busy sentence naming the wizard.
+- The Test Download of *E. coli* is in Dash only (D8).
+- Dash's Cancel ends its worker process: the stage it interrupted writes no
+  record (its previous record stays), and a `kraken2-inspect` the worker
+  had started may outlive it and leave a partial `<db>/inspect.txt`, which
+  is not written through a temporary name (not tested).
+- Dash's genome statistics card and downloaded list still call
+  `get_genome_manager(cache_dir)` and `get_all_genomes()`, which build and
+  scan a manager for a folder that has none (a name lookup at NCBI,
+  makeblastdb for a genome without a BLAST database), as before the plan;
+  only the `/v2` view, its deletes and Dash's Remove All dialog read
+  without building. Dash's delete and Remove All act on the shared
+  manager's folder, while `/v2` deletes act on the folder the view counts
+  (`genome_cache_dir` or the data folder, R9): when the shared manager
+  serves another folder, the two interfaces count and delete different
+  caches.
+- An on-demand validation is seen by the delete refusal only when Dash
+  started it in this process (`on_demand_validation_running`); plan 4g
+  must make its own job kind count.
+- A Dash or command-line start between a `/v2` route's busy check and its
+  job's take of the lock ends the job `failed` with the busy sentence, not
+  a 409. The profile override is not taken under the lock (Dash's was not
+  either), so a concurrent mapping generation can write the mappings file
+  with the earlier profile. `nanometa-prepare deploy --home <folder>` takes
+  the lock under that folder while it writes its records under the
+  configuration's project state.
+- `/v2`'s Run, Download and Delete controls stay enabled while another
+  holder runs (a view up to 10 s old could keep them disabled after the
+  run ended); the server refuses with the busy sentence. Each `job.done`
+  costs one `GET /jobs` while a Preparation or Watchlist query is held.
+- Delete All of 129 genomes took 95 to 103 ms (load 16.5 to 17); a cache of
+  several hundred genomes would pass the 200 ms budget. A delete groups the
+  BLAST files by their last dot, so the volumes of a multi-volume BLAST
+  database (`<taxid>.fasta.00.nhr`) are left behind.
+- Smaller deferred items, each in the plan's ledger: Dash's Download
+  Missing with nothing switched on reads Complete, and Scan Database does
+  not announce a partial failure; a cancel racing a stage's start can
+  write a `cancelled` record for a stage that did no work, and a single
+  stage that finished can end as cancelled; `after_preparation` is skipped
+  when the engine raises; the records file is created with mode 0600, and
+  `write_record` over an unreadable file drops its other records without a
+  sentence; after a crash leaves a stale holder record, a start refused
+  while a reader's probe is held (about 1.5% of takes, for microseconds)
+  names the dead holder; the readiness severity is shown as its enum
+  value, upper-cased; the coverage warnings use a name rule (one word is a
+  genus) when the taxonomy index is not loaded in the process; Dash's
+  "Validating Entries" dialog opened by itself once under a load of about
+  90 in Task 11's browser tests (cause not found).
+- Nothing was measured with Nextflow, in a live run, with a real NCBI or
+  GTDB download, a real database larger than the test fakes, on a field
+  laptop, on Linux, or in Firefox or Safari; the genome fetches,
+  `makeblastdb` and `kraken2-inspect` of the browser tests are fakes.
 
 ## Testing
 
@@ -5439,7 +5772,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-8897 tests passed on 2026-12-04 (281 skipped by default, 5 strict xfails
+9045 tests passed on 2026-12-04 (290 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.
