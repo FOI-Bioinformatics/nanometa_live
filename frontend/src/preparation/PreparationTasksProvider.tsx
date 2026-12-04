@@ -11,6 +11,8 @@ import { PreparationTasksContext, usePreparationJob, type PreparationTasks } fro
  */
 export function PreparationTasksProvider({ children }: { children: ReactNode }) {
   const runJob = usePreparationJob()
-  const value = useMemo<PreparationTasks>(() => ({ runJob }), [runJob])
+  const downloadJob = usePreparationJob()
+  const importJob = usePreparationJob()
+  const value = useMemo<PreparationTasks>(() => ({ runJob, downloadJob, importJob }), [runJob, downloadJob, importJob])
   return <PreparationTasksContext.Provider value={value}>{children}</PreparationTasksContext.Provider>
 }

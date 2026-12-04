@@ -12,7 +12,9 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router'
 
-import { TAXONOMY_PARAMS, type TaxonomySettingsText, type WatchlistSearchText } from './api/client'
+import {
+  TAXONOMY_PARAMS, type PreparationSearchText, type TaxonomySettingsText, type WatchlistSearchText,
+} from './api/client'
 import { DashboardPage } from './dashboard/DashboardPage'
 import { AppShell } from './shell/AppShell'
 
@@ -125,6 +127,16 @@ export function validateWatchlistSearch(search: Record<string, unknown>): Watchl
   return { q: firstText(search.q), page: firstText(search.page) }
 }
 
+/**
+ * The Preparation page's genome list (`genomes`: missing or present) and its
+ * page (`genome_page`) as the literal text of the URL, the first value of a
+ * repeated parameter; the server normalises them and states what it applied.
+ */
+export function validatePreparationSearch(search: Record<string, unknown>): PreparationSearchText {
+  // Every key is returned, as in validateRootSearch.
+  return { genomes: firstText(search.genomes), genome_page: firstText(search.genome_page) }
+}
+
 const rootRoute = createRootRoute({
   validateSearch: validateRootSearch,
   component: AppShell,
@@ -207,11 +219,12 @@ const watchlistRoute = createRoute({
   component: lazyRouteComponent(() => import('./watchlist/WatchlistPage'), 'WatchlistPage'),
 })
 
-// The Preparation page is its own chunk. It reads no search parameter of its
-// own; the genome list's choice and page are added with its list (Task 10).
+// The Preparation page is its own chunk. Its genome list's choice and page
+// are search parameters of this route, kept as the URL's literal text.
 const preparationRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/preparation',
+  validateSearch: validatePreparationSearch,
   component: lazyRouteComponent(() => import('./preparation/PreparationPage'), 'PreparationPage'),
 })
 

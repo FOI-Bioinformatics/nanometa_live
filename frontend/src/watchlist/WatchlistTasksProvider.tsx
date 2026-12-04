@@ -15,7 +15,8 @@ import { WatchlistTasksContext, type WatchlistTasks } from './tasksContext'
 export function WatchlistTasksProvider({ children }: { children: ReactNode }) {
   const importJob = useWatchlistJob()
   const verifyJob = useWatchlistJob()
-  // A lookup changes nothing on the watchlist: its end reads nothing again.
+  // A lookup changes nothing on the watchlist: its end reads nothing again,
+  // neither through this follow nor through job.done (api/jobEnds.ts).
   const lookupJob = useWatchlistJob(false)
   const [databases, setDatabases] = useState<WatchlistDatabase[]>(['ncbi', 'gtdb'])
   const value = useMemo<WatchlistTasks>(

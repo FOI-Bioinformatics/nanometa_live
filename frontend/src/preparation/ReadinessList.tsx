@@ -6,7 +6,8 @@ import type { ReadinessResponse } from '../api/client'
 import { useReadiness } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { configLevelStyle, readinessStyle } from '../theme/tone'
-import { stageAnchor } from './outcome'
+import { NoticeRegions } from './notices'
+import { stageAnchor, type PreparationNotice } from './outcome'
 import { OWN_WORDS, WORDS } from './words'
 
 type Check = ReadinessResponse['checks'][number]
@@ -91,7 +92,13 @@ function Checklist({ readiness }: { readiness: ReadinessResponse }) {
  * database). Check Everything submits the check; the result arrives with
  * readiness.changed, and the rows are read again after the answer.
  */
-export function ReadinessList({ checking, onCheck }: { checking: boolean; onCheck: () => void }) {
+export function ReadinessList({ checking, onCheck, notice, onDismiss }: {
+  checking: boolean
+  onCheck: () => void
+  /** The answer of Check Everything, drawn beside its button. */
+  notice: PreparationNotice | null
+  onDismiss: () => void
+}) {
   const heading = useId()
   const query = useReadiness()
   return (
@@ -100,6 +107,7 @@ export function ReadinessList({ checking, onCheck }: { checking: boolean; onChec
         <h2 id={heading} className="nm-prep-heading">{WORDS.readinessTitle}</h2>
         <Button size="xs" disabled={checking} onClick={onCheck}>{WORDS.checkEverything}</Button>
       </div>
+      <NoticeRegions notice={notice} label={OWN_WORDS.readinessNotices} onDismiss={onDismiss} />
       <QueryFrame query={query} errorText={OWN_WORDS.readinessError}>
         {(readiness) => <Checklist readiness={readiness} />}
       </QueryFrame>

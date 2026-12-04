@@ -35,4 +35,12 @@ export const OWN_WORDS = {
   folderError: 'The folders could not be listed.',
   // Marks a listed folder that is a symbolic link; Dash's tree does not list links apart.
   folderLink: 'symbolic link',
+  // Title of the browser in archive mode (a genome import's archive); Dash's archive path is typed only.
+  archiveTitle: 'Select Archive',
+  // What archive mode lists and accepts; Dash's archive path is typed only.
+  archiveHelp: 'Open a folder, choose a .tar.gz, .tgz, .tar or .zip archive in it, then Select.',
+  // Accessible name of the archive list in archive mode; Dash has no such list.
+  archiveList: 'Archives',
+  // Archive mode: a folder that holds neither folders nor archives; Dash has no such list.
+  archiveEmpty: 'No folders or archives',
 }

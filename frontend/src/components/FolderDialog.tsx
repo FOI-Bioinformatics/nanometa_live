@@ -1,9 +1,10 @@
 import './FolderDialog.css'
 
 import { Button, Modal, VisuallyHidden } from '@mantine/core'
-import { IconArrowUp, IconFolder, IconHome, IconLink } from '@tabler/icons-react'
+import { IconArrowUp, IconFileZip, IconFolder, IconHome, IconLink } from '@tabler/icons-react'
 import { useId, useState } from 'react'
 
+import type { FolderMode } from '../api/client'
 import { useConfigFolders } from '../api/queries'
 import { configLevelStyle } from '../theme/tone'
 import { OWN_WORDS, WORDS } from './folderWords'
@@ -21,6 +22,12 @@ export interface FolderDialogProps {
   field?: string
   /** The folder typed into the field, where the listing starts; undefined starts at the field's applied value. */
   start: string | undefined
+  /**
+   * `folder` (the default) chooses the folder listed; `archive` lists the
+   * archives a genome import reads (.tar.gz, .tgz, .tar, .zip) too, and
+   * chooses one of them.
+   */
+  mode?: FolderMode
   onSelect: (path: string) => void
   onClose: () => void
 }
@@ -32,11 +39,19 @@ export interface FolderDialogProps {
  * most 500 with a sentence for the rest) and states Python's sentence for a
  * folder that cannot be listed. Opening a folder lists it; Select writes the
  * folder listed into the field. A path typed into the box is listed on Enter.
+ * In archive mode (the Preparation page's genome import) the archives of the
+ * folder listed are listed below its folders; a click chooses one, and Select
+ * writes the archive chosen.
  */
-export function FolderDialog({ field, start, onSelect, onClose }: FolderDialogProps) {
+export function FolderDialog({ field, start, mode = 'folder', onSelect, onClose }: FolderDialogProps) {
   const [place, setPlace] = useState<Place>(start === undefined ? {} : { path: start })
-  const query = useConfigFolders(place.path, field, true)
+  const query = useConfigFolders(place.path, field, true, mode)
   const listing = query.data
+  const archives = mode === 'archive'
+  // The archive chosen, by its path; only one of the folder listed counts.
+  const [chosen, setChosen] = useState<string | null>(null)
+  const files = archives ? listing?.files ?? [] : []
+  const chosenHere = files.some((f) => f.path === chosen) ? chosen : null
   // The box shows the folder listed, and what is typed until Enter.
   const [typed, setTyped] = useState<{ text: string; over: string | undefined } | null>(null)
   const boxText = typed !== null && typed.over === listing?.path ? typed.text : listing?.path ?? place.path ?? ''
@@ -44,12 +59,20 @@ export function FolderDialog({ field, start, onSelect, onClose }: FolderDialogPr
   const listId = useId()
   const go = (path: string) => {
     setTyped(null)
+    setChosen(null)
     setPlace({ path })
   }
   const canSelect = listing !== undefined && listing.error === null && !query.isFetching
+    && (!archives || chosenHere !== null)
+  const select = () => {
+    if (listing === undefined) return
+    if (!archives) onSelect(listing.path)
+    else if (chosenHere !== null) onSelect(chosenHere)
+  }
   const errorStyle = configLevelStyle('warning')
   return (
-    <Modal opened onClose={onClose} title={WORDS.folderTitle} size="lg" withCloseButton={false}>
+    <Modal opened onClose={onClose} title={archives ? OWN_WORDS.archiveTitle : WORDS.folderTitle} size="lg" withCloseButton={false}>
+      {archives && <p className="nm-folder-help nm-folder-intro">{OWN_WORDS.archiveHelp}</p>}
       <div className="nm-folders-bar">
         <VisuallyHidden><label htmlFor={boxId}>{OWN_WORDS.folderPath}</label></VisuallyHidden>
         <IconFolder size={16} aria-hidden="true" />
@@ -81,9 +104,9 @@ export function FolderDialog({ field, start, onSelect, onClose }: FolderDialogPr
             <errorStyle.Icon size={14} aria-hidden="true" className="nm-folder-sentence-icon" />
             <span>{listing.error}</span>
           </p>
-        ) : listing.folders.length === 0 ? (
-          <p className="nm-folder-help">{WORDS.folderEmpty}</p>
-        ) : (
+        ) : listing.folders.length === 0 && files.length === 0 ? (
+          <p className="nm-folder-help">{archives ? OWN_WORDS.archiveEmpty : WORDS.folderEmpty}</p>
+        ) : listing.folders.length === 0 ? null : (
           <ul id={listId} className="nm-folder-list" aria-label={OWN_WORDS.folderList}>
             {listing.folders.map((f) => (
               <li key={f.path}>
@@ -102,11 +125,31 @@ export function FolderDialog({ field, start, onSelect, onClose }: FolderDialogPr
             ))}
           </ul>
         )}
+        {listing !== undefined && listing.error === null && files.length > 0 && (
+          <ul className="nm-folder-list" aria-label={OWN_WORDS.archiveList}>
+            {files.map((f) => (
+              <li key={f.path}>
+                <button type="button" className="nm-folder" aria-pressed={f.path === chosenHere}
+                  data-chosen={f.path === chosenHere || undefined} onClick={() => setChosen(f.path)}>
+                  <IconFileZip size={16} aria-hidden="true" />
+                  <span>{f.name}</span>
+                  {f.link && (
+                    <>
+                      {' '}
+                      <IconLink size={14} aria-hidden="true" />
+                      <VisuallyHidden>{OWN_WORDS.folderLink}</VisuallyHidden>
+                    </>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         {listing?.more && <p className="nm-folder-help">{listing.more}</p>}
       </div>
       <div className="nm-folder-actions">
         <Button size="sm" variant="default" onClick={onClose}>{WORDS.folderCancel}</Button>
-        <Button size="sm" disabled={!canSelect} onClick={() => listing && onSelect(listing.path)}>{WORDS.folderSelect}</Button>
+        <Button size="sm" disabled={!canSelect} onClick={select}>{WORDS.folderSelect}</Button>
       </div>
     </Modal>
   )

@@ -27,13 +27,16 @@ function shell(extra: Routes): Routes {
     'GET /run/readiness': json(fixture('readiness', 'ready')),
     'GET /health': json({ status: 'ok', version: 'test', api: 'v1' }),
     'GET /jobs': json({ jobs: [] }),
+    'GET /preparation/genomes/unrecognised': json(fixture('preparation_unrecognised', 'none')),
     ...extra,
   }
 }
 
 const main = () => screen.getByRole('main')
-const notices = () => screen.getByRole('alert', { name: OWN_WORDS.notices })
-const politeNotices = () => screen.getByRole('status', { name: OWN_WORDS.notices })
+// Each write's notice is drawn beside the section that sent it.
+const sectionOf = (name: string) => within(within(main()).getByRole('region', { name }))
+const readinessPolite = () => sectionOf(WORDS.readinessTitle).getByRole('status', { name: OWN_WORDS.readinessNotices })
+const databasePolite = () => sectionOf(WORDS.databaseTitle).getByRole('status', { name: OWN_WORDS.databaseNotices })
 const runPolite = () => screen.getByRole('status', { name: OWN_WORDS.runNotices })
 const runAssertive = () => screen.getByRole('alert', { name: OWN_WORDS.runNotices })
 const stageOf = (stage: string) => {
@@ -206,14 +209,14 @@ describe('PreparationPage', () => {
     expect(names).toHaveValue('gtdb')
     fireEvent.change(taxids, { target: { value: 'false' } })
     fireEvent.click(section.getByRole('button', { name: WORDS.applyOverride }))
-    await within(politeNotices()).findByText(fixture('preparation_changed', 'override_applied').sentence)
+    await within(databasePolite()).findByText(fixture('preparation_changed', 'override_applied').sentence)
     expect(requests(fetch, 'PUT /preparation/profile-override').map((r) => r.body))
       .toEqual([{ taxids_are_ncbi: false, nomenclature: 'gtdb' }])
     // The page is read again after the change.
     await waitFor(() => expect(reads(fetch).length).toBeGreaterThan(1))
 
     fireEvent.click(section.getByRole('button', { name: WORDS.clear }))
-    await within(politeNotices()).findByText(fixture('preparation_changed', 'override_cleared').sentence)
+    await within(databasePolite()).findByText(fixture('preparation_changed', 'override_cleared').sentence)
     expect(requests(fetch, 'DELETE /preparation/profile-override')).toHaveLength(1)
   })
 
@@ -262,18 +265,27 @@ describe('PreparationPage', () => {
     await within(main()).findByText(WORDS.noChecks)
     const asked = requests(fetch, 'GET /run/readiness').length
     fireEvent.click(within(main()).getByRole('button', { name: WORDS.checkEverything }))
-    await within(politeNotices()).findByText(fixture('preparation_changed', 'readiness_check').sentence)
+    await within(readinessPolite()).findByText(fixture('preparation_changed', 'readiness_check').sentence)
     expect(requests(fetch, 'POST /preparation/readiness-check')).toHaveLength(1)
     await within(main()).findByText(after.checks[0].message)
     expect(requests(fetch, 'GET /run/readiness').length).toBeGreaterThan(asked)
   })
 
-  it('the page refetches every 10 s while visible, and on job.done', async () => {
-    const { fetch } = await show(view('default'))
+  it('the page refetches every 10 s while visible, and on job.done of a job that can change it', async () => {
+    let jobs: JobView[] = []
+    const { fetch } = await show(view('default'), { 'GET /jobs': () => Response.json({ jobs }) })
     const first = reads(fetch).length
     await act(async () => { await vi.advanceTimersByTimeAsync(PREPARATION_POLL_MS) })
     await waitFor(() => expect(reads(fetch).length).toBe(first + 1))
 
+    // An export's end changes no preparation (job.done carries no kind; GET /jobs names it).
+    jobs = [{ ...job('export_done', 'e1') }]
+    await emit('job.done')
+    await waitFor(() => expect(requests(fetch, 'GET /jobs').length).toBeGreaterThan(1))
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(reads(fetch).length).toBe(first + 1)
+    // A preparation made elsewhere (another tab) ended: the page is read again.
+    jobs = [...jobs, job('preparation_done', 'p2')]
     await emit('job.done')
     await waitFor(() => expect(reads(fetch).length).toBe(first + 2))
     // The run status does not change the preparation.
@@ -313,6 +325,7 @@ describe('PreparationPage', () => {
     serve(shell({ 'GET /preparation': json(body) }))
     await renderApp({ url: '/preparation' })
     expect(await within(main()).findByText(body.message as string)).toBeInTheDocument()
-    expect(notices()).toBeInTheDocument()
+    // The readiness checklist stays, with its own notice region.
+    expect(readinessPolite()).toBeInTheDocument()
   })
 })

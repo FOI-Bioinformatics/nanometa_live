@@ -67,6 +67,68 @@ export const WORDS = {
   clear: 'Clear',
   // dash: nanometa_live/app/layouts/preparation_layout.py
   clearTitle: 'Remove the override and return to automatic detection',
+  /** The reference genomes (_create_genome_downloads_card, the genome rows, _create_remove_all_confirm_modal). */
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  genomesTitle: 'Reference Genomes for Confirmation Testing',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  downloaded: ' downloaded',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  missing: ' missing',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  withBlast: ' with search index',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  genomesHelp: 'Reference genomes are used to double-check species identifications. Bacterial genomes are downloaded from GTDB, other organisms from NCBI.',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  missingGenomes: 'Missing Genomes',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  downloadedGenomes: 'Downloaded Genomes',
+  // dash: nanometa_live/app/layouts/watchlist_layout.py
+  taxidOf: (taxid: number) => ` (taxid: ${taxid})`,
+  // dash: nanometa_live/app/layouts/watchlist_layout.py
+  notDownloaded: 'Not downloaded',
+  // dash: nanometa_live/app/layouts/watchlist_layout.py
+  downloadGenome: 'Download genome',
+  // dash: nanometa_live/app/layouts/watchlist_layout.py
+  deleteGenome: 'Delete genome',
+  // dash: nanometa_live/app/layouts/watchlist_layout.py
+  blastDb: 'BLAST DB',
+  // dash: nanometa_live/core/utils/genome_manager.py
+  offlineDownload: 'Offline mode -- use Import to add genomes',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  removeAll: 'Remove All',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  removeAllHint: 'Delete all downloaded genomes and BLAST databases',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  removeAllTitle: 'Remove All Genomes',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  removeAllNote: 'Taxid mappings and watchlist configuration will not be affected.',
+  /** Import Genomes (_create_import_genomes_card, _build_mapping_table). */
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  importTitle: 'Import Genomes',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  importIntro: 'Import reference genome files from a local folder or archive. Files named with their taxonomy ID (e.g. 562.fasta) are recognised automatically.',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  directory: 'Directory',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  directoryPlaceholder: '/path/to/genomes/',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  importFromDirectory: 'Import from Directory',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  archivePath: 'Archive path',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  archivePlaceholder: '/path/to/genomes.tar.gz',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  importFromArchive: 'Import from Archive',
+  // dash: nanometa_live/app/components/config_form.py
+  browse: 'Browse',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  unrecognised: 'Unrecognized Files',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  unrecognisedHelp: 'The following files could not be matched to a known organism. Enter the NCBI taxonomy ID for each file to import it (find IDs at ncbi.nlm.nih.gov/taxonomy).',
+  // dash: nanometa_live/app/tabs/preparation_helpers.py
+  taxidPlaceholder: 'Database ID',
+  // dash: nanometa_live/app/layouts/preparation_layout.py
+  importMapped: 'Import Mapped',
 }
 
 // Words that the current (Dash) interface does not write; each carries its
@@ -76,8 +138,16 @@ export const OWN_WORDS = {
   page: 'Preparation',
   // GET /preparation failed and nothing was received; Dash reads the preparation state in process.
   preparationError: 'The Preparation page could not be read.',
-  // Accessible name of the page's notice region; Dash's toasts have none.
-  notices: 'Preparation notices',
+  // Accessible names of the notice regions beside each section that writes; Dash's toasts have none.
+  readinessNotices: 'Readiness notices',
+  // As above, for the database section's override.
+  databaseNotices: 'Database notices',
+  // As above, for the deletes of the reference genomes.
+  genomeNotices: 'Genome notices',
+  // Accessible name of the region of a genome download's job; Dash shows it in a dialog.
+  downloadNotices: 'Genome download task',
+  // Accessible name of the region of a genome import's job; Dash's result area has none.
+  importNotices: 'Genome import task',
   // Accessible name of the Prepare sequence's job region; Dash's progress area has none.
   runNotices: 'Preparation task',
   // Accessible name of the list of stages; Dash's numbered list has none.
@@ -98,6 +168,29 @@ export const OWN_WORDS = {
   requestFailed: 'The request could not be completed. Reload the page to see the preparation as it is.',
   // A job's record could not be read and the server gave no sentence; Dash follows its jobs in process.
   jobUnreadable: 'The state of this task could not be read.',
+
+  // Accessible name of the genome counts; Dash's counts row has none.
+  genomeCounts: 'Genome counts',
+  // Accessible name of the shown genome list; Dash's lists are unnamed boxes.
+  genomeRows: 'Genomes',
+  // Accessible name of the choice between the two lists; Dash shows both lists at once.
+  genomeList: 'Genome list',
+  // Accessible name of a row's Download; Dash's icon button carries its title only.
+  downloadOf: (name: string) => `Download the genome of ${name}`,
+  // Accessible name of a row's Delete; Dash's icon button carries its title only.
+  deleteOf: (name: string) => `Delete the genome of ${name}`,
+  // The confirmation of a single delete; Dash deletes a genome without asking.
+  deleteOneText: (name: string, taxid: number) => `The genome of ${name} (taxid ${taxid}) and its BLAST database will be deleted.`,
+  // The confirming button of a single delete; Dash has no such dialog.
+  deleteConfirm: 'Delete',
+  // A present genome without a BLAST database; Dash fades the BLAST DB badge, which a screen reader cannot see.
+  noBlastDb: 'BLAST DB not built',
+  // Column headers of the unrecognised files; Dash's rows have no header.
+  fileColumn: 'File',
+  // As above.
+  taxidColumn: 'Taxid',
+  // Accessible name of a file's taxid box; Dash's boxes carry a placeholder only.
+  taxidFor: (name: string) => `Taxid of ${name}`,
 }
 
 /** The override's two choices, in Dash's order, as the values the API takes and their labels. */

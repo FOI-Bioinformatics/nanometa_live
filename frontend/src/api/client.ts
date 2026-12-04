@@ -74,6 +74,16 @@ export type PrepRunStage = PrepStageView['stage'] | 'all'
 export type PrepJobAnswer = WriteAnswer<PrepJobStarted | PreparationRefusal>
 /** The answer of a Preparation write: 200 (202 for Check Everything) with the change, or 409 with the refusal. */
 export type PrepWriteAnswer = WriteAnswer<PrepChanged | PreparationRefusal>
+export type PrepGenomesView = Schemas['PrepGenomesView']
+export type PrepGenomeRowView = Schemas['PrepGenomeRowView']
+export type PrepDeleteAllView = Schemas['PrepDeleteAllView']
+export type PrepUnrecognisedResponse = Schemas['PrepUnrecognisedResponse']
+/** Where a genome import reads from: a folder, or an archive file. */
+export type PrepImportKind = 'folder' | 'archive'
+/** A file of the last import given a taxid; a text that is not a whole number is sent as typed, for the server to refuse. */
+export interface PrepMappedFile { name: string; taxid: number | string }
+/** What the folder browser lists: folders, or folders and the archives a genome import reads. */
+export type FolderMode = 'folder' | 'archive'
 /** The databases Verify and Look up ask. */
 export type WatchlistDatabase = 'ncbi' | 'gtdb'
 /** What Add custom species sends (POST /watchlist/custom); a number the form could not read is sent as typed. */
@@ -178,6 +188,18 @@ export type WatchlistSearchText = { q?: string; page?: string }
  */
 export function watchlistQuery(search: WatchlistSearchText): string {
   return queryOf({ q: search.q, page: search.page })
+}
+
+/**
+ * The Preparation page's genome list as the URL holds it: which list
+ * (`genomes`: missing or present) and its page (`genome_page`), as text.
+ * Named apart from the Watchlist page's `page`, which the navigation carries.
+ */
+export type PreparationSearchText = { genomes?: string; genome_page?: string }
+
+/** The query string of GET /preparation for the URL's list and page, '' when none is set. */
+export function preparationQuery(search: PreparationSearchText): string {
+  return queryOf({ show: search.genomes, page: search.genome_page })
 }
 
 /** The server answered, with a status outside 200-299. */
@@ -355,8 +377,11 @@ export const api = {
   /** The sentence a typed path earns in one field (null: none). */
   configPathCheck: (field: string, text: string, signal?: AbortSignal) =>
     get<ConfigPathCheckResponse>(`/config/path-check${queryOf({ field, text })}`, signal),
-  /** The folders inside `path`, or, without one, inside the field's value or the home folder. */
-  configFolders: (place: { path?: string; field?: string }, signal?: AbortSignal) =>
+  /**
+   * The folders inside `path`, or, without one, inside the field's value or
+   * the home folder; with `mode` archive, the archives a genome import reads too.
+   */
+  configFolders: (place: { path?: string; field?: string; mode?: FolderMode }, signal?: AbortSignal) =>
     get<ConfigFoldersResponse>(`/config/folders${queryOf(place)}`, signal),
   /** The folder the Export Results dialog opens with (this machine only). */
   exportDefaults: () => get<ExportDefaults>('/exports/defaults'),
@@ -438,6 +463,23 @@ export const api = {
   preparationOverrideClear: () => del<PrepChanged | PreparationRefusal>('/preparation/profile-override'),
   /** Check Everything: submit the readiness check; its result is read from /run/readiness. */
   preparationReadinessCheck: () => post<PrepChanged | PreparationRefusal>('/preparation/readiness-check'),
+  /** Fetch one missing genome of the switched-on watchlist, by its genome taxid, as a cancellable job. */
+  preparationDownload: (genomeTaxid: number) =>
+    post<PrepJobStarted | PreparationRefusal>('/preparation/genomes/download', { genome_taxid: genomeTaxid }),
+  /** Delete one genome of the cache with its BLAST database. */
+  preparationDelete: (genomeTaxid: number) =>
+    del<PrepChanged | PreparationRefusal>(`/preparation/genomes/${encodeURIComponent(genomeTaxid)}`),
+  /** Delete every genome of the cache; `count` is the number the confirmation showed. */
+  preparationDeleteAll: (count: number) =>
+    del<PrepChanged | PreparationRefusal>(`/preparation/genomes${queryOf({ count: String(count) })}`),
+  /** Import the genomes of a folder or an archive (a path the folder browser gave), as a cancellable job. */
+  preparationImport: (kind: PrepImportKind, path: string) =>
+    post<PrepJobStarted | PreparationRefusal>('/preparation/genomes/import', { kind, path }),
+  /** Import the files of the last import that waited for a taxid, each with the taxid given. */
+  preparationImportMapped: (files: PrepMappedFile[]) =>
+    post<PrepJobStarted | PreparationRefusal>('/preparation/genomes/import-mapped', { files }),
+  /** The files of the last import that wait for a taxid (this machine only). */
+  preparationUnrecognised: () => get<PrepUnrecognisedResponse>('/preparation/genomes/unrecognised'),
   runStatus: () => get<RunStatusResponse>('/run/status'),
   verdict: () => get<VerdictResponse>('/verdict'),
   samples: () => get<SamplesResponse>('/samples'),

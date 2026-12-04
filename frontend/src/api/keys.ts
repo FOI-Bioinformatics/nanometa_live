@@ -91,8 +91,8 @@ export const keys = {
   config: ['config', 'view'],
   configPresets: ['config', 'presets'],
   configPathCheck: (field: string, text: string) => ['config-path-check', field, text] as readonly unknown[],
-  configFolders: (path: string | undefined, field: string | undefined) =>
-    ['config-folders', path ?? null, field ?? null] as readonly unknown[],
+  configFolders: (path: string | undefined, field: string | undefined, mode: string | undefined = undefined) =>
+    ['config-folders', path ?? null, field ?? null, mode ?? null] as readonly unknown[],
   // The Watchlist page: one prefix for every page of it. A key holds the
   // query of the URL's search and page, so each combination is its own answer.
   watchlistAll: ['watchlist'],
@@ -106,6 +106,9 @@ export const keys = {
   // key holds the query of the URL's list choice and page.
   preparationAll: ['preparation'],
   preparation: (query: string) => ['preparation', 'page', query] as readonly unknown[],
+  // The files of the last genome import that wait for a taxid, under the
+  // page's prefix so that whatever reads the page again reads them too.
+  preparationUnrecognised: ['preparation', 'unrecognised'],
   validationCoverageDetailAll: ['validation-coverage-detail'],
   validationCoverageDetail: (sample: string, taxid: number, query: string) =>
     ['validation-coverage-detail', sample, taxid, query] as readonly unknown[],

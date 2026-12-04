@@ -11,7 +11,7 @@ import { skipToken, useQuery, useQueryClient, type Query } from '@tanstack/react
 import {
   api, ApiError, type ReportRoute, type TaxonomyResponse, type ValidationConsensusResponse, type ValidationCoverageDetailResponse,
   type ValidationCoverageResponse, type ValidationReadsResponse,
-  type ValidationResponse, type WatchlistResponse, type PreparationResponse,
+  type ValidationResponse, type WatchlistResponse, type PreparationResponse, type FolderMode,
 } from './client'
 import { keys } from './keys'
 
@@ -190,14 +190,18 @@ export function useConfigPathCheck(field: string, text: string, enabled: boolean
 /**
  * The folders inside one folder (GET /config/folders): `path` when given,
  * else the field's value or the home folder; requested only while `enabled`
- * (the folder dialog is open). Asked again each time the dialog opens.
+ * (the folder dialog is open). Asked again each time the dialog opens. In
+ * `archive` mode the listing holds the archives a genome import reads too.
  */
-export function useConfigFolders(path: string | undefined, field: string | undefined, enabled: boolean) {
+export function useConfigFolders(path: string | undefined, field: string | undefined, enabled: boolean,
+  mode: FolderMode = 'folder') {
+  // The folder mode is the server's default and is not sent.
+  const archives = mode === 'archive' ? mode : undefined
   return useQuery({
     ...shared,
     ...askedEachTime,
-    queryKey: keys.configFolders(path, field),
-    queryFn: ({ signal }) => api.configFolders({ path, field: path === undefined ? field : undefined }, signal),
+    queryKey: keys.configFolders(path, field, archives),
+    queryFn: ({ signal }) => api.configFolders({ path, field: path === undefined ? field : undefined, mode: archives }, signal),
     enabled,
   })
 }
@@ -220,6 +224,22 @@ export function usePreparation(query: string) {
     refetchInterval: PREPARATION_POLL_MS,
     refetchIntervalInBackground: false,
     placeholderData: (previous: PreparationResponse | undefined) => previous,
+  })
+}
+
+/**
+ * The files of the last genome import that wait for a taxid (GET
+ * /preparation/genomes/unrecognised; this machine only). The import's end
+ * reads it again (it is under the Preparation page's prefix). A refusal by
+ * the read guard (403, a page from another computer) is not retried; the
+ * page then lists nothing.
+ */
+export function usePrepUnrecognised() {
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) => !(error instanceof ApiError && error.status === 403) && failures < shared.retry,
+    queryKey: keys.preparationUnrecognised,
+    queryFn: api.preparationUnrecognised,
   })
 }
 

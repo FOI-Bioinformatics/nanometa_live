@@ -88,3 +88,13 @@
   gap: 8px;
   margin-top: 12px;
 }
+
+/* Archive mode: the sentence above the listing, and the archive chosen. */
+.nm-folder-intro {
+  margin-bottom: 8px;
+}
+
+.nm-folder[aria-pressed='true'] {
+  background: var(--nm-tone-neutral-bg);
+  font-weight: 600;
+}

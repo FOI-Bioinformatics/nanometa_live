@@ -77,10 +77,12 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   // started or stopped the run, which the hub also announces as run.status
   // on its next tick; the run status is refetched at once with the outcome.
   'job.progress': [keys.jobsAll],
-  // A job that ended may have been a preparation (a stage record, the
-  // genomes, the mappings), so the Preparation page and the Watchlist page
-  // (its In Database and Genome/BLAST columns, F14) are read again.
-  'job.done': [keys.jobsAll, keys.runStatus, keys.preparationAll, keys.watchlistAll],
+  // A job that ended may have been a preparation or a genome job, which
+  // change the Preparation page and the Watchlist page (its In Database and
+  // Genome/BLAST columns, F14). The event carries no kind: the connection
+  // asks GET /jobs which job ended and marks the two pages stale only for a
+  // kind that can change them (jobEnds.ts), not after an export or a lookup.
+  'job.done': [keys.jobsAll, keys.runStatus],
 }
 
 const KNOWN: ReadonlySet<unknown> = new Set(EVENT_TYPES)

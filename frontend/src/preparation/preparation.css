@@ -1,7 +1,8 @@
-/* The Preparation page: the readiness checklist, the Prepare sequence and
-   the database. Sizes follow the shell (8 px grid; 12, 14, 18 px text);
-   colours are theme tokens, so one rule serves both schemes. Red and green
-   are not used: a stage's level is a word with its icon. */
+/* The Preparation page: the readiness checklist, the Prepare sequence, the
+   database, the reference genomes and their import. Sizes follow the shell
+   (8 px grid; 12, 14, 18 px text); colours are theme tokens, so one rule
+   serves both schemes. Red and green are not used: a stage's level is a
+   word with its icon. */
 
 .nm-prep {
   max-width: 1200px;
@@ -214,4 +215,136 @@
 .nm-prep-override-buttons {
   display: flex;
   gap: 8px;
+}
+
+/* The reference genomes: counts, the list choice, the rows and their page. */
+.nm-prep-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.nm-prep-lists,
+.nm-prep-paging {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.nm-prep-genomes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-prep-genome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--nm-border);
+  font-size: 14px;
+}
+
+.nm-prep-genome-name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.nm-prep-genome-facts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-prep-tag {
+  padding: 0 6px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+}
+
+.nm-prep-tag[data-blast='false'] {
+  color: var(--nm-text-muted);
+}
+
+/* The confirmations of a delete. */
+.nm-prep-dialog-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.nm-prep-dialog-text {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.nm-prep-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* Import Genomes: the two ways to import and the unrecognised files. */
+.nm-prep-imports {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.nm-prep-import {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-prep-import-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.nm-prep-import-path {
+  flex: 1;
+  min-width: 0;
+}
+
+.nm-prep-subheading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-prep-unrecognised {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-prep-table {
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.nm-prep-table th,
+.nm-prep-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--nm-border);
+  text-align: left;
 }

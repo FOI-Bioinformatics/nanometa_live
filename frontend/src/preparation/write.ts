@@ -6,12 +6,13 @@ import { keys } from '../api/queries'
 import { failureOf, noticeOf, type PreparationNotice } from './outcome'
 
 /**
- * The page's writes that change something within the request (the profile
- * override, Check Everything): which one is in flight (its key; every such
- * control waits while one is), and the notice of the last answer. After any
- * answer the queries under `refresh` (the page by default) are read again,
- * so what the page shows is what the server holds. Nothing is changed in the
- * page before the server answers.
+ * One section's writes that change something within the request (Check
+ * Everything, the profile override, a genome delete): which one is in flight
+ * (its key; the section's controls wait while one is), and the notice of the
+ * last answer, which the section draws beside its controls. After any answer
+ * the queries under `refresh` (the page by default) are read again, so what
+ * the page shows is what the server holds. Nothing is changed in the page
+ * before the server answers.
  */
 export function usePreparationWrite() {
   const client = useQueryClient()

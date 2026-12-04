@@ -323,6 +323,37 @@ describe('WatchlistPage', () => {
     expect(reads(fetch).length).toBe(after)
   })
 
+  it("the Watchlist page's Genome/BLAST column refetches after a genome job", async () => {
+    // F14: a genome fetched, imported or deleted changes the Genome/BLAST
+    // column. job.done carries no kind, so the page asks GET /jobs which
+    // ended job it was: a genome job reads the page again, a lookup does not.
+    const body = view('default')
+    const entry = body.entries.find((e) => e.genome_label !== null) as WatchlistEntryView
+    let current = body
+    let jobs: unknown[] = []
+    const { fetch } = await show(body, {
+      'GET /watchlist': () => Response.json(current),
+      'GET /jobs': () => Response.json({ jobs }),
+    })
+    expect(within(rowOf(entry)).getByText(entry.genome_label as string)).toBeInTheDocument()
+    const fetched = { ...view('default'), entries: body.entries.map((e) => (e.entry_id === entry.entry_id
+      ? { ...e, genome_label: 'SENTINEL Genome: Downloaded', blast_label: 'SENTINEL BLAST DB: Built' } : e)) }
+    current = fetched
+
+    jobs = [{ ...fixture('jobs', 'watchlist_lookup_done'), id: 'l1' }]
+    const before = reads(fetch).length
+    await emit('job.done')
+    await waitFor(() => expect(requests(fetch, 'GET /jobs').length).toBeGreaterThan(1))
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(reads(fetch).length).toBe(before)
+
+    jobs = [...jobs, { ...fixture('jobs', 'genome_download_done'), id: 'g1' }]
+    await emit('job.done')
+    await within(rowOf(entry)).findByText('SENTINEL Genome: Downloaded')
+    expect(within(rowOf(entry)).getByText('SENTINEL BLAST DB: Built')).toBeInTheDocument()
+    expect(reads(fetch).length).toBe(before + 1)
+  })
+
   it('a 403 offers Reload only when reload is true', async () => {
     const answers = [
       json({ detail: 'SENTINEL restart', code: 'restart', reload: true }, 403),

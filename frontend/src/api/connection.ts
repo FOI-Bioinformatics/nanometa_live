@@ -50,6 +50,7 @@ import { createContext, createElement, useContext, useEffect, useState, type Rea
 
 import { api } from './client'
 import { INVALIDATES, openStream, POLL_INTERVAL_MS, streamSupported, type StreamEventType } from './events'
+import { watchJobEnds } from './jobEnds'
 
 export const HEARTBEAT_TIMEOUT_MS = 35_000
 /** How often the wall clock is compared with the time of the last event. */
@@ -81,6 +82,8 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
     report(next)
   }
   const refetchAll = () => void queryClient.invalidateQueries()
+  // job.done: the Preparation and Watchlist pages are read again only after a job that can change them.
+  const jobEnded = watchJobEnds(queryClient)
 
   const abandonProbe = () => {
     inFlight?.abort()
@@ -148,7 +151,10 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
       if (mapped === 'all') {
         refetchAll()
         resynced()
-      } else for (const queryKey of mapped) void queryClient.invalidateQueries({ queryKey })
+      } else {
+        for (const queryKey of mapped) void queryClient.invalidateQueries({ queryKey })
+        if (type === 'job.done') void jobEnded()
+      }
     }
     armSilence()
   }

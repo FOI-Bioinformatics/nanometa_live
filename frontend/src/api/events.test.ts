@@ -305,16 +305,18 @@ describe('INVALIDATES', () => {
     }
   })
 
-  it('job.done and config.changed mark the Preparation page and the Watchlist page stale', () => {
-    // A preparation's end changes its stage records, genomes and mappings, and
-    // with them the Watchlist's In Database and Genome/BLAST columns (F14);
-    // the configuration names the database and the watchlist which genomes count.
-    for (const type of ['job.done', 'config.changed'] as const) {
-      expect(marks(type, keys.preparationAll), type).toBe(true)
-      expect(marks(type, keys.watchlistAll), type).toBe(true)
-    }
+  it('config.changed marks the Preparation page and the Watchlist page stale; job.done leaves them to the kind check', () => {
+    // The configuration names the database and the watchlist which genomes
+    // count. A job's end changes them only for some kinds (a preparation, a
+    // genome job, a watchlist import or verification), and job.done carries
+    // no kind: the connection asks GET /jobs which job ended (jobEnds.ts).
+    expect(marks('config.changed', keys.preparationAll)).toBe(true)
+    expect(marks('config.changed', keys.watchlistAll)).toBe(true)
+    expect(marks('job.done', keys.preparationAll)).toBe(false)
+    expect(marks('job.done', keys.watchlistAll)).toBe(false)
     const prefix = JSON.stringify(keys.preparationAll).slice(0, -1)
     expect(JSON.stringify(keys.preparation('?show=present')).startsWith(prefix + ',')).toBe(true)
+    expect(JSON.stringify(keys.preparationUnrecognised).startsWith(prefix + ',')).toBe(true)
     // Progress changes no record, and the run status no preparation.
     for (const type of ['job.progress', 'run.status', 'results.changed'] as const) {
       expect(marks(type, keys.preparationAll), type).toBe(false)

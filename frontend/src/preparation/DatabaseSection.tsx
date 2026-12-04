@@ -2,8 +2,8 @@ import { Button, NativeSelect } from '@mantine/core'
 import { useId, useState } from 'react'
 
 import type { PrepDatabaseView } from '../api/client'
-import { NoticeBox } from './notices'
-import { localStamp } from './outcome'
+import { NoticeBox, NoticeRegions } from './notices'
+import { localStamp, type PreparationNotice } from './outcome'
 import { NOMENCLATURE_OPTIONS, OWN_WORDS, TAXID_OPTIONS, WORDS } from './words'
 
 /**
@@ -49,11 +49,14 @@ function OverrideForm({ database, waiting, onApply, onClear }: {
  * database (cautions: an absent organism gives no result, not a negative
  * one) and the profile override. Every line is the server's.
  */
-export function DatabaseSection({ database, waiting, onApply, onClear }: {
+export function DatabaseSection({ database, waiting, onApply, onClear, notice, onDismiss }: {
   database: PrepDatabaseView | null
   waiting: boolean
   onApply: (taxidsAreNcbi: boolean, nomenclature: string) => void
   onClear: () => void
+  /** The answer of the override's Apply or Clear, drawn beside them. */
+  notice: PreparationNotice | null
+  onDismiss: () => void
 }) {
   const heading = useId()
   return (
@@ -80,6 +83,7 @@ export function DatabaseSection({ database, waiting, onApply, onClear }: {
             database={database} waiting={waiting} onApply={onApply} onClear={onClear} />
         </>
       )}
+      <NoticeRegions notice={notice} label={OWN_WORDS.databaseNotices} onDismiss={onDismiss} />
     </section>
   )
 }

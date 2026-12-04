@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   api, ApiError, type JobCancelRefusal, type JobView, type WatchlistJobAnswer, type WriteAnswer,
 } from '../api/client'
+import { PAGE_JOB_KINDS, type PageJobKind } from '../api/jobKinds'
 import { isGone, keys, useJob, useJobs } from '../api/queries'
 import { failureOf, type WatchlistNotice } from './outcome'
 
@@ -146,20 +147,22 @@ export function errorText(error: unknown, fallback: string): string {
 
 /**
  * When a page opens, take up a job of each kind in `follows` (by the job
- * kind, the follow that takes it) that is queued or running on the server
+ * kind, one of PAGE_JOB_KINDS, the follow that takes it) that is queued or
+ * running on the server
  * and that the page does not follow: one started before a reload, or from
  * another tab. Without it, the Watchlist page's Verify would be offered and
  * refused as busy, with no progress and no Cancel to point at. GET /jobs is
  * read once per opening of the page.
  */
-export function useAdoptRunningJobs(follows: Record<string, Pick<FollowedJob, 'running' | 'pending' | 'adopt'>>) {
+export function useAdoptRunningJobs(follows: Partial<Record<PageJobKind, Pick<FollowedJob, 'running' | 'pending' | 'adopt'>>>) {
   const jobs = useJobs(true)
   const adopted = useRef(false)
   useEffect(() => {
     if (adopted.current || jobs.data === undefined) return
     adopted.current = true
-    for (const [kind, follow] of Object.entries(follows)) {
-      if (follow.running || follow.pending !== null) continue
+    for (const kind of PAGE_JOB_KINDS) {
+      const follow = follows[kind]
+      if (follow === undefined || follow.running || follow.pending !== null) continue
       const found = jobs.data.jobs.find((j) => j.kind === kind && (j.state === 'queued' || j.state === 'running'))
       if (found !== undefined) follow.adopt(found)
     }

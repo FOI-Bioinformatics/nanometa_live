@@ -15,12 +15,17 @@ export type PreparationJob = FollowedJob<PrepJobAnswer>
 export interface PreparationTasks {
   /** A stage or Run All (job kind `preparation`). */
   runJob: PreparationJob
+  /** One genome fetched (job kind `genome_download`). */
+  downloadJob: PreparationJob
+  /** Genomes imported from a folder, an archive or mapped files (job kind `genome_import`). */
+  importJob: PreparationJob
 }
 
-// When a preparation ends, the page is read again, and the Watchlist page
-// too: its In Database and Genome/BLAST columns follow the mappings and the
-// genomes (F14). The event job.done marks both as well; this covers a job
-// whose event came before its record was read.
+// When a preparation or a genome job ends, the page is read again, and the
+// Watchlist page too: its In Database and Genome/BLAST columns follow the
+// mappings and the genomes (F14). The event job.done marks both as well
+// after a job of these kinds (api/jobEnds.ts); this covers a job whose event
+// came before its record was read.
 const REFRESH: readonly (readonly unknown[])[] = [keys.preparationAll, keys.watchlistAll]
 
 /** One job of the Preparation page. */
