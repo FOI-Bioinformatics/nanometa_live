@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from 'react'
 
 import { WATCHLIST_DOWNLOAD_URL, type WatchlistEntryView, type WatchlistListView } from '../api/client'
 import { useWatchlistListEntries } from '../api/queries'
+import { StaleMark } from '../components/StateFrame'
 import { configLevelStyle } from '../theme/tone'
 import { errorText } from './jobs'
 import { OWN_WORDS, WORDS } from './words'
@@ -41,7 +42,8 @@ function Caution({ text }: { text: string }) {
  * the file's order: at most LIST_ENTRIES_SHOWN until Show all, so an opened
  * list of 129 entries keeps the page small. Each entry's switch sends the
  * wanted state; an entry of a list that is switched off is not on the
- * watchlist, so its switch is drawn as it is and cannot be used.
+ * watchlist, so its switch is drawn as it is and cannot be used. Entries
+ * held while a refetch failed carry the page's mark (not current).
  */
 function ListEntries({ list, waiting, onSetEntry }: {
   list: WatchlistListView; waiting: boolean; onSetEntry: ListFilesProps['onSetEntry']
@@ -98,6 +100,9 @@ function ListEntries({ list, waiting, onSetEntry }: {
       </>
     )
   }
+  // Entries held from an earlier answer whose refetch failed must not look
+  // current: the page's mark, with the time they were received.
+  const stale = query.isError && data !== undefined
   return (
     // Focusable: the region scrolls (max-height in watchlist.css), and the
     // entries of a switched-off list hold only disabled switches, so without
@@ -105,6 +110,7 @@ function ListEntries({ list, waiting, onSetEntry }: {
     // scrollable-region-focusable).
     <div role="region" aria-label={OWN_WORDS.listEntries(list.name)} aria-busy={query.isFetching || undefined}
       tabIndex={0} className="nm-wl-file-entries">
+      {stale && <div><StaleMark receivedAt={query.dataUpdatedAt} /></div>}
       {body}
     </div>
   )

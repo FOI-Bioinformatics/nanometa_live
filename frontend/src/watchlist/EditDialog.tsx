@@ -22,7 +22,8 @@ export interface EditDialogProps {
  * Save refused because the entry changed since the dialog opened refills the
  * form with the entry as the server holds it now, keeps the dialog open and
  * states the server's sentence; a second Save is checked against those
- * values. Any other refusal keeps the edits and states why.
+ * values. Any other refusal keeps the edits and states why. After a Save the
+ * dialog waits until the page was read again, then closes.
  */
 export function EditDialog({ entry, onClose, onSaved }: EditDialogProps) {
   const client = useQueryClient()
@@ -41,11 +42,14 @@ export function EditDialog({ entry, onClose, onSaved }: EditDialogProps) {
     setNotice(null)
     try {
       const answer = await api.watchlistEntryEdit(shown.entry_id, fieldsOf(form, shown.editable_fields), opened)
-      void client.invalidateQueries({ queryKey: keys.watchlistAll })
       if (answer.status !== 409) {
+        // The dialog closes once the page was read again, so the table never
+        // shows the old values with its controls enabled after a Save.
+        await client.invalidateQueries({ queryKey: keys.watchlistAll })
         onSaved((answer.body as { sentence: string }).sentence)
         return
       }
+      void client.invalidateQueries({ queryKey: keys.watchlistAll })
       const refusal = answer.body as WatchlistRefusal
       if (refusal.code === 'changed_since_opened' && refusal.current) {
         setShown(refusal.current)

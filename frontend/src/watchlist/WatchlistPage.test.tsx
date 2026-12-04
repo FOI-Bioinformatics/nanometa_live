@@ -257,6 +257,32 @@ describe('WatchlistPage', () => {
     await waitFor(() => expect(within(polite()).getByText(fixture('watchlist_changed', 'edit_saved').sentence)).toBeInTheDocument())
   })
 
+  it('a Save closes the dialog only once the page was read again, so the table never shows the old values', async () => {
+    const body = view('default')
+    const entry = body.entries[1]
+    const after = structuredClone(body)
+    after.entries[1].common_name = 'SENTINEL saved'
+    const reread = held(() => Response.json(after))
+    let readsSoFar = 0
+    const { fetch } = await show(body, {
+      'GET /watchlist': (url, init) => (readsSoFar++ === 0 ? json(body)(url, init) : reread.handler(url, init)),
+      [`PUT /watchlist/entries/${entry.entry_id}`]: json(fixture('watchlist_changed', 'edit_saved')),
+    })
+    fireEvent.click(within(rowOf(entry)).getByRole('button', { name: WORDS.editTitle(entry.name) }))
+    const dialog = await screen.findByRole('dialog', { name: WORDS.editTitleModal })
+    fireEvent.change(within(dialog).getByLabelText(WORDS.commonName), { target: { value: 'SENTINEL saved' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: WORDS.save }))
+    await waitFor(() => expect(requests(fetch, `PUT /watchlist/entries/${entry.entry_id}`)).toHaveLength(1))
+    await waitFor(() => expect(reads(fetch).length).toBeGreaterThan(1))
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    // The page is being read again: the dialog stays, its fields wait.
+    expect(screen.getByRole('dialog', { name: WORDS.editTitleModal })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: WORDS.save })).toBeDisabled()
+    reread.release()
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: WORDS.editTitleModal })).toBeNull())
+    expect(within(rowOf(entry)).getByText('(SENTINEL saved)')).toBeInTheDocument()
+  })
+
   it('Remove appears on custom entries only and asks for confirmation', async () => {
     const body = view('default')
     const custom = body.entries.find((e) => e.removable) as WatchlistEntryView

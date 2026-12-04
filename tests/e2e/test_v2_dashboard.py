@@ -45,8 +45,6 @@ def strip_title(page):
     return page.locator(f"{STRIP} .nm-strip-title")
 
 
-
-
 def open_dashboard(page, server, path: str = "/v2/"):
     page.goto(server + path)
     verdict = server.get_json("/api/v1/verdict")["verdict"]

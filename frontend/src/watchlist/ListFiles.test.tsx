@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { WATCHLIST_DOWNLOAD_URL, type WatchlistListEntriesResponse } from '../api/client'
@@ -85,6 +85,26 @@ describe('Watchlist Files', () => {
     expect(expand).toHaveAttribute('aria-expanded', 'false')
     expect(within(clinical).queryByRole('region', { name: OWN_WORDS.listEntries('Clinical Pathogens') })).toBeNull()
     expect(within(clinical).queryByText('Escherichia coli')).toBeNull()
+  })
+
+  it("an opened list whose refetch fails keeps its entries and marks them not current", async () => {
+    let read = 0
+    await showWatchlist(view('default'), {
+      'GET /watchlist/lists/clinical_pathogens/entries': (url, init) => (read++ === 0
+        ? json(entries('list_on'))(url, init)
+        : new Response('{"detail": "down"}', { status: 500, headers: { 'Content-Type': 'application/json' } })),
+    })
+    const files = await openFiles()
+    const clinical = itemOf(files, 'clinical_pathogens')
+    fireEvent.click(within(clinical).getByRole('button', { name: /Clinical Pathogens/ }))
+    const opened = await within(clinical).findByRole('region', { name: OWN_WORDS.listEntries('Clinical Pathogens') })
+    await within(opened).findByText('Francisella tularensis')
+    expect(opened.querySelector('[data-stale-mark]')).toBeNull()
+    await emitEvent('config.changed')
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    await waitFor(() => expect(opened.querySelector('[data-stale-mark]')).not.toBeNull())
+    expect(within(opened).getByText('Francisella tularensis')).toBeInTheDocument()
+    expect(read).toBeGreaterThan(1)
   })
 
   it('an opened list draws 25 entries until Show all', async () => {

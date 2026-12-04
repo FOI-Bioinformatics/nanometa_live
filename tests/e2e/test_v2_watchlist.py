@@ -560,6 +560,9 @@ def test_an_import_with_a_replace(live_server, context, dataset_clear, tmp_path)
 
 def test_verify_with_cancel(live_server, context, dataset_clear, monkeypatch):
     from nanometa_live.api.jobs import CANCELLED_TEXT
+    from nanometa_live.api.watchlist_jobs import VERIFYING
+    # The job's progress text up to its list of services, as Python writes it.
+    validating = VERIFYING.split(" (")[0].format(current=1, total=1)
     fake = FakeTaxonomy(hold=True).install(monkeypatch)
     server = live_server(dataset_clear)
     page = context.new_page()
@@ -577,7 +580,7 @@ def test_verify_with_cancel(live_server, context, dataset_clear, monkeypatch):
         running = server.get_json(f"{API}/jobs/{job_id}")
         assert running["state"] == "running" and running["cancellable"] is True, running
         progress = _polite(page, VERIFY_NOTICES)
-        _expect()(progress).to_contain_text("Validating 1/1")
+        _expect()(progress).to_contain_text(validating)
         with page.expect_response(lambda r: r.url.endswith(f"{API}/jobs/{job_id}/cancel")) as cancel:
             progress.get_by_role("button", name=CANCEL).click()
         assert cancel.value.status == 202, cancel.value.text()
