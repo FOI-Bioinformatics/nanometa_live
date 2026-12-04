@@ -2836,8 +2836,12 @@ plan 4b: `configuration_fields.py`, `configuration.py`,
 `configuration_apply.py`, `configuration_groups.py`,
 `configuration_folders.py`; plan 4c adds none: the export's inputs and
 folder rule are in `core/export/report_inputs.py`, `raw_copy.py` and
-`report_folder.py`; plan 4d: `watchlist.py`, with the service and state
-file in `core/watchlist/service.py` and `state_file.py`),
+`report_folder.py`; plan 4d: `watchlist.py`, with its words, view types
+and pieces in `watchlist_texts.py`, `watchlist_views.py` and
+`watchlist_entries.py`, and the service and state file in
+`core/watchlist/service.py` (operations in `service_operations.py`,
+outcomes in `service_outcomes.py`, state helpers in `service_state.py`,
+entry fields in `entry_fields.py`) and `state_file.py`),
 `nanometa_live/api/` (`config_service.py`, `hub.py`, `events.py`, `app.py`,
 `models/` (one module per page since plan 3b), `organisms.py`, `dashboard.py`,
 `reports.py`, `qc.py`, `taxonomy.py`, `validation.py`, `validation_coverage.py`,
