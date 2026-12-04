@@ -213,8 +213,7 @@ microsecond-cost short-circuit through the render memo
 (`interval_tick_is_redundant`), and the one remaining time debounce
 (`interval_tick_debounced`, the alert panel) discards interval ticks
 only. `<configs>/last-session.yaml` is written by the configuration
-service (`api/config_service.py`: Apply, Reset, the offline switch and
-`use_database`, which the Kraken2 download's main-process finalize calls)
+service (`api/config_service.py`: Apply, Reset and the offline switch)
 and carries no watchlist block since plan 4d; pipeline Start, Stop and
 finish do not persist, nor do Load, Open Results or a bundle import (which
 writes `<home>/config.yaml`). Every watchlist change is written by the
@@ -1323,20 +1322,44 @@ NCBI-by-taxid call can refuse them — esummary returns HTTP 400 for a
 nonexistent taxid, which would trip the shared per-host circuit
 breaker for every other organism in the run.
 
-### Database registry: bundled + operator-managed
+### The application downloads no Kraken2 database
 
-The Kraken2 download manifest is loaded from two sources on startup
-and merged into the picker store:
+Removed on 2026-12-04 at the owner's request: databases are 8 to 70 GB
+and are prepared in advance, outside the application, then named on the
+Configuration tab (`kraken_db`) or carried beside a bundle. Gone with it:
+the Preparation tab's download card and its five callbacks,
+`ConfigService.use_database`, `parse_database_folder`,
+`kraken_utils.download_kraken_database`, the bundled download registry
+`kraken2_databases.yaml`, the operator registry
+`<data_dir>/kraken2_databases.local.yaml` (no longer read; a file left on
+disk is ignored) and its Storage Locations row. The Preparation tab's
+prerequisite alert, shown when the readiness row "Kraken2 Database"
+fails, states this and opens the Configuration tab
+(`DATABASE_PREREQUISITE`). The Dash worker had stopped working before the
+removal: it declared no `progress=`, so Dash called it without
+`set_progress` and it raised `TypeError` at once, which its unit test hid
+by passing `None` itself.
 
-1. `nanometa_live/kraken2_databases.yaml` (bundled defaults; public
-   `genome-idx` URLs).
-2. `~/.nanometa/kraken2_databases.local.yaml` (operator-managed;
-   same schema).
-
-Local entries win on key collision. A missing local file is silently
-skipped; a malformed one logs and continues with the bundled
-defaults. Use the local file to register private mirrors or in-house
-custom builds without forking the package.
+**The process's taxid mappings follow the mapping file (2026-12-04; do not
+regress).** `startup.load_live_mappings` loads the configured database's
+`<db_hash>_mappings.json` into the process's collection
+(`set_mapping_collection`, with the profile override applied) whenever
+the mapping file or `<db_hash>_profile_override.json` changed since the
+last load (`_mappings_key`: database, mappings folder, database hash and
+both files' (mtime_ns, size, inode, ctime_ns); the hash is memoised on
+`hash.k2d`'s stamp because it reads 64 kB). `initialize_taxid_mappings`
+calls it on every polling tick (two `stat` calls when nothing moved), and
+`adopt_scanned_mappings` (Input `taxmap-rescan-complete`) calls it as soon
+as a Scan Database finishes. Scan Database, Run Preparation and
+"Regenerate mappings" run in background workers, separate processes that
+write the file without touching the app's collection: keyed on the
+database path alone, a scan reached detection, Start and the exports only
+after a restart or a database switch. A scan with no database or a
+database that cannot be loaded says so (`SCAN_NEEDS_DATABASE`,
+`SCAN_LOAD_FAILED`); it used to end with only a log line. Pinned in
+`tests/test_live_mappings_follow_the_file.py`. The per-tab limit of the
+three taxid-mapping Stores is unchanged (strict xfail in
+`tests/test_process_memos_per_tab.py`).
 
 ## Validation System
 
@@ -4356,10 +4379,8 @@ The API changes only by addition within v1.
   does (final fix wave S-I1,
   `tests/test_config_service.py::test_load_after_open_results_takes_the_session_out_of_viewing`,
   `::test_load_of_a_preset_without_inputs_keeps_the_viewed_folder`).
-  `set_offline`, `view_folder` (Open Results, refused during a run, C13),
-  `use_database` (the Kraken2 download's finalize; during a run its notice
-  says the database is used from the next Start) and `adopt_import` (a
-  bundle import) take no version. An operation lock serialises the
+  `set_offline`, `view_folder` (Open Results, refused during a run, C13)
+  and `adopt_import` (a bundle import) take no version. An operation lock serialises the
   operations and is held across their disk I/O (folder and database checks,
   the `last-session.yaml` write, the offline initialisation); the data lock
   is held only to read or commit, so `version`, `config()`, `held()` and
@@ -4413,7 +4434,7 @@ The API changes only by addition within v1.
   (`::test_dash_controls_refuse_a_page_from_another_machine`), and since
   the owner's answer of 2026-12-03 ("a page from another computer can look
   but not change anything") every other Dash action that changes
-  something: the Kraken2 download, the bundle import, on-demand validation,
+  something: the bundle import, on-demand validation,
   Export Results, every watchlist edit (Watchlist tab and the Organisms
   stars), the QC plot export and every changing action of the Preparation
   and Deployment tabs (preparation run, bundle export, mapping
@@ -5135,8 +5156,8 @@ Known limits of Phase 4a (2026-12-02, run control):
 Known limits of Phase 4b (2026-12-03, configuration; note
 `docs/audit/react-configuration-phase4b-2026-12-02.md`):
 
-- Writes outside a version: the Kraken2 download
-  (`use_database`), a bundle import (`adopt_import`), the offline switch and
+- Writes outside a version: a bundle import (`adopt_import`), the offline
+  switch and
   Open Results are service operations without a version check. An Apply,
   Reset or Load while a start is in flight is replaced by `adopt_launch`
   without one (4a R8). Watchlist edits wrote `last-session.yaml` directly
@@ -5409,7 +5430,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-8899 tests passed on 2026-12-04 (284 skipped by default, 5 strict xfails
+8895 tests passed on 2026-12-04 (281 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.

@@ -13,7 +13,7 @@ every other tab's invocation for the same change is skipped. The sweep of
   by both reset paths); each tab compares with its own Store.
 - ``progress._last_analyze_error``: the "Analysis error" toast appeared in
   the first tab only. The text toasted now sits in the tab's own Store.
-- ``startup._taxid_mapping_db_path``: the taxid-mapping Stores of a second
+- ``startup._loaded_mappings_key``: the taxid-mapping Stores of a second
   tab are never filled (the watchlist edit modal's Kraken2 fields and the
   Preparation tab's database cards). Detection and the Watchlist pathogens
   table are not affected (they read the process singleton). Left as a known
@@ -181,43 +181,36 @@ class TestTheErrorToastReachesEveryTab:
 # --------------------------------------------------------------------------- #
 
 @pytest.mark.xfail(strict=True, reason=(
-    "startup._taxid_mapping_db_path is one value for the process: a second "
+    "startup._loaded_mappings_key is one value for the process: a second "
     "tab's taxmap-collection / taxmap-database-info / taxmap-rescan-complete "
-    "Stores are never filled. Affected in that tab: the Kraken2 fields of the "
-    "watchlist edit modal (State taxmap-collection) and the Preparation tab's "
-    "database cards (taxmap-database-info, taxmap-rescan-complete). Not "
-    "affected: detection (the process singleton) and the Watchlist pathogens "
-    "table, which falls back to that singleton when the Store is empty "
-    "(watchlist_tab.py). Left for a change that gives those Stores a per-tab "
-    "source (follow-up C, fix rounds 2 and 3)."))
-def test_a_second_tab_gets_the_taxid_mapping_stores(tmp_path):
+    "Stores are filled only when the mapping file changes. Affected in that "
+    "tab: the Kraken2 fields of the watchlist edit modal (State "
+    "taxmap-collection) and the Preparation tab's database cards "
+    "(taxmap-database-info, taxmap-rescan-complete). Not affected: detection "
+    "(the process singleton) and the Watchlist pathogens table, which falls "
+    "back to that singleton when the Store is empty (watchlist_tab.py). Left "
+    "for a change that gives those Stores a per-tab source (follow-up C, fix "
+    "rounds 2 and 3)."))
+def test_a_second_tab_gets_the_taxid_mapping_stores(tmp_path, monkeypatch):
     from nanometa_live.app.callbacks import startup
     from nanometa_live.core.taxonomy import taxid_mapping
 
-    startup._taxid_mapping_db_path = None
-    app = make_callback_app(lambda a: startup.register_startup(a, MagicMock()))
-    fn = get_callback_fn(app, "taxmap-collection")
+    monkeypatch.setenv("NANOMETA_PROJECT_DIR", str(tmp_path / "project"))
     db = tmp_path / "db"
     db.mkdir()
-    cache = tmp_path / "mappings.json"
-    cache.write_text("{}")
-    collection = MagicMock(total_entries=1, mapped_exact=1, mapped_fuzzy=0,
-                           database_hash="", database_path=str(db))
-    collection.updated_at.isoformat.return_value = "2026-11-28T10:00:00"
-    with patch.object(taxid_mapping, "get_mapping_cache_path", return_value=cache), \
-         patch.object(taxid_mapping.TaxidMappingCollection, "load",
-                      return_value=collection), \
-         patch.object(taxid_mapping, "get_database_hash", return_value=""), \
-         patch.object(taxid_mapping, "set_mapping_collection"), \
-         patch.object(taxid_mapping, "slim_mapping_store_payload",
-                      return_value={"entries": 1}), \
-         patch("nanometa_live.app.utils.db_info.build_db_info",
-               return_value={"path": str(db)}):
-        try:
-            tab_a = fn(1, {"kraken_db": str(db)})
-            tab_b = fn(1, {"kraken_db": str(db)})
-        finally:
-            startup._taxid_mapping_db_path = None
+    (db / "hash.k2d").write_bytes(b"k" * 64)
+    taxid_mapping.TaxidMappingCollection(database_path=str(db)).save(
+        str(taxid_mapping.get_mapping_cache_path(str(db))))
+    previous = taxid_mapping.get_mapping_collection()
+    startup.forget_loaded_mappings()
+    app = make_callback_app(lambda a: startup.register_startup(a, MagicMock()))
+    fn = get_callback_fn(app, "taxmap-collection")
+    try:
+        tab_a = fn(1, {"kraken_db": str(db)})
+        tab_b = fn(1, {"kraken_db": str(db)})
+    finally:
+        startup.forget_loaded_mappings()
+        taxid_mapping.set_mapping_collection(previous)
     # (taxmap-collection, taxmap-database-info, taxmap-rescan-complete):
     # the callback no longer writes app-config (plan 4b, Task 6).
     assert tab_a[0] is not no_update

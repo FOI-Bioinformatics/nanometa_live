@@ -359,25 +359,6 @@ class ConfigLoader:
         return config
 
 
-    @staticmethod
-    def load_kraken_databases_from_file():
-        """Load Kraken databases directly from YAML file."""
-        import yaml
-        import os
-
-        db_file = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "kraken2_databases.yaml")
-        try:
-            with open(db_file, 'r') as f:
-                db_config = yaml.safe_load(f)
-            return db_config.get("kraken2_databases", {})
-        except (FileNotFoundError, PermissionError, OSError) as e:
-            logging.error(f"Could not read Kraken databases file {db_file}: {e}")
-            return {}
-        except yaml.YAMLError as e:
-            logging.error(f"Malformed Kraken databases file {db_file}: {e}")
-            return {}
-
-
 def default_config() -> Dict[str, Any]:
     """The default configuration, as a fresh dict.
 

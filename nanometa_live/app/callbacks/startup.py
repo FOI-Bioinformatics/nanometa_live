@@ -27,20 +27,114 @@ from nanometa_live.app.utils.debounce import (
 )
 from nanometa_live.app.app import background_callback_manager
 
-# Tracks the kraken_db path the taxid mapping callback last initialised
-# from. When the operator points the dashboard at a different Kraken2
-# database mid-session, this lets the callback re-load mappings instead
-# of being permanently gated by a boolean flag in the config dict.
-_taxid_mapping_db_path: Optional[str] = None
+# What the process's taxid mapping collection was last loaded from: the
+# database, the mappings folder, the database hash and the stamps of the
+# mapping file and the profile override file (``_mappings_key``). Scan
+# Database, Run Preparation and "Regenerate mappings" write the mapping file
+# in a background worker (another process), so the collection follows the
+# FILE: keyed on the database path alone, a scan reached detection, Start
+# and the exports only after a restart or a database switch.
+_loaded_mappings_key: Optional[tuple] = None
+# kraken_db -> (stamp of the file the hash reads, hash): get_database_hash
+# reads 64 kB of hash.k2d, which a polling tick must not repeat.
+_db_hash_memo: Dict[str, Tuple[Any, str]] = {}
 
 
 def forget_loaded_mappings() -> None:
     """Make the next polling tick load the configured database's taxid
-    mappings again (``initialize_taxid_mappings`` loads only when the
-    database path differs from the one it last loaded). Called after a
-    bundle import copied mappings into this session's project."""
-    global _taxid_mapping_db_path
-    _taxid_mapping_db_path = None
+    mappings again. Called after a bundle import copied mappings into this
+    session's project."""
+    global _loaded_mappings_key
+    _loaded_mappings_key = None
+
+
+def _stamp(path) -> Optional[tuple]:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns)
+
+
+def _database_hash(kraken_db: str) -> str:
+    from pathlib import Path
+
+    from nanometa_live.core.taxonomy.taxid_mapping import get_database_hash
+
+    stamp = _stamp(Path(kraken_db) / "hash.k2d") or _stamp(kraken_db)
+    held = _db_hash_memo.get(kraken_db)
+    if held is not None and held[0] == stamp:
+        return held[1]
+    digest = get_database_hash(kraken_db)
+    _db_hash_memo[kraken_db] = (stamp, digest)
+    return digest
+
+
+def _mappings_key(kraken_db: str) -> tuple:
+    from pathlib import Path
+
+    from nanometa_live.core.taxonomy.database_profile import override_path
+    from nanometa_live.core.utils.paths import get_mappings_dir_from_env
+
+    db_hash = _database_hash(kraken_db)
+    folder = Path(get_mappings_dir_from_env())
+    return (kraken_db, str(folder), db_hash,
+            _stamp(folder / f"{db_hash}_mappings.json"),
+            _stamp(override_path(db_hash, folder)))
+
+
+def load_live_mappings(kraken_db: str):
+    """Load ``kraken_db``'s taxid mappings into the process's collection
+    when the mapping file or the profile override changed since the last
+    load (one ``stat`` per file otherwise).
+
+    Returns the three Store payloads (slim collection, database info, scan
+    time) after a load, else None: nothing changed, no mapping file, or a
+    file that could not be read (tried again when it changes).
+    """
+    global _loaded_mappings_key
+    from pathlib import Path
+
+    from nanometa_live.core.taxonomy.taxid_mapping import (
+        TaxidMappingCollection,
+        set_mapping_collection,
+        slim_mapping_store_payload,
+    )
+
+    key = _mappings_key(kraken_db)
+    if key == _loaded_mappings_key:
+        return None
+    _loaded_mappings_key = key
+    _db, folder, db_hash, mapping_stamp, _override = key
+    if mapping_stamp is None:
+        return None
+    collection = TaxidMappingCollection.load(
+        str(Path(folder) / f"{db_hash}_mappings.json"))
+    if not collection:
+        return None
+    # Apply the operator's profile override before the collection becomes
+    # live: detection reads the collection's profile (taxids_are_ncbi), and
+    # skipping the override here meant it only took effect after a Scan
+    # Database in the session (2026-08-17 reaudit, G5).
+    from nanometa_live.core.taxonomy.database_profile import apply_override
+
+    if db_hash:
+        collection.profile = apply_override(collection.profile, db_hash,
+                                            Path(folder))
+    set_mapping_collection(collection)
+    logging.info(
+        "Loaded taxid mappings: %s entries, %s exact, %s fuzzy",
+        collection.total_entries, collection.mapped_exact,
+        collection.mapped_fuzzy)
+    # Shared builder keeps this writer's key set identical to the Scan
+    # Database and override-editor writers (G7).
+    from nanometa_live.app.utils.db_info import build_db_info
+
+    db_info = build_db_info(collection.profile,
+                            db_hash=collection.database_hash,
+                            path=collection.database_path)
+    return (slim_mapping_store_payload(collection.to_dict()), db_info,
+            collection.updated_at.isoformat())
 
 
 def _announced_now() -> bool:
@@ -314,17 +408,13 @@ def register_startup(app, backend_manager):
         prevent_initial_call=True,
     )
     def initialize_taxid_mappings(_n_intervals, config):
-        """
-        Load cached taxid mappings on startup for proper pathogen detection.
+        """Keep the process's taxid mappings equal to the mapping file.
 
-        This callback runs once when the app-config is first set and loads
-        any cached mappings for the configured Kraken2 database. This enables
-        proper pathogen detection with GTDB databases where taxids differ from
-        NCBI taxids, and populates the Dash stores so the Watchlist &
-        Preparation tab shows correct status on first visit.
+        Loads the configured database's mappings when they changed on disk
+        (``load_live_mappings``: a new database, a scan, a preparation run
+        or a regeneration in a worker, a profile override, a bundle import)
+        and fills this tab's Stores. A quiet tick is two ``stat`` calls.
         """
-        global _taxid_mapping_db_path
-
         # The collection is process-wide, so it follows the configuration
         # service's database, not the one a tab's copy (which the page
         # supplies) names (round-3 review, M2); the tab's copy only when no
@@ -338,81 +428,38 @@ def register_startup(app, backend_manager):
         kraken_db = config.get("kraken_db", "")
         if not kraken_db or not os.path.exists(kraken_db):
             return no_update, no_update, no_update
-
-        # Only initialize when the configured Kraken2 database changes.
-        # Keying on the path (rather than a one-shot boolean) means the
-        # callback re-loads mappings if the operator switches databases
-        # mid-session.
-        if _taxid_mapping_db_path == kraken_db:
-            return no_update, no_update, no_update
-
         try:
-            from nanometa_live.core.taxonomy.taxid_mapping import (
-                get_mapping_cache_path,
-                TaxidMappingCollection,
-                set_mapping_collection,
-            )
-
-            collection_data = no_update
-            db_info = no_update
-            rescan_time = no_update
-
-            # Check if cached mappings exist for this database
-            cache_path = get_mapping_cache_path(kraken_db)
-            if cache_path.exists():
-                collection = TaxidMappingCollection.load(str(cache_path))
-                if collection:
-                    # Apply the operator's profile override before the
-                    # collection becomes live: detection reads the
-                    # collection's profile (taxids_are_ncbi), and skipping
-                    # the override here meant it only took effect after a
-                    # Scan Database in the session (2026-08-17 reaudit, G5).
-                    from pathlib import Path as _Path
-
-                    from nanometa_live.core.taxonomy.database_profile import (
-                        apply_override,
-                    )
-                    from nanometa_live.core.taxonomy.taxid_mapping import (
-                        get_database_hash,
-                    )
-                    from nanometa_live.core.utils.paths import (
-                        get_mappings_dir_from_env,
-                    )
-                    db_hash = get_database_hash(kraken_db)
-                    if db_hash:
-                        collection.profile = apply_override(
-                            collection.profile, db_hash,
-                            _Path(get_mappings_dir_from_env()),
-                        )
-                    set_mapping_collection(collection)
-                    logging.info(
-                        f"Loaded cached taxid mappings: {collection.total_entries} entries, "
-                        f"{collection.mapped_exact} exact, {collection.mapped_fuzzy} fuzzy"
-                    )
-
-                    # Populate Dash stores for Watchlist & Preparation tab
-                    # display (slim store form; consumers read 5 fields)
-                    from nanometa_live.core.taxonomy.taxid_mapping import (
-                        slim_mapping_store_payload,
-                    )
-                    collection_data = slim_mapping_store_payload(
-                        collection.to_dict())
-                    # Shared builder keeps this writer's key set identical to
-                    # the Scan Database and override-editor writers (G7).
-                    from nanometa_live.app.utils.db_info import build_db_info
-                    db_info = build_db_info(
-                        collection.profile,
-                        db_hash=collection.database_hash,
-                        path=collection.database_path,
-                    )
-                    rescan_time = collection.updated_at.isoformat()
-
-            # Record the db path we initialised from so the next tick
-            # short-circuits unless the operator switches databases.
-            _taxid_mapping_db_path = kraken_db
-
-            return collection_data, db_info, rescan_time
-
-        except Exception as e:
+            payload = load_live_mappings(kraken_db)
+        except Exception as e:  # noqa: BLE001 -- a tick never raises
             logging.debug(f"Could not load taxid mappings: {e}")
             return no_update, no_update, no_update
+        if payload is None:
+            return no_update, no_update, no_update
+        return payload
+
+    @app.callback(
+        Output("taxmap-rescan-status", "title", allow_duplicate=True),
+        Input("taxmap-rescan-complete", "data"),
+        prevent_initial_call=True,
+    )
+    def adopt_scanned_mappings(_scanned_at):
+        """Load the mappings a finished Scan Database wrote, at once.
+
+        The scan runs in a worker process, whose collection the app does
+        not share; without this the polling tick picks the file up (up to
+        60 s when nothing runs). The Store also moves when the tick itself
+        loaded, which then finds nothing changed.
+        """
+        service = get_config_service()
+        config = service.config() if service is not None else None
+        kraken_db = (config or {}).get("kraken_db", "")
+        if not kraken_db or not os.path.exists(kraken_db):
+            raise PreventUpdate
+        try:
+            payload = load_live_mappings(kraken_db)
+        except Exception as e:  # noqa: BLE001 -- stated in the log only
+            logging.warning("Could not load the scanned taxid mappings: %s", e)
+            raise PreventUpdate
+        if payload is None:
+            raise PreventUpdate
+        return f"Mappings in use since {time.strftime('%H:%M:%S')}"

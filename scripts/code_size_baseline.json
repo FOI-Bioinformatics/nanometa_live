@@ -127,7 +127,6 @@
     "nanometa_live/core/utils/genome_manager.py::GenomeDownloadManager.download_genomes_batch._download_single",
     "nanometa_live/core/utils/genome_manager.py::GenomeDownloadManager.get_kingdom",
     "nanometa_live/core/utils/genome_manager.py::GenomeDownloadManager.get_kingdoms_batch",
-    "nanometa_live/core/utils/kraken_utils.py::download_kraken_database",
     "nanometa_live/core/utils/pathogen_database.py::_check_for_dangerous_pathogens_uncached",
     "nanometa_live/core/utils/qc_loaders.py",
     "nanometa_live/core/utils/qc_loaders.py::_aggregate_seqkit_batches",

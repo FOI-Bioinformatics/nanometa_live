@@ -257,8 +257,7 @@ def build_run_preparation_card():
 def build_advanced_stages_accordion():
     """Collapsed 'Advanced: Individual Stages' accordion (manual re-runs).
 
-    Has a stable id + item_id so the Run Preparation prerequisite hint can open
-    it and scroll to the database-download card.
+    Has a stable id + item_id so a readiness row's Fix link can open it.
     """
     return dbc.Accordion([
         dbc.AccordionItem([
@@ -268,8 +267,6 @@ def build_advanced_stages_accordion():
                 "Run Preparation flow above covers all of them.",
                 className="text-muted small mb-3",
             ),
-            # Kraken2 Database Download
-            html.Div(_create_kraken_db_download_card(), id="kraken2-db-card"),
             # Taxid Mapping / Rescan DB
             html.Div(_create_rescan_db_card(), id="taxid-mapping-card"),
             # Genome Downloads
@@ -592,54 +589,6 @@ def build_offline_deployment_content():
 # =============================================================================
 # SECTION CARDS
 # =============================================================================
-
-def _create_kraken_db_download_card() -> dbc.Card:
-    """Create the Kraken2 database download card (moved from Configuration tab)."""
-    return dbc.Card([
-        dbc.CardHeader([
-            html.I(className="bi bi-database-down me-2"),
-            html.H5("Download Species Identification Database", className="mb-0 d-inline"),
-        ]),
-        dbc.CardBody([
-            html.P(
-                "Download a pre-built species database. This is the reference library "
-                "used to identify organisms in your samples. The file path will be "
-                "set automatically after download completes.",
-                className="text-muted small mb-3"
-            ),
-            dbc.Row([
-                dbc.Col([
-                    dbc.Label("Select Database", html_for="external-kraken-input"),
-                    dbc.Select(
-                        id="external-kraken-input",
-                        options=[
-                            {"label": "-- Select to download --", "value": ""},
-                        ],
-                        value=""
-                    ),
-                    dbc.FormText("Select a pre-built database to download"),
-                ], md=8),
-                dbc.Col([
-                    dbc.Label(" ", className="d-block"),
-                    dbc.Button(
-                        [html.I(className="bi bi-download me-1"), "Download"],
-                        id="download-kraken-db-btn",
-                        color="primary",
-                        disabled=True,
-                        className="w-100",
-                    ),
-                ], md=4),
-            ]),
-            html.Div(id="kraken-download-status", className="mt-2"),
-            # The download worker's extracted path, which the main-process
-            # finalize_kraken_download hands to the configuration service.
-            dcc.Store(id="kraken-download-result"),
-            # Written by the main-process gate request_kraken_download for a
-            # page on this machine; the download worker starts from it.
-            dcc.Store(id="kraken-download-request"),
-        ]),
-    ], className="mb-4")
-
 
 def _create_rescan_db_card() -> dbc.Card:
     """Create the Rescan DB / Taxid Mapping card (moved from Watchlist tab)."""

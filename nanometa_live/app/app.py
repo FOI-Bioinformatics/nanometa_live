@@ -8,7 +8,6 @@ import os
 import logging
 from typing import Any, Dict, Optional
 
-import yaml
 import dash
 from dash import Dash, html, dcc, Input, Output, State, ClientsideFunction, DiskcacheManager
 from flask import request
@@ -211,30 +210,6 @@ def create_app(
     # land under ``data_dir/cache`` instead of ``~/.nanometa/cache``.
     _ensure_background_callback_manager(str(paths.cache))
 
-    # Load Kraken2 database registry. The package ships a download
-    # manifest of public DBs (genome-idx URLs); operators can also
-    # drop a "kraken2_databases.local.yaml" under data_dir with
-    # the same schema to register additional entries (e.g. private
-    # mirrors, in-house custom builds). Keys defined locally win over
-    # the bundled defaults so a deployment can override an entry.
-    # Closes DB-7.
-    kraken_databases: dict = {}
-    bundled = os.path.join(
-        os.path.dirname(os.path.dirname(__file__)), "kraken2_databases.yaml"
-    )
-    local = str(paths.kraken2_local_registry)
-    for source in (bundled, local):
-        if not os.path.isfile(source):
-            continue
-        try:
-            with open(source, "r") as f:
-                data = yaml.safe_load(f) or {}
-            entries = data.get("kraken2_databases", {})
-            if isinstance(entries, dict):
-                kraken_databases.update(entries)
-        except Exception as e:
-            logging.error("Error loading Kraken database registry %s: %s", source, e)
-
     # Ensure assets directory exists
     assets_dir = os.path.join(os.path.dirname(__file__), "assets")
     os.makedirs(assets_dir, exist_ok=True)
@@ -363,7 +338,6 @@ def create_app(
         dcc.Store(id='app-config', data=tab_copy(config)),
         dcc.Store(id='backend-status', data={"running": False}),
         dcc.Store(id='app-data-dir', data=data_dir),
-        dcc.Store(id='kraken-databases', data=kraken_databases),
         # Configuration state tracking stores
         dcc.Store(id='config-source', data={
             "type": "file",  # "file", "default", or "unsaved"

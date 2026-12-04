@@ -59,9 +59,6 @@ def storage_zones(data_dir, config):
          "Background-callback (Dash) cache; safe to delete"),
         ("Logs", os.path.join(data_root, "logs"),
          "App and Nextflow trace logs"),
-        ("Custom DB registry",
-         os.path.join(data_root, "kraken2_databases.local.yaml"),
-         "Operator-managed Kraken2 DB list (merges with bundled)"),
     ]
 
 

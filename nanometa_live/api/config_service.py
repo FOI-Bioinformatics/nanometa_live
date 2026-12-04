@@ -80,7 +80,6 @@ from nanometa_live.viewmodels.configuration_apply import (
     ConfigRefusal,
     apply_notice,
     parse_config_values,
-    parse_database_folder,
 )
 from nanometa_live.viewmodels.configuration_fields import is_valid_text
 from nanometa_live.api.config_presets import (  # noqa: F401 (re-exported)
@@ -97,12 +96,6 @@ STALE_MESSAGE = ("The configuration was changed elsewhere since this page "
 RUN_ACTIVE_MESSAGE = "Another run's results can be opened once this run has ended."
 FOLDER_MISSING_MESSAGE = "The selected folder does not exist."
 OPEN_RESULTS_TITLE = "Could not open results"
-DATABASE_TITLE = "Database configured"
-DATABASE_UPDATED = "Configuration updated: kraken_db -> {path}"
-#: Added to the database notice during a run: the running analysis keeps the
-#: database it was launched with.
-DATABASE_NEXT_START = ("The running analysis keeps its database; this one is "
-                       "used from the next Start.")
 #: Added to Load's notice when the preset carries a ``watchlist`` block,
 #: which the configuration no longer holds (plan 4d, decision 7).
 PRESET_WATCHLIST_IGNORED = (
@@ -414,28 +407,6 @@ class ConfigService:
             return config, None, ("Viewing results",
                                   f"Now displaying results from {folder}.", "success")
         return self._change("view_folder", _NO_VERSION, change)
-
-    def use_database(self, path: Any) -> ServiceResult:
-        """Point the configuration at a downloaded Kraken2 database (the
-        Preparation tab's download): the folder is read and checked as an
-        Apply that edits the database (``parse_database_folder``), written
-        to ``kraken_db`` and ``external_kraken2_db``, and persisted to
-        last-session.yaml, as the download did. Not based on a page's
-        version; during a run the run's folders stay pinned."""
-        def change(current, running):
-            folder, refusal = parse_database_folder(path)
-            if refusal is not None:
-                return None, refusal, None
-            config = dict(current)
-            config["kraken_db"] = folder
-            config["external_kraken2_db"] = folder
-            self._pin_run_folders(config, running)
-            autosave_session_config(config, self._configs_dir_for(config))
-            message = DATABASE_UPDATED.format(path=folder)
-            if running:
-                message = f"{message}. {DATABASE_NEXT_START}"
-            return config, None, (DATABASE_TITLE, message, "success")
-        return self._change("use_database", _NO_VERSION, change)
 
     def adopt_import(self, config: Optional[Mapping[str, Any]],
                      source_name: Optional[str] = None) -> ServiceResult:

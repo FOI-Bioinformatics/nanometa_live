@@ -55,7 +55,6 @@ include = ["nanometa_live*"]
 [tool.setuptools.package-data]
 nanometa_live = [
     "config.yaml",
-    "kraken2_databases.yaml",
     # Both lines are needed: setuptools package-data globs are NOT recursive,
     # so "app/assets/*" alone ships the stylesheets and silently drops
     # app/assets/fonts/, leaving the icon CSS pointing at a font that is not

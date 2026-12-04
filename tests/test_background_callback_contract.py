@@ -66,8 +66,8 @@ WATCHLIST_STATE_SOURCES = (WATCHLIST_SNAPSHOT_STORE, APP_CONFIG_STORE)
 #:
 #: Most entries are defensible -- polling and recompute callbacks are bounded
 #: and idempotent, so cancelling buys the operator nothing. Several are not
-#: obviously so and are worth revisiting: ``download_kraken_database`` fetches
-#: several GB, ``export_bundle`` / ``import_bundle_worker`` move a whole
+#: obviously so and are worth revisiting: ``export_bundle`` /
+#: ``import_bundle_worker`` move a whole
 #: installation, and the genome import workers walk arbitrary directories. An
 #: operator who starts one of those on a field laptop cannot stop it.
 #:
@@ -85,7 +85,6 @@ FEEDBACK_NOT_DECLARED = {
 
 CANCEL_NOT_DECLARED = {
     "check_internet_on_startup",
-    "download_kraken_database",
     "download_single_genome",
     # export_bundle / force_export_bundle / import_bundle_worker now declare
     # cancel= (2026-08-27) and are deliberately NOT in this set.

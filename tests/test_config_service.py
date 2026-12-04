@@ -938,22 +938,6 @@ def test_a_real_change_after_the_offline_switch_is_still_stale(tmp_path):
     assert s.apply({"analysis_name": "X"}, f"{boot}-{int(n) + 1}").stale
 
 
-def test_a_mid_run_database_change_says_it_applies_at_the_next_start(tmp_path):
-    """S-m4. During a run the database a download points at is used from
-    the next Start, and the notice says so; idle, it says nothing more."""
-    from nanometa_live.api.config_service import DATABASE_NEXT_START
-    _reads, db = _inputs(tmp_path)
-    launched = _config(tmp_path)
-    s = _service(tmp_path, backend=_backend(running=True, config=launched))
-    result = s.use_database(db)
-    assert result.ok, result.refusal
-    assert result.notice[1].endswith(" " + DATABASE_NEXT_START)
-    (tmp_path / "idle").mkdir()
-    idle = _service(tmp_path / "idle")
-    _r, idle_db = _inputs(tmp_path / "idle")
-    assert DATABASE_NEXT_START not in idle.use_database(idle_db).notice[1]
-
-
 # --------------------------------------------------------------------------- #
 # Plan 4d, Task 4: the configuration holds no watchlist
 # --------------------------------------------------------------------------- #
@@ -994,11 +978,6 @@ def test_the_configuration_holds_no_watchlist(tmp_path):
     assert saved.ok and "watchlist" not in _yaml(saved.saved_path)
 
     assert s.reset(s.version).ok
-    assert "watchlist" not in s.config()
-    assert "watchlist" not in _yaml(_last_session(s))
-
-    _reads, db = _inputs(tmp_path)
-    assert s.use_database(db).ok
     assert "watchlist" not in s.config()
     assert "watchlist" not in _yaml(_last_session(s))
 

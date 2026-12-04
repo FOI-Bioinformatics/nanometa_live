@@ -39,7 +39,7 @@ class NanometaPaths:
 
     * ``data_dir`` -- per-installation GLOBAL state, shared across every
       analysis: the taxonomy ``cache``, downloaded ``genomes``/``blast``
-      databases, the kraken2 download registry, ``logs``. Defaults to
+      databases, ``logs``. Defaults to
       ``~/.nanometa`` and is moved with ``--data-dir``.
     * ``project_dir`` -- the operator's current analysis directory. PROJECT
       state lives in ``<project_dir>/.nanometa/`` (the ``project_state``
@@ -167,15 +167,6 @@ class NanometaPaths:
     @property
     def logs(self) -> Path:
         return self.data_dir / "logs"
-
-    @property
-    def kraken2_local_registry(self) -> Path:
-        return self.data_dir / "kraken2_databases.local.yaml"
-
-    @property
-    def kraken2_databases(self) -> Path:
-        """Where GUI-downloaded Kraken2 databases are stored (global)."""
-        return self.data_dir / "kraken2_databases"
 
     def ensure_dirs(self) -> None:
         """Create the standard subdirectories if they do not exist."""

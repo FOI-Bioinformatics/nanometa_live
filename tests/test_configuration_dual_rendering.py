@@ -398,7 +398,6 @@ SERVICE_WRITERS = {
     ("callbacks/start_stop.py", "handle_collision_choice"),
     ("callbacks/start_stop.py", "surface_backend_transition"),
     ("tabs/preparation_tab.py", "finalize_import"),
-    ("tabs/preparation_tab.py", "finalize_kraken_download"),
 }
 
 
@@ -1014,69 +1013,6 @@ def _kraken_db(path):
     for name in ("hash.k2d", "opts.k2d", "taxo.k2d"):
         Path(path, name).write_bytes(b"x")
     return str(path)
-
-
-def test_a_downloaded_database_changes_the_services_configuration(tmp_path, hold):
-    """The download worker (a background process) hands the extracted path
-    to a main-process finalizer, which changes the service's database
-    (``ConfigService.use_database``), persists last-session.yaml and writes
-    the tab's copy; a following Start plans with it. The worker never calls
-    the service."""
-    from nanometa_live.app.callbacks.start_stop import register_start_stop
-    from nanometa_live.core.utils import kraken_utils
-    from nanometa_live.viewmodels import run_control as rc
-
-    service = hold(_config(tmp_path))
-    new_db = _kraken_db(tmp_path / "downloaded" / "k2_standard")
-    app = _prep_app()
-    worker = get_callback_fn(app, "kraken-download-result.data",
-                             input_contains="kraken-download-request")
-    with patch.object(kraken_utils, "download_kraken_database",
-                      return_value=(True, "Downloaded k2_standard", new_db)), \
-            patch("nanometa_live.app.utils.config_follow.config_service",
-                  side_effect=AssertionError("the worker read the service")):
-        status, payload = worker(None, 1, "k2_standard",
-                                 {"k2_standard": {"url": "x"}}, service.config())
-    assert payload["path"] == new_db and service.config()["kraken_db"] != new_db
-
-    finalize = get_callback_fn(app, "app-config", input_contains="kraken-download-result")
-    before = service.version
-    alert, tab, held = finalize(payload, service.config())
-    assert service.config()["kraken_db"] == new_db
-    assert service.config()["external_kraken2_db"] == new_db
-    assert service.version != before and held["version"] == service.version
-    assert tab["kraken_db"] == new_db
-    assert f"Configuration updated: kraken_db -> {new_db}" in _label_text(alert)
-    last = Path(service.config()["data_dir"], "configs", "last-session.yaml").read_text()
-    assert new_db in last
-
-    backend = _backend()
-    backend.start_async.return_value = (True, "Started", 3)
-    planned = []
-    start = get_callback_fn(make_callback_app(lambda a: register_start_stop(a, backend)),
-                            "collision-modal", input_contains="start-stop-button")
-    with patch.object(rc, "plan_start", side_effect=lambda **kw: planned.append(
-            kw["config"]) or SimpleNamespace(kind="refuse", refusal=SimpleNamespace(
-                title="t", message="m", level="info", code="x"))):
-        start(1, tab, {"running": False})
-    assert planned[0]["kraken_db"] == new_db
-
-
-def test_a_refused_database_shows_the_refusal(tmp_path, hold):
-    """A downloaded folder the database check refuses changes nothing; the
-    status states the refusal, not "Configuration updated"."""
-    service = hold(_config(tmp_path))
-    broken = tmp_path / "broken"
-    broken.mkdir()
-    before = (service.config(), service.version)
-    finalize = get_callback_fn(_prep_app(), "app-config",
-                               input_contains="kraken-download-result")
-    alert, tab, held = finalize({"path": str(broken), "message": "Downloaded"},
-                                service.config())
-    text = _label_text(alert)
-    assert "Missing required files" in text and "Configuration updated" not in text
-    assert tab is no_update and held is no_update
-    assert (service.config(), service.version) == before
 
 
 def test_an_imported_bundle_changes_the_services_configuration(tmp_path, hold):

@@ -1284,7 +1284,7 @@ confirmed by the project owner on 2026-12-03). A Dash page served to a
 network address passes this check, and every Dash action that changes
 something refuses it in the callback itself ("Change refused" with the
 sentence "Changes can be made only on the machine running Nanometa Live."):
-Start, Stop, the configuration controls, the Kraken2 download, the bundle
+Start, Stop, the configuration controls, the bundle
 import and export, on-demand validation, Export Results, the QC plot export,
 watchlist edits and every changing action of the Preparation tab. A page
 from another computer can look but not change anything.

@@ -20,7 +20,7 @@ from nanometa_live.app.tabs.preparation_tab import _adopt_bundle_mappings
 def session(tmp_path, monkeypatch):
     project = tmp_path / "session_project"
     monkeypatch.setenv("NANOMETA_PROJECT_DIR", str(project))
-    monkeypatch.setattr(startup, "_taxid_mapping_db_path", "/db/loaded")
+    monkeypatch.setattr(startup, "_loaded_mappings_key", ("loaded",))
     return project / ".nanometa" / "mappings"
 
 
@@ -42,7 +42,7 @@ def test_missing_files_are_copied_and_the_mappings_are_loaded_again(
     assert color == "info"
     assert "2 taxid mapping files" in sentence
     # The next polling tick loads the configured database's mappings again.
-    assert startup._taxid_mapping_db_path is None
+    assert startup._loaded_mappings_key is None
 
 
 def test_a_file_the_session_holds_is_kept_and_named(tmp_path, session):
@@ -63,7 +63,7 @@ def test_an_identical_file_is_not_reported(tmp_path, session):
     (session / "H1_mappings.json").write_text("same")
     imported = _bundle_mappings(tmp_path, {"H1_mappings.json": "same"})
     assert _adopt_bundle_mappings({"mappings_path": str(imported)}) is None
-    assert startup._taxid_mapping_db_path == "/db/loaded"
+    assert startup._loaded_mappings_key == ("loaded",)
 
 
 def test_the_sessions_own_folder_needs_no_copy(tmp_path, session):
@@ -86,7 +86,7 @@ def test_a_reimport_into_the_sessions_folder_is_reported(tmp_path, session):
     assert color == "warning"
     assert "1 taxid mapping file was copied" in sentence
     assert "H1_mappings.json" in sentence and "from-bundle" in sentence
-    assert startup._taxid_mapping_db_path is None
+    assert startup._loaded_mappings_key is None
 
 
 def test_a_folder_that_cannot_be_listed_is_stated(tmp_path, session,

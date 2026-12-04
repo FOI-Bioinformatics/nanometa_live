@@ -340,6 +340,26 @@ def _container_export_preflight(containerization, config, pre_warm=False):
     return None
 
 
+#: The Preparation tab's prerequisite alert when the Kraken2 database check
+#: failed. The application downloads no database (2026-12-04): databases are
+#: 8 to 70 GB and are prepared in advance, outside the application.
+DATABASE_PREREQUISITE = (
+    "Run Preparation verifies the Kraken2 database as its first step and "
+    "stops if it is missing. Databases are large and are prepared in "
+    "advance; set the folder of a prepared database on the Configuration "
+    "tab.")
+
+#: Scan Database without a database: the click used to do nothing visible.
+SCAN_NEEDS_DATABASE = (
+    "No Kraken2 database is set. Choose a prepared database on the "
+    "Configuration tab, then scan again.")
+#: Scan Database on a folder the index could not be built from.
+SCAN_LOAD_FAILED = (
+    "The Kraken2 database could not be loaded. Check that the folder holds "
+    "a complete database (hash.k2d, opts.k2d, taxo.k2d) and that "
+    "kraken2-inspect is installed, then scan again.")
+
+
 def _adopt_bundle_mappings(result):
     """Copy the imported bundle's taxid mappings into this session's project.
 
@@ -583,7 +603,6 @@ def register_preparation_callbacks(app):
     # (check-readiness-btn) triggers that recompute; this callback re-renders when
     # the Store updates.
     _SECTION_LINKS = {
-        "Kraken2 Database": "kraken2-db-card",
         "DB Taxonomy Index": "taxid-mapping-card",
         "Taxid Mappings": "taxid-mapping-card",
         "Watchlist Genomes": "genome-downloads-card",
@@ -713,13 +732,11 @@ def register_preparation_callbacks(app):
         return dbc.Alert([
             html.I(className="bi bi-exclamation-triangle-fill me-2"),
             html.Strong("Species database required first. "),
-            "Run Preparation verifies the Kraken2 database as its first step and "
-            "stops if it is missing. Download it before starting.",
+            DATABASE_PREREQUISITE,
             html.Div(
                 dbc.Button(
-                    [html.I(className="bi bi-download me-2"),
-                     "Open database download"],
-                    id="prep-open-db-download-btn",
+                    [html.I(className="bi bi-gear me-2"), "Open Configuration"],
+                    id="prep-open-configuration-btn",
                     color="warning",
                     size="sm",
                     n_clicks=0,
@@ -728,20 +745,16 @@ def register_preparation_callbacks(app):
             ),
         ], color="warning", className="mt-2 mb-3")
 
-    # Open the Advanced accordion and scroll to the DB card from the hint.
+    # The database is chosen on the Configuration tab.
     app.clientside_callback(
         """
         function(n_clicks) {
             if (!n_clicks) return window.dash_clientside.no_update;
-            setTimeout(function() {
-                var el = document.getElementById("kraken2-db-card");
-                if (el) { el.scrollIntoView({behavior: "smooth", block: "center"}); }
-            }, 300);
-            return "advanced-stages";
+            return "config-tab";
         }
         """,
-        Output("advanced-stages-accordion", "active_item"),
-        Input("prep-open-db-download-btn", "n_clicks"),
+        Output("tabs", "active_tab", allow_duplicate=True),
+        Input("prep-open-configuration-btn", "n_clicks"),
         prevent_initial_call=True,
     )
 
@@ -1629,22 +1642,6 @@ def register_preparation_callbacks(app):
                 logger.debug(f"genome-manager reload after import skipped: {e}")
         return (*_render_genome_import_result(result), refresh)
     # =========================================================================
-    # Kraken2 Database Download (moved from config_tab.py)
-    # =========================================================================
-
-    @app.callback(
-        Output("external-kraken-input", "options"),
-        Input("kraken-databases", "data")
-    )
-    def populate_kraken_database_options(databases):
-        options = [{"label": "None (use local)", "value": ""}]
-        if databases:
-            for db_id, db_info in databases.items():
-                label = f"{db_id} ({db_info.get('description', '')})"
-                options.append({"label": label, "value": db_id})
-        return options
-
-    # =========================================================================
     # Rescan DB / Taxid Mapping (moved from watchlist_tab.py)
     # =========================================================================
 
@@ -1735,8 +1732,8 @@ def register_preparation_callbacks(app):
         kraken_db = config.get("kraken_db", "") if config else ""
         logger.info(f"[RESCAN] Kraken DB path: {kraken_db}")
         if not kraken_db:
-            logger.warning("No Kraken2 database configured")
-            raise PreventUpdate
+            return (no_update, no_update, no_update, no_update,
+                    SCAN_NEEDS_DATABASE, hide_progress, 0, "")
 
         try:
             from nanometa_live.core.taxonomy.taxid_mapping import get_taxid_mapper
@@ -1746,8 +1743,9 @@ def register_preparation_callbacks(app):
             success = mapper.load_database(kraken_db)
 
             if not success:
-                logger.error("Failed to load database")
-                raise PreventUpdate
+                logger.error("Failed to load database %s", kraken_db)
+                return (no_update, no_update, no_update, no_update,
+                        SCAN_LOAD_FAILED, hide_progress, 0, "")
 
             # Read entries from the snapshot store hydrated by the main
             # process; the WatchlistManager singleton in this background
@@ -3293,137 +3291,6 @@ def register_preparation_callbacks(app):
         # last value after the callback completes).
         set_progress((alert,))
         return wizard_state
-
-    # =========================================================================
-    # Kraken2 Database Download button
-    # =========================================================================
-
-    @app.callback(
-        Output("download-kraken-db-btn", "disabled"),
-        Input("external-kraken-input", "value"),
-        prevent_initial_call=False,
-    )
-    def toggle_kraken_download_btn(selected):
-        """Enable the download button only when a database is selected."""
-        return not bool(selected)
-
-    # The worker serves no request, so a page from another computer is
-    # refused by this main-process gate (C14 as extended on 2026-12-03).
-    register_request_gate(
-        app, button="download-kraken-db-btn", request="kraken-download-request",
-        refusal_outputs=[Output("kraken-download-status", "children", allow_duplicate=True)],
-        refuse_with=lambda refused: (refusal_alert(refused),),
-    )
-
-    @app.callback(
-        Output("kraken-download-status", "children"),
-        Output("kraken-download-result", "data"),
-        Input("kraken-download-request", "data"),
-        State("external-kraken-input", "value"),
-        State("kraken-databases", "data"),
-        State("app-config", "data"),
-        prevent_initial_call=True,
-        background=True,
-        manager=background_callback_manager,
-        running=[
-            (Output("download-kraken-db-btn", "disabled"), True, False),
-        ],
-    )
-    def download_kraken_database(set_progress, n_clicks, selected_db, databases, config):
-        """Download the selected Kraken2 database (background worker).
-
-        The worker runs in its own OS process, where the configuration
-        service is not the app's, so it only downloads: the extracted path
-        goes to ``kraken-download-result`` and the main-process
-        ``finalize_kraken_download`` points the configuration at it, so the
-        operator does not have to re-type a path they just downloaded
-        (DB-6 of the database-path audit).
-        """
-        if not n_clicks or not selected_db:
-            raise PreventUpdate
-
-        if (config or {}).get("offline_mode"):
-            return dbc.Alert(
-                [
-                    html.I(className="bi bi-cloud-slash me-2"),
-                    "Offline mode is enabled. Transfer the species database "
-                    "as part of the offline bundle instead of downloading.",
-                ],
-                color="warning",
-            ), no_update
-
-        db_info = (databases or {}).get(selected_db)
-        if not db_info:
-            return dbc.Alert(
-                f"Database '{selected_db}' not found.", color="danger"
-            ), no_update
-
-        # The destination is a *parent* directory under which the
-        # download function creates a per-database subdirectory.
-        # Falling back to config["kraken_db"] (the existing DB path)
-        # would extract on top of an already-installed database, so
-        # we anchor at the GLOBAL <data_dir>/kraken2_databases/ (shared
-        # across analyses, honouring --data-dir) regardless of what
-        # kraken_db currently points to.
-        from nanometa_live.core.utils.paths import NanometaPaths
-        dest_dir = str(NanometaPaths.from_config(config or {}).kraken2_databases)
-
-        try:
-            from nanometa_live.core.utils.kraken_utils import download_kraken_database as _download
-            # Belt and braces; the guard belongs on the capability too.
-            offline = bool((config or {}).get("offline_mode"))
-            success, message, extract_path = _download(db_info, dest_dir, offline)
-            if success and extract_path:
-                return no_update, {"path": extract_path, "message": message,
-                                   "n": n_clicks}
-            return dbc.Alert(
-                [html.I(className="bi bi-x-circle me-2"), message],
-                color="danger",
-            ), no_update
-        except Exception as e:
-            logger.error(f"Kraken2 database download failed: {e}", exc_info=True)
-            return dbc.Alert(f"Download failed: {e}", color="danger"), no_update
-
-    @app.callback(
-        Output("kraken-download-status", "children", allow_duplicate=True),
-        Output("app-config", "data", allow_duplicate=True),
-        Output("config-version", "data", allow_duplicate=True),
-        Input("kraken-download-result", "data"),
-        State("app-config", "data"),
-        prevent_initial_call=True,
-    )
-    def finalize_kraken_download(result, tab_config):
-        """Main-process finalizer of a download: the configuration service
-        points ``kraken_db`` at the downloaded folder
-        (``ConfigService.use_database``: checked as an Apply that edits the
-        database, persisted to last-session.yaml), and this tab's copy
-        follows; the next Start launches it. A refused folder is stated and
-        nothing changes."""
-        if not result or not result.get("path"):
-            raise PreventUpdate
-        refused = remote_refusal()
-        if refused:
-            return refusal_alert(refused), no_update, no_update
-        from nanometa_live.app.utils.config_follow import config_service, held_for_tab
-        service = config_service()
-        changed = service.use_database(result["path"])
-        if not changed.ok:
-            refusal = changed.refusal
-            return dbc.Alert(
-                [html.I(className="bi bi-x-circle me-2"), result.get("message") or "",
-                 html.Div(refusal.message, className="small mt-1")],
-                color=refusal.level,
-            ), no_update, no_update
-        _title, sentence, level = changed.notice
-        app_config, held = held_for_tab(service, tab_config)
-        return dbc.Alert(
-            [
-                html.I(className="bi bi-check-circle me-2"),
-                result.get("message") or "",
-                html.Div(sentence, className="small text-muted mt-1"),
-            ],
-            color=level,
-        ), app_config, held
 
     # The wizard Cancel button is now wired directly into run_all_wizard_steps
     # via cancel=[Input("wizard-cancel-btn", "n_clicks")]: clicking it actually

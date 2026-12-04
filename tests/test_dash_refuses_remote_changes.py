@@ -123,37 +123,6 @@ def _inputs_of(app, output, input_contains):
 # 1. The Kraken2 database download
 # --------------------------------------------------------------------------- #
 
-def test_the_kraken2_download_refuses_a_page_from_another_machine(tmp_path, hold):
-    service = hold(_config(tmp_path))
-    app = _prep_app()
-    # The worker starts only from the request Store the gate writes.
-    assert _inputs_of(app, "kraken-download-result.data", "kraken-download-request") == [
-        "kraken-download-request.data"]
-    gate = get_callback_fn(app, "kraken-download-request.data",
-                           input_contains="download-kraken-db-btn")
-    finalize = get_callback_fn(app, "app-config", input_contains="kraken-download-result")
-    new_db = _kraken_db(tmp_path / "downloaded" / "k2")
-    before = (service.config(), service.version)
-
-    with _request_from(LAN_PEER):
-        status, request, disabled = gate(1)
-    _assert_refused("download", (status, request))
-    assert request is no_update and disabled is no_update
-    with _request_from(LAN_PEER):
-        out = finalize({"path": new_db, "message": "Downloaded"}, service.config())
-    _assert_refused("download finalize", out)
-    assert out[1] is no_update and out[2] is no_update
-    assert (service.config(), service.version) == before
-
-    with _request_from(LOOPBACK):
-        status, request, disabled = gate(1)
-    assert request == 1 and status is no_update and disabled is True
-    with _request_from(LOOPBACK):
-        _assert_not_refused("download finalize", lambda: finalize(
-            {"path": new_db, "message": "Downloaded"}, service.config()))
-    assert service.config()["kraken_db"] == new_db
-
-
 # --------------------------------------------------------------------------- #
 # 2. The bundle import
 # --------------------------------------------------------------------------- #
@@ -489,7 +458,6 @@ def test_cancelling_a_replacement_is_not_refused_and_removes_only_a_staged_file(
 #: (button, request Store) of every gate registered by
 #: ``register_request_gate`` on the Preparation tab.
 PREPARATION_GATES = [
-    ("download-kraken-db-btn", "kraken-download-request"),
     ("import-bundle-btn", "import-bundle-request"),
     ("start-prep-btn", "prep-request"),
     ("export-bundle-btn", "export-bundle-request"),
@@ -550,7 +518,6 @@ def test_the_qc_plot_export_starts_only_from_a_gate_that_refuses():
 
 
 @pytest.mark.parametrize("app_of,button,store", [
-    (_prep_app, "download-kraken-db-btn", "kraken-download-request"),
     ("export", "export-generate-btn", "export-request"),
 ])
 def test_a_second_click_while_the_request_is_answered_asks_for_no_second_job(
@@ -756,7 +723,6 @@ def _key_from(app, store):
 
 
 @pytest.mark.parametrize("register,store", [
-    ("prep", "kraken-download-request"),
     ("prep", "import-bundle-request"),
     ("watchlist", "watchlist-import-request"),
 ])
@@ -836,7 +802,7 @@ def test_every_changing_background_job_is_refused_at_its_start(tmp_path):
             with _request_from(LOOPBACK):
                 manager.call_job_fn("k", job, [], {})
             assert started.called, name
-    assert "nanometa_live.app.tabs.preparation_tab.download_kraken_database" in \
+    assert "nanometa_live.app.tabs.preparation_tab.run_preparation" in \
         changing_job_names(names)
 
 
@@ -948,9 +914,9 @@ def test_the_taxid_mappings_follow_the_services_database(tmp_path, hold):
     app = make_callback_app(lambda a: register_startup(a, MagicMock()))
     init = get_callback_fn(app, "taxmap-collection.data", input_contains="update-interval")
     asked = []
-    with patch("nanometa_live.core.taxonomy.taxid_mapping.get_mapping_cache_path",
-               side_effect=lambda db: asked.append(db) or (tmp_path / "none.json")), \
-            patch.object(startup, "_taxid_mapping_db_path", None):
+    with patch.object(startup, "load_live_mappings",
+                      side_effect=lambda db: asked.append(db)), \
+            patch.object(startup, "_loaded_mappings_key", None):
         init(1, {"kraken_db": other_db})
     assert asked == [held_db]
 
@@ -963,7 +929,7 @@ def test_the_taxid_mappings_follow_the_services_database(tmp_path, hold):
 #: cache or the database profile from a main-process callback.
 WRITE_CALLS = re.compile(
     r"\b(?:service|config_service\(\))\.(?:apply|reset|load_preset|save_preset|"
-    r"delete_preset|set_offline|view_folder|use_database|adopt_import)\("
+    r"delete_preset|set_offline|view_folder|adopt_import)\("
     r"|\bbackend_manager\.(?:start_async|stop_async)\("
     r"|\.(?:" + "|".join(MUTATORS) + r")\("
     r"|\.(?:delete_genome|delete_all_genomes)\(|\b(?:save_override|clear_override)\("
@@ -1113,7 +1079,7 @@ def test_every_changing_dash_callback_refuses_a_page_from_another_machine():
             for wf, wn, wbg, refuses in store_writers:
                 assert not wbg and refuses, (f, n, ident, wf, wn)
         gated.add(n)
-    assert {"download_kraken_database", "import_bundle_worker",
+    assert {"import_bundle_worker",
             "run_on_demand_validation", "generate_export",
             "import_watchlist_worker", "validate_entries", "run_preparation",
             "export_bundle", "force_export_bundle", "regenerate_mappings",
