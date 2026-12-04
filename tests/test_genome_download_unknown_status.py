@@ -21,9 +21,14 @@ Found 2026-07-29. Same shape as the ALL CLEAR, exported-report, failed-sample
 and wizard-ready defects from this campaign: a surface stating a reassuring
 conclusion it had not earned.
 
-The store now defaults to None and the callback distinguishes the three
-states: None (not computed -> "Unknown"), [] (computed, nothing missing ->
+The store defaults to None and the callback distinguished the three states:
+None (not computed -> "Unknown"), [] (computed, nothing missing ->
 "Complete"), non-empty (download).
+
+Since plan 4e (Task 6) the callback is the stage "Download reference
+genomes" and reads the watchlist itself, so it no longer depends on the
+Store at all; the tests below pin that, and the Store's None default, which
+the statistics still rely on.
 """
 
 from __future__ import annotations
@@ -49,13 +54,31 @@ def download_fn():
     )
 
 
-def _run(fn, missing_store):
-    """Drive the callback, returning the set_progress tuples it emitted."""
+class _Preparer:
+    """Stands in for MobileLabPreparer and notes the entries it was given."""
+
+    record = None
+    entries = None
+
+    def __init__(self, config, nanometa_home=None, progress_callback=None,
+                 watchlist_entries=None):
+        _Preparer.entries = watchlist_entries
+
+    def run_stage(self, stage, **kwargs):
+        return _Preparer.record
+
+
+def _run(fn, snapshot, record, config=None):
+    """Drive the callback with the stage answering ``record``; return the
+    set_progress tuples it emitted."""
+    _Preparer.record = record
     seen = []
     with patch(
-        "nanometa_live.core.utils.genome_manager.get_genome_manager"
+        "nanometa_live.core.workflow.mobile_lab_preparer.MobileLabPreparer",
+        _Preparer,
     ):
-        fn(lambda v: seen.append(v), 1, {}, missing_store)
+        fn(lambda v: seen.append(v), 1,
+           {"offline_mode": True} if config is None else config, snapshot)
     return seen
 
 
@@ -69,49 +92,46 @@ def _log_text(progress_tuple):
     return " ".join(str(e) for e in progress_tuple[3])
 
 
-class TestTheThreeStatesAreDistinct:
-    def test_an_uncomputed_store_is_not_reported_as_complete(self, download_fn):
-        """The defect."""
-        last = _run(download_fn, None)[-1]
-        assert "Complete" not in _badge_text(last), (
-            "an inventory that was never computed was reported as complete; "
-            "the operator would ship a bundle with no reference genomes"
-        )
-        assert _badge_text(last) == "Unknown"
+class TestTheStageDecidesWhatIsMissing:
+    """Since plan 4e Download Missing is the stage "Download reference
+    genomes": it decides what is missing from the watchlist it is handed
+    (the snapshot, or the project's state file when the snapshot was never
+    hydrated), not from the statistics Store, so a never-computed Store can
+    no longer be read as "nothing is missing"."""
 
-    def test_an_uncomputed_store_says_what_to_do(self, download_fn):
-        last = _run(download_fn, None)[-1]
-        text = _log_text(last)
-        assert "not a report that nothing is missing" in text, (
-            "the operator must be told this is an absent measurement rather "
-            "than a negative result"
-        )
+    def test_the_worker_reads_the_watchlist_not_the_statistics_store(
+            self, download_fn):
+        import inspect
+        from nanometa_live.app.tabs import preparation_tab
 
-    def test_the_legacy_empty_dict_default_is_also_treated_as_unknown(
-        self, download_fn
-    ):
-        """A stale session store may still hold the old {} default."""
-        last = _run(download_fn, {})[-1]
-        assert _badge_text(last) == "Unknown"
+        source = inspect.getsource(preparation_tab)
+        block = source[source.index("def download_missing_genomes"):]
+        block = block[:block.index("return [datetime")]
+        assert "missing_store" not in block
+        from nanometa_live.core.workflow.preparation_records import (
+            genomes_offline)
+        snapshot = [{"taxid": 263, "name": "Francisella tularensis"}]
+        _run(download_fn, snapshot, genomes_offline(1, []))
+        assert _Preparer.entries == snapshot
 
-    def test_a_genuinely_empty_list_still_reports_complete(self, download_fn):
-        """Control: the real all-clear must survive the fix."""
-        last = _run(download_fn, [])[-1]
+    def test_a_genuinely_complete_set_reports_complete(self, download_fn):
+        """Control: the real all-clear must survive."""
+        from nanometa_live.core.workflow.preparation_records import (
+            genomes_fetched)
+        last = _run(download_fn, [{"taxid": 263}], genomes_fetched(0, 1),
+                    config={})[-1]
         assert "Complete" in _badge_text(last)
-        assert "already present" in _log_text(last)
+        assert "are present" in _log_text(last)
 
-    def test_offline_mode_still_short_circuits_first(self, download_fn):
-        """Offline mode must win over the unknown-status branch.
-
-        Offline is a deliberate operator choice with its own message; being
-        unable to download is expected there, so surfacing "Unknown" instead
-        would be noise.
-        """
-        seen = []
-        with patch("nanometa_live.core.utils.genome_manager.get_genome_manager"):
-            download_fn(lambda v: seen.append(v), 1, {"offline_mode": True},
-                        None)
-        assert "Offline" in _badge_text(seen[-1])
+    def test_offline_mode_states_what_the_bundle_lacks(self, download_fn):
+        """Offline is a deliberate operator choice with its own message."""
+        from nanometa_live.core.workflow.preparation_records import (
+            genomes_offline)
+        last = _run(download_fn, [{"taxid": 263}],
+                    genomes_offline(0, ["Francisella tularensis"]))[-1]
+        assert "Complete" not in _badge_text(last)
+        assert "Francisella tularensis" in _log_text(last)
+        assert "Offline mode" in _log_text(last)
 
 
 class TestTheStoreDefaultCarriesTheDistinction:

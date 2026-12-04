@@ -14,11 +14,13 @@ import pytest
 from dash import Dash
 
 from dash_test_utils import get_callback_fn
+from nanometa_live.app.tabs.preparation_stage_runs import build_prep_result
 from nanometa_live.app.tabs.preparation_tab import (
-    _build_prep_result,
     register_preparation_callbacks,
 )
-from nanometa_live.core.workflow.mobile_lab_preparer import PreparationResult
+from nanometa_live.core.workflow import preparation_records as records
+from nanometa_live.core.workflow.preparation_records import (
+    STAGE_LABELS, PrepStage, make_record)
 
 pytestmark = pytest.mark.callback
 
@@ -43,45 +45,43 @@ def _text(component):
 
 
 class TestResultBanner:
+    """The banner renders the run's stage records (plan 4e, F7)."""
+
+    @staticmethod
+    def _done(*stages):
+        return [make_record(s, "done", f"{STAGE_LABELS[s]}: done.")
+                for s in stages]
+
     def test_clean_success_is_green(self):
-        r = PreparationResult(
-            success=True,
-            stages_completed=["verify_db", "build_index"],
-            genomes_downloaded=3, blast_dbs_built=3,
-        )
-        alert = _build_prep_result(r)
+        alert = build_prep_result(self._done(*PrepStage))
         assert alert.color == "success"
         assert "Preparation complete." in _text(alert)
 
     def test_success_with_warnings_is_amber(self):
-        r = PreparationResult(
-            success=True,
-            stages_completed=["verify_db"],
-            warnings=["No genome for taxid 1280"],
-        )
-        alert = _build_prep_result(r)
+        ran = self._done(PrepStage.VERIFY_DB) + [make_record(
+            PrepStage.DOWNLOAD_GENOMES, "warnings",
+            "1 reference genome(s) could not be downloaded.",
+            ["No genome for taxid 1280"])]
+        alert = build_prep_result(ran)
         assert alert.color == "warning"
         assert "completed with warnings" in _text(alert)
         assert "No genome for taxid 1280" in _text(alert)
 
     def test_success_with_failed_stage_is_amber_with_human_label(self):
-        r = PreparationResult(
-            success=True,
-            stages_completed=["verify_db"],
-            stages_failed=["download_genomes"],
-        )
-        alert = _build_prep_result(r)
+        ran = self._done(PrepStage.VERIFY_DB) + [
+            records.failed(PrepStage.DOWNLOAD_GENOMES, "disk full")]
+        alert = build_prep_result(ran)
         assert alert.color == "warning"
-        assert "Did not finish" in _text(alert)
+        assert "failed: disk full" in _text(alert)
         # Human stage label, not the raw enum value.
         assert "Downloading reference genomes" in _text(alert)
 
     def test_failure_is_red(self):
-        r = PreparationResult(success=False, errors=["Invalid Kraken2 database"])
-        alert = _build_prep_result(r)
+        alert = build_prep_result([records.failed(
+            PrepStage.VERIFY_DB, records.database_incomplete_sentence([]))])
         assert alert.color == "danger"
         assert "Preparation failed." in _text(alert)
-        assert "Invalid Kraken2 database" in _text(alert)
+        assert "could not be read" in _text(alert)
 
 
 class TestDbPrerequisiteHint:

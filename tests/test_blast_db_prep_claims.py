@@ -26,7 +26,7 @@ could not run, on a field machine, after the green badge.
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import dash
 import pytest
@@ -52,21 +52,33 @@ def _log(progress_tuple):
     return " ".join(str(e) for e in progress_tuple[3])
 
 
-def _genome(taxid):
-    m = MagicMock()
-    m.taxid = taxid
-    m.name = f"organism {taxid}"
-    return m
+class _Preparer:
+    """Stands in for MobileLabPreparer: each stage answers the record
+    ``outcomes`` names (since plan 4e both cards run the stages)."""
+
+    outcomes = {}
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def run_stage(self, stage, **kwargs):
+        return _Preparer.outcomes[stage.value]
+
+
+def _with_stages(**outcomes):
+    _Preparer.outcomes = outcomes
+    return patch(
+        "nanometa_live.core.workflow.mobile_lab_preparer.MobileLabPreparer",
+        _Preparer)
 
 
 class TestBuildingOverNoGenomes:
     """Defect 1: vacuous completeness."""
 
-    def _run(self, genomes, has_db):
+    def _run(self, built, present):
+        from nanometa_live.core.workflow.preparation_records import blast_record
+
         fn = _fn("blast-build-complete", "blast-build-request")
-        mgr = MagicMock()
-        mgr.get_all_genomes.return_value = genomes
-        mgr.has_blast_db.side_effect = has_db
         seen = []
         # The callback refuses to start without makeblastdb on PATH. That is
         # correct behaviour and has its own test below, but leaving it to the
@@ -76,11 +88,8 @@ class TestBuildingOverNoGenomes:
         with patch(
             "shutil.which",
             return_value="/usr/bin/makeblastdb",
-        ), patch(
-            "nanometa_live.core.utils.genome_manager.get_genome_manager",
-            return_value=mgr,
-        ):
-            fn(lambda v: seen.append(v), 1, {})
+        ), _with_stages(build_blast_dbs=blast_record(built, present, [])):
+            fn(lambda v: seen.append(v), 1, {}, [])
         return seen[-1]
 
     def test_a_missing_makeblastdb_is_reported_as_an_error(self):
@@ -95,12 +104,12 @@ class TestBuildingOverNoGenomes:
             "shutil.which",
             return_value=None,
         ):
-            fn(lambda v: seen.append(v), 1, {})
+            fn(lambda v: seen.append(v), 1, {}, [])
         assert _badge(seen[-1]) == "Error"
         assert "BLAST+" in _log(seen[-1])
 
     def test_no_genomes_is_not_complete(self):
-        last = self._run([], lambda t: True)
+        last = self._run(0, 0)
         assert "Complete" not in _badge(last), (
             "with no reference genomes present the system cannot validate "
             "anything; reporting the BLAST step complete tells the operator "
@@ -109,13 +118,13 @@ class TestBuildingOverNoGenomes:
         assert _badge(last) == "No genomes"
 
     def test_no_genomes_says_what_to_do(self):
-        assert "download genomes first" in _log(self._run([], lambda t: True)).lower()
+        assert "download genomes first" in _log(self._run(0, 0)).lower()
 
     def test_genomes_all_having_databases_is_genuinely_complete(self):
         """Control: the real all-clear must survive."""
-        last = self._run([_genome(263), _genome(1392)], lambda t: True)
+        last = self._run(0, 2)
         assert "Complete" in _badge(last)
-        assert "All 2 genome(s)" in _log(last)
+        assert "2 already present" in _log(last)
 
 
 class TestDownloadDoesNotHideBlastFailures:
@@ -123,15 +132,18 @@ class TestDownloadDoesNotHideBlastFailures:
 
     def _run(self, built):
         """One genome missing; it downloads fine; `built` databases result."""
+        from nanometa_live.core.workflow.preparation_records import (
+            blast_failure_detail, blast_record, genomes_fetched)
+
         fn = _fn("genome-download-complete", "genome-download-all-request")
-        mgr = MagicMock()
-        mgr.download_genome.return_value = (True, "/tmp/263.fasta")
-        mgr.build_blast_dbs_batch.return_value = built
+        failures = [] if built else [
+            blast_failure_detail("Francisella tularensis", "")]
         seen = []
-        with patch(
-            "nanometa_live.core.utils.genome_manager.get_genome_manager",
-            return_value=mgr,
-        ):
+        with _with_stages(
+                download_genomes=genomes_fetched(1, 0),
+                build_blast_dbs=blast_record(
+                    built, 0, failures,
+                    failed_species=[] if built else ["Francisella tularensis"])):
             fn(lambda v: seen.append(v), 1, {},
                [{"taxid": 263, "name": "Francisella tularensis"}])
         return seen[-1]
@@ -142,7 +154,8 @@ class TestDownloadDoesNotHideBlastFailures:
             "the download succeeded but produced no BLAST database, so the "
             "genome still cannot be validated against"
         )
-        assert "BLAST failed" in _badge(last)
+        assert "1 failed" in _badge(last)
+        assert "Francisella tularensis" in _log(last)
 
     def test_a_successful_build_is_complete(self):
         """Control."""

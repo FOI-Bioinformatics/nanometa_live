@@ -6,7 +6,6 @@ import os
 import logging
 import threading
 import time
-from typing import Any, Dict, Optional, Tuple
 
 import dash
 from dash import ALL, Dash, Input, Output, State, callback, dcc, html, no_update

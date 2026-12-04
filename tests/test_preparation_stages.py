@@ -108,7 +108,7 @@ class FakeReport:
 
 
 class FakeChecker:
-    def check_readiness(self, config, home=None):
+    def check_readiness(self, config, home=None, watchlist_entries=None):
         return FakeReport()
 
 

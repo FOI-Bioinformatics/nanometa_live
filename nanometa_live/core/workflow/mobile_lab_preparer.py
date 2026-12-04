@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 _STAGES = list(PrepStage)
 # A failure of these stops Run All: nothing after them can work.
-_CRITICAL_STAGES = (PrepStage.VERIFY_DB, PrepStage.BUILD_INDEX)
+_CRITICAL_STAGES = records.CRITICAL_STAGES
 # Genomes fetched at once (design decision D4).
 GENOME_FETCH_WORKERS = 3
 
@@ -342,7 +342,11 @@ class MobileLabPreparer:
 
         self._report(PrepStage.BUILD_INDEX, idx, "Loading database taxonomy", 30.0)
         mapper = TaxidMapper()
-        mapper.load_database(db_path)
+        # load_database answers False when no index can be built (no
+        # inspect.txt and no kraken2-inspect); that is not a built index.
+        if mapper.load_database(db_path) is False:
+            raise StageFailure(f"Could not load the database at {db_path}",
+                               records.INDEX_NOT_BUILT_SENTENCE)
         self._report(PrepStage.BUILD_INDEX, idx, "Index built", 100.0)
         return _fold(result, records.index_built())
 
@@ -552,11 +556,19 @@ class MobileLabPreparer:
         self._report(PrepStage.READINESS_CHECK, idx,
                      "Running final readiness check", 50.0)
         checker = ReadinessChecker()
-        report = checker.check_readiness(self.config, str(self.home))
-        # The check names only (their messages can name paths; the
-        # readiness checklist shows them).
-        failures = [] if report.ready else [
-            f"Readiness: {fail.name}" for fail in report.critical_failures]
+        # The injected snapshot: in a background worker the watchlist
+        # singleton is empty (CLAUDE.md, background callback isolation).
+        report = checker.check_readiness(
+            self.config, str(self.home),
+            watchlist_entries=self._injected_entries)
+        failures = []
+        for fail in ([] if report.ready else report.critical_failures):
+            detail = records.readiness_failure_detail(fail.name, fail.message)
+            if fail.message and detail == f"Readiness: {fail.name}":
+                # The reason names a path: the log keeps it, the record not.
+                logger.warning("Readiness check %s failed: %s", fail.name,
+                               fail.message)
+            failures.append(detail)
         return _fold(result, records.readiness_record(failures))
 
     def _get_watchlist_entries(self) -> List[Dict[str, Any]]:

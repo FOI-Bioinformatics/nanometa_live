@@ -119,7 +119,11 @@ def _use_project(args, config):
 def _deploy(args):
     """Run full preparation pipeline."""
     import yaml
+    from nanometa_live.core.utils.paths import NanometaPaths
     from nanometa_live.core.workflow.mobile_lab_preparer import MobileLabPreparer
+    from nanometa_live.core.workflow.preparation_records import run_succeeded
+    from nanometa_live.core.workflow.preparation_state import (
+        PreparationBusy, preparation_lock, write_record)
 
     config_path = args.config
     if not os.path.exists(config_path):
@@ -163,52 +167,57 @@ def _deploy(args):
         progress_callback=progress_callback,
     )
 
-    skip = not args.no_skip
-    result = preparer.prepare(skip_existing=skip)
+    # One preparation at a time per installation (D3): the lock is taken as
+    # "cli" and each stage's record is written as it is produced, so the GUI
+    # shows this run's results too.
+    paths = NanometaPaths.from_config(config)
+    data_dir = Path(nanometa_home) if nanometa_home else paths.data_dir
+    try:
+        with preparation_lock(data_dir, "cli", "nanometa-prepare deploy"):
+            ran = preparer.run_all(
+                skip_existing=not args.no_skip,
+                on_record=lambda r: write_record(paths.project_state, r))
+    except PreparationBusy as busy:
+        print(f"{_RED}{busy.sentence}{_RESET}", file=sys.stderr)
+        sys.exit(1)
     print()  # newline after progress
     print()
 
-    # Summary
-    if result.success:
-        print(f"{_GREEN}{_BOLD}Preparation completed.{_RESET}")
-    else:
-        print(f"{_RED}{_BOLD}Preparation failed.{_RESET}")
-
-    if result.stages_completed:
-        print(f"  Stages completed: {', '.join(result.stages_completed)}")
-    if result.stages_failed:
-        print(f"  {_RED}Stages failed: {', '.join(result.stages_failed)}{_RESET}")
-    if result.genomes_downloaded:
-        print(f"  Genomes downloaded: {result.genomes_downloaded}")
-    # Total ready = built this run + already present (the genome manager
-    # auto-builds DBs on scan, so blast_dbs_built alone understates readiness).
-    blast_ready = result.blast_dbs_built + result.blast_dbs_present
-    if blast_ready:
-        detail = ""
-        if result.blast_dbs_present:
-            detail = (f" ({result.blast_dbs_built} built now, "
-                      f"{result.blast_dbs_present} already present)")
-        print(f"  BLAST DBs ready: {blast_ready}{detail}")
-    if result.blast_dbs_failed:
-        print(f"  {_YELLOW}BLAST DBs failed: {len(result.blast_dbs_failed)}{_RESET}")
-    if result.warnings:
-        print(f"\n{_YELLOW}Warnings:{_RESET}")
-        for w in result.warnings:
-            print(f"  - {w}")
-    if result.errors:
-        print(f"\n{_RED}Errors:{_RESET}")
-        for e in result.errors:
-            print(f"  - {e}")
+    success = run_succeeded(ran)
+    _print_records(ran, success)
 
     # Export bundle if output path given
-    if args.output and result.success:
+    if args.output and success:
         print(f"\n{_CYAN}Exporting bundle to {args.output}...{_RESET}")
         from nanometa_live.core.workflow.bundle_manager import BundleManager
         bm = BundleManager()
         export_result = bm.export_bundle(args.output, config, nanometa_home)
         _print_export_outcome(export_result)
 
-    sys.exit(0 if result.success else 1)
+    sys.exit(0 if success else 1)
+
+
+_LEVEL_COLOURS = {"done": _GREEN, "skipped": _DIM, "warnings": _YELLOW,
+                  "cancelled": _YELLOW, "failed": _RED}
+
+
+def _print_records(ran, success):
+    """The run's outcome and each stage's record: its name, level, sentence
+    and details (a failed readiness row with its reason when the reason names
+    no path; the full reason is in the log)."""
+    from nanometa_live.core.workflow.preparation_records import (
+        STAGE_LABELS, PrepStage)
+
+    if success:
+        print(f"{_GREEN}{_BOLD}Preparation completed.{_RESET}")
+    else:
+        print(f"{_RED}{_BOLD}Preparation failed.{_RESET}")
+    for record in ran:
+        colour = _LEVEL_COLOURS.get(record.level, "")
+        label = STAGE_LABELS[PrepStage(record.stage)]
+        print(f"  {colour}[{record.level}]{_RESET} {label}: {record.sentence}")
+        for detail in record.details:
+            print(f"      - {detail}")
 
 
 def _check(args):

@@ -47,9 +47,15 @@ class TestExecuteWizardStep:
         with pytest.raises(ValueError, match="Unknown wizard step"):
             _execute_wizard_step(99, {})
 
-    def test_verify_db_without_path_raises(self):
-        with pytest.raises(ValueError, match="No kraken_db path configured"):
-            _execute_wizard_step(1, {"kraken_db": ""})
+    def test_verify_db_without_path_is_a_failed_record(self, tmp_path):
+        """Step 1 is the stage "Verifying Kraken2 database": with no database
+        its record is failed, shown red (plan 4e, F7), not an exception."""
+        from nanometa_live.core.workflow.preparation_records import (
+            NO_DATABASE_SENTENCE)
+        alert = _execute_wizard_step(
+            1, {"kraken_db": "", "data_dir": str(tmp_path)})
+        assert alert.color == "danger"
+        assert NO_DATABASE_SENTENCE in str(alert.children)
 
     def test_step7_honors_export_opts(self):
         """The wizard export step must forward the operator's Export-card
@@ -107,46 +113,57 @@ class TestRegenerateMappings:
         assert "inspect" in s and "kraken2-inspect" in s
 
     def test_success_runs_prep_stages_and_forwards_entries(self, tmp_path):
+        """The three stages run through the stage entry point, each redoing
+        its work (plan 4e, Task 6)."""
+        from nanometa_live.core.workflow.preparation_records import make_record
+
         db = tmp_path / "kdb"
         db.mkdir()
         (db / "inspect.txt").write_text("# inspect\n")  # prerequisite satisfied
         snapshot = [{"name": "Francisella tularensis", "taxid": 263}]
 
         prep = MagicMock()
+        prep.run_stage.side_effect = lambda stage, **kw: make_record(
+            stage, "done", "done.")
         prep_ctor = MagicMock(return_value=prep)
-        pr = MagicMock(warnings=[])
         with patch(
             "nanometa_live.core.workflow.mobile_lab_preparer.MobileLabPreparer",
             prep_ctor,
-        ), patch(
-            "nanometa_live.core.workflow.mobile_lab_preparer.PreparationResult",
-            return_value=pr,
         ):
             alert = _regenerate_mappings(
-                {"kraken_db": str(db)}, watchlist_entries=snapshot
+                {"kraken_db": str(db), "data_dir": str(tmp_path)},
+                watchlist_entries=snapshot,
             )
 
         assert alert.color == "success"
         # Watchlist snapshot forwarded to the preparer (background-worker path).
         _, kwargs = prep_ctor.call_args
         assert kwargs.get("watchlist_entries") == snapshot
-        # Index + mappings stages ran (force rebuild for the new hash).
-        assert prep._run_build_index.called
-        assert prep._run_generate_mappings.called
+        # Verify, index and mappings ran, each redoing its work.
+        stages = [c.args[0].value for c in prep.run_stage.call_args_list]
+        assert stages == ["verify_db", "build_index", "generate_mappings"]
+        assert all(c.kwargs["skip_existing"] is False
+                   for c in prep.run_stage.call_args_list)
 
     def test_stage_failure_returns_danger(self, tmp_path):
+        from nanometa_live.core.workflow import preparation_records as records
+        from nanometa_live.core.workflow.preparation_records import (
+            PrepStage, make_record)
+
         db = tmp_path / "kdb"
         db.mkdir()
         (db / "inspect.txt").write_text("# inspect\n")
         prep = MagicMock()
-        prep._run_build_index.side_effect = RuntimeError("boom")
+        prep.run_stage.side_effect = lambda stage, **kw: (
+            records.failed(stage, "boom") if stage is PrepStage.BUILD_INDEX
+            else make_record(stage, "done", "done."))
         with patch(
             "nanometa_live.core.workflow.mobile_lab_preparer.MobileLabPreparer",
             return_value=prep,
-        ), patch(
-            "nanometa_live.core.workflow.mobile_lab_preparer.PreparationResult",
-            return_value=MagicMock(warnings=[]),
         ):
-            alert = _regenerate_mappings({"kraken_db": str(db)})
+            alert = _regenerate_mappings(
+                {"kraken_db": str(db), "data_dir": str(tmp_path)})
         assert alert.color == "danger"
         assert "boom" in str(alert.children)
+        # A failed index stops the run before the mappings.
+        assert prep.run_stage.call_count == 2

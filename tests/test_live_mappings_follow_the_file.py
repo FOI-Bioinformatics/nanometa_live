@@ -142,18 +142,25 @@ def test_a_scan_without_a_database_says_so():
 
 
 def test_a_database_that_cannot_be_loaded_says_so(tmp_path):
+    """Scan Database runs the stage "Build taxonomy index" (plan 4e, Task
+    6): a database the index cannot be built from is its failed record."""
     from nanometa_live.app.tabs.preparation_tab import (
-        SCAN_LOAD_FAILED,
         register_preparation_callbacks,
+    )
+    from nanometa_live.core.workflow.preparation_records import (
+        INDEX_NOT_BUILT_SENTENCE,
     )
 
     app = make_callback_app(register_preparation_callbacks)
     scan = get_callback_fn(app, "taxmap-rescan-progress-label",
                            input_contains="taxmap-rescan-request")
-    with patch.object(taxid_mapping, "get_taxid_mapper") as mapper:
+    with patch.object(taxid_mapping, "TaxidMapper") as mapper:
         mapper.return_value.load_database.return_value = False
-        outputs = scan(lambda _value: None, 1, {"kraken_db": str(tmp_path)}, 0, [])
-    assert outputs[4] == SCAN_LOAD_FAILED
+        outputs = scan(lambda _value: None, 1,
+                       {"kraken_db": str(tmp_path),
+                        "data_dir": str(tmp_path / "data")}, 0, [])
+    assert INDEX_NOT_BUILT_SENTENCE in str(outputs[4])
+    assert outputs[:4] == (no_update,) * 4
 
 
 def test_a_reload_keeps_the_scans_coverage_for_the_same_database(machine):

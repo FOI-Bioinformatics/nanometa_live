@@ -472,6 +472,9 @@ def create_app(
         dcc.Store(id='genome-status-data', data=None),
         dcc.Store(id='genome-download-complete', data=None),
         dcc.Store(id='blast-build-complete', data=None),
+        # Written by a preparation worker when it ends; the main process then
+        # follows what the worker wrote (after_preparation).
+        dcc.Store(id='preparation-finished', data=None),
 
         # Interval for updating data
         dcc.Interval(

@@ -18,6 +18,7 @@ import dash_bootstrap_components as dbc
 from dash import html, dcc
 
 from nanometa_live.app.components.modern_components import WorkflowStepper, ActionRow
+from nanometa_live.core.workflow.preparation_records import STAGE_LABELS
 
 
 def _detect_engine_availability() -> Tuple[bool, bool, bool]:
@@ -143,6 +144,9 @@ def build_wizard_stores():
         # wizard-step-state store (MATCH and plain IDs cannot be mixed in a
         # single callback's outputs).
         dcc.Store(id="wizard-step-state-relay", data=None),
+        # Written by the Cancel's main-process gate only for a page on this
+        # machine; the wizard's workers take it as their cancel (F11).
+        dcc.Store(id="wizard-cancel-request"),
     ]
 
 
@@ -208,12 +212,11 @@ def build_run_preparation_card():
             ], className="mb-0"),
         ]),
         dbc.CardBody([
-            html.P(
-                "Run all preparation steps automatically: verify the database, "
-                "check organism mappings, download reference genomes, and build "
-                "search indexes.",
-                className="text-muted"
-            ),
+            # F13: the card names every stage it runs, by its name.
+            html.P("Run all eight preparation stages in order:",
+                   className="text-muted mb-1"),
+            html.Ol([html.Li(label) for label in STAGE_LABELS.values()],
+                    className="text-muted small mb-3"),
             # Prerequisite hint, shown only when the species database is not yet
             # present. Run Preparation's first stage (verify DB) is critical and
             # aborts the whole run without it, so surface the one prerequisite on
@@ -966,7 +969,12 @@ def _create_import_genomes_card() -> dbc.Card:
                 "genome-download-single-request", "blast-build-request",
                 "test-genome-download-request", "wizard-run-all-request",
                 "bundle-export-browse-request", "import-bundle-browse-request",
-                "import-kraken-db-browse-request")],
+                "import-kraken-db-browse-request",
+                # The cancel Stores of the preparation actions: a Cancel
+                # reaches its worker only through these (F11).
+                "prep-cancel-request", "taxmap-rescan-cancel-request",
+                "genome-download-cancel-request",
+                "blast-build-cancel-request")],
             # Import result area
             html.Div(id="genome-import-result", className="mt-3"),
 

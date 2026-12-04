@@ -50,7 +50,8 @@ def _kill_descendants(pid: int) -> None:
 
 class ReapingDiskcacheManager(DiskcacheManager):
     """A ``DiskcacheManager`` whose ended jobs give their pipes back, and
-    which starts no changing job for a page from another computer."""
+    which starts and ends no changing job for a page from another
+    computer."""
 
     def make_job_fn(self, fn, progress, key=None):
         """Dash's job function, tagged with the callback's name so that
@@ -75,8 +76,18 @@ class ReapingDiskcacheManager(DiskcacheManager):
         204, and no process is started."""
         from nanometa_live.app.utils.remote_gate import refuse_remote_job
 
-        refuse_remote_job(getattr(job_fn, "__nanometa_job__", None))
-        return super().call_job_fn(key, job_fn, args, context)
+        name = getattr(job_fn, "__nanometa_job__", None)
+        refuse_remote_job(name)
+        job = super().call_job_fn(key, job_fn, args, context)
+        self._job_names()[job] = name
+        return job
+
+    def _job_names(self):
+        """The name of each job this manager started, by its process id."""
+        names = getattr(self, "_nanometa_job_names", None)
+        if names is None:
+            names = self._nanometa_job_names = {}
+        return names
 
     def terminate_job(self, job):
         """End a running job this process started; ignore anything else.
@@ -91,6 +102,19 @@ class ReapingDiskcacheManager(DiskcacheManager):
         if job is None:
             return
         pid = int(job)
+        # A Cancel is a change: a page from another computer ends no job
+        # that changes something, also when it posts Dash's cancel route
+        # (or a replacement's ``oldJob``) with a job number of its own (F11).
+        from nanometa_live.app.utils.config_follow import remote_refusal
+        from nanometa_live.app.utils.remote_gate import (
+            READ_ONLY_BACKGROUND_JOBS)
+
+        name = self._job_names().get(pid)
+        if name not in READ_ONLY_BACKGROUND_JOBS and remote_refusal():
+            logger.warning("Refused to end background job %s for a page "
+                           "from another computer", name or pid)
+            return
+        self._job_names().pop(pid, None)
         # The cache transaction serialises two requests ending the same job.
         with self.handle.transact():
             process = next(

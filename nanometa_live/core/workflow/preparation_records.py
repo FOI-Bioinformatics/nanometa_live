@@ -39,6 +39,10 @@ STAGE_LABELS = {
     PrepStage.READINESS_CHECK: "Running readiness check",
 }
 
+# A failure of these stops Run All: nothing after them can work.
+CRITICAL_STAGES: Tuple[PrepStage, ...] = (PrepStage.VERIFY_DB,
+                                          PrepStage.BUILD_INDEX)
+
 StageLevel = Literal["done", "warnings", "failed", "skipped", "cancelled"]
 LEVELS: Tuple[str, ...] = ("done", "warnings", "failed", "skipped", "cancelled")
 
@@ -123,6 +127,15 @@ class StageFailure(ValueError):
         self.sentence = sentence
 
 
+def run_succeeded(ran: Sequence[StageRecord]) -> bool:
+    """Whether a run of the stages succeeded: no critical stage failed and
+    nothing was cancelled (a non-critical failure is a warning of the run)."""
+    critical = {s.value for s in CRITICAL_STAGES}
+    return not any(
+        r.level == "cancelled" or (r.level == "failed" and r.stage in critical)
+        for r in ran)
+
+
 def _plural(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
@@ -174,6 +187,11 @@ def database_verified() -> StageRecord:
 def index_built() -> StageRecord:
     return make_record(PrepStage.BUILD_INDEX, "done",
                        "The taxonomy index was built from the database.")
+
+
+INDEX_NOT_BUILT_SENTENCE = (
+    "The Kraken2 database could not be loaded; check that it is complete "
+    "and that kraken2-inspect is installed.")
 
 
 def index_skipped() -> StageRecord:
@@ -349,6 +367,15 @@ def tools_record(missing: Sequence[str]) -> StageRecord:
 
 
 # -- readiness_check ------------------------------------------------------
+
+
+def readiness_failure_detail(name: str, reason: str) -> str:
+    """One critical readiness row: its reason is kept only when it names no
+    path (a record is readable from another computer)."""
+    reason = (reason or "").strip()
+    if not reason or "/" in reason or "\\" in reason:
+        return f"Readiness: {name}"
+    return f"Readiness: {name} ({reason})"
 
 
 def readiness_record(failures: Sequence[str]) -> StageRecord:

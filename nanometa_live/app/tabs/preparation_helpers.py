@@ -16,6 +16,8 @@ from dash import html
 # An imported configuration is the session's until the app stops; boot reads
 # only the file named with --config. One definition, shared with the CLI.
 from nanometa_live.core.workflow.bundle_manager import IMPORT_RESTART_NOTE
+from nanometa_live.core.workflow.preparation_records import PrepStage
+from nanometa_live.app.tabs.preparation_stage_runs import run_stages, stage_alert
 
 logger = logging.getLogger(__name__)
 
@@ -283,7 +285,9 @@ def _regenerate_mappings(config, watchlist_entries=None):
 
     ``watchlist_entries`` is the ``watchlist-entries-snapshot`` payload; it is
     forwarded to MobileLabPreparer so this works in a background worker where
-    the WatchlistManager singleton is empty. Returns a dbc.Alert.
+    the WatchlistManager singleton is empty. The stages run under the
+    installation's preparation lock and write their records. Returns a
+    dbc.Alert coloured by the records' levels.
     """
     import shutil
 
@@ -314,39 +318,22 @@ def _regenerate_mappings(config, watchlist_entries=None):
         )
 
     try:
-        from nanometa_live.core.workflow.mobile_lab_preparer import (
-            MobileLabPreparer,
-            PreparationResult,
-        )
-
-        preparer = MobileLabPreparer(
-            config=config, watchlist_entries=watchlist_entries
-        )
-        pr = PreparationResult(success=True)
-        # skip_existing=False: force a rebuild for the local DB hash even if a
-        # partial artefact exists. verify_db also ensures inspect.txt.
-        preparer._run_verify_db(0, pr, skip_existing=False)
-        preparer._run_build_index(1, pr, skip_existing=False)
-        preparer._run_generate_mappings(2, pr, skip_existing=False)
-
-        msgs = [
-            "Taxonomy index rebuilt",
-            "Taxid mappings regenerated for this database",
-        ]
-        if pr.warnings:
-            msgs.extend(pr.warnings)
-        return dbc.Alert(
-            [
-                html.I(className="bi bi-check-circle me-2"),
-                ". ".join(msgs)
-                + ". Re-run the Readiness checklist to confirm the "
-                "'Database index' and 'Taxid mappings' checks now pass.",
-            ],
-            color="success",
+        # Run alone, each stage redoes its work for the local database hash;
+        # verify_db also generates inspect.txt when it is missing.
+        run = run_stages(
+            config,
+            (PrepStage.VERIFY_DB, PrepStage.BUILD_INDEX,
+             PrepStage.GENERATE_MAPPINGS),
+            what="Regenerate mappings", watchlist_entries=watchlist_entries,
         )
     except Exception as e:
         logger.error(f"Mapping regeneration failed: {e}", exc_info=True)
-        return dbc.Alert(f"Regeneration failed: {e}", color="danger")
+        return dbc.Alert(f"Regeneration failed: {type(e).__name__} (see the "
+                         "log).", color="danger")
+    return stage_alert(
+        run,
+        ok_tail="Re-run the Readiness checklist to confirm the 'Database "
+                "index' and 'Taxid mappings' checks now pass.")
 
 
 def _render_genome_import_result(result):
@@ -433,6 +420,22 @@ def _alert_text(component) -> str:
     return _alert_text(children).strip() if children is not None else ""
 
 
+#: What the wizard's lock record names (``PreparationBusy``'s sentence).
+WIZARD_WHAT = "Deploy Offline wizard"
+
+
+#: Wizard step -> (its stages, skip what is already done), the skip as the
+#: steps had it before they ran on the stage entry points.
+_WIZARD_STAGES = {
+    1: ((PrepStage.VERIFY_DB,), False),
+    2: ((PrepStage.BUILD_INDEX, PrepStage.GENERATE_MAPPINGS), True),
+    3: ((PrepStage.DOWNLOAD_GENOMES,), True),
+    4: ((PrepStage.BUILD_BLAST_DBS,), True),
+    5: ((PrepStage.CACHE_TAXONOMY,), False),
+    6: ((PrepStage.READINESS_CHECK,), False),
+}
+
+
 def _execute_wizard_step(step_idx, config, export_opts=None,
                          watchlist_entries=None):
     """Execute a wizard step and return result component.
@@ -448,10 +451,6 @@ def _execute_wizard_step(step_idx, config, export_opts=None,
     empty (step 0 would otherwise report "no watchlist enabled" for a fully
     configured deployment).
     """
-    from nanometa_live.core.workflow.mobile_lab_preparer import MobileLabPreparer
-    from nanometa_live.core.workflow.readiness_checker import ReadinessChecker, Severity
-    from nanometa_live.core.workflow.bundle_manager import BundleManager
-
     # Step 0: Watchlist selection (informational)
     if step_idx == 0:
         try:
@@ -484,118 +483,15 @@ def _execute_wizard_step(step_idx, config, export_opts=None,
                 color="info", className="mt-2 py-2",
             )
 
-    # Step 1: Verify Kraken2 DB
-    if step_idx == 1:
-        db_path = config.get("kraken_db", "")
-        if not db_path:
-            raise ValueError("No kraken_db path configured")
-        from nanometa_live.core.utils.kraken_utils import verify_kraken_db
-        if not verify_kraken_db(db_path):
-            raise ValueError(f"Invalid Kraken2 database at {db_path}")
-        return dbc.Alert(
-            [html.I(className="bi bi-check-circle me-2"),
-             f"Kraken2 database verified at: {db_path}"],
-            color="success", className="mt-2 py-2",
-        )
-
-    # Step 2: Build taxonomy index + mappings
-    if step_idx == 2:
-        preparer = MobileLabPreparer(config=config)
-        # Run the two stages directly
-        from nanometa_live.core.workflow.mobile_lab_preparer import PreparationResult
-        pr = PreparationResult(success=True)
-        preparer._run_build_index(0, pr, skip_existing=True)
-        preparer._run_generate_mappings(1, pr, skip_existing=True)
-        msgs = []
-        if "build_index" not in pr.stages_failed:
-            msgs.append("Taxonomy index built")
-        if "generate_mappings" not in pr.stages_failed:
-            msgs.append("Taxid mappings generated")
-        if pr.warnings:
-            msgs.extend(pr.warnings)
-        return dbc.Alert(
-            [html.I(className="bi bi-check-circle me-2"),
-             ". ".join(msgs) + "."],
-            color="success", className="mt-2 py-2",
-        )
-
-    # Step 3: Download genomes
-    if step_idx == 3:
-        preparer = MobileLabPreparer(config=config)
-        from nanometa_live.core.workflow.mobile_lab_preparer import PreparationResult
-        pr = PreparationResult(success=True)
-        preparer._run_download_genomes(0, pr, skip_existing=True)
-        msg = f"Genome download complete. {pr.genomes_downloaded} new genome(s) downloaded."
-        return dbc.Alert(
-            [html.I(className="bi bi-check-circle me-2"), msg],
-            color="success", className="mt-2 py-2",
-        )
-
-    # Step 4: Build BLAST DBs
-    if step_idx == 4:
-        preparer = MobileLabPreparer(config=config)
-        from nanometa_live.core.workflow.mobile_lab_preparer import PreparationResult
-        pr = PreparationResult(success=True)
-        preparer._run_build_blast_dbs(0, pr, skip_existing=True)
-        # Report total ready (built + already-present), not just this run's
-        # builds -- the genome manager auto-builds DBs on scan, so blast_dbs_built
-        # alone understates how many are ready. See preparation_tab.render.
-        blast_ready = pr.blast_dbs_built + pr.blast_dbs_present
-        msg = f"BLAST database build complete. {blast_ready} database(s) ready."
-        if pr.blast_dbs_present:
-            msg += f" ({pr.blast_dbs_built} built now, {pr.blast_dbs_present} already present.)"
-        return dbc.Alert(
-            [html.I(className="bi bi-check-circle me-2"), msg],
-            color="success", className="mt-2 py-2",
-        )
-
-    # Step 5: Cache taxonomy
-    if step_idx == 5:
-        preparer = MobileLabPreparer(config=config)
-        from nanometa_live.core.workflow.mobile_lab_preparer import PreparationResult
-        pr = PreparationResult(success=True)
-        preparer._run_cache_taxonomy(0, pr, skip_existing=False)
-        if pr.warnings:
-            return dbc.Alert(
-                [html.I(className="bi bi-exclamation-triangle me-2"),
-                 "Taxonomy cache: " + "; ".join(pr.warnings)],
-                color="warning", className="mt-2 py-2",
-            )
-        return dbc.Alert(
-            [html.I(className="bi bi-check-circle me-2"),
-             "Taxonomy data cached for offline name resolution."],
-            color="success", className="mt-2 py-2",
-        )
-
-    # Step 6: Readiness check
-    if step_idx == 6:
-        checker = ReadinessChecker()
-        report = checker.check_readiness(config)
-        summary = report.summary()
-        items = []
-        for c in report.checks:
-            if c.passed:
-                icon_cls = "bi bi-check-circle-fill text-success"
-            elif c.severity == Severity.CRITICAL:
-                icon_cls = "bi bi-x-octagon-fill text-danger"
-            else:
-                icon_cls = "bi bi-exclamation-triangle-fill text-warning"
-            items.append(html.Div([
-                html.I(className=f"{icon_cls} me-2"),
-                html.Span(c.name, className="fw-semibold me-2"),
-                html.Span(c.message, className="text-muted small"),
-            ], className="mb-1"))
-
-        color = "success" if report.ready else "danger"
-        header = "System ready for offline operation." if report.ready else "System is NOT ready."
-        return html.Div([
-            dbc.Alert(
-                [html.I(className="bi bi-clipboard2-check me-2"), header],
-                color=color, className="mt-2 py-2",
-            ),
-            html.Div(items, className="ms-2 mt-2",
-                     style={"maxHeight": "200px", "overflowY": "auto"}),
-        ])
+    # Steps 1 to 6 are preparation stages: they run through the stage entry
+    # points under the installation's lock, write their records and are
+    # shown by the records' levels and sentences (F7).
+    if step_idx in _WIZARD_STAGES:
+        stages, skip_existing = _WIZARD_STAGES[step_idx]
+        run = run_stages(config, stages, what=WIZARD_WHAT,
+                         watchlist_entries=watchlist_entries,
+                         skip_existing=skip_existing)
+        return stage_alert(run)
 
     # Step 7: Export bundle, honoring the Export-card selections when the
     # caller wired them (falls back to conda + ~/Downloads + pre-warm off).

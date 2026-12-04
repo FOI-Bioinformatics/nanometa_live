@@ -12,15 +12,13 @@ Handles:
 
 import logging
 import os
-import time
-import traceback
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import dash_bootstrap_components as dbc
 from dash import html, Input, Output, State, callback, no_update, ctx, ALL, MATCH, set_props
-from dash.exceptions import PreventUpdate
+from dash.exceptions import MissingCallbackContextException, PreventUpdate
 
 from nanometa_live.app.app import background_callback_manager
 from nanometa_live.app.utils.config_follow import (
@@ -28,7 +26,14 @@ from nanometa_live.app.utils.config_follow import (
 from nanometa_live.app.utils.remote_gate import register_request_gate
 from nanometa_live.core.watchlist.service import ensure_manager_loaded
 from nanometa_live.core.workflow.mobile_lab_preparer import genome_taxid_for_entry
+from nanometa_live.core.workflow.preparation_records import PrepStage
+from nanometa_live.core.workflow.preparation_state import PreparationBusy
+from nanometa_live.app.tabs import preparation_stage_runs as stage_runs
+from nanometa_live.app.tabs.preparation_stage_runs import (
+    announce_finished, build_prep_result, busy_alert, stage_alert)
 from nanometa_live.app.tabs.preparation_helpers import (
+    WIZARD_WHAT,
+    _WIZARD_STAGES,
     _run_export,
     _build_export_opts,
     _build_mapping_table,
@@ -41,77 +46,6 @@ from nanometa_live.app.tabs.preparation_helpers import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _build_prep_result(result):
-    """Render the Run Preparation outcome banner.
-
-    Three states: failed (a critical stage aborted), completed-with-warnings
-    (a non-critical stage recorded a warning or did not finish), and clean
-    success. Distinguishing the middle state stops a green "complete" banner
-    from masking missing genomes / BLAST DBs (only verify-db and build-index
-    are critical; every later stage continues on failure with a warning).
-    """
-    from nanometa_live.core.workflow.mobile_lab_preparer import STAGE_LABELS, PrepStage
-    label_by_value = {s.value: STAGE_LABELS[s] for s in PrepStage}
-
-    retry_btn = dbc.Button(
-        [html.I(className="bi bi-arrow-clockwise me-2"), "Retry Preparation"],
-        id="retry-preparation-btn", color="warning", size="sm",
-    )
-    # Report total BLAST DBs READY, not just the ones this stage built. The
-    # genome manager also auto-builds missing DBs on every scan
-    # (_build_missing_blast_dbs), so during a fresh prep many DBs are already
-    # present by the time the prep's own batch runs -- showing only
-    # blast_dbs_built (the stage's own count) badly understates how many are
-    # actually ready (e.g. "11 built" when all 35 exist). built + present is the
-    # real ready count.
-    blast_built = getattr(result, "blast_dbs_built", 0)
-    blast_present = getattr(result, "blast_dbs_present", 0)
-    blast_ready = blast_built + blast_present
-    counts = (f"{result.genomes_downloaded} genomes downloaded, "
-              f"{blast_ready} BLAST DBs ready")
-    if blast_present:
-        counts += f" ({blast_built} built now, {blast_present} already present)"
-    n_blast_failed = len(getattr(result, "blast_dbs_failed", []) or [])
-    if n_blast_failed:
-        counts += f"; {n_blast_failed} could not be built"
-    counts += "."
-
-    if not result.success:
-        body = [
-            html.I(className="bi bi-x-circle me-2"),
-            html.Strong("Preparation failed. "),
-            html.Ul([html.Li(e) for e in result.errors]),
-        ]
-        if result.warnings:
-            body += [html.Strong("Warnings:"),
-                     html.Ul([html.Li(w) for w in result.warnings])]
-        body += [html.Hr(), retry_btn]
-        return dbc.Alert(body, color="danger")
-
-    if not (result.warnings or result.stages_failed):
-        return dbc.Alert([
-            html.I(className="bi bi-check-circle me-2"),
-            html.Strong("Preparation complete. "),
-            f"{len(result.stages_completed)} stages completed. {counts}",
-        ], color="success")
-
-    # Succeeded overall, but a non-critical stage warned or did not finish.
-    items = [
-        html.Li([html.Strong("Did not finish: "), label_by_value.get(sv, sv)])
-        for sv in result.stages_failed
-    ]
-    items += [html.Li(w) for w in result.warnings]
-    return dbc.Alert([
-        html.I(className="bi bi-exclamation-triangle me-2"),
-        html.Strong("Preparation completed with warnings. "),
-        f"{len(result.stages_completed)} stages completed; {counts} ",
-        "Some confirmation data may be incomplete -- review the items below "
-        "and re-run the relevant Advanced stage if needed.",
-        html.Ul(items, className="mb-2 mt-2"),
-        retry_btn,
-    ], color="warning")
 
 
 def _native_path_picker(initial, prompt, *, pick_file=False):
@@ -571,6 +505,151 @@ def _missing_genome_items(missing_entries):
     return items
 
 
+#: The Cancel buttons of the preparation actions and the Stores their
+#: main-process gates write; each Store is the ``cancel=`` input of its
+#: workers (F11). The refusal is stated where the action reports.
+CANCEL_GATES = (
+    ("cancel-prep-btn", "prep-cancel-request",
+     Output("prep-result-area", "children", allow_duplicate=True), "alert"),
+    ("taxmap-rescan-cancel-btn", "taxmap-rescan-cancel-request",
+     Output("taxmap-rescan-status", "children", allow_duplicate=True), "text"),
+    ("genome-download-cancel-btn", "genome-download-cancel-request",
+     Output("toast-message", "data", allow_duplicate=True), "toast"),
+    ("blast-build-cancel-btn", "blast-build-cancel-request",
+     Output("toast-message", "data", allow_duplicate=True), "toast"),
+    ("wizard-cancel-btn", "wizard-cancel-request",
+     Output("wizard-run-all-result", "children", allow_duplicate=True), "alert"),
+)
+
+
+def _refusal_value(kind, refused):
+    if kind == "toast":
+        return toast_message(*refused)
+    if kind == "text":
+        return f"{refused[0]}: {refused[1]}"
+    return refusal_alert(refused)
+
+
+def register_cancel_gates(app):
+    """One main-process gate per Cancel: it writes the cancel Store only for
+    a page on this machine. The buttons are shown and hidden by their
+    workers' ``running=`` clauses, so the gate does not disable them."""
+    for button, store, output, kind in CANCEL_GATES:
+        register_request_gate(
+            app, button=button, request=store, refusal_outputs=[output],
+            refuse_with=lambda refused, kind=kind: (
+                _refusal_value(kind, refused),),
+            disable=False,
+        )
+
+
+class _Busy:
+    """Another preparation holds the lock: the refusal's sentence."""
+
+    def __init__(self, sentence):
+        self.sentence = sentence
+
+    def early(self):
+        return {"message": self.sentence, "color": "warning"}
+
+
+def _busy_toast(sentence):
+    return toast_message("Preparation running", sentence, "warning")
+
+
+def _set_busy_toast(sentence):
+    """The refusal as a toast, from a worker whose only output is a Store."""
+    try:
+        set_props("toast-message", {"data": _busy_toast(sentence)})
+    except (LookupError, MissingCallbackContextException):
+        pass
+
+
+def _import_mapped(mgr, unrecognized, taxid_values):
+    """Import the unrecognised files with the taxids typed for them;
+    (imported, skipped)."""
+    imported = 0
+    skipped = 0
+    for i, entry in enumerate(unrecognized):
+        if i >= len(taxid_values):
+            break
+        val = taxid_values[i]
+        if not val:
+            skipped += 1
+            continue
+        try:
+            taxid = int(val)
+        except (ValueError, TypeError):
+            skipped += 1
+            continue
+        if mgr.import_genome_with_taxid(entry["path"], taxid):
+            imported += 1
+        else:
+            skipped += 1
+    return imported, skipped
+
+
+_WIZARD_STEP_NAMES = [
+    "Watchlist check", "Verify Kraken2 DB", "Taxonomy index + mappings",
+    "Download genomes", "Build BLAST DBs", "Cache taxonomy",
+    "Readiness check", "Export bundle",
+]
+
+
+def _wizard_status(outcome):
+    """A wizard step's state from its alert's colour: red is a failed step
+    (a failed stage record), amber or blue a step that needs attention."""
+    colour = getattr(outcome, "color", "success")
+    if colour == "danger":
+        return "failed"
+    return "warning" if colour in ("warning", "info") else "done"
+
+
+def _wizard_running_alert(step_idx: int):
+    name = _WIZARD_STEP_NAMES[step_idx]
+    return dbc.Alert(
+        [dbc.Spinner(size="sm", spinner_class_name="me-2"),
+         f"Running step {step_idx + 1}/8: {name}\u2026"],
+        color="info", className="mt-2 py-2",
+    )
+
+
+def _run_wizard_steps(set_progress, wizard_state, config, export_opts):
+    """Run the eight wizard steps in order; return (summary lines, all ok).
+
+    A step that returns without raising has RUN; that is not the same as
+    having succeeded. Its outcome is its alert's colour (a stage step's
+    colour follows its records), and a failed step 2 or 3 (the database
+    check, the index and mappings) stops the run: nothing after them can
+    work."""
+    results = []
+    all_ok = True
+    for step_idx in range(8):
+        name = _WIZARD_STEP_NAMES[step_idx]
+        wizard_state["steps"][str(step_idx)] = "running"
+        # Live stepper + result-area update before the (possibly slow) step.
+        set_progress((_wizard_running_alert(step_idx),))
+        try:
+            outcome = _execute_wizard_step(
+                step_idx, config, export_opts=export_opts
+            )
+        except Exception as e:
+            outcome, status = None, "failed"
+            results.append(f"Step {step_idx + 1} ({name}) failed: {e}")
+        else:
+            status = _wizard_status(outcome)
+            if status != "done":
+                results.append(
+                    f"Step {step_idx + 1} ({name}): {_alert_text(outcome)}")
+        wizard_state["steps"][str(step_idx)] = status
+        if status != "done":
+            all_ok = False
+        if status == "failed" and step_idx in (1, 2):
+            results.append("Aborting: critical step failed.")
+            break
+    return results, all_ok
+
+
 def register_preparation_callbacks(app):
     """Register all preparation tab callbacks."""
 
@@ -787,6 +866,33 @@ def register_preparation_callbacks(app):
     )
 
     @app.callback(
+        Output("genome-download-complete", "data", allow_duplicate=True),
+        Input("preparation-finished", "data"),
+        State("app-config", "data"),
+        prevent_initial_call=True,
+    )
+    def follow_finished_preparation(finished, tab_config):
+        """After a preparation action's worker ended, make this process follow
+        what it wrote (``after_preparation``: the taxid mappings and the
+        genome list), then repaint the genome statistics. The process-wide
+        state follows the configuration service's configuration, as the
+        polling tick's mapping load does."""
+        if not finished:
+            raise PreventUpdate
+        from nanometa_live.api.config_service import get_config_service
+        from nanometa_live.core.taxonomy.live_mappings import after_preparation
+
+        service = get_config_service()
+        after_preparation((service.config() if service is not None
+                           else tab_config) or {})
+        return datetime.now().isoformat()
+
+    # Every Cancel of a preparation action reaches the worker manager through
+    # a Store that a main-process gate writes only for a page on this machine
+    # (F11, C14): a Dash ``cancel=`` input is not otherwise refused.
+    register_cancel_gates(app)
+
+    @app.callback(
         Output("prep-progress-area", "children"),
         Output("prep-result-area", "children"),
         Output("start-prep-btn", "disabled"),
@@ -800,16 +906,9 @@ def register_preparation_callbacks(app):
         prevent_initial_call=True,
         background=True,
         manager=background_callback_manager,
-        # `cancel=` lets the operator abort the multi-stage preparation
-        # (genome download + BLAST DB build) mid-flight via the
-        # cancel-prep-btn that the running= block reveals while the
-        # callback is in progress. Dash's DiskcacheManager terminates
-        # the worker process when the cancel input fires; on cleanup
-        # the running= block hides the cancel button and re-enables
-        # the start button. Same pattern as
-        # genome-download-cancel-btn (line 986) and
-        # blast-build-cancel-btn (line 1288). Audit followup F3.
-        cancel=[Input("cancel-prep-btn", "n_clicks")],
+        # The cancel ends the worker process; the running= block shows the
+        # Cancel button while the run is in progress.
+        cancel=[Input("prep-cancel-request", "data")],
         running=[
             (Output("start-prep-btn", "disabled"), True, False),
             (Output("cancel-prep-btn", "style"), {"display": "inline-block"}, {"display": "none"}),
@@ -819,69 +918,33 @@ def register_preparation_callbacks(app):
         ],
     )
     def run_preparation(set_progress, n_clicks, config, options, watchlist_snapshot):
+        """Run every stage (``run_all``) under the installation's lock and
+        show the stage records (F7)."""
         if not n_clicks:
             raise PreventUpdate
-
-        skip_existing = "skip_existing" in (options or [])
-
-        def progress_callback(progress):
-            set_progress(
-                html.Div([
-                    html.Div([
-                        html.Strong(progress.stage_label),
-                        html.Span(
-                            f" ({progress.stage_index + 1}/{progress.total_stages})",
-                            className="text-muted ms-1"
-                        ),
-                    ]),
-                    html.Div(progress.stage_detail, className="text-muted small"),
-                    dbc.Progress(
-                        value=progress.stage_progress,
-                        className="mb-1",
-                        striped=True, animated=True,
-                        style={"height": "8px"},
-                    ),
-                    html.Div("Overall", className="small text-muted mt-2"),
-                    dbc.Progress(
-                        value=progress.overall_progress,
-                        className="mb-1",
-                        striped=True, animated=True,
-                    ),
-                ])
-            )
-
         try:
-            from nanometa_live.core.workflow.mobile_lab_preparer import MobileLabPreparer
-            preparer = MobileLabPreparer(
-                config=config,
-                progress_callback=progress_callback,
+            run = stage_runs.run_all_stages(
+                config, what="Run Preparation",
+                skip_existing="skip_existing" in (options or []),
                 watchlist_entries=watchlist_snapshot,
+                progress_callback=lambda p: set_progress(
+                    stage_runs.prep_progress_view(p)),
             )
-            result = preparer.prepare(skip_existing=skip_existing)
-            return (
-                html.Div(),
-                _build_prep_result(result),
-                False,
-            )
-
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 -- stated on the card
             logger.error(f"Preparation failed: {e}", exc_info=True)
-            return (
-                html.Div(),
-                dbc.Alert([
-                    html.I(className="bi bi-x-circle me-2"),
-                    html.Strong("Preparation error: "),
-                    str(e),
-                    html.Hr(),
-                    dbc.Button(
-                        [html.I(className="bi bi-arrow-clockwise me-2"), "Retry Preparation"],
-                        id="retry-preparation-btn",
-                        color="warning",
-                        size="sm"
-                    )
-                ], color="danger"),
-                False,
-            )
+            return html.Div(), dbc.Alert([
+                html.I(className="bi bi-x-circle me-2"),
+                html.Strong("Preparation error: "), type(e).__name__,
+                " (see the log).", html.Hr(),
+                dbc.Button([html.I(className="bi bi-arrow-clockwise me-2"),
+                            "Retry Preparation"],
+                           id="retry-preparation-btn", color="warning",
+                           size="sm"),
+            ], color="danger"), False
+        if run.busy:
+            return html.Div(), busy_alert(run.busy, "mb-0"), False
+        announce_finished("Run Preparation")
+        return html.Div(), build_prep_result(run.records), False
 
     # --- Export Bundle ---
 
@@ -1424,7 +1487,9 @@ def register_preparation_callbacks(app):
                 color="info", className="mt-2 py-2",
             ),
         ))
-        return _regenerate_mappings(config, watchlist_entries=snapshot)
+        result = _regenerate_mappings(config, watchlist_entries=snapshot)
+        announce_finished("Regenerate mappings")
+        return result
 
     # =========================================================================
     # Import Genomes (manual directory / archive)
@@ -1478,8 +1543,15 @@ def register_preparation_callbacks(app):
         try:
             from nanometa_live.core.utils.genome_manager import get_genome_manager
             cache_dir = config.get("genome_cache_dir") if config else None
-            imported, unrecognized = get_genome_manager(
-                cache_dir=cache_dir).import_genomes_from_directory(dir_path)
+            outcome = stage_runs.locked(
+                config, "Import genomes",
+                lambda: get_genome_manager(
+                    cache_dir=cache_dir).import_genomes_from_directory(dir_path),
+                _Busy)
+            if isinstance(outcome, _Busy):
+                return _genome_import_payload(n_clicks, {
+                    "source": "dir", "early": outcome.early()})
+            imported, unrecognized = outcome
             return _genome_import_payload(n_clicks, {
                 "source": "dir", "imported": imported, "unrecognized": unrecognized})
         except Exception as e:
@@ -1519,8 +1591,15 @@ def register_preparation_callbacks(app):
         try:
             from nanometa_live.core.utils.genome_manager import get_genome_manager
             cache_dir = config.get("genome_cache_dir") if config else None
-            imported, unrecognized = get_genome_manager(
-                cache_dir=cache_dir).import_genomes_from_archive(archive_path)
+            outcome = stage_runs.locked(
+                config, "Import genomes",
+                lambda: get_genome_manager(
+                    cache_dir=cache_dir).import_genomes_from_archive(archive_path),
+                _Busy)
+            if isinstance(outcome, _Busy):
+                return _genome_import_payload(n_clicks, {
+                    "source": "archive", "early": outcome.early()})
+            imported, unrecognized = outcome
             return _genome_import_payload(n_clicks, {
                 "source": "archive", "imported": imported, "unrecognized": unrecognized})
         except Exception as e:
@@ -1556,24 +1635,13 @@ def register_preparation_callbacks(app):
             from nanometa_live.core.utils.genome_manager import get_genome_manager
             cache_dir = config.get("genome_cache_dir") if config else None
             mgr = get_genome_manager(cache_dir=cache_dir)
-            imported = 0
-            skipped = 0
-            for i, entry in enumerate(unrecognized):
-                if i >= len(taxid_values):
-                    break
-                val = taxid_values[i]
-                if not val:
-                    skipped += 1
-                    continue
-                try:
-                    taxid = int(val)
-                except (ValueError, TypeError):
-                    skipped += 1
-                    continue
-                if mgr.import_genome_with_taxid(entry["path"], taxid):
-                    imported += 1
-                else:
-                    skipped += 1
+            outcome = stage_runs.locked(
+                config, "Import genomes",
+                lambda: _import_mapped(mgr, unrecognized, taxid_values), _Busy)
+            if isinstance(outcome, _Busy):
+                return _genome_import_payload(n_clicks, {
+                    "source": "mapped", "early": outcome.early()})
+            imported, skipped = outcome
             return _genome_import_payload(n_clicks, {
                 "source": "mapped", "imported": imported, "skipped": skipped})
         except Exception as e:
@@ -1691,147 +1759,62 @@ def register_preparation_callbacks(app):
             (Output("taxmap-rescan-progress-container", "style", allow_duplicate=True),
              {"display": "block"}, {"display": "none"}),
         ],
-        cancel=[Input("taxmap-rescan-cancel-btn", "n_clicks")],
+        cancel=[Input("taxmap-rescan-cancel-request", "data")],
     )
     def run_rescan(set_progress, n_clicks, config, current_refresh, watchlist_entries_snapshot):
-        """Callback for Kraken2 database rescan.
+        """Scan Database: the stages "Build taxonomy index" and "Generate
+        taxid mappings" run again (D1), under the installation's lock, in a
+        background worker so the rest of the UI stays usable (5-30 s).
 
-        Runs in a DiskcacheManager-backed background process so the
-        operator can keep interacting with the rest of the UI while the
-        Kraken2 inspect.txt index loads and fuzzy mapping runs (5-30 s
-        depending on watchlist size).
+        Mapping generation keeps operator-verified and operator-declared
+        mappings of the same database (the mapper's preserve_manual default;
+        2026-08-17 reaudit, G8). The Stores, the database information and the
+        coverage statement are then built from the files the stages wrote.
         """
-        logger.info(f"[RESCAN] run_rescan called: n_clicks={n_clicks}")
         hide_progress = {"display": "none"}
-
         if not n_clicks:
             raise PreventUpdate
-
         kraken_db = config.get("kraken_db", "") if config else ""
-        logger.info(f"[RESCAN] Kraken DB path: {kraken_db}")
         if not kraken_db:
             return (no_update, no_update, no_update, no_update,
                     SCAN_NEEDS_DATABASE, hide_progress, 0, "")
 
-        try:
-            from nanometa_live.core.taxonomy.taxid_mapping import get_taxid_mapper
+        def progress(p):
+            # Two stages: the index is the first half, the mappings the second.
+            half = 0 if p.stage == PrepStage.BUILD_INDEX else 50
+            set_progress((int(half + p.stage_progress / 2),
+                          f"{p.stage_label}: {p.stage_detail}"))
 
-            set_progress((10, "Loading the Kraken2 database index..."))
-            mapper = get_taxid_mapper()
-            success = mapper.load_database(kraken_db)
+        set_progress((5, "Loading the Kraken2 database index..."))
+        run = stage_runs.run_stages(
+            config, (PrepStage.BUILD_INDEX, PrepStage.GENERATE_MAPPINGS),
+            what="Scan Database",
+            watchlist_entries=list(watchlist_entries_snapshot or []),
+            progress_callback=progress)
 
-            if not success:
-                logger.error("Failed to load database %s", kraken_db)
-                return (no_update, no_update, no_update, no_update,
-                        SCAN_LOAD_FAILED, hide_progress, 0, "")
-
-            # Read entries from the snapshot store hydrated by the main
-            # process; the WatchlistManager singleton in this background
-            # worker is empty (load_config only ran in the main process).
-            watchlist_entries = list(watchlist_entries_snapshot or [])
-            logger.info(
-                f"[RESCAN] Snapshot entries received: {len(watchlist_entries)}"
-            )
-
-            if not watchlist_entries:
-                logger.info("No watchlist entries to map")
-                return (None, None, datetime.now().isoformat(), (current_refresh or 0) + 1, "No entries to map",
-                        hide_progress, 0, "")
-
-            total = len(watchlist_entries)
-            logger.info(f"Processing {total} watchlist entries")
-            set_progress((55, f"Mapping {total} organisms against the "
-                              f"database..."))
-
-            # preserve_manual keeps operator-verified and operator-declared
-            # mappings across rescans of the SAME database (the mapper
-            # rebuilds automatically when the db_hash changes). With False
-            # every Scan Database silently destroyed operator verification
-            # (2026-08-17 reaudit, G8).
-            collection = mapper.generate_mappings(
-                watchlist_entries,
-                preserve_manual=True,
-            )
-
-            set_progress((90, "Saving mappings..."))
-            if collection:
-                from nanometa_live.core.taxonomy.taxid_mapping import (
-                    slim_mapping_store_payload,
-                )
-                # Slim store form; consumers read 5 fields per mapping.
-                collection_data = slim_mapping_store_payload(
-                    collection.to_dict())
-                logger.info(
-                    f"Rescan complete: "
-                    f"{len(collection_data['mappings'])} mappings prepared")
-            else:
-                collection_data = None
-                logger.warning("Rescan produced no collection data")
-
-            profile = mapper._index.profile if mapper._index else None
-            # Shared builder (app/utils/db_info.py): the store's key set must
-            # match the startup and override-editor writers (G7).
-            from nanometa_live.core.taxonomy.db_info import build_db_info
-            db_info = build_db_info(
-                profile,
-                db_hash=collection.database_hash if collection else "",
-                path=kraken_db,
-                stats=mapper.get_statistics(),
-            )
-
-            now = datetime.now().isoformat()
-            new_refresh = (current_refresh or 0) + 1
-
-            stats = mapper.get_statistics()
-            mapped_count = (stats.get("mapped_exact", 0) + stats.get("mapped_fuzzy", 0)
-                            + stats.get("mapped_manual", 0) + stats.get("mapped_partial", 0))
-            unmapped_count = stats.get("unmapped", 0)
-            total_count = stats.get("total_entries", 0)
-            # What the watchlist can actually be screened for against THIS
-            # database. On a minimized field database some organisms are
-            # pruned to fit the RAM budget, and an ALL CLEAR for one of those
-            # is not a negative result -- it is no result. Say so plainly.
-            from nanometa_live.core.taxonomy.coverage import analyse_coverage
-            try:
-                coverage = analyse_coverage(collection, mapper._index)
-                status = coverage.summary()
-                for warning in coverage.warnings():
-                    logger.warning("Watchlist coverage: %s", warning)
-                db_info["coverage"] = {
-                    "summary": coverage.summary(),
-                    "warnings": coverage.warnings(),
-                    # Structured lists so the status panel can render them
-                    # (G10): entry names only, JSON-serialisable.
-                    "absent": list(coverage.absent),
-                    "genus_only": [
-                        f"{entry} (genus {genus})"
-                        for entry, genus in coverage.genus_only
-                    ],
-                    "ambiguous": {
-                        str(node): [str(x) for x in entries]
-                        for node, entries in coverage.ambiguous.items()
-                    },
-                }
-            except Exception as exc:
-                logger.warning("Coverage analysis failed: %s", exc)
-                if unmapped_count > 0:
-                    status = (f"Mapped {mapped_count}/{total_count} entries "
-                              f"({unmapped_count} not in database)")
-                else:
-                    status = f"Mapped {mapped_count} entries"
-            progress_label = (
-                f"Completed: {mapped_count} mapped, {unmapped_count} not in database"
-                if unmapped_count else f"Completed: {mapped_count} mappings"
-            )
-            logger.info(f"Rescan returning: mapped={mapped_count}, unmapped={unmapped_count}, refresh={new_refresh}")
-            return (collection_data, db_info, now, new_refresh, status,
-                    hide_progress, 100, progress_label)
-
-        except Exception as e:
-            logger.error(f"Rescan failed: {e}")
-            traceback.print_exc()
-            return (no_update, no_update, no_update, no_update, f"Error: {str(e)}",
+        def unchanged(status):
+            return (no_update, no_update, no_update, no_update, status,
                     hide_progress, 0, "")
+
+        if run.busy or any(r.level in ("failed", "cancelled")
+                           for r in run.records):
+            return unchanged(stage_alert(run, className="mt-2 py-2 mb-0"))
+        announce_finished("Scan Database")
+        set_progress((90, "Saving mappings..."))
+        try:
+            outputs = stage_runs.scan_outputs(kraken_db, current_refresh)
+        except Exception as e:  # noqa: BLE001 -- stated on the card
+            logger.error("Rescan failed: %s", e, exc_info=True)
+            return unchanged(f"Error: {type(e).__name__} (see the log)")
+        if outputs is None:
+            return unchanged(SCAN_LOAD_FAILED)
+        if run.colour != "success":
+            # A warning record (no watchlist entries) is stated with the
+            # scan's own summary.
+            status = html.Div([stage_alert(run, className="mt-2 py-2 mb-0"),
+                               outputs[4]])
+            outputs = outputs[:4] + (status,) + outputs[5:]
+        return outputs
 
     # --- Taxid mapping status info display ---
     @app.callback(
@@ -2159,7 +2142,9 @@ def register_preparation_callbacks(app):
         ],
         state=[
             State("app-config", "data"),
-            State("genome-status-data", "data"),
+            # The stage reads the watchlist from this snapshot; the worker's
+            # WatchlistManager singleton is empty.
+            State("watchlist-entries-snapshot", "data"),
         ],
         background=True,
         manager=background_callback_manager,
@@ -2169,7 +2154,7 @@ def register_preparation_callbacks(app):
             (Output("genome-download-cancel-btn", "style"), {"display": "inline-block"}, {"display": "none"}),
             (Output("genome-download-close-btn", "style"), {"display": "none"}, {"display": "inline-block"}),
         ],
-        cancel=[Input("genome-download-cancel-btn", "n_clicks")],
+        cancel=[Input("genome-download-cancel-request", "data")],
         progress=[
             Output("genome-download-progress-bar", "value"),
             Output("genome-download-progress-text", "children"),
@@ -2183,205 +2168,32 @@ def register_preparation_callbacks(app):
         set_progress,
         download_clicks: int,
         config: Dict,
-        missing_store: List,
+        watchlist_snapshot: Optional[List[Dict]],
     ) -> Tuple:
-        """Handle genome download requests with real-time progress tracking.
+        """Download Missing: the stage "Download reference genomes" (D1),
+        then "Build BLAST databases" for what it fetched (as the card always
+        did), under the installation's lock.
 
-        Uses missing_store (from genome-status-data) populated by
-        update_genome_stats in the main process, since this background
-        callback runs in a separate process and cannot access the
-        in-memory WatchlistManager state.
+        The stage fetches only the genomes of the switched-on watchlist that
+        are absent, three at a time, and never a present one; in offline mode
+        it fetches nothing and states what the bundle lacks. The dialog
+        shows the records: a fetch or build that failed is never Complete.
         """
         if not download_clicks:
             raise PreventUpdate
-
-        from nanometa_live.core.utils.genome_manager import get_genome_manager
-
-        # Offline / imported system: never reach out to NCBI. The bundled
-        # genomes are the source of truth here.
-        if (config or {}).get("offline_mode"):
-            set_progress((
-                100,
-                "Offline mode -- genome download disabled",
-                "Using genomes bundled with this system",
-                [html.Div("Offline mode is on; skipping NCBI download. "
-                          "Missing genomes must be added to the bundle on the "
-                          "source machine.", className="text-warning")],
-                dbc.Badge("Offline", color="secondary", className="me-2"),
-            ))
-            return [datetime.now().isoformat()]
-
-        log_entries = []
-
-        def add_log(message: str, level: str = "info"):
-            timestamp = datetime.now().strftime("%H:%M:%S")
-            color_class = {
-                "info": "text-info",
-                "success": "text-success",
-                "warning": "text-warning",
-                "error": "text-danger",
-            }.get(level, "")
-            log_entries.append(
-                html.Div([
-                    html.Span(f"[{timestamp}] ", className="text-muted"),
-                    html.Span(message, className=color_class),
-                ])
-            )
-            return log_entries[-20:]
-
-        cache_dir = None
-        if config:
-            cache_dir = config.get("genome_cache_dir")
-        genome_mgr = get_genome_manager(cache_dir=cache_dir)
-
-        set_progress((0, "Scanning for missing genomes...", "Checking watchlist entries", add_log("Starting genome download process"), []))
-
-        # Use pre-computed missing list from the main process store.
-        #
-        # An unpopulated store is not an empty one. `update_genome_stats`
-        # writes a list here; until it has run the store holds None. The
-        # earlier `missing_store if missing_store else []` mapped both to the
-        # empty list, so clicking Download before the stats callback had run
-        # -- or after it raised -- reported "All genomes already downloaded"
-        # with a green Complete badge, having checked nothing. The operator
-        # then exported a bundle whose genomes were never fetched, and the
-        # first evidence of it was validation finding no reference to align
-        # against, in the field.
-        if not isinstance(missing_store, list):
-            set_progress((
-                0,
-                "Genome status not available yet",
-                "Cannot tell which genomes are missing",
-                add_log(
-                    "The genome inventory has not been computed yet, so this "
-                    "is not a report that nothing is missing. Open the "
-                    "Preparation tab and let the genome statistics load, "
-                    "then try again.",
-                    "warning",
-                ),
-                dbc.Badge("Unknown", color="warning", className="me-2"),
-            ))
-            return [datetime.now().isoformat()]
-
-        missing = missing_store
-
-        if not missing:
-            set_progress((
-                100,
-                "All genomes already downloaded",
-                "Nothing to download",
-                add_log("All genomes are already present", "success"),
-                dbc.Badge("Complete", color="success", className="me-2"),
-            ))
-            return [datetime.now().isoformat()]
-
-        total = len(missing)
-        downloaded = 0
-        failed = 0
-        blast_failed = 0
-        failed_names = []
-
-        add_log(f"Found {total} missing genome(s) to download", "info")
-        set_progress((5, f"Downloading {total} genome(s)...", "Preparing batch downloads", log_entries[-20:], []))
-
-        # Use batch download for concurrent fetching
-        def progress_cb(completed, total_count, name):
-            nonlocal downloaded, failed
-            pct = 5 + int((completed / max(total_count, 1)) * 80)
-            set_progress((
-                pct,
-                f"Downloading {completed} of {total_count}",
-                f"Fetched {name}",
-                log_entries[-20:],
-                dbc.Badge(f"{completed}/{total_count}", color="primary", className="me-2"),
-            ))
-
-        from nanometa_live.core.taxonomy.database_profile import (
-            kingdom_hint_for_database,
-        )
-        kingdom_hint = kingdom_hint_for_database(config)
-        try:
-            results = genome_mgr.download_genomes_batch(
-                missing, max_workers=3, progress_callback=progress_cb,
-                kingdom_hint=kingdom_hint,
-            )
-
-            # Log results and count successes/failures
-            successful_taxids = []
-            for entry in missing:
-                taxid = entry.get("taxid", 0)
-                name = entry.get("name", "Unknown")
-                path = results.get(taxid)
-                if path:
-                    downloaded += 1
-                    successful_taxids.append(taxid)
-                    add_log(f"Downloaded: {name}", "success")
-                else:
-                    failed += 1
-                    failed_names.append(name)
-                    reason = genome_mgr.get_last_error(taxid) or "Unknown error"
-                    add_log(f"Download failed: {name} -- {reason}", "error")
-
-            # Batch build BLAST databases for all downloaded genomes
-            if successful_taxids:
-                set_progress((
-                    90,
-                    f"Building {len(successful_taxids)} BLAST database(s)...",
-                    "Building BLAST databases",
-                    add_log(f"Building BLAST databases for {len(successful_taxids)} genome(s)"),
-                    dbc.Badge("BLAST", color="info", className="me-2"),
-                ))
-                def _blast_progress(done, total_dbs, _taxid):
-                    pct = 90 + int(9 * done / max(total_dbs, 1))
-                    set_progress((
-                        pct,
-                        f"Building BLAST databases ({done}/{total_dbs})...",
-                        "Building BLAST databases",
-                        add_log(f"BLAST database {done}/{total_dbs} built"),
-                        dbc.Badge("BLAST", color="info", className="me-2"),
-                    ))
-
-                built = genome_mgr.build_blast_dbs_batch(
-                    successful_taxids, max_workers=2,
-                    on_progress=_blast_progress)
-                add_log(f"Built {built} BLAST database(s)", "success" if built > 0 else "warning")
-                # A genome without a BLAST database cannot be validated
-                # against, so a build failure is not cosmetic. `failed`
-                # counted downloads only, which meant every download
-                # succeeding while every build failed still reported
-                # "Complete" in green.
-                blast_failed = len(successful_taxids) - built
-
-        except Exception as e:
-            failed = total
-            add_log(f"Batch download error: {str(e)}", "error")
-            logger.error(f"Batch download error: {e}")
-
-        if failed == 0 and blast_failed == 0:
-            result_text = f"Successfully downloaded {downloaded} genome(s)"
-            status_badge = dbc.Badge("Complete", color="success", className="me-2")
-            add_log(result_text, "success")
-        elif failed == 0:
-            # Downloads all landed but some BLAST databases did not build.
-            # Those genomes cannot be validated against, so this is not
-            # Complete even though nothing failed to download.
-            result_text = (
-                f"Downloaded {downloaded} genome(s), but {blast_failed} BLAST "
-                f"database(s) failed to build"
-            )
-            status_badge = dbc.Badge(
-                f"{blast_failed} BLAST failed", color="warning", className="me-2"
-            )
-            add_log(result_text, "warning")
-        else:
-            result_text = f"Downloaded {downloaded} of {total} ({failed} failed)"
-            status_badge = dbc.Badge(f"{failed} failed", color="warning", className="me-2")
-            add_log(result_text, "warning")
-            if failed_names:
-                add_log(f"Failed: {', '.join(failed_names[:5])}" + ("..." if len(failed_names) > 5 else ""), "error")
-
-        set_progress((100, result_text, "Download complete", log_entries[-20:], status_badge))
-
+        offline = bool((config or {}).get("offline_mode"))
+        set_progress((0, "Scanning for missing genomes...",
+                      "Checking watchlist entries", [], []))
+        stages = ((PrepStage.DOWNLOAD_GENOMES,) if offline else
+                  (PrepStage.DOWNLOAD_GENOMES, PrepStage.BUILD_BLAST_DBS))
+        run = stage_runs.run_stages(
+            config, stages, what="Download Missing",
+            watchlist_entries=watchlist_snapshot,
+            progress_callback=lambda p: set_progress(
+                stage_runs.dialog_progress(p)))
+        set_progress(stage_runs.dialog_outcome(run, offline=offline))
+        if not run.busy:
+            announce_finished("Download Missing")
         return [datetime.now().isoformat()]
 
     @app.callback(
@@ -2399,11 +2211,13 @@ def register_preparation_callbacks(app):
         Output("toast-message", "data", allow_duplicate=True),
         Input({"type": "genome-delete-btn", "index": ALL}, "n_clicks"),
         State({"type": "genome-delete-btn", "index": ALL}, "id"),
+        State("app-config", "data"),
         prevent_initial_call=True,
     )
     def delete_genome(
         delete_clicks: List[int],
         delete_ids: List[Dict],
+        config: Optional[Dict] = None,
     ) -> Any:
         """Handle genome deletion."""
 
@@ -2424,14 +2238,16 @@ def register_preparation_callbacks(app):
         if refused:
             return no_update, toast_message(*refused)
 
-        if taxid:
+        def delete():
             from nanometa_live.core.utils.genome_manager import get_genome_manager
-            genome_mgr = get_genome_manager()
-            genome_mgr.delete_genome(taxid)
+            get_genome_manager().delete_genome(taxid)
             logger.info(f"Deleted genome for taxid {taxid}")
             return datetime.now().isoformat(), no_update
 
-        raise PreventUpdate
+        # Deletes take the installation's preparation lock (D3).
+        return stage_runs.locked(
+            config, "Delete genome", delete,
+            lambda sentence: (no_update, _busy_toast(sentence)))
 
     # -----------------------------------------------------------------
     # Remove All Genomes (confirmation modal + action)
@@ -2463,9 +2279,10 @@ def register_preparation_callbacks(app):
             Input("genome-remove-all-confirm-btn", "n_clicks"),
             Input("genome-remove-all-cancel-btn", "n_clicks"),
         ],
+        State("app-config", "data"),
         prevent_initial_call=True,
     )
-    def handle_remove_all(confirm_clicks, cancel_clicks):
+    def handle_remove_all(confirm_clicks, cancel_clicks, config=None):
         if not ctx.triggered_id:
             raise PreventUpdate
         if ctx.triggered_id == "genome-remove-all-cancel-btn":
@@ -2473,12 +2290,17 @@ def register_preparation_callbacks(app):
         refused = remote_refusal()
         if refused:
             return False, no_update, toast_message(*refused)
-        # Confirmed — delete all
-        from nanometa_live.core.utils.genome_manager import get_genome_manager
-        genome_mgr = get_genome_manager()
-        deleted = genome_mgr.delete_all_genomes()
-        logger.info(f"Removed all genomes ({deleted} deleted)")
-        return False, datetime.now().isoformat(), no_update
+
+        def delete_all():
+            from nanometa_live.core.utils.genome_manager import get_genome_manager
+            deleted = get_genome_manager().delete_all_genomes()
+            logger.info(f"Removed all genomes ({deleted} deleted)")
+            return False, datetime.now().isoformat(), no_update
+
+        # Deletes take the installation's preparation lock (D3).
+        return stage_runs.locked(
+            config, "Remove All genomes", delete_all,
+            lambda sentence: (False, no_update, _busy_toast(sentence)))
 
     def _single_download_request(_n_clicks):
         """The request of a real click on a row's Download button: its
@@ -2565,14 +2387,22 @@ def register_preparation_callbacks(app):
             genome_mgr = get_genome_manager(cache_dir=cache_dir)
             logger.info(f"Downloading genome for {species_name} (taxid: {taxid})")
 
-            path = genome_mgr.download_genome(taxid, species_name)
-            if path:
-                genome_mgr.build_blast_db(taxid)
-                logger.info(f"Downloaded genome for taxid {taxid} to {path}")
-            else:
-                logger.warning(f"Failed to download genome for taxid {taxid}")
+            def fetch():
+                path = genome_mgr.download_genome(taxid, species_name)
+                if path:
+                    genome_mgr.build_blast_db(taxid)
+                    logger.info(f"Downloaded genome for taxid {taxid} to {path}")
+                else:
+                    logger.warning(f"Failed to download genome for taxid {taxid}")
+                return datetime.now().isoformat()
 
-            return datetime.now().isoformat()
+            def refused(sentence):
+                _set_busy_toast(sentence)
+                raise PreventUpdate
+
+            # Not a stage: it takes the lock and writes no record.
+            return stage_runs.locked(config, "Download one genome", fetch,
+                                     refused)
 
         raise PreventUpdate
 
@@ -2595,6 +2425,7 @@ def register_preparation_callbacks(app):
         ],
         state=[
             State("app-config", "data"),
+            State("watchlist-entries-snapshot", "data"),
         ],
         background=True,
         manager=background_callback_manager,
@@ -2604,7 +2435,7 @@ def register_preparation_callbacks(app):
             (Output("blast-build-cancel-btn", "style"), {"display": "inline-block"}, {"display": "none"}),
             (Output("blast-build-close-btn", "style"), {"display": "none"}, {"display": "inline-block"}),
         ],
-        cancel=[Input("blast-build-cancel-btn", "n_clicks")],
+        cancel=[Input("blast-build-cancel-request", "data")],
         progress=[
             Output("blast-build-progress-bar", "value"),
             Output("blast-build-progress-text", "children"),
@@ -2618,134 +2449,37 @@ def register_preparation_callbacks(app):
         set_progress,
         n_clicks: int,
         config: Dict,
+        watchlist_snapshot: Optional[List[Dict]] = None,
     ) -> Any:
-        """Build BLAST databases for all genomes that don't have them."""
+        """Build Search Index: the stage "Build BLAST databases" (D1) under
+        the installation's lock. It builds only the missing databases of the
+        switched-on watchlist's genomes and retries failed ones; a complete
+        one is never rebuilt."""
         if not n_clicks:
             raise PreventUpdate
-
-        from nanometa_live.core.utils.genome_manager import get_genome_manager
         import shutil
-
-        log_entries = []
-
-        def add_log(message: str, level: str = "info"):
-            timestamp = datetime.now().strftime("%H:%M:%S")
-            color_class = {
-                "info": "text-info",
-                "success": "text-success",
-                "warning": "text-warning",
-                "error": "text-danger",
-            }.get(level, "")
-            log_entries.append(
-                html.Div([
-                    html.Span(f"[{timestamp}] ", className="text-muted"),
-                    html.Span(message, className=color_class),
-                ])
-            )
-            return log_entries[-20:]
 
         if not shutil.which("makeblastdb"):
             set_progress((
-                100,
-                "Error: makeblastdb not found",
+                100, "Error: makeblastdb not found",
                 "Install BLAST+ toolkit to build databases",
-                add_log("makeblastdb not found in PATH. Install BLAST+ toolkit.", "error"),
+                stage_runs.log_lines(
+                    ["makeblastdb not found in PATH. Install BLAST+ toolkit."],
+                    "error"),
                 dbc.Badge("Error", color="danger", className="me-2"),
             ))
             return [datetime.now().isoformat()]
 
-        cache_dir = None
-        if config:
-            cache_dir = config.get("genome_cache_dir")
-        genome_mgr = get_genome_manager(cache_dir=cache_dir)
-
-        set_progress((0, "Scanning for missing BLAST databases...", "Checking downloaded genomes", add_log("Starting BLAST database build process"), []))
-
-        all_genomes = genome_mgr.get_all_genomes()
-        missing_blast = []
-        for meta in all_genomes:
-            if not genome_mgr.has_blast_db(meta.taxid):
-                missing_blast.append(meta)
-
-        # "Every genome has a BLAST database" is vacuously true when there are
-        # no genomes, and it renders identically to a prepared system. An
-        # operator who has not downloaded genomes yet clicks Build, sees a
-        # green Complete, and exports a bundle that cannot validate anything.
-        if not all_genomes:
-            set_progress((
-                100,
-                "No genomes to build databases from",
-                "Download reference genomes first",
-                add_log(
-                    "No reference genomes are present, so there is nothing to "
-                    "build BLAST databases from. This is not a prepared "
-                    "system: download genomes first.",
-                    "warning",
-                ),
-                dbc.Badge("No genomes", color="warning", className="me-2"),
-            ))
-            return [datetime.now().isoformat()]
-
-        if not missing_blast:
-            set_progress((
-                100,
-                "All BLAST databases already built",
-                "Nothing to build",
-                add_log(
-                    f"All {len(all_genomes)} genome(s) already have BLAST "
-                    f"databases",
-                    "success",
-                ),
-                dbc.Badge("Complete", color="success", className="me-2"),
-            ))
-            return [datetime.now().isoformat()]
-
-        total = len(missing_blast)
-        built = 0
-        failed = 0
-
-        add_log(f"Found {total} genome(s) without BLAST databases", "info")
-        set_progress((5, f"Building {total} BLAST database(s)...", "Preparing builds", log_entries[-20:], []))
-
-        for i, meta in enumerate(missing_blast):
-            taxid = meta.taxid
-            name = meta.species_name or f"taxid:{taxid}"
-            progress_pct = 5 + int((i / total) * 90)
-
-            set_progress((
-                progress_pct,
-                f"Building {i+1} of {total}",
-                f"Running makeblastdb for {name}...",
-                add_log(f"Building BLAST DB: {name} (taxid: {taxid})"),
-                dbc.Badge(f"{i+1}/{total}", color="primary", className="me-2"),
-            ))
-
-            try:
-                if genome_mgr.build_blast_db(taxid):
-                    built += 1
-                    add_log(f"Built BLAST DB: {name}", "success")
-                else:
-                    failed += 1
-                    add_log(f"Build failed: {name}", "error")
-            except Exception as e:
-                failed += 1
-                add_log(f"Error building {name}: {str(e)}", "error")
-                logger.error(f"BLAST build error for {name}: {e}")
-
-            time.sleep(0.1)
-
-        if failed == 0:
-            result_text = f"Successfully built {built} BLAST database(s)"
-            status_badge = dbc.Badge("Complete", color="success", className="me-2")
-            add_log(result_text, "success")
-        else:
-            result_text = f"Built {built} of {total} ({failed} failed)"
-            status_badge = dbc.Badge(f"{failed} failed", color="warning", className="me-2")
-            add_log(result_text, "warning")
-
-        set_progress((100, result_text, "Build complete", log_entries[-20:], status_badge))
-        logger.info(f"Built {built} BLAST databases ({failed} failed)")
-
+        set_progress((0, "Scanning for missing BLAST databases...",
+                      "Checking downloaded genomes", [], []))
+        run = stage_runs.run_stages(
+            config, (PrepStage.BUILD_BLAST_DBS,), what="Build Search Index",
+            watchlist_entries=watchlist_snapshot,
+            progress_callback=lambda p: set_progress(
+                stage_runs.dialog_progress(p)))
+        set_progress(stage_runs.blast_dialog_outcome(run))
+        if not run.busy:
+            announce_finished("Build Search Index")
         return [datetime.now().isoformat()]
 
     @app.callback(
@@ -2887,11 +2621,13 @@ def register_preparation_callbacks(app):
                     color="info", className="py-2 mb-0",
                 ),
             ))
-            result = genome_mgr.download_genome(
-                taxid=562,
-                species_name="Escherichia coli",
-                force=False
-            )
+            result = stage_runs.locked(
+                config, "Test Download",
+                lambda: genome_mgr.download_genome(
+                    taxid=562, species_name="Escherichia coli", force=False),
+                lambda sentence: _Busy(sentence))
+            if isinstance(result, _Busy):
+                return busy_alert(result.sentence, "py-2 mb-0")
 
             if result:
                 return dbc.Alert(
@@ -2945,21 +2681,6 @@ def register_preparation_callbacks(app):
     # =========================================================================
     # Deploy Offline Wizard Callbacks
     # =========================================================================
-
-    from nanometa_live.core.workflow.mobile_lab_preparer import (
-        MobileLabPreparer, PrepStage,
-    )
-
-    _WIZARD_STAGE_MAP = {
-        0: [PrepStage.VERIFY_DB],           # Select watchlists (no engine stage, handled locally)
-        1: [PrepStage.VERIFY_DB],           # Verify Kraken2 DB
-        2: [PrepStage.BUILD_INDEX, PrepStage.GENERATE_MAPPINGS],  # Build index + mappings
-        3: [PrepStage.DOWNLOAD_GENOMES],    # Download genomes
-        4: [PrepStage.BUILD_BLAST_DBS],     # Build BLAST DBs
-        5: [PrepStage.CACHE_TAXONOMY],      # Cache taxonomy
-        6: [PrepStage.READINESS_CHECK, PrepStage.CHECK_TOOLS],  # Readiness check
-        7: [],                              # Export bundle (handled separately)
-    }
 
     @app.callback(
         Output({"type": "wizard-step-status", "index": ALL}, "children"),
@@ -3061,7 +2782,7 @@ def register_preparation_callbacks(app):
             Output({"type": "wizard-step-run", "index": MATCH}, "disabled"),
             True, False,
         )],
-        cancel=[Input("wizard-cancel-btn", "n_clicks")],
+        cancel=[Input("wizard-cancel-request", "data")],
         prevent_initial_call=True,
     )
     def run_wizard_step(n_clicks, wizard_state, config, export_dir,
@@ -3110,11 +2831,11 @@ def register_preparation_callbacks(app):
                 step_idx, config, export_opts=export_opts,
                 watchlist_entries=watchlist_snapshot,
             )
-            colour = getattr(result_children, "color", "success")
-            wizard_state["steps"][str(step_idx)] = (
-                "warning" if colour in ("warning", "danger", "info") else "done"
-            )
+            wizard_state["steps"][str(step_idx)] = _wizard_status(
+                result_children)
             set_props("wizard-step-state-relay", {"data": wizard_state})
+            if step_idx in _WIZARD_STAGES:
+                announce_finished(WIZARD_WHAT)
             return result_children
         except Exception as e:
             wizard_state["steps"][str(step_idx)] = "failed"
@@ -3140,12 +2861,6 @@ def register_preparation_callbacks(app):
             raise PreventUpdate
         return relayed_state
     # Run All Steps
-    _WIZARD_STEP_NAMES = [
-        "Watchlist check", "Verify Kraken2 DB", "Taxonomy index + mappings",
-        "Download genomes", "Build BLAST DBs", "Cache taxonomy",
-        "Readiness check", "Export bundle",
-    ]
-
     register_request_gate(
         app, button="wizard-run-all-btn", request="wizard-run-all-request",
         refusal_outputs=[Output("wizard-run-all-result", "children", allow_duplicate=True)],
@@ -3165,7 +2880,7 @@ def register_preparation_callbacks(app):
         manager=background_callback_manager,
         progress=[Output("wizard-run-all-result", "children")],
         running=[(Output("wizard-run-all-btn", "disabled"), True, False)],
-        cancel=[Input("wizard-cancel-btn", "n_clicks")],
+        cancel=[Input("wizard-cancel-request", "data")],
         prevent_initial_call=True,
     )
     def run_all_wizard_steps(set_progress, n_clicks, wizard_state, config,
@@ -3203,54 +2918,16 @@ def register_preparation_callbacks(app):
             logger.debug("Could not preload watchlist manager in wizard worker",
                          exc_info=True)
 
-        def _running_alert(step_idx: int):
-            name = _WIZARD_STEP_NAMES[step_idx]
-            return dbc.Alert(
-                [dbc.Spinner(size="sm", spinner_class_name="me-2"),
-                 f"Running step {step_idx + 1}/8: {name}…"],
-                color="info", className="mt-2 py-2",
-            )
-
-        results = []
-        all_ok = True
-
-        for step_idx in range(8):
-            wizard_state["steps"][str(step_idx)] = "running"
-            # Live stepper + result-area update before the (possibly slow) step.
-            set_progress((_running_alert(step_idx),))
-            try:
-                outcome = _execute_wizard_step(
-                    step_idx, config, export_opts=export_opts
-                )
-                # A step that returns without raising has RUN; that is not the
-                # same as having succeeded. Step 0 returns a warning alert when
-                # no watchlist is enabled, step 3 when no genome downloaded,
-                # and so on -- none of them raise. Marking those "done" made
-                # the wizard announce "System is ready for offline deployment"
-                # for a deployment with nothing to screen for.
-                #
-                # The outcome is already encoded in the returned alert's colour;
-                # the loop simply discarded it.
-                colour = getattr(outcome, "color", "success")
-                if colour in ("warning", "danger", "info"):
-                    wizard_state["steps"][str(step_idx)] = "warning"
-                    results.append(
-                        f"Step {step_idx + 1} ({_WIZARD_STEP_NAMES[step_idx]}): "
-                        f"{_alert_text(outcome)}"
-                    )
-                    all_ok = False
-                else:
-                    wizard_state["steps"][str(step_idx)] = "done"
-            except Exception as e:
-                wizard_state["steps"][str(step_idx)] = "failed"
-                results.append(
-                    f"Step {step_idx + 1} ({_WIZARD_STEP_NAMES[step_idx]}) failed: {e}"
-                )
-                all_ok = False
-                # Steps 1-2 are critical, abort on failure
-                if step_idx in (1, 2):
-                    results.append("Aborting: critical step failed.")
-                    break
+        # One lock for the whole run: each stage step asks for it again
+        # (re-entrant), and another preparation cannot start between steps.
+        try:
+            with stage_runs.dash_preparation(config, WIZARD_WHAT):
+                results, all_ok = _run_wizard_steps(
+                    set_progress, wizard_state, config, export_opts)
+        except PreparationBusy as busy:
+            set_progress((busy_alert(busy.sentence),))
+            return wizard_state
+        announce_finished(WIZARD_WHAT)
 
         if all_ok:
             alert = dbc.Alert(
@@ -3270,10 +2947,8 @@ def register_preparation_callbacks(app):
         set_progress((alert,))
         return wizard_state
 
-    # The wizard Cancel button is now wired directly into run_all_wizard_steps
-    # via cancel=[Input("wizard-cancel-btn", "n_clicks")]: clicking it actually
-    # terminates the background run, and the running= clause re-enables the
-    # Run-All button. The previous standalone cancel_wizard callback (which
-    # only re-enabled the button without stopping the work) has been removed.
+    # The wizard Cancel ends run_all_wizard_steps and run_wizard_step through
+    # wizard-cancel-request, which its main-process gate writes only for a
+    # page on this machine (F11); the running= clause re-enables Run All.
 
     logger.info("Preparation tab callbacks registered")
