@@ -120,7 +120,6 @@
     "nanometa_live/core/utils/classification_loaders.py::load_kraken_data",
     "nanometa_live/core/utils/classification_loaders.py::load_kraken_latest_batch",
     "nanometa_live/core/utils/genome_manager.py",
-    "nanometa_live/core/utils/genome_manager.py::GenomeDownloadManager._download_ncbi_genome",
     "nanometa_live/core/utils/genome_manager.py::GenomeDownloadManager._download_ncbi_genome_by_taxid",
     "nanometa_live/core/utils/genome_manager.py::GenomeDownloadManager.download_genome",
     "nanometa_live/core/utils/genome_manager.py::GenomeDownloadManager.download_genomes_batch",
