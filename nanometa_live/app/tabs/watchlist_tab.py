@@ -22,6 +22,8 @@ from dash import html
 
 from nanometa_live.core.watchlist.service import (
     CHANGED_SINCE_OPENED,
+    FILE_NOT_REMOVED,
+    FILE_NOT_REMOVED_TITLE,
     INVALID,
     NO_SERVICE_SENTENCE,
     OK,
@@ -999,7 +1001,8 @@ def register_watchlist_callbacks(app: Dash) -> None:
         The button carries the state it asks for (``value`` "on" or "off",
         the opposite of the state the row shows), so two clicks answered
         before the row is drawn again ask for the same state, never a flip
-        of the held one (plan 4d, decision 3).
+        of the held one (plan 4d, decision 3). A row without that state
+        changes nothing.
         """
         if not ctx.triggered_id or not any(n_clicks):
             raise PreventUpdate
@@ -1029,9 +1032,9 @@ def register_watchlist_callbacks(app: Dash) -> None:
             if id_info.get("index") == taxid and value in ("on", "off"):
                 wanted = value == "on"
         if wanted is None:
-            # A row drawn without the wanted state: the opposite of the
-            # state the entry holds now.
-            wanted = not entry.enabled
+            # A row drawn without the state it asks for changes nothing: no
+            # operation is a flip of the held state.
+            raise PreventUpdate
         outcome = service.set_entries_enabled([entry_id], wanted)
         if not outcome.ok:
             return no_update, no_update, _not_changed(outcome.sentence)
@@ -2325,9 +2328,14 @@ def register_watchlist_callbacks(app: Dash) -> None:
         before = service.version
         outcome = service.delete_list(watchlist_id)
         # A list switched off whose file could not be deleted is a change
-        # (the version moved) that is refused: the views are drawn again.
+        # (the version moved) stated under its own title
+        # (``file_not_removed``): the views are drawn again.
         state = (tab_state(f"delete-{watchlist_id}")
                  if outcome.version != before else no_update)
+        if outcome.code == FILE_NOT_REMOVED:
+            return state, dbc.Alert([html.Strong(f"{FILE_NOT_REMOVED_TITLE}: "),
+                                     outcome.sentence], color="warning",
+                                    duration=8000)
         if not outcome.ok:
             return state, dbc.Alert(outcome.sentence, color="warning",
                                     duration=8000)

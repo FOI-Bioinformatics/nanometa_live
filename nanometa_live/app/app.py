@@ -17,6 +17,7 @@ import diskcache
 import multiprocess
 
 from nanometa_live.app.utils.background_manager import ReapingDiskcacheManager
+from nanometa_live.app.utils.config_follow import tab_copy
 from nanometa_live.app.utils.report_route import register_report_route
 from nanometa_live.app.utils.same_origin import register_same_origin_check
 
@@ -357,7 +358,9 @@ def create_app(
         ),
 
         # Store components for app state
-        dcc.Store(id='app-config', data=config),
+        # The tab's copy of the configuration never carries the watchlist:
+        # the watchlist service owns it (plan 4d decision 7).
+        dcc.Store(id='app-config', data=tab_copy(config)),
         dcc.Store(id='backend-status', data={"running": False}),
         dcc.Store(id='app-data-dir', data=data_dir),
         dcc.Store(id='kraken-databases', data=kraken_databases),
@@ -367,7 +370,7 @@ def create_app(
             "path": None,    # File path if loaded from file
             "name": "Default Configuration"  # Display name
         }),
-        dcc.Store(id='saved-config-snapshot', data=config),  # Snapshot of last saved state
+        dcc.Store(id='saved-config-snapshot', data=tab_copy(config)),  # Snapshot of last saved state
         dcc.Store(id='config-modified', data=False),  # True if current config differs from saved
 
         # Sample management stores (for multi-sample/barcode support)
