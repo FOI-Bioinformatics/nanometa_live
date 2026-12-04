@@ -18,7 +18,7 @@ import pytest
 from dash import no_update
 
 from nanometa_live.app.callbacks import startup
-from nanometa_live.core.taxonomy import taxid_mapping
+from nanometa_live.core.taxonomy import live_mappings, taxid_mapping
 from tests.dash_test_utils import get_callback_fn, make_callback_app
 
 
@@ -28,10 +28,10 @@ def machine(tmp_path, monkeypatch):
     db = tmp_path / "db"
     db.mkdir()
     (db / "hash.k2d").write_bytes(b"k" * 1024)
-    startup.forget_loaded_mappings()
+    live_mappings.forget_loaded_mappings()
     previous = taxid_mapping.get_mapping_collection()
     yield db
-    startup.forget_loaded_mappings()
+    live_mappings.forget_loaded_mappings()
     taxid_mapping.set_mapping_collection(previous)
 
 
@@ -104,7 +104,7 @@ def test_a_profile_override_written_later_is_applied(machine):
 
 def test_a_file_that_appears_after_the_first_tick_is_loaded(machine):
     tick = _tick()
-    assert tick({"kraken_db": str(machine)}) == startup.NO_MAPPINGS
+    assert tick({"kraken_db": str(machine)}) == live_mappings.NO_MAPPINGS
     _write_collection(machine, 5)
     assert tick({"kraken_db": str(machine)})[0] is not no_update
     assert taxid_mapping.get_mapping_collection().total_entries == 5
@@ -188,7 +188,7 @@ def test_a_deleted_mapping_file_takes_the_mappings_out_of_use(machine):
     tick({"kraken_db": str(machine)})
     assert taxid_mapping.get_mapping_collection() is not None
     path.unlink()
-    assert tick({"kraken_db": str(machine)}) == startup.NO_MAPPINGS
+    assert tick({"kraken_db": str(machine)}) == live_mappings.NO_MAPPINGS
     assert taxid_mapping.get_mapping_collection() is None
 
 
@@ -203,7 +203,7 @@ def test_a_switch_to_a_database_not_scanned_leaves_no_other_mappings(
     other = tmp_path / "db_b"
     other.mkdir()
     (other / "hash.k2d").write_bytes(b"b" * 2048)
-    assert tick({"kraken_db": str(other)}) == startup.NO_MAPPINGS
+    assert tick({"kraken_db": str(other)}) == live_mappings.NO_MAPPINGS
     assert taxid_mapping.get_mapping_collection() is None
 
 
@@ -219,7 +219,7 @@ def test_concurrent_loads_leave_the_newest_file_in_use(machine):
     def run():
         try:
             barrier.wait()
-            startup.load_live_mappings(str(machine))
+            live_mappings.load_live_mappings(str(machine))
         except Exception as exc:  # pragma: no cover - reported below
             errors.append(exc)
 
@@ -230,4 +230,4 @@ def test_concurrent_loads_leave_the_newest_file_in_use(machine):
         t.join()
     assert not errors
     assert taxid_mapping.get_mapping_collection().total_entries == 3
-    assert startup.load_live_mappings(str(machine)) is None
+    assert live_mappings.load_live_mappings(str(machine)) is None

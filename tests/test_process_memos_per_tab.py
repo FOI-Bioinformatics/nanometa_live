@@ -13,7 +13,7 @@ every other tab's invocation for the same change is skipped. The sweep of
   by both reset paths); each tab compares with its own Store.
 - ``progress._last_analyze_error``: the "Analysis error" toast appeared in
   the first tab only. The text toasted now sits in the tab's own Store.
-- ``startup._loaded_mappings_key``: the taxid-mapping Stores of a second
+- ``live_mappings._loaded_mappings_key``: the taxid-mapping Stores of a second
   tab are never filled (the watchlist edit modal's Kraken2 fields and the
   Preparation tab's database cards). Detection and the Watchlist pathogens
   table are not affected (they read the process singleton). Left as a known
@@ -181,7 +181,7 @@ class TestTheErrorToastReachesEveryTab:
 # --------------------------------------------------------------------------- #
 
 @pytest.mark.xfail(strict=True, reason=(
-    "startup._loaded_mappings_key is one value for the process: a second "
+    "live_mappings._loaded_mappings_key is one value for the process: a second "
     "tab's taxmap-collection / taxmap-database-info / taxmap-rescan-complete "
     "Stores are filled only when the mapping file changes. Affected in that "
     "tab: the Kraken2 fields of the watchlist edit modal (State "
@@ -193,7 +193,7 @@ class TestTheErrorToastReachesEveryTab:
     "rounds 2 and 3)."))
 def test_a_second_tab_gets_the_taxid_mapping_stores(tmp_path, monkeypatch):
     from nanometa_live.app.callbacks import startup
-    from nanometa_live.core.taxonomy import taxid_mapping
+    from nanometa_live.core.taxonomy import live_mappings, taxid_mapping
 
     monkeypatch.setenv("NANOMETA_PROJECT_DIR", str(tmp_path / "project"))
     db = tmp_path / "db"
@@ -202,14 +202,14 @@ def test_a_second_tab_gets_the_taxid_mapping_stores(tmp_path, monkeypatch):
     taxid_mapping.TaxidMappingCollection(database_path=str(db)).save(
         str(taxid_mapping.get_mapping_cache_path(str(db))))
     previous = taxid_mapping.get_mapping_collection()
-    startup.forget_loaded_mappings()
+    live_mappings.forget_loaded_mappings()
     app = make_callback_app(lambda a: startup.register_startup(a, MagicMock()))
     fn = get_callback_fn(app, "taxmap-collection")
     try:
         tab_a = fn(1, {"kraken_db": str(db)})
         tab_b = fn(1, {"kraken_db": str(db)})
     finally:
-        startup.forget_loaded_mappings()
+        live_mappings.forget_loaded_mappings()
         taxid_mapping.set_mapping_collection(previous)
     # (taxmap-collection, taxmap-database-info, taxmap-rescan-complete):
     # the callback no longer writes app-config (plan 4b, Task 6).

@@ -1343,7 +1343,7 @@ removal: it declared no `progress=`, so Dash called it without
 by passing `None` itself.
 
 **The process's taxid mappings follow the mapping file (2026-12-04; do not
-regress).** `startup.load_live_mappings` loads the configured database's
+regress).** `live_mappings.load_live_mappings` loads the configured database's
 `<db_hash>_mappings.json` into the process's collection
 (`set_mapping_collection`, with the profile override applied) whenever
 the mapping file or `<db_hash>_profile_override.json` changed since the
@@ -1645,7 +1645,7 @@ Three concerns:
    it lacks, keeps (and names) one it holds with other content, states what
    the import did when it restored into that same folder, and makes the next
    polling tick load the mappings again (`_adopt_bundle_mappings`, which
-   never raises; `startup.forget_loaded_mappings`). An export with a
+   never raises; `live_mappings.forget_loaded_mappings`). An export with a
    database and no `<db_hash>_mappings.json` in the project's folder is an
    export warning, the size estimate counts the project's folder, and the
    Storage Locations table names the project's mappings and watchlist

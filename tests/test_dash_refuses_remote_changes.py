@@ -595,7 +595,7 @@ def test_genome_deletes_and_the_profile_override_refuse_a_page_from_another_mach
                   return_value="abc"), \
             patch.object(prep, "_refresh_live_profile",
                          return_value=SimpleNamespace(display_label="NCBI")), \
-            patch("nanometa_live.app.utils.db_info.build_db_info", return_value={}):
+            patch("nanometa_live.core.taxonomy.db_info.build_db_info", return_value={}):
         for name, trigger, call, changed in calls:
             with _ctx(prep, trigger), _request_from(LAN_PEER):
                 _assert_refused(name, call())
@@ -902,6 +902,7 @@ def test_the_taxid_mappings_follow_the_services_database(tmp_path, hold):
     """M2: the process-wide mapping collection is loaded for the database
     the configuration service holds, not the one a tab's copy names."""
     from nanometa_live.app.callbacks import startup
+    from nanometa_live.core.taxonomy import live_mappings
     from nanometa_live.app.callbacks.startup import register_startup
 
     held_db = _kraken_db(tmp_path / "held_db")
@@ -910,9 +911,9 @@ def test_the_taxid_mappings_follow_the_services_database(tmp_path, hold):
     app = make_callback_app(lambda a: register_startup(a, MagicMock()))
     init = get_callback_fn(app, "taxmap-collection.data", input_contains="update-interval")
     asked = []
-    with patch.object(startup, "load_live_mappings",
+    with patch.object(live_mappings, "load_live_mappings",
                       side_effect=lambda db, *_: asked.append(db)), \
-            patch.object(startup, "_loaded_mappings_key", None):
+            patch.object(live_mappings, "_loaded_mappings_key", None):
         init(1, {"kraken_db": other_db})
     assert asked == [held_db]
 

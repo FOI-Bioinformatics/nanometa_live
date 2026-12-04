@@ -374,14 +374,14 @@ def _adopt_bundle_mappings(result):
     ``--config <home>/config.yaml``) the import's own lists
     (``mappings_copied``, ``mappings_kept``) are stated. After any copy the
     next polling tick loads the configured database's mappings again
-    (``startup.forget_loaded_mappings``). Never raises: a failure is stated.
+    (``live_mappings.forget_loaded_mappings``). Never raises: a failure is stated.
 
     Returns ``(sentence, color)``, or None when nothing was copied, kept or
     refused.
     """
     import shutil
 
-    from nanometa_live.app.callbacks.startup import forget_loaded_mappings
+    from nanometa_live.core.taxonomy.live_mappings import forget_loaded_mappings
     from nanometa_live.core.utils.paths import get_mappings_dir_from_env
     from nanometa_live.core.workflow.bundle_manager import (
         _BUNDLE_COPY_SUFFIX,
@@ -1771,7 +1771,7 @@ def register_preparation_callbacks(app):
             profile = mapper._index.profile if mapper._index else None
             # Shared builder (app/utils/db_info.py): the store's key set must
             # match the startup and override-editor writers (G7).
-            from nanometa_live.app.utils.db_info import build_db_info
+            from nanometa_live.core.taxonomy.db_info import build_db_info
             db_info = build_db_info(
                 profile,
                 db_hash=collection.database_hash if collection else "",
@@ -2001,7 +2001,7 @@ def register_preparation_callbacks(app):
 
         # Preserve stats/coverage from the previous store value; this writer
         # cannot recompute them and blanking them would erase the G10 panel.
-        from nanometa_live.app.utils.db_info import build_db_info
+        from nanometa_live.core.taxonomy.db_info import build_db_info
         prior = db_info or {}
         new_db_info = build_db_info(
             new_profile,
