@@ -231,7 +231,7 @@ add plus remove (two requests) 41.5 ms (all within the 200 ms budget).
 | `npm --prefix frontend run check:api` | schema matches `docs/api/openapi-v1.json` |
 | `NANOMETA_E2E=1` `tests/e2e/test_v2_watchlist.py`, `test_v2_configuration.py`, `test_v2_export.py`, `test_v2_organisms.py` | 44 passed (235.9 s, load 4.0 to 4.5); the known flake `test_a_v2_apply_reaches_a_dash_tab` did not occur |
 | `tests/test_parity_checklists.py` | 26 passed |
-| `scripts/check_code_size.py` (CI job "Check code size") | **FAILS: 8 new violations from this branch** (below); it passes at the base `0e37b5a8` (162 baselined) |
+| `scripts/check_code_size.py` (CI job "Check code size") | failed with 8 new violations at `b34b8b3e` (below); passes since Task 13b (`d8b9ec33`), 161 baselined (the baseline only dropped `watchlist_tab.add_custom_species`) |
 
 The code-size gate is not in the brief's list but is a CI step
 (`.github/workflows/tests.yml`) and was run in plans 4b and 4c. The new
@@ -247,9 +247,21 @@ violations (files above 800 lines, functions above 80):
 - `nanometa_live/cli/report.py::main` (98 lines)
 
 One baselined item no longer exceeds the cap
-(`watchlist_tab.py::register_watchlist_callbacks.add_custom_species`). This
-task changes no product code, so the split (or a deliberate `--update` of
-the baseline) is left to the controller.
+(`watchlist_tab.py::register_watchlist_callbacks.add_custom_species`).
+
+Task 13b (`d8b9ec33`, 2026-12-04) repaired the gate by splitting, with no
+change of behaviour: the service's operations, outcomes, state helpers and
+entry-field checks moved to `core/watchlist/service_operations.py`,
+`service_outcomes.py`, `service_state.py` and `entry_fields.py` (`service.py`
+625 lines, `boot` 40); the view's words, view types and pieces to
+`viewmodels/watchlist_texts.py`, `watchlist_views.py` and
+`watchlist_entries.py` (`watchlist.py` 505 lines); `organisms.py` is 798
+lines; the route registrations, `toggle_watch_species` and the report
+command's `main` call helpers (each under 80 lines). `service.py` and
+`viewmodels/watchlist.py` remain the modules other code imports from. After
+it: the Python suite 8839 passed, 284 skipped, 5 xfailed (110.6 s), the
+`NANOMETA_E2E=1` `tests/e2e/test_v2_watchlist.py` 12 passed, the OpenAPI
+schema and `tests/fixtures/api/` unchanged.
 
 ## Open questions for the project owner
 
@@ -279,8 +291,8 @@ the baseline) is left to the controller.
    fails under parallel load in about 2 of 10 runs (3 of 10 before this
    plan, Task 12b), consistent with a missed `config.changed` falling back
    to the 60 s idle tick. Should it be investigated now?
-10. The code-size gate fails on this branch (above): split the service and
-    the view model, or accept them in the baseline?
+10. (Settled by Task 13b: the service and the view model were split; the
+    code-size gate passes.)
 
 ## What was not measured
 
