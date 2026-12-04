@@ -225,7 +225,9 @@ _SUPPORTED_MANIFEST_VERSIONS = {"1.0", "1.1"}
 
 # Home subdirectories copied into a bundle, used by estimate_bundle_size for the
 # pre-export disk-space preflight. The big ones are genomes and blast.
-_BUNDLE_SOURCE_DIRS = ("genomes", "blast", "mappings", "cache",
+# The taxid mappings are counted from the project's folder
+# (``_mappings_dir_for``), where export reads them.
+_BUNDLE_SOURCE_DIRS = ("genomes", "blast", "cache",
                        "watchlists", "containers")
 
 
@@ -311,6 +313,7 @@ def estimate_bundle_size(
     """
     home = Path(nanometa_home)
     total = sum(_dir_size(home / d) for d in _BUNDLE_SOURCE_DIRS)
+    total += _dir_size(_mappings_dir_for(config, home))
     if pre_warm:
         existing_cache = _dir_size(home / _BUNDLED_CONDA_CACHE_DIRNAME)
         total += max(existing_cache, _PREWARM_SIZE_ESTIMATE)
@@ -893,6 +896,14 @@ class BundleManager:
 
                 from nanometa_live.core.taxonomy.taxid_mapping import get_database_hash
                 manifest["db_hash"] = get_database_hash(db_path)
+                mappings_dir = _mappings_dir_for(config, home)
+                if not (mappings_dir / f"{manifest['db_hash']}_mappings.json").is_file():
+                    manifest["export_warnings"].append(
+                        f"No taxid mappings for this database were found in "
+                        f"{mappings_dir}. The bundle carries none, so the "
+                        "field machine must build the database index and "
+                        "the mappings again (Watchlist & Preparation tab)."
+                    )
 
             # Copy directories. The taxid mappings and the database index
             # are the project's (``NanometaPaths.mappings``): the app always
@@ -1852,7 +1863,10 @@ class BundleManager:
                 if not rel_path.startswith(_copied_roots):
                     continue
                 if rel_path.startswith("mappings/"):
-                    dst_file = field_paths.mappings / rel_path[len("mappings/"):]
+                    name = rel_path[len("mappings/"):]
+                    if name in result.get("mappings_kept", []):
+                        name += _BUNDLE_COPY_SUFFIX
+                    dst_file = field_paths.mappings / name
                 else:
                     dst_file = home / rel_path
                 if not dst_file.exists():
@@ -3328,20 +3342,41 @@ class BundleManager:
         ``dest`` is the mappings folder of the project the rebased
         configuration names (``<home>/.nanometa/mappings``), or
         ``<home>/mappings`` for a bundle without a configuration. A file
-        already there is replaced only when its content differs, as the
-        other folders of an import are. The folder is returned in
-        ``result["mappings_path"]``: a running app copies from it into its
-        own project (``_adopt_bundle_mappings``).
+        ``dest`` already holds with other content is kept: it can carry this
+        machine's own verifications or profile override, and ``dest`` is the
+        running session's own folder after a relaunch with
+        ``--config <home>/config.yaml``. The bundle's copy is put beside it
+        (``<name>.from-bundle``) and both are named in a warning. The folder
+        is returned in ``result["mappings_path"]``, the files copied and kept
+        in ``result["mappings_copied"]`` and ``result["mappings_kept"]``: a
+        running app copies from it into its own project
+        (``_adopt_bundle_mappings``).
         """
+        copied: List[str] = []
+        kept: List[str] = []
         dest.mkdir(parents=True, exist_ok=True)
         for src_file in sorted(src.rglob("*")):
             if not src_file.is_file() or src_file.is_symlink():
                 continue
-            dst_file = dest / src_file.relative_to(src)
+            rel = src_file.relative_to(src).as_posix()
+            dst_file = dest / rel
             dst_file.parent.mkdir(parents=True, exist_ok=True)
-            if not dst_file.exists() or _file_md5(src_file) != _file_md5(dst_file):
+            if not dst_file.exists():
                 shutil.copy2(src_file, dst_file)
+                copied.append(rel)
+            elif _file_md5(src_file) != _file_md5(dst_file):
+                shutil.copy2(src_file, dest / (rel + _BUNDLE_COPY_SUFFIX))
+                kept.append(rel)
         result["mappings_path"] = str(dest)
+        result["mappings_copied"] = copied
+        result["mappings_kept"] = kept
+        if kept:
+            result["warnings"].append(
+                f"This machine's own {', '.join(kept)} in {dest} "
+                f"{'was' if len(kept) == 1 else 'were'} kept; the bundle's "
+                f"{'copy is' if len(kept) == 1 else 'copies are'} beside "
+                f"{'it' if len(kept) == 1 else 'them'} with the suffix "
+                f"{_BUNDLE_COPY_SUFFIX}.")
         logger.info("Restored the bundle's taxid mappings to %s", dest)
 
     def _restore_watchlist_state(
@@ -3550,6 +3585,11 @@ def _resolve_builtin_watchlist_dir() -> Optional[Path]:
         return Path(file_attr).parent
 
     return None
+
+
+#: Suffix of the bundle's copy of a mapping file the importing machine
+#: already holds with other content (``_restore_mappings``).
+_BUNDLE_COPY_SUFFIX = ".from-bundle"
 
 
 def _mappings_dir_for(config: Optional[Dict[str, Any]], home: Path) -> Path:

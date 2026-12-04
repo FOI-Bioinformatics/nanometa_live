@@ -106,8 +106,11 @@ def _use_project(args, config):
         set_project_dir_env,
     )
 
+    # The file's path only, as the app passes it: with the loaded
+    # configuration the analysis name (which create_default_config always
+    # writes) would name another project than the GUI's for the same file.
     project = resolve_project_dir(
-        getattr(args, "project", None), config, args.config)
+        getattr(args, "project", None), config_path=args.config)
     set_project_dir_env(project)
     config["project_dir"] = project
     return project

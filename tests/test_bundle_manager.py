@@ -770,6 +770,64 @@ class TestMappingsTravelWithTheProject:
         assert result["success"] is False
         assert any("H1_index.json" in w for w in result["warnings"])
 
+    def test_a_reimport_keeps_this_machines_files_and_names_them(
+            self, tmp_path, watchlist_machine):
+        """A second import into the same home (the session's own project
+        after a relaunch with ``--config <home>/config.yaml``) must not
+        replace this machine's mapping files, which can hold its own
+        verifications and profile override: the bundle's copy is put beside
+        them and both are named."""
+        bundle = self._machine(tmp_path, watchlist_machine)
+        field_home = tmp_path / "field_home"
+        field_home.mkdir()
+        watchlist_machine(field_home)
+        own = field_home / ".nanometa" / "mappings"
+        own.mkdir(parents=True)
+        (own / "H1_mappings.json").write_text("this machine's checks")
+        (own / "H1_index.json").write_text('{"index": 1}')
+        result = BundleManager().import_bundle(
+            str(bundle), kraken_db_path="", nanometa_home=str(field_home))
+        assert result["success"] is True, result["warnings"]
+        assert (own / "H1_mappings.json").read_text() == "this machine's checks"
+        assert (own / "H1_mappings.json.from-bundle").read_text() == \
+            '{"version": "1.0"}'
+        assert result["mappings_kept"] == ["H1_mappings.json"]
+        assert result["mappings_copied"] == []
+        assert any("H1_mappings.json" in w and "from-bundle" in w
+                   for w in result["warnings"])
+
+    def test_an_export_with_a_database_and_no_mappings_says_so(
+            self, tmp_path, watchlist_machine):
+        build_home = tmp_path / "build_home"
+        project = tmp_path / "build_project"
+        build_home.mkdir()
+        watchlist_machine(build_home, project)
+        db = tmp_path / "db"
+        db.mkdir()
+        for name in ("hash.k2d", "opts.k2d", "taxo.k2d"):
+            (db / name).write_bytes(b"x")
+        config = {"data_dir": str(build_home), "project_dir": str(project),
+                  "kraken_db": str(db),
+                  "results_output_directory": str(tmp_path / "results")}
+        result = BundleManager().export_bundle(
+            str(tmp_path / "b.tar.gz"), config=config,
+            nanometa_home=str(build_home))
+        assert any("taxid mappings" in w.lower() for w in result.warnings)
+
+    def test_the_size_estimate_counts_the_projects_mappings(self, tmp_path):
+        from nanometa_live.core.workflow.bundle_manager import (
+            estimate_bundle_size,
+        )
+
+        home = tmp_path / "home"
+        home.mkdir()
+        project = tmp_path / "project"
+        mappings = project / ".nanometa" / "mappings"
+        mappings.mkdir(parents=True)
+        (mappings / "H_index.json").write_bytes(b"x" * 100_000)
+        config = {"project_dir": str(project)}
+        assert estimate_bundle_size(str(home), config=config) >= 100_000
+
     def test_without_a_configuration_they_go_to_the_data_folder(self, tmp_path):
         home = tmp_path / "home"
         (home / "mappings").mkdir(parents=True)

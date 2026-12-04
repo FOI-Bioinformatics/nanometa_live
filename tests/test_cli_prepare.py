@@ -192,6 +192,20 @@ class TestTheProjectIsTheApps:
         seen = self._capture_check(_Args(config=str(cfg), db=None, home=None))
         assert seen["project_dir"] == str(tmp_path / "projects" / "lab")
 
+    def test_the_analysis_name_does_not_name_the_project(self, tmp_path,
+                                                        monkeypatch):
+        """The app names the project from the file's stem
+        (``resolve_project_dir(..., config_path=...)``); the analysis name
+        that ``create_default_config`` writes must not move the CLI to
+        another project than the GUI launched with the same file."""
+        monkeypatch.delenv("NANOMETA_PROJECT_DIR", raising=False)
+        monkeypatch.setattr("nanometa_live.core.utils.paths.DEFAULT_PROJECTS_ROOT",
+                            str(tmp_path / "projects"))
+        cfg = tmp_path / "lab.yaml"
+        cfg.write_text("analysis_name: Nanometa Live Analysis\n")
+        seen = self._capture_check(_Args(config=str(cfg), db=None, home=None))
+        assert seen["project_dir"] == str(tmp_path / "projects" / "lab")
+
     def test_the_project_option_is_parsed(self):
         captured = {}
         with patch("sys.argv", ["nanometa-prepare", "--project", "/p", "check",

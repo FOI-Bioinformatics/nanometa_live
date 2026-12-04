@@ -1603,14 +1603,24 @@ Three concerns:
    restores to the imported configuration's `NanometaPaths.mappings`
    (`<home>/.nanometa/mappings`; `<home>/mappings` for a bundle without a
    configuration), `result["mappings_path"]`; the post-copy checksum pass
-   reads them there. A running GUI's `finalize_import` copies into the
-   session's own mappings folder each file it lacks, keeps (and names) one
-   it holds with other content, and makes the next polling tick load the
-   mappings again (`_adopt_bundle_mappings`,
-   `startup.forget_loaded_mappings`). `nanometa-prepare deploy`, `check` and
-   `export` resolve the project as the app does for the same `--config`
-   (`_use_project`, new `--project`), and the preparer looks for an existing
-   index where `TaxidMapper` writes it
+   reads them there. A file the destination already holds with other
+   content is never replaced: it can carry that machine's own
+   verifications or profile override, and after a relaunch with `--config
+   <home>/config.yaml` the destination is the session's own folder. The
+   bundle's copy goes beside it as `<name>.from-bundle` and a warning names
+   both (`mappings_copied`, `mappings_kept`). A running GUI's
+   `finalize_import` copies into the session's own mappings folder each file
+   it lacks, keeps (and names) one it holds with other content, states what
+   the import did when it restored into that same folder, and makes the next
+   polling tick load the mappings again (`_adopt_bundle_mappings`, which
+   never raises; `startup.forget_loaded_mappings`). An export with a
+   database and no `<db_hash>_mappings.json` in the project's folder is an
+   export warning, the size estimate counts the project's folder, and the
+   Storage Locations table names the project's mappings and watchlist
+   folders. `nanometa-prepare deploy`, `check` and `export` resolve the
+   project as the app does for the same `--config` (`_use_project`: the
+   file's path only, not its `analysis_name`; new `--project`), and the
+   preparer looks for an existing index where `TaxidMapper` writes it
    (`tests/test_bundle_manager.py::TestMappingsTravelWithTheProject`,
    `tests/test_import_adopts_mappings.py`,
    `tests/test_cli_prepare.py::TestTheProjectIsTheApps`).
@@ -5399,7 +5409,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-8892 tests passed on 2026-12-04 (284 skipped by default, 5 strict xfails
+8899 tests passed on 2026-12-04 (284 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.

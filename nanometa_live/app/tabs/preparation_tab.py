@@ -349,9 +349,12 @@ def _adopt_bundle_mappings(result):
     keeps its own project (``ConfigService.adopt_import``), whose mappings
     folder (``get_mappings_dir_from_env``) is the one this app reads. A file
     the session lacks is copied; a file it holds with other content is kept,
-    because it may carry this machine's own verifications, and named. After
-    a copy the next polling tick loads the configured database's mappings
-    again (``startup.forget_loaded_mappings``).
+    because it may carry this machine's own verifications, and named. When
+    the import restored into the session's own folder (after a relaunch with
+    ``--config <home>/config.yaml``) the import's own lists
+    (``mappings_copied``, ``mappings_kept``) are stated. After any copy the
+    next polling tick loads the configured database's mappings again
+    (``startup.forget_loaded_mappings``). Never raises: a failure is stated.
 
     Returns ``(sentence, color)``, or None when nothing was copied, kept or
     refused.
@@ -360,31 +363,46 @@ def _adopt_bundle_mappings(result):
 
     from nanometa_live.app.callbacks.startup import forget_loaded_mappings
     from nanometa_live.core.utils.paths import get_mappings_dir_from_env
+    from nanometa_live.core.workflow.bundle_manager import (
+        _BUNDLE_COPY_SUFFIX,
+        _file_md5,
+    )
 
     source = result.get("mappings_path")
     if not source or not Path(source).is_dir():
         return None
+    source = Path(source)
     target = Path(get_mappings_dir_from_env())
-    try:
-        if Path(source).resolve() == target.resolve():
-            return None
-    except OSError:
-        pass
     copied, kept, failed = [], [], []
-    for src_file in sorted(Path(source).iterdir()):
-        if src_file.is_symlink() or not src_file.is_file():
-            continue
-        dst_file = target / src_file.name
+    try:
+        same = source.resolve() == target.resolve()
+    except OSError:
+        same = False
+    if same:
+        copied = list(result.get("mappings_copied") or [])
+        kept = list(result.get("mappings_kept") or [])
+        kept_where = f"beside {'it' if len(kept) == 1 else 'them'} with the suffix {_BUNDLE_COPY_SUFFIX}"
+    else:
+        kept_where = f"in {source}"
         try:
-            if dst_file.exists():
-                if dst_file.read_bytes() != src_file.read_bytes():
-                    kept.append(src_file.name)
-                continue
-            target.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src_file, dst_file)
-            copied.append(src_file.name)
+            for src_file in sorted(source.rglob("*")):
+                if src_file.is_symlink() or not src_file.is_file():
+                    continue
+                rel = src_file.relative_to(source).as_posix()
+                dst_file = target / rel
+                try:
+                    if dst_file.exists():
+                        if (dst_file.stat().st_size != src_file.stat().st_size
+                                or _file_md5(dst_file) != _file_md5(src_file)):
+                            kept.append(rel)
+                        continue
+                    dst_file.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src_file, dst_file)
+                    copied.append(rel)
+                except OSError as exc:
+                    failed.append(f"{rel} ({type(exc).__name__})")
         except OSError as exc:
-            failed.append(f"{src_file.name} ({type(exc).__name__})")
+            failed.append(f"{source} could not be read ({type(exc).__name__})")
     if copied:
         forget_loaded_mappings()
     parts = []
@@ -396,7 +414,7 @@ def _adopt_bundle_mappings(result):
         parts.append(
             f"This session's own {', '.join(kept)} "
             f"{'was' if len(kept) == 1 else 'were'} kept; the bundle's "
-            f"{'copy is' if len(kept) == 1 else 'copies are'} in {source}.")
+            f"{'copy is' if len(kept) == 1 else 'copies are'} {kept_where}.")
     if failed:
         parts.append(f"Not copied to {target}: {', '.join(failed)}.")
     if not parts:

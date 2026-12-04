@@ -30,9 +30,20 @@ from nanometa_live.app.utils.config_follow import (
 def storage_zones(data_dir, config):
     """(name, absolute path, hint) of the Storage Locations table: the
     genome and BLAST rows follow ``genome_cache_dir`` (empty: the data
-    directory), the others are rooted at ``data_dir``."""
+    directory), the taxid mappings and watchlists the configuration's
+    project (``<project>/.nanometa/``), the others are rooted at
+    ``data_dir``."""
+    from nanometa_live.core.utils.paths import NanometaPaths
+
     genome_root = os.path.expanduser((config or {}).get("genome_cache_dir") or data_dir)
     data_root = os.path.expanduser(data_dir)
+    # The taxid mappings and the operator's watchlists are project files
+    # (``<project>/.nanometa/``) whenever the configuration names a project,
+    # which the app's always does.
+    project_paths = NanometaPaths.from_config({
+        "data_dir": data_root,
+        "project_dir": (config or {}).get("project_dir") or "",
+    })
     return [
         ("Configurations", os.path.join(data_root, "configs"),
          "Saved YAML configs incl. last-session.yaml"),
@@ -40,9 +51,9 @@ def storage_zones(data_dir, config):
          "Downloaded reference genomes for watchlist species"),
         ("BLAST databases", os.path.join(genome_root, "blast"),
          "Per-taxid BLAST indices built from downloaded genomes"),
-        ("Taxid mappings", os.path.join(data_root, "mappings"),
+        ("Taxid mappings", str(project_paths.mappings),
          "Cached Kraken2 taxid -> species mappings"),
-        ("Watchlists", os.path.join(data_root, "watchlists"),
+        ("Watchlists", str(project_paths.watchlists),
          "Operator-uploaded custom watchlist YAMLs"),
         ("Application cache", os.path.join(data_root, "cache"),
          "Background-callback (Dash) cache; safe to delete"),
