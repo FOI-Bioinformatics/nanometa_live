@@ -40,3 +40,5 @@ commented out; a Python test is a `test_` function, in the named class when one 
 marked skip or xfail). Several tests are separated by `;`.
 
 The Export checklist (`export.md`, plan 4c) covers the export and download controls of several Dash tabs, so its `dash_tab` front matter names them all.
+
+The Preparation checklist (`preparation.md`, plan 4e) covers the preparation half of the Watchlist & Preparation tab and, for the rows plan 4e touches, the Deployment wizard; the bundle export and import belong to plan 4f.
