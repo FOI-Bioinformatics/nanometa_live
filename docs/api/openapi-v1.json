@@ -8517,7 +8517,7 @@
         "type": "object"
       },
       "WatchlistRefusal": {
-        "description": "409 from a watchlist write route: nothing was changed. ``detail``\nsays why (an exception is named by its type only); ``current`` is the\nentry as the watchlist holds it now, for ``changed_since_opened``\nonly.",
+        "description": "409 from a watchlist write route: nothing was changed, except under\n``file_not_removed`` (the list was switched off, its file stays; the\ntitle says so). ``detail`` says why (an exception is named by its type\nonly); ``current`` is the entry as the watchlist holds it now, for\n``changed_since_opened`` only.",
         "properties": {
           "code": {
             "enum": [
@@ -8527,7 +8527,8 @@
               "not_custom",
               "builtin_list",
               "changed_since_opened",
-              "not_saved"
+              "not_saved",
+              "file_not_removed"
             ],
             "title": "Code",
             "type": "string"

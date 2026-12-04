@@ -3138,6 +3138,9 @@ def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
                 "fields": {"alert_threshold": 30}, "opened": opened}),
             "not_saved": aw._refusal(wsvc.NOT_SAVED,
                                      aw.NOT_SAVED.format(kind="OSError")),
+            "file_not_removed": aw._refusal(
+                wsvc.FILE_NOT_REMOVED, wsvc.FILE_NOT_REMOVED_SENTENCE.format(
+                    name="Imported list", kind="PermissionError")),
         }
         for code, answer in refusals.items():
             out[f"watchlist_refusal.{code}"] = body(answer, 409)

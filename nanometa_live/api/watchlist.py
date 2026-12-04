@@ -36,6 +36,8 @@ Answers: 200 ``WatchlistChanged {version, sentence}``; 409
 ``WatchlistRefusal {code, title, detail, current}`` for a refusal, a body
 that cannot be read (``invalid``) included, so never 422; 403 from the
 guard. An exception is ``not_saved`` naming its type only, never 500. A
+custom list switched off whose file could not be deleted is
+``file_not_removed`` under its own title (the version moved). A
 toggle carries the wanted state, never a flip. The body is read in the
 event loop and the service called in the thread pool.
 """
@@ -236,8 +238,10 @@ Answer = Tuple[int, Any]
 
 
 def _refusal(code: str, detail: str, current=None) -> Answer:
-    return 409, WatchlistRefusal(code=code, title=ws.NOT_CHANGED_TITLE,
-                                 detail=detail, current=current)
+    title = (ws.FILE_NOT_REMOVED_TITLE if code == ws.FILE_NOT_REMOVED
+             else ws.NOT_CHANGED_TITLE)
+    return 409, WatchlistRefusal(code=code, title=title, detail=detail,
+                                 current=current)
 
 
 def _body(body: Optional[Dict[str, Any]]) -> Dict[str, Any]:

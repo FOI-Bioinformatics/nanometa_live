@@ -188,7 +188,9 @@ def https_link(value: Any) -> Optional[str]:
     A verification's links are shown as "NCBI Taxonomy" and "GTDB", and they
     can come from an imported watchlist file as well as from a lookup, so a
     link of any other scheme (``javascript:``, ``data:``, ``http:``) or a
-    text that is not a plain URL is not sent (ruling M of plan 4d, Task 11).
+    text that is not a plain URL is not sent (ruling M of plan 4d, Task 11),
+    nor one without a host name or with credentials before the host (final
+    review of plan 4d).
     """
     if not isinstance(value, str) or not value or value != value.strip():
         return None
@@ -196,8 +198,14 @@ def https_link(value: Any) -> Optional[str]:
         return None
     try:
         parts = urlsplit(value)
+        parts.port  # a malformed port raises ValueError
     except ValueError:
         return None
     if parts.scheme.lower() != "https" or not parts.netloc:
+        return None
+    # A host is required, and no user or password: the text before an "@"
+    # reads as the host to an operator ("https://www.ncbi.nlm.nih.gov@
+    # other.example/" opens other.example).
+    if "@" in parts.netloc or not parts.hostname:
         return None
     return value

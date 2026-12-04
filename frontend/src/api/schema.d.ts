@@ -4871,17 +4871,18 @@ export interface components {
         };
         /**
          * WatchlistRefusal
-         * @description 409 from a watchlist write route: nothing was changed. ``detail``
-         *     says why (an exception is named by its type only); ``current`` is the
-         *     entry as the watchlist holds it now, for ``changed_since_opened``
-         *     only.
+         * @description 409 from a watchlist write route: nothing was changed, except under
+         *     ``file_not_removed`` (the list was switched off, its file stays; the
+         *     title says so). ``detail`` says why (an exception is named by its type
+         *     only); ``current`` is the entry as the watchlist holds it now, for
+         *     ``changed_since_opened`` only.
          */
         WatchlistRefusal: {
             /**
              * Code
              * @enum {string}
              */
-            code: "invalid" | "unknown_entry" | "unknown_list" | "not_custom" | "builtin_list" | "changed_since_opened" | "not_saved";
+            code: "invalid" | "unknown_entry" | "unknown_list" | "not_custom" | "builtin_list" | "changed_since_opened" | "not_saved" | "file_not_removed";
             current?: components["schemas"]["WatchlistEntryView"] | null;
             /** Detail */
             detail: string;

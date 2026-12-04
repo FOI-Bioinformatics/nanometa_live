@@ -8,6 +8,7 @@ The form accepted a taxid of -5 and an alert threshold of 0, and reported
 "Added" for a species already on the list (live test 2026-11-24).
 """
 
+import math
 from typing import Any, Mapping, Optional
 
 
@@ -19,7 +20,8 @@ def positive_int(value) -> Optional[int]:
         number = float(value)
     except (TypeError, ValueError):
         return None
-    if number != int(number) or number < 1:
+    # inf (also "1e400") and nan are not whole numbers; int() would raise.
+    if not math.isfinite(number) or number != int(number) or number < 1:
         return None
     return int(number)
 

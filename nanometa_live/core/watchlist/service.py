@@ -56,6 +56,9 @@ from nanometa_live.core.watchlist.service_outcomes import (
     BUILTIN_LIST_SENTENCE,
     CHANGED_SENTENCE,
     CHANGED_SINCE_OPENED,
+    FILE_NOT_REMOVED,
+    FILE_NOT_REMOVED_SENTENCE,
+    FILE_NOT_REMOVED_TITLE,
     INVALID,
     LISTS_MISSING,
     NAME_REQUIRED_SENTENCE,
@@ -101,6 +104,7 @@ from nanometa_live.core.watchlist.state_file import (
 from nanometa_live.core.watchlist.watchlist_manager import (
     WatchlistManager,
     _get_watchlist_loader,
+    entry_ref,
     get_watchlist_manager,
     ref_of_record,
 )
@@ -113,7 +117,8 @@ logger = logging.getLogger(__name__)
 #: are defined beside it; importers take them from here.
 __all__ = [
     "BUILTIN_LIST", "BUILTIN_LIST_SENTENCE", "CHANGED_SENTENCE",
-    "CHANGED_SINCE_OPENED", "INVALID", "LISTS_MISSING", "LIST_DIRS_KEYS",
+    "CHANGED_SINCE_OPENED", "FILE_NOT_REMOVED", "FILE_NOT_REMOVED_SENTENCE",
+    "FILE_NOT_REMOVED_TITLE", "INVALID", "LISTS_MISSING", "LIST_DIRS_KEYS",
     "NAME_REQUIRED_SENTENCE", "NOTHING_APPLIED", "NOT_CHANGED_TITLE",
     "NOT_CUSTOM", "NOT_CUSTOM_SENTENCE", "NOT_SAVED", "NO_SERVICE_SENTENCE",
     "OK", "RACY_WINDOW_NS", "StartupNote", "UNKNOWN_ENTRY",
@@ -201,22 +206,25 @@ class WatchlistService(WatchlistOperations):
         can fill an entry's NCBI taxid and so change its id. Checking the
         copy changes no live entry; the results reach the watchlist only
         through ``apply_verification``. Takes no lock but the manager's own,
-        so a slow check holds nothing a change needs."""
-        held = self.manager.entries_by_id()
-        if entry_ids is None:
-            chosen = list(held.items())
-        else:
-            chosen = [(i, held[i]) for i in dict.fromkeys(map(str, entry_ids))
-                      if i in held]
+        so a slow check holds nothing a change needs (the lock is held for
+        the copy only)."""
+        manager = self.manager
+        wanted = None if entry_ids is None else set(map(str, entry_ids))
+        # One read under the manager's lock (reentrant), and the ids taken
+        # from the copies themselves: one organism's id is never paired
+        # with another organism's copy.
+        with manager._lock:
+            keys = [key for entry_id, (key, _entry) in manager.entries_by_id().items()
+                    if wanted is None or entry_id in wanted]
+            detached = manager.detached_copy(keys)
+        chosen = [(entry_ref(entry).id, key, entry)
+                  for key, entry in detached.get_all_entries().items()]
+        if wanted is not None:
+            chosen = [item for item in chosen if item[0] in wanted]
         order = {level: rank for rank, level in enumerate(_THREATS)}
-
-        def sort_key(item):
-            _id, (_key, entry) = item
-            return (order.get(entry.threat_level.value, len(order)), entry.name)
-
-        chosen.sort(key=sort_key)
-        targets = [(key, entry_id) for entry_id, (key, _entry) in chosen]
-        return self.manager.detached_copy([key for key, _id in targets]), targets
+        chosen.sort(key=lambda item: (
+            order.get(item[2].threat_level.value, len(order)), item[2].name))
+        return detached, [(key, entry_id) for entry_id, key, _entry in chosen]
 
     def custom_keys(self) -> Set[int]:
         """The storage keys of the custom species (the entries the state's

@@ -184,9 +184,11 @@ class WatchlistListEntriesResponse(BaseModel):
 
 #: Why a watchlist change was refused (``core/watchlist/service.py``'s
 #: outcome codes; ``invalid`` also for a request body that cannot be read).
+#: ``file_not_removed`` is the one partial change: a custom list was
+#: switched off and its file could not be deleted.
 WatchlistRefusalCode = Literal[
     "invalid", "unknown_entry", "unknown_list", "not_custom", "builtin_list",
-    "changed_since_opened", "not_saved"]
+    "changed_since_opened", "not_saved", "file_not_removed"]
 
 
 class WatchlistChanged(BaseModel):
@@ -198,10 +200,11 @@ class WatchlistChanged(BaseModel):
 
 
 class WatchlistRefusal(BaseModel):
-    """409 from a watchlist write route: nothing was changed. ``detail``
-    says why (an exception is named by its type only); ``current`` is the
-    entry as the watchlist holds it now, for ``changed_since_opened``
-    only."""
+    """409 from a watchlist write route: nothing was changed, except under
+    ``file_not_removed`` (the list was switched off, its file stays; the
+    title says so). ``detail`` says why (an exception is named by its type
+    only); ``current`` is the entry as the watchlist holds it now, for
+    ``changed_since_opened`` only."""
     code: WatchlistRefusalCode
     title: str
     detail: str

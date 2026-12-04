@@ -34,6 +34,9 @@ NOT_SAVED = "not_saved"
 #: A change that was made (``ok``) and names switched-on lists that no
 #: watchlist folder of the project holds (``adopt_state_file``).
 LISTS_MISSING = "lists_missing"
+#: A custom list that was switched off (the change was written and the
+#: version moved) and whose file could not be deleted (``delete_list``).
+FILE_NOT_REMOVED = "file_not_removed"
 #: An operation that was asked for nothing the watchlist holds and changed
 #: nothing (``apply_verification`` with no result naming an entry).
 NOTHING_APPLIED = "nothing_applied"
@@ -46,6 +49,11 @@ BUILTIN_LIST_SENTENCE = "Only custom watchlists can be deleted."
 CHANGED_SENTENCE = (
     "This entry was changed since the dialog was opened; nothing was saved. "
     "The current values are shown.")
+FILE_NOT_REMOVED_SENTENCE = (
+    "{name} is switched off and no longer screened, but its file could not "
+    "be removed ({kind}); it is still listed and can be deleted again.")
+#: The title under which a list switched off whose file stays is stated.
+FILE_NOT_REMOVED_TITLE = "Watchlist file not removed"
 NAME_REQUIRED_SENTENCE = "A species name is required."
 #: The title under which Dash states a refused watchlist change.
 NOT_CHANGED_TITLE = "Watchlist not changed"

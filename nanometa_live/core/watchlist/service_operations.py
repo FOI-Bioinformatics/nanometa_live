@@ -30,6 +30,8 @@ from nanometa_live.core.watchlist.service_outcomes import (
     BUILTIN_LIST_SENTENCE,
     CHANGED_SENTENCE,
     CHANGED_SINCE_OPENED,
+    FILE_NOT_REMOVED,
+    FILE_NOT_REMOVED_SENTENCE,
     INVALID,
     NAME_REQUIRED_SENTENCE,
     NOT_CUSTOM,
@@ -85,7 +87,10 @@ class WatchlistOperations:
                                  f"No watchlist named {list_id} was found.")
 
         def change(held: Optional[WatchlistState]) -> WatchlistState:
-            state = _copy(held)
+            # No readable file (a seed write that failed at boot, or a file
+            # removed while the app runs): the held state, never an empty
+            # one, so a switch keeps every other list and species.
+            state = _copy(held if held is not None else self._state)
             if on and list_id not in state.enabled_lists:
                 state.enabled_lists.append(list_id)
             if not on:
@@ -145,7 +150,12 @@ class WatchlistOperations:
                 matches = self._matcher(state, targets)
                 if _record_of(state, matches) != held_record:
                     raise _Refused(CHANGED_SINCE_OPENED, CHANGED_SENTENCE)
-                edited = {k: v for k, v in clean.items() if k != "enabled"}
+                # Only what the edit changed: a field sent with the value
+                # the entry holds is not recorded, so a later release of
+                # the list that changes it still takes effect.
+                edited = {k: v for k, v in clean.items()
+                          if k != "enabled" and _norm_value(k, v)
+                          != _norm_value(k, current.get(k))}
                 customs = _custom_indexes(state, matches)
                 if customs:
                     state.custom[customs[0]].update(edited)
@@ -265,7 +275,10 @@ class WatchlistOperations:
     @_never_raises
     def delete_list(self, list_id: str) -> WatchlistOutcome:
         """Switch a custom (user) list off and delete its file. The state is
-        written first, so a failed write leaves the file in place."""
+        written first, so a failed write leaves the file in place. A file
+        that cannot be deleted after the switch-off was written is its own
+        outcome (``file_not_removed``): the list is off and no longer
+        screened, and its file is still listed."""
         list_id = str(list_id or "")
         target = next((meta for meta in self._discover() if meta.id == list_id),
                       None)
@@ -280,14 +293,15 @@ class WatchlistOperations:
             state.enabled_lists = [w for w in state.enabled_lists if w != list_id]
             return state
 
+        failed: List[str] = []
         outcome = self._run(change, f"Removed: {target.name}",
-                            before_load=lambda: self._unlink_list(target),
+                            before_load=lambda: failed.extend(
+                                self._unlink_list(target)),
                             always_moved=True)
-        if outcome.ok and self._unlink_failed:
-            return self._outcome(
-                False, NOT_SAVED,
-                f"{target.name} was switched off, but its file could not be "
-                f"deleted ({self._unlink_failed}).")
+        if outcome.ok and failed:
+            return self._outcome(False, FILE_NOT_REMOVED,
+                                 FILE_NOT_REMOVED_SENTENCE.format(
+                                     name=target.name, kind=failed[0]))
         return outcome
 
     @_never_raises
@@ -351,18 +365,19 @@ class WatchlistOperations:
     # Internals
     # ------------------------------------------------------------------
 
-    _unlink_failed: Optional[str] = None
-
-    def _unlink_list(self, target) -> None:
-        self._unlink_failed = None
+    def _unlink_list(self, target) -> List[str]:
+        """Delete the list's file; the exception's type in a list when it
+        could not be deleted (logged), else an empty list."""
+        failed: List[str] = []
         try:
             Path(target.file_path).unlink(missing_ok=True)
         except OSError as exc:
-            self._unlink_failed = type(exc).__name__
+            failed.append(type(exc).__name__)
             logger.warning("Watchlist file %s could not be deleted: %s",
                            target.file_path, exc)
         loader = self._loader()
         loader.invalidate_cache()
+        return failed
 
     def _matcher(self, state: WatchlistState, targets: Sequence[Tuple[EntryRef, int]]
                  ) -> Matcher:
