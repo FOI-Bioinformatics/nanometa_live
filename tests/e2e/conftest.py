@@ -61,6 +61,7 @@ def _clear_process_state() -> None:
     from nanometa_live.app.utils import organisms_memo
     from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
     from nanometa_live.core.utils.sample_detector import invalidate_sample_cache
+    from nanometa_live.core.watchlist.service import reset_watchlist_service
     from nanometa_live.core.watchlist.watchlist_manager import (
         reset_watchlist_manager,
     )
@@ -69,7 +70,20 @@ def _clear_process_state() -> None:
     organisms_memo._memo.clear()
     dashboard_helpers._pathogen_check_memo.clear()
     reset_watchlist_manager()
+    reset_watchlist_service()
     set_config_service(None)
+
+
+def _forget_watchlist_files() -> None:
+    """Forget what the watchlist loader read (its discovery and parsed
+    files), as a new process would: the loader is a process singleton that
+    outlives a stopped server."""
+    from nanometa_live.core.watchlist import watchlist_loader, watchlist_manager
+    loader = watchlist_manager._get_watchlist_loader()
+    loader.set_project_dir(None)
+    loader.invalidate_cache()
+    watchlist_manager._watchlist_loader = None
+    watchlist_loader.reset_watchlist_loader()
 
 
 @pytest.fixture(autouse=True)
@@ -488,6 +502,7 @@ def _start_server(results, *, running: bool, watchlist: Optional[Path],
     url = LiveServer(f"http://127.0.0.1:{port}")
     url.app, url.backend, url._server, url._thread = app, backend, server, thread
     url._socket, url._readiness = sock, readiness
+    url.boot_config, url.full_dash = config, full_dash
     return url
 
 
@@ -517,6 +532,33 @@ class ServerFactory:
             full_dash=full_dash, backend=backend, config=config)
         self.servers.append(url)
         return url
+
+    def with_config(self, config: Dict[str, Any], *,
+                    full_dash: bool = False) -> LiveServer:
+        """A server of a mock backend (not running) and ``config`` as it is."""
+        url = _start_server(
+            None, running=False, watchlist=None,
+            config_dir=self._config_root / f"server{len(self.servers)}",
+            full_dash=full_dash, config=config)
+        self.servers.append(url)
+        return url
+
+    def restart(self, url: LiveServer) -> LiveServer:
+        """Stop ``url`` and start a server on the same configuration, after
+        forgetting what this process held (the watchlist service and
+        manager, the configuration service, the loader caches and the
+        watchlist loader), as a restarted program would. Only what is on
+        disk carries over. The new server listens on another port."""
+        url.stop()
+        url._socket.close()
+        _clear_process_state()
+        _forget_watchlist_files()
+        again = _start_server(
+            None, running=False, watchlist=None,
+            config_dir=self._config_root / f"server{len(self.servers)}",
+            full_dash=url.full_dash, config=url.boot_config)
+        self.servers.append(again)
+        return again
 
     def origins(self) -> set:
         return {u.origin for u in self.servers}
@@ -721,3 +763,50 @@ def run_axe(_axe_source):
             "async () => (await axe.run(document, "
             "{resultTypes: ['violations']})).violations")
     return run
+
+
+# --------------------------------------------------------------------------- #
+# Helpers shared by the test modules
+# --------------------------------------------------------------------------- #
+
+#: The axe impacts a test refuses.
+SERIOUS = ("serious", "critical")
+
+
+def wait_until(predicate, timeout_s: float, what: str):
+    """Poll ``predicate`` every 50 ms until it returns a true value (returned)."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        value = predicate()
+        if value:
+            return value
+        if time.monotonic() > deadline:
+            raise AssertionError(f"timed out after {timeout_s} s waiting for {what}")
+        time.sleep(0.05)
+
+
+def outside_requests(origin: str, found: list):
+    """A request listener that records every URL whose origin is not ``origin``."""
+    def record(request):
+        parts = urlsplit(request.url)
+        if parts.scheme in ("data", "blob"):
+            return
+        if f"{parts.scheme}://{parts.netloc}" != origin:
+            found.append(request.url)
+    return record
+
+
+def dialog_opened(page):
+    """Wait for the open dialog's transition to end: axe measures contrast
+    against what is painted, and a dialog still fading in reads as faint."""
+    page.wait_for_function(
+        "() => [...document.querySelectorAll('.mantine-Modal-content')]"
+        ".some((el) => getComputedStyle(el).opacity === '1')")
+    page.wait_for_timeout(300)          # the overlay's own transition
+
+
+def serious_violations(violations):
+    """axe's serious and critical violations, one line each."""
+    return [f"{v['id']} ({v['impact']}): "
+            + "; ".join(str(n.get("target")) for n in v["nodes"])
+            for v in violations if v["impact"] in SERIOUS]

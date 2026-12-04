@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from .conftest import kraken_report
+from .conftest import kraken_report, wait_until  # noqa: F401 (imported from here by other modules)
 
 pytestmark = pytest.mark.e2e
 
@@ -45,15 +45,6 @@ def strip_title(page):
     return page.locator(f"{STRIP} .nm-strip-title")
 
 
-def wait_until(predicate, timeout_s: float, what: str):
-    deadline = time.monotonic() + timeout_s
-    while True:
-        value = predicate()
-        if value:
-            return value
-        if time.monotonic() > deadline:
-            raise AssertionError(f"timed out after {timeout_s} s waiting for {what}")
-        time.sleep(0.05)
 
 
 def open_dashboard(page, server, path: str = "/v2/"):

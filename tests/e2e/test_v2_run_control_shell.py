@@ -12,16 +12,17 @@ server.
 
 import json
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import pytest
 
 from .conftest import new_context
+from .conftest import dialog_opened as _opened  # noqa: F401 (imported from here by other modules)
+from .conftest import outside_requests as _outside  # noqa: F401
+from .conftest import serious_violations as _serious  # noqa: F401
 
 pytestmark = pytest.mark.e2e
 
 EXPECT_TIMEOUT_MS = 15_000
-SERIOUS = ("serious", "critical")
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "api"
 GROUP = "[role='group'][aria-label='Run control']"
 
@@ -45,31 +46,6 @@ def _serve(page, path: str, body: dict, status: int = 200, method: str = "GET"):
         route.fulfill(status=status, content_type="application/json",
                       body=json.dumps(body))
     page.route(f"**/api/v1{path}", handle)
-
-
-def _outside(origin: str, found: list):
-    def record(request):
-        parts = urlsplit(request.url)
-        if parts.scheme in ("data", "blob"):
-            return
-        if f"{parts.scheme}://{parts.netloc}" != origin:
-            found.append(request.url)
-    return record
-
-
-def _opened(page):
-    """Wait for the open dialog's transition to end: axe measures contrast
-    against what is painted, and a dialog still fading in reads as faint."""
-    page.wait_for_function(
-        "() => [...document.querySelectorAll('.mantine-Modal-content')]"
-        ".some((el) => getComputedStyle(el).opacity === '1')")
-    page.wait_for_timeout(300)          # the overlay's own transition
-
-
-def _serious(violations):
-    return [f"{v['id']} ({v['impact']}): "
-            + "; ".join(str(n.get("target")) for n in v["nodes"])
-            for v in violations if v["impact"] in SERIOUS]
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
