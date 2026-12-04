@@ -465,3 +465,44 @@ def test_a_deleted_genome_leaves_the_metadata_file(manager):
     assert set(manager._metadata) == {632}
     assert manager.delete_all_genomes() == 1
     assert json.loads(manager.metadata_file.read_text()) == {}
+
+
+def test_delete_all_saves_the_metadata_once(manager, monkeypatch):
+    """Each save is a locked read-merge-write with fsync: Delete All saves
+    once, not once per genome."""
+    from nanometa_live.core.utils.genome_manager import GenomeMetadata
+    for taxid in range(400, 410):
+        path = manager.genomes_dir / f"{taxid}.fasta"
+        path.write_text(FASTA)
+        (manager.blast_dir / f"{taxid}.fasta.njs").write_bytes(b"x")
+        manager._metadata[taxid] = GenomeMetadata(
+            taxid=taxid, species_name=f"Organism {taxid}", accession="a",
+            source="gtdb", kingdom="Bacteria", fasta_path=str(path),
+            file_size=path.stat().st_size)
+    manager._save_metadata()
+    saves = []
+    real = manager._save_metadata
+    monkeypatch.setattr(manager, "_save_metadata",
+                        lambda: saves.append(1) or real())
+    assert manager.delete_all_genomes() == 10
+    assert saves == [1]
+    assert json.loads(manager.metadata_file.read_text()) == {}
+    assert list(manager.genomes_dir.glob("*.fasta")) == []
+    assert list(manager.blast_dir.iterdir()) == []
+
+
+def test_a_manager_without_scan_writes_nothing(tmp_path, monkeypatch):
+    """``scan=False`` loads the metadata only: no folder made, no leftover
+    swept, no orphan discovered, no BLAST database built."""
+    cache = tmp_path / "cache"
+    (cache / "genomes").mkdir(parents=True)
+    (cache / "genomes" / "263.fasta").write_text(FASTA)
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    built = []
+    monkeypatch.setattr(GenomeDownloadManager, "_run_makeblastdb",
+                        lambda self, *a: built.append(a) or (True, None))
+    reader = GenomeDownloadManager(cache_dir=str(cache), scan=False)
+    assert reader._metadata == {} and built == []
+    assert not (cache / "blast").exists()
+    assert not (cache / "genome_metadata.json").exists()
+    assert reader.has_genome(263)

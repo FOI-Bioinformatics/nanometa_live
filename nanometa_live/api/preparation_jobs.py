@@ -44,6 +44,7 @@ Nothing here runs in the hub's tick.
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import threading
 from dataclasses import dataclass, field
@@ -133,10 +134,26 @@ def cache_dir_of(config: Mapping[str, Any]) -> str:
 def genome_manager_for(config: Mapping[str, Any]):
     """A writable genome manager of exactly the folder the view counts: the
     process's manager when it serves that folder, else the manager rebuilt
-    for it (R9)."""
+    for it (R9). For a job, which may scan and build."""
     from nanometa_live.core.utils.genome_manager import get_genome_manager
     return get_genome_manager(cache_dir_of(config),
                               offline_mode=vp.offline_mode(config))
+
+
+def deleting_manager_for(config: Mapping[str, Any]):
+    """The genome manager a delete acts through, for exactly the folder the
+    view counts (R9): the process's manager when it serves that folder, else
+    a manager of that folder that loads its metadata and nothing more
+    (``scan=False``: no scan, no BLAST build, no leftover sweep). The
+    process's manager is never constructed or replaced by a delete."""
+    from nanometa_live.core.utils import genome_manager as gm
+    folder = Path(os.path.expanduser(cache_dir_of(config))).resolve()
+    held = gm._genome_manager
+    if held is not None and Path(held.cache_dir) == folder:
+        return held
+    return gm.GenomeDownloadManager(str(folder),
+                                    offline_mode=vp.offline_mode(config),
+                                    scan=False)
 
 
 # --------------------------------------------------------------------------- #
@@ -538,7 +555,7 @@ class PreparationWrites:
         config = self._deletable()
 
         def work() -> str:
-            manager = genome_manager_for(config)
+            manager = deleting_manager_for(config)
             manager.reload_metadata()        # another process may have written
             meta = manager._metadata.get(taxid)
             if meta is None and not manager.has_genome(taxid):
@@ -565,7 +582,7 @@ class PreparationWrites:
                 cached_metadata, delete_all_counts)
             from nanometa_live.viewmodels.preparation_texts import (
                 delete_all_sentence)
-            manager = genome_manager_for(config)
+            manager = deleting_manager_for(config)
             manager.reload_metadata()        # another process may have written
             now, outside = delete_all_counts(watchlist_entries_snapshot(config),
                                              cached_metadata(manager))

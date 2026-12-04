@@ -303,13 +303,18 @@ class GenomeDownloadManager:
     def _circuit_record_success(cls, host: str) -> None:
         cls._host_failures[host] = 0
 
-    def __init__(self, cache_dir: Optional[str] = None, offline_mode: bool = False):
+    def __init__(self, cache_dir: Optional[str] = None, offline_mode: bool = False,
+                 scan: bool = True):
         """
         Initialize the genome download manager.
 
         Args:
             cache_dir: Base cache directory. Defaults to ~/.nanometa
             offline_mode: If True, refuse all genome downloads
+            scan: False loads the metadata file only: no folder is made, no
+                leftover swept, no orphan FASTA discovered and no BLAST
+                database built. For a delete that must not do a
+                preparation's work inside a request (plan 4e).
         """
         if cache_dir is None:
             # Resolve from NANOMETA_DATA_DIR (set by the CLI entry
@@ -326,9 +331,10 @@ class GenomeDownloadManager:
         self.offline_mode = offline_mode
 
         # Create directories
-        self.genomes_dir.mkdir(parents=True, exist_ok=True)
-        self.blast_dir.mkdir(parents=True, exist_ok=True)
-        sweep_leftovers(self.genomes_dir, self.blast_dir)
+        if scan:
+            self.genomes_dir.mkdir(parents=True, exist_ok=True)
+            self.blast_dir.mkdir(parents=True, exist_ok=True)
+            sweep_leftovers(self.genomes_dir, self.blast_dir)
 
         # Per-taxid BLAST-build locks. Two paths build BLAST DBs and can run
         # concurrently: the auto-build on every _scan_existing_genomes (main
@@ -349,7 +355,8 @@ class GenomeDownloadManager:
         self._load_metadata()
 
         # Scan for existing genome files without metadata
-        self._scan_existing_genomes()
+        if scan:
+            self._scan_existing_genomes()
 
     def _resolve_species_name(self, taxid: int) -> Tuple[str, str]:
         """
@@ -2282,45 +2289,72 @@ class GenomeDownloadManager:
         Returns:
             True if deleted, False otherwise
         """
+        if not self._delete_files(taxid):
+            return False
+        self._forget([taxid])
+        logger.info(f"Deleted genome for taxid {taxid}")
+        return True
+
+    def _blast_files(self) -> Dict[str, List[Path]]:
+        """The BLAST folder's files by database name ("<taxid>.fasta"), read
+        in one listing."""
+        found: Dict[str, List[Path]] = {}
+        if not self.blast_dir.is_dir():
+            return found
+        with os.scandir(self.blast_dir) as entries:
+            for entry in entries:
+                base, dot, _ext = entry.name.rpartition(".")
+                if dot and not entry.is_dir(follow_symlinks=False):
+                    found.setdefault(base, []).append(Path(entry.path))
+        return found
+
+    def _delete_files(self, taxid: int,
+                      blast_files: Optional[Dict[str, List[Path]]] = None
+                      ) -> bool:
+        """Remove a genome's FASTA and every file of its BLAST database
+        (makeblastdb writes .nhr/.nin/.nsq and, from BLAST+ 2.10,
+        .ndb/.njs/.not/.ntf/.nto, and .nos/.nog with parsed ids, all named
+        "<taxid>.fasta.<ext>"). ``blast_files`` is ``_blast_files()`` when
+        many genomes are deleted at once. True when nothing of it is left."""
         try:
-            # Delete genome file
             genome_path = self.get_genome_path(taxid)
             if genome_path and genome_path.exists():
                 genome_path.unlink()
-
-            # Delete every file of the BLAST database: makeblastdb writes
-            # .nhr/.nin/.nsq and, from BLAST+ 2.10, .ndb/.njs/.not/.ntf/.nto
-            # (and .nos/.nog with parsed ids), all named "<taxid>.fasta.*".
-            for db_file in self.blast_dir.glob(f"{int(taxid)}.fasta.*"):
-                if db_file.is_file() or db_file.is_symlink():
-                    db_file.unlink()
-
-            # Remove from metadata, here and in the file
-            self._metadata.pop(taxid, None)
-            self._removed.add(taxid)
-            self._save_metadata()
-
-            logger.info(f"Deleted genome for taxid {taxid}")
+            files = (self._blast_files() if blast_files is None
+                     else blast_files).get(f"{int(taxid)}.fasta", [])
+            for db_file in files:
+                db_file.unlink(missing_ok=True)
             return True
-
         except (FileNotFoundError, PermissionError, OSError) as e:
             logger.exception(f"Failed to delete genome for taxid {taxid}: {e}")
             return False
+
+    def _forget(self, taxids: Iterable[int]) -> None:
+        """Remove ``taxids`` from the metadata, here and in the file, with
+        one save."""
+        for taxid in taxids:
+            self._metadata.pop(taxid, None)
+            self._removed.add(taxid)
+        self._save_metadata()
 
     def delete_all_genomes(self) -> int:
         """
         Delete all downloaded genomes and their BLAST databases.
 
+        The files go one genome at a time; the metadata is saved once (each
+        save is a locked read-merge-write with fsync).
+
         Returns:
             Number of genomes deleted.
         """
         taxids = list(self._metadata.keys())
-        deleted = 0
-        for taxid in taxids:
-            if self.delete_genome(taxid):
-                deleted += 1
-        logger.info(f"Deleted {deleted}/{len(taxids)} genomes")
-        return deleted
+        blast_files = self._blast_files()
+        deleted = [taxid for taxid in taxids
+                   if self._delete_files(taxid, blast_files)]
+        if deleted:
+            self._forget(deleted)
+        logger.info(f"Deleted {len(deleted)}/{len(taxids)} genomes")
+        return len(deleted)
 
     def import_genomes_from_directory(
         self, source_dir: str, cancelled: Callable[[], bool] = lambda: False,

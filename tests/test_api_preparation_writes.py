@@ -475,6 +475,19 @@ def test_write_routes_answer_within_200_ms(rig, fake, capsys):
     def check():
         return rig.write("POST", "/preparation/readiness-check")
 
+    held = {}
+
+    def before_delete_all():
+        """The Bioshield list's size of genomes, each with its BLAST set."""
+        for i in range(129):
+            _genome(rig.data, 300000 + i, f"Organismus {i}")
+        held["count"] = rig.get("/preparation").json()["delete_all"]["count"]
+        assert held["count"] >= 129
+
+    def delete_all():
+        return rig.write("DELETE", "/preparation/genomes",
+                         params={"count": str(held["count"])})
+
     nothing = lambda *a: None  # noqa: E731
     timings = {
         "POST /preparation/run": (nothing, run, after_run, 202),
@@ -482,7 +495,9 @@ def test_write_routes_answer_within_200_ms(rig, fake, capsys):
                                                 nothing, 200),
         "PUT /preparation/profile-override": (nothing, override, nothing, 200),
         "DELETE /preparation/profile-override": (nothing, clear, nothing, 200),
-        "POST /preparation/readiness-check": (nothing, check, nothing, 202)}
+        "POST /preparation/readiness-check": (nothing, check, nothing, 202),
+        "DELETE /preparation/genomes (129)": (before_delete_all, delete_all,
+                                              nothing, 200)}
     medians = {}
     for name, (before, call, after, code) in timings.items():
         samples = []
@@ -748,6 +763,42 @@ def test_deletes_act_on_the_folder_the_view_counts(rig_factory, fake, tmp_path):
     assert r.status_code == 200, r.text
     assert (other / "genomes" / "263.fasta").exists()
     assert list((rig.data / "genomes").glob("*.fasta")) == []
+
+
+def test_a_delete_builds_no_manager_and_runs_no_makeblastdb(rig, fake,
+                                                             monkeypatch,
+                                                             tmp_path):
+    """A delete on a folder the shared genome manager does not serve (or
+    with no shared manager at all) reads that folder's metadata only: no
+    scan, no BLAST build, no leftover sweep, and the shared manager is not
+    replaced."""
+    built = []
+    monkeypatch.setattr(gm.shutil, "which", lambda name, *a, **k: (
+        f"/usr/bin/{name}"))
+    monkeypatch.setattr(gm.GenomeDownloadManager, "_run_makeblastdb",
+                        lambda self, taxid, genome, out: (
+                            built.append(taxid) or (True, None)))
+    for taxid in (901, 902):                 # genomes without a database
+        _genome(rig.data, taxid, f"Organismus {taxid}", blast=False)
+    leftover = rig.data / "genomes" / ".263.fasta.x.partial"
+    leftover.write_text("partial")
+    old = time.time() - 7 * 24 * 3600
+    os.utime(leftover, (old, old))
+    assert gm._genome_manager is None
+    r = rig.write("DELETE", "/preparation/genomes/263")
+    assert r.status_code == 200, r.text
+    assert gm._genome_manager is None and built == []
+    assert leftover.exists()
+    other = tmp_path / "other_cache"
+    other.mkdir()
+    shared = gm.GenomeDownloadManager(str(other))
+    monkeypatch.setattr(gm, "_genome_manager", shared)
+    count = rig.get("/preparation").json()["delete_all"]["count"]
+    r = rig.write("DELETE", "/preparation/genomes", params={"count": str(count)})
+    assert r.status_code == 200, r.text
+    assert gm._genome_manager is shared and built == []
+    assert list((rig.data / "genomes").glob("*.fasta")) == []
+    assert json.loads((rig.data / "genome_metadata.json").read_text()) == {}
 
 
 # --------------------------------------------------------------------------- #
