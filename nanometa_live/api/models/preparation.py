@@ -1,4 +1,5 @@
-"""The Preparation page's response (plan 4e, Task 7): ``GET /preparation``.
+"""The Preparation page's responses (plan 4e, Tasks 7 and 8):
+``GET /preparation`` and the answers of its write routes.
 
 Every count, word and state is decided in ``viewmodels/preparation.py``;
 these models carry it. Readable from another computer: the database is
@@ -11,6 +12,7 @@ from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel
 
+from nanometa_live.api.jobs import JobView
 from nanometa_live.viewmodels.preparation_views import PreparationView
 
 PreparationState = Literal["ok", "error"]
@@ -151,3 +153,56 @@ class PreparationResponse(BaseModel):
     @classmethod
     def from_view(cls, view: PreparationView) -> "PreparationResponse":
         return cls.model_validate(asdict(view))
+
+
+# --------------------------------------------------------------------------- #
+# The write routes (Task 8)
+# --------------------------------------------------------------------------- #
+
+#: Why a preparation write was refused (409); nothing was changed.
+PreparationRefusalCode = Literal["busy", "offline", "running", "count_changed",
+                                 "invalid", "unknown_genome", "not_saved"]
+
+
+class PreparationRefusal(BaseModel):
+    """409 from a Preparation write route: nothing was started or changed.
+
+    ``busy``: another preparation holds the installation's lock (``detail``
+    names where it was started and what runs); ``offline``: a genome
+    download in offline mode; ``running``: a delete during an analysis or an
+    on-demand validation; ``count_changed``: Delete all's count differs from
+    the cache's now (``detail`` states the new count); ``invalid``: a request
+    that cannot be read or acted on; ``unknown_genome``: no such genome;
+    ``not_saved``: the change could not be made (an exception by its type
+    only)."""
+    code: PreparationRefusalCode
+    title: str
+    detail: str
+
+
+class PrepJobStarted(BaseModel):
+    """202 from ``POST /preparation/run``, ``/preparation/genomes/download``,
+    ``/preparation/genomes/import`` or ``/import-mapped``: the job was
+    started; ``GET /jobs/{id}`` follows its progress and outcome sentence,
+    and ``POST /jobs/{id}/cancel`` cancels it."""
+    job: JobView
+
+
+class PrepChanged(BaseModel):
+    """200 (or 202 for the readiness check, which runs on): what was done,
+    in one sentence naming no path."""
+    sentence: str
+
+
+class PrepUnrecognisedFile(BaseModel):
+    """A FASTA file of the last folder or archive import whose name states
+    no taxid, by its file name."""
+    name: str
+
+
+class PrepUnrecognisedResponse(BaseModel):
+    """``GET /preparation/genomes/unrecognised`` (this machine only): the
+    files of the last import that wait for a taxid, and where they came from
+    (``folder`` or ``archive``; null when none waits)."""
+    source: Optional[Literal["folder", "archive"]]
+    files: List[PrepUnrecognisedFile]

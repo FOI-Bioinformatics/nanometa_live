@@ -392,7 +392,7 @@ def test_cancel_is_checked_between_stages_and_between_genomes(
     started, completed = [], []
     lock = threading.Lock()
 
-    def fetch(taxid, name):
+    def fetch(taxid, name, query_taxid=None):
         with lock:
             started.append((taxid, cancel.is_set()))
         try:

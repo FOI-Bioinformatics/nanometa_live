@@ -48,9 +48,12 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["gather_preparation", "error_preparation_view",
            "normalise_preparation_query", "log_failure_once",
-           "delete_all_view"]
+           "delete_all_view", "offline_mode"]
 
 _PAGE_TEXT = re.compile(r"[0-9]+")
+#: A page text of more digits than this is past the last page.
+_PAGE_DIGITS = 9
+_PAST_THE_END = 10 ** _PAGE_DIGITS
 
 _logged: set = set()
 _LOGGED_MAX = 64
@@ -77,8 +80,8 @@ def log_failure_once(what: str, exc: BaseException,
 def normalise_preparation_query(page: Any, show: Any) -> Tuple[int, str]:
     """``(page, show)`` as applied; nothing is refused. ``page`` is a whole
     number of ASCII digits from 1 up (surrounding whitespace allowed),
-    anything else 1; a number past the last page is clamped when the page is
-    computed. ``show`` is ``missing`` or ``present`` (case and surrounding
+    anything else 1; a number past the last page (any text of more than nine
+    digits included) is clamped when the page is computed. ``show`` is ``missing`` or ``present`` (case and surrounding
     whitespace ignored), anything else ``missing``."""
     number = 1
     if isinstance(page, int) and not isinstance(page, bool):
@@ -86,14 +89,19 @@ def normalise_preparation_query(page: Any, show: Any) -> Tuple[int, str]:
     elif isinstance(page, str):
         text = page.strip()
         if _PAGE_TEXT.fullmatch(text):
-            number = max(int(text), 1)
+            # A text longer than any page count is past the end: clamped to
+            # the last page, never parsed (int() refuses over 4,300 digits).
+            number = (max(int(text), 1) if len(text) <= _PAGE_DIGITS
+                      else _PAST_THE_END)
     chosen = show.strip().lower() if isinstance(show, str) else ""
     if chosen not in texts.SHOW_CHOICES:
         chosen = texts.SHOW_CHOICES[0]
     return number, chosen
 
 
-def _offline(config: Mapping[str, Any]) -> bool:
+def offline_mode(config: Mapping[str, Any]) -> bool:
+    """Whether ``config`` asks for offline mode (a text "true", "yes" or
+    "1" counts)."""
     value = (config or {}).get("offline_mode")
     if isinstance(value, str):
         return value.strip().lower() in ("true", "yes", "1")
@@ -120,7 +128,7 @@ def gather_preparation(*, config: Mapping[str, Any],
     """The Preparation page for ``config`` while the backend reports
     ``status``. ``entries`` (the watchlist snapshot) and ``genome_manager``
     default to the live ones. Never raises."""
-    offline = _offline(config)
+    offline = offline_mode(config)
     try:
         return _gather(dict(config or {}), status or {}, page, show,
                        entries, genome_manager, offline)

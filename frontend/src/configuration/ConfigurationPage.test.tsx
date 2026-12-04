@@ -457,13 +457,13 @@ describe('ConfigurationPage', () => {
     const view = viewOf('default')
     const field = fieldsByKey(view).get('kraken_db') as ConfigFieldView
     const root: ConfigFoldersResponse = {
-      path: '/SENTINEL root', parent: '/', more: 'SENTINEL more', error: null,
+      path: '/SENTINEL root', parent: '/', more: 'SENTINEL more', error: null, files: [],
       folders: [
         { name: 'SENTINEL a', path: '/SENTINEL root/SENTINEL a', link: false },
         { name: 'SENTINEL b', path: '/SENTINEL root/SENTINEL b', link: true },
       ],
     }
-    const inner: ConfigFoldersResponse = { path: '/SENTINEL root/SENTINEL a', parent: '/SENTINEL root', folders: [], more: null, error: null }
+    const inner: ConfigFoldersResponse = { path: '/SENTINEL root/SENTINEL a', parent: '/SENTINEL root', folders: [], more: null, error: null, files: [] }
     const { fetch } = await show(view, {
       'GET /config/path-check': json({ field: 'kraken_db', feedback: null }),
       'GET /config/folders': (url) => {

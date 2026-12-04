@@ -18,6 +18,12 @@ left out and counted in ``more``: a JSON answer cannot carry the name. The only 
 directory: nothing outside the listed folder is listed until the operator
 opens the link.
 
+In archive mode (``list_folders(path, archives=True)``, the Preparation
+page's genome import, plan 4e) the listing also holds the regular files
+whose names end with ``.tar.gz``, ``.tgz``, ``.tar`` or ``.zip``, hidden ones
+left out, sorted and bounded as the folders are; a link to such a file is
+listed by its own name and marked ``link``.
+
 No web framework is imported.
 """
 
@@ -55,17 +61,29 @@ class FolderListing:
     folders: Tuple[FolderEntry, ...]
     more: Optional[str]
     error: Optional[str]
+    #: The archive files listed in archive mode; empty otherwise.
+    files: Tuple[FolderEntry, ...] = ()
 
 
-def more_sentence(count: int, unnamed: int = 0) -> Optional[str]:
-    """The sentence for ``count`` folders past the limit and ``unnamed``
-    folders whose names are not valid text, or None."""
+#: The archive names the genome import takes (``genome_manager``).
+ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".tar", ".zip")
+
+
+def more_sentence(count: int, unnamed: int = 0,
+                  files: int = 0) -> Optional[str]:
+    """The sentence for ``count`` folders past the limit, ``unnamed``
+    folders whose names are not valid text and ``files`` archive files past
+    the limit, or None."""
     parts = []
     if count == 1:
         parts.append("1 more folder is not listed; type a path to open one.")
     elif count > 1:
         parts.append(f"{count} more folders are not listed; type a path to "
                      "open one.")
+    if files == 1:
+        parts.append("1 more archive is not listed.")
+    elif files > 1:
+        parts.append(f"{files} more archives are not listed.")
     if unnamed == 1:
         parts.append("1 folder whose name is not valid text is not listed.")
     elif unnamed > 1:
@@ -108,41 +126,66 @@ def _refused(folder: str, parent: Optional[str], sentence: str) -> FolderListing
                          error=sentence)
 
 
-def list_folders(path: str) -> FolderListing:
-    """The folders inside ``path`` (see the module docstring)."""
+def _is_archive(entry: os.DirEntry) -> bool:
+    if not entry.name.lower().endswith(ARCHIVE_SUFFIXES):
+        return False
+    try:
+        return entry.is_file()
+    except OSError:
+        return False
+
+
+def _scan(folder: str, archives: bool):
+    """(folders, files, unnamed): (name, is_link) of the directories and,
+    in archive mode, of the archive files; the count of names that are not
+    valid text."""
+    found, files = [], []
+    unnamed = 0
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            if entry.name.startswith("."):
+                continue
+            try:
+                is_dir = entry.is_dir()
+            except OSError:
+                continue
+            if not is_dir and not (archives and _is_archive(entry)):
+                continue
+            if not is_valid_text(entry.name):
+                unnamed += is_dir
+                continue
+            (found if is_dir else files).append((entry.name, entry.is_symlink()))
+    return found, files, unnamed
+
+
+def _entries(folder: str, named) -> Tuple[FolderEntry, ...]:
+    named = sorted(named, key=lambda item: (item[0].casefold(), item[0]))
+    return tuple(FolderEntry(name=name, path=os.path.join(folder, name),
+                             link=link)
+                 for name, link in named[:FOLDER_LIMIT])
+
+
+def list_folders(path: str, archives: bool = False) -> FolderListing:
+    """The folders inside ``path``, and in archive mode its archive files
+    (see the module docstring)."""
     if "\x00" in path or not path.strip():
         return _refused(path, None, DIRECTORY_MISSING)
     folder = _absolute(path)
     parent = os.path.dirname(folder)
     parent = parent if parent and parent != folder else None
-    found = []
-    unnamed = 0
     try:
         if not os.path.exists(folder):
             return _refused(folder, parent, DIRECTORY_MISSING)
         if not os.path.isdir(folder):
             return _refused(folder, parent, NOT_A_DIRECTORY)
-        with os.scandir(folder) as entries:
-            for entry in entries:
-                if entry.name.startswith("."):
-                    continue
-                try:
-                    if not entry.is_dir():
-                        continue
-                except OSError:
-                    continue
-                if is_valid_text(entry.name):
-                    found.append((entry.name, entry.is_symlink()))
-                else:
-                    unnamed += 1
+        found, files, unnamed = _scan(folder, archives)
     except PermissionError:
         return _refused(folder, parent, PERMISSION_DENIED)
     except OSError as exc:
         return _refused(folder, parent,
                         FOLDER_UNREADABLE.format(kind=type(exc).__name__))
-    found.sort(key=lambda item: (item[0].casefold(), item[0]))
-    shown = tuple(FolderEntry(name=name, path=os.path.join(folder, name), link=link)
-                  for name, link in found[:FOLDER_LIMIT])
-    return FolderListing(path=folder, parent=parent, folders=shown,
-                         more=more_sentence(len(found) - FOLDER_LIMIT, unnamed),
-                         error=None)
+    return FolderListing(path=folder, parent=parent,
+                         folders=_entries(folder, found),
+                         more=more_sentence(len(found) - FOLDER_LIMIT, unnamed,
+                                            len(files) - FOLDER_LIMIT),
+                         error=None, files=_entries(folder, files))

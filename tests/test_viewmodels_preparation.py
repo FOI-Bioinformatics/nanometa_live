@@ -105,12 +105,15 @@ def test_the_view_names_no_path(config, tmp_path):
 
 def test_a_malformed_query_is_never_an_error(config):
     for page, show in (("abc", "sideways"), ("-4", None), ("1e999", 7),
-                       ("9" * 40, "present"), ("", ""), (None, "MISSING ")):
+                       ("9" * 40, "present"), ("9" * 5000, "present"),
+                       ("", ""), (None, "MISSING ")):
         view = _gather(config, page=page, show=show)
         assert view.state == "ok", (page, show, view.message)
         assert view.genomes.show in texts.SHOW_CHOICES
         assert 1 <= view.genomes.page <= max(view.genomes.pages, 1)
     assert _gather(config, show=" Present ").genomes.show == "present"
+    deep = _gather(config, page="9" * 5000, show="present").genomes
+    assert deep.page == deep.pages
     assert _gather(config, show="sideways").genomes.show == "missing"
 
 

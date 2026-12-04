@@ -1,0 +1,10 @@
+{
+  "cancellable": true,
+  "ended_at": "2026-12-01T08:00:31+00:00",
+  "id": "0123456789abcdef0123456789abcdef",
+  "kind": "preparation",
+  "outcome_text": "Preparation completed with warnings: 4 of 8 stages ran. Downloading reference genomes: 1 reference genome(s) could not be downloaded -- this is usually NCBI/GTDB being unreachable. BLAST will be limited to the genomes already present; minimap2 and classification are unaffected. Re-run Prepare once connectivity is restored.",
+  "progress_text": null,
+  "started_at": "2026-12-01T08:00:00+00:00",
+  "state": "done"
+}

@@ -74,7 +74,17 @@
     "export_failed_disk_full",
     "export_running",
     "failed",
+    "genome_download_done",
+    "genome_download_failed",
+    "genome_import_cancelled",
+    "genome_import_done",
     "list",
+    "preparation_busy",
+    "preparation_cancelled",
+    "preparation_done",
+    "preparation_done_with_warnings",
+    "preparation_running",
+    "preparation_stage_failed",
     "queued",
     "running",
     "watchlist_import_done",
@@ -129,6 +139,32 @@
     "error",
     "offline",
     "running"
+  ],
+  "preparation_changed": [
+    "deleted_all",
+    "deleted_one",
+    "override_applied",
+    "override_cleared",
+    "readiness_check"
+  ],
+  "preparation_job_started": [
+    "genome_download",
+    "genome_import",
+    "preparation"
+  ],
+  "preparation_refusal": [
+    "busy",
+    "count_changed",
+    "invalid",
+    "no_database",
+    "not_saved",
+    "offline",
+    "running",
+    "unknown_genome"
+  ],
+  "preparation_unrecognised": [
+    "none",
+    "waiting"
   ],
   "qc": [
     "all_samples",

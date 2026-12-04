@@ -882,6 +882,30 @@
         "title": "ConfigFieldView",
         "type": "object"
       },
+      "ConfigFileView": {
+        "description": "An archive file inside the listed folder (archive mode). ``path`` is\nthe listed folder and the name, not resolved; ``link`` marks a symbolic\nlink to a file.",
+        "properties": {
+          "link": {
+            "title": "Link",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "link"
+        ],
+        "title": "ConfigFileView",
+        "type": "object"
+      },
       "ConfigFolderView": {
         "description": "One folder inside the listed one. ``path`` is the listed folder and\nthe name, not resolved; ``link`` marks a symbolic link to a folder.",
         "properties": {
@@ -907,7 +931,7 @@
         "type": "object"
       },
       "ConfigFoldersResponse": {
-        "description": "``GET /config/folders``: the folders inside one folder.\n\n``path`` is the folder listed (normalised, links not resolved),\n``parent`` the folder above it (null at the root). ``more`` says how\nmany folders past the limit are not listed; ``error`` says why the\nfolder could not be listed (then ``folders`` is empty).",
+        "description": "``GET /config/folders``: the folders inside one folder.\n\n``path`` is the folder listed (normalised, links not resolved),\n``parent`` the folder above it (null at the root). ``more`` says how\nmany folders (and archives) past the limit are not listed; ``error``\nsays why the folder could not be listed (then ``folders`` is empty).\n``files`` holds the ``.tar.gz``, ``.tgz``, ``.tar`` and ``.zip`` files\nin archive mode (``mode=archive``), and is empty otherwise.",
         "properties": {
           "error": {
             "anyOf": [
@@ -919,6 +943,13 @@
               }
             ],
             "title": "Error"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigFileView"
+            },
+            "title": "Files",
+            "type": "array"
           },
           "folders": {
             "items": {
@@ -959,7 +990,8 @@
           "parent",
           "folders",
           "more",
-          "error"
+          "error",
+          "files"
         ],
         "title": "ConfigFoldersResponse",
         "type": "object"
@@ -3210,6 +3242,20 @@
         "title": "PipelineReportView",
         "type": "object"
       },
+      "PrepChanged": {
+        "description": "200 (or 202 for the readiness check, which runs on): what was done,\nin one sentence naming no path.",
+        "properties": {
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sentence"
+        ],
+        "title": "PrepChanged",
+        "type": "object"
+      },
       "PrepDatabaseView": {
         "description": "The configured Kraken2 database by its folder name, its profile (of\nthe loaded taxid mappings; None before a scan), the operator's override,\nthe mapping counts and what the watchlist cannot be screened for.",
         "properties": {
@@ -3560,6 +3606,19 @@
         "title": "PrepGenomesView",
         "type": "object"
       },
+      "PrepJobStarted": {
+        "description": "202 from ``POST /preparation/run``, ``/preparation/genomes/download``,\n``/preparation/genomes/import`` or ``/import-mapped``: the job was\nstarted; ``GET /jobs/{id}`` follows its progress and outcome sentence,\nand ``POST /jobs/{id}/cancel`` cancels it.",
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/JobView"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "title": "PrepJobStarted",
+        "type": "object"
+      },
       "PrepRunningView": {
         "description": "The preparation that holds the installation's lock: where it was\nstarted (``holder``), what runs and the sentence a refused start\nstates.",
         "properties": {
@@ -3715,6 +3774,86 @@
           "found"
         ],
         "title": "PrepToolView",
+        "type": "object"
+      },
+      "PrepUnrecognisedFile": {
+        "description": "A FASTA file of the last folder or archive import whose name states\nno taxid, by its file name.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PrepUnrecognisedFile",
+        "type": "object"
+      },
+      "PrepUnrecognisedResponse": {
+        "description": "``GET /preparation/genomes/unrecognised`` (this machine only): the\nfiles of the last import that wait for a taxid, and where they came from\n(``folder`` or ``archive``; null when none waits).",
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PrepUnrecognisedFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "folder",
+                  "archive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "source",
+          "files"
+        ],
+        "title": "PrepUnrecognisedResponse",
+        "type": "object"
+      },
+      "PreparationRefusal": {
+        "description": "409 from a Preparation write route: nothing was started or changed.\n\n``busy``: another preparation holds the installation's lock (``detail``\nnames where it was started and what runs); ``offline``: a genome\ndownload in offline mode; ``running``: a delete during an analysis or an\non-demand validation; ``count_changed``: Delete all's count differs from\nthe cache's now (``detail`` states the new count); ``invalid``: a request\nthat cannot be read or acted on; ``unknown_genome``: no such genome;\n``not_saved``: the change could not be made (an exception by its type\nonly).",
+        "properties": {
+          "code": {
+            "enum": [
+              "busy",
+              "offline",
+              "running",
+              "count_changed",
+              "invalid",
+              "unknown_genome",
+              "not_saved"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "title",
+          "detail"
+        ],
+        "title": "PreparationRefusal",
         "type": "object"
       },
       "PreparationResponse": {
@@ -9753,7 +9892,7 @@
     },
     "/api/v1/config/folders": {
       "get": {
-        "description": "The folders inside ``path``, or inside the field's folder (else\nthe home directory) when no path is given.",
+        "description": "The folders inside ``path``, or inside the field's folder (else\nthe home directory) when no path is given. ``mode=archive`` lists\nthe ``.tar.gz``, ``.tgz``, ``.tar`` and ``.zip`` files as well (the\nPreparation page's genome import).",
         "operationId": "config_folders_api_v1_config_folders_get",
         "parameters": [
           {
@@ -9786,6 +9925,22 @@
                 }
               ],
               "title": "Field"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
             }
           }
         ],
@@ -10902,6 +11057,578 @@
           }
         },
         "summary": "Preparation"
+      }
+    },
+    "/api/v1/preparation/genomes": {
+      "delete": {
+        "description": "Delete every genome in the cache. ``count`` is the number the\nconfirmation showed; a cache that holds another number now is\nrefused (``count_changed``) with the new count, nothing deleted.",
+        "operationId": "preparation_delete_all_api_v1_preparation_genomes_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Count"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            },
+            "description": "Nothing was started or changed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preparation Delete All"
+      }
+    },
+    "/api/v1/preparation/genomes/download": {
+      "post": {
+        "description": "Fetch the missing genome of one switched-on organism (named by\nits genome taxid) and build its BLAST database, as a cancellable\njob of kind ``genome_download``; refused in offline mode.",
+        "operationId": "preparation_download_api_v1_preparation_genomes_download_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "genome_taxid": {
+                    "minimum": 1.0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "genome_taxid"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "{genome_taxid}",
+          "required": false
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepJobStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            },
+            "description": "Nothing was started or changed"
+          }
+        },
+        "summary": "Preparation Download"
+      }
+    },
+    "/api/v1/preparation/genomes/import": {
+      "post": {
+        "description": "Import the FASTA files named ``<taxid>.fasta`` (.fna, .fa,\noptionally gzipped) of a folder or an archive, as a cancellable job\nof kind ``genome_import``; the other FASTA files wait for a taxid\n(``GET /preparation/genomes/unrecognised``).",
+        "operationId": "preparation_import_api_v1_preparation_genomes_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "folder",
+                      "archive"
+                    ],
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "A folder, or a .tar.gz, .tgz, .tar or .zip file, as the folder browser lists it",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "path"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "{kind, path}",
+          "required": false
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepJobStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            },
+            "description": "Nothing was started or changed"
+          }
+        },
+        "summary": "Preparation Import"
+      }
+    },
+    "/api/v1/preparation/genomes/import-mapped": {
+      "post": {
+        "description": "Import the waiting files of the last import, each under the taxid\ngiven, as a cancellable job of kind ``genome_import``.",
+        "operationId": "preparation_import_mapped_api_v1_preparation_genomes_import_mapped_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "files": {
+                    "items": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "taxid": {
+                          "minimum": 1.0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "taxid"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "files"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "{files: [{name, taxid}]}",
+          "required": false
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepJobStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            },
+            "description": "Nothing was started or changed"
+          }
+        },
+        "summary": "Preparation Import Mapped"
+      }
+    },
+    "/api/v1/preparation/genomes/unrecognised": {
+      "get": {
+        "description": "The files of the last folder or archive import that wait for a\ntaxid, by file name; this machine only.",
+        "operationId": "preparation_unrecognised_api_v1_preparation_genomes_unrecognised_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepUnrecognisedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          }
+        },
+        "summary": "Preparation Unrecognised"
+      }
+    },
+    "/api/v1/preparation/genomes/{genome_taxid}": {
+      "delete": {
+        "description": "Delete one genome and its BLAST database from the genome folder\nthe page counts; refused during an analysis.",
+        "operationId": "preparation_delete_one_api_v1_preparation_genomes__genome_taxid__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "genome_taxid",
+            "required": true,
+            "schema": {
+              "title": "Genome Taxid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            },
+            "description": "Nothing was started or changed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preparation Delete One"
+      }
+    },
+    "/api/v1/preparation/profile-override": {
+      "delete": {
+        "description": "Clear the override; the detected profile applies again.",
+        "operationId": "preparation_override_clear_api_v1_preparation_profile_override_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            },
+            "description": "Nothing was started or changed"
+          }
+        },
+        "summary": "Preparation Override Clear"
+      },
+      "put": {
+        "description": "Save the operator's override of the database's taxonomy profile;\nthe live profile follows at once.",
+        "operationId": "preparation_override_api_v1_preparation_profile_override_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "nomenclature": {
+                    "enum": [
+                      "ncbi",
+                      "gtdb",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  },
+                  "taxids_are_ncbi": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "taxids_are_ncbi",
+                  "nomenclature"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "{taxids_are_ncbi, nomenclature}",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            },
+            "description": "Nothing was started or changed"
+          }
+        },
+        "summary": "Preparation Override"
+      }
+    },
+    "/api/v1/preparation/readiness-check": {
+      "post": {
+        "description": "Check Everything: submit the readiness check of the\nconfiguration service's configuration and the live watchlist; read\nthe result from ``GET /run/readiness``.",
+        "operationId": "preparation_readiness_check_api_v1_preparation_readiness_check_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            },
+            "description": "Nothing was started or changed"
+          }
+        },
+        "summary": "Preparation Readiness Check"
+      }
+    },
+    "/api/v1/preparation/run": {
+      "post": {
+        "description": "Run one stage, or all (``stage`` ``all``), as a cancellable job of\nkind ``preparation`` holding the installation's preparation lock.",
+        "operationId": "preparation_run_api_v1_preparation_run_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "skip_existing": {
+                    "description": "Skip the index, the mappings and the taxonomy cache when present (Run All; default true for all, false for a stage)",
+                    "type": "boolean"
+                  },
+                  "stage": {
+                    "enum": [
+                      "all",
+                      "verify_db",
+                      "build_index",
+                      "generate_mappings",
+                      "download_genomes",
+                      "build_blast_dbs",
+                      "cache_taxonomy",
+                      "check_tools",
+                      "readiness_check"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "stage"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "{stage, skip_existing}",
+          "required": false
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepJobStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationRefusal"
+                }
+              }
+            },
+            "description": "Nothing was started or changed"
+          }
+        },
+        "summary": "Preparation Run"
       }
     },
     "/api/v1/qc": {

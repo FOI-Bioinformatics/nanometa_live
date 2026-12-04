@@ -222,19 +222,31 @@ class ConfigFolderView(BaseModel):
     link: bool
 
 
+class ConfigFileView(BaseModel):
+    """An archive file inside the listed folder (archive mode). ``path`` is
+    the listed folder and the name, not resolved; ``link`` marks a symbolic
+    link to a file."""
+    name: str
+    path: str
+    link: bool
+
+
 class ConfigFoldersResponse(BaseModel):
     """``GET /config/folders``: the folders inside one folder.
 
     ``path`` is the folder listed (normalised, links not resolved),
     ``parent`` the folder above it (null at the root). ``more`` says how
-    many folders past the limit are not listed; ``error`` says why the
-    folder could not be listed (then ``folders`` is empty).
+    many folders (and archives) past the limit are not listed; ``error``
+    says why the folder could not be listed (then ``folders`` is empty).
+    ``files`` holds the ``.tar.gz``, ``.tgz``, ``.tar`` and ``.zip`` files
+    in archive mode (``mode=archive``), and is empty otherwise.
     """
     path: str
     parent: Optional[str]
     folders: List[ConfigFolderView]
     more: Optional[str]
     error: Optional[str]
+    files: List[ConfigFileView]
 
 
 class ConfigNotFoundView(BaseModel):

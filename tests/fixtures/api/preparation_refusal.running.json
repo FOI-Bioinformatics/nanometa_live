@@ -1,0 +1,5 @@
+{
+  "code": "running",
+  "detail": "Genomes cannot be deleted while an analysis is running: the pipeline reads the reference genomes and BLAST databases from this cache. Stop the run or wait for it to finish.",
+  "title": "Delete refused"
+}

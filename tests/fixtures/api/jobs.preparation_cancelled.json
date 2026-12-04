@@ -1,0 +1,10 @@
+{
+  "cancellable": true,
+  "ended_at": "2026-12-01T08:00:31+00:00",
+  "id": "0123456789abcdef0123456789abcdef",
+  "kind": "preparation",
+  "outcome_text": "Preparation cancelled: 4 of 8 stages ran. Downloading reference genomes: Cancelled: 12 reference genomes were fetched before the cancel; 110 not attempted.",
+  "progress_text": null,
+  "started_at": "2026-12-01T08:00:00+00:00",
+  "state": "cancelled"
+}

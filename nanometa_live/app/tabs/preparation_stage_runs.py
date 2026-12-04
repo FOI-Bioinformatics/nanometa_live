@@ -3,11 +3,13 @@
 Run Preparation, Scan Database, Download Missing, Build Search Index,
 Regenerate mappings and the Deploy Offline wizard's steps 1 to 6 are stage
 runs: a background worker takes the installation's preparation lock as
-``dash`` (``preparation_lock``; a second start is refused at once with the
-holder's sentence, never queued), calls ``MobileLabPreparer.run_stage`` or
-``run_all`` and writes each record to the project's records file as it is
-produced. The one-row genome download, the deletes, the Test Download and
-the genome imports take the lock too (``locked``) and write no record.
+``dash`` (a second start is refused at once with the holder's sentence,
+never queued), calls ``MobileLabPreparer.run_stage`` or ``run_all`` and
+writes each record to the project's records file as it is produced. The
+one-row genome download, the deletes, the Test Download and the genome
+imports take the lock too (``locked``) and write no record. The lock and
+the records are ``core/workflow/preparation_runs.py``, which the ``/v2``
+jobs call as ``v2``.
 
 The renderers turn records into Dash's alerts and badges: the colour
 follows the record's level and the text is the record's sentence (D2, F7),
@@ -17,22 +19,18 @@ A Dash Cancel ends the worker's process, so a stage interrupted by it writes
 no record; the stages already finished have theirs.
 """
 
-import contextlib
 import logging
-import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Callable, Iterator, List, Optional, Sequence
+from typing import Any, Callable, List, Optional, Sequence
 
 import dash_bootstrap_components as dbc
 from dash import html, set_props
 from dash.exceptions import MissingCallbackContextException
 
-from nanometa_live.core.utils.paths import NanometaPaths
+from nanometa_live.core.workflow import preparation_runs as runs
 from nanometa_live.core.workflow.preparation_records import (
     STAGE_LABELS, PrepStage, StageRecord, run_succeeded)
-from nanometa_live.core.workflow.preparation_state import (
-    PreparationBusy, preparation_lock, write_record)
 
 logger = logging.getLogger(__name__)
 
@@ -48,10 +46,8 @@ _ICONS = {"success": "bi bi-check-circle", "warning":
 
 
 @dataclass
-class StageRun:
+class StageRun(runs.StageRun):
     """The records of one Dash action, or the sentence that refused it."""
-    records: List[StageRecord] = field(default_factory=list)
-    busy: Optional[str] = None
 
     @property
     def colour(self) -> str:
@@ -60,55 +56,16 @@ class StageRun:
         return run_colour(self.records)
 
 
-# -- the lock and the records ----------------------------------------------
+# -- the lock and the records (core/workflow/preparation_runs.py) -----------
 
-_held = threading.local()
-
-
-@contextlib.contextmanager
-def dash_preparation(config, what: str) -> Iterator[None]:
-    """Hold the installation's preparation lock as ``dash`` for the block.
-
-    Re-entrant within one thread: the wizard's Run All holds it for the
-    whole run, and each step it runs asks for it again (a second ``flock`` on
-    a new descriptor would refuse this very process). Raises
-    ``PreparationBusy`` at once when another process holds it."""
-    if getattr(_held, "depth", 0):
-        _held.depth += 1
-        try:
-            yield
-        finally:
-            _held.depth -= 1
-        return
-    data_dir = NanometaPaths.from_config(dict(config or {})).data_dir
-    with preparation_lock(data_dir, HOLDER, what):
-        _held.depth = 1
-        try:
-            yield
-        finally:
-            _held.depth = 0
+def dash_preparation(config, what: str):
+    """Hold the installation's preparation lock as ``dash`` for the block
+    (re-entrant within one thread; ``PreparationBusy`` at once when another
+    process holds it)."""
+    return runs.holding(config, HOLDER, what)
 
 
-def record_writer(config) -> Callable[[StageRecord], None]:
-    """Write a record to the project's records file; a failed write is
-    logged and does not end the action."""
-    folder = NanometaPaths.from_config(dict(config or {})).project_state
-
-    def write(record: StageRecord) -> None:
-        try:
-            write_record(folder, record)
-        except OSError as exc:
-            logger.warning("The %s record was not saved: %s", record.stage,
-                           type(exc).__name__)
-    return write
-
-
-def _preparer(config, watchlist_entries, progress_callback):
-    # Looked up on its module at call time, so a stand-in replaces it.
-    from nanometa_live.core.workflow import mobile_lab_preparer
-    return mobile_lab_preparer.MobileLabPreparer(
-        config=dict(config or {}), progress_callback=progress_callback,
-        watchlist_entries=watchlist_entries)
+record_writer = runs.record_writer
 
 
 def run_stages(config, stages: Sequence[PrepStage], *, what: str,
@@ -116,43 +73,28 @@ def run_stages(config, stages: Sequence[PrepStage], *, what: str,
                skip_existing: bool = False) -> StageRun:
     """Run ``stages`` in order under the lock; a failed or cancelled stage
     stops the rest. Each record is written as it is produced."""
-    write = record_writer(config)
-    try:
-        with dash_preparation(config, what):
-            preparer = _preparer(config, watchlist_entries, progress_callback)
-            done: List[StageRecord] = []
-            for stage in stages:
-                record = preparer.run_stage(stage, skip_existing=skip_existing)
-                write(record)
-                done.append(record)
-                if record.level in ("failed", "cancelled"):
-                    break
-            return StageRun(done)
-    except PreparationBusy as busy:
-        return StageRun(busy=busy.sentence)
+    run = runs.run_stages(config, stages, holder=HOLDER, what=what,
+                          watchlist_entries=watchlist_entries,
+                          progress_callback=progress_callback,
+                          skip_existing=skip_existing)
+    return StageRun(run.records, run.busy)
 
 
 def run_all_stages(config, *, what: str, skip_existing: bool,
                    watchlist_entries=None, progress_callback=None) -> StageRun:
     """``run_all`` under the lock, each record written as it is produced."""
-    try:
-        with dash_preparation(config, what):
-            preparer = _preparer(config, watchlist_entries, progress_callback)
-            return StageRun(preparer.run_all(skip_existing=skip_existing,
-                                             on_record=record_writer(config)))
-    except PreparationBusy as busy:
-        return StageRun(busy=busy.sentence)
+    run = runs.run_all_stages(config, holder=HOLDER, what=what,
+                              skip_existing=skip_existing,
+                              watchlist_entries=watchlist_entries,
+                              progress_callback=progress_callback)
+    return StageRun(run.records, run.busy)
 
 
 def locked(config, what: str, work: Callable[[], Any],
            on_busy: Callable[[str], Any]) -> Any:
     """``work()`` under the lock (an action that is not a stage), or
     ``on_busy(sentence)`` when another preparation runs."""
-    try:
-        with dash_preparation(config, what):
-            return work()
-    except PreparationBusy as busy:
-        return on_busy(busy.sentence)
+    return runs.locked(config, HOLDER, what, work, on_busy)
 
 
 def announce_finished(what: str) -> None:

@@ -222,7 +222,7 @@ describe('DashboardExport', () => {
 
   it('Browse opens the folder dialog and its choice fills the folder', async () => {
     const listing: ConfigFoldersResponse = {
-      path: '/SENTINEL chosen', parent: '/', folders: [], more: null, error: null,
+      path: '/SENTINEL chosen', parent: '/', folders: [], more: null, error: null, files: [],
     }
     await show({
       [`/config/folders?path=${encodeURIComponent(defaults().folder)}`]: json({ ...listing, path: defaults().folder }),
@@ -246,7 +246,7 @@ describe('DashboardExport', () => {
 
   it('Escape in the folder browser closes the browser alone and the focus returns to Browse', async () => {
     const listing: ConfigFoldersResponse = {
-      path: defaults().folder, parent: '/', folders: [], more: null, error: null,
+      path: defaults().folder, parent: '/', folders: [], more: null, error: null, files: [],
     }
     await show({ [`/config/folders?path=${encodeURIComponent(defaults().folder)}`]: json(listing) })
     const dialog = await openDialog()

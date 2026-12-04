@@ -202,6 +202,9 @@ _WATCHLIST_GROUPS = ("watchlist", "watchlist_entries", "watchlist_changed",
 #: The Preparation page (``GET /preparation``): read from the installation's
 #: files and the hub's held status, not a results epoch, so no epoch.
 _PREPARATION_GROUP = "preparation"
+#: The Preparation write routes' answers (plan 4e, Task 8): no epoch.
+_PREPARATION_WRITE_GROUPS = ("preparation_refusal", "preparation_job_started",
+                             "preparation_changed", "preparation_unrecognised")
 
 
 def test_bodies_carry_the_fixed_epoch_and_results_dir():
@@ -210,7 +213,8 @@ def test_bodies_carry_the_fixed_epoch_and_results_dir():
     for name, body in bodies.items():
         if name.split(".")[0] in (_RULE_GROUP, _JOB_GROUP, _PRESETS_GROUP,
                                   _EXPORTS_GROUP, *_WATCHLIST_GROUPS,
-                                  _PREPARATION_GROUP):
+                                  _PREPARATION_GROUP,
+                                  *_PREPARATION_WRITE_GROUPS):
             assert "epoch" not in body, name
             continue
         assert body["epoch"] == EPOCH, name

@@ -238,7 +238,7 @@ def test_an_interrupted_mapping_write_leaves_the_previous_file(tmp_path,
 
 
 def _slow_virus_fetch(manager, started, lock, cancel):
-    def fetch(taxid, name):
+    def fetch(taxid, name, query_taxid=None):
         with lock:
             started.append((taxid, cancel.is_set()))
         time.sleep(0.2)
@@ -314,8 +314,8 @@ def test_kingdoms_are_looked_up_by_the_fetch_taxid(manager, monkeypatch):
 
     fetched = []
 
-    def fetch(taxid, name):
-        fetched.append(taxid)
+    def fetch(taxid, name, query_taxid=None):
+        fetched.append((taxid, query_taxid))
         path = manager.genomes_dir / f"{taxid}.fasta"
         path.write_text(FASTA)
         return path, "acc"
@@ -336,7 +336,9 @@ def test_kingdoms_are_looked_up_by_the_fetch_taxid(manager, monkeypatch):
     # The graft ids are never offered to NCBI; the result is keyed by the
     # cache taxid the genome is stored under.
     assert asked == [[1392]]
-    assert fetched == [4005020]
+    # The virus query names the fetch taxid; the genome is kept under the
+    # cache taxid.
+    assert fetched == [(4005020, 1392)]
     assert results[4005020] == manager.genomes_dir / "4005020.fasta"
     # An entry with no NCBI identity takes the GTDB-by-name path.
     assert gtdb_asked == ["Bacillus_A anthracis"]
@@ -386,3 +388,80 @@ def test_a_database_renamed_from_its_build_folder_can_be_searched(manager):
     assert "1 sequences" in info.stdout
     assert [p.name for p in manager.blast_dir.iterdir()
             if p.name.startswith(".")] == []
+
+
+# -- the virus query asks NCBI by the fetch taxid ----------------------------
+
+
+def _virus_attempts(manager, monkeypatch):
+    tried = []
+
+    def attempt(taxon, flags, output_file):
+        tried.append(taxon)
+        if taxon == "Graftus agentis":
+            output_file.write_text(FASTA)
+            return "NC_1.1"
+        return None
+
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(manager, "_try_virus_download", attempt)
+    return tried
+
+
+def test_a_virus_is_asked_for_by_its_fetch_taxid(manager, monkeypatch):
+    """A graft (cache) taxid names another organism at NCBI: the taxid
+    attempt asks the fetch taxid, and none is made without one; the genome
+    is kept under the cache taxid."""
+    tried = _virus_attempts(manager, monkeypatch)
+    path, accession = manager._download_virus_genome(
+        4005020, "Graftus agentis", query_taxid=11320)
+    assert tried == ["11320", "Graftus agentis"]
+    assert path == manager.genomes_dir / "4005020.fasta"
+    assert accession == "NC_1.1"
+    path.unlink()
+    tried.clear()
+    path, _ = manager._download_virus_genome(4005020, "Graftus agentis",
+                                             query_taxid=0)
+    assert tried == ["Graftus agentis"]
+    assert path == manager.genomes_dir / "4005020.fasta"
+
+
+# -- a delete removes every file of a BLAST database -------------------------
+
+
+def test_a_deleted_genome_leaves_no_blast_file(manager):
+    _with_genome(manager, 263)
+    _with_genome(manager, 2630)
+    for taxid in (263, 2630):
+        for suffix in BLAST_SUFFIXES + (".nos", ".nog", ".lock"):
+            (manager.blast_dir / f"263.fasta{suffix}".replace(
+                "263", str(taxid))).write_bytes(b"x")
+    assert manager.delete_genome(263) is True
+    assert not manager.has_genome(263)
+    assert sorted(p.name for p in manager.blast_dir.iterdir()
+                  if p.name.startswith("263.")) == []
+    # Another genome whose taxid begins with the same digits is untouched.
+    assert (manager.blast_dir / "2630.fasta.njs").exists()
+    assert manager.has_genome(2630)
+
+
+def test_a_deleted_genome_leaves_the_metadata_file(manager):
+    """The save merges the file's entries with the manager's; a deleted
+    genome must leave the file as well, or a reload (and Delete All's
+    count) brings it back."""
+    from nanometa_live.core.utils.genome_manager import GenomeMetadata
+    for taxid in (263, 632):
+        path = manager.genomes_dir / f"{taxid}.fasta"
+        path.write_text(FASTA)
+        manager._metadata[taxid] = GenomeMetadata(
+            taxid=taxid, species_name=f"Organism {taxid}", accession="a",
+            source="gtdb", kingdom="Bacteria", fasta_path=str(path),
+            file_size=path.stat().st_size)
+    manager._save_metadata()
+    assert manager.delete_genome(263) is True
+    on_disk = json.loads(manager.metadata_file.read_text())
+    assert set(on_disk) == {"632"}
+    manager.reload_metadata()
+    assert set(manager._metadata) == {632}
+    assert manager.delete_all_genomes() == 1
+    assert json.loads(manager.metadata_file.read_text()) == {}

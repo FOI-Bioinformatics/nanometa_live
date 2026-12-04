@@ -57,7 +57,9 @@ GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "run_control", "jobs", "rules", "configuration", "config_presets",
           "exports", "watchlist", "watchlist_entries", "watchlist_changed",
           "watchlist_refusal", "watchlist_job_started",
-          "watchlist_job_refusal", "watchlist_lookup", "preparation")
+          "watchlist_job_refusal", "watchlist_lookup", "preparation",
+          "preparation_refusal", "preparation_job_started",
+          "preparation_changed", "preparation_unrecognised")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -2805,6 +2807,7 @@ def job_fixtures() -> Dict[str, dict]:
                        outcome=type_failure_text("start", "RuntimeError")),
         **_export_views(),
         **_watchlist_job_views(),
+        **_preparation_job_views(),
     }
     out = {f"jobs.{name}": _job_body(view) for name, view in views.items()}
     out["jobs.list"] = JobsResponse(jobs=list(views.values())).model_dump(
@@ -3447,6 +3450,118 @@ def preparation_fixtures(root: Path) -> Dict[str, dict]:
     return out
 
 
+def _preparation_job_views() -> Dict[str, Any]:
+    """The preparation jobs of ``GET /jobs``: Run All running, done, done
+    with warnings and cancelled; a stage failed; a stage refused by a
+    preparation Dash runs; a genome download done and failed; an import
+    with files waiting for a taxid, and one cancelled."""
+    from nanometa_live.api import preparation_jobs as pj
+    from nanometa_live.api import preparation_words as pw
+    from nanometa_live.core.workflow import preparation_records as rec
+    from nanometa_live.core.workflow.preparation_state import busy_sentence
+
+    def outcome(stage, ran, cancel=False):
+        try:
+            return pj._run_outcome(stage, ran, cancel)
+        except (pj.JobCancelled, pj.JobFailed) as ended:
+            return ended.sentence
+
+    fine = [rec.database_verified(), rec.index_built(),
+            rec.mappings_generated(129)]
+    warned = fine + [rec.genomes_with_failures(120, 7, ["Yersinia pestis"])]
+    cancelled = fine + [rec.genomes_cancelled(12, 7, [], 110)]
+    failed = [rec.failed(rec.PrepStage.VERIFY_DB,
+                         rec.database_incomplete_sentence(["hash.k2d"]))]
+    yersinia = "Yersinia pestis"
+    return {
+        "preparation_running": _job(
+            pj.KIND_PREPARATION, "running", cancellable=True,
+            progress="Downloading reference genomes (4/8): (12/110) "
+                     "Brucella melitensis"),
+        "preparation_done": _job(pj.KIND_PREPARATION, "done", cancellable=True,
+                                 outcome=outcome("all", fine)),
+        "preparation_done_with_warnings": _job(
+            pj.KIND_PREPARATION, "done", cancellable=True,
+            outcome=outcome("all", warned)),
+        "preparation_cancelled": _job(
+            pj.KIND_PREPARATION, "cancelled", cancellable=True,
+            outcome=outcome("all", cancelled, True)),
+        "preparation_stage_failed": _job(
+            pj.KIND_PREPARATION, "failed", cancellable=True,
+            outcome=outcome("verify_db", failed)),
+        "preparation_busy": _job(
+            pj.KIND_PREPARATION, "failed", cancellable=True,
+            outcome=busy_sentence("dash", "Scan Database")),
+        "genome_download_done": _job(
+            pj.KIND_DOWNLOAD, "done", cancellable=True,
+            outcome=pw.FETCHED_AND_BUILT.format(name=yersinia)),
+        "genome_download_failed": _job(
+            pj.KIND_DOWNLOAD, "failed", cancellable=True,
+            outcome=pw.NOT_FETCHED.format(name=yersinia)),
+        "genome_import_done": _job(
+            pj.KIND_IMPORT, "done", cancellable=True,
+            outcome=pw.import_outcome(3, ["mystery.fna", "other.fa"],
+                                      "archive")),
+        "genome_import_cancelled": _job(
+            pj.KIND_IMPORT, "cancelled", cancellable=True,
+            outcome=pw.import_cancelled(4)),
+    }
+
+
+def preparation_write_fixtures() -> Dict[str, dict]:
+    """The Preparation write routes' answers: one refusal per code, a job
+    started of each kind, the sentences of the routes that need no job, and
+    the files waiting for a taxid."""
+    from nanometa_live.api import preparation_jobs as pj
+    from nanometa_live.api import preparation_words as pw
+    from nanometa_live.api.models.preparation import (
+        PrepChanged, PrepJobStarted, PrepUnrecognisedFile,
+        PrepUnrecognisedResponse)
+    from nanometa_live.core.taxonomy.profile_override import (
+        NO_DATABASE_SENTENCE)
+    from nanometa_live.core.workflow.preparation_state import busy_sentence
+    from nanometa_live.viewmodels.preparation_texts import (
+        DELETE_DURING_RUN, delete_all_sentence)
+
+    out: Dict[str, dict] = {}
+    for kind in (pj.KIND_PREPARATION, pj.KIND_DOWNLOAD, pj.KIND_IMPORT):
+        out[f"preparation_job_started.{kind}"] = PrepJobStarted(
+            job=_job(kind, "queued", cancellable=True)).model_dump(mode="json")
+    details = {
+        "busy": busy_sentence("dash", "Scan Database"),
+        "offline": pw.OFFLINE_DOWNLOAD,
+        "running": DELETE_DURING_RUN,
+        "count_changed": pw.COUNT_CHANGED.format(
+            sentence=delete_all_sentence(68, 3)),
+        "invalid": pw.ARCHIVE_NOT_ACCEPTED,
+        "unknown_genome": pw.unknown_genome(4005020, deleting=True),
+        "not_saved": pw.UNEXPECTED.format(kind="PermissionError"),
+    }
+    for code, detail in details.items():
+        out[f"preparation_refusal.{code}"] = pj.refused(code, detail)[1] \
+            .model_dump(mode="json")
+    out["preparation_refusal.no_database"] = pj.refused(
+        "invalid", NO_DATABASE_SENTENCE)[1].model_dump(mode="json")
+    sentences = {
+        "deleted_one": pw.DELETED_ONE.format(name="Yersinia pestis",
+                                             taxid=632),
+        "deleted_all": pw.deleted_all(68, 68),
+        "override_applied": "Override applied: GTDB.",
+        "override_cleared": "Override cleared -- detection says: NCBI.",
+        "readiness_check": pw.CHECK_STARTED,
+    }
+    for name, sentence in sentences.items():
+        out[f"preparation_changed.{name}"] = PrepChanged(
+            sentence=sentence).model_dump(mode="json")
+    out["preparation_unrecognised.waiting"] = PrepUnrecognisedResponse(
+        source="archive", files=[PrepUnrecognisedFile(name=n)
+                                 for n in ("mystery.fna", "other.fa")]
+    ).model_dump(mode="json")
+    out["preparation_unrecognised.none"] = PrepUnrecognisedResponse(
+        source=None, files=[]).model_dump(mode="json")
+    return out
+
+
 def build_fixtures() -> Dict[str, dict]:
     """Fixture name (``<group>.<name>``) to response body."""
     _ensure_path()
@@ -3478,6 +3593,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(watchlist_change_fixtures(root))
         fixtures.update(watchlist_job_fixtures(root))
         fixtures.update(preparation_fixtures(root))
+        fixtures.update(preparation_write_fixtures())
         fixtures.update(rule_fixtures())
     return fixtures
 

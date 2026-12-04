@@ -106,7 +106,9 @@ export interface paths {
         /**
          * Config Folders
          * @description The folders inside ``path``, or inside the field's folder (else
-         *     the home directory) when no path is given.
+         *     the home directory) when no path is given. ``mode=archive`` lists
+         *     the ``.tar.gz``, ``.tgz``, ``.tar`` and ``.zip`` files as well (the
+         *     Preparation page's genome import).
          */
         get: operations["config_folders_api_v1_config_folders_get"];
         put?: never;
@@ -573,6 +575,204 @@ export interface paths {
         get: operations["preparation_api_v1_preparation_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/preparation/genomes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Preparation Delete All
+         * @description Delete every genome in the cache. ``count`` is the number the
+         *     confirmation showed; a cache that holds another number now is
+         *     refused (``count_changed``) with the new count, nothing deleted.
+         */
+        delete: operations["preparation_delete_all_api_v1_preparation_genomes_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/preparation/genomes/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preparation Download
+         * @description Fetch the missing genome of one switched-on organism (named by
+         *     its genome taxid) and build its BLAST database, as a cancellable
+         *     job of kind ``genome_download``; refused in offline mode.
+         */
+        post: operations["preparation_download_api_v1_preparation_genomes_download_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/preparation/genomes/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preparation Import
+         * @description Import the FASTA files named ``<taxid>.fasta`` (.fna, .fa,
+         *     optionally gzipped) of a folder or an archive, as a cancellable job
+         *     of kind ``genome_import``; the other FASTA files wait for a taxid
+         *     (``GET /preparation/genomes/unrecognised``).
+         */
+        post: operations["preparation_import_api_v1_preparation_genomes_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/preparation/genomes/import-mapped": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preparation Import Mapped
+         * @description Import the waiting files of the last import, each under the taxid
+         *     given, as a cancellable job of kind ``genome_import``.
+         */
+        post: operations["preparation_import_mapped_api_v1_preparation_genomes_import_mapped_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/preparation/genomes/unrecognised": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preparation Unrecognised
+         * @description The files of the last folder or archive import that wait for a
+         *     taxid, by file name; this machine only.
+         */
+        get: operations["preparation_unrecognised_api_v1_preparation_genomes_unrecognised_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/preparation/genomes/{genome_taxid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Preparation Delete One
+         * @description Delete one genome and its BLAST database from the genome folder
+         *     the page counts; refused during an analysis.
+         */
+        delete: operations["preparation_delete_one_api_v1_preparation_genomes__genome_taxid__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/preparation/profile-override": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Preparation Override
+         * @description Save the operator's override of the database's taxonomy profile;
+         *     the live profile follows at once.
+         */
+        put: operations["preparation_override_api_v1_preparation_profile_override_put"];
+        post?: never;
+        /**
+         * Preparation Override Clear
+         * @description Clear the override; the detected profile applies again.
+         */
+        delete: operations["preparation_override_clear_api_v1_preparation_profile_override_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/preparation/readiness-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preparation Readiness Check
+         * @description Check Everything: submit the readiness check of the
+         *     configuration service's configuration and the live watchlist; read
+         *     the result from ``GET /run/readiness``.
+         */
+        post: operations["preparation_readiness_check_api_v1_preparation_readiness_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/preparation/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preparation Run
+         * @description Run one stage, or all (``stage`` ``all``), as a cancellable job of
+         *     kind ``preparation`` holding the installation's preparation lock.
+         */
+        post: operations["preparation_run_api_v1_preparation_run_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1973,6 +2173,20 @@ export interface components {
             value_text: boolean | string | string[];
         };
         /**
+         * ConfigFileView
+         * @description An archive file inside the listed folder (archive mode). ``path`` is
+         *     the listed folder and the name, not resolved; ``link`` marks a symbolic
+         *     link to a file.
+         */
+        ConfigFileView: {
+            /** Link */
+            link: boolean;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+        };
+        /**
          * ConfigFolderView
          * @description One folder inside the listed one. ``path`` is the listed folder and
          *     the name, not resolved; ``link`` marks a symbolic link to a folder.
@@ -1991,12 +2205,16 @@ export interface components {
          *
          *     ``path`` is the folder listed (normalised, links not resolved),
          *     ``parent`` the folder above it (null at the root). ``more`` says how
-         *     many folders past the limit are not listed; ``error`` says why the
-         *     folder could not be listed (then ``folders`` is empty).
+         *     many folders (and archives) past the limit are not listed; ``error``
+         *     says why the folder could not be listed (then ``folders`` is empty).
+         *     ``files`` holds the ``.tar.gz``, ``.tgz``, ``.tar`` and ``.zip`` files
+         *     in archive mode (``mode=archive``), and is empty otherwise.
          */
         ConfigFoldersResponse: {
             /** Error */
             error: string | null;
+            /** Files */
+            files: components["schemas"]["ConfigFileView"][];
             /** Folders */
             folders: components["schemas"]["ConfigFolderView"][];
             /** More */
@@ -2859,6 +3077,15 @@ export interface components {
             url: string | null;
         };
         /**
+         * PrepChanged
+         * @description 200 (or 202 for the readiness check, which runs on): what was done,
+         *     in one sentence naming no path.
+         */
+        PrepChanged: {
+            /** Sentence */
+            sentence: string;
+        };
+        /**
          * PrepDatabaseView
          * @description The configured Kraken2 database by its folder name, its profile (of
          *     the loaded taxid mappings; None before a scan), the operator's override,
@@ -2981,6 +3208,16 @@ export interface components {
             total_rows: number;
         };
         /**
+         * PrepJobStarted
+         * @description 202 from ``POST /preparation/run``, ``/preparation/genomes/download``,
+         *     ``/preparation/genomes/import`` or ``/import-mapped``: the job was
+         *     started; ``GET /jobs/{id}`` follows its progress and outcome sentence,
+         *     and ``POST /jobs/{id}/cancel`` cancels it.
+         */
+        PrepJobStarted: {
+            job: components["schemas"]["JobView"];
+        };
+        /**
          * PrepRunningView
          * @description The preparation that holds the installation's lock: where it was
          *     started (``holder``), what runs and the sentence a refused start
@@ -3048,6 +3285,51 @@ export interface components {
             purpose: string;
             /** Tool */
             tool: string;
+        };
+        /**
+         * PrepUnrecognisedFile
+         * @description A FASTA file of the last folder or archive import whose name states
+         *     no taxid, by its file name.
+         */
+        PrepUnrecognisedFile: {
+            /** Name */
+            name: string;
+        };
+        /**
+         * PrepUnrecognisedResponse
+         * @description ``GET /preparation/genomes/unrecognised`` (this machine only): the
+         *     files of the last import that wait for a taxid, and where they came from
+         *     (``folder`` or ``archive``; null when none waits).
+         */
+        PrepUnrecognisedResponse: {
+            /** Files */
+            files: components["schemas"]["PrepUnrecognisedFile"][];
+            /** Source */
+            source: ("folder" | "archive") | null;
+        };
+        /**
+         * PreparationRefusal
+         * @description 409 from a Preparation write route: nothing was started or changed.
+         *
+         *     ``busy``: another preparation holds the installation's lock (``detail``
+         *     names where it was started and what runs); ``offline``: a genome
+         *     download in offline mode; ``running``: a delete during an analysis or an
+         *     on-demand validation; ``count_changed``: Delete all's count differs from
+         *     the cache's now (``detail`` states the new count); ``invalid``: a request
+         *     that cannot be read or acted on; ``unknown_genome``: no such genome;
+         *     ``not_saved``: the change could not be made (an exception by its type
+         *     only).
+         */
+        PreparationRefusal: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "busy" | "offline" | "running" | "count_changed" | "invalid" | "unknown_genome" | "not_saved";
+            /** Detail */
+            detail: string;
+            /** Title */
+            title: string;
         };
         /**
          * PreparationResponse
@@ -5454,6 +5736,7 @@ export interface operations {
             query?: {
                 path?: string | null;
                 field?: string | null;
+                mode?: string | null;
             };
             header?: never;
             path?: never;
@@ -6317,6 +6600,445 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preparation_delete_all_api_v1_preparation_genomes_delete: {
+        parameters: {
+            query?: {
+                count?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Nothing was started or changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreparationRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preparation_download_api_v1_preparation_genomes_download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description {genome_taxid} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    genome_taxid: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepJobStarted"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Nothing was started or changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreparationRefusal"];
+                };
+            };
+        };
+    };
+    preparation_import_api_v1_preparation_genomes_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description {kind, path} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "folder" | "archive";
+                    /** @description A folder, or a .tar.gz, .tgz, .tar or .zip file, as the folder browser lists it */
+                    path: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepJobStarted"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Nothing was started or changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreparationRefusal"];
+                };
+            };
+        };
+    };
+    preparation_import_mapped_api_v1_preparation_genomes_import_mapped_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description {files: [{name, taxid}]} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    files: {
+                        name: string;
+                        taxid: number;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepJobStarted"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Nothing was started or changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreparationRefusal"];
+                };
+            };
+        };
+    };
+    preparation_unrecognised_api_v1_preparation_genomes_unrecognised_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepUnrecognisedResponse"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+        };
+    };
+    preparation_delete_one_api_v1_preparation_genomes__genome_taxid__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                genome_taxid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Nothing was started or changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreparationRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preparation_override_api_v1_preparation_profile_override_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description {taxids_are_ncbi, nomenclature} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    nomenclature: "ncbi" | "gtdb" | "unknown";
+                    taxids_are_ncbi: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Nothing was started or changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreparationRefusal"];
+                };
+            };
+        };
+    };
+    preparation_override_clear_api_v1_preparation_profile_override_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Nothing was started or changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreparationRefusal"];
+                };
+            };
+        };
+    };
+    preparation_readiness_check_api_v1_preparation_readiness_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Nothing was started or changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreparationRefusal"];
+                };
+            };
+        };
+    };
+    preparation_run_api_v1_preparation_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description {stage, skip_existing} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Skip the index, the mappings and the taxonomy cache when present (Run All; default true for all, false for a stage) */
+                    skip_existing?: boolean;
+                    /** @enum {string} */
+                    stage: "all" | "verify_db" | "build_index" | "generate_mappings" | "download_genomes" | "build_blast_dbs" | "cache_taxonomy" | "check_tools" | "readiness_check";
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepJobStarted"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Nothing was started or changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreparationRefusal"];
                 };
             };
         };

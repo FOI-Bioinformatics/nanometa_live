@@ -556,6 +556,43 @@ def test_report_waits_for_a_slow_tick_and_then_completes(test_datasets):
 # Plan 4c, Task 3: a job can be cancelled
 # ----------------------------------------------------------------------
 
+def test_a_job_that_keeps_its_work_states_what_it_kept_when_cancelled():
+    """Plan 4e: a job asks ``cancel_requested`` between its items (its work
+    does not call report() there) and ends cancelled with the sentence its
+    JobCancelled carries; another job's request is its own."""
+    from nanometa_live.api.jobs import JobCancelled
+    jobs, _hub = _manager()
+    started, go_on = threading.Event(), threading.Event()
+    held = {}
+
+    def work(report):
+        started.set()
+        go_on.wait(5)
+        if jobs.cancel_requested(held["id"]):
+            raise JobCancelled("Cancelled: 2 genomes were fetched before the "
+                               "cancel.")
+        return "never"
+
+    try:
+        view = jobs.submit("preparation", work, cancellable=True)
+        held["id"] = view.id
+        other = jobs.submit("preparation", lambda report: "done",
+                            cancellable=True)
+        assert started.wait(5)
+        assert jobs.cancel_requested(view.id) is False
+        assert jobs.cancel(view.id) is True
+        assert jobs.cancel_requested(view.id) is True
+        assert jobs.cancel_requested(other.id) is False
+        assert jobs.cancel_requested("unknown") is False
+        go_on.set()
+        assert _wait(lambda: _state(jobs, view.id) == "cancelled")
+        assert jobs.get(view.id).outcome_text == (
+            "Cancelled: 2 genomes were fetched before the cancel.")
+    finally:
+        go_on.set()
+        jobs.shutdown()
+
+
 def test_a_cancel_request_ends_a_cooperative_job_as_cancelled():
     """After a cancel request the job's next report() raises JobCancelled;
     a job ending through it is cancelled with CANCELLED_TEXT and announced

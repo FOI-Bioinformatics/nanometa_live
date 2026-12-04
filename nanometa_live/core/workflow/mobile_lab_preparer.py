@@ -444,7 +444,7 @@ class MobileLabPreparer:
                          f"({done}/{total}) {name}", done / total * 100.0)
 
         got = manager.download_genomes_batch(
-            [_download_entry(entry) for _, entry in missing],
+            [download_entry(entry) for _, entry in missing],
             max_workers=GENOME_FETCH_WORKERS,
             progress_callback=progress,
             kingdom_hint=kingdom_hint_for_database(self.config),
@@ -618,7 +618,7 @@ class MobileLabPreparer:
             return []
 
 
-def _download_entry(entry: Mapping[str, Any]) -> Dict[str, Any]:
+def download_entry(entry: Mapping[str, Any]) -> Dict[str, Any]:
     """What the batch download needs: both taxids, the name, GTDB lineage."""
     return {
         "taxid": entry.get("taxid"),

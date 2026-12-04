@@ -21,8 +21,11 @@ A job submitted ``cancellable`` can be cancelled (plan 4c, decision 3): a
 queued one never runs, and a running one is told at its next ``report()``,
 which raises ``JobCancelled``. Cancelling is cooperative: the job's function
 stops there, removes what it wrote and lets the exception through, and the
-job ends ``cancelled`` with ``CANCELLED_TEXT``. A job that is not
-cancellable refuses a cancel.
+job ends ``cancelled`` with ``CANCELLED_TEXT``, or with the sentence the
+exception carries when the job keeps what it finished before the cancel (a
+preparation states what it fetched or imported). A job whose work cannot
+call ``report()`` between its items asks ``cancel_requested(job_id)``
+instead. A job that is not cancellable refuses a cancel.
 
 This module imports neither Dash nor FastAPI nor pydantic: the routes
 serialise ``JobView`` as it is.
@@ -117,9 +120,16 @@ class JobCancelled(Exception):
     requested. The job's function lets it through (after removing what it
     wrote), and the job ends ``cancelled`` with ``CANCELLED_TEXT``.
 
+    A job that keeps what it finished before the cancel raises it with a
+    ``sentence`` saying what was kept, which becomes the outcome instead.
+
     An ``Exception``, not a ``BaseException``: a function's own ``except
     Exception`` clean-up sees it.
     """
+
+    def __init__(self, sentence: Optional[str] = None) -> None:
+        super().__init__(sentence or "")
+        self.sentence = sentence
 
 
 def not_run_text(kind: str) -> str:
@@ -240,6 +250,14 @@ class JobManager:
         self._emit("job.done", job_id)
         return True
 
+    def cancel_requested(self, job_id: str) -> bool:
+        """Whether a cancel was requested for the running job ``job_id``:
+        for a job whose work asks between its items rather than through
+        ``report()``."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            return bool(job is not None and job.cancel_requested)
+
     def list(self) -> Tuple[JobView, ...]:
         """The jobs held, newest first, at most ``keep_max``."""
         with self._lock:
@@ -324,10 +342,11 @@ class JobManager:
             outcome = fn(report)
             state = "done"
             outcome = outcome if isinstance(outcome, str) else None
-        except JobCancelled:
+        except JobCancelled as cancelled:
             # Before the clauses below: a cancel is neither a failure nor
             # an error to log.
-            state, outcome = "cancelled", CANCELLED_TEXT
+            state = "cancelled"
+            outcome = cancelled.sentence or CANCELLED_TEXT
         except JobFailed as failed:
             state, outcome = "failed", str(failed.sentence)
         except BaseException as exc:

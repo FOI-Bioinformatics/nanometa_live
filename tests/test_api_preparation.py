@@ -159,12 +159,13 @@ def test_the_view_names_no_path(rig):
 
 def test_a_malformed_query_is_never_an_error(rig):
     for params in ({"page": "abc"}, {"page": "-4"}, {"page": "1e999"},
-                   {"page": "9" * 40}, {"show": "sideways"}, {"page": ""},
-                   {"show": "%00"}):
+                   {"page": "9" * 40}, {"page": "9" * 5000},
+                   {"show": "sideways"}, {"page": ""}, {"show": "%00"}):
         response = rig.get(**params)
         assert response.status_code == 200, params
         assert response.json()["state"] == "ok", params
     assert rig.get(page="9" * 40).json()["genomes"]["page"] == 3
+    assert rig.get(page="9" * 5000).json()["genomes"]["page"] == 3
     repeated = rig.client.get(API + "/preparation?page=x&page=2&show=a&show=present")
     assert repeated.status_code == 200
 

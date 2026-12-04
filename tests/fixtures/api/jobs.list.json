@@ -159,6 +159,106 @@
       "progress_text": "Querying NCBI and GTDB...",
       "started_at": "2026-12-01T08:00:00+00:00",
       "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": null,
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "preparation",
+      "outcome_text": null,
+      "progress_text": "Downloading reference genomes (4/8): (12/110) Brucella melitensis",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "running"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "preparation",
+      "outcome_text": "Preparation complete: 3 of 8 stages ran.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "preparation",
+      "outcome_text": "Preparation completed with warnings: 4 of 8 stages ran. Downloading reference genomes: 1 reference genome(s) could not be downloaded -- this is usually NCBI/GTDB being unreachable. BLAST will be limited to the genomes already present; minimap2 and classification are unaffected. Re-run Prepare once connectivity is restored.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "preparation",
+      "outcome_text": "Preparation cancelled: 4 of 8 stages ran. Downloading reference genomes: Cancelled: 12 reference genomes were fetched before the cancel; 110 not attempted.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "cancelled"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "preparation",
+      "outcome_text": "Verifying Kraken2 database failed: The configured Kraken2 database is incomplete; missing: hash.k2d.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "failed"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "preparation",
+      "outcome_text": "A preparation started from Dash is running (Scan Database). Wait for it to finish or cancel it there.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "failed"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "genome_download",
+      "outcome_text": "The genome of Yersinia pestis was fetched and its BLAST database built.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "genome_download",
+      "outcome_text": "The genome of Yersinia pestis could not be fetched (see the log).",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "failed"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "genome_import",
+      "outcome_text": "3 genomes were imported. 2 files were not recognised: mystery.fna, other.fa; give each a taxid and import them.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "genome_import",
+      "outcome_text": "Cancelled: 4 genomes were imported before the cancel.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "cancelled"
     }
   ]
 }

@@ -22,7 +22,8 @@ from nanometa_live.api.hub import StateHub
 from nanometa_live.api.exports import add_export_job_routes
 from nanometa_live.api.jobs import UNKNOWN_JOB, JobManager
 from nanometa_live.api.organisms import add_export_routes, add_organism_routes
-from nanometa_live.api.preparation import add_preparation_routes
+from nanometa_live.api.preparation import (
+    add_preparation_routes, add_preparation_write_routes)
 from nanometa_live.api.qc import add_qc_routes
 from nanometa_live.api.reports import add_reports_routes
 from nanometa_live.api.run_control import RunControl, add_run_control_routes
@@ -385,9 +386,8 @@ def create_api(backend_manager, config_service: ConfigService, hub: StateHub,
     ``readiness``, the process's readiness service, which the hub and Dash
     read, gates a start."""
     jobs = jobs if jobs is not None else JobManager(hub)
-    control = RunControl(hub, config_service, backend_manager,
-                         readiness if readiness is not None
-                         else get_readiness_service(), jobs)
+    readiness = readiness if readiness is not None else get_readiness_service()
+    control = RunControl(hub, config_service, backend_manager, readiness, jobs)
     app = FastAPI(title="Nanometa Live", version=nanometa_live.__version__,
                   lifespan=lifespan, **_NO_CDN_DOCS)
     app.state.backend_manager = backend_manager
@@ -405,6 +405,7 @@ def create_api(backend_manager, config_service: ConfigService, hub: StateHub,
     _add_job_routes(router, jobs)
     add_export_job_routes(router, hub, config_service, jobs)
     add_watchlist_job_routes(router, config_service, jobs)
+    add_preparation_write_routes(router, hub, config_service, jobs, readiness)
     for add_page_routes in (
             add_organism_routes, add_export_routes, add_dashboard_routes,
             add_report_routes, add_reports_routes, add_qc_routes,

@@ -802,6 +802,19 @@ def test_every_changing_background_job_is_refused_at_its_start(tmp_path):
         changing_job_names(names)
 
 
+def test_the_on_demand_validation_job_name_is_a_registered_job(tmp_path):
+    """The name ``on_demand_validation_running`` looks for is the name of a
+    background job the app registers (D13: a delete is refused while it
+    runs); a renamed callback would leave the refusal silent."""
+    from nanometa_live.app.utils import background_manager as bm
+
+    _all_callbacks_app()
+    manager = _manager(tmp_path)
+    names = {getattr(job, "__nanometa_job__", None)
+             for job in manager.func_registry.values()}
+    assert bm.ON_DEMAND_VALIDATION_JOB in names
+
+
 def test_the_read_only_jobs_are_read_only_and_no_picker_is_among_them():
     """M1 and C1: the allow-list holds only jobs that change nothing, each
     with its reason; the native pickers are not on it."""

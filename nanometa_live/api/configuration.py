@@ -8,7 +8,8 @@ the configuration names every data path and the pipeline source):
   shows, with the pinned note);
 - ``GET /config/presets``: the saved configurations, by name and date;
 - ``GET /config/path-check?field=&text=``: the sentence a typed path earns;
-- ``GET /config/folders?path=&field=``: the folders inside one folder
+- ``GET /config/folders?path=&field=&mode=``: the folders inside one
+  folder, and with ``mode=archive`` its archive files
   (``viewmodels/configuration_folders.py`` states the rule).
 
 Writes, behind 4a's write guard (``require_write``), each one operation of
@@ -42,7 +43,8 @@ from nanometa_live.api.config_service import (
     LAST_SESSION, LAST_SESSION_LABEL, PRESET_NOT_FOUND, ConfigService,
     ServiceResult)
 from nanometa_live.api.models.configuration import (
-    ConfigFolderView, ConfigFoldersResponse, ConfigNotFoundView,
+    ConfigFileView, ConfigFolderView, ConfigFoldersResponse,
+    ConfigNotFoundView,
     ConfigNoticeView, ConfigPathCheckResponse, ConfigPathFeedbackView,
     ConfigPresetsResponse, ConfigPresetView, ConfigRefusalView,
     ConfigStaleView, ConfigurationResponse, ConfigurationViewModel)
@@ -267,21 +269,25 @@ class ConfigurationRoutes:
         return ConfigPathCheckResponse(field=field, feedback=ConfigPathFeedbackView(
             level=feedback.level, sentence=feedback.sentence))
 
-    def folders(self, path: Optional[str], field: Optional[str]
-                ) -> ConfigFoldersResponse:
+    def folders(self, path: Optional[str], field: Optional[str],
+                mode: Optional[str] = None) -> ConfigFoldersResponse:
+        """The listing of ``path``; ``mode`` ``archive`` adds the archive
+        files (any other mode lists folders only)."""
         try:
             if not (path and path.strip()):
                 path = start_folder(field, self.service.config())
-            listing = list_folders(path)
+            listing = list_folders(path, archives=(mode == "archive"))
         except Exception as exc:
             return ConfigFoldersResponse(
                 path=path or "", parent=None, folders=[], more=None,
-                error=_failed(FOLDER_UNREADABLE, exc))
+                error=_failed(FOLDER_UNREADABLE, exc), files=[])
         return ConfigFoldersResponse(
             path=listing.path, parent=listing.parent,
             folders=[ConfigFolderView(name=f.name, path=f.path, link=f.link)
                      for f in listing.folders],
-            more=listing.more, error=listing.error)
+            more=listing.more, error=listing.error,
+            files=[ConfigFileView(name=f.name, path=f.path, link=f.link)
+                   for f in listing.files])
 
 
 _GUARD_403 = {403: {"model": WriteRefusalView,
@@ -346,10 +352,13 @@ def _add_read_routes(router: APIRouter, routes: ConfigurationRoutes) -> None:
     @router.get("/config/folders", response_model=ConfigFoldersResponse,
                 dependencies=local, responses=_GUARD_403)
     def config_folders(path: Optional[str] = None,
-                       field: Optional[str] = None) -> JSONResponse:
+                       field: Optional[str] = None,
+                       mode: Optional[str] = None) -> JSONResponse:
         """The folders inside ``path``, or inside the field's folder (else
-        the home directory) when no path is given."""
-        return _json(200, routes.folders(path, field))
+        the home directory) when no path is given. ``mode=archive`` lists
+        the ``.tar.gz``, ``.tgz``, ``.tar`` and ``.zip`` files as well (the
+        Preparation page's genome import)."""
+        return _json(200, routes.folders(path, field, mode))
 
 
 def _add_write_routes(router: APIRouter, routes: ConfigurationRoutes) -> None:
