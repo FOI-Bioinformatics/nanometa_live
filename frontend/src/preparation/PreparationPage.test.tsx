@@ -188,6 +188,49 @@ describe('PreparationPage', () => {
     expect(within(runPolite()).getByRole('button', { name: WORDS.cancel })).toBeInTheDocument()
   })
 
+  it('a job of this page holds the page\'s other controls, and the page does not tell the operator to cancel it "there"', async () => {
+    const body = view('default')
+    body.running = { holder: 'v2', what: 'Download one genome', sentence: 'SENTINEL running from /v2' }
+    const download: JobView = { ...job('preparation_running', 'g9'), kind: 'genome_download', progress_text: 'SENTINEL fetching' }
+    await show(body, {
+      'GET /jobs': json({ jobs: [download] }),
+      'GET /jobs/g9': () => Response.json(download),
+    })
+    await within(main()).findByText('SENTINEL fetching')
+    expect(within(main()).queryByText('SENTINEL running from /v2')).toBeNull()
+    expect(within(main()).getByRole('button', { name: WORDS.runAll })).toBeDisabled()
+    expect(within(stageOf('verify_db')).getByRole('button', { name: OWN_WORDS.runStage('Verifying Kraken2 database') })).toBeDisabled()
+    expect(sectionOf(WORDS.genomesTitle).getByRole('button', { name: WORDS.removeAll })).toBeDisabled()
+    const imports = sectionOf(WORDS.importTitle)
+    fireEvent.change(imports.getByRole('textbox', { name: WORDS.directory }), { target: { value: '/data/genomes' } })
+    expect(imports.getByRole('button', { name: WORDS.importFromDirectory })).toBeDisabled()
+  })
+
+  it('a running preparation of this page holds a row\'s Download', async () => {
+    const running = job('preparation_running', 'p9')
+    await show(view('default'), {
+      'GET /jobs': json({ jobs: [running] }),
+      'GET /jobs/p9': () => Response.json(running),
+    })
+    await within(runPolite()).findByText(running.progress_text as string)
+    const genomes = sectionOf(WORDS.genomesTitle)
+    const row = view('default').genomes?.rows[0]
+    expect(genomes.getByRole('button', { name: OWN_WORDS.downloadOf(row?.name ?? '') })).toBeDisabled()
+  })
+
+  it('a view in the error state keeps a running job\'s progress and Cancel', async () => {
+    const running = job('preparation_running', 'p9')
+    serve(shell({
+      'GET /preparation': json(view('error')),
+      'GET /jobs': json({ jobs: [running] }),
+      'GET /jobs/p9': () => Response.json(running),
+    }))
+    await renderApp({ url: '/preparation' })
+    await within(main()).findByText(view('error').message as string)
+    await within(runPolite()).findByText(running.progress_text as string)
+    expect(within(runPolite()).getByRole('button', { name: WORDS.cancel })).toBeInTheDocument()
+  })
+
   it('the database section shows the profile, the coverage warnings, and saves or clears the override', async () => {
     const body = view('default')
     const db = body.database as NonNullable<PreparationResponse['database']>

@@ -60,9 +60,10 @@ function Stage({ stage, disabled, onRun }: { stage: PrepStageView; disabled: boo
  * and what is on disk for it, a Run for each, and Run All with "Skip
  * already-completed steps" (on by default, as Dash's). The page decides only
  * which request to send: what a stage does and how it ended is the server's.
- * While a request is in flight or the page's preparation runs, every Run
- * waits; another preparation (Dash's, the command line's) is the server's
- * to refuse, with a sentence naming it.
+ * While a job of the page runs or a request is in flight (`busy`), every Run
+ * waits and the server's running sentence, which names this page's own job,
+ * is not shown; another preparation (Dash's, the command line's) is the
+ * server's to refuse, with a sentence naming it.
  */
 export function StageList({ view, busy, skipExisting, onSkipExisting, onRun }: {
   view: PreparationResponse

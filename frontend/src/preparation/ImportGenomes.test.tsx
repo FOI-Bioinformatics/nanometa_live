@@ -123,6 +123,28 @@ describe('Import genomes', () => {
     expect(await axeViolations(section())).toEqual([])
   })
 
+  it('Browse for a typed archive name without a folder starts where the server starts, not at /', async () => {
+    const fetch = serve(shell({
+      'GET /config/folders': () => Response.json(ARCHIVES),
+      'GET /preparation/genomes/unrecognised': json(fixture('preparation_unrecognised', 'none')),
+    }))
+    await renderApp({ url: '/preparation' })
+    await within(main()).findByRole('region', { name: WORDS.importTitle })
+    const archive = group(WORDS.archivePath)
+    fireEvent.change(archive.getByRole('textbox', { name: WORDS.archivePath }), { target: { value: 'genomes.tar.gz' } })
+    fireEvent.click(archive.getByRole('button', { name: WORDS.browse }))
+    const dialog = await screen.findByRole('dialog', { name: FOLDER_OWN.archiveTitle })
+    await within(dialog).findByRole('button', { name: 'genomes.tar.gz' })
+    expect(requests(fetch, 'GET /config/folders')[0].url.searchParams.get('path')).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: FOLDER_WORDS.folderCancel }))
+
+    // A path at the root still starts at the root.
+    fireEvent.change(archive.getByRole('textbox', { name: WORDS.archivePath }), { target: { value: '/genomes.tar.gz' } })
+    fireEvent.click(archive.getByRole('button', { name: WORDS.browse }))
+    await waitFor(() => expect(requests(fetch, 'GET /config/folders')).toHaveLength(2))
+    expect(requests(fetch, 'GET /config/folders')[1].url.searchParams.get('path')).toBe('/')
+  })
+
   it('a taxid that is not a whole number is sent as typed, for the server to refuse', async () => {
     const fetch = serve(shell({
       'GET /preparation/genomes/unrecognised': json(fixture('preparation_unrecognised', 'waiting')),

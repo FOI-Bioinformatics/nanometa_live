@@ -34,8 +34,11 @@ export function watchJobEnds(queryClient: QueryClient): () => Promise<void> {
     if (PAGES.every((queryKey) => cache.findAll({ queryKey }).length === 0)) return
     let ended: string[]
     try {
-      // The event also marked the list stale; a fetch already under way is shared.
-      const list = await queryClient.fetchQuery({ queryKey: keys.jobs, queryFn: api.jobs, staleTime: 0, retry: false })
+      // A request of its own: a read of the list already under way may
+      // predate this job's end (fetchQuery would share it), and the job
+      // would then be counted on no later look. The event marked the cached
+      // list stale, so its readers read it again themselves.
+      const list = await api.jobs()
       ended = list.jobs.filter((j) => j.ended_at !== null && PAGE_CHANGING_KINDS.has(j.kind)).map((j) => j.id)
     } catch {
       markStale()

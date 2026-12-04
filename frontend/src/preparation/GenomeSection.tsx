@@ -135,10 +135,12 @@ function DeleteDialog({ dialog, waiting, onConfirm, onClose }: {
  * analysis or an on-demand validation runs), the delete controls wait and
  * its sentence is shown beside them.
  */
-export function GenomeSection({ view, write, downloadJob, onShow, onPage }: {
+export function GenomeSection({ view, write, downloadJob, busy, onShow, onPage }: {
   view: PreparationResponse
   write: PreparationWrite
   downloadJob: PreparationJob
+  /** A job of the page runs or is asked for: Download and the deletes wait. */
+  busy: boolean
   onShow: (show: GenomeList) => void
   onPage: (page: number) => void
 }) {
@@ -148,8 +150,8 @@ export function GenomeSection({ view, write, downloadJob, onShow, onPage }: {
   const genomes = view.genomes
   const refused = view.delete_refused
   const waiting = write.pending !== null
-  const canDelete = refused === null && !waiting
-  const canDownload = !view.offline && !downloadJob.running && downloadJob.pending === null
+  const canDelete = refused === null && !waiting && !busy
+  const canDownload = !view.offline && !busy
 
   // A Mantine Modal unmounted on close returns no focus: the control that
   // opened the dialog takes it back, or the heading when it is gone.

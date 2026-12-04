@@ -19,12 +19,17 @@ function asTaxid(text: string): number | string {
   return /^[0-9]{1,9}$/.test(trimmed) ? Number(trimmed) : text
 }
 
-/** The folder of a typed archive path, where the browser starts; none when nothing is typed. */
+/**
+ * The folder of a typed archive path, where the browser starts: none when
+ * nothing is typed or the name has no folder (the server then starts at the
+ * home folder), the root for a name directly under it.
+ */
 function folderOf(path: string): string | undefined {
   const trimmed = path.trim()
   if (trimmed === '') return undefined
   const cut = trimmed.lastIndexOf('/')
-  return cut <= 0 ? '/' : trimmed.slice(0, cut)
+  if (cut < 0) return undefined
+  return cut === 0 ? '/' : trimmed.slice(0, cut)
 }
 
 /** One way to import: its path box, Browse and its Import button, named by the box's label. */
@@ -122,13 +127,16 @@ function Unrecognised({ busy, typed, onType, onImport }: {
  * by the server, and the files it could not name wait for a taxid each
  * (Import Mapped). Every outcome sentence is the server's.
  */
-export function ImportGenomes({ importJob }: { importJob: PreparationJob }) {
+export function ImportGenomes({ importJob, busy }: {
+  importJob: PreparationJob
+  /** A job of the page runs or is asked for: the Imports wait. */
+  busy: boolean
+}) {
   const heading = useId()
   const [folder, setFolder] = useState('')
   const [archive, setArchive] = useState('')
   const [browsing, setBrowsing] = useState<FolderMode | null>(null)
   const [typed, setTyped] = useState<TypedTaxids>(NO_TAXIDS)
-  const busy = importJob.running || importJob.pending !== null
 
   // The folder browser is unmounted when it closes, so Mantine returns no
   // focus from it: Browse takes it back.

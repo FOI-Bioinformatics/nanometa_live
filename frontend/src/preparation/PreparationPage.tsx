@@ -38,6 +38,27 @@ function usePreparationSearch(): [PreparationSearchText, (patch: PreparationSear
   return [search, write]
 }
 
+/** True while one of the page's jobs runs or its request is unanswered. */
+function pageBusy(tasks: PreparationTasks): boolean {
+  return [tasks.runJob, tasks.downloadJob, tasks.importJob]
+    .some((job) => job.running || job.pending !== null)
+}
+
+/**
+ * The page's three job regions where no view is drawn (the view is in its
+ * error state, or not yet read): the jobs are held by the shell, and their
+ * progress and Cancel do not wait for the view.
+ */
+function JobsWithoutView({ tasks }: { tasks: PreparationTasks }) {
+  return (
+    <>
+      <JobRegions follow={tasks.runJob} label={OWN_WORDS.runNotices} />
+      <JobRegions follow={tasks.downloadJob} label={OWN_WORDS.downloadNotices} />
+      <JobRegions follow={tasks.importJob} label={OWN_WORDS.importNotices} />
+    </>
+  )
+}
+
 /**
  * The Preparation page of one answer: the Prepare sequence with its job, the
  * database with its profile override, the reference genomes and their
@@ -52,7 +73,9 @@ function PreparationBody({ view, stale, tasks }: { view: PreparationResponse; st
   const genomeWrite = usePreparationWrite()
   // Run All skips what is already done unless the operator says otherwise (Dash's default).
   const [skipExisting, setSkipExisting] = useState(true)
-  const busy = runJob.running || runJob.pending !== null
+  // Each of the page's three jobs takes the installation's lock: while one
+  // runs or is asked for, the page's other controls wait for it.
+  const busy = pageBusy(tasks)
   const run = (stage: PrepRunStage) => {
     runJob.clear()
     void runJob.start(() => api.preparationRun(stage, stage === 'all' ? skipExisting : undefined))
@@ -74,8 +97,9 @@ function PreparationBody({ view, stale, tasks }: { view: PreparationResponse; st
         notice={override.notice}
         onDismiss={override.dismiss}
       />
-      <GenomeSection view={view} write={genomeWrite} downloadJob={tasks.downloadJob} onShow={show} onPage={page} />
-      <ImportGenomes importJob={tasks.importJob} />
+      <GenomeSection view={view} write={genomeWrite} downloadJob={tasks.downloadJob} busy={busy}
+        onShow={show} onPage={page} />
+      <ImportGenomes importJob={tasks.importJob} busy={busy} />
     </>
   )
 }
@@ -114,6 +138,7 @@ function PreparationPageBody() {
           ? <StateFrame state="error" errorText={d.message ?? OWN_WORDS.preparationError}>{null}</StateFrame>
           : <PreparationBody view={d} stale={stale} tasks={tasks} />)}
       </QueryFrame>
+      {(query.data === undefined || query.data.state === 'error') && <JobsWithoutView tasks={tasks} />}
     </div>
   )
 }

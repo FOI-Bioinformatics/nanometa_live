@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { fixture } from '../test/fixtures'
 import { json, requests, serve } from '../test/serve'
-import type { JobView } from './client'
+import { api, type JobView } from './client'
 import { watchJobEnds } from './jobEnds'
 import { PAGE_CHANGING_KINDS, PAGE_JOB_KINDS } from './jobKinds'
 import { keys } from './keys'
@@ -54,6 +54,35 @@ describe('watchJobEnds', () => {
     reset()
     await onJobDone()
     expect(isStale(qc, page)).toBe(false)
+  })
+
+  it('reads GET /jobs afresh when an earlier read is still in flight', async () => {
+    // An export ends, a list read starts; a genome download then ends before
+    // that read answers. The download's end is read by a request of its own,
+    // never the earlier one, which predates it.
+    let jobs: JobView[] = [ended('export_done', 'e1')]
+    let first = true
+    let release = () => {}
+    const waiting = new Promise<void>((resolve) => { release = resolve })
+    serve({
+      'GET /jobs': async () => {
+        const answer = Response.json({ jobs })
+        if (first) {
+          first = false
+          await waiting
+        }
+        return answer
+      },
+    })
+    const qc = client()
+    const page = keys.preparation('')
+    qc.setQueryData(page, {})
+    const inFlight = qc.fetchQuery({ queryKey: keys.jobs, queryFn: api.jobs, staleTime: 0, retry: false })
+    jobs = [...jobs, ended('genome_download_done', 'g1')]
+    const done = watchJobEnds(qc)()
+    release()
+    await Promise.all([done, inFlight])
+    expect(isStale(qc, page)).toBe(true)
   })
 
   it('marks both pages stale when GET /jobs cannot be read', async () => {
