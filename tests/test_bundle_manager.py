@@ -674,6 +674,125 @@ class TestWatchlistStateTravelsInTheBundle:
         assert ids["secunda"] in again.manager.entries_by_id()
 
 
+class TestMappingsTravelWithTheProject:
+    """The taxid mappings and the database index are read and written in
+    the project's folder (``NanometaPaths.mappings``,
+    ``<project>/.nanometa/mappings``) whenever a project is set, which the
+    app always does. Export read ``<data_dir>/mappings`` and import wrote
+    ``<home>/mappings``, so a bundle made from the GUI carried none of the
+    mappings built there, and an imported installation launched with
+    ``--config <home>/config.yaml`` looked in ``<home>/.nanometa/mappings``
+    and found nothing."""
+
+    def _machine(self, tmp_path, use):
+        build_home = tmp_path / "build_home"
+        project = tmp_path / "build_project"
+        (build_home / "mappings").mkdir(parents=True)
+        (build_home / "mappings" / "STALE_mappings.json").write_text("{}")
+        built = project / ".nanometa" / "mappings"
+        built.mkdir(parents=True)
+        (built / "H1_mappings.json").write_text('{"version": "1.0"}')
+        (built / "H1_index.json").write_text('{"index": 1}')
+        use(build_home, project)
+        config = {"data_dir": str(build_home), "project_dir": str(project),
+                  "kraken_db": "",
+                  "results_output_directory": str(tmp_path / "results")}
+        bundle = tmp_path / "bundle.tar.gz"
+        BundleManager().export_bundle(str(bundle), config=config,
+                                      nanometa_home=str(build_home))
+        return bundle
+
+    def test_the_export_carries_the_projects_mappings(
+            self, tmp_path, watchlist_machine):
+        bundle = self._machine(tmp_path, watchlist_machine)
+        with tarfile.open(str(bundle), "r:gz") as tar:
+            names = tar.getnames()
+        assert "mappings/H1_mappings.json" in names
+        assert "mappings/H1_index.json" in names
+        assert "mappings/STALE_mappings.json" not in names
+
+    def test_an_export_without_a_project_carries_the_data_folders(self, tmp_path):
+        home = tmp_path / "home"
+        (home / "mappings").mkdir(parents=True)
+        (home / "mappings" / "H2_mappings.json").write_text("{}")
+        bundle = tmp_path / "bundle.tar.gz"
+        BundleManager().export_bundle(
+            str(bundle), config={"kraken_db": ""}, nanometa_home=str(home))
+        with tarfile.open(str(bundle), "r:gz") as tar:
+            assert "mappings/H2_mappings.json" in tar.getnames()
+
+    def test_the_import_restores_them_where_the_launch_reads_them(
+            self, tmp_path, watchlist_machine, monkeypatch):
+        from nanometa_live.core.utils.paths import (
+            NanometaPaths,
+            get_mappings_dir_from_env,
+            resolve_project_dir,
+        )
+
+        bundle = self._machine(tmp_path, watchlist_machine)
+        field_home = tmp_path / "field_home"
+        field_home.mkdir()
+        watchlist_machine(field_home)
+        result = BundleManager().import_bundle(
+            str(bundle), kraken_db_path="", nanometa_home=str(field_home))
+        assert result["success"] is True, result["warnings"]
+        assert not result.get("checksum_mismatches")
+        restored = NanometaPaths.from_config(result["imported_config"]).mappings
+        assert restored == field_home / ".nanometa" / "mappings"
+        assert result["mappings_path"] == str(restored)
+        assert (restored / "H1_mappings.json").read_text() == '{"version": "1.0"}'
+        assert (restored / "H1_index.json").exists()
+        assert not (field_home / "mappings").exists()
+
+        # The launch with --config <home>/config.yaml reads that folder.
+        project = resolve_project_dir(None, config_path=field_home / "config.yaml")
+        monkeypatch.setenv("NANOMETA_PROJECT_DIR", project)
+        assert Path(get_mappings_dir_from_env()) == restored
+
+    def test_an_interrupted_copy_of_the_mappings_is_detected(
+            self, tmp_path, watchlist_machine):
+        """The post-copy check reads the mappings where they were restored."""
+        import nanometa_live.core.workflow.bundle_manager as bm
+
+        bundle = self._machine(tmp_path, watchlist_machine)
+        field_home = tmp_path / "field_home"
+        field_home.mkdir()
+        watchlist_machine(field_home)
+        real_copy = bm.BundleManager._restore_mappings
+
+        def truncating(self, src, dest, result):
+            real_copy(self, src, dest, result)
+            (dest / "H1_index.json").write_text("cut")
+
+        with patch.object(bm.BundleManager, "_restore_mappings", truncating):
+            result = BundleManager().import_bundle(
+                str(bundle), kraken_db_path="", nanometa_home=str(field_home))
+        assert result["success"] is False
+        assert any("H1_index.json" in w for w in result["warnings"])
+
+    def test_without_a_configuration_they_go_to_the_data_folder(self, tmp_path):
+        home = tmp_path / "home"
+        (home / "mappings").mkdir(parents=True)
+        (home / "mappings" / "H3_mappings.json").write_text("{}")
+        bundle = tmp_path / "bundle.tar.gz"
+        BundleManager().export_bundle(
+            str(bundle), config={"kraken_db": ""}, nanometa_home=str(home))
+        stripped = tmp_path / "stripped.tar.gz"
+        with tarfile.open(str(bundle), "r:gz") as src, \
+                tarfile.open(str(stripped), "w:gz") as dst:
+            for member in src.getmembers():
+                if member.name == "config.yaml":
+                    continue
+                fileobj = src.extractfile(member) if member.isfile() else None
+                dst.addfile(member, fileobj)
+        field = tmp_path / "field"
+        result = BundleManager().import_bundle(
+            str(stripped), kraken_db_path="", nanometa_home=str(field),
+            force=True)
+        assert (field / "mappings" / "H3_mappings.json").exists()
+        assert result["mappings_path"] == str(field / "mappings")
+
+
 class TestReadmeFieldGuidance:
     """GAP-5/GAP-7: README must surface conda-unpack and NXF_CONDA_CACHEDIR.
 

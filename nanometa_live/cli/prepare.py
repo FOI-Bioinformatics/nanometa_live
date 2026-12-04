@@ -89,6 +89,30 @@ def _ensure_data_dirs(args):
         )
 
 
+def _use_project(args, config):
+    """Resolve the project as the app does for the same ``--config``
+    (``--project`` > ``NANOMETA_PROJECT_DIR`` > the file's own folder when it
+    names it, as an imported home does > ``~/nanometa-projects/<name>``),
+    set it in the environment and in ``config``.
+
+    The taxid mappings and the database index are project files: the
+    preparer's writers and the readiness rows resolve them through the
+    environment, the export through ``config``. Without this a CLI
+    preparation wrote ``<data_dir>/mappings``, which neither the GUI nor the
+    export reads.
+    """
+    from nanometa_live.core.utils.paths import (
+        resolve_project_dir,
+        set_project_dir_env,
+    )
+
+    project = resolve_project_dir(
+        getattr(args, "project", None), config, args.config)
+    set_project_dir_env(project)
+    config["project_dir"] = project
+    return project
+
+
 def _deploy(args):
     """Run full preparation pipeline."""
     import yaml
@@ -109,9 +133,11 @@ def _deploy(args):
     # Override watchlists if provided
     if args.watchlists:
         config["watchlists"] = args.watchlists.split(",")
+    project = _use_project(args, config)
 
     print(f"{_BOLD}Nanometa Live - Offline Deployment Preparation{_RESET}")
     print(f"{_DIM}Config: {config_path}{_RESET}")
+    print(f"{_DIM}Project: {project}{_RESET}")
     if args.db:
         print(f"{_DIM}Kraken2 DB: {args.db}{_RESET}")
     print()
@@ -200,6 +226,7 @@ def _check(args):
 
     if args.db:
         config["kraken_db"] = args.db
+    _use_project(args, config)
 
     print(f"{_BOLD}Nanometa Live - Readiness Check{_RESET}")
     print()
@@ -261,6 +288,7 @@ def _export(args):
 
     if args.db:
         config["kraken_db"] = args.db
+    project = _use_project(args, config)
 
     pre_warm = bool(args.pre_warm) and not bool(args.no_pre_warm)
     containerization = args.containerization or "conda"
@@ -300,6 +328,7 @@ def _export(args):
 
     print(f"{_BOLD}Nanometa Live - Export Offline Bundle{_RESET}")
     print(f"  Output: {args.output}")
+    print(f"  Project: {project}")
     print(f"  Containerization: {containerization}")
     if containerization == "conda":
         print(f"  Pre-warm conda envs: {'YES' if pre_warm else 'no'}")
@@ -405,6 +434,14 @@ def main():
     parser.add_argument(
         "--home", default=None,
         help="Nanometa home directory (default: ~/.nanometa)",
+    )
+    parser.add_argument(
+        "--project", default=None,
+        help=("Project folder for deploy, check and export (default: as the "
+              "app resolves it for the same --config: NANOMETA_PROJECT_DIR, "
+              "the folder of an imported config.yaml, else "
+              "~/nanometa-projects/<config name>). The taxid mappings and "
+              "database index are kept in <project>/.nanometa/mappings."),
     )
     # The version_check CI workflow invokes `nanometa-prepare --version`;
     # without this flag argparse exits 2 on an unrecognised argument.

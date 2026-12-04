@@ -127,6 +127,82 @@ class TestCheckHandler:
         assert captured["kraken_db"] == "/tmp/fake_kraken_db"
 
 
+class TestTheProjectIsTheApps:
+    """``deploy``, ``check`` and ``export`` resolve the project as the app
+    does for the same ``--config`` (``resolve_project_dir``), set it in the
+    environment and in the configuration, so the mappings the preparer
+    builds, the readiness rows and the export read the folder the GUI reads
+    (``<project>/.nanometa/mappings``). Without it a CLI preparation wrote
+    ``<data_dir>/mappings``, which neither the GUI nor the export read."""
+
+    def _capture_check(self, args):
+        seen = {}
+
+        class _Report:
+            checks = []
+            ready = True
+
+            def summary(self):
+                return {"passed": 0, "total": 0, "critical_failures": 0,
+                        "warnings": 0}
+
+        class _Checker:
+            def check_readiness(self, config, home):
+                from nanometa_live.core.utils.paths import (
+                    get_mappings_dir_from_env,
+                )
+                seen["project_dir"] = config.get("project_dir")
+                seen["mappings"] = get_mappings_dir_from_env()
+                return _Report()
+
+        with patch(
+            "nanometa_live.core.workflow.readiness_checker.ReadinessChecker",
+            _Checker,
+        ), pytest.raises(SystemExit):
+            cli._check(args)
+        return seen
+
+    def test_an_imported_home_is_its_own_project(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("NANOMETA_PROJECT_DIR", raising=False)
+        home = tmp_path / "field_home"
+        home.mkdir()
+        cfg = home / "config.yaml"
+        cfg.write_text(f"analysis_name: t\nproject_dir: {home}\n")
+        seen = self._capture_check(_Args(config=str(cfg), db=None, home=None))
+        assert seen["project_dir"] == str(home)
+        assert seen["mappings"] == str(home / ".nanometa" / "mappings")
+
+    def test_the_project_flag_wins(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("NANOMETA_PROJECT_DIR", raising=False)
+        cfg = tmp_path / "config.yaml"
+        cfg.write_text("analysis_name: t\n")
+        project = tmp_path / "chosen"
+        seen = self._capture_check(
+            _Args(config=str(cfg), db=None, home=None, project=str(project)))
+        assert seen["project_dir"] == str(project)
+        assert seen["mappings"] == str(project / ".nanometa" / "mappings")
+
+    def test_otherwise_the_default_project_of_the_config(self, tmp_path,
+                                                         monkeypatch):
+        monkeypatch.delenv("NANOMETA_PROJECT_DIR", raising=False)
+        monkeypatch.setattr("nanometa_live.core.utils.paths.DEFAULT_PROJECTS_ROOT",
+                            str(tmp_path / "projects"))
+        cfg = tmp_path / "lab.yaml"
+        cfg.write_text("kraken_db: ''\n")
+        seen = self._capture_check(_Args(config=str(cfg), db=None, home=None))
+        assert seen["project_dir"] == str(tmp_path / "projects" / "lab")
+
+    def test_the_project_option_is_parsed(self):
+        captured = {}
+        with patch("sys.argv", ["nanometa-prepare", "--project", "/p", "check",
+                                "--config", "c.yaml"]), \
+                patch.object(cli, "_ensure_data_dirs"), \
+                patch.object(cli, "_check",
+                             side_effect=lambda a: captured.update(vars(a))):
+            main()
+        assert captured["project"] == "/p"
+
+
 class TestVerifyDispatch:
     def test_verify_routes_to_verify_handler(self):
         with patch.object(cli, "_verify") as handler, \

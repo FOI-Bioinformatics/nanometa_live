@@ -146,6 +146,16 @@ and the Nextflow plugins -- optionally also pre-warmed conda environments or
 container images. The **Kraken2 database is not included** because of its size;
 copy it separately (for example on the same drive).
 
+The taxid mappings and the database index belong to a project: the export
+takes them from the build machine's project (`<project>/.nanometa/mappings`)
+and the import restores them under `<import folder>/.nanometa/mappings`,
+which a launch with `--config <import folder>/config.yaml` reads. An
+application that is already running when the bundle is imported copies the
+mapping files it does not already hold into its own project. On the command
+line, `nanometa-prepare deploy`, `check` and `export` use the same project
+as the application does for the same `--config`; `--project <folder>`
+names another one.
+
 ### What does NOT transfer: install these on the field machine while it is online
 
 The bundle does not carry Nanometa Live itself, Nextflow, Java or conda.

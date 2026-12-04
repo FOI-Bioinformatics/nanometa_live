@@ -230,7 +230,10 @@ class MobileLabPreparer:
         # TaxidMapper writes ``{db_hash}_index.json`` (and deletes a legacy
         # pickle), so the pickle probe never found an index and skip_existing
         # rebuilt on every preparation (audit 2026-11-06, finding 37).
-        index_file = self.home / "mappings" / f"{db_hash}_index.json"
+        # The folder TaxidMapper writes (the project's when a project is
+        # set), not ``<home>/mappings``, which nothing writes since projects.
+        from nanometa_live.core.utils.paths import get_mappings_dir_from_env
+        index_file = Path(get_mappings_dir_from_env()) / f"{db_hash}_index.json"
 
         if skip_existing and index_file.exists():
             self._report(PrepStage.BUILD_INDEX, idx, "Index already exists", 100.0)

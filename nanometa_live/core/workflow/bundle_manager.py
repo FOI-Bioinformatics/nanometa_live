@@ -720,10 +720,12 @@ bioconda/conda-forge and fail.
   (recorded as ``nxf_singularity_cachedir`` in config.yaml); no manual
   step is required.
 - The imported configuration names the import folder as its project, so
-  the watchlist (``watchlist_state.yaml``) and the operator's own
-  watchlist files are restored under ``<import folder>/.nanometa/``.
-  Launch with ``--config <import folder>/config.yaml`` to screen with
-  them; an application already running adopts the watchlist at import.
+  the watchlist (``watchlist_state.yaml``), the operator's own watchlist
+  files and the taxid mappings and database index (``mappings/``) are
+  restored under ``<import folder>/.nanometa/``. Launch with
+  ``--config <import folder>/config.yaml`` to screen with them; an
+  application already running adopts the watchlist at import and copies
+  the mappings it does not already hold into its own project.
 - Tool versions used during preparation are recorded in manifest.json.
 - Build-time tools such as ``conda-pack`` and ``datasets`` are not
   required at runtime; if a version warning lists them as missing
@@ -892,10 +894,18 @@ class BundleManager:
                 from nanometa_live.core.taxonomy.taxid_mapping import get_database_hash
                 manifest["db_hash"] = get_database_hash(db_path)
 
-            # Copy directories
-            dirs_to_copy = ["genomes", "blast", "mappings", "cache"]
-            for dirname in dirs_to_copy:
-                src = home / dirname
+            # Copy directories. The taxid mappings and the database index
+            # are the project's (``NanometaPaths.mappings``): the app always
+            # sets a project, and every writer and reader of the mappings
+            # resolves that folder. Reading ``<data_dir>/mappings`` shipped
+            # none of the mappings built in the GUI.
+            dirs_to_copy = {
+                "genomes": home / "genomes",
+                "blast": home / "blast",
+                "mappings": _mappings_dir_for(config, home),
+                "cache": home / "cache",
+            }
+            for dirname, src in dirs_to_copy.items():
                 if src.exists():
                     dst = staging / dirname
                     shutil.copytree(src, dst)
@@ -1753,9 +1763,26 @@ class BundleManager:
                 result["warnings"].append(blocker["message"])
                 return result
 
+            # The imported configuration names this home as its project
+            # (rebase below), so the project's files (the operator's own
+            # watchlist files, the watchlist state file, the taxid mappings
+            # and database index) go where that configuration resolves them.
+            # Without a configuration in the bundle there is no project:
+            # the data home's folders.
+            from nanometa_live.core.utils.paths import NanometaPaths
+
+            config_src = tmp / "config.yaml"
+            field_paths = NanometaPaths.from_config({
+                "data_dir": str(home),
+                "project_dir": str(home) if config_src.exists() else "",
+            })
+            mappings_src = tmp / "mappings"
+            if mappings_src.exists():
+                self._restore_mappings(mappings_src, field_paths.mappings, result)
+
             # Copy directories to home (handle partial imports gracefully)
             for dirname in [
-                "genomes", "blast", "mappings", "cache",
+                "genomes", "blast", "cache",
                 "watchlists", "containers",
                 _BUNDLED_CONDA_CACHE_DIRNAME,
                 _BUNDLED_PIPELINE_DIRNAME,
@@ -1824,7 +1851,10 @@ class BundleManager:
                     continue
                 if not rel_path.startswith(_copied_roots):
                     continue
-                dst_file = home / rel_path
+                if rel_path.startswith("mappings/"):
+                    dst_file = field_paths.mappings / rel_path[len("mappings/"):]
+                else:
+                    dst_file = home / rel_path
                 if not dst_file.exists():
                     post_copy_mismatches.append(f"{rel_path} (missing)")
                 elif _file_md5(dst_file) != expected_md5:
@@ -1905,22 +1935,12 @@ class BundleManager:
             # update offline_mode and rebase paths. Without this step
             # the file would only exist at home if a prior import had
             # already placed it there.
-            config_src = tmp / "config.yaml"
             if config_src.exists():
                 shutil.copy2(config_src, home / "config.yaml")
 
-            # The imported configuration names this home as its project
-            # (rebase below), so the operator's own watchlist files and the
-            # watchlist state file go where that configuration resolves
-            # them. Without a configuration in the bundle there is no
-            # project: the data home's folders. Older bundles carry no state
-            # file, so its absence is silently tolerated.
-            from nanometa_live.core.utils.paths import NanometaPaths
-
-            field_paths = NanometaPaths.from_config({
-                "data_dir": str(home),
-                "project_dir": str(home) if config_src.exists() else "",
-            })
+            # The operator's own watchlist files and the watchlist state
+            # file go to the project ``field_paths`` names (above). Older
+            # bundles carry no state file, so its absence is tolerated.
             self._restore_operator_watchlists(
                 tmp / "watchlists", field_paths.watchlists, result)
             state_src = tmp / _WATCHLIST_STATE_FILENAME
@@ -3300,6 +3320,30 @@ class BundleManager:
             result["operator_watchlists"] = copied
             result["operator_watchlists_dir"] = str(dest_dir)
 
+    def _restore_mappings(
+        self, src: Path, dest: Path, result: Dict[str, Any]
+    ) -> None:
+        """Copy the bundle's taxid mappings and database index to ``dest``.
+
+        ``dest`` is the mappings folder of the project the rebased
+        configuration names (``<home>/.nanometa/mappings``), or
+        ``<home>/mappings`` for a bundle without a configuration. A file
+        already there is replaced only when its content differs, as the
+        other folders of an import are. The folder is returned in
+        ``result["mappings_path"]``: a running app copies from it into its
+        own project (``_adopt_bundle_mappings``).
+        """
+        dest.mkdir(parents=True, exist_ok=True)
+        for src_file in sorted(src.rglob("*")):
+            if not src_file.is_file() or src_file.is_symlink():
+                continue
+            dst_file = dest / src_file.relative_to(src)
+            dst_file.parent.mkdir(parents=True, exist_ok=True)
+            if not dst_file.exists() or _file_md5(src_file) != _file_md5(dst_file):
+                shutil.copy2(src_file, dst_file)
+        result["mappings_path"] = str(dest)
+        logger.info("Restored the bundle's taxid mappings to %s", dest)
+
     def _restore_watchlist_state(
         self, src: Path, dest: Path, result: Dict[str, Any]
     ) -> None:
@@ -3506,6 +3550,18 @@ def _resolve_builtin_watchlist_dir() -> Optional[Path]:
         return Path(file_attr).parent
 
     return None
+
+
+def _mappings_dir_for(config: Optional[Dict[str, Any]], home: Path) -> Path:
+    """The taxid-mappings folder an export reads: the project's
+    (``<project>/.nanometa/mappings``, where the app's index build, mapping
+    generation and profile override write) when the configuration names a
+    project, else ``<home>/mappings``."""
+    if (config or {}).get("project_dir"):
+        from nanometa_live.core.utils.paths import NanometaPaths
+
+        return NanometaPaths.from_config(config).mappings
+    return home / "mappings"
 
 
 def _file_md5(path: Path) -> str:

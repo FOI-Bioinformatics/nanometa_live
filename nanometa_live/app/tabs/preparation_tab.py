@@ -340,6 +340,70 @@ def _container_export_preflight(containerization, config, pre_warm=False):
     return None
 
 
+def _adopt_bundle_mappings(result):
+    """Copy the imported bundle's taxid mappings into this session's project.
+
+    Main-process only. ``import_bundle`` restores the mappings and the
+    database index in the imported configuration's project
+    (``result["mappings_path"]``, ``<home>/.nanometa/mappings``); the session
+    keeps its own project (``ConfigService.adopt_import``), whose mappings
+    folder (``get_mappings_dir_from_env``) is the one this app reads. A file
+    the session lacks is copied; a file it holds with other content is kept,
+    because it may carry this machine's own verifications, and named. After
+    a copy the next polling tick loads the configured database's mappings
+    again (``startup.forget_loaded_mappings``).
+
+    Returns ``(sentence, color)``, or None when nothing was copied, kept or
+    refused.
+    """
+    import shutil
+
+    from nanometa_live.app.callbacks.startup import forget_loaded_mappings
+    from nanometa_live.core.utils.paths import get_mappings_dir_from_env
+
+    source = result.get("mappings_path")
+    if not source or not Path(source).is_dir():
+        return None
+    target = Path(get_mappings_dir_from_env())
+    try:
+        if Path(source).resolve() == target.resolve():
+            return None
+    except OSError:
+        pass
+    copied, kept, failed = [], [], []
+    for src_file in sorted(Path(source).iterdir()):
+        if src_file.is_symlink() or not src_file.is_file():
+            continue
+        dst_file = target / src_file.name
+        try:
+            if dst_file.exists():
+                if dst_file.read_bytes() != src_file.read_bytes():
+                    kept.append(src_file.name)
+                continue
+            target.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_file, dst_file)
+            copied.append(src_file.name)
+        except OSError as exc:
+            failed.append(f"{src_file.name} ({type(exc).__name__})")
+    if copied:
+        forget_loaded_mappings()
+    parts = []
+    if copied:
+        noun = "file was" if len(copied) == 1 else "files were"
+        parts.append(f"{len(copied)} taxid mapping {noun} copied from the "
+                     f"bundle to this session's project ({target}).")
+    if kept:
+        parts.append(
+            f"This session's own {', '.join(kept)} "
+            f"{'was' if len(kept) == 1 else 'were'} kept; the bundle's "
+            f"{'copy is' if len(kept) == 1 else 'copies are'} in {source}.")
+    if failed:
+        parts.append(f"Not copied to {target}: {', '.join(failed)}.")
+    if not parts:
+        return None
+    return " ".join(parts), ("warning" if kept or failed else "info")
+
+
 def _adopt_bundle_watchlist(result):
     """Make the imported bundle's watchlist the LIVE one.
 
@@ -1250,11 +1314,12 @@ def register_preparation_callbacks(app):
         imported_cfg = result.get("imported_config")
         if not imported_cfg:
             return rendered, no_update, no_update
-        watchlist = _adopt_bundle_watchlist(result)
-        if watchlist is not None:
-            sentence, color = watchlist
-            rendered = html.Div([rendered, dbc.Alert(
-                sentence, className="mt-2", color=color)])
+        for adopted in (_adopt_bundle_watchlist(result),
+                        _adopt_bundle_mappings(result)):
+            if adopted is not None:
+                sentence, color = adopted
+                rendered = html.Div([rendered, dbc.Alert(
+                    sentence, className="mt-2", color=color)])
         from nanometa_live.app.utils.config_follow import config_service, held_for_tab
         service = config_service()
         source = os.path.basename(str(result.get("config_path") or "")) or None

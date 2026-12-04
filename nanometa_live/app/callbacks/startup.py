@@ -34,6 +34,15 @@ from nanometa_live.app.app import background_callback_manager
 _taxid_mapping_db_path: Optional[str] = None
 
 
+def forget_loaded_mappings() -> None:
+    """Make the next polling tick load the configured database's taxid
+    mappings again (``initialize_taxid_mappings`` loads only when the
+    database path differs from the one it last loaded). Called after a
+    bundle import copied mappings into this session's project."""
+    global _taxid_mapping_db_path
+    _taxid_mapping_db_path = None
+
+
 def _announced_now() -> bool:
     """Whether the bridge's ``config-announced`` mark is among the triggers
     of this call (``triggered_by``: with an interval tick it may not be the

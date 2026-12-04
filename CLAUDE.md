@@ -1591,6 +1591,30 @@ Three concerns:
    `tests/test_project_dir_default.py::TestTheConfigurationFileNamesItsProject`,
    `tests/test_config_service.py::test_an_import_keeps_the_sessions_project`).
 
+   **The taxid mappings are project files, at both ends of a bundle
+   (2026-12-04; do not regress).** The app always sets a project, so the
+   index build, the mapping generation and the profile override write
+   `<project>/.nanometa/mappings` (`get_mappings_dir_from_env`). Export read
+   `<data_dir>/mappings`, which nothing wrote any more, so a bundle made from
+   the GUI carried none of the mappings built there; import wrote
+   `<home>/mappings`, where a launch with `--config <home>/config.yaml`
+   (project `<home>`) did not look. Export now reads `_mappings_dir_for(config,
+   home)` (the configuration's project, else `<home>/mappings`) and import
+   restores to the imported configuration's `NanometaPaths.mappings`
+   (`<home>/.nanometa/mappings`; `<home>/mappings` for a bundle without a
+   configuration), `result["mappings_path"]`; the post-copy checksum pass
+   reads them there. A running GUI's `finalize_import` copies into the
+   session's own mappings folder each file it lacks, keeps (and names) one
+   it holds with other content, and makes the next polling tick load the
+   mappings again (`_adopt_bundle_mappings`,
+   `startup.forget_loaded_mappings`). `nanometa-prepare deploy`, `check` and
+   `export` resolve the project as the app does for the same `--config`
+   (`_use_project`, new `--project`), and the preparer looks for an existing
+   index where `TaxidMapper` writes it
+   (`tests/test_bundle_manager.py::TestMappingsTravelWithTheProject`,
+   `tests/test_import_adopts_mappings.py`,
+   `tests/test_cli_prepare.py::TestTheProjectIsTheApps`).
+
    **Note the config-rebase block is skipped entirely when the bundle carries
    no `config.yaml`**, including the `offline_mode` assignment, without
    comment. `_make_minimal_bundle` in the tests takes `extra_files` so a test
@@ -5279,14 +5303,9 @@ Known limits of Phase 4d (2026-12-04, Watchlist; note
   `watchlist` block, which no configuration carries since plan 4d, so it
   reports "No watchlist enabled" whenever it is reached (the under-claiming
   direction). `WatchlistManager.export_config` has no caller in the package.
-- A bundle import restores the bundle's taxid mappings to `<home>/mappings`,
-  but the imported configuration names `<home>` as its project, whose
-  mappings folder is `<home>/.nanometa/mappings`. After a launch with
-  `--config <home>/config.yaml` the bundled mappings are therefore not
-  found, and the database index and mappings must be built again on the
-  Watchlist & Preparation tab (or the folder copied by hand). Pre-existing in
-  another form: before ruling H the configuration named the build machine's
-  project path.
+- (Closed 2026-12-04, below "The taxid mappings are project files".) A
+  bundle import restored the taxid mappings to `<home>/mappings`, where a
+  launch with `--config <home>/config.yaml` did not look.
 - Removing a custom species drops every record that resolves to it (its
   switch-off, edits and verification) unless a switched-ON list holds the
   same organism (then only the custom record goes, Task 5). When a
@@ -5380,7 +5399,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-8876 tests passed on 2026-12-04 (284 skipped by default, 5 strict xfails
+8892 tests passed on 2026-12-04 (284 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.
