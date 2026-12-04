@@ -16,8 +16,10 @@ A change made elsewhere reaches an open tab through a main-process gate on
 the polling tick and on ``job-announced`` (written by ``sse_client.js`` when
 a job ends). The gate compares the stamps (mtime_ns, size, inode) of the
 records file and of the genome metadata file with the ones held in the
-tab's ``preparation-seen`` Store, which the renderer writes with what it
-rendered (per tab, never a module variable). When one moved, the main
+tab's ``preparation-seen`` Store (per tab, never a module variable),
+which holds the stamps of the last change followed for this tab: the gate
+writes them, and the renderer advances them only on a render brought by a
+follow, never on a page load or a tab switch. When one moved, the main
 process follows (``after_preparation``: the taxid mappings and the genome
 list) and ``genome-download-complete`` is bumped, which the genome
 statistics, the readiness gate and the stage list follow. A moved records
@@ -175,24 +177,35 @@ def register_preparation_follow(app) -> None:
         Input("genome-download-complete", "data"),
         Input("tabs", "active_tab"),
         State("app-config", "data"),
+        State("preparation-seen", "data"),
         prevent_initial_call=False,
     )
-    def render_last_records(_complete, active_tab, tab_config):
-        """The stage list from the records file, the busy sentence, and the
-        stamps this tab rendered (``preparation-seen``). A switch to another
-        tab renders nothing; a follow renders whatever tab is shown."""
-        if _triggered_id() == "tabs" and active_tab != WATCHLIST_TAB:
+    def render_last_records(_complete, active_tab, tab_config, seen=None):
+        """The stage list from the records file and the busy sentence. A
+        switch to another tab renders nothing; a follow renders whatever tab
+        is shown.
+
+        ``preparation-seen`` holds the stamps of the last change the process
+        followed for this tab, and only a render brought by a follow
+        (``genome-download-complete``: every writer of it has just run
+        ``after_preparation``) advances them. A first render or a tab switch
+        keeps them as they were (none on a page load), so a change made
+        elsewhere is still followed by the next tick of the gate."""
+        trigger = _triggered_id()
+        if trigger == "tabs" and active_tab != WATCHLIST_TAB:
             raise PreventUpdate
         config = follow_config(tab_config)
-        # Stamps first: a write between them and the read shows the new
-        # records under the old stamp, which the next tick follows again.
-        stamps = follow_stamps(config)
+        held = dict(seen) if isinstance(seen, dict) else {}
+        if trigger == "genome-download-complete":
+            # Stamps first: a write between them and the read shows the new
+            # records under the old stamp, which the next tick follows again.
+            held.update(follow_stamps(config))
         busy = running_sentence(config)
         records = preparation_state.read_records(
             NanometaPaths.from_config(config).project_state)
         children, title = start_button_view(busy)
         return (last_records_view(records, busy), children, title,
-                {**stamps, "busy": busy})
+                {**held, "busy": busy})
 
     @app.callback(
         Output("preparation-seen", "data", allow_duplicate=True),

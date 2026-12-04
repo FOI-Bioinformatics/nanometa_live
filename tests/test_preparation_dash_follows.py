@@ -157,12 +157,11 @@ def test_the_run_preparation_card_shows_the_last_records_from_the_file(tmp_path)
             assert record.sentence in text
             for detail in record.details:
                 assert detail in text
-    # Nothing runs: the button reads Start Preparation, and the Store holds
-    # what this tab rendered.
+    # Nothing runs: the button reads Start Preparation. A first render
+    # keeps no stamps: the gate's first tick follows what is on disk.
     assert "Start Preparation" in _text(button)
     assert title is None
-    assert seen["busy"] is None
-    assert seen["records"] is not None
+    assert seen == {"busy": None}
 
 
 def test_a_hidden_tab_switch_renders_nothing_and_a_follow_renders(tmp_path):
@@ -199,7 +198,7 @@ def test_an_open_dash_tab_follows_a_change_made_elsewhere(tmp_path):
                      make_record(PrepStage.VERIFY_DB, "done", "Database checked."))
         new_seen, bumped, *_maps = gate(2, None, seen, config)
         assert bumped
-        assert new_seen["records"] != seen["records"]
+        assert new_seen["records"] != seen.get("records")
         after.assert_called_once()
         assert after.call_args.args[0]["data_dir"] == config["data_dir"]
 
@@ -211,7 +210,7 @@ def test_an_open_dash_tab_follows_a_change_made_elsewhere(tmp_path):
 
         # The records area renders the new record from the bump.
         with ctx_with("genome-download-complete"):
-            area, *_r, seen = render(bumped, "watchlist-tab", config)
+            area, *_r, seen = render(bumped, "watchlist-tab", config, new_seen)
         assert "Database checked." in _text(area)
 
         after.reset_mock()
@@ -233,6 +232,54 @@ def test_an_open_dash_tab_follows_a_change_made_elsewhere(tmp_path):
         new_seen, bumped, *_maps = gate(4, {"announced": 1}, seen, config)
         assert bumped
         after.assert_called_once()
+
+
+def test_a_tab_switch_does_not_swallow_a_change_made_elsewhere(tmp_path):
+    """A record written elsewhere, then a switch to the Watchlist tab before
+    the next tick: the switch renders the new record but keeps the stamps
+    the gate compares, so the next tick still follows (after_preparation,
+    the Store bumped). Only a render brought by a follow advances them."""
+    config = _config(tmp_path)
+    app = _app()
+    render, gate = _render(app), _gate(app)
+    *_r, seen = render(None, "watchlist-tab", config)
+    write_record(_paths(config).project_state,
+                 make_record(PrepStage.GENERATE_MAPPINGS, "done",
+                             "Mapped elsewhere."))
+    with ctx_with("tabs"):
+        area, *_r, seen = render(None, "watchlist-tab", config, seen)
+    assert "Mapped elsewhere." in _text(area)
+    with patch(AFTER) as after:
+        new_seen, bumped, *_maps = gate(2, None, seen, config)
+    assert bumped
+    after.assert_called_once()
+    # The follow's render advances them; the next tick is quiet.
+    with ctx_with("genome-download-complete"):
+        *_r, seen = render(bumped, "watchlist-tab", config, new_seen)
+    with patch(AFTER) as after, pytest.raises(PreventUpdate):
+        gate(3, None, seen, config)
+    after.assert_not_called()
+
+
+def test_a_page_load_with_records_on_disk_follows_once(tmp_path):
+    """The first render of a page keeps no stamps: the first tick follows
+    what is on disk once, and the next is quiet."""
+    config = _config(tmp_path)
+    write_record(_paths(config).project_state,
+                 make_record(PrepStage.VERIFY_DB, "done", "Database checked."))
+    app = _app()
+    render, gate = _render(app), _gate(app)
+    *_r, seen = render(None, "watchlist-tab", config, None)
+    assert "records" not in seen
+    with patch(AFTER) as after:
+        new_seen, bumped, *_maps = gate(1, None, seen, config)
+    assert bumped
+    after.assert_called_once()
+    with ctx_with("genome-download-complete"):
+        *_r, seen = render(bumped, "watchlist-tab", config, new_seen)
+    with patch(AFTER) as after, pytest.raises(PreventUpdate):
+        gate(2, None, seen, config)
+    after.assert_not_called()
 
 
 def test_a_follow_gives_this_tab_the_mappings_in_use(tmp_path, monkeypatch):
@@ -302,8 +349,13 @@ def test_the_follow_gate_is_main_process_and_cheap(tmp_path, monkeypatch):
                  make_record(PrepStage.VERIFY_DB, "done", "Database checked."))
     _metadata(config).write_text("{}")
     app = _app()
-    *_r, seen = _render(app)(None, "watchlist-tab", config)
-    gate = _gate(app)
+    render, gate = _render(app), _gate(app)
+    *_r, seen = render(None, "watchlist-tab", config)
+    # The page's first tick follows what is on disk; its render settles.
+    with patch(AFTER):
+        seen, bumped, *_maps = gate(4, None, seen, config)
+    with ctx_with("genome-download-complete"):
+        *_r, seen = render(bumped, "watchlist-tab", config, seen)
 
     from nanometa_live.core.workflow import preparation_state
     calls = []

@@ -154,10 +154,11 @@ def test_config_changed_is_forwarded_but_is_not_a_refresh():
 def test_job_events_are_forwarded_but_are_not_a_refresh():
     # A React tab may follow a job while a Dash tab holds the stream, so the
     # holder must listen for job.progress and job.done and relay them. They
-    # must not bump sse-tick: no Dash callback reads a job, and a write
-    # would run compute_results_fingerprint, which walks the results tree,
-    # up to four times a second while a job reports progress. The run's
-    # own change reaches Dash as run.status.
+    # must not bump sse-tick: a write would run compute_results_fingerprint,
+    # which walks the results tree, up to four times a second while a job
+    # reports progress. The run's own change reaches Dash as run.status;
+    # job.done only marks the tab's job-announced Store, which the
+    # preparation follow gate reads (plan 4e Task 11b).
     for job_type in ("job.progress", "job.done"):
         assert job_type in _js_list("TYPES")
         assert job_type not in _js_list("REFRESH")
