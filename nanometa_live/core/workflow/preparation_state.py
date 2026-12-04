@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterator, Optional, Tuple
@@ -68,6 +69,23 @@ def _read_holder(path: Path) -> Tuple[str, str]:
         return "", ""
 
 
+def _take(fd: int, path: Path) -> None:
+    """Take the flock or raise ``PreparationBusy``. The holder writes its
+    record just after taking the lock, so an empty record is retried briefly
+    before the refusal."""
+    attempts = 0
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except OSError:
+            holder, what = _read_holder(path)
+            if holder or attempts >= 5:
+                raise PreparationBusy(holder, what) from None
+            attempts += 1
+            time.sleep(0.01)
+
+
 @contextlib.contextmanager
 def preparation_lock(data_dir: Path, holder: str, what: str) -> Iterator[None]:
     """Hold the installation's preparation lock for the block, or raise
@@ -77,11 +95,7 @@ def preparation_lock(data_dir: Path, holder: str, what: str) -> Iterator[None]:
     path = data_dir / LOCK_NAME
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            h, w = _read_holder(path)
-            raise PreparationBusy(h, w) from None
+        _take(fd, path)
         record = {"holder": holder, "what": what, "pid": os.getpid(),
                   "started_at": datetime.now(timezone.utc).isoformat(
                       timespec="seconds")}
@@ -100,45 +114,81 @@ def preparation_lock(data_dir: Path, holder: str, what: str) -> Iterator[None]:
 def current_holder(data_dir: Path) -> Optional[Tuple[str, str]]:
     """(holder, what) when a preparation runs, else None. Never blocks."""
     path = Path(data_dir) / LOCK_NAME
+    holder, what = _read_holder(path)
+    if not holder:
+        return None
+    # A record may outlive a crashed holder: rule that out with the flock,
+    # on a read-only descriptor.
     try:
-        fd = os.open(path, os.O_RDWR)
+        fd = os.open(path, os.O_RDONLY)
     except OSError:
         return None
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except OSError:
-            return _read_holder(path)
+            return holder, what
         fcntl.flock(fd, fcntl.LOCK_UN)
         return None
     finally:
         os.close(fd)
 
 
+_warned: Dict[str, Tuple[int, int]] = {}
+
+
+def _warn_once(path: Path, version: Tuple[int, int], message: str,
+               *args: object) -> None:
+    """Log once per version of the file (mtime_ns, size)."""
+    if _warned.get(str(path)) != version:
+        _warned[str(path)] = version
+        logger.warning(message, *args)
+
+
 def read_records(project_state: Path) -> Dict[str, StageRecord]:
     """Each stage's last record. A file that is not valid JSON reads as no
-    records; a record that does not parse is skipped. Both are logged."""
+    records; a record that does not parse is skipped. Each is logged once per
+    version of the file."""
     path = Path(project_state) / RECORDS_NAME
     try:
+        st = path.stat()
+        version = (st.st_mtime_ns, st.st_size)
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
+        _warned.pop(str(path), None)
         return {}
     except (OSError, ValueError) as exc:
-        logger.warning("Preparation records are unreadable (%s).",
-                       type(exc).__name__)
+        _warn_once(path, _stat_version(path),
+                   "Preparation records are unreadable (%s).",
+                   type(exc).__name__)
         return {}
     if not isinstance(data, dict):
-        logger.warning("Preparation records are unreadable (not a mapping).")
+        _warn_once(path, version,
+                   "Preparation records are unreadable (not a mapping).")
         return {}
     out: Dict[str, StageRecord] = {}
+    skipped = []
     for key, item in data.items():
         try:
             rec = StageRecord.from_dict(item)
         except ValueError as exc:
-            logger.warning("Skipped a preparation record for %r: %s", key, exc)
+            skipped.append(f"{key!r}: {exc}")
             continue
         out[rec.stage] = rec
+    if skipped:
+        _warn_once(path, version, "Skipped preparation records: %s",
+                   "; ".join(skipped))
+    else:
+        _warned.pop(str(path), None)
     return out
+
+
+def _stat_version(path: Path) -> Tuple[int, int]:
+    try:
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (0, 0)
 
 
 def write_record(project_state: Path, record: StageRecord) -> None:

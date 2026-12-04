@@ -1,6 +1,8 @@
 """The preparation lock and the stage records file."""
 
 import json
+import logging
+import threading
 import multiprocessing
 import os
 import time
@@ -105,6 +107,7 @@ def test_a_failed_records_write_leaves_the_file_as_it_was(tmp_path, monkeypatch)
     ("details", {"a": 1}), ("details", "abc"), ("details", [1]),
     ("counts", {"a": "x"}), ("counts", []), ("finished_at", 5),
     ("sentence", None), ("level", "bogus"),
+    ("stage", ["x"]), ("stage", {}), ("level", ["x"]), ("level", {}),
 ])
 def test_from_dict_raises_value_error_for_any_malformed_field(field, value):
     d = _rec(PrepStage.VERIFY_DB).to_dict()
@@ -116,3 +119,79 @@ def test_from_dict_raises_value_error_for_any_malformed_field(field, value):
 def test_make_record_rejects_an_unknown_level():
     with pytest.raises(ValueError):
         make_record(PrepStage.VERIFY_DB, "bogus", "s")
+
+
+def test_a_stale_record_with_no_flock_held_reads_none(tmp_path):
+    (tmp_path / ps.LOCK_NAME).write_text(
+        json.dumps({"holder": "dash", "what": "x", "pid": 1}))
+    assert ps.current_holder(tmp_path) is None
+
+
+def test_probing_never_causes_a_refusal_of_a_real_start(tmp_path):
+    stop = threading.Event()
+
+    def probe():
+        while not stop.is_set():
+            ps.current_holder(tmp_path)
+    ps.current_holder(tmp_path)
+    t = threading.Thread(target=probe)
+    t.start()
+    refused = 0
+    try:
+        for _ in range(3000):
+            try:
+                with ps.preparation_lock(tmp_path, "v2", "a"):
+                    pass
+            except ps.PreparationBusy:
+                refused += 1
+    finally:
+        stop.set()
+        t.join()
+    assert refused == 0
+
+
+def test_an_empty_record_while_flock_is_held_is_retried(tmp_path, monkeypatch):
+    import fcntl
+    real = fcntl.flock
+    calls = []
+
+    def flaky(fd, op):
+        if op & fcntl.LOCK_NB and not calls:
+            calls.append(1)
+            raise BlockingIOError
+        return real(fd, op)
+    monkeypatch.setattr(ps.fcntl, "flock", flaky)
+    with ps.preparation_lock(tmp_path, "v2", "a"):
+        pass
+
+
+def test_one_damaged_stage_record_is_skipped_never_a_type_error(tmp_path):
+    ps.write_record(tmp_path, _rec(PrepStage.VERIFY_DB))
+    path = tmp_path / ps.RECORDS_NAME
+    data = json.loads(path.read_text())
+    data["a"] = {"stage": ["x"], "level": "done"}
+    data["b"] = {"stage": "build_index", "level": {}}
+    path.write_text(json.dumps(data))
+    assert list(ps.read_records(tmp_path)) == ["verify_db"]
+
+
+def test_a_damaged_file_is_logged_once_per_version(tmp_path, caplog):
+    path = tmp_path / ps.RECORDS_NAME
+    path.write_text("{bad")
+    with caplog.at_level(logging.WARNING):
+        ps.read_records(tmp_path)
+        ps.read_records(tmp_path)
+    assert len(caplog.records) == 1
+    path.write_text("{bad again, longer")
+    with caplog.at_level(logging.WARNING):
+        ps.read_records(tmp_path)
+    assert len(caplog.records) == 2
+
+
+def test_a_damaged_record_is_logged_once_per_version(tmp_path, caplog):
+    path = tmp_path / ps.RECORDS_NAME
+    path.write_text(json.dumps({"a": {"stage": "zzz"}}))
+    with caplog.at_level(logging.WARNING):
+        ps.read_records(tmp_path)
+        ps.read_records(tmp_path)
+    assert len(caplog.records) == 1

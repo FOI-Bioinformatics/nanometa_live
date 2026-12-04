@@ -72,6 +72,8 @@ class StageRecord:
             raise ValueError("a stage record is a mapping")
         stage = data.get("stage")
         level = data.get("level")
+        if not isinstance(stage, str) or not isinstance(level, str):
+            raise ValueError("stage and level are text")
         if stage not in _STAGE_VALUES:
             raise ValueError(f"unknown stage {stage!r}")
         if level not in LEVELS:
