@@ -566,3 +566,118 @@ def test_no_module_calls_a_private_stage_method():
                     and node.func.attr in private):
                 offenders.append(f"{path.relative_to(ROOT)}:{node.lineno}")
     assert offenders == []
+
+
+# --------------------------------------------------------------------------- #
+# Fix round 1: one set_props per worker job, and a busy step changes no state
+# --------------------------------------------------------------------------- #
+
+def _wizard_job(tmp_path, step):
+    """``run_wizard_step`` run as Dash runs a background job
+    (``_make_job_fn``): its set_props go through the diskcache manager,
+    which keeps only the last call of a job. Returns (result, set_props)."""
+    import json
+
+    import diskcache
+    from dash.background_callback.managers.diskcache_manager import (
+        _make_job_fn)
+
+    fn = _spec_of(_prep_app(), "run_wizard_step")["callback"].__wrapped__
+    cache = diskcache.Cache(str(tmp_path / "jobcache"))
+    trigger = json.dumps({"index": step, "type": "wizard-step-run"},
+                         separators=(",", ":"), sort_keys=True)
+    context = {"triggered_inputs": [{"prop_id": f"{trigger}.n_clicks",
+                                     "value": 1}],
+               "inputs_list": [], "states_list": [], "outputs_list": [],
+               "args_grouping": [], "using_args_grouping": False,
+               "using_outputs_grouping": False}
+    job = _make_job_fn(fn, cache, False)
+    config = _config(tmp_path)
+    with patch("nanometa_live.app.tabs.preparation_tab.ensure_manager_loaded"):
+        job("result", "progress",
+            [1, None, config, "/tmp", "b.tar.gz", False, "conda", []],
+            context)
+    return cache.get("result"), cache.get("result-set_props")
+
+
+def test_a_wizard_stage_step_relays_its_state_to_the_page(tmp_path, fake):
+    """Review of Task 6, item 1: a second set_props in the same job (the
+    preparation-finished announcement) overwrote the relay, so a single
+    step's badge never changed."""
+    result, props = _wizard_job(tmp_path, 2)
+    assert fake.calls == [("build_index", True), ("generate_mappings", True)]
+    assert props is not None and "wizard-step-state-relay" in props, props
+    relayed = props["wizard-step-state-relay"]["data"]
+    assert relayed["steps"]["2"] == "done"
+
+
+def test_a_wizard_step_refused_by_the_lock_changes_no_state(tmp_path, fake):
+    """Item 4: a step that never ran keeps its state; the busy sentence is
+    shown only."""
+    config = _config(tmp_path)
+    with preparation_lock(_paths(config).data_dir, "v2", "Run All"):
+        result, props = _wizard_job(tmp_path, 3)
+    assert fake.calls == []
+    assert not props or "wizard-step-state-relay" not in props, props
+    assert busy_sentence("v2", "Run All") in str(result)
+
+
+def test_the_wizard_follower_runs_after_a_relayed_step():
+    """The main-process follower of a finished preparation also follows the
+    wizard's relay, so a single step needs no second set_props."""
+    app = _prep_app()
+    spec = _spec_of(app, "follow_finished_preparation")
+    ids = {i["id"] for i in spec["inputs"]}
+    assert {"preparation-finished", "wizard-step-state-relay"} <= ids
+
+
+def test_no_preparation_worker_calls_set_props_twice():
+    """Dash's diskcache manager keeps only a job's last set_props, so a
+    worker may make at most one set_props call per run (a fence over the
+    preparation tab's background callbacks and the helpers they call)."""
+    tab = PACKAGE / "app" / "tabs" / "preparation_tab.py"
+    tree = ast.parse(tab.read_text(encoding="utf-8"))
+    setters = {"set_props", "announce_finished", "_set_busy_toast"}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        background = any(
+            isinstance(d, ast.Call) and any(
+                k.arg == "background" and getattr(k.value, "value", None)
+                is True for k in d.keywords)
+            for d in node.decorator_list)
+        if not background:
+            continue
+        calls = [n for n in ast.walk(node) if isinstance(n, ast.Call)
+                 and getattr(n.func, "id", getattr(n.func, "attr", None))
+                 in setters]
+        # Calls on exclusive branches are allowed: each path is counted.
+        assert _max_on_one_path(node.body, setters) <= 1, (
+            node.name, [c.lineno for c in calls])
+
+
+def _max_on_one_path(stmts, names):
+    """The most set_props-like calls one execution of ``stmts`` can make,
+    treating if/else and try/except branches as exclusive."""
+    total = 0
+    for stmt in stmts:
+        if isinstance(stmt, ast.If):
+            total += max(_max_on_one_path(stmt.body, names),
+                         _max_on_one_path(stmt.orelse, names))
+        elif isinstance(stmt, ast.Try):
+            # A handler runs instead of the rest of the body: the workers
+            # call set_props last in each branch.
+            body = _max_on_one_path(stmt.body + stmt.orelse, names)
+            handlers = max([_max_on_one_path(h.body, names)
+                            for h in stmt.handlers] or [0])
+            total += max(body, handlers) + _max_on_one_path(stmt.finalbody,
+                                                            names)
+        elif isinstance(stmt, ast.FunctionDef):
+            # A nested function is counted where it is called.
+            continue
+        else:
+            total += sum(
+                1 for n in ast.walk(stmt) if isinstance(n, ast.Call)
+                and getattr(n.func, "id", getattr(n.func, "attr", None))
+                in names)
+    return total

@@ -424,6 +424,15 @@ def _alert_text(component) -> str:
 WIZARD_WHAT = "Deploy Offline wizard"
 
 
+class WizardStepBusy(Exception):
+    """A wizard step refused because another preparation holds the lock;
+    the message is the refusal's sentence."""
+
+    @property
+    def sentence(self) -> str:
+        return str(self)
+
+
 #: Wizard step -> (its stages, skip what is already done), the skip as the
 #: steps had it before they ran on the stage entry points.
 _WIZARD_STAGES = {
@@ -491,6 +500,9 @@ def _execute_wizard_step(step_idx, config, export_opts=None,
         run = run_stages(config, stages, what=WIZARD_WHAT,
                          watchlist_entries=watchlist_entries,
                          skip_existing=skip_existing)
+        if run.busy:
+            # The step did not run: its state must not change.
+            raise WizardStepBusy(run.busy)
         return stage_alert(run)
 
     # Step 7: Export bundle, honoring the Export-card selections when the

@@ -33,7 +33,7 @@ from nanometa_live.app.tabs.preparation_stage_runs import (
     announce_finished, build_prep_result, busy_alert, stage_alert)
 from nanometa_live.app.tabs.preparation_helpers import (
     WIZARD_WHAT,
-    _WIZARD_STAGES,
+    WizardStepBusy,
     _run_export,
     _build_export_opts,
     _build_mapping_table,
@@ -868,16 +868,20 @@ def register_preparation_callbacks(app):
     @app.callback(
         Output("genome-download-complete", "data", allow_duplicate=True),
         Input("preparation-finished", "data"),
+        # A single wizard step relays its state and nothing else: Dash's
+        # diskcache manager keeps only a job's last set_props.
+        Input("wizard-step-state-relay", "data"),
         State("app-config", "data"),
         prevent_initial_call=True,
     )
-    def follow_finished_preparation(finished, tab_config):
+    def follow_finished_preparation(finished, relayed_step, tab_config):
         """After a preparation action's worker ended, make this process follow
         what it wrote (``after_preparation``: the taxid mappings and the
         genome list), then repaint the genome statistics. The process-wide
         state follows the configuration service's configuration, as the
-        polling tick's mapping load does."""
-        if not finished:
+        polling tick's mapping load does. A relayed wizard step of a step that
+        is not a stage makes it reload too, which changes nothing."""
+        if not (finished or relayed_step):
             raise PreventUpdate
         from nanometa_live.api.config_service import get_config_service
         from nanometa_live.core.taxonomy.live_mappings import after_preparation
@@ -2833,10 +2837,15 @@ def register_preparation_callbacks(app):
             )
             wizard_state["steps"][str(step_idx)] = _wizard_status(
                 result_children)
+            # One set_props per job: Dash's diskcache manager keeps only a
+            # job's last call. The relay also makes the main process follow
+            # the step (follow_finished_preparation).
             set_props("wizard-step-state-relay", {"data": wizard_state})
-            if step_idx in _WIZARD_STAGES:
-                announce_finished(WIZARD_WHAT)
             return result_children
+        except WizardStepBusy as busy:
+            # Another preparation holds the lock: the step never ran, so its
+            # state stays as it was and only the sentence is shown.
+            return busy_alert(busy.sentence)
         except Exception as e:
             wizard_state["steps"][str(step_idx)] = "failed"
             set_props("wizard-step-state-relay", {"data": wizard_state})
