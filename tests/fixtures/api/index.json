@@ -352,6 +352,7 @@
   "watchlist_refusal": [
     "builtin_list",
     "changed_since_opened",
+    "file_not_removed",
     "invalid",
     "not_custom",
     "not_saved",
