@@ -1052,3 +1052,24 @@ def test_the_folder_browser_lists_archives_in_archive_mode(rig, tmp_path):
     assert all(f["path"] == str(top / f["name"]) for f in body["files"])
     assert rig.get("/config/folders", path=str(top),
                    mode="other").json()["files"] == []
+
+
+def test_the_recheck_after_a_job_uses_the_current_configuration(rig, fake):
+    """A configuration applied while a job runs is the one the readiness
+    service is resubmitted with at the job's end, not the one the job
+    started with (re-review of plan 4e)."""
+    real = rig.config_service.effective_config
+
+    def changed(status=None):
+        return {**real(status), "min_reads_for_validation": 4242}
+
+    def apply_meanwhile(config):
+        rig.config_service.effective_config = changed
+
+    fake.after.side_effect = apply_meanwhile
+    job = _started(rig.write("POST", "/preparation/run",
+                             {"stage": "generate_mappings"}), "preparation")
+    _wait(rig, job["id"])
+    assert rig.readiness.rechecks[0]["min_reads_for_validation"] == 4242
+    rig.write("DELETE", "/preparation/genomes/263")
+    assert rig.readiness.rechecks[1]["min_reads_for_validation"] == 4242
